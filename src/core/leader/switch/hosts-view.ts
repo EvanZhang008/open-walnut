@@ -63,7 +63,9 @@ export interface LeaderHostsFacts {
     takeoverRefusal: import('./takeover-window.js').TakeoverWindowRefusal | null
   }
   /** This server: its machine id, whether it is the main Walnut, and its permission. */
-  here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number; /** The machine the witnesses named when this server lost the permission. */ lostTo?: string } | null }
+  /** `host`: this machine's own host row, when the config has one (the new leader after a switch is a host of the old one's
+   * config); `atCaller`: the caller sits at this machine (false through the old leader's console, a phone, a browser elsewhere). */
+  here?: { machine: string | null; name: string; host?: string | null; atCaller?: boolean; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number; /** The machine the witnesses named when this server lost the permission. */ lostTo?: string } | null }
   /** The standby copy (null: standby.dir not set), with how far behind it is by this server's clock. */
   standby?: (CopyState & { behindS: number | null }) | null
   witnesses?: WitnessFacts | null
@@ -115,6 +117,16 @@ export function takenOverOf(o: { history: Array<{ switchId: string; to: string }
   const t = o.takeovers.find((r) => r.id === last.switchId && r.to === o.machine && r.ledAt)
   if (!t?.ledAt || !(o.now - Date.parse(t.ledAt) < TAKEN_OVER_SHOWN_MS)) return null
   return { id: t.id, from: t.from, to: t.to, ledAt: t.ledAt, takenAt: t.takenAt, ...(t.behindAtMostMs !== undefined ? { behindAtMostMs: t.behindAtMostMs } : {}), byHand: !!t.acceptedBehind }
+}
+
+/**
+ * This machine's own host row, when the config's hosts have one: its machine's host_key, else its id (machineOfHost the
+ * other way). After a switch the new leader runs on the old one's config, where it is a host (cloud-box).
+ */
+export function ownHostRow(settings: LeaderSwitchSettings | null, machine: string | null, hosts: Record<string, unknown> | undefined): string | null {
+  const m = machine ? settings?.machines.find((x) => x.id === machine) : undefined
+  if (!m) return null
+  return [m.hostKey, m.id].find((h): h is string => !!h && !!hosts?.[h]) ?? null
 }
 
 /** A host row's machine: the beginRefusal rule (final-stop.ts), a machine whose id or host_key is that alias. */

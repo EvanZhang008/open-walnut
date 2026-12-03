@@ -4,7 +4,7 @@
  * each one's last confirmation kept).
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { behindSeconds, hostRoles, machineOfHost, resetWitnessCacheForTests, takenOverOf, TAKEN_OVER_SHOWN_MS, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
+import { behindSeconds, hostRoles, machineOfHost, ownHostRow, resetWitnessCacheForTests, takenOverOf, TAKEN_OVER_SHOWN_MS, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
 import type { LeaderSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
 
 const settings = {
@@ -20,6 +20,17 @@ const settings = {
 } as unknown as LeaderSwitchSettings
 
 afterEach(() => resetWitnessCacheForTests())
+
+describe('this machine\'s own host row', () => {
+  it('after a switch the new leader is a host of the old one\'s config: its host_key row, else its id; none without the row', () => {
+    expect(ownHostRow(settings, 'm-b', { 'cloud-box': {} })).toBe('cloud-box')
+    expect(ownHostRow(settings, 'm-b', { 'm-b': {} })).toBe('m-b')
+    expect(ownHostRow(settings, 'm-b', {})).toBeNull()
+    expect(ownHostRow(settings, 'm-a', { 'cloud-box': {} })).toBeNull()
+    expect(ownHostRow(settings, null, { 'cloud-box': {} })).toBeNull()
+    expect(ownHostRow(null, 'm-b', { 'cloud-box': {} })).toBeNull()
+  })
+})
 
 describe('host roles', () => {
   it('the standby host that is a machine of the switch is its target; another host is neither', () => {

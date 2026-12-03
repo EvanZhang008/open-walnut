@@ -35,6 +35,8 @@ import { resetStandbyStopForTests } from '../../../src/core/leader/switch/standb
 function app() {
   const a = express()
   a.use(express.json())
+  // The device the auth middleware names, and the console mark of its record (middleware/auth.ts deviceName, deviceConsole).
+  a.use((req, _res, next) => { const d = req.headers['x-test-device']; if (typeof d === 'string') (req as { deviceName?: string }).deviceName = d; const c = req.headers['x-test-console']; if (typeof c === 'string') (req as { deviceConsole?: string }).deviceConsole = c; next() })
   a.use('/api/leader-hosts', leaderHostsRouter)
   return a
 }
@@ -134,6 +136,26 @@ describe('POST /api/leader-hosts/setup/takeover-off', () => {
     expect([(await takeoverOff(PHONE)).status, (await takeoverOff(PHONE)).body.code]).toEqual([403, 'not_on_this_machine'])
     expect([(await takeoverOff(SESSION)).status, (await takeoverOff(SESSION)).body.code]).toEqual([403, 'person_at_this_machine'])
     expect([h.reads, stored().leader_switch.takeover.enabled]).toEqual([0, true])
+  })
+
+  it('the old leader\'s window through its console turns it off; a phone\'s device does not', async () => {
+    const phone = await takeoverOff({ ...PHONE, 'x-test-device': 'evan-phone' }, { host: 'cloud-box' })
+    expect([phone.status, phone.body.code, stored().leader_switch.takeover.enabled]).toEqual([403, 'not_on_this_machine', true])
+    const consoleOfB = await takeoverOff({ ...PHONE, 'x-test-device': 'console-machine-b', 'x-test-console': 'machine-b' }, { host: 'cloud-box' })
+    expect([consoleOfB.status, consoleOfB.body.code, stored().leader_switch.takeover.enabled]).toEqual([409, 'takeover_unconfirmed', false])
+    // Its page acts too.
+    expect((await request(app()).get('/api/leader-hosts').set({ ...PHONE, 'x-test-device': 'console-machine-b', 'x-test-console': 'machine-b' })).body.canAct).toBe(true)
+    expect((await request(app()).get('/api/leader-hosts').set({ ...PHONE, 'x-test-device': 'evan-phone' })).body.canAct).toBe(false)
+  })
+
+  it('the console reaches only the takeover and the stop: every other setup route stays this machine\'s', async () => {
+    const atConsole = { ...PHONE, 'x-test-device': 'console-machine-b', 'x-test-console': 'machine-b' }
+    const before = fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')
+    for (const route of ['/setup', '/setup/check', '/setup/restart', '/setup/witnesses', '/setup/copy', '/setup/undo']) {
+      const res = await request(app()).post(`/api/leader-hosts${route}`).set(atConsole).send({ host: 'cloud-box' })
+      expect([res.status, res.body.code], route).toEqual([403, 'not_on_this_machine'])
+    }
+    expect(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).toBe(before)
   })
 
   it('off in config.yaml, the copy kept; not confirmed until a newer off note; the page reads both states', async () => {

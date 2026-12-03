@@ -23,6 +23,7 @@ import type { ActionState } from './useHostFleet';
 import { RETRY_FAILED_TEXT, useHostActions } from '@/hooks/useHostActions';
 import { useHostStatus } from '@/hooks/useHostStatus';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { useLeaderLocalName } from './leader/LeaderHostsContext';
 
 /** How old the card is, or that a read of it runs now. */
 function ReadMark({ host, now }: { host: FleetHost; now: number }) {
@@ -65,8 +66,9 @@ export function HostFleetCard({ host, now, action, onBootStart, onDetails, readO
   // A read that failed says so in its own line, so the stale reading's line would only repeat it.
   const problems = problemsOf(host, now).filter((p) => !(host.readError && p.key === 'stale'));
   const first = problems[0];
-  // The local machine's name, as its row and its diagram node say.
-  const name = host.local ? localMachineName(host) : host.label;
+  // The local machine's name, as its row and its diagram node say (after a switch, as it is where the person sits).
+  const leaderName = useLeaderLocalName();
+  const name = host.local ? leaderName ?? localMachineName(host) : host.label;
   return (
     <article className="hf-card" data-testid="hf-dash-card" data-host={host.host} id={`hf-card-${host.host}`} tabIndex={-1}>
       {/* A card as wide as the pane reads in two columns (host-fleet.css): the rings and numbers

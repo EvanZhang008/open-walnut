@@ -51,6 +51,8 @@ import { readinessCheck, resetReadinessForTests } from '../../../src/core/leader
 function app() {
   const a = express();
   a.use(express.json());
+  // The device the auth middleware names, and the console mark of its record (middleware/auth.ts deviceName, deviceConsole).
+  a.use((req, _res, next) => { const d = req.headers['x-test-device']; if (typeof d === 'string') (req as { deviceName?: string }).deviceName = d; const c = req.headers['x-test-console']; if (typeof c === 'string') (req as { deviceConsole?: string }).deviceConsole = c; next(); });
   a.use('/api/leader-hosts', leaderHostsRouter);
   return a;
 }
@@ -108,8 +110,12 @@ describe('/api/leader-hosts', () => {
       check: null,
     });
     expect(here.body.witnessPlaces.map((w: { id: string }) => w.id)).toEqual(['w1', 'w2', 'w3']);
+    // Whether the caller sits at this machine: the page names it so (here.atCaller), whoever may act.
+    expect(here.body.here).toMatchObject({ atCaller: true });
     const phone = await request(app()).get('/api/leader-hosts').set(PHONE);
-    expect(phone.body).toMatchObject({ on: true, canAct: false, standby: { host: 'cloud-box' } });
+    expect(phone.body).toMatchObject({ on: true, canAct: false, standby: { host: 'cloud-box' }, here: { atCaller: false } });
+    const atConsole = await request(app()).get('/api/leader-hosts').set({ ...PHONE, 'x-test-device': 'console-machine-a', 'x-test-console': 'machine-a' });
+    expect(atConsole.body).toMatchObject({ canAct: true, here: { atCaller: false } });
   });
 
   it('a section that does not parse is named, and no check starts', async () => {
@@ -127,6 +133,8 @@ describe('/api/leader-hosts', () => {
     const phone = await request(app()).post('/api/leader-hosts/check').set(PHONE).send({ host: 'cloud-box' });
     expect(phone.status).toBe(403);
     expect(phone.body.code).toBe('not_on_this_machine');
+    // A device named for a machine outside the leader set is a phone like any other.
+    expect((await request(app()).post('/api/leader-hosts/check').set({ ...PHONE, 'x-test-device': 'console-machine-z', 'x-test-console': 'machine-z' }).send({ host: 'cloud-box' })).status).toBe(403);
     const other = await request(app()).post('/api/leader-hosts/check').send({ host: 'spare-box' });
     expect(other.status).toBe(409);
     expect(other.body.code).toBe('not_standby');
@@ -143,7 +151,8 @@ describe('/api/leader-hosts', () => {
     await on();
     let release!: () => void;
     gate = new Promise((r) => { release = r; });
-    const first = await request(app()).post('/api/leader-hosts/check').send({ host: 'cloud-box' });
+    // From the old leader's window through its console (the device of a machine of the leader set): it starts.
+    const first = await request(app()).post('/api/leader-hosts/check').set({ ...PHONE, 'x-test-device': 'console-machine-a', 'x-test-console': 'machine-a' }).send({ host: 'cloud-box' });
     expect(first.status).toBe(200);
     expect(first.body.check).toMatchObject({ host: 'cloud-box', machine: 'machine-b' });
     expect(first.body.check.finishedAt).toBeUndefined();

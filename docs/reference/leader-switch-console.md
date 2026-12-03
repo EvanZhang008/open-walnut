@@ -83,7 +83,24 @@ copies while B is away.
 
 So the console is never trusted more widely than A's leader trusted a local caller, and it is
 trusted less: B sees a device on its tunnel port (`classifyLocalRequest` answers `tunnel-port`,
-`fromThisMachine` is false). The device's rights were not widened for anything below.
+`fromThisMachine` is false). The device's rights were not widened for anything below, with one exception: the leader
+switch's own keys (`isPersonAtLeaderConsole` in `src/web/middleware/this-machine.ts`). With the experiment on, a
+request that authenticated as the device the handover minted as a machine's console is the person at that machine:
+the record carries the mark (`DeviceRecord.console: { machine }`, written only by `console-credential.ts`; `auth.ts`
+passes it on as `deviceConsole`), its name is that machine's `console-<machine>`, the machine is one of
+`leader_switch.machines` and not this server's own, and the request names no session and no automation
+(`x-walnut-caller-kind`). A device only named `console-...` never counts, and no pairing, re-pair, adoption or claim
+makes or renews such a name (`validateDeviceName`, `POST /api/devices` `reserved_name`). It acts on exactly these:
+`canAct` in `GET /api/leader-hosts`, `POST /api/leader-hosts/check` (the readiness check), `POST
+/api/leader-hosts/switch`, `/switch/resume` and `/switch/cancel`, `POST /api/leader-hosts/setup/takeover-off` and
+`/setup/stop`, `PUT /api/config`'s `leader_switch` (a body that also changes another person-only section stays 403),
+and a host's own Walnut (`PUT /api/host-servers/:host` and its two retries: the approved design's option 1, note 11,
+lets the window choose which hosts run one). The other setup routes (`/setup`, `/setup/check`, `/setup/restart`,
+`/setup/witnesses`, `/setup/copy`, `/setup/undo`) stay this machine's. `tests/web/leader-console-callers-ratchet.test.ts`
+lists every route that takes it, so a new one is a deliberate change. Only the console's door attaches that device, only to what A's leader
+trusted as local, so it is the trust A gave its own window, for the switch that moved A's leader away. Any other
+device (a phone), a session through the console and every caller with the experiment off still read only, and every
+other row below stays refused.
 
 One answer is never the leader's: `GET /api/config` through the door carries a `loginSession` with
 no problem. The Mac app stops the listener on its port when that reports an ended login session
@@ -102,7 +119,7 @@ there): on the console they are refused, or they act on the leader's machine.
 | Refused (403) | Routes |
 |---|---|
 | Phones & Cloud: the public tunnel, signing a browser in, pairing or removing on the cloud companion, removing another device | `PUT /api/expose`, `POST /api/expose/retry`, `POST /api/devices/browser-code`, `POST`/`DELETE /api/devices` with `target: cloud`, device removal and re-pair of another device, `/api/auth/keys` |
-| Settings sections only the person at the machine changes | `PUT /api/config` with a changed `expose`, backup target, `leader_switch` or `hosts.*.server`; `PUT /api/host-servers/:host` and its retries; `PUT /api/cloud/companion-build` and its retry |
+| Settings sections only the person at the machine changes | `PUT /api/config` with a changed `expose`, backup target or `hosts.*.server` (`leader_switch` is the console's, above; a host's own Walnut is changed through `PUT /api/host-servers/:host`, which the console may use, while the same field through `PUT /api/config` stays refused: both on purpose); `PUT /api/cloud/companion-build` and its retry |
 | Backups: a new destination, restores, the recovery key, Google Drive | `/api/backup/destination/test` (new), `/snapshots` (elsewhere), `/restore*`, `/recovery-key*`, `/adopt`, `/gdrive/*` |
 | Commands on hosts, secrets, daemon updates | `POST`/`DELETE /api/v1/host-exec/grants`, `PUT /api/v1/host-exec/hosts/:host`, `POST /api/v1/hosts/:host/daemon-update`, `PUT`/`DELETE /api/v1/secrets/:name` |
 | The leader machine itself | Tailscale install and open, `POST /api/leader/handover` and `/cancel`, the Mac app's restart for an update, a heap snapshot |

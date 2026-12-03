@@ -32,7 +32,7 @@ export function LeaderHostsLine() {
   const view = away ? null : switchView(f, ctx.names, { failedSince: ctx.failedSince });
   const sv = view && switchShown(view, f.switch?.id, ctx.dismissedSwitch) ? view : null;
   const line: AwayLine | null = away ?? (sv ? { word: sv.word, tone: sv.tone, text: sv.text, help: null }
-    : hostsLine(f, ctx.names, { mainName: f.here?.name || undefined }));
+    : hostsLine(f, ctx.names));
   // After an automatic takeover, under the page's own line (which still says what is true now), for its week.
   const recovery = away ? null : takenOverLine(f, ctx.names);
   if (!line && !recovery) return null;

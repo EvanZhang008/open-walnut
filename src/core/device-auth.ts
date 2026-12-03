@@ -240,7 +240,7 @@ export async function rotateDevice(
  * On success, updates the device's lastUsedAt — throttled to at most one disk
  * write per device per minute.
  */
-export async function verifyDeviceToken(token: string, opts: { touch?: boolean } = {}): Promise<{ name: string; kind?: 'machine'; bridgeScope?: 'status-only' } | null> {
+export async function verifyDeviceToken(token: string, opts: { touch?: boolean } = {}): Promise<{ name: string; kind?: 'machine'; bridgeScope?: 'status-only'; console?: string } | null> {
   if (!token || typeof token !== 'string') return null
   const { devices, revoked } = await readRegistryAndRevoked()
   const matched = recordForToken(devices, token)
@@ -287,7 +287,10 @@ export async function verifyDeviceToken(token: string, opts: { touch?: boolean }
       firstUseWrites.delete(matched.tokenHash)
     }
   }
-  return matched.kind ? { name: matched.name, kind: matched.kind, ...(matched.bridgeScope === 'status-only' ? { bridgeScope: matched.bridgeScope } : {}) } : { name: matched.name }
+  if (matched.kind) return { name: matched.name, kind: matched.kind, ...(matched.bridgeScope === 'status-only' ? { bridgeScope: matched.bridgeScope } : {}) }
+  // The old leader's console (DeviceRecord.console): the machine it is the window of.
+  const consoleOf = typeof matched.console?.machine === 'string' ? matched.console.machine : null
+  return consoleOf ? { name: matched.name, console: consoleOf } : { name: matched.name }
 }
 
 /**

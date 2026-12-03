@@ -112,6 +112,8 @@ describe('adoptDeviceRecord', () => {
     for (const name of ['', 'has space', 'evan (2)', '-leading-dash', 'x'.repeat(65), 7]) {
       await expect(adoptDeviceRecord({ name, tokenHash: sha(tok()), adoptedFrom: 'cloud' })).rejects.toThrow(/Invalid device name/)
     }
+    // A console-<machine> name is the old leader's console's alone (device-store.ts): never adopted from elsewhere.
+    await expect(adoptDeviceRecord({ name: 'console-machine-a', tokenHash: sha(tok()), adoptedFrom: 'cloud' })).rejects.toThrow(/kept for the old leader's console/)
     await expect(fs.access(authFile())).rejects.toThrow()
   })
 

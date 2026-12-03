@@ -93,11 +93,11 @@ export { DEVICE_COOKIE, cookieCredential } from './device-cookie.js'
  * kind 'machine' = daemon bridge credential — valid ONLY for the /bridge WS
  * upgrade; every other consumer must reject it.
  */
-export async function validateBearerCredential(token: string): Promise<{ name: string; kind: 'device' | 'api_key' | 'machine'; bridgeScope?: 'status-only' } | null> {
+export async function validateBearerCredential(token: string): Promise<{ name: string; kind: 'device' | 'api_key' | 'machine'; bridgeScope?: 'status-only'; console?: string } | null> {
   // A host replica checks the Mac's device copy only (replica/auth.ts): no API key, no machine token.
   if (isHostReplica()) return (await import('../../replica/auth.js')).verifyReplicaToken(token)
   const device = await verifyDeviceToken(token)
-  if (device) return { name: device.name, kind: device.kind === 'machine' ? 'machine' : 'device', ...(device.bridgeScope ? { bridgeScope: device.bridgeScope } : {}) }
+  if (device) return { name: device.name, kind: device.kind === 'machine' ? 'machine' : 'device', ...(device.bridgeScope ? { bridgeScope: device.bridgeScope } : {}), ...(device.console ? { console: device.console } : {}) }
   const keyName = await validateApiKey(token)
   if (keyName) return { name: keyName, kind: 'api_key' }
   return null
@@ -144,6 +144,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
         if (cred) {
           ;(req as Request & { apiKeyName?: string }).apiKeyName = cred.name
           ;(req as Request & { deviceName?: string }).deviceName = cred.kind === 'device' ? cred.name : undefined
+    ;(req as Request & { deviceConsole?: string }).deviceConsole = cred.kind === 'device' ? cred.console : undefined
         }
       } catch { /* identification is best-effort here; the waiver still applies */ }
     }
@@ -194,6 +195,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     }
     ;(req as Request & { apiKeyName?: string }).apiKeyName = cred.name
     ;(req as Request & { deviceName?: string }).deviceName = cred.kind === 'device' ? cred.name : undefined
+    ;(req as Request & { deviceConsole?: string }).deviceConsole = cred.kind === 'device' ? cred.console : undefined
     next()
   } catch (err) {
     log.web.error('auth middleware error', { error: err instanceof Error ? err.message : String(err) })
@@ -244,6 +246,7 @@ async function cloudAuthMiddleware(req: Request, res: Response, next: NextFuncti
     }
     ;(req as Request & { apiKeyName?: string; deviceName?: string }).apiKeyName = cred.name
     ;(req as Request & { deviceName?: string }).deviceName = cred.kind === 'device' ? cred.name : undefined
+    ;(req as Request & { deviceConsole?: string }).deviceConsole = cred.kind === 'device' ? cred.console : undefined
     next()
   } catch (err) {
     log.web.error('cloud auth middleware error', { error: err instanceof Error ? err.message : String(err) })

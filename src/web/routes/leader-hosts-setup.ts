@@ -17,11 +17,12 @@
  *
  * Who may act: the save, the undo and the stop change the machines a switch starts commands on and the witnesses that decide who
  * may write, so only the person at this computer does them (as PUT /api/config's leader_switch rule). The rest changes
- * no setting: a caller on this machine, the person or a session it runs. A paired device reads only. All 404 with the
- * experiment off.
+ * no setting: a caller on this machine, the person or a session it runs. After a switch the person at the old leader's
+ * window (its console) turns the takeover off and stops the standby copy too, as the approved design names; every other
+ * route stays this machine's. Any other paired device reads only. All 404 with the experiment off.
  */
 import { Router, type Request, type Response } from 'express'
-import { isOnThisMachine, isPersonAtThisMachine } from './expose.js'
+import { isOnLeaderMachine, isOnThisMachine, isPersonAtLeaderMachine, isPersonAtThisMachine } from '../middleware/this-machine.js'
 
 export const leaderHostsSetupRouter = Router()
 
@@ -30,10 +31,14 @@ async function experimentOn(): Promise<boolean> {
   return experimentalEnabled((await getConfig()).experimental, 'switchable_leader')
 }
 
+/** What the old leader's window may do here after a switch (its console): only what the design names, the takeover off and the stop. */
+interface ConsoleOk { console?: boolean }
+
 /** The gate of every route here: 404 with the experiment off, 403 for a caller who reads only. */
-async function gate(req: Request, res: Response): Promise<boolean> {
+async function gate(req: Request, res: Response, o: ConsoleOk = {}): Promise<boolean> {
   if (!await experimentOn()) { res.status(404).json({ error: 'not found' }); return false }
-  if (!isOnThisMachine(req)) { res.status(403).json({ error: 'The leader switch is set up from a Walnut window or a session on this machine; this one reads only.', code: 'not_on_this_machine' }); return false }
+  // `console`: the person at the old leader's window counts too (middleware/this-machine.ts isPersonAtLeaderConsole).
+  if (!(o.console ? await isOnLeaderMachine(req) : isOnThisMachine(req))) { res.status(403).json({ error: 'The leader switch is set up from a Walnut window or a session on this machine; this one reads only.', code: 'not_on_this_machine' }); return false }
   return true
 }
 
@@ -43,8 +48,8 @@ function picks(req: Request): { host: string; witnesses: string[] } | null {
   return { host: b.host, witnesses: b.witnesses as string[] }
 }
 
-function personAtThisMachine(req: Request, res: Response): boolean {
-  if (isPersonAtThisMachine(req)) return true
+async function personAtThisMachine(req: Request, res: Response, o: ConsoleOk = {}): Promise<boolean> {
+  if (o.console ? await isPersonAtLeaderMachine(req) : isPersonAtThisMachine(req)) return true
   res.status(403).json({ error: 'Only you, at this computer, can choose the leader switch\'s machines and witnesses (Settings, Remote Hosts).', code: 'person_at_this_machine' })
   return false
 }
@@ -70,7 +75,7 @@ leaderHostsSetupRouter.post('/', async (req, res, next) => {
   try {
     if (!await gate(req, res)) return
     // The witnesses decide who may write, and the machines name where a switch starts a server: the person's.
-    if (!personAtThisMachine(req, res)) return
+    if (!await personAtThisMachine(req, res)) return
     const p = picks(req)
     if (!p) { res.status(400).json({ error: 'host and witnesses (place keys) are needed' }); return }
     const [{ saveSetup }, { productionSetupDeps }, { log }] = await Promise.all([
@@ -141,7 +146,7 @@ leaderHostsSetupRouter.post('/copy', async (req, res, next) => {
 leaderHostsSetupRouter.post('/undo', async (req, res, next) => {
   try {
     if (!await gate(req, res)) return
-    if (!personAtThisMachine(req, res)) return
+    if (!await personAtThisMachine(req, res)) return
     const [{ undoSetup, UndoRefused }, { productionUndoDeps }, { currentLeaderPermit }, { log }] = await Promise.all([
       import('../../core/leader/switch/setup-follow.js'), import('../../core/leader/switch/setup-facts.js'), import('../../core/leader/switch/boot.js'), import('../../logging/index.js'),
     ])
@@ -166,9 +171,9 @@ function expectedHost(req: Request): { host: string | null } | undefined {
 
 leaderHostsSetupRouter.post('/takeover-off', async (req, res, next) => {
   try {
-    if (!await gate(req, res)) return
+    if (!await gate(req, res, { console: true })) return
     // A leader_switch change: the person's, as PUT /api/config's rule for that section.
-    if (!personAtThisMachine(req, res)) return
+    if (!await personAtThisMachine(req, res, { console: true })) return
     const [{ turnTakeoverOff, productionStandbyStopDeps, StandbyStopRefused }, { WALNUT_HOME }, { log }, { clause }] = await Promise.all([
       import('../../core/leader/switch/standby-stop.js'), import('../../constants.js'), import('../../logging/index.js'), import('../../utils/format.js'),
     ])
@@ -188,9 +193,9 @@ leaderHostsSetupRouter.post('/takeover-off', async (req, res, next) => {
 
 leaderHostsSetupRouter.post('/stop', async (req, res, next) => {
   try {
-    if (!await gate(req, res)) return
+    if (!await gate(req, res, { console: true })) return
     // It ends what lets another machine take over: the person's, as the undo.
-    if (!personAtThisMachine(req, res)) return
+    if (!await personAtThisMachine(req, res, { console: true })) return
     const [{ stopStandbyCopy, productionStandbyStopDeps, StandbyStopRefused }, { WALNUT_HOME }, { log }, { clause }] = await Promise.all([
       import('../../core/leader/switch/standby-stop.js'), import('../../constants.js'), import('../../logging/index.js'), import('../../utils/format.js'),
     ])

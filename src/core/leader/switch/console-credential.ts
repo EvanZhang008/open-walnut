@@ -47,6 +47,8 @@ export async function prepareConsoleForHandover(o: {
   const walnutId = await getInstanceId()
   const token = await updateAuth((auth) => {
     const fresh = freshRecord(device)
+    // The mark the leader switch's keys read (DeviceRecord.console): this record is this machine's console.
+    fresh.record.console = { machine: o.machine }
     const old = auth.devices.filter((d) => d.name === device)
     tombstone(auth, old.map((d) => d.tokenHash))
     auth.devices = [...auth.devices.filter((d) => d.name !== device), fresh.record]

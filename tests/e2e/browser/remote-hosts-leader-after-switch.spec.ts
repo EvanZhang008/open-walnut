@@ -1,0 +1,173 @@
+/**
+ * After a leader switch, at the old leader's window (it reaches the new main Walnut through its console,
+ * docs/reference/leader-switch-console.md), by real clicks at the Mac app's window size: the server's own row is named
+ * by its host row (Alpha box, "Your main Walnut"), never "This computer"; the old leader's row (Beta box) promises no
+ * copy while it is not connected, then says the copy once it is; this window acts (it turns the takeover off); Phones &
+ * Cloud's "Your Walnut runs on" names Alpha box as main, a link to its row, and Beta box "copying" while the first copy
+ * goes back to it; then the same facts as a phone reads them, with nothing to act on. The server's answers are
+ * stand-ins routed in the page (GET /api/leader-hosts, the takeover's turn-off and the host servers list); who may act
+ * through the console is the route tests' (this-machine-console.test.ts) and the console rehearsal's.
+ * LEADER_AFTER_SHOTS=<dir> keeps a screenshot of each state.
+ */
+import path from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { resetServerHostFixture } from './host-problems-fixture-helpers'
+import { hostFixture } from './host-problems-helpers'
+import { openFixturePane } from './remote-hosts-every-button-helpers'
+
+test.setTimeout(180_000)
+// LEADER_VIDEO_SLOWMO=<ms> slows each action, for a proof video a person can follow.
+test.use({ viewport: { width: 1512, height: 920 }, video: 'on', launchOptions: { slowMo: Number(process.env.LEADER_VIDEO_SLOWMO) || 0 } })
+
+const NO_NOTE = "none of the witnesses that answered has a check from downbox's watch (it may not be running there)"
+
+class AfterSwitch {
+  /** Beta box (downbox), the old leader, has dialed in and the copy goes back to it. */
+  connected = false
+  /** The window turned the takeover off (when); Beta box has not confirmed it (its watch is not running yet). */
+  turnedOffAt = 0
+  /** The same facts as a phone reads them (it acts on nothing). */
+  phone = false
+  facts() {
+    const now = Date.now()
+    return {
+      on: true, canAct: !this.phone, at: now,
+      section: { ok: true, relayCommit: false, takeover: this.turnedOffAt ? null : { afterS: 600, maxBehindS: 300 }, takeoverRefusal: 'one-way' },
+      // This server (devbox's machine) leads; the person sits at the old leader, not here.
+      here: { machine: 'm-b', name: 'ip-10-0-0-7', host: 'devbox', atCaller: false, leads: true, permit: { state: 'leading', mayAct: true, remainingMs: 55_000 } },
+      // As the standby runner says it (core/standby/copy-state.ts): out of reach only after a batch ended so, with its
+      // reason; the next batch, under way, sends nothing until the host answers, then its chunks.
+      standby: this.connected
+        ? { host: 'downbox', dir: '/a/standby', unreachable: true, lastFailure: { at: now - 40_000, reason: 'Error: downbox is not connected' }, underWay: { since: now - 30_000, stagedBytes: 7e9, sentBytes: 6.4 * 1024 ** 3 }, behindS: null }
+        : { host: 'downbox', dir: '/a/standby', unreachable: true, lastFailure: { at: now - 40_000, reason: 'Error: downbox is not connected' }, underWay: { since: now - 20_000 }, behindS: null },
+      witnesses: { answered: 3, of: 3, need: 2, naming: 3, unconfirmed: [], at: now },
+      witnessPlaces: [{ id: 'w1', companion: true }, { id: 'w2', host: 'devbox' }, { id: 'w3', host: 'downbox' }],
+      hosts: { downbox: { machine: 'm-a', role: 'standby', switchTarget: true }, devbox: { machine: 'm-b', role: null, switchTarget: false } },
+      check: null, switch: null, switchOffer: null, switchResume: null, switchNeeds: null, standbyStop: null,
+      takeoverOff: this.turnedOffAt ? { confirmed: false, host: 'downbox', at: this.turnedOffAt, code: 'no-note', why: NO_NOTE, turnedOff: true } : null,
+    }
+  }
+  async install(page: Page) {
+    // The window's press: accepted (the console acts), turned off here, not confirmed by Beta box yet.
+    await page.route(/\/api\/leader-hosts\/setup\/takeover-off$/, async (route) => {
+      await new Promise((r) => setTimeout(r, 1_200))
+      this.turnedOffAt = Date.now()
+      return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ confirmed: false, host: 'downbox', at: this.turnedOffAt, code: 'takeover_unconfirmed', readBack: 'no-note', why: NO_NOTE, turnedOff: true, error: 'Turned off here, not confirmed by downbox yet.' }) })
+    })
+    await page.route(/\/api\/leader-hosts(\?.*)?$/, (route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(this.facts()) })
+      : route.continue())
+    // Beta box runs a Walnut server for this Walnut too (its host replica): the strip lists it.
+    await page.route(/\/api\/host-servers(\?.*)?$/, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const res = await route.fetch()
+      const body = await res.json() as { hosts: Array<Record<string, unknown>> }
+      if (!body.hosts.some((h) => h.hostKey === 'downbox')) {
+        body.hosts.push({ hostKey: 'downbox', label: 'Beta box', settings: { enabled: true, expose: { enabled: false, provider: null, options: {} } }, view: { hostKey: 'downbox', enabled: true, phase: 'running', since: Date.now() - 60_000, server: { route: { kind: 'leader' } } } })
+      }
+      return route.fulfill({ response: res, json: body })
+    })
+  }
+}
+
+async function shot(page: Page, name: string, target?: ReturnType<Page['locator']>) {
+  const dir = process.env.LEADER_AFTER_SHOTS
+  if (!dir) return
+  const box = target ? await target.boundingBox() : null
+  await page.screenshot({ path: path.join(dir, `${name}.png`), ...(box ? { clip: box } : {}) })
+}
+async function hold(page: Page) {
+  if (process.env.LEADER_VIDEO_SLOWMO) await page.waitForTimeout(2_500)
+}
+
+test.describe('Settings > Remote Hosts after a switch, at the old leader\'s window', () => {
+  test.describe.configure({ mode: 'serial' })
+  test.afterAll(async ({ request }) => { await resetServerHostFixture(request) })
+
+  test('the main Walnut by its own name, the old leader with no copy promise, this window acts, the strip links to it', async ({ page, request }) => {
+    const start = Date.now()
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    const stub = new AfterSwitch()
+    await stub.install(page)
+    await openFixturePane(page, request)
+    const local = page.locator('[data-host-alias="__local__"]').first()
+    // The server's own row: Alpha box, the main Walnut; never "This computer" for a machine the person is not at.
+    await expect(local).toContainText('Alpha box')
+    await expect(local).toContainText('Your main Walnut')
+    await expect(local).not.toContainText('This computer')
+    // The Overview's card of the same machine says the same.
+    const overview = page.locator('[data-testid="hf-dash-card"][data-host="__local__"]')
+    if (await overview.count()) {
+      await expect(overview).toContainText('Alpha box')
+      await expect(overview).not.toContainText('This Mac')
+    }
+    console.log(`video-mark ${Date.now() - start}`)
+    // The old leader, not connected yet: no standby tag, no copy promised beyond that it waits for it.
+    const beta = page.locator('[data-host-alias="downbox"]').first()
+    await expect(beta.getByTestId('rh-row-leader-state')).toHaveText(', no copy goes there until it connects')
+    await expect(beta).not.toContainText('Standby copy')
+    await expect(page.getByTestId('rh-leader-hosts')).toContainText('Your main Walnut runs on Alpha box. No copy goes to Beta box until it connects.')
+    await expect(page.getByTestId('rh-leader-hosts')).not.toContainText('Copy stopped')
+    await shot(page, '01-not-connected')
+    await beta.scrollIntoViewIfNeeded()
+    await shot(page, '01b-beta-row', beta)
+    await hold(page)
+
+    // This window acts at the main Walnut: the takeover's switch is there to turn off; the rules name Alpha box.
+    const toggle = page.getByTestId('remote-hosts-more-toggle')
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+    await page.getByTestId('rh-main-takeover').scrollIntoViewIfNeeded()
+    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('On: Beta box takes over 10 min after your main Walnut is gone. You can turn it off here, but not back on.')
+    await expect(page.getByTestId('rh-main-takeover-switch')).toBeEnabled()
+    await expect(page.getByTestId('rh-main-ends')).toContainText('shutting Alpha box down')
+    await shot(page, '02-main-walnut', page.getByTestId('rh-main-walnut'))
+    await hold(page)
+    // ... and turns it off: turned off here, Beta box has not confirmed (it holds no copy and runs no watch yet).
+    await page.getByTestId('rh-main-takeover').getByRole('switch').click()
+    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('Turning it off, then asking Beta box to confirm...')
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
+    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText("Turned off here. Beta box hasn't confirmed yet, so it may still take over.")
+    await expect(page.getByTestId('rh-main-takeover-switch')).not.toBeChecked()
+    await hold(page)
+    // After the hold: the switch's own slide has ended.
+    await shot(page, '02b-turned-off', page.getByTestId('rh-main-walnut'))
+
+    // Beta box dialed in: the copy goes back to it, said in its row (the page reads its facts every 15 s). The
+    // Overview's card of Beta box keeps its last read here: a test server cannot read the stand-in host.
+    stub.connected = true
+    await hostFixture(request, { action: 'set-status', host: 'downbox', phase: 'connected' })
+    await expect(beta.getByTestId('rh-row-leader-state')).toHaveText(', sending the first copy', { timeout: 30_000 })
+    await expect(beta).toContainText('Standby copy')
+    await expect(page.getByTestId('rh-leader-hosts')).toContainText('Sending the first copy to Beta box: 6.4 GB sent so far.')
+    await beta.scrollIntoViewIfNeeded()
+    await shot(page, '03-copying-line', page.getByTestId('rh-leader-hosts'))
+    await shot(page, '03-copying', beta)
+    await hold(page)
+
+    // Phones & Cloud: Alpha box is main, a link to its row; Beta box is copying.
+    await page.getByTestId('settings-nav-devices').click()
+    const main = page.getByTestId('walnut-server-this-mac')
+    await expect(main).toContainText('Alpha box')
+    await expect(main).toContainText('main')
+    await expect(page.getByTestId('walnut-server-host:downbox')).toContainText('copying')
+    await shot(page, '04-strip', page.getByTestId('walnut-servers'))
+    await hold(page)
+    await main.click()
+    await expect(page.getByTestId('settings-nav-remote-hosts')).toHaveAttribute('aria-current', /page|true/)
+    await expect(local).toBeInViewport()
+    await hold(page)
+
+    // A phone reads the same and acts on nothing: the help names where to move it, the takeover's switch is off.
+    stub.phone = true
+    await page.getByTestId('settings-nav-devices').click()
+    await page.getByTestId('settings-nav-remote-hosts').click()
+    await expect(page.getByTestId('rh-leader-hosts')).toContainText('To move it, open Remote Hosts in Walnut on Alpha box.', { timeout: 30_000 })
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+    await page.getByTestId('rh-main-takeover').scrollIntoViewIfNeeded()
+    await expect(page.getByTestId('rh-main-takeover-switch')).toBeDisabled()
+    await shot(page, '05-phone', page.getByTestId('rh-main-walnut'))
+    await hold(page)
+    expect(errors).toEqual([])
+  })
+})

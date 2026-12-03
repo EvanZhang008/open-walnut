@@ -18,6 +18,7 @@ import type { HostServerEntry, HostServersResponse } from '../host-servers-statu
 import { TUNNEL_TITLE, useTunnelName } from './tunnel-name';
 import { walnutServerRows, type WalnutServerRow } from './walnut-servers';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { useStripLeader } from '../leader/strip-leader';
 import '@/styles/browser-access.css';
 
 const KEPT_KEY = 'walnut:last-good:host-servers:v1';
@@ -72,7 +73,8 @@ export function WalnutServersStrip({ companion, companionError }: { companion: {
   useServerPlatform();
   const hosts = useHostServers();
   const name = useTunnelName();
-  const rows = walnutServerRows({ companion, companionError, hosts, tunnelTitle: name?.title ?? TUNNEL_TITLE });
+  const leader = useStripLeader(hosts);
+  const rows = walnutServerRows({ companion, companionError, hosts, tunnelTitle: name?.title ?? TUNNEL_TITLE, leader });
   return (
     <div className="pc-servers" data-testid="walnut-servers">
       <span className="pc-servers-key">Your Walnut runs on</span>

@@ -15,12 +15,15 @@ import { liveLine, needsLook } from './host-row-model';
 import type { ActionState } from './useHostFleet';
 import { hostRowId } from '@/utils/host-settings-nav';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { useLeaderLocalName } from './leader/LeaderHostsContext';
 
 export function FleetHostRow({ card, now, detailsOpen, onDetails, boot, onBootStart }: {
   card: FleetHost; now: number; detailsOpen: boolean; onDetails: (open: boolean) => void; boot?: ActionState; onBootStart: () => void;
 }) {
   useServerPlatform();
-  const name = card.local ? localMachineName(card) : card.label;
+  // After a switch the person may sit at another machine of the leader set: the server's row is named as it is there.
+  const leaderName = useLeaderLocalName();
+  const name = card.local ? leaderName ?? localMachineName(card) : card.label;
   const live = isLive(card);
   const kind = statusKind(card);
   const problem = live ? problemsOf(card, now).find((p) => p.tone === 'warn' || p.tone === 'bad') : undefined;

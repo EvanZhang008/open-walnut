@@ -66,6 +66,8 @@ import { switchStateFile, type SwitchState } from '../../../src/core/leader/swit
 function app() {
   const a = express()
   a.use(express.json())
+  // The device the auth middleware names, and the console mark of its record (middleware/auth.ts deviceName, deviceConsole).
+  a.use((req, _res, next) => { const d = req.headers['x-test-device']; if (typeof d === 'string') (req as { deviceName?: string }).deviceName = d; const c = req.headers['x-test-console']; if (typeof c === 'string') (req as { deviceConsole?: string }).deviceConsole = c; next() })
   a.use('/api/leader-hosts', leaderHostsRouter)
   return a
 }
@@ -125,6 +127,19 @@ describe('/api/leader-hosts/switch', () => {
       expect([session.status, session.body.code], p).toEqual([403, 'person_at_this_machine'])
     }
     expect([h.starts, h.restarts]).toEqual([[], []])
+  })
+
+  it('the old leader\'s window through its console is the person at a machine of the leader set; another device is not', async () => {
+    openSwitch()
+    const consoleOf = (machine: string) => ({ ...PHONE, 'x-test-device': `console-${machine}`, 'x-test-console': machine })
+    const other = await request(app()).post('/api/leader-hosts/switch/cancel').set(consoleOf('machine-c')).send({})
+    expect([other.status, other.body.code]).toEqual([403, 'not_on_this_machine'])
+    const session = await request(app()).post('/api/leader-hosts/switch/cancel').set({ ...consoleOf('machine-b'), ...SESSION }).send({})
+    expect([session.status, session.body.code]).toEqual([403, 'not_on_this_machine'])
+    expect(h.restarts).toEqual([])
+    const ok = await request(app()).post('/api/leader-hosts/switch/cancel').set(consoleOf('machine-b')).send({})
+    expect([ok.status, ok.body]).toEqual([202, { restarted: false }])
+    expect(h.restarts).toMatchObject([{ home: WALNUT_HOME, cancel: true }])
   })
 
   it('a start names a host row that is a machine of leader_switch.machines', async () => {

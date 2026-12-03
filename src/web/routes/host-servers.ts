@@ -13,7 +13,9 @@
  *
  * Reading is for any caller the auth middleware let in. Changing it installs and
  * runs a program on the host and can put a tunnel in front of it, so it is for
- * the person at this machine (routes/expose.ts isPersonAtThisMachine). The two
+ * the person at this machine (routes/expose.ts isPersonAtThisMachine), or, with the
+ * switchable leader on, the person at the old leader's window after a switch (its
+ * console's device, middleware/this-machine.ts isPersonAtLeaderConsole). The two
  * retries change no setting (they redo what the person set up), so a session on
  * this machine may ask for them too (isOnThisMachine). A replica has no host
  * servers: 404.
@@ -31,7 +33,7 @@ import { followerChosenBy, followerOnByDefault } from '../../core/host-server/fo
 import { emitConfigChanged } from '../../core/config-broadcast.js'
 import { log } from '../../logging/index.js'
 import { DEFAULT_COPY_CHOICE, copyChoiceChanged, copyChoiceFrom } from '../../core/replication/kinds/copy-kind.js'
-import { isOnThisMachine, isPersonAtThisMachine } from './expose.js'
+import { isOnLeaderMachine, isPersonAtLeaderMachine } from '../middleware/this-machine.js'
 import { knownHost } from '../../core/hosts/known-host.js'
 import { CLOUD_BOX_HOST_LABEL, CLOUD_BOX_HOST_SERVER_NOTE } from '../../core/hosts/cloud-box-host.js'
 import { inHostTerms } from '../../core/hosts/host-display-name.js'
@@ -139,7 +141,7 @@ hostServersRouter.get('/', async (_req: Request, res: Response, next: NextFuncti
 
 hostServersRouter.put('/:hostKey', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!isPersonAtThisMachine(req)) return refuse(res)
+    if (!await isPersonAtLeaderMachine(req)) return refuse(res)
     const hostKey = String(req.params.hostKey)
     if (await refusedHost(res, hostKey)) return
     const body = (req.body ?? {}) as { enabled?: unknown; expose?: { enabled?: unknown; provider?: unknown; options?: unknown }; copies?: unknown }
@@ -228,7 +230,7 @@ async function switchHeld(res: Response, hostKey: string): Promise<boolean> {
 
 hostServersRouter.post('/:hostKey/retry', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!isOnThisMachine(req)) return refuse(res)
+    if (!await isOnLeaderMachine(req)) return refuse(res)
     const hostKey = String(req.params.hostKey)
     if (await refusedHost(res, hostKey)) return
     // A restart there could cut a link a running leader switch needs (switch-host-guard.ts); the copy never holds it.
@@ -244,7 +246,7 @@ hostServersRouter.post('/:hostKey/retry', async (req: Request, res: Response, ne
 
 hostServersRouter.post('/:hostKey/expose/retry', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!isOnThisMachine(req)) return refuse(res)
+    if (!await isOnLeaderMachine(req)) return refuse(res)
     const hostKey = String(req.params.hostKey)
     if (await refusedHost(res, hostKey)) return
     if (await switchHeld(res, hostKey)) return

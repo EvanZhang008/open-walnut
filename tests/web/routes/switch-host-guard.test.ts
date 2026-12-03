@@ -38,6 +38,8 @@ import { hostCutRefusal } from '../../../src/web/routes/switch-host-guard.js'
 function app() {
   const a = express()
   a.use(express.json())
+  // The device the auth middleware names, and the console mark of its record (middleware/auth.ts deviceName, deviceConsole).
+  a.use((req, _res, next) => { const d = req.headers['x-test-device']; if (typeof d === 'string') (req as { deviceName?: string }).deviceName = d; const c = req.headers['x-test-console']; if (typeof c === 'string') (req as { deviceConsole?: string }).deviceConsole = c; next() })
   a.use('/api/config', configRouter)
   a.use('/api/host-servers', hostServersRouter)
   a.use('/api/hosts/net', hostsNetRouter)
@@ -124,6 +126,28 @@ describe('a running switch keeps the links it needs', () => {
     const gone = await request(app()).delete('/api/hosts/net/machines/spare-box')
     expect([gone.status, gone.body.code]).toEqual([409, 'switch_needs_host'])
     expect(h.removed).toEqual([])
+  })
+
+  it('the old leader\'s window through its console turns a host\'s Walnut on or off as the person (option 1); a phone does not', async () => {
+    const remote = { 'x-walnut-origin': 'remote-http' }
+    const phone = await request(app()).put('/api/host-servers/home-pc').set({ ...remote, 'x-test-device': 'evan-phone' }).send({ enabled: false })
+    expect([phone.status, phone.body.code]).toEqual([403, 'person_at_this_machine'])
+    const retryPhone = await request(app()).post('/api/host-servers/home-pc/retry').set({ ...remote, 'x-test-device': 'evan-phone' }).send({})
+    expect(retryPhone.status).toBe(403)
+    // The console turns home-pc's Walnut off: written, as from this machine's own window.
+    const atConsole = { ...remote, 'x-test-device': 'console-machine-a', 'x-test-console': 'machine-a' }
+    const done = await request(app()).put('/api/host-servers/home-pc').set(atConsole).send({ enabled: false })
+    expect(done.status).toBe(200)
+    expect(((await stored())['home-pc'] as { server?: { enabled?: boolean } }).server?.enabled).toBe(false)
+    // A device only named so (no mark in its record) is a device like any other.
+    const named = await request(app()).put('/api/host-servers/home-pc').set({ ...remote, 'x-test-device': 'console-machine-a' }).send({ enabled: true })
+    expect([named.status, named.body.code]).toEqual([403, 'person_at_this_machine'])
+    // Past the person's check: the switch's own hold answers for a host it needs, the rest goes through.
+    openSwitch()
+    const held = await request(app()).put('/api/host-servers/spare-box').set({ ...remote, 'x-test-device': 'console-machine-a', 'x-test-console': 'machine-a' }).send({ enabled: false })
+    expect([held.status, held.body.code]).toEqual([409, 'switch_needs_host'])
+    const asSession = await request(app()).put('/api/host-servers/home-pc').set({ ...remote, 'x-test-device': 'console-machine-a', 'x-test-console': 'machine-a', 'x-walnut-caller-sid': 'sess-1' }).send({ enabled: false })
+    expect(asSession.status).toBe(403)
   })
 
   it('the host the switch goes to is held too, with its own reason', async () => {

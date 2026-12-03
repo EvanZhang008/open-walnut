@@ -7,6 +7,7 @@ import type { IncomingHttpHeaders } from 'node:http'
 import { isFollower } from '../../core/server-role.js'
 import { isLocalOrigin } from '../../lib/caller-origin.js'
 import { requestOrigin } from './request-origin.js'
+import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 
 interface CallerLike {
   socket?: { remoteAddress?: string; localPort?: number }
@@ -25,4 +26,41 @@ export function isOnThisMachine(req: CallerLike): boolean {
 /** The person at this machine, not a paired device and not a session acting for one. */
 export function isPersonAtThisMachine(req: CallerLike): boolean {
   return !req.headers['x-walnut-caller-sid'] && isOnThisMachine(req)
+}
+
+/**
+ * The person at another machine of the leader set, through that machine's console (the old leader's window after a
+ * switch, docs/reference/leader-switch-console.md): the request authenticated as a device the handover minted as that
+ * machine's console (DeviceRecord.console, set only by leader/switch/console-credential.ts; auth.ts carries it as
+ * `deviceConsole`), of a machine in `leader_switch.machines` other than this server's own, with no session and no
+ * automation mark. The console's door attaches that device only to a request its own machine's leader trusted as local
+ * (a loopback caller, no foreign Origin), so this is the trust that machine gave its own window, no wider. A device
+ * merely named `console-...` never counts. Only with the experiment switchable_leader on, and never on a follower.
+ */
+export async function isPersonAtLeaderConsole(req: CallerLike): Promise<boolean> {
+  if (req.headers['x-walnut-caller-sid'] || req.headers[CALLER_KIND_HEADER] || isFollower()) return false
+  const r = req as CallerLike & { deviceName?: unknown; deviceConsole?: unknown }
+  const machine = r.deviceConsole
+  if (typeof machine !== 'string' || !machine || typeof r.deviceName !== 'string') return false
+  const [{ getConfig }, { experimentalEnabled }, { consoleDeviceName }, { permitHolderId }] = await Promise.all([
+    import('../../core/config-manager.js'), import('../../core/experimental.js'), import('../../core/leader/switch/console-credential.js'),
+    import('../../core/machine-id.js'),
+  ])
+  if (r.deviceName !== consoleDeviceName(machine)) return false
+  // This server's own machine needs no console: its window is local here.
+  if (machine === permitHolderId()) return false
+  const config = await getConfig()
+  if (!experimentalEnabled(config.experimental, 'switchable_leader')) return false
+  const machines = (config as { leader_switch?: { machines?: unknown } }).leader_switch?.machines
+  return Array.isArray(machines) && machines.some((m) => !!m && (m as { id?: unknown }).id === machine)
+}
+
+/** The person at a machine of the leader set: at this one, or at another through its console (isPersonAtLeaderConsole). */
+export async function isPersonAtLeaderMachine(req: CallerLike): Promise<boolean> {
+  return isPersonAtThisMachine(req) || await isPersonAtLeaderConsole(req)
+}
+
+/** A caller on this machine (the person or a session), or the person at another machine of the leader set through its console. */
+export async function isOnLeaderMachine(req: CallerLike): Promise<boolean> {
+  return isOnThisMachine(req) || await isPersonAtLeaderConsole(req)
 }

@@ -9,8 +9,9 @@
  *   GET  /check  the readiness check running or last run (null: none)
  *   /setup/*     a setup from this page (routes/leader-hosts-setup.ts)
  *
- * Who may act (`canAct`, POST): a caller on this machine, the person at its window or a session it runs; a paired
- * device (a phone, a browser elsewhere) reads only. Mounted on every server: a follower's route table sends it to
+ * Who may act (`canAct`, POST): a caller on this machine, the person at its window or a session it runs, and the person
+ * at the old leader's window after a switch (its console's device, middleware/this-machine.ts); any other paired device
+ * (a phone, a browser elsewhere) reads only. Mounted on every server: a follower's route table sends it to
  * the leader (replica/route-table.ts). The switch's modules load on a call only (flag-off-imports.test.ts).
  *
  * On a follower the GET is the leader's own while it answers (a host replica's dispatcher sends it there, its route-table
@@ -21,7 +22,7 @@
 import os from 'node:os'
 import { Router, type Request } from 'express'
 import { WALNUT_HOME } from '../../constants.js'
-import { isOnThisMachine } from './expose.js'
+import { isOnLeaderMachine, isOnThisMachine } from '../middleware/this-machine.js'
 import { leaderHostsSetupRouter } from './leader-hosts-setup.js'
 import { leaderHostsSwitchRouter } from './leader-hosts-switch.js'
 
@@ -53,7 +54,8 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     ? await view.witnessFacts(() => p.runtime.readWitnesses(), settings.witnesses.map((w) => w.id), now)
     : null
   const machine = permitHolderId()
-  const canAct = isOnThisMachine(req)
+  // The person at the old leader's window acts too (its console, middleware/this-machine.ts isPersonAtLeaderConsole).
+  const canAct = await isOnLeaderMachine(req)
   // A setup from this page starts only from nothing: either section there (typed by hand, or a setup saved) is one.
   const raw = readHomeConfigRaw(WALNUT_HOME)
   const setupFacts = await import('../../core/leader/switch/setup-facts.js')
@@ -68,7 +70,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
       takeover: settings?.takeover ? { afterS: Math.round(settings.takeover.afterMs / 1000), maxBehindS: Math.round(settings.takeover.maxBehindMs / 1000) } : null,
       takeoverRefusal: takeoverWindowRefusal({ standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, check: readinessCheck() }),
     },
-    here: { machine, name: os.hostname().split('.')[0] ?? '', leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs, ...(permit.lostTo ? { lostTo: permit.lostTo } : {}) } : null },
+    here: { machine, name: os.hostname().split('.')[0] ?? '', host: view.ownHostRow(settings, machine, config.hosts as Record<string, unknown> | undefined), atCaller: isOnThisMachine(req), leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs, ...(permit.lostTo ? { lostTo: permit.lostTo } : {}) } : null },
     standby,
     witnesses,
     witnessPlaces: settings ? view.witnessPlaceFacts(settings.witnesses, machine, await setupFacts.companionDoorHost()) : [],
@@ -165,7 +167,7 @@ leaderHostsRouter.get('/check', async (_req, res, next) => {
 leaderHostsRouter.post('/check', async (req, res, next) => {
   try {
     if (!await experimentOn()) { res.status(404).json({ error: 'not found' }); return }
-    if (!isOnThisMachine(req)) { res.status(403).json({ error: 'A readiness check starts from a Walnut window or a session on this machine; this one reads only.', code: 'not_on_this_machine' }); return }
+    if (!await isOnLeaderMachine(req)) { res.status(403).json({ error: 'A readiness check starts from a Walnut window or a session on this machine; this one reads only.', code: 'not_on_this_machine' }); return }
     const host = typeof req.body?.host === 'string' ? req.body.host : ''
     const [{ readHomeSwitchConfig }, { machineOfHost }, { startReadinessCheck }, { productionReadinessDeps }] = await Promise.all([
       import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/hosts-view.js'), import('../../core/leader/switch/readiness.js'),

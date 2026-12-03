@@ -175,7 +175,9 @@ export interface LeaderHostsFacts {
     /** Why this window may not turn the automatic takeover on (core/leader/switch/takeover-window.ts); absent from an older server. */
     takeoverRefusal?: 'no-standby' | 'unchecked' | 'one-way' | null;
   };
-  here?: { machine: string | null; name: string; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number; /** The machine the witnesses named when this server lost the permission. */ lostTo?: string } | null };
+  /** `host`: this server's own host row, if the config has one; `atCaller`: the caller sits at this server's machine
+   * (absent from an older server: `canAct` said it). */
+  here?: { machine: string | null; name: string; host?: string | null; atCaller?: boolean; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number; /** The machine the witnesses named when this server lost the permission. */ lostTo?: string } | null };
   standby?: CopyFacts | null;
   witnesses?: WitnessFacts | null;
   witnessPlaces?: WitnessPlace[];

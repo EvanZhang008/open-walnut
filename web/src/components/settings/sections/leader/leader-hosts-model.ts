@@ -18,6 +18,46 @@ export interface Names {
   host: (alias: string) => string;
 }
 
+/**
+ * The main Walnut's machine by name when the caller is not at it: a phone, a browser elsewhere, or the old leader's
+ * window after a switch (it acts there, so `canAct` no longer says it; `here.atCaller` does). Its own host row's name
+ * first (cloud-box), else its host name. Null at its machine.
+ */
+export function elsewhereName(f: LeaderHostsFacts | null, labels: Record<string, string>): string | null {
+  const h = f?.on ? f.here : undefined;
+  if (!h || !(h.atCaller === false || (h.atCaller === undefined && f!.canAct === false))) return null;
+  return (h.host ? labels[h.host] ?? h.host : null) ?? (h.name || null);
+}
+
+/**
+ * The copy's host stayed out of reach through the last batch and nothing reached it since: no copy there yet and none
+ * on its way (the old leader after a switch, before its host service dials in; a standby host that is down). The
+ * runner says out of reach only when a batch ended so (core/standby/copy-state.ts), with its reason; the next batch,
+ * under way, has sent nothing until the host answers.
+ */
+export function waitsForHost(s: NonNullable<LeaderHostsFacts['standby']>): boolean {
+  return !!s.host && !!s.unreachable && !s.held && !s.underWay?.sentBytes && !s.underWay?.applying;
+}
+
+/**
+ * The first copy is on its way to the standby: none there yet, and the batch under way has reached the host (some of
+ * its chunks arrived, or it is being applied there). A batch that only started (it marks itself under way before it
+ * reaches the host) is not yet.
+ */
+export function firstCopyGoing(s: NonNullable<LeaderHostsFacts['standby']>): boolean {
+  return !s.held && (!!s.underWay?.sentBytes || !!s.underWay?.applying);
+}
+
+/**
+ * A batch's reason as the page says it: a sentence, without the "Error:" its exception text starts with, the copy's
+ * host by its row's name ("downbox" -> "Beta box").
+ */
+function reasonText(reason: string, host: string | null, name: string): string {
+  const bare = reason.replace(/^(?:[A-Za-z]*Error:\s*)+/, '');
+  const key = host ? new RegExp(`(?<![\\w.-])${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`, 'g') : null;
+  return sentence(key && name !== host ? bare.replace(key, name) : bare);
+}
+
 /** How long a copy may be behind before the page says so: the switch's own limit for a recent batch (300 s). */
 export const COPY_BEHIND_S = 300;
 
@@ -80,11 +120,12 @@ function refusedCheck(f: LeaderHostsFacts): ReadinessCheck | null {
 }
 
 /** The line under the Hosts heading, or null when the experiment is off (the page as it is). */
-export function hostsLine(f: LeaderHostsFacts, n: Names, o: { mainName?: string } = {}): HostsLine | null {
+export function hostsLine(f: LeaderHostsFacts, n: Names): HostsLine | null {
   if (!f.on) return null;
   const calm = f.canAct
     ? HELP_LINE
-    : `Your main Walnut is the leader. To move it, open Remote Hosts in Walnut on ${o.mainName ?? n.localWords}.`;
+    // Away from it, `localWords` is the main Walnut's machine by its own host row (elsewhereName).
+    : `Your main Walnut is the leader. To move it, open Remote Hosts in Walnut on ${n.localWords}.`;
   const s = f.standby;
   const standbyName = s?.host ? n.host(s.host) : null;
   const where = standbyName ?? `a folder on ${n.localWords}`;
@@ -109,11 +150,16 @@ export function hostsLine(f: LeaderHostsFacts, n: Names, o: { mainName?: string 
     return { word: 'Setting up', tone: 'live', text: `Setting up the witnesses: ${done} of ${rec.witnesses.length} set up.${copy ? ` ${copy}` : ''}`, help: null };
   }
   if (!s.held) {
+    // Out of reach with nothing there yet: no promise, the reason in the help. A batch that failed with the host
+    // answering says Copy stopped below.
+    if (waitsForHost(s)) {
+      return { word: 'Not connected', tone: 'warn', text: `Your main Walnut runs on ${n.localWords}. No copy goes to ${where} until it connects.`, help: s.lastFailure ? reasonText(s.lastFailure.reason, s.host, where) : calm };
+    }
     if (s.underWay) {
       const sent = s.underWay.applying ? 'it is being applied there' : s.underWay.sentBytes ? `${sizeText(s.underWay.sentBytes)} sent so far` : 'starting';
       return { word: 'Sending', tone: 'live', text: `Sending the first copy to ${where}: ${sent}.`, help: calm };
     }
-    if (s.lastFailure) return { word: 'Copy stopped', tone: 'error', text: `The first copy to ${where} stopped. ${cap(n.localWords)} runs as usual.`, help: sentence(s.lastFailure.reason) };
+    if (s.lastFailure) return { word: 'Copy stopped', tone: 'error', text: `The first copy to ${where} stopped. ${cap(n.localWords)} runs as usual.`, help: reasonText(s.lastFailure.reason, s.host, where) };
     return { word: 'Sending', tone: 'live', text: `The first copy to ${where} starts with the next batch.`, help: calm };
   }
   const refused = refusedCheck(f);
@@ -122,7 +168,7 @@ export function hostsLine(f: LeaderHostsFacts, n: Names, o: { mainName?: string 
     return { word: 'Not ready', tone: 'warn', text: `${cap(n.localWords)} runs as usual. ${standbyName ?? 'The standby'} cannot take over yet: ${count === 1 ? 'one check' : `${count || 'some'} checks`} refused.`, help: null };
   }
   if (s.behindS !== null && s.behindS > COPY_BEHIND_S) {
-    return { word: 'Copy behind', tone: 'warn', text: `${cap(n.localWords)} runs as usual. ${standbyName ? `${standbyName}'s copy` : 'The standby copy'} is ${ago(s.behindS)} behind; try again once it catches up.`, help: s.lastFailure ? sentence(s.lastFailure.reason) : null };
+    return { word: 'Copy behind', tone: 'warn', text: `${cap(n.localWords)} runs as usual. ${standbyName ? `${standbyName}'s copy` : 'The standby copy'} is ${ago(s.behindS)} behind; try again once it catches up.`, help: s.lastFailure ? reasonText(s.lastFailure.reason, s.host, where) : null };
   }
   const w = f.witnesses;
   if (w?.error && !w.naming) return { word: 'Needs a look', tone: 'warn', text: `The witnesses could not be read: ${w.error}.`, help: null };
@@ -156,7 +202,10 @@ export function rowBits(f: LeaderHostsFacts, row: { alias: string; local: boolea
   const isStandby = role?.role === 'standby' || (!!s?.host && s.host === row.alias);
   const name = n.host(row.alias);
   let state: string | null = null;
-  if (isStandby && s) {
+  // Out of reach with nothing there yet: no standby tag and no copy words beyond that (its own line says since when).
+  const waits = isStandby && !!s && waitsForHost(s);
+  if (waits) state = 'no copy goes there until it connects';
+  else if (isStandby && s) {
     if (s.held) state = s.behindS === null ? 'standby copy' : `standby copy ${ago(s.behindS)} behind`;
     else if (s.underWay) state = 'sending the first copy';
     else if (s.lastFailure) state = 'first copy stopped';
@@ -180,7 +229,7 @@ export function rowBits(f: LeaderHostsFacts, row: { alias: string; local: boolea
       if (place) item = { key: 'leader-setup', label: 'Keep a standby copy here...', disabled: !!place.why, ...(place.why ? { why: sentence(place.why) } : {}) };
     }
   }
-  return { tag: isStandby ? 'standby' : null, state, item };
+  return { tag: isStandby && !waits ? 'standby' : null, state, item };
 }
 
 export interface RowWords { title: string; line: string; detail?: string; word: string; tone: NoticeTone }

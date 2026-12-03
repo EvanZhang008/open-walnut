@@ -12,7 +12,7 @@ import { log } from '@/utils/log';
 import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import type { Names } from './leader-hosts-model';
+import { elsewhereName, type Names } from './leader-hosts-model';
 
 const READ_MS = 15_000;
 const CHECK_READ_MS = 1_000;
@@ -166,7 +166,7 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
     closeDetailsRef.current?.();
   }, [away]);
 
-  const elsewhere = facts?.canAct === false && facts.here?.name ? facts.here.name : null;
+  const elsewhere = elsewhereName(facts, labels);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
   const names = useMemo<Names>(() => makeNames(labels, elsewhere), [labels, elsewhere, platform]);
   const value = useMemo<LeaderHostsValue>(
@@ -174,6 +174,12 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
     [facts, names, open, setOpen, check, checkError, setupOpen, openSetup, read, failedSince, dismissedSwitch],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** The name of the server's own machine row when the caller is not at it (elsewhereName), else null: the row keeps its own. */
+export function useLeaderLocalName(): string | null {
+  const ctx = useContext(Ctx);
+  return ctx?.facts && elsewhereName(ctx.facts, {}) !== null ? ctx.names.local : null;
 }
 
 /** The page's leader facts, or null outside Remote Hosts (or before its first read). */

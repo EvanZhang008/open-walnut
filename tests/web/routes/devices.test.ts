@@ -49,6 +49,25 @@ describe('GET /api/devices hides plumbing', () => {
   })
 })
 
+describe('POST /api/devices keeps the leader switch console\'s names', () => {
+  // `console-<machine>` is the device the handover mints for the old leader's window after a leader switch: the new
+  // leader takes it as the person at that machine for the switch's keys (middleware/this-machine.ts). No pairing,
+  // re-pair, machine credential or pairing through the cloud makes one (the console mint does not come through here).
+  it('refuses a console- name however it is asked for, and creates nothing', async () => {
+    for (const body of [
+      { name: 'console-machine-a' },
+      { name: 'Console-machine-a', replace: true },
+      { name: 'console-machine-a', kind: 'machine' },
+      { name: 'console-machine-a', target: 'cloud' },
+    ]) {
+      const res = await fetch(apiUrl('/api/devices'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      expect([res.status, (await res.json() as { code?: string }).code], JSON.stringify(body)).toEqual([400, 'reserved_name'])
+    }
+    const list = await (await fetch(apiUrl('/api/devices'))).json() as { devices: Array<{ name: string }> }
+    expect(list.devices.filter((d) => /^console-/i.test(d.name))).toEqual([])
+  })
+})
+
 describe('POST/GET/DELETE /api/devices', () => {
   it('creates a device with a one-time token + pairing URI carrying the server origin', async () => {
     const res = await fetch(apiUrl('/api/devices'), {

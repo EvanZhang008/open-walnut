@@ -93,6 +93,14 @@ describe('createDevice / verifyDeviceToken / revokeDevice round-trip', () => {
     await expect(createDevice('')).rejects.toThrow(/Invalid device name/);
   });
 
+  it('a console-<machine> name is the old leader\'s console\'s alone: no pairing makes or renews one', async () => {
+    // The leader switch's keys take that device as the person at that machine (web/middleware/this-machine.ts).
+    for (const name of ['console-machine-a', 'Console-x']) {
+      await expect(createDevice(name)).rejects.toThrow(/kept for the old leader's console/);
+    }
+    await createDevice('my-console');
+  });
+
   it('listDevices exposes no token hashes', async () => {
     await createDevice('phone');
     await createDevice('laptop');

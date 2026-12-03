@@ -25,6 +25,7 @@ import { beforeHandover } from '../../../../src/core/leader/switch/before-handov
 import { handedOverAtBoot, serveHandedOver, type StandbyListener } from '../../../../src/core/leader/switch/handed-over.js'
 import { waitForConsolePort } from '../../../../src/core/leader/switch/console-port.js'
 import { getInstanceId } from '../../../../src/core/device-store.js'
+import { createDevice, verifyDeviceToken } from '../../../../src/core/device-auth.js'
 import { writeMarker } from '../../../../src/core/leader/switch/records.js'
 import { removeSwitchClaim, writeSwitchClaim } from '../../../../src/core/leader/switch/ticket.js'
 
@@ -55,8 +56,8 @@ async function freePort(): Promise<number> {
   return port
 }
 
-function devices(): Array<{ name: string; tokenHash: string }> {
-  return (JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'auth.json'), 'utf8')) as { devices: Array<{ name: string; tokenHash: string }> }).devices
+function devices(): Array<{ name: string; tokenHash: string; console?: { machine: string } }> {
+  return (JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'auth.json'), 'utf8')) as { devices: Array<{ name: string; tokenHash: string; console?: { machine: string } }> }).devices
 }
 
 describe('the console minted at the handover', () => {
@@ -81,6 +82,13 @@ describe('the console minted at the handover', () => {
     // The plain token is nowhere in the home.
     expect(fs.readFileSync(path.join(WALNUT_HOME, 'auth.json'), 'utf8')).not.toContain(c.token)
     expect(c.home.startsWith(consoleDir())).toBe(false)
+    // Marked as this machine's console (middleware/this-machine.ts reads the mark, never the name), in auth.json as
+    // the final batch carries it whole to the new leader; an unrelated write keeps it, and the token answers with it.
+    expect(first[0]!.console).toEqual({ machine: 'machine-a' })
+    await createDevice('evan-phone')
+    expect(devices().find((d) => d.name === 'console-machine-a')?.console).toEqual({ machine: 'machine-a' })
+    expect(devices().find((d) => d.name === 'evan-phone')?.console).toBeUndefined()
+    expect(await verifyDeviceToken(c.token, { touch: false })).toEqual({ name: 'console-machine-a', console: 'machine-a' })
 
     await prepareConsoleForHandover({ to: 'machine-b', machine: 'machine-a', home: WALNUT_HOME, address: { port: 4802, host: '::' } })
     const again = readConsoleFile(id)!
@@ -88,6 +96,7 @@ describe('the console minted at the handover', () => {
     const now = devices().filter((d) => d.name === 'console-machine-a')
     expect(now).toHaveLength(1)
     expect(now[0]!.tokenHash).toBe(sha(again.token))
+    expect(now[0]!.console).toEqual({ machine: 'machine-a' })
     const revoked = (JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'auth.json'), 'utf8')) as { revokedHashes?: string[] }).revokedHashes ?? []
     expect(revoked).toContain(sha(c.token))
   })

@@ -44,6 +44,13 @@ export interface DeviceRecord {
   kind?: 'machine'
   bridgeScope?: 'status-only'
   /**
+   * The old leader's console after a leader switch (leader/switch/console-credential.ts, the only
+   * writer): the machine it is the window of. The leader switch's keys take a device with this
+   * mark, of a machine of the leader set, as the person at that machine (web/middleware/this-machine.ts);
+   * the name alone never does.
+   */
+  console?: { machine: string }
+  /**
    * What the device is, recorded once: at its first self-report (the setup
    * claim's, when it carried one), or from the report it had when this field
    * was introduced. A later report never changes it. It decides wording, that a
@@ -616,6 +623,13 @@ export function daemonKeyFor(me: DeviceRecord): string | undefined {
 export function validateDeviceName(name: string): void {
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(name)) {
     throw new Error('Invalid device name: use 1-64 chars of letters, digits, dot, dash, underscore')
+  }
+  // `console-<machine>` is the old leader's console after a switch, minted only at the handover
+  // (leader/switch/console-credential.ts, which does not come through here): the leader switch's
+  // keys take that device as the person at that machine (web/middleware/this-machine.ts), so no
+  // pairing, re-pair, adoption or claim may make or renew one.
+  if (/^console-/i.test(name)) {
+    throw new Error('Device names starting with "console-" are kept for the old leader\'s console after a leader switch.')
   }
 }
 

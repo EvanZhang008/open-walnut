@@ -40,7 +40,8 @@ describe('the Hosts line', () => {
   });
 
   it('a phone reads only: the help line names the machine to open', () => {
-    expect(hostsLine(facts({ canAct: false }), names, { mainName: 'home-mac' })?.help).toBe('Your main Walnut is the leader. To move it, open Remote Hosts in Walnut on home-mac.');
+    // Away from it the page's names are the main Walnut's machine (LeaderHostsContext.tsx elsewhereName).
+    expect(hostsLine(facts({ canAct: false }), { ...names, local: 'home-mac', localWords: 'home-mac' })?.help).toBe('Your main Walnut is the leader. To move it, open Remote Hosts in Walnut on home-mac.');
   });
 
   it('Not set up: no standby copy; a copy with no leader_switch section says why', () => {

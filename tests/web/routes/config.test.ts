@@ -232,6 +232,32 @@ describe('PUT /api/config', () => {
     expect((await request(app).put('/api/config').send({ leader_switch: { back_window_hours: 24 } })).status).toBe(200);
   });
 
+  it('the old leader\'s window through its console changes them too, with the experiment on; another device does not', async () => {
+    const app = express();
+    app.use(express.json());
+    // The device the auth middleware names, and the console mark of its record (middleware/auth.ts deviceName, deviceConsole).
+    app.use((req, _res, next) => { const d = req.headers['x-test-device']; if (typeof d === 'string') (req as { deviceName?: string }).deviceName = d; const c = req.headers['x-test-console']; if (typeof c === 'string') (req as { deviceConsole?: string }).deviceConsole = c; next(); });
+    app.use('/api/config', configRouter);
+    app.use(errorHandler);
+    const section = { witnesses: [{ id: 'w1', dir: '/srv/w1' }], machines: [{ id: 'm1', home: '/srv/a', standby_dir: '/srv/as', port: 3456 }] };
+    await fs.writeFile(CONFIG_FILE, yaml.dump({ version: 1, experimental: { switchable_leader: true }, leader_switch: section }), 'utf-8');
+    const remote = { 'x-walnut-origin': 'remote-http' };
+    const phone = await request(app).put('/api/config').set({ ...remote, 'x-test-device': 'evan-phone' }).send({ leader_switch: { back_window_hours: 12 } });
+    expect([phone.status, phone.body.code]).toEqual([403, 'person_at_this_machine']);
+    const console = await request(app).put('/api/config').set({ ...remote, 'x-test-device': 'console-m1', 'x-test-console': 'm1' }).send({ leader_switch: { back_window_hours: 12 } });
+    expect(console.status).toBe(200);
+    expect((yaml.load(await fs.readFile(CONFIG_FILE, 'utf-8')) as { leader_switch: { back_window_hours?: number } }).leader_switch.back_window_hours).toBe(12);
+    // Only leader_switch: the same body with another person-only section (expose, a host's own Walnut) stays refused.
+    const withExpose = await request(app).put('/api/config').set({ ...remote, 'x-test-device': 'console-m1', 'x-test-console': 'm1' }).send({ leader_switch: { back_window_hours: 6 }, expose: { enabled: true, provider: 'tailscale-serve', options: {} } });
+    expect([withExpose.status, withExpose.body.code]).toEqual([403, 'person_at_this_machine']);
+    const withHostServer = await request(app).put('/api/config').set({ ...remote, 'x-test-device': 'console-m1', 'x-test-console': 'm1' }).send({ hosts: { 'cloud-box': { hostname: 'cloud-box.example.net', server: { enabled: true } } } });
+    expect([withHostServer.status, withHostServer.body.code]).toEqual([403, 'person_at_this_machine']);
+    expect((yaml.load(await fs.readFile(CONFIG_FILE, 'utf-8')) as { leader_switch: { back_window_hours?: number }; expose?: unknown; hosts?: unknown })).toMatchObject({ leader_switch: { back_window_hours: 12 } });
+    // A device only named so (no mark in its record) is a device like any other.
+    const named = await request(app).put('/api/config').set({ ...remote, 'x-test-device': 'console-m1' }).send({ leader_switch: { back_window_hours: 6 } });
+    expect([named.status, named.body.code]).toEqual([403, 'person_at_this_machine']);
+  });
+
   it('no window turns the automatic takeover on while a main Walnut it moved could not move back; config.yaml keeps it as written', async () => {
     const app = createApp();
     const section = { witnesses: [{ id: 'w1', dir: '/srv/w1' }], machines: [{ id: 'm1', home: '/srv/a', standby_dir: '/srv/as', port: 3456 }] };

@@ -175,6 +175,14 @@ export async function rehearseConsole(root: string, print: (c: Check) => void, o
     c.add('a write at the console lands on B, once', made.status < 300 && copies === 1, `${made.status}; on B ${copies}`)
     const cfg = await cw.api(cw.a, 'GET', '/api/config')
     c.add('GET /api/config at the console reports a login session the Mac app never acts on', cfg.status === 200 && cfg.json?.loginSession?.ok === true && Array.isArray(cfg.json?.loginSession?.problems) && cfg.json.loginSession.problems.length === 0, JSON.stringify(cfg.json?.loginSession))
+    // The leader switch's keys are the person's at A's window through the console (middleware/this-machine.ts
+    // isPersonAtLeaderConsole); a session through the same door still reads only.
+    const leaderHosts = await cw.api(cw.a, 'GET', '/api/leader-hosts')
+    const asSession = await fetch(`http://127.0.0.1:${cw.a.port}/api/leader-hosts`, { headers: { 'x-walnut-caller-sid': 'rehearsal-session' } })
+      .then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) as { canAct?: unknown } | null })).catch(() => null)
+    c.add('Remote Hosts at the console: the leader switch\'s keys act (canAct), a session through the door reads only',
+      leaderHosts.status === 200 && leaderHosts.json?.on === true && leaderHosts.json?.canAct === true && asSession?.status === 200 && asSession.json?.canAct === false,
+      `person ${leaderHosts.status} on ${leaderHosts.json?.on} canAct ${leaderHosts.json?.canAct}; session ${asSession?.status} canAct ${asSession?.json?.canAct}`)
     if (opts.online) await opts.online(cw, c)
     // A start by hand of `walnut web` on the handed-over home: never a leader, it says where the console is.
     const byHand = await byHandBesideConsole(cw.a, cw.a.port, walnutId)

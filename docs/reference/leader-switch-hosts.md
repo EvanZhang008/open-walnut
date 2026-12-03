@@ -31,10 +31,38 @@ share), `src/core/standby/copy-state.ts` (the copy's progress); the window's wor
 
 The page reads `GET /api/leader-hosts` every 15 s while it is in view, and every second while a check runs.
 
+## After a switch, at the old leader's window
+
+`here.atCaller` says whether the caller sits at this server's machine, and `here.host` names its own host row (the new
+leader is a host of the old one's config: cloud-box). Where the caller is not at it (the old leader's window, a phone),
+the page names the main Walnut's machine by that row ("Alpha box", else its host name; `elsewhereName`), its own row
+too (`useLeaderLocalName`, FleetHostRow), never "This computer". The old leader's row, now the standby's, promises no
+copy while it is not connected and holds nothing: no Standby tag, its line adds "no copy goes there until it connects",
+and the Hosts line says "Not connected: Your main Walnut runs on Alpha box. No copy goes to Beta box until it
+connects.", with the last batch's reason in its help (`waitsForHost`: the runner says out of reach only when a batch
+ended so, and the next one has sent nothing until the host answers); once it dials in, the copy as usual ("sending the
+first copy"). The same holds before a switch for a standby host that is down; a batch that failed with the host
+answering says Copy stopped. Phones & Cloud's "Your Walnut runs on"
+(`strip-leader.ts`) names the main Walnut by its machine there, a link to its row (its own host row, `here.host`, is
+that row, never a second one), and the old leader "copying" while the first copy goes to it (the batches after it say
+nothing there; a retry waiting for the link is no copying). An older server (no `atCaller`): `canAct` false says it, as before. Known gap: the new leader may
+also stand under its own host row from the old config (two rows of one machine); Remote Hosts' rows, Overview and map do not fold them yet.
+
 ## Who may act
 
-`canAct` is `isOnThisMachine(req)`: the person at this machine's window, or a session this machine runs (agent parity:
-no route refuses a session for being one). A paired device, a phone or a browser elsewhere, reads the same facts and
+`canAct` is `isOnLeaderMachine(req)` (`src/web/middleware/this-machine.ts`): the person at this machine's window, a
+session this machine runs (agent parity: no route refuses a session for being one), or, after a switch, the person at
+the old leader's window through its console (the device the handover minted for a machine of `leader_switch.machines`,
+marked so in its record, no session, no automation; [the old leader's console](./leader-switch-console.md#who-the-console-is-to-the-new-leader)).
+The console reaches the check, the switch's start, resume and cancel, the takeover turned off, the standby stop,
+`PUT /api/config`'s `leader_switch` and a host's own Walnut (`/api/host-servers`); the other setup routes stay this
+machine's (`tests/web/leader-console-callers-ratchet.test.ts` lists them). A session through the console stays out of these keys
+and reads only (it names itself, `x-walnut-caller-sid`): only the person's window is let in, and the main Walnut's
+own sessions act as before. A window that
+still runs an older web bundle after a switch acts as `canAct` says (its menu items, the console's to use), but names
+the main Walnut's machine "This Mac", promises the copy to the old leader before it connects, and its Phones & Cloud
+line lacks the leader part.
+A paired device, a phone or a browser elsewhere, reads the same facts and
 gets no menu item; its help line names the machine to open ("To move it, open Remote Hosts in Walnut on <machine>").
 `POST /api/leader-hosts/check` from it is 403 `not_on_this_machine`. A follower sends these routes to the leader
 (`replica/route-table.ts`, `needs-leader`); only `GET /api/leader-hosts` is answered by the follower itself while the
@@ -494,4 +522,4 @@ back there the row says so.
 ## Not built yet
 
 - Turning the automatic takeover on from the window (refused while the way back is one-way), and its two numbers.
-- The standby's own page after a takeover; the names after a switch.
+- The standby's own page after a takeover.

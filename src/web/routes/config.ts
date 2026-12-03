@@ -21,6 +21,7 @@ import { KNOWN_PROVIDERS, DEFAULT_BASE_URLS } from '../../model/providers/defaul
 import type { ModelEntry } from '../../model/providers/types.js'
 import { pickTestModel } from '../../model/providers/test-model.js'
 import { isPersonAtThisMachine } from './expose.js'
+import { isPersonAtLeaderMachine } from '../middleware/this-machine.js'
 
 export const configRouter = Router()
 
@@ -810,8 +811,9 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
     }
     // The switchable leader's machines name the command that starts a server and its
     // witnesses decide who may write (core/leader/switch/): only the person at this machine
-    // changes them. A write that carries the section back unchanged is fine.
-    if (body.leader_switch !== undefined && !isPersonAtThisMachine(req)
+    // changes them, here or at the old leader's window (its console, middleware/this-machine.ts). A write that carries the
+    // section back unchanged is fine.
+    if (body.leader_switch !== undefined && !await isPersonAtLeaderMachine(req)
       && JSON.stringify(writeConfigSection('leader_switch', storedConfig.leader_switch, body.leader_switch, sections) ?? {}) !== JSON.stringify(storedConfig.leader_switch ?? {})) {
       res.status(403).json({ error: 'Only you, at this computer, can change the leader switch\'s machines and witnesses (config.yaml leader_switch).', code: 'person_at_this_machine' })
       return
