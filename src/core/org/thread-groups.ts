@@ -118,7 +118,9 @@ export function threadGroupOf(t: GroupedThread, listed: boolean, now: number = D
   // Its decision is asked in a task: he answers it there, so it waits here (thread-task-ask.ts).
   if (t.askedIn && !t.askedIn.answered) return waits('asked_in_task');
   if (t.owner && !listed) {
-    // Not his: the task's own state says (2026-12-03, the user: a thread being worked on is In progress).
+    // Not his: the thread's own state says (2026-12-03, the user: a thread being worked on is Working).
+    // A new or working state is the task's own word that it is at work, so it reads Working whatever
+    // the task's status is now (a parked or finished task's stale cards are closed by the sweep, never regrouped here).
     if (t.state === 'new' || t.state === 'working') return 'working';
     if (t.state === 'needs') return waits('below_needs');
     if (isKnown(t) && placedSinceAck(t)?.to === 'waiting') return waits('placed_waiting');

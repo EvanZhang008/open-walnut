@@ -162,3 +162,14 @@ describe('the task a thread lists, read by its Board chip', () => {
     expect(threadStateOf([th()], NOW, WORKING)?.state).toBe('waiting')
   })
 })
+
+describe('a thread of a task below that reads new or working (switch on)', () => {
+  it('is Working whatever its task does: the thread\'s own state is the task\'s word that it is at work', () => {
+    on(true)
+    for (const state of ['new', 'working']) {
+      expect(threadGroupOf(below({ state }), false, NOW, WORKING), `${state}, task working`).toBe('working')
+      expect(threadGroupOf(below({ state }), false, NOW, workingTaskIds([task('t-1', 'waiting')])), `${state}, task parked`).toBe('working')
+      expect(threadGroupOf(below({ state }), false, NOW, workingTaskIds([task('t-1', 'working', 'COMPLETE')])), `${state}, task finished`).toBe('working')
+    }
+  })
+})
