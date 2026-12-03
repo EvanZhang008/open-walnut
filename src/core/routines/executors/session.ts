@@ -55,9 +55,10 @@ export interface SessionDelivery {
   }>>;
   /**
    * `messageId`: the run's one message id (one per routine and slot), so a run of the same slot
-   * again meets the row still queued. `onStored`: called the moment the row is stored.
+   * again meets the row still queued. `onStored`: called the moment the row is stored. `onceById`:
+   * the queue takes the id once, ever (session-message-queue.ts enqueueMessage), not only while queued.
    */
-  sendToSession(sessionId: string, message: string, taskId: string, opts?: { messageId?: string; onStored?: () => void; stillWanted?: () => boolean }): Promise<void>;
+  sendToSession(sessionId: string, message: string, taskId: string, opts?: { messageId?: string; onStored?: () => void; stillWanted?: () => boolean; onceById?: true }): Promise<void>;
   getTask(taskId: string): Promise<{ id: string; cwd?: string; phase?: string; transferred_to?: string; org_role?: string } | null>;
   /**
    * When `id` is a session id rather than a task id: its task ('' = a session
@@ -113,6 +114,7 @@ function defaultDelivery(): SessionDelivery {
         ...(opts?.messageId ? { messageId: opts.messageId } : {}),
         ...(opts?.onStored ? { onStored: opts.onStored } : {}),
         ...(opts?.stillWanted ? { stillWanted: opts.stillWanted } : {}),
+        ...(opts?.onceById ? { onceById: true as const } : {}),
       });
     },
     async getTask(taskId) {
@@ -340,7 +342,10 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       const onStored = () => { void ctx?.markSent?.({ sessionId: target.claudeSessionId, summary }); };
       // A trigger fire names its own id (the same on every try); a scheduled run is keyed by its slot.
       const messageId = ctx?.messageId ?? (ctx?.slotMs !== undefined ? routineRunIdsOf(job.id, ctx.slotMs).messageId : undefined);
-      await delivery.sendToSession(target.claudeSessionId, envelope, taskId, { ...(messageId ? { messageId } : {}), onStored, ...(ctx?.stillWanted ? { stillWanted: ctx.stillWanted } : {}) });
+      await delivery.sendToSession(target.claudeSessionId, envelope, taskId, {
+        ...(messageId ? { messageId } : {}), onStored, ...(ctx?.stillWanted ? { stillWanted: ctx.stillWanted } : {}),
+        ...(ctx?.onceById && messageId ? { onceById: true as const } : {}),
+      });
       return {
         status: 'ok',
         summary,
@@ -363,6 +368,13 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       }).catch(() => { /* the run result already carries the error */ });
       log.cron.warn('trigger session target unusable', { jobId: job.id, taskId, state });
       return { status: 'error', error };
+    }
+
+    // A fire another machine may have delivered already (its op has no outcome at the witnesses): a launch has no id
+    // a receiver keeps once (a second launch is a second session), so it is set aside, never launched again.
+    if (ctx?.inDoubt) {
+      log.cron.warn('trigger fire in doubt set aside: its task has no session to send it into by its id', { jobId: job.id, taskId });
+      return { status: 'ok', setAside: true, summary: `set aside: another machine may have delivered it already, and task ${taskId} has no session that takes it by its id` };
     }
 
     // No resumable session but the task is open: start a new conversation on

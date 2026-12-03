@@ -14,6 +14,11 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-trigger-fire-ops'))
 const cron = vi.hoisted(() => ({ service: null as unknown, run: null as null | ((...a: unknown[]) => unknown) }))
 vi.mock('../../../src/web/routes/cron.js', () => ({ getCronService: () => cron.service }))
+const health = vi.hoisted(() => ({ raised: [] as Array<{ title: string; body: string; dedupKey: string }> }))
+vi.mock('../../../src/core/notifications/health-items.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/notifications/health-items.js')>()),
+  raiseHealthItem: async (item: { title: string; body: string; dedupKey: string }) => { health.raised.push(item); return 'created' },
+}))
 vi.mock('../../../src/core/routines/registry.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/routines/registry.js')>()),
   runExecutor: (...a: unknown[]) => cron.run!(...a),
@@ -26,6 +31,7 @@ import { setTriggerDaemonLookupForTest } from '../../../src/core/routines/trigge
 import { fireMessageId, type TriggerFiredEvent } from '../../../src/providers/trigger-check-core.js'
 import { setOutwardDoorChecker, setOutwardSender, setRegisteredOpKinds, type KnownOpState } from '../../../src/core/leader/switch/doors.js'
 import { FIRE_OPS_PER_TRY, triggerFireOpId } from '../../../src/core/cron/trigger-apply.js'
+import { enqueueMessage, getQueue, takeLinesForHost } from '../../../src/core/session-message-queue.js'
 
 let counter = 0
 let delivered: string[]
@@ -56,7 +62,7 @@ async function until(cond: () => boolean, ms = 10_000): Promise<void> {
 }
 
 /** The permit as the runtime is to the doors: its checker (open), and its ledger, where `known` ops refuse. */
-function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-earlier-run'> = {}, kinds: Array<'cron-fire' | 'trigger-fire'> = ['cron-fire', 'trigger-fire']): void {
+function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-earlier-run' | 'unknown-by-olddev'> = {}, kinds: Array<'cron-fire' | 'trigger-fire'> = ['cron-fire', 'trigger-fire']): void {
   setOutwardDoorChecker((kind, opId) => { asked.push(`${kind} ${opId}`) }, () => true)
   setOutwardSender({
     begin: async (_kind, opId) => {
@@ -64,6 +70,8 @@ function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-ea
       if (k === 'no-majority') throw Object.assign(new Error('no majority took the op id'), { name: 'PermitNotHeld' })
       // Registered by an earlier process of this machine, never reported (runtime.ts beginSend, opEarlierRun).
       if (k === 'unknown-earlier-run') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opEarlierRun: true })
+      // Registered by another machine (the witnesses' record names it), never reported: it began the try and left no result.
+      if (k === 'unknown-by-olddev') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opBy: 'olddev' })
       if (k) throw Object.assign(new Error(`op ${opId} is ${k} already`), { name: 'PermitNotHeld', opKnown: true, opState: k })
       begun.push(opId)
     },
@@ -102,6 +110,7 @@ beforeEach(() => {
   begun = []
   reported = []
   failNext = 0
+  health.raised = []
   cron.run = async (_job: unknown, _executor: unknown, _message: unknown, ctx: { messageId?: string } = {}) => {
     if (failNext > 0) { failNext--; throw new Error('the host is not reachable right now') }
     delivered.push(ctx.messageId ?? '')
@@ -139,8 +148,8 @@ describe('a trigger fire with the automatic takeover on', () => {
     expect(asked).toEqual([])
   })
 
-  it('a fire whose op is known (the old leader sent it, or may have) is set aside: recorded and acked, never delivered', async () => {
-    for (const state of ['sent', 'unknown'] as const) {
+  it('a fire whose op is known sent (the old leader delivered it) is set aside: recorded and acked, never delivered', async () => {
+    for (const state of ['sent'] as const) {
       const s = service()
       cron.service = s
       const id = await watchRoutine(s)
@@ -297,6 +306,170 @@ describe('a trigger fire with the automatic takeover on', () => {
     permit()
     await expect(s.run(id, 'force')).resolves.toMatchObject({ status: 'ok', ran: true })
     expect(asked).toEqual([])
+  })
+})
+
+/**
+ * A fire another machine began and left no result for (its op 'unknown' at the witnesses, registered by that machine):
+ * delivered again under its next op id, by the same message id, which the session queue takes once (onceById; the fate
+ * is in the queue file, which the standby copy carries). The executor here stores into the real queue.
+ */
+describe('a fire another machine began and left no result for', () => {
+  const SID = '50000000-0000-4000-8000-00000000f1f1'
+  const seen: Array<{ messageId?: string; onceById?: true; inDoubt?: true }> = []
+  beforeEach(async () => {
+    seen.length = 0
+    await takeLinesForHost(SID)
+    cron.run = async (_job: unknown, _executor: unknown, message: unknown, ctx: { messageId?: string; onceById?: true; inDoubt?: true; markSent?: (i?: unknown) => Promise<void> } = {}) => {
+      seen.push({ messageId: ctx.messageId, onceById: ctx.onceById, inDoubt: ctx.inDoubt })
+      await enqueueMessage(SID, String(message), { id: ctx.messageId, ...(ctx.onceById ? { onceById: true } : {}) })
+      void ctx.markSent?.({ sessionId: SID })
+      delivered.push(ctx.messageId ?? '')
+      return { status: 'ok', summary: 'sent', delivered: { sessionId: SID } }
+    }
+  })
+  /** The other machine's delivery of `seqs` that reached the data this server started from: it took the id once and ran. */
+  const ranThere = async (id: string, seqs: number[]) => {
+    await enqueueMessage(SID, 'the fire, delivered by the other machine', { id: fireMessageId(id, 'e1', seqs), onceById: true })
+    await takeLinesForHost(SID)
+    expect(await getQueue(SID)).toEqual([])
+  }
+
+  it('the replay grouped the same is delivered again under the next op id and queues nothing: the queue took its id once', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    await ranThere(id, [1])
+    permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+    await fires(id, [fire(id, 1)])
+    expect(begun).toEqual([`${id}:e1:1#2`])
+    expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: true, inDoubt: true }])
+    expect(await getQueue(SID)).toEqual([])
+    expect(reported).toEqual([`${id}:e1:1#2 sent`])
+    expect(acks).toEqual([1])
+    expect((await stored(s, id)).state.lastFireSeq).toBe(1)
+    // Never silent: one Health line names the trigger, the op in doubt and the machine that began it.
+    await until(() => health.raised.length === 1)
+    expect(health.raised[0].title).toMatch(/began, with no result, was delivered again here/)
+    expect(health.raised[0].body).toContain(id)
+    expect(health.raised[0].body).toContain(`${id}:e1:1`)
+    expect(health.raised[0].body).toContain('olddev')
+  })
+
+  it('one the other machine never delivered is delivered here once, and a second replay queues nothing more', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+    await fires(id, [fire(id, 1)])
+    expect((await getQueue(SID)).map((m) => m.id)).toEqual([fireMessageId(id, 'e1', [1])])
+    await takeLinesForHost(SID)
+    // Its ack lost: the server's own dedup (lastFireSeq) answers the daemon's replay; the queue would too.
+    await fires(id, [fire(id, 1, { replay: true } as never)])
+    expect(await getQueue(SID)).toEqual([])
+    expect(acks).toEqual([1, 1])
+  })
+
+  it('a replay grouped otherwise is a new message id: delivered once more (as with the takeover off)', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    // The other machine delivered fire 1 alone; the replay here carries fires 1 and 2, both begun there.
+    await ranThere(id, [1])
+    permit({ [`${id}:e1:1`]: 'unknown-by-olddev', [`${id}:e1:2`]: 'unknown-by-olddev' })
+    await batch([fire(id, 1), fire(id, 2)])
+    expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1, 2]), onceById: true, inDoubt: true }])
+    expect((await getQueue(SID)).map((m) => m.id)).toEqual([fireMessageId(id, 'e1', [1, 2])])
+    await until(() => health.raised.length === 1)
+    expect(health.raised[0].body).toContain(`${id}:e1:1, ${id}:e1:2`)
+  })
+
+  it('fires in doubt go alone in their try: a free fire beside them waits for the next try, under its next op id', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    await ranThere(id, [1])
+    const known: Record<string, KnownOpState | 'unknown-by-olddev'> = { [`${id}:e1:1`]: 'unknown-by-olddev' }
+    permit(known)
+    await batch([fire(id, 1), fire(id, 2)])
+    // Fire 1 alone, by the id the other machine's queue took: nothing queued. Fire 2 began, went nowhere, waits unacked.
+    expect(seen.map((x) => x.messageId)).toEqual([fireMessageId(id, 'e1', [1])])
+    expect(await getQueue(SID)).toEqual([])
+    expect(reported.sort()).toEqual([`${id}:e1:1#2 sent`, `${id}:e1:2 not-sent`])
+    expect(acks).toEqual([1])
+    known[`${id}:e1:2`] = 'not-sent'
+    await batch([fire(id, 2)])
+    expect(begun.at(-1)).toBe(`${id}:e1:2#2`)
+    expect(seen.at(-1)).toEqual({ messageId: fireMessageId(id, 'e1', [2]), onceById: true })
+    expect((await getQueue(SID)).map((m) => m.id)).toEqual([fireMessageId(id, 'e1', [2])])
+    expect(acks.sort()).toEqual([1, 2])
+  })
+
+  it('a fire in doubt whose try failed stays in doubt on its later tries, which start past the op in doubt; a kept copy carries the doubt', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    const known: Record<string, KnownOpState | 'unknown-by-olddev'> = { [`${id}:e1:1`]: 'unknown-by-olddev' }
+    permit(known)
+    const inner = cron.run!
+    let fails = 3
+    cron.run = async (...a: unknown[]) => {
+      const ctx = (a[3] ?? {}) as { messageId?: string; onceById?: true; inDoubt?: true }
+      if (fails > 0) { fails--; seen.push({ messageId: ctx.messageId, onceById: ctx.onceById, inDoubt: ctx.inDoubt }); throw new Error('the host is not reachable right now') }
+      return await inner(...a)
+    }
+    for (let i = 2; i <= 4; i++) {
+      await fires(id, [fire(id, 1, i > 2 ? { replay: true } as never : {})])
+      known[`${id}:e1:1#${i}`] = 'not-sent'
+    }
+    expect(begun).toEqual([`${id}:e1:1#2`, `${id}:e1:1#3`, `${id}:e1:1#4`])
+    expect(seen.every((x) => x.inDoubt === true)).toBe(true)
+    const j = await stored(s, id)
+    expect(j.state.owedFires?.map((o) => [o.seq, o.opTry, o.opDoubt])).toEqual([[1, 5, { opId: `${id}:e1:1`, by: 'olddev' }]])
+    expect(health.raised).toEqual([])
+  })
+
+  it('an executor that launches work (no id kept once) sets the fire in doubt aside: recorded, acked, and named in Health', async () => {
+    const s = service()
+    cron.service = s
+    const job = await s.add({
+      name: 'Run the report', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: 300_000 },
+      check: { run: './check.sh', host: 'clouddev' },
+      executor: { type: 'claude-code', config: { instructions: 'Write the report.', cwd: '/tmp' } },
+    } as never)
+    permit({ [`${job.id}:e1:1`]: 'unknown-by-olddev' })
+    await fires(job.id, [fire(job.id, 1)])
+    expect(seen).toEqual([])
+    expect(acks).toEqual([1])
+    expect((await stored(s, job.id)).state.lastFireSeq).toBe(1)
+    await until(() => health.raised.length === 1)
+    expect(health.raised[0].title).toMatch(/was set aside here/)
+    expect(health.raised[0].body).toContain(`${job.id}:e1:1`)
+  })
+
+  it('a fire with a free op raises no Health line and is sent by its id once', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    permit()
+    await fires(id, [fire(id, 1)])
+    expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: true }])
+    await new Promise((r) => setTimeout(r, 50))
+    expect(health.raised).toEqual([])
+  })
+
+  it('with the takeover off nothing changes: no onceById, no doubt, and a row that ran is queued again by the same id', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    permit({}, [])
+    await fires(id, [fire(id, 1)])
+    expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1]) }])
+    await takeLinesForHost(SID)
+    // As before this change: only a still-queued id collapses (the server's fire dedup is the guard).
+    await enqueueMessage(SID, 'again', { id: fireMessageId(id, 'e1', [1]) })
+    expect((await getQueue(SID)).map((m) => m.id)).toEqual([fireMessageId(id, 'e1', [1])])
+    expect(health.raised).toEqual([])
   })
 })
 

@@ -2630,6 +2630,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         throw new Error(res.error ?? 'delivery to the Main task failed')
       }
       log.cron.info('cron delivered to the Main task', { jobName, taskId: res.taskId, summary: res.summary })
+      return res.setAside ? { setAside: true as const } : undefined
     },
     runIsolatedAgentJob: async ({ job, message, markSent }) => {
       // An isolated job runs as its own Personal AI session (the same launch path

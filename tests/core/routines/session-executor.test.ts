@@ -504,3 +504,46 @@ describe('session executor: the run is marked sent only by a real store', () => 
     expect(markSent).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * With the leader switch's automatic takeover on, a trigger fire's message is taken once by its id
+ * (ctx.onceById: session-message-queue.ts enqueueMessage `onceById`, its fate kept in the queue file,
+ * leader data a standby copy carries). A fire another machine may have delivered already
+ * (ctx.inDoubt: its op has no outcome at the witnesses) goes only where its id is taken once: into
+ * a session's queue, never into a session launched for it (a second launch is a second session).
+ */
+describe('session executor: a trigger fire with the automatic takeover on', () => {
+  const live = async () => [{ claudeSessionId: 'sid-abcdef12', process_status: 'idle' }] as Sessions;
+
+  it('sends with onceById, so the queue takes the message id once', async () => {
+    const seen: Array<{ messageId?: string; onceById?: boolean }> = [];
+    const f = fakeDelivery({ sessionsForTask: live, sendToSession: async (_s, _m, _t, opts) => { seen.push({ messageId: opts?.messageId, onceById: opts?.onceById }); opts?.onStored?.(); } });
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true });
+    expect(result.status).toBe('ok');
+    expect(seen).toEqual([{ messageId: 'qm-trigger-fabc', onceById: true }]);
+  });
+
+  it('a fire in doubt with a session to send into is sent there, by its id once', async () => {
+    const seen: Array<{ onceById?: boolean }> = [];
+    const f = fakeDelivery({ sessionsForTask: live, sendToSession: async (_s, _m, _t, opts) => { seen.push({ onceById: opts?.onceById }); opts?.onStored?.(); } });
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });
+    expect(result.status).toBe('ok');
+    expect(seen).toEqual([{ onceById: true }]);
+  });
+
+  it('a fire in doubt with no session to send into launches nothing: it is set aside', async () => {
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }) });
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });
+    expect(f.calls.started).toEqual([]);
+    expect(f.calls.sent).toEqual([]);
+    expect(result.status).toBe('ok');
+    expect(result.setAside).toBe(true);
+  });
+
+  it('with the takeover off nothing changes: no onceById on the send', async () => {
+    const seen: Array<{ onceById?: boolean }> = [];
+    const f = fakeDelivery({ sessionsForTask: live, sendToSession: async (_s, _m, _t, opts) => { seen.push({ onceById: opts?.onceById }); opts?.onStored?.(); } });
+    await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc' });
+    expect(seen).toEqual([{ onceById: undefined }]);
+  });
+});

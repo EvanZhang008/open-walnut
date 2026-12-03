@@ -83,6 +83,18 @@ export interface FateStore {
 }
 
 export const MAX_FATES = 2000;
+/**
+ * Trigger fire message ids (providers/trigger-check-core.ts fireMessageId) the queue took once (onceById, with the
+ * leader switch's automatic takeover on): a fire delivered again after a restart or a takeover queues nothing.
+ * About 55 bytes each in the queue file, so at most about 55 KB, each kept FATE_HORIZON_MS.
+ */
+export const MAX_TRIGGER_FATES = 1000;
+const TRIGGER_FIRE_ID = /^qm-trigger-/;
+
+/** A trigger fire's message id (one fireMessageId minted). */
+export function isTriggerFireMessageId(id: string): boolean {
+  return TRIGGER_FIRE_ID.test(id);
+}
 /** The companion's own horizon (send-outcomes.ts SEND_HORIZON_MS). */
 export const FATE_HORIZON_MS = 24 * 60 * 60_000;
 
@@ -116,11 +128,17 @@ export function pruneFates(s: FateStore, now = Date.now()): void {
   const relay = s.relay;
   if (!relay) return;
   const ids = Object.keys(relay);
-  let over = ids.length - MAX_FATES;
+  // Trigger fire ids have a cap of their own: a busy trigger never pushes a phone fate out, nor the other way round.
+  const triggers = ids.filter(isTriggerFireMessageId).length;
+  let overTrigger = triggers - MAX_TRIGGER_FATES;
+  let overOther = ids.length - triggers - MAX_FATES;
   for (const id of ids) {
-    if (over > 0 || now - relay[id][1] > FATE_HORIZON_MS) {
+    const trigger = isTriggerFireMessageId(id);
+    const over = trigger ? overTrigger > 0 : overOther > 0;
+    if (over || now - relay[id][1] > FATE_HORIZON_MS) {
       delete relay[id];
-      over--;
+      if (trigger) overTrigger--;
+      else overOther--;
     }
   }
 }

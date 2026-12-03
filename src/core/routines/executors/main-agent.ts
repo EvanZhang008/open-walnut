@@ -15,7 +15,8 @@ import type { ExecutorDefinition } from '../types.js';
 
 export type MainAgentExecutorDeps = {
   broadcastCronNotification: (text: string, jobName: string, opts?: { agentWillRespond?: boolean }) => Promise<void>;
-  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: import('../../cron/types.js').CronJob, ctx?: import('../../cron/types.js').ExecutorRunContext) => Promise<void>;
+  /** `{ setAside: true }`: a fire in doubt the session executor did not deliver (ExecutorRunResult.setAside). */
+  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: import('../../cron/types.js').CronJob, ctx?: import('../../cron/types.js').ExecutorRunContext) => Promise<void | { setAside?: true }>;
   queueCronNotificationForAgent?: (text: string, jobName: string) => void;
 };
 
@@ -44,12 +45,21 @@ export function createMainAgentExecutor(deps: MainAgentExecutorDeps): ExecutorDe
       return { ok: true, config: { instructions: c.instructions.trim() } };
     },
     async run(job, _executor, message, ctx) {
-      await deps.broadcastCronNotification(message, job.name, { agentWillRespond: false });
+      // A trigger fire another machine may have delivered already (ctx.inDoubt) goes only into the Main task's queue,
+      // which takes its id once: no second notification, and a fire meant for the agent's next turn is set aside.
+      if (ctx?.inDoubt && job.wakeMode !== 'now') {
+        return { status: 'ok', setAside: true, summary: 'set aside: another machine may have delivered it already, and a notification keeps no id once' };
+      }
+      if (!ctx?.inDoubt) await deps.broadcastCronNotification(message, job.name, { agentWillRespond: false });
       if (job.wakeMode === 'now') {
         // Delivered through the session executor, which marks the run sent when the row is stored (ctx.markSent).
         // A trigger fire's gate and message id ride along (cron/trigger-apply.ts): one its deadline calls timed out
         // stores nothing, and a replay of a fire that may have landed is the same row, never a second one.
-        await deps.runMainAgentWithPrompt(message, job.name, job, ctx && { slotMs: ctx.slotMs, messageId: ctx.messageId, markSent: ctx.markSent, stillWanted: ctx.stillWanted });
+        const res = await deps.runMainAgentWithPrompt(message, job.name, job, ctx && {
+          slotMs: ctx.slotMs, messageId: ctx.messageId, markSent: ctx.markSent, stillWanted: ctx.stillWanted,
+          ...(ctx.onceById ? { onceById: true as const } : {}), ...(ctx.inDoubt ? { inDoubt: true as const } : {}),
+        });
+        if (res?.setAside) return { status: 'ok', setAside: true, summary: 'set aside: another machine may have delivered it already, and the Main task has no session that takes it by its id' };
       } else {
         deps.queueCronNotificationForAgent?.(message, job.name);
       }

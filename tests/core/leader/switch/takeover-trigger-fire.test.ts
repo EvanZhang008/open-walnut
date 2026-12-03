@@ -39,6 +39,10 @@ import { setTriggerDaemonLookupForTest } from '../../../../src/core/routines/tri
 import { fireMessageId, type TriggerFiredEvent } from '../../../../src/providers/trigger-check-core.js'
 import { checkNeverTwo } from '../../../../scripts/leader-switch/takeover-rehearsal.js'
 import { Checks } from '../../../../scripts/leader-switch/rehearsal.js'
+import { enqueueMessage, getQueue, takeLinesForHost } from '../../../../src/core/session-message-queue.js'
+
+/** The trigger's session. One queue file serves both machines here: B's copy of it carries what A's queue took. */
+const SID = '50000000-0000-4000-8000-00000000f2f2'
 
 /** The two kinds the automatic takeover registers (boot.ts setRegisteredOpKinds). */
 const TAKEOVER_KINDS: OutwardDoorKind[] = ['cron-fire', 'trigger-fire']
@@ -51,6 +55,8 @@ const cronStore = (m: string) => path.join(root, m, 'cron', 'cron-jobs.json')
 
 /** Deliveries into the trigger's session, by machine (the one whose cron service ran it). */
 const delivered: Record<string, string[]> = {}
+/** Deliveries a machine made of a fire another machine began and left no result for (ExecutorRunContext.inDoubt). */
+const inDoubt: Record<string, string[]> = {}
 /** The daemon's acks, by machine: an ack the daemon got ends its replays of that fire. */
 const acks: Record<string, number[]> = {}
 let on = 'machine-a'
@@ -72,16 +78,19 @@ beforeEach(() => {
     commitWindowMs: 300_000, stopWaitMs: 120_000, relayCommit: false, takeover: { afterMs: 2_000, maxBehindMs: 60_000 },
   }
   for (const m of settings.machines) fs.mkdirSync(m.home, { recursive: true })
-  for (const m of ['machine-a', 'machine-b']) { delivered[m] = []; acks[m] = [] }
+  for (const m of ['machine-a', 'machine-b']) { delivered[m] = []; acks[m] = []; inDoubt[m] = [] }
   on = 'machine-a'
   holdRuns = false
   release = null
   acksLost = false
   failNext = 0
-  cron.run = async (_job: unknown, _executor: unknown, _message: unknown, ctx: { messageId?: string } = {}) => {
+  cron.run = async (_job: unknown, _executor: unknown, message: unknown, ctx: { messageId?: string; onceById?: true; inDoubt?: true } = {}) => {
     const machine = on
     if (failNext > 0) { failNext--; throw new Error('the host is not reachable right now') }
+    // Into the session's real queue, as the session executor stores it (by its id once with the takeover on).
+    await enqueueMessage(SID, String(message), { id: ctx.messageId, ...(ctx.onceById ? { onceById: true } : {}) })
     delivered[machine]!.push(ctx.messageId ?? '')
+    if (ctx.inDoubt) inDoubt[machine]!.push(ctx.messageId ?? '')
     // A delivery still going when its server is killed.
     if (holdRuns) await new Promise<void>((r) => { release = r })
     return { status: 'ok', summary: 'sent' }
@@ -217,7 +226,8 @@ async function bTakesOverAndGetsTheReplay(id: string, seq: number, kinds = TAKEO
 }
 
 describe('a trigger fire across an automatic takeover with the old leader killed', () => {
-  it.each(['reported', 'not reported'] as const)('A begins the fire and delivers it, killed before its ack with its outcome %s: B, from the copy before the fire, sets the replay aside', async (outcome) => {
+  it('A begins the fire and delivers it, killed before its ack with its outcome reported: B, from the copy before the fire, sets the replay aside', async () => {
+    const outcome = 'reported' as string
     const id = await triggerOnAWithCopyOnB()
     const a = await lead('machine-a')
     acksLost = true
@@ -248,6 +258,40 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     // A began the fire's op before it delivered; B asked under the same op id, and the witnesses refused it.
     expect(triggerLines(linesA).some((l) => l.opId === opIdOf(id, 1) && l.why === 'send')).toBe(true)
     expect(triggerLines(linesB).some((l) => l.opId === opIdOf(id, 1) && l.mayAct === false)).toBe(true)
+    const verdict = noDuplicate(linesA, linesB)
+    expect(verdict.ok, verdict.detail).toBe(true)
+  }, 90_000)
+
+  it('A begins the fire and delivers it, killed with its outcome not reported: B delivers the replay again under the next op id, by the same message id, which the queue took once', async () => {
+    const id = await triggerOnAWithCopyOnB()
+    await takeLinesForHost(SID)
+    const a = await lead('machine-a')
+    acksLost = true
+    holdRuns = true
+    fireOn('machine-a', id, 1)
+    await until('A to deliver the fire', () => delivered['machine-a']!.length === 1)
+    // A's delivery reached the session's queue (the copy B starts from carries it), and ran there.
+    expect((await getQueue(SID)).map((m) => m.id)).toEqual([fireMessageId(id, 'e1', [1])])
+    await takeLinesForHost(SID)
+    witnessesOff()
+    const linesA = readMayAct(home('machine-a'))
+    await endKilledA(a)
+    holdRuns = false
+    release?.()
+    await until('A\'s lane to end', () => !fireLaneBusy(id))
+    witnessesOn()
+    expect(acks['machine-a']).toEqual([])
+
+    const linesB = await bTakesOverAndGetsTheReplay(id, 1)
+    // Delivered again, in doubt, under the same message id: the queue took it once, so nothing is queued a second time.
+    expect(inDoubt['machine-b']).toEqual([fireMessageId(id, 'e1', [1])])
+    expect(await getQueue(SID)).toEqual([])
+    expect(acks['machine-b']).toEqual([1])
+    const j = await storedJob('machine-b', id)
+    expect(j.state.lastFireSeq).toBe(1)
+    // B's first op id met A's op with no outcome; its next one passed.
+    expect(triggerLines(linesB).some((l) => l.opId === opIdOf(id, 1) && l.mayAct === false)).toBe(true)
+    expect(triggerLines(linesB).some((l) => l.opId === opIdOf(id, 1, 2) && l.why === 'send')).toBe(true)
     const verdict = noDuplicate(linesA, linesB)
     expect(verdict.ok, verdict.detail).toBe(true)
   }, 90_000)
@@ -326,13 +370,15 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     expect(again.mayAct()).toBe(true)
   }, 90_000)
 
-  it('a takeover and a switch back: the op A\'s earlier process began is not passed as this data\'s, and the replay is set aside', async () => {
+  it('a takeover and a switch back: the op A\'s earlier process began is not passed as this data\'s: the replay goes in doubt, by the id the queue took once', async () => {
     const id = await triggerOnAWithCopyOnB()
+    await takeLinesForHost(SID)
     const a = await lead('machine-a')
     acksLost = true
     holdRuns = true
     fireOn('machine-a', id, 1)
     await until('A to deliver the fire', () => delivered['machine-a']!.length === 1)
+    await takeLinesForHost(SID)
     witnessesOff()
     await endKilledA(a)
     holdRuns = false
@@ -354,8 +400,10 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     await lead('machine-a', { commitHandover: handed.record!.number })
     acksLost = false
     await replayUntilAcked('machine-a', 'machine-b', id, 1, 'A to settle the replay')
-    // Its first process's op is not this data's: delivered once only, by that first process.
-    expect(delivered['machine-a']).toHaveLength(1)
+    // Its first process's op is not this data's (B led it since): in doubt, so delivered again by the same message id,
+    // which the queue took once when the first process delivered it: nothing is queued a second time.
+    expect(inDoubt['machine-a']).toEqual([fireMessageId(id, 'e1', [1])])
+    expect(await getQueue(SID)).toEqual([])
     expect(acks['machine-a']).toEqual([1])
   }, 90_000)
 

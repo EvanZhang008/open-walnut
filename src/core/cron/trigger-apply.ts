@@ -25,7 +25,7 @@ import {
   TRIGGER_CHECK_LOG_MAX, TRIGGER_FIRE_LOG_MAX,
 } from './trigger-audit.js';
 import { checkErrorText, isTimeLimitError, timeLimitSeconds } from './trigger-time-limit.js';
-import { beginOutwardSend, doorRefusalMessage, knownOpOfEarlierRun, knownOpState, registersOps, reportOutwardSend } from '../leader/switch/doors.js';
+import { beginOutwardSend, doorRefusalMessage, knownOpBy, knownOpOfEarlierRun, knownOpState, registersOps, reportOutwardSend } from '../leader/switch/doors.js';
 
 /** A fire's delivery must not hang the socket handler that started it. */
 const DELIVER_TIMEOUT_MS = 2 * 60_000;
@@ -513,7 +513,13 @@ function checkHealth(
  * `stillWanted` goes to the session send as its own (asked right before the row is stored);
  * `markSent` is called the moment the work is out (ExecutorRunContext.markSent).
  */
-export type DeliverAt = { startedAtMs: number; stillWanted?: () => boolean; markSent?: (info?: SentInfo) => Promise<void> };
+export type DeliverAt = {
+  startedAtMs: number; stillWanted?: () => boolean; markSent?: (info?: SentInfo) => Promise<void>;
+  /** The leader switch's automatic takeover is on: the receiver takes the fires' message id once, ever (ExecutorRunContext.onceById). */
+  onceById?: true;
+  /** These fires may have been delivered already by another machine (FireOps.inDoubt): ExecutorRunContext.inDoubt. */
+  inDoubt?: true;
+};
 
 export type DeliverResult = {
   status: 'ok' | 'error';
@@ -524,6 +530,8 @@ export type DeliverResult = {
   delivered?: { sessionId?: string; text?: string };
   /** When it actually landed, when that was not now (a host delivered it while this server was away). */
   deliveredAtMs?: number;
+  /** Fires in doubt the executor did not deliver (ExecutorRunResult.setAside): recorded as processed all the same. */
+  setAside?: true;
 };
 
 /**
@@ -687,6 +695,8 @@ export async function applyTriggerFired(
       startedAtMs: deliveryStartedAt,
       stillWanted: gate.inTime,
       markSent: async (info) => { sent ??= info ?? {}; gate.stored(); },
+      ...(ops ? { onceById: true as const } : {}),
+      ...(ops?.inDoubt.length ? { inDoubt: true as const } : {}),
     }), {
       onLateError: (err, late) => state.deps.log[late.level](`a trigger fire ${late.words}`, { jobId: job.id, error: err instanceof Error ? err.message : String(err) }),
     });
@@ -705,6 +715,8 @@ export async function applyTriggerFired(
     result = { status: 'error', error: err instanceof Error ? err.message : String(err), retryable: true };
   }
   const nextTries = ops && !asideOnly ? reportFireOps(ops, result, mayBeOut) : null;
+  // A fire another machine began and left no result for went again (or was set aside): a line for the person, never silent.
+  if (ops && !asideOnly && ops.inDoubt.length && result.status === 'ok') void tellFiresInDoubt(job, ops.inDoubt, result, state.deps.log);
 
   const endedAt = state.deps.nowMs();
   return await locked(state, async () => {
@@ -841,7 +853,7 @@ export async function applyTriggerFired(
       const ranAtMs = Number.isFinite(result.deliveredAtMs) ? result.deliveredAtMs! : endedAt;
       settleClockNext(state, target, { tenure, reportedNext: Number.isFinite(nextRun) ? nextRun : undefined, ranAtMs });
     }
-    stampOwedTries(target, nextTries);
+    stampOwedTries(target, nextTries, ops?.inDoubt);
     if (shouldDelete && state.store) {
       state.store.jobs = state.store.jobs.filter((j) => j.id !== target.id);
     }
@@ -895,6 +907,12 @@ export const FIRE_OP_ATTEMPTS_MAX = 10_000;
 interface FireOps {
   /** The fires to deliver now. */
   go: TriggerFiredEvent[];
+  /**
+   * Fires of `go` another machine began and left no result for (an op of theirs 'unknown' at the witnesses): it
+   * may have delivered them. They go again under their next op id, alone in their try (the same grouping gives the
+   * same message id, which the session queue takes once), and Walnut Health names each. `opId`: the op in doubt.
+   */
+  inDoubt: Array<{ fire: TriggerFiredEvent } & FireDoubt>;
   /** Fires whose op is known already: an earlier holder began or ended it, so it is not delivered again. */
   setAside: TriggerFiredEvent[];
   /** Fires past FIRE_OPS_PER_TRY: left untried, neither recorded nor acked. */
@@ -905,6 +923,9 @@ interface FireOps {
   refused?: string;
 }
 
+/** A fire's op another machine began and left no result for (FireOps.inDoubt); kept with its next try (OwedFire.opDoubt). */
+type FireDoubt = { opId: string; by?: string };
+
 /** A fire's key among one trigger's fires: its epoch and seq. */
 const fireKey = (e: { epoch?: string; seq: number }) => `${e.epoch ?? ''}:${e.seq}`;
 
@@ -913,61 +934,139 @@ const fireKey = (e: { epoch?: string; seq: number }) => `${e.epoch ?? ''}:${e.se
  * reported. A fire whose op ended 'not-sent' (a try that failed before its work was out) is tried under its next id,
  * and so is one an earlier process of this machine registered and never reported (it stopped or died with the try
  * under way) since another machine last led this data: its work, if it went out, went out from this data, where the
- * session queue keeps one row of the try's message id (the same fires give the same id; a replay grouped otherwise
- * may deliver it again, as with the takeover off). One whose op this process holds still ('sending': its try's work may be out) goes on under
- * it, with the same message id, as before. Any other known op is set aside: another machine delivered it, or may have
- * ('unknown' is listed for the person). A refusal for any other reason ends the try: the fires it began are reported
+ * session queue took the try's message id once (onceById; the same fires give the same id; a replay grouped otherwise
+ * may deliver it again, as with the takeover off). One another machine registered and never reported ('unknown':
+ * it began the try and left no result, so its work may be out) is delivered again under its next id too, by the same
+ * message id, which the session queue took once if that machine's delivery reached the data this server started
+ * from (the standby copy carries the queue file); it is marked in doubt (FireOps.inDoubt), goes alone in its try, and
+ * Walnut Health names it. One whose op this process holds still ('sending': its try's work may be out) goes on under
+ * it, with the same message id, as before. Any other known op ('sent', a 'not-sent' last try is tried on) is set
+ * aside: another machine delivered it. A refusal for any other reason ends the try: the fires it began are reported
  * 'not-sent' (nothing went out), and the daemon replays them. A fire its host delivered is only recorded: nothing is
  * sent for it, so it begins nothing.
  */
 async function beginFireOps(jobId: string, fires: readonly TriggerFiredEvent[], begin: (opId: string) => Promise<void>): Promise<FireOps> {
-  const ops: FireOps = { go: [], setAside: [], later: [], begun: [] };
+  const ops: FireOps = { go: [], inDoubt: [], setAside: [], later: [], begun: [] };
   for (const fire of fires) {
     if (isHostDelivery(fire.host)) { ops.go.push(fire); continue; }
     if (ops.begun.length >= FIRE_OPS_PER_TRY) { ops.later.push(fire); continue; }
     const first = triggerFireOpId(jobId, fire);
-    const from = Math.max(fireTriesNotSent.get(first) ?? 1, (fire as OwedFire).opTry ?? 1);
+    const remembered = fireTriesNotSent.get(first);
+    const from = Math.max(remembered?.next ?? 1, (fire as OwedFire).opTry ?? 1);
+    // A doubt an earlier try met stays with the fire: its later tries start past the op in doubt.
+    const was = remembered?.doubt ?? (fire as OwedFire).opDoubt;
+    let doubt: FireOps['inDoubt'][number] | undefined = was ? { fire, ...was } : undefined;
     for (let attempt = from; ; attempt++) {
       const opId = triggerFireOpId(jobId, fire, attempt);
       if (attempt > FIRE_OP_ATTEMPTS_MAX) {
         reportBegunNotSent(ops);
-        return { ...ops, go: [], begun: [], refused: `fire ${opId} was tried ${FIRE_OP_ATTEMPTS_MAX} times under its own op ids: it waits, kept` };
+        return { ...ops, go: [], inDoubt: [], begun: [], refused: `fire ${opId} was tried ${FIRE_OP_ATTEMPTS_MAX} times under its own op ids: it waits, kept` };
       }
       try {
         await begin(opId);
       } catch (err) {
         const known = knownOpState(err);
         if (known === 'not-sent' || knownOpOfEarlierRun(err)) continue;
-        if (known === 'sending') { ops.go.push(fire); ops.begun.push({ fire, opId, attempt, held: true }); break; }
+        if (known === 'unknown') {
+          const by = knownOpBy(err);
+          doubt ??= { fire, opId, ...(by ? { by } : {}) };
+          continue;
+        }
+        if (known === 'sending') { ops.go.push(fire); ops.begun.push({ fire, opId, attempt, held: true }); if (doubt) ops.inDoubt.push(doubt); break; }
         if (known) { ops.setAside.push(fire); fireTriesNotSent.delete(first); break; }
         reportBegunNotSent(ops);
-        return { ...ops, go: [], begun: [], refused: doorRefusalMessage(err) };
+        return { ...ops, go: [], inDoubt: [], begun: [], refused: doorRefusalMessage(err) };
       }
       ops.go.push(fire);
       ops.begun.push({ fire, opId, attempt, held: false });
+      if (doubt) ops.inDoubt.push(doubt);
       break;
     }
   }
-  return ops;
-}
-
-/** A try ended before any delivery: the ops it began itself went nowhere. One an earlier try holds may be out: not reported. */
-function reportBegunNotSent(ops: FireOps): void {
-  for (const b of ops.begun) if (!b.held) { reportOutwardSend(b.opId, 'not-sent'); rememberTry(b.opId, b.attempt + 1); }
+  return ops.inDoubt.length ? inDoubtAlone(ops) : ops;
 }
 
 /**
- * The next try of a fire whose earlier tries this process reported 'not-sent', by the fire's first op id. Memory
- * only; a kept fire carries it in its copy too (OwedFire.opTry), which the standby copy takes to the next holder.
+ * A try with fires in doubt delivers those alone: the message id is the grouping's (fireMessageId), so the fires the
+ * other machine's try carried, delivered together again, meet the id its queue took once; a fire added to them would
+ * make a new id. The other fires wait for a later try (unacked or kept, as past FIRE_OPS_PER_TRY): one this try began
+ * is reported 'not-sent' (nothing of it went out) and goes under its next op id; one an earlier try holds stays held.
  */
-const fireTriesNotSent = new Map<string, number>();
+function inDoubtAlone(ops: FireOps): FireOps {
+  const doubted = new Set(ops.inDoubt.map((d) => d.fire));
+  const wait = ops.go.filter((f) => !doubted.has(f));
+  if (wait.length === 0) return ops;
+  for (const b of ops.begun) if (!doubted.has(b.fire) && !b.held) { reportOutwardSend(b.opId, 'not-sent'); rememberTry(b.opId, b.attempt + 1, doubtOf(ops, b.fire)); }
+  return {
+    ...ops,
+    go: ops.go.filter((f) => doubted.has(f)),
+    begun: ops.begun.filter((b) => doubted.has(b.fire)),
+    later: [...wait, ...ops.later],
+  };
+}
+
+/**
+ * Fires another machine began and left no result for, delivered again here (or set aside: the executor keeps no id
+ * once): one Walnut Health line per try, naming the trigger and each op, so it never happens unseen. The person
+ * checks the target once: if the other machine's delivery landed after the copy this server started from, the target
+ * may have it twice. The op in doubt stays listed as unresolved in `walnut leader status`.
+ */
+async function tellFiresInDoubt(job: CronJob, inDoubt: FireOps['inDoubt'], result: DeliverResult, log: CronServiceState['deps']['log']): Promise<void> {
+  try {
+    const ids = inDoubt.map((d) => d.opId);
+    const machines = [...new Set(inDoubt.map((d) => d.by).filter((b): b is string => !!b))];
+    const from = machines.length ? `the previous machine (${machines.join(', ')})` : 'the previous machine';
+    const where = result.delivered?.sessionId ? ` into session ${result.delivered.sessionId}` : '';
+    const title = result.setAside
+      ? `Trigger "${job.name}": a fire the previous machine began, with no result, was set aside here`
+      : `Trigger "${job.name}": a fire the previous machine began, with no result, was delivered again here`;
+    const body = result.setAside
+      ? `${clauseOf(from)} began delivering trigger ${job.id} (op ${ids.join(', ')}) and left no result before this machine took over. `
+        + `${clauseOf(result.summary ?? 'Its executor keeps no message id once')}, so Walnut did not deliver it again: check whether it ran.`
+      : `${clauseOf(from)} began delivering trigger ${job.id} (op ${ids.join(', ')}) and left no result before this machine took over. `
+        + `Walnut delivered it again${where} under the same message id, which the session queue takes once; `
+        + 'only a delivery that landed after the standby copy this machine started from can show twice there.';
+    const { raiseHealthItem } = await import('../notifications/health-items.js');
+    await raiseHealthItem({
+      kind: 'operation-error', severity: 'warning', title, body,
+      dedupKey: `leader-fire-again:${ids[0]}`, category: 'Leader switch',
+    }, 'leader-switch', { once: true });
+    log.warn(result.setAside ? 'trigger fire in doubt set aside' : 'trigger fire in doubt delivered again', { jobId: job.id, opIds: ids, by: machines });
+  } catch (err) {
+    log.warn('trigger fire in doubt: its Health line could not be raised', { jobId: job.id, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+const clauseOf = (t: string): string => {
+  const x = t.replace(/[.\s]+$/, '');
+  return x.charAt(0).toUpperCase() + x.slice(1);
+};
+
+/** A try ended before any delivery: the ops it began itself went nowhere. One an earlier try holds may be out: not reported. */
+function reportBegunNotSent(ops: FireOps): void {
+  for (const b of ops.begun) if (!b.held) { reportOutwardSend(b.opId, 'not-sent'); rememberTry(b.opId, b.attempt + 1, doubtOf(ops, b.fire)); }
+}
+
+/** The doubt a try met for `fire` (FireOps.inDoubt), without the fire. */
+function doubtOf(ops: FireOps, fire: TriggerFiredEvent): FireDoubt | undefined {
+  const d = ops.inDoubt.find((x) => x.fire === fire);
+  return d ? { opId: d.opId, ...(d.by ? { by: d.by } : {}) } : undefined;
+}
+
+/**
+ * The next try of a fire whose earlier tries this process reported 'not-sent', by the fire's first op id, and the
+ * doubt they met (FireDoubt). Memory only; a kept fire carries both in its copy too (OwedFire.opTry, opDoubt), which
+ * the standby copy takes to the next holder. A fire neither keeps starts from its first op id again after a restart,
+ * and meets its doubt again there.
+ */
+const fireTriesNotSent = new Map<string, { next: number; doubt?: FireDoubt }>();
 const FIRE_TRIES_REMEMBERED = 1_000;
 
-function rememberTry(opId: string, next: number | null): void {
+function rememberTry(opId: string, next: number | null, doubt?: FireDoubt): void {
   const first = opId.replace(/#\d+$/, '');
   fireTriesNotSent.delete(first);
   if (next === null) return;
-  fireTriesNotSent.set(first, next);
+  fireTriesNotSent.set(first, { next, ...(doubt ? { doubt } : {}) });
   if (fireTriesNotSent.size > FIRE_TRIES_REMEMBERED) fireTriesNotSent.delete(fireTriesNotSent.keys().next().value!);
 }
 
@@ -982,9 +1081,15 @@ function reportFireOps(ops: FireOps, result: DeliverResult, mayBeOut: boolean): 
   const next = new Map<string, number>();
   const retry = result.status === 'error' && result.retryable === true;
   for (const b of ops.begun) {
-    if (retry && (mayBeOut || b.held)) { next.set(fireKey(b.fire), b.attempt); continue; }
+    if (retry && (mayBeOut || b.held)) {
+      // Its op stays this process's ('sending'); a doubt it met goes with its next try, which begins under that op again.
+      const doubt = doubtOf(ops, b.fire);
+      if (doubt) rememberTry(b.opId, b.attempt, doubt);
+      next.set(fireKey(b.fire), b.attempt);
+      continue;
+    }
     reportOutwardSend(b.opId, retry ? 'not-sent' : 'sent');
-    rememberTry(b.opId, retry ? b.attempt + 1 : null);
+    rememberTry(b.opId, retry ? b.attempt + 1 : null, doubtOf(ops, b.fire));
     next.set(fireKey(b.fire), b.attempt + 1);
   }
   return next;
@@ -1025,12 +1130,14 @@ function setAsideFires(state: CronServiceState, target: CronJob, fires: readonly
   });
 }
 
-/** The kept copies of fires this try began carry their next try (OwedFire.opTry), so a later holder starts there. */
-function stampOwedTries(target: CronJob, next: ReadonlyMap<string, number> | null): void {
+/** The kept copies of fires this try began carry their next try (OwedFire.opTry) and its doubt (opDoubt), so a later holder starts there. */
+function stampOwedTries(target: CronJob, next: ReadonlyMap<string, number> | null, inDoubt?: FireOps['inDoubt']): void {
   if (!next?.size || !target.state.owedFires) return;
+  const doubts = new Map((inDoubt ?? []).map((d) => [fireKey(d.fire), { opId: d.opId, ...(d.by ? { by: d.by } : {}) }]));
   target.state.owedFires = target.state.owedFires.map((o) => {
     const n = next.get(fireKey(o));
-    return n !== undefined && n > 1 ? { ...o, opTry: n } : o;
+    const doubt = doubts.get(fireKey(o));
+    return n !== undefined && n > 1 ? { ...o, opTry: n, ...(doubt ? { opDoubt: doubt } : {}) } : o;
   });
 }
 /**

@@ -449,6 +449,9 @@ export async function sweepOwedFires(nowMs = Date.now()): Promise<string[]> {
   return tried;
 }
 
+/** Executors whose delivery goes into a session's queue, which takes a message id once (ExecutorRunContext.onceById). */
+const TAKES_ID_ONCE: ReadonlySet<string> = new Set(['session', 'main-agent']);
+
 /** How one trigger's fires reach their routine: the delivery applyTriggerFired runs outside its lock. */
 function fireDelivery(host: string, head: TriggerFiredEvent) {
   return async (job: CronJob, fresh: TriggerFiredEvent[], at: DeliverAt): Promise<DeliverResult> => {
@@ -475,13 +478,24 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
         };
       }
     }
+    // A fire another machine may have delivered already (cron/trigger-apply.ts DeliverAt.inDoubt) goes again only
+    // where its message id is taken once: a session's queue (the session and main-agent executors). Any other
+    // executor launches work that keeps no id, so the fire is set aside there (Walnut Health says which).
+    if (at.inDoubt && !TAKES_ID_ONCE.has(job.executor.type)) {
+      log.cron.warn('trigger fire in doubt set aside: its executor launches work that keeps no message id', { host, jobId: job.id, executor: job.executor.type, seqs: fresh.map((e) => e.seq) });
+      return { status: 'ok' as const, setAside: true as const, summary: `set aside: another machine may have delivered it already, and the ${job.executor.type} executor keeps no message id once` };
+    }
     const { runExecutor } = await import('./registry.js');
     // The same fires get the same id on every try: delivered before a restart lost the mark, the session keeps one.
+    // With the leader switch's automatic takeover on (at.onceById), the queue takes that id once, ever (its fate is in
+    // the queue file, which the standby copy carries): a replay after a restart or a takeover queues nothing.
     // The delivery's gate rides along (cron/trigger-apply.ts): a fire its deadline calls timed out stores nothing.
     return await runExecutor(job, job.executor, message, {
       messageId: fireMessageId(job.id, head.epoch, fresh.map((e) => e.seq)),
       ...(at.stillWanted ? { stillWanted: at.stillWanted } : {}),
       ...(at.markSent ? { markSent: at.markSent } : {}),
+      ...(at.onceById ? { onceById: true as const } : {}),
+      ...(at.inDoubt ? { inDoubt: true as const } : {}),
     });
   };
 }

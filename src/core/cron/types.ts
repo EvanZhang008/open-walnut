@@ -9,9 +9,11 @@ import type { MachineFaultKind, TriggerFiredEvent } from '../../providers/trigge
 /** A fire the server keeps until it is delivered (CronJobState.owedFires): the daemon's event, without a host delivery. */
 /**
  * A fire the server keeps itself. `opTry`: with the leader switch's automatic takeover on, the try its next delivery
- * registers its op id under (cron/trigger-apply.ts triggerFireOpId), so a later holder starts there.
+ * registers its op id under (cron/trigger-apply.ts triggerFireOpId), so a later holder starts there. `opDoubt`: an
+ * earlier try met this fire's op that another machine began and left no result for (its id, and that machine), so its
+ * later tries, which start past that op, still deliver it as a fire in doubt.
  */
-export type OwedFire = Omit<TriggerFiredEvent, 'host'> & { opTry?: number };
+export type OwedFire = Omit<TriggerFiredEvent, 'host'> & { opTry?: number; opDoubt?: { opId: string; by?: string } };
 
 // ── Schedule: three kinds ──
 
@@ -184,6 +186,11 @@ export type ExecutorRunResult = {
    * that knows both (it picks the session and builds the envelope).
    */
   delivered?: { sessionId?: string; text?: string };
+  /**
+   * A trigger fire in doubt (ExecutorRunContext.inDoubt) this executor did not deliver: its only way out keeps no id
+   * once (a launch), so delivering it again could be a second delivery. Recorded as processed; Walnut Health says so.
+   */
+  setAside?: true;
 };
 
 /**
@@ -201,6 +208,18 @@ export interface ExecutorRunContext {
    * queue keeps one row of it while queued, and a resend keeps the line's uuid (session-queue-lines.ts).
    */
   messageId?: string;
+  /**
+   * With the leader switch's automatic takeover on: the receiver takes `messageId` once, ever (the session queue's
+   * 'taken' fate, kept in the queue file, which a standby copy carries; relay-fates.ts MAX_TRIGGER_FATES), not only
+   * while its row is queued. A fire delivered again after a restart or a takeover then queues nothing.
+   */
+  onceById?: true;
+  /**
+   * A trigger fire another machine began and left no result for (its op is 'unknown' at the witnesses): it may have
+   * been delivered already. It goes only where `messageId` is taken once (a session's queue, with `onceById`); an
+   * executor with no such way (a launch) sets it aside (ExecutorRunResult.setAside).
+   */
+  inDoubt?: true;
   parts?: { lead: string; initOutput: string; instructions: string };
   /** The scheduled slot this run stands for (absent for Run now): keys the run's one message (routine-run-ids.ts). */
   slotMs?: number;
@@ -609,7 +628,7 @@ export type CronServiceDeps = {
   broadcastCronNotification: (text: string, jobName: string, opts?: { agentWillRespond?: boolean }) => Promise<void>;
   queueCronNotificationForAgent?: (text: string, jobName: string) => void;
   /** Deliver to the main agent: the CURRENT Main task (routines/main-target.ts). `job` names the run. */
-  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: CronJob, ctx?: ExecutorRunContext) => Promise<void>;
+  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: CronJob, ctx?: ExecutorRunContext) => Promise<void | { setAside?: true }>;
   /** `markSent`: called when the run's session is launched (ExecutorRunContext.markSent). */
   runIsolatedAgentJob: (params: { job: CronJob; message: string; markSent?: ExecutorRunContext['markSent'] }) => Promise<{
     status: 'ok' | 'error';

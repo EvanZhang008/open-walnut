@@ -222,6 +222,7 @@ export async function enqueueMessage(
   if (outcome.refused) throw new DemoAdmissionClosedError();
   if (outcome.ranAlready) {
     log.session.info('message enqueue skipped: this queue took the id once already', { sessionId, messageId: msg.id });
+    ranAlreadyRows.add(msg);
     return msg;
   }
   if (outcome.existing) {
@@ -240,6 +241,9 @@ export async function enqueueMessage(
   if (!outcome.spooled && spool.spoolMayHoldRows()) void spool.drainQueueSpool().catch(() => 0);
   return msg;
 }
+
+/** Rows enqueueMessage returned without storing: an `onceById` id this queue took once already (sendMessageToSession). */
+const ranAlreadyRows = new WeakSet<QueuedMessage>();
 
 type EnqueueOutcome = { queueDepth: number; existing: QueuedMessage | null; refused?: true; ranAlready?: true; spooled?: true };
 
@@ -352,6 +356,12 @@ export async function sendMessageToSession(
     stopFence?: string | null;
     /** A phone message relayed by the companion (DaemonConnection): its fate goes with its row. */
     relayTaken?: boolean;
+    /**
+     * With `messageId`: this queue takes the id once, ever (enqueueMessage `onceById`). A send of an id it took
+     * already stores nothing and tells no one (no session send, no queued row in the panel); `onStored` is still
+     * called, since what it sent is durable (it ran, or is queued). A trigger fire under the leader switch's takeover.
+     */
+    onceById?: boolean;
     /** A resend of a line that already went out keeps its uuid (see QueuedMessage.lineUuid). */
     lineUuid?: string;
     /** Answers a pending permission prompt although no person typed it (a leader answering its worker's question). */
@@ -554,6 +564,7 @@ export async function sendMessageToSession(
         ...(opts?.stopFence !== undefined ? { stopFence: opts.stopFence } : {}),
         ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),
         ...(opts?.relayTaken ? { relayTaken: true } : {}),
+        ...(opts?.onceById && opts.messageId ? { onceById: true } : {}),
         ...(opts?.lineUuid ? { lineUuid: opts.lineUuid } : {}),
         ...(opts?.closesPrompt || isPersonSendSource(opts?.source) ? { closesPrompt: true } : {}),
         ...(queueSentBy(opts?.source) ? { sentBy: queueSentBy(opts?.source) } : {}),
@@ -568,6 +579,17 @@ export async function sendMessageToSession(
       // Held rows this send put back in line go out on their own.
       if (released?.count) coldHold.sendReleased(sessionId, released);
       throw err;
+    }
+    if (ranAlreadyRows.has(msg)) {
+      // Taken once already (it ran, or went): nothing is stored and nothing is told; the notes this send would have carried wait.
+      await tellCarried('');
+      if (released?.count) coldHold.sendReleased(sessionId, released);
+      dropMarks();
+      stored = true;
+      if (opts?.onStored) {
+        try { opts.onStored(msg); } catch (err) { log.session.warn('onStored hook threw', { sessionId, messageId: msg.id, error: err instanceof Error ? err.message : String(err) }); }
+      }
+      return msg;
     }
     stored = true;
     if (opts?.onStored) {

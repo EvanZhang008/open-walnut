@@ -3061,16 +3061,35 @@ line that the slot ran, and its successor, which the witnesses let run it, runs 
 A trigger's fire registers the same way (`<trigger>:<epoch>:<seq>`, `cron/trigger-apply.ts applyTriggerFired`),
 each fire of a batch on its own: the daemon replays a fire whose ack never reached it (the old leader killed after
 it delivered), and the new leader's copy has no record of it, so the op id is what keeps it from a second delivery.
-A fire whose op another machine began is set aside: recorded as that machine's run and acked, never delivered. A
+A fire whose op another machine sent is set aside: recorded as that machine's run and acked, never delivered. A
+fire whose op another machine began and left no result for (outcome unknown: it may or may not have gone out) is
+delivered again under its next op id, by the same message id (`fireMessageId`: the trigger, the epoch and the fires'
+seqs, the same on every try of the same fires), and Walnut Health says so in one line naming the trigger, each op id
+and the machine that began it ("a fire the previous machine began, with no result, was delivered again here"). With
+the takeover on every trigger fire goes into a session's queue by its id once (`onceById`): the queue writes a 'taken'
+record of the id in the same write as the row, and a later send of that id, after the row ran, stores nothing and
+starts no turn. That record lives in the queue file (`session-message-queue.json`, leader data, so a standby copy
+carries it and a restart keeps it): a delivery the old leader made before the copy the new one started from is
+deduped there. Its size has a cap of its own: at most 1000 trigger fire ids (`relay-fates.ts MAX_TRIGGER_FATES`, the
+oldest dropped first, about 55 bytes each, so about 55 KB), each kept 24 hours (`FATE_HORIZON_MS`), apart from the
+phone messages' 2000. Fires in doubt go alone in their try (a fire beside them waits for the next try, under its
+next op id), so the old leader's grouping is met again. What this does not catch: a delivery the old leader made
+after the copy the new one started from (that queue file never reached it; a session the host itself judges still
+takes the id once there, on the host's own data), and a replay grouped otherwise than the old leader's try (a new
+message id, so the fire is delivered once more; with the takeover off a replay grouped otherwise is delivered again
+the same way). An executor that launches work instead of queueing into a session (`claude-code`, `walnut-agent`,
+`watcher`, a `main-agent` fire for the agent's next turn, a `session` fire whose task has no session) keeps no id once:
+a fire in doubt is set aside there, recorded and acked, and the Health line says it was set aside, for the person to
+check whether it ran. The op in doubt stays listed as outcome unknown in `walnut leader status`. A
 try that failed before its work was out is reported not sent, and the next try takes the fire's next op id (`#2`,
 `#3`, ...; a kept fire's copy names its next one, `opTry`), so a failing delivery is still retried, here or on the new
 leader. A try whose work may be out (its 2 minute deadline passed, its message still being stored) reports nothing:
 this server's retry goes on under the same op id and message id, and another machine sets it aside (listed as
 outcome unknown). An op an earlier process of the same machine began and never reported (a restart in the middle
 of a try) is passed for the next id, when no other machine led this data since (`cache/leader-op-runs.json`, which a
-copy carries): the fire went out, if at all, from this very data, whose session queue keeps one row of the try's
-message id (the same fires give the same id; a replay grouped otherwise may deliver one again, as with the takeover
-off). After a takeover and a switch back that op is another machine's data's, and is set aside. One try begins at most 50 fires (the rest wait, unacked or kept), and a
+copy carries): the fire went out, if at all, from this very data, whose session queue took the try's message id
+once (the same fires give the same id; a replay grouped otherwise may deliver one again, as with the takeover
+off). After a takeover and a switch back that op is another machine's data's: it is a fire in doubt, as above. One try begins at most 50 fires (the rest wait, unacked or kept), and a
 proposal carries at most 200 op ids (`permit/ops.ts changes`; the rest ride the next renews), so a backlog never
 makes a record the witnesses refuse. With the takeover on, the claim, the delivery's backstop, the
 owed fires' sweep and a Run of a check ask the doors' query, which writes no line, so the begin is the fire's one

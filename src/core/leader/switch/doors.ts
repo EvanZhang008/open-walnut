@@ -684,3 +684,10 @@ export function knownOpState(err: unknown): KnownOpState | null {
 export function knownOpOfEarlierRun(err: unknown): boolean {
   return knownOpState(err) === 'unknown' && (err as { opEarlierRun?: unknown }).opEarlierRun === true
 }
+
+/** The machine that registered an op a begin was refused as 'unknown' for, when the witnesses' record names it. */
+export function knownOpBy(err: unknown): string | undefined {
+  if (knownOpState(err) !== 'unknown') return undefined
+  const by = (err as { opBy?: unknown }).opBy
+  return typeof by === 'string' && by ? by : undefined
+}
