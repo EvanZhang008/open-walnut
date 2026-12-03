@@ -10,6 +10,25 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createDaemonRuntime, type DaemonFrame } from '../../../src/providers/daemon-standalone.ts'
 
+// Every timer the runtimes arm and neither fire nor clear, with its delay: one left behind holding the
+// process (hasRef) ends it only once it runs out, so the test reads their delays here, not a clock.
+const held = new Map<unknown, number>()
+const { setTimeout: realSetTimeout, clearTimeout: realClearTimeout, setInterval: realSetInterval, clearInterval: realClearInterval } = globalThis
+globalThis.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+  const h: unknown = realSetTimeout((...a: unknown[]) => { held.delete(h); fn(...a) }, ms, ...args)
+  held.set(h, ms ?? 0)
+  return h
+}) as typeof setTimeout
+globalThis.setInterval = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+  const h = realSetInterval(fn, ms, ...args)
+  held.set(h, ms ?? 0)
+  return h
+}) as typeof setInterval
+globalThis.clearTimeout = ((h: Parameters<typeof clearTimeout>[0]) => { held.delete(h); realClearTimeout(h) }) as typeof clearTimeout
+globalThis.clearInterval = ((h: Parameters<typeof clearInterval>[0]) => { held.delete(h); realClearInterval(h) }) as typeof clearInterval
+const timersHolding = (): number[] =>
+  [...held].filter(([h]) => typeof (h as { hasRef?: () => boolean }).hasRef !== 'function' || (h as { hasRef: () => boolean }).hasRef()).map(([, ms]) => ms)
+
 const root = process.argv[2]!
 fs.mkdirSync(root, { recursive: true })
 
@@ -137,5 +156,6 @@ out.stopB = await b.runtime.stop()
 out.bClosedByDaemon = b.closedByDaemon()
 out.exitCalls = [a.exited(), b.exited()]
 out.after = processState()
+out.timersHolding = timersHolding()
 process.stdout.write(JSON.stringify(out) + '\n')
 // No process.exit: the process ends once nothing of the runtimes is left.

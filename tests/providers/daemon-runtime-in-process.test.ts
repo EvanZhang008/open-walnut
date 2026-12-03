@@ -34,8 +34,6 @@ describe.skipIf(!BUN)('two daemon runtimes in one process', () => {
   it('stay apart, leave the process as they found it, and end with stop()', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'daemon-two-runtimes-'))
     roots.push(root)
-    const startedAt = performance.now()
-    let printedAt = startedAt
     const { stdout, code } = await new Promise<{ stdout: string; code: number | null }>((resolve) => {
       // The fixture never calls process.exit: it ends only once the runtimes left nothing behind.
       // Never killed on a timer: a runtime that kept the process alive hangs it past the test's own
@@ -43,16 +41,16 @@ describe.skipIf(!BUN)('two daemon runtimes in one process', () => {
       const child = spawn(BUN!, [FIXTURE, root], { stdio: ['ignore', 'pipe', 'ignore'] })
       running.push(child)
       let out = ''
-      child.stdout!.on('data', (c) => { out += String(c); printedAt = performance.now() })
+      child.stdout!.on('data', (c) => { out += String(c) })
       child.on('close', (exit) => resolve({ stdout: out, code: exit }))
     })
     expect(code).toBe(0)
-    // It ends right after its last line (both stopped by then), not on some timer of theirs
-    // running out later: the time from that line to its end is well under the time the whole
-    // run took to get there, on this machine now.
-    const work = printedAt - startedAt
-    expect(performance.now() - printedAt).toBeLessThan(work)
     const out = JSON.parse(stdout.trim().split('\n').pop()!)
+    // It ends soon after its last line (both stopped by then), not on some long timer of theirs
+    // running out later: what still holds the process once both stopped is the short tail of the
+    // stop itself (2026-12-03: the reap's 2 s SIGKILL grace, a log write's 2 s deadline, a 250 ms
+    // CPU sample), read as the delays those timers were armed with, never as a time measured.
+    expect(Math.max(0, ...out.timersHolding)).toBeLessThanOrEqual(2_000)
 
     // Each runtime is its own daemon: its dir, its port, its instance id, the process's pid.
     expect(out.ports.map((p: { kind: string }) => p.kind)).toEqual(['started', 'started'])
