@@ -315,6 +315,7 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
   'core/routines/trigger-events.ts#claimFire': /claimBatched\(/,
   'core/routines/trigger-events.ts#deliverFires': /applyTriggerFired\(/,
   'core/routines/trigger-events.ts#sweepOwedFires': /applyTriggerFired\(/,
+  'core/cron/trigger-apply.ts#applyTriggerFired': /deliver\(job, fresh/,
   'providers/daemon-connection.ts#pushTriggersOnce': /\.send\('triggers\.configure'/,
   'core/plugin-jobs/manager.ts#reconcileOnce': /handle\.send\(|uploadFile\(/,
   'providers/service-set-move-checks.ts#dropWalnutScope': /sendOff\(link, '(triggers|jobs)'/,
@@ -418,7 +419,8 @@ describe('every door function checks the door (source)', () => {
     delete begun['core/leader/switch/doors.ts']
     expect(Object.keys(begun).filter((f) => !files.has(f)), 'a new op-id send: list its door with opIds: true').toEqual([])
     // A routine's scheduled slot begins its op only with the automatic takeover on (doors.ts registersOps).
-    expect(begun).toEqual({ 'integrations/mail/sends.ts': 1, 'core/cron/timer.ts': 1, 'core/plugins/outward-send.ts': 1 })
+    // A trigger's fire too (cron/trigger-apply.ts applyTriggerFired).
+    expect(begun).toEqual({ 'integrations/mail/sends.ts': 1, 'core/cron/timer.ts': 1, 'core/plugins/outward-send.ts': 1, 'core/cron/trigger-apply.ts': 1 })
   })
 
   it('reads code the way the checks above need it', () => {

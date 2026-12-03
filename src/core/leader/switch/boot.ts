@@ -339,10 +339,10 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   }
   const started = rt
   current = { runtime: started, machine: id, trial: started.decision.kind === 'trial', ...(takeoverOn ? { takeover: true } : {}) }
-  // With the automatic takeover a routine's slot is registered too (doors.ts setRegisteredOpKinds): never run twice.
+  // With the automatic takeover a routine's slot and a trigger's fire are registered too (doors.ts setRegisteredOpKinds): never run twice.
   const doors = await import('./doors.js')
   doors.setPermitMounted(true)
-  doors.setRegisteredOpKinds(takeoverOn ? ['cron-fire'] : [])
+  doors.setRegisteredOpKinds(takeoverOn ? ['cron-fire', 'trigger-fire'] : [])
   // A leader's handovers take its hosts along (host-follow-steps.ts); a trial start hands nothing over, nor a stand-down.
   if (!current.trial && !standingDown) (await import('./handover-host-steps.js')).setHandoverHostSteps((await import('./host-follow-steps.js')).hostFollowSteps)
   // Way c over this server's door too: a host that dialed it answers its witness on that socket.

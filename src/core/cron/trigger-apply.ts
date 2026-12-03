@@ -25,6 +25,7 @@ import {
   TRIGGER_CHECK_LOG_MAX, TRIGGER_FIRE_LOG_MAX,
 } from './trigger-audit.js';
 import { checkErrorText, isTimeLimitError, timeLimitSeconds } from './trigger-time-limit.js';
+import { beginOutwardSend, doorRefusalMessage, knownOpState, registersOps, reportOutwardSend } from '../leader/switch/doors.js';
 
 /** A fire's delivery must not hang the socket handler that started it. */
 const DELIVER_TIMEOUT_MS = 2 * 60_000;
@@ -619,12 +620,13 @@ export async function applyTriggerFired(
   });
 
   if ('found' in phase1) return { found: false, duplicate: false, delivered: false, retry: false };
-  const { duplicateSeqs, supersededSeqs, heldSeqs } = phase1;
-  const skipped = {
-    duplicateSeqs,
+  const { supersededSeqs, heldSeqs } = phase1;
+  const skippedWith = (setAside: readonly TriggerFiredEvent[] = []) => ({
+    duplicateSeqs: [...phase1.duplicateSeqs, ...setAside.map((e) => e.seq)],
     ...(supersededSeqs.length ? { supersededSeqs } : {}),
     ...(heldSeqs.length ? { heldSeqs } : {}),
-  };
+  });
+  let skipped = skippedWith();
   if ('duplicate' in phase1) {
     return { found: true, duplicate: true, delivered: false, retry: false, jobName: phase1.job.name, ...skipped };
   }
@@ -645,7 +647,18 @@ export async function applyTriggerFired(
     };
   }
 
-  const { job, fresh } = phase1;
+  const { job } = phase1;
+  // The leader switch's automatic takeover on (doors.ts registersOps): each fire's op id goes to the witnesses before
+  // it is delivered, so a fire the old leader began after the copy this server started from is set aside here, never
+  // delivered twice. The fire's one door: no check that writes a passing line comes before it (trigger-events.ts).
+  const ops = registersOps('trigger-fire')
+    ? await beginFireOps(job.id, phase1.fresh, (opId) => beginOutwardSend('trigger-fire', opId))
+    : null;
+  if (ops) {
+    skipped = skippedWith(ops.setAside);
+    if (ops.refused !== undefined || ops.go.length === 0) return await settleUnbegun(state, job, ops, skipped);
+  }
+  const fresh = ops ? ops.go : phase1.fresh;
   const identity = fresh[0];
   const startedAt = newestAt(fresh, state.deps.nowMs());
   const firstAtMs = Math.min(...fresh.map((e) => (Number.isFinite(e.atMs) ? e.atMs : startedAt)));
@@ -655,6 +668,7 @@ export async function applyTriggerFired(
   // records it, so the model and the human are told the same thing.
   const deliveryStartedAt = state.deps.nowMs();
   let result: DeliverResult;
+  let mayBeOut = false;
   try {
     // The deadline ends only a delivery that stored nothing yet: a fire whose message is on its way
     // to the disk is answered by its delivery, never "timed out" while it lands all the same
@@ -673,13 +687,16 @@ export async function applyTriggerFired(
       result = { status: 'ok', summary: sent?.summary ?? 'Sent', ...(sent?.sessionId ? { delivered: { sessionId: sent.sessionId } } : {}) };
     } else if (outcome.status === 'timed_out') {
       result = { status: 'error', error: 'trigger delivery timed out', retryable: true };
+      mayBeOut = true;
     } else {
       // Its store is still under way: the retry meets the fire's own id (the queue keeps one row of it).
       result = { status: 'error', error: 'trigger delivery unconfirmed: its message is still being stored', retryable: true };
+      mayBeOut = true;
     }
   } catch (err) {
     result = { status: 'error', error: err instanceof Error ? err.message : String(err), retryable: true };
   }
+  if (ops) reportFireOps(ops.begun, result, mayBeOut);
 
   const endedAt = state.deps.nowMs();
   return await locked(state, async () => {
@@ -777,6 +794,7 @@ export async function applyTriggerFired(
     }
     const freshSeqs = fresh.map((e) => e.seq);
     let owedSeqs: number[] | undefined;
+    if (ops?.setAside.length) setAsideFires(target, ops.setAside);
     if (retry) {
       // Not recorded as processed: the replay must pass the dedup again.
       const seqs = [...new Set([...chainSeqs, ...freshSeqs])].sort((a, b) => a - b);
@@ -845,6 +863,132 @@ export async function applyTriggerFired(
       seq: identity.seq,
       ...(recovered ? { recovered } : {}),
     };
+  });
+}
+
+/**
+ * The op id one fire registers with the witnesses when the automatic takeover is on: its trigger, the daemon's epoch
+ * and seq (the fire's identity, as the dedup window keys it), and from the second try on the try's number. A fire
+ * is the same fire whichever batch carries it, so each fire of a batch has its own op id.
+ */
+export function triggerFireOpId(jobId: string, fire: { epoch?: string; seq: number }, attempt = 1): string {
+  return `${jobId}:${fire.epoch ?? ''}:${fire.seq}${attempt > 1 ? `#${attempt}` : ''}`;
+}
+
+/** Tries of one fire under their own op ids: past this a fire is set aside (it failed every hour for over a month). */
+export const FIRE_OP_ATTEMPTS_MAX = 1_000;
+
+interface FireOps {
+  /** The fires to deliver now. */
+  go: TriggerFiredEvent[];
+  /** Fires whose op is known already: an earlier holder (or an earlier process here) began or ended it. */
+  setAside: TriggerFiredEvent[];
+  /** The op ids this try holds, to report once the delivery ends. */
+  begun: string[];
+  /** The witnesses took no begin (no permission, no majority): nothing is delivered now. */
+  refused?: string;
+}
+
+/**
+ * Begin each fire's op (triggerFireOpId). A fire whose op ended 'not-sent' (a try that failed before its work was
+ * out) is tried under its next id. One whose op this process holds still ('sending': its try's work may be out, so
+ * the retry carries the same message id, as before) goes on under it. Any other known op is set aside: the old
+ * leader delivered it, or may have ('unknown' is listed for the person). A refusal for any other reason ends the
+ * try: the fires it began are reported 'not-sent' (nothing went out), and the daemon replays them.
+ * A fire its host delivered is only recorded: nothing is sent for it, so it begins nothing.
+ */
+async function beginFireOps(jobId: string, fires: readonly TriggerFiredEvent[], begin: (opId: string) => Promise<void>): Promise<FireOps> {
+  const ops: FireOps = { go: [], setAside: [], begun: [] };
+  /** Ops an earlier try of this process holds still: their work may be out, so a refusal now reports nothing of them. */
+  const held = new Set<string>();
+  for (const fire of fires) {
+    if (isHostDelivery(fire.host)) { ops.go.push(fire); continue; }
+    const first = triggerFireOpId(jobId, fire);
+    // The tries this process saw end 'not-sent' are skipped: each refused begin writes a door line.
+    for (let attempt = fireTriesNotSent.get(first) ?? 1; ; attempt++) {
+      const opId = triggerFireOpId(jobId, fire, attempt);
+      try {
+        await begin(opId);
+      } catch (err) {
+        const known = knownOpState(err);
+        if (known === 'not-sent' && attempt < FIRE_OP_ATTEMPTS_MAX) continue;
+        if (known === 'sending') { ops.go.push(fire); ops.begun.push(opId); held.add(opId); break; }
+        if (known) { ops.setAside.push(fire); fireTriesNotSent.delete(first); break; }
+        for (const id of ops.begun) if (!held.has(id)) { reportOutwardSend(id, 'not-sent'); rememberTry(id, true); }
+        return { go: [], setAside: ops.setAside, begun: [], refused: doorRefusalMessage(err) };
+      }
+      ops.go.push(fire);
+      ops.begun.push(opId);
+      break;
+    }
+  }
+  return ops;
+}
+
+/**
+ * The next try of a fire whose earlier tries this process reported 'not-sent', by the fire's first op id. Memory
+ * only: a new process walks the tries again from the first (the witnesses and the data say each 'not-sent').
+ */
+const fireTriesNotSent = new Map<string, number>();
+const FIRE_TRIES_REMEMBERED = 1_000;
+
+function rememberTry(opId: string, notSent: boolean): void {
+  const m = /^(.*?)(?:#(\d+))?$/.exec(opId);
+  if (!m) return;
+  const first = m[1]!;
+  if (!notSent) { fireTriesNotSent.delete(first); return; }
+  fireTriesNotSent.delete(first);
+  fireTriesNotSent.set(first, Number(m[2] ?? 1) + 1);
+  if (fireTriesNotSent.size > FIRE_TRIES_REMEMBERED) fireTriesNotSent.delete(fireTriesNotSent.keys().next().value!);
+}
+
+/**
+ * A try's ops once its delivery ended. Delivered, or refused for good (recorded, never tried again): 'sent'. Failed
+ * before its work was out (the executor said so, or threw before it marked anything sent): 'not-sent', so the next
+ * try, here or on a later holder, takes the fire's next op id. A try whose work may be out (its deadline passed, its
+ * store under way) reports nothing: this process's retry goes on under the same op id and message id; a later
+ * holder sets it aside.
+ */
+function reportFireOps(begun: readonly string[], result: DeliverResult, mayBeOut: boolean): void {
+  const retry = result.status === 'error' && result.retryable === true;
+  if (retry && mayBeOut) return;
+  for (const opId of begun) {
+    reportOutwardSend(opId, retry ? 'not-sent' : 'sent');
+    rememberTry(opId, retry);
+  }
+}
+
+/** Fires set aside (their op is known): recorded as processed, so they are acked and never delivered again here. */
+function setAsideFires(target: CronJob, fires: readonly TriggerFiredEvent[]): void {
+  for (const e of fires) recordFireSeq(target.state, e);
+  const left = (target.state.owedFires ?? []).filter((o) => !fires.some((e) => sameFire(o, e)));
+  target.state.owedFires = left.length > 0 ? left : undefined;
+}
+
+/**
+ * A try that delivers nothing after its begins: every fire set aside, or the witnesses took no begin. The running
+ * marker goes and the set-aside fires are recorded; a refused try counts no attempt (the daemon replays it, unacked).
+ */
+async function settleUnbegun(
+  state: CronServiceState, job: CronJob, ops: FireOps, skipped: Pick<TriggerFiredApplied, 'duplicateSeqs' | 'supersededSeqs' | 'heldSeqs'>,
+): Promise<TriggerFiredApplied> {
+  return await locked(state, async () => {
+    await ensureLoaded(state, { forceReload: true, skipRecompute: true });
+    const target = state.store?.jobs.find((j) => j.id === job.id) ?? job;
+    if (!target.state) target.state = {};
+    target.state.runningAtMs = undefined;
+    if (ops.setAside.length) {
+      setAsideFires(target, ops.setAside);
+      state.deps.log.info('trigger fires set aside: their op is known at the witnesses (an earlier holder began them)', {
+        jobId: target.id, seqs: ops.setAside.map((e) => e.seq),
+      });
+    }
+    await persist(state);
+    emit(state, { jobId: target.id, action: 'finished', status: 'skipped', summary: ops.refused ?? 'every fire was set aside', runAtMs: state.deps.nowMs() });
+    if (ops.refused !== undefined) {
+      return { found: true, duplicate: false, delivered: false, retry: true, waiting: true, jobName: target.name, error: ops.refused, ...skipped };
+    }
+    return { found: true, duplicate: true, delivered: false, retry: false, jobName: target.name, ...skipped };
   });
 }
 

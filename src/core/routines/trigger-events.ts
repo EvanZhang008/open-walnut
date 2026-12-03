@@ -35,7 +35,7 @@
 import {
   FIRE_BUDGET_WINDOW_MS, MAX_FIRES_PER_DAY_DEFAULT, fireMessageId, isHostDelivery,
 } from '../../providers/trigger-check-core.js';
-import { leaderPermitActive, outwardDoorRefusal } from '../leader/switch/doors.js';
+import { leaderPermitActive, outwardDoorRefusal, outwardDoorsOpen, registersOps } from '../leader/switch/doors.js';
 import type {
   HostDelivery, TriggerCheckedEvent, TriggerClaimReply, TriggerEvent, TriggerFiredEvent,
 } from '../../providers/trigger-check-core.js';
@@ -49,6 +49,12 @@ import { promptOf } from './trigger-push.js';
 import { HOST_TRIGGER_ID_RE } from './host-trigger-id.js';
 
 export { promptOf };
+
+/**
+ * Why a fire waits when the doors are closed and its begin is its door (the automatic takeover on): the query that
+ * asked writes no line, so it has no refusal's words of its own.
+ */
+const NOT_PERMITTED_NOW = 'this machine may not act now (it does not hold the write permission)';
 
 /** The daemon arbitrates delivery (claims, host delivery). */
 export const TRIGGER_CLAIM_CAPABILITY = 'trigger-claim-v1';
@@ -322,8 +328,11 @@ async function deliverFires(host: string, batch: TriggerFiredEvent[]): Promise<v
   const seqs = batch.map((e) => e.seq);
   // The outward door again, at delivery: claimFire asked it when the fire arrived, and the
   // permission may have gone since. A refused batch is not acked: the daemon replays it.
+  // With the automatic takeover on each fire's begin is its door (cron/trigger-apply.ts): asked without a passing line.
   if (leaderPermitActive()) {
-    const refused = outwardDoorRefusal('trigger-fire', fireMessageId(head.id, head.epoch, seqs));
+    const refused = registersOps('trigger-fire')
+      ? (outwardDoorsOpen() ? null : NOT_PERMITTED_NOW)
+      : outwardDoorRefusal('trigger-fire', fireMessageId(head.id, head.epoch, seqs));
     if (refused) {
       log.cron.info('trigger.fired left for the daemon to replay: this server may not deliver it now', { host, jobId: head.id, seqs, why: refused });
       return;
@@ -406,7 +415,9 @@ export async function sweepOwedFires(nowMs = Date.now()): Promise<string[]> {
     const events = owed.filter((e) => (e.epoch ?? '') === (epoch ?? '')).map((e) => ({ ...e, type: 'trigger.fired' as const }));
     // The outward door, as for a daemon's fire: a server that may not deliver now leaves them kept.
     if (leaderPermitActive()) {
-      const refused = outwardDoorRefusal('trigger-fire', fireMessageId(job.id, epoch, events.map((e) => e.seq)));
+      const refused = registersOps('trigger-fire')
+        ? (outwardDoorsOpen() ? null : NOT_PERMITTED_NOW)
+        : outwardDoorRefusal('trigger-fire', fireMessageId(job.id, epoch, events.map((e) => e.seq)));
       if (refused) {
         log.cron.info('kept trigger fires left for later: this server may not deliver them now', { jobId: job.id, why: refused });
         continue;
@@ -583,9 +594,12 @@ const recordedHostTriggers = new Set<string>();
 
 async function claimFire(host: string, event: TriggerFiredEvent): Promise<FireVerdict> {
   // The outward door, before any claim: a machine without the write permission neither claims
-  // nor acks, so the daemon replays the fire to whichever server holds it.
+  // nor acks, so the daemon replays the fire to whichever server holds it. With the automatic
+  // takeover on the fire's begin is its door (cron/trigger-apply.ts): asked here without a passing line.
   if (leaderPermitActive()) {
-    const refused = outwardDoorRefusal('trigger-fire', fireMessageId(event.id, event.epoch, [event.seq]));
+    const refused = registersOps('trigger-fire')
+      ? (outwardDoorsOpen() ? null : NOT_PERMITTED_NOW)
+      : outwardDoorRefusal('trigger-fire', fireMessageId(event.id, event.epoch, [event.seq]));
     if (refused) return { kind: 'wait', reason: refused };
   }
   if (isHostDelivery(event.host)) return { kind: 'host', host: event.host };

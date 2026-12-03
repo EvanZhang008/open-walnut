@@ -23,7 +23,7 @@ import { ensureLoaded, persist, warnIfDisabled } from './store.js';
 import { armTimer, cronFireOpId, emit, executeJob, findDueJobs, locked, replayGuardOf, settleSentRuns, slotRegisters, stopTimer } from './timer.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { flushRoutineChecks } from './trigger-apply.js';
-import { leaderPermitActive, outwardDoorRefusal, outwardDoorsOpen } from '../leader/switch/doors.js';
+import { leaderPermitActive, outwardDoorRefusal, outwardDoorsOpen, registersOps } from '../leader/switch/doors.js';
 import { CronJobChangedError, cronJobRevision } from './job-revision.js';
 
 export async function start(state: CronServiceState): Promise<void> {
@@ -349,8 +349,10 @@ export async function remove(state: CronServiceState, id: string) {
  */
 async function relayCheckRun(job: CronJob) {
   // The outward door before the daemon is asked: the check's fire would come back to a server
-  // that may not act on it, so a machine without the write permission does not start it.
-  if (leaderPermitActive() && outwardDoorRefusal('trigger-fire', `run:${job.id}`)) {
+  // that may not act on it, so a machine without the write permission does not start it. With the
+  // automatic takeover on the fire it brings back has its own door, its begin (trigger-apply.ts):
+  // this asks without a line that an operation passed.
+  if (leaderPermitActive() && (registersOps('trigger-fire') ? !outwardDoorsOpen() : outwardDoorRefusal('trigger-fire', `run:${job.id}`))) {
     return { ok: true, ran: false, reason: 'not-permitted' as const };
   }
   const host = job.check?.host || '__local__';

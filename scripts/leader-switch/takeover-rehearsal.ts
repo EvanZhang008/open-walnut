@@ -51,11 +51,12 @@ export const TAKEOVER_ON = { enabled: true, after_s: AFTER_S, max_behind_s: 300 
 const ONE_OPERATION = new Set(['mail-send', 'mail-unsubscribe', 'cron-fire', 'trigger-fire'])
 /**
  * Kinds whose op id goes to the witnesses before the operation runs (doors.ts registersOps): mail sends always, a
- * routine's scheduled slot with the takeover on (boot.ts setRegisteredOpKinds). Their door's check line (mayAct, no
- * `why`) only says a send would pass; the operation runs after its `send` line (runtime.ts beginSend; cron/timer.ts
- * executeJob, mail/sends.ts), and a refusal in between (no majority took the op id) releases it unrun.
+ * routine's scheduled slot and a trigger's fire with the takeover on (boot.ts setRegisteredOpKinds). Their door's check
+ * line (mayAct, no `why`) only says a send would pass; the operation runs after its `send` line (runtime.ts beginSend;
+ * cron/timer.ts executeJob, cron/trigger-apply.ts applyTriggerFired, mail/sends.ts), and a refusal in between (no
+ * majority took the op id) releases it unrun.
  */
-const REGISTERED = new Set(['mail-send', 'cron-fire'])
+const REGISTERED = new Set(['mail-send', 'cron-fire', 'trigger-fire'])
 
 /**
  * The operations one machine's lines say passed a door, and its checks a refusal ended before any send. Read

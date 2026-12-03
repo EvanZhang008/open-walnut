@@ -100,10 +100,11 @@ export const OUTWARD_DOORS: readonly OutwardDoor[] = [
   { kind: 'cron-fire', file: 'core/cron/timer.ts', fn: 'armTimer', onRefusal: 'polls once a minute, and ticks the moment the doors open' },
   { kind: 'cron-fire', file: 'core/cron/ops.ts', fn: 'run', onRefusal: "returns { ok: true, ran: false, reason: 'not-permitted' } before the slot is marked running" },
   { kind: 'cron-fire', file: 'core/cron/timer.ts', fn: 'executeJob', opIds: true, onRefusal: "backstop: releases the running marker, the slot stays due; a Run answers ran: false, 'not-permitted'. With the automatic takeover on (registersOps) a scheduled slot begins op <job>:<slot> first, its one door (timer.ts slotRegisters: no check line before it): a known op (the old leader ran it, or may have) sets the slot aside, never run twice" },
-  { kind: 'trigger-fire', file: 'core/cron/ops.ts', fn: 'relayCheckRun', onRefusal: "a Run of a check asks no daemon: { ok: true, ran: false, reason: 'not-permitted' }" },
-  { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'claimFire', onRefusal: "returns a 'wait' verdict: not claimed, not acked, the daemon replays it" },
-  { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'deliverFires', onRefusal: 'nothing runs and nothing is acked: the daemon replays it' },
-  { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'sweepOwedFires', onRefusal: 'nothing runs: the fires stay kept on the trigger (owedFires) for the next lap of a server that may deliver' },
+  { kind: 'trigger-fire', file: 'core/cron/ops.ts', fn: 'relayCheckRun', onRefusal: "a Run of a check asks no daemon: { ok: true, ran: false, reason: 'not-permitted' }. With the automatic takeover on it asks the query (outwardDoorsOpen): the fire it brings back has its own door, its begin" },
+  { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'claimFire', onRefusal: "returns a 'wait' verdict: not claimed, not acked, the daemon replays it. With the automatic takeover on it asks the query (outwardDoorsOpen), no line that the fire passed: its begin is its door" },
+  { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'deliverFires', onRefusal: 'nothing runs and nothing is acked: the daemon replays it. With the automatic takeover on it asks the query (outwardDoorsOpen): its begin is its door' },
+  { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'sweepOwedFires', onRefusal: 'nothing runs: the fires stay kept on the trigger (owedFires) for the next lap of a server that may deliver. With the automatic takeover on it asks the query (outwardDoorsOpen): its begin is its door' },
+  { kind: 'trigger-fire', file: 'core/cron/trigger-apply.ts', fn: 'applyTriggerFired', opIds: true, onRefusal: "only with the automatic takeover on (registersOps): each fire begins op <trigger>:<epoch>:<seq> (#<try> from the second try on) before it is delivered, its one door. No begin taken: the running marker goes, nothing is delivered or acked, the daemon replays it. A known op (the old leader began it, or ended it) sets the fire aside: recorded and acked, never delivered twice; one that ended 'not-sent' is tried under the next id" },
   { kind: 'trigger-arm', file: 'providers/daemon-connection.ts', fn: 'pushTriggersOnce', onRefusal: 'sends no set; every host is pushed again once the doors open' },
   { kind: 'trigger-arm', file: 'providers/service-set-move-checks.ts', fn: 'dropWalnutScope', onRefusal: 'throws before the shared daemon is told anything; the service set move gives up this try, releases its hold and looks again later' },
   { kind: 'plugin-jobs', file: 'providers/service-set-move-checks.ts', fn: 'dropWalnutScope', onRefusal: 'throws before the shared daemon is told anything; the service set move gives up this try, releases its hold and looks again later' },
@@ -217,8 +218,9 @@ let opKinds: ReadonlySet<OutwardDoorKind> = new Set()
 
 /**
  * Door kinds whose op id this server also registers with the witnesses before it acts, beside the mail sends that
- * always do: with the automatic takeover on (boot.ts), a routine's scheduled slot, so a slot the old leader ran after
- * the copy its successor started from is set aside there, never run twice. Empty: as before.
+ * always do: with the automatic takeover on (boot.ts), a routine's scheduled slot and a trigger's fire, so a slot or a
+ * fire the old leader ran after the copy its successor started from is set aside there, never run twice. Empty: as
+ * before.
  */
 export function setRegisteredOpKinds(kinds: readonly OutwardDoorKind[]): void {
   opKinds = new Set(kinds)
