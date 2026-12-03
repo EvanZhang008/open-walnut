@@ -10,5 +10,10 @@
 .org-thread-entry-meta { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: var(--font-size-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .org-thread-entry-by { min-width: 0; }
 
-/* The top of a chat: the list gives way like the card's other words, scrolling inside itself (top-thread.css). */
+/* The top of a chat: each entry's box gives way like the card's other words (top-thread.css), its
+   Show all, its earlier note and its quiet line staying in sight, as the one box of phase 1 does;
+   only when every box is down to its floor does the list scroll inside itself. */
 .top-thread-list > .org-thread > .org-thread-entries { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
+.top-thread-list .org-thread-entries > .org-thread-entry { flex: 0 1 auto; }
+.top-thread-list .org-thread-entry > * { flex: none; }
+.top-thread-list .org-thread-entry > .org-thread-desc { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }

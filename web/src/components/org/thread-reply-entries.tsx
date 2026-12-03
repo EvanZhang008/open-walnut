@@ -23,6 +23,7 @@ import { clockTime, fullTime, pointInTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { ThreadReplyDescription } from './thread-reply-card';
+import { showsAcknowledge } from './thread-card-actions';
 import { Words } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import '@/styles/thread-reply-entries.css';
@@ -82,9 +83,8 @@ export function ThreadReplyEntries({ t, entries, name, now, state, leave, ackEac
             <ThreadReplyDescription text={e.text} earlier={e.earlier} source={sourceOf(e, t)} />
             <div className="org-thread-entry-meta">
               <span className="org-thread-entry-by" title={e.at ? fullTime(e.at) : undefined}>{name}{e.at ? ` · ${when(e.at, now)}` : ''}</span>
-              {ack && (
-                <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answer: e.ackId! })}>Acknowledge</button>
-              )}
+              {/* Only on a card whose result is in (thread-card-actions.ts): a card still at work has Follow up alone. */}
+              {ack && showsAcknowledge(t) && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answer: e.ackId! })}>Acknowledge</button>}
             </div>
           </li>
         );

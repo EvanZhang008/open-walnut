@@ -5,7 +5,7 @@
  *
  *  1. The head: the subject in bold, the grey latest line under it; with no `latest` of its own (or
  *     one older than the description) no grey line at all, since the description starts with it.
- *  2. You asked: his first message and its date; a click opens the conversation at that message. A
+ *  2. You asked: his first message and its date (when no entry draws it, phase 2); a click opens the conversation at that message. A
  *     thread the node opened (no message of his) has none.
  *  3. The description: the reply as markdown (its table drawn), cut at about 12 lines with a fade and
  *     "Show all (N more lines)"; Show all keeps the same box at the same height, scrolling inside;
@@ -252,13 +252,17 @@ test('the card with the reply as its description: two titles, You asked, the cla
   expect(await contrastOf(latest)).toBeGreaterThanOrEqual(4.5)
   expect(await contrastOf(note)).toBeGreaterThanOrEqual(4.5)
 
-  // You asked opens the conversation at that message; the answer that is the description is one line there.
+  // The answered follow-up is the card's entry (phase 2, thread-reply-entries.tsx): his words above the box.
+  await expect(card.getByTestId('org-thread-entry')).toHaveCount(1)
+  await expect(card.getByTestId('org-thread-entry').getByTestId('org-thread-message')).toContainText('And the latch for the north gate too.')
+  // You asked opens the conversation's Earlier at his first message, the one no entry draws; the answer is not drawn there again.
+  await expect(card.getByTestId('org-thread-history')).toHaveText(/^Earlier · 1 message$/)
   await asked.click()
   const conv = card.getByTestId('org-thread-messages')
   await expect(conv).toBeVisible()
   const first = conv.locator('[data-message-id="tm-00000000c011"]')
   await expect(first).toBeInViewport()
-  await expect(conv.getByTestId('org-thread-answer-is-description')).toHaveCount(1)
+  await expect(conv.locator('[data-message-id="tm-00000000c012"]')).toHaveCount(0)
   await expect(conv).not.toContainText('Ten heavy hinges from the farm shop')
   await card.getByTestId('org-thread-history').click()
   await expect(conv).toHaveCount(0)
