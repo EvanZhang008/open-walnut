@@ -195,7 +195,7 @@ describe('a page in an agent\'s tab asks for a passkey', () => {
   })
 
   it('the ask is made before anything is waited for, so a slow approval never turns the answer into "not asked"; an ask that ended meanwhile rings nobody', async () => {
-    let read: (r: { host: string; local: true }) => void = () => undefined
+    let read: ((r: { host: string; local: true }) => void) | undefined
     const slow = () => new Promise<{ host: string; local: true }>((resolve) => { read = resolve })
     const { ask, rang } = askPasskey({ owner: 'agent', device: A.device, tab: TAB, host: HOST, requester: slow })
     expect(openAsk(A.device, TAB, 'agent')?.id).toBe(ask.id)
@@ -205,8 +205,9 @@ describe('a page in an agent\'s tab asks for a passkey', () => {
     await second.rang
     // The person took the tab over and pressed Done before the approval was made.
     endSignIn(A.device, TAB, 'done', 'agent')
-    await new Promise((r) => setTimeout(r, 20))
-    read({ host: 'test', local: true })
+    // The ring reached the slow read of who asks (the first thing it waits for after the ask).
+    await vi.waitFor(() => { if (!read) throw new Error('the ring has not asked who asks yet') })
+    read!({ host: 'test', local: true })
     await rang
     expect(await pending()).toHaveLength(0)
   })
