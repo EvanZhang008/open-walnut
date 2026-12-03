@@ -1054,7 +1054,7 @@ export class DaemonConnection {
   /** When and how big the last copy on this connection was: the next waits in proportion (host-slice-pace.ts). */
   private hostSliceSentAt = 0
   private hostSliceSentBytes = 0
-  /** When this link's copy was last built: task churn builds a remote host's at most once a HOST_SLICE_BUILD_GAP_MS. */
+  /** When this link's copy was last built: task churn builds a remote host's no sooner than its size pace from it. */
   private hostSliceBuiltAt = 0
   /** The push a changed copy waits for behind the last one. */
   private hostSlicePaceTimer: ReturnType<typeof setTimeout> | null = null
@@ -2915,8 +2915,8 @@ export class DaemonConnection {
    * per push was a round trip per change to every host.
    */
   /**
-   * The push task churn asks for (pushHostSliceToAllHosts): a remote host whose copy the size pace
-   * would hold anyway, or that had one built within HOST_SLICE_BUILD_GAP_MS, gets the round later,
+   * The push task churn asks for (pushHostSliceOnChangeToAllHosts): a remote host whose copy the
+   * size pace would hold anyway, counted from its last build or send, gets the round later,
    * from the pace timer, instead of a copy built now and thrown away (host-slice-pace.ts
    * changeRoundWaitMs). Every other push (a session start, a connect, a drain) goes at once.
    */

@@ -66,15 +66,15 @@ export function freshLinkWaitMs(linkUpAt: number, now: number, settleMs = HOST_S
 }
 
 /**
- * A remote host's copy is not even built more often than this on task churn. 2026-12-03, the Mac:
- * every 3 s round of task churn built the copy for every connected host (eight links), and the
- * pace above then held all but this machine's for up to three minutes: a build per link per round
- * thrown away, each a 0.5 to 0.9 MB text and the rows it was made from. buildHostSlice was in
- * every memory burst's CPU profile (the server's footprint climbing from 2 to 5.2 GB in ten
- * minutes). A copy naming a new session never rides this (a session start pushes its host at once).
+ * Task churn builds a remote host's copy no sooner than the size pace above would let a copy go,
+ * counted from the last build as well as the last send. 2026-12-03, the Mac: every 3 s round of
+ * task churn built the copy for every connected host (eight links), and the pace then held all but
+ * this machine's for up to three minutes: a 0.5 to 0.9 MB text and its rows built per link per
+ * round and thrown away; buildHostSlice was in every memory burst's CPU profile. A small copy keeps
+ * the debounce's pace (a fixed 30 s gap instead held a 15 KB copy's Board change from its host, and
+ * the host's away answers read the old copy: tests/e2e/copyless-away-cut-e2e.test.ts). A copy
+ * naming a new session never rides this (a session start pushes its host at once).
  */
-export const HOST_SLICE_BUILD_GAP_MS = 30_000
-
 export interface ChangeRoundInput extends Omit<HostSlicePaceInput, 'namesNewSession'> {
   /** This machine's own daemon: its copy keeps the debounce's pace. */
   local: boolean
@@ -82,19 +82,13 @@ export interface ChangeRoundInput extends Omit<HostSlicePaceInput, 'namesNewSess
   holdsCopy: boolean
   /** Work the round does besides the copy: the journal drain, describing the Walnut. */
   roundDue: boolean
-  /** When the last copy on this link was built (0: none yet). */
+  /** When the last copy on this link was built, sent or not (0: none yet). */
   lastBuiltAt: number
 }
 
-/**
- * How long a task-churn round waits before it even builds this link's copy (0: build now). The
- * size pace still decides when a built copy goes; this keeps the build from running while that
- * pace would hold what it made, and from running more than once a HOST_SLICE_BUILD_GAP_MS.
- */
-export function changeRoundWaitMs(p: ChangeRoundInput, buildGapMs = HOST_SLICE_BUILD_GAP_MS): number {
+/** How long a task-churn round waits before it even builds this link's copy (0: build now). */
+export function changeRoundWaitMs(p: ChangeRoundInput): number {
   if (p.local || !p.holdsCopy || p.roundDue) return 0
-  const send = hostSliceWaitMs({ lastSentAt: p.lastSentAt, lastBytes: p.lastBytes, now: p.now, namesNewSession: false })
-  // Never more than the gap itself, whatever the clock did since the last build.
-  const build = p.lastBuiltAt > 0 ? Math.min(buildGapMs, Math.ceil(p.lastBuiltAt + buildGapMs - p.now)) : 0
-  return Math.max(0, send, build)
+  const pace = (from: number) => hostSliceWaitMs({ lastSentAt: from, lastBytes: p.lastBytes, now: p.now, namesNewSession: false })
+  return Math.max(pace(p.lastSentAt), pace(p.lastBuiltAt))
 }

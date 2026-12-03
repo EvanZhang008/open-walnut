@@ -30,7 +30,7 @@ vi.mock('../../src/core/hosts/same-daemon-record.js', () => ({
 vi.mock('../../src/core/offline-handover.js', () => ({ runOfflineHandover: async () => {} }))
 
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
-import { HOST_SLICE_BUILD_GAP_MS, HOST_SLICE_MAX_GAP_MS, changeRoundWaitMs, hostSliceWaitMs } from '../../src/providers/host-slice-pace.js'
+import { HOST_SLICE_MAX_GAP_MS, changeRoundWaitMs, hostSliceWaitMs } from '../../src/providers/host-slice-pace.js'
 import { readFileSync } from 'node:fs'
 
 let version = 0
@@ -249,21 +249,43 @@ describe('host copy pacing', () => {
       expect(slicePushes(send)).toBe(2)
     })
 
-    it('a small copy: churn builds it at most once a HOST_SLICE_BUILD_GAP_MS, the last change included', async () => {
+    // The class: a churn round never holds a copy longer than its size pace (a fixed 30 s gap held
+    // a small copy's Board change from its host: tests/e2e/copyless-away-cut-e2e.test.ts went red).
+    it('a small copy keeps the debounce pace on churn: each round builds and sends it', async () => {
       const { conn, send } = connected('devbox')
       const n = counting(15_000)
       conn.pushHostSlice()
       await settle()
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 4; i++) {
         await vi.advanceTimersByTimeAsync(3_000)
         conn.pushHostSliceOnChange()
         await settle()
       }
-      expect(n.builds()).toBe(1)
-      await vi.advanceTimersByTimeAsync(HOST_SLICE_BUILD_GAP_MS)
+      expect(n.builds()).toBe(5)
+      expect(slicePushes(send)).toBe(5)
+    })
+
+    it('a large copy that came out unchanged paces the next build from that build', async () => {
+      const { conn, send } = connected('devbox')
+      const same = copyOf(1_500_000)
+      let builds = 0
+      slices.next = () => { builds++; return same }
+      conn.pushHostSlice()
       await settle()
-      expect(n.builds()).toBe(2)
-      expect(slicePushes(send)).toBe(2)
+      // Past the pace: the round builds, finds the copy unchanged, sends nothing.
+      await vi.advanceTimersByTimeAsync(HOST_SLICE_MAX_GAP_MS + 1_000)
+      conn.pushHostSliceOnChange()
+      await settle()
+      expect(builds).toBe(2)
+      expect(slicePushes(send)).toBe(1)
+      // Churn right after builds nothing until the pace from that build has passed.
+      await vi.advanceTimersByTimeAsync(3_000)
+      conn.pushHostSliceOnChange()
+      await settle()
+      expect(builds).toBe(2)
+      await vi.advanceTimersByTimeAsync(HOST_SLICE_MAX_GAP_MS)
+      await settle()
+      expect(builds).toBe(3)
     })
 
     it("this machine's own copy is built on every round", async () => {
@@ -292,12 +314,15 @@ describe('host copy pacing', () => {
 
     it('the wait before a churn build', () => {
       const base = { local: false, holdsCopy: true, roundDue: false, lastSentAt: 1_000, lastBytes: 15_000, lastBuiltAt: 1_000, now: 4_000 }
-      expect(changeRoundWaitMs(base)).toBe(HOST_SLICE_BUILD_GAP_MS - 3_000)
+      // 15 KB at 6 KB/s: 2.5 s, already past.
+      expect(changeRoundWaitMs(base)).toBe(0)
+      expect(changeRoundWaitMs({ ...base, lastBytes: 240_000 })).toBe(37_000)
       expect(changeRoundWaitMs({ ...base, lastBytes: 9_000_000 })).toBe(HOST_SLICE_MAX_GAP_MS - 3_000)
+      // An unchanged build later than the last send paces from itself.
+      expect(changeRoundWaitMs({ ...base, lastBytes: 240_000, lastBuiltAt: 3_000 })).toBe(39_000)
       expect(changeRoundWaitMs({ ...base, local: true })).toBe(0)
       expect(changeRoundWaitMs({ ...base, holdsCopy: false })).toBe(0)
       expect(changeRoundWaitMs({ ...base, roundDue: true })).toBe(0)
-      expect(changeRoundWaitMs({ ...base, now: 1_000 + HOST_SLICE_BUILD_GAP_MS })).toBe(0)
     })
 
     // The class: every churn caller goes through the paced entry, never the build-now one.
