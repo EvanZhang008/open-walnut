@@ -242,8 +242,7 @@ describe('the turn-off kept beside the home', () => {
     expect(await lastTakeoverOff({ record: store, takeoverOn: true, readAt: readBefore })).toMatchObject({ confirmed: false, code: 'not-yet' })
     expect(file).toMatchObject({ offAt: NOW, last: { confirmed: false } })
     // A read after it that finds it on (turned on again by hand): now it says nothing any more.
-    await new Promise((r) => setTimeout(r, 2))
-    expect(await lastTakeoverOff({ record: store, takeoverOn: true, readAt: Date.now() })).toBeNull()
+    expect(await lastTakeoverOff({ record: store, takeoverOn: true, readAt: Date.now() + 1_000 })).toBeNull()
     expect(file).toEqual({ v: 1, offAt: null, last: null })
   })
 
