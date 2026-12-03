@@ -16,6 +16,7 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueMessage, getQueue, markProcessing, resetCache, revertToPending, sendMessageToSession } from '../../../src/core/session-message-queue.js'
+import { unmarkUnwritten } from '../../../src/core/session-queue-lines.js'
 import { joinQueuedRows } from '../../../src/lib/ai-only-envelope.js'
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { clearRiding, rideLine } from '../../../src/core/sessions/status-riding.js'
@@ -109,5 +110,23 @@ describe('rows that go out as one line', () => {
     await enqueueMessage(SID, 'Old words.', { id: 'qm-o2', sentBy: 'person', lineUuid: '11111111-2222-4333-8444-555555555555' })
     const resent = await markProcessing(SID)
     expect(resent.map((m) => m.id)).toEqual(['qm-o1', 'qm-o2'])
+  })
+
+  it('a line never written is fresh again: its old order goes with it', async () => {
+    await enqueueMessage(SID, 'A held notice.', { id: 'qm-n1', sentBy: 'agent' })
+    await enqueueMessage(SID, WORDS, { id: 'qm-p1', sentBy: 'person' })
+    const first = await markProcessing(SID)
+    expect(first.map((m) => m.lineAt)).toEqual([0, 1])
+    await unmarkUnwritten(first)
+    resetCache()
+    expect((await getQueue(SID)).map((m) => [m.lineUuid, m.lineAt])).toEqual([[undefined, undefined], [undefined, undefined]])
+  })
+
+  it('a line handed on (a host\'s resend) keeps its order with it', async () => {
+    const uuid = '22222222-3333-4444-8555-666666666666'
+    await enqueueMessage(SID, 'A held notice.', { id: 'qm-h1', sentBy: 'agent', lineUuid: uuid, lineAt: 1 })
+    await enqueueMessage(SID, WORDS, { id: 'qm-h2', sentBy: 'person', lineUuid: uuid, lineAt: 0 })
+    const batch = await markProcessing(SID)
+    expect(batch.map((m) => m.id)).toEqual(['qm-h2', 'qm-h1'])
   })
 })

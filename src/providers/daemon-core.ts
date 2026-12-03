@@ -667,13 +667,21 @@ export function createNoticeOnce() {
   type Marker = { message: string; messageId: string }
   type Given = Map<string, number>
   const book = new Map<string, { pid: number | null | undefined; server: Given; host: Given }>()
+  // The notice leads an agent's line, and follows a person's words in his (core/sessions/person-words-first.ts).
   const split = (text: string): { notice: string; rest: string } | null => {
     const t = text.trimStart()
-    if (!t.startsWith(OPENING)) return null
-    const end = t.indexOf(CLOSE)
-    if (end < 0) return null
-    const notice = t.slice(0, end + CLOSE.length)
-    return { notice, rest: t.slice(notice.length).trimStart() }
+    if (t.startsWith(OPENING)) {
+      const end = t.indexOf(CLOSE)
+      if (end < 0) return null
+      const notice = t.slice(0, end + CLOSE.length)
+      return { notice, rest: t.slice(notice.length).trimStart() }
+    }
+    // After them it ends the line; one quoted inside his words is no notice.
+    const at = t.lastIndexOf(`\n\n${OPENING}`)
+    if (at < 0) return null
+    const close = t.indexOf(CLOSE, at)
+    if (close < 0 || t.slice(close + CLOSE.length).trim()) return null
+    return { notice: t.slice(at + 2, close + CLOSE.length), rest: t.slice(0, at).replace(/\s+$/, '') }
   }
   return {
     /**

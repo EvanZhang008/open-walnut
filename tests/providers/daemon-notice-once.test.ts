@@ -85,4 +85,18 @@ describe('the daemon gives one process one notice once', () => {
     // Markers carry the same text for the stream capture: they lose the notice with the line.
     expect(once.once('sid', 1, line, [{ message: line, messageId: 'qm' }], host, 2_000).markers).toEqual([{ message: 'Text', messageId: 'qm' }])
   })
+
+  it('a notice after a person\'s words (it ends his line) is the same notice; one quoted inside them is none', () => {
+    const once = createNoticeOnce()
+    once.given('sid', 1, N1, false, 1_000)
+    const host = { fromHost: true }
+    const his = `His words.\n\n${N1}`
+    expect(once.once('sid', 1, his, [{ message: his, messageId: 'qm' }], host, 2_000)).toMatchObject({
+      message: 'His words.', stripped: true, markers: [{ message: 'His words.', messageId: 'qm' }],
+    })
+    // The server's own line after his words records it as given.
+    expect(once.once('sid', 1, his, [], {}, 2_000)).toMatchObject({ message: his, stripped: false, given: N1 })
+    const quoted = `His words.\n\n${N1}\n\nAnd what he said after the quote.`
+    expect(once.once('sid', 1, quoted, [], host, 2_000)).toEqual({ message: quoted, markers: [], stripped: false })
+  })
 })

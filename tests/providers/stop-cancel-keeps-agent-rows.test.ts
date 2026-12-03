@@ -59,7 +59,8 @@ async function queuedLine(written = true) {
   const person = await enqueueMessage(SID, 'use plan B', { sentBy: 'person' })
   const unknown = await enqueueMessage(SID, 'row from an older version')
   const batch = await markProcessing(SID)
-  expect(batch.map((r) => r.id)).toEqual([agent.id, person.id, unknown.id])
+  // His row leads the line (sessions/person-words-first.ts).
+  expect(batch.map((r) => r.id)).toEqual([person.id, agent.id, unknown.id])
   const uuid = batch[0].lineUuid!
   const session = new ClaudeCodeSession('stop-cancel-task', 'proj', '/bin/true')
   const transport = { interrupt: vi.fn(async () => {}), writeMessage: vi.fn(async () => true), stopTail: vi.fn(), fileSize: 0, hasPipe: true }

@@ -25,7 +25,7 @@
  */
 import path from 'node:path';
 import { splitAttachmentHeaders } from '../../lib/attachment-headers.js';
-import { withoutLeadingRiders } from '../../lib/history-walnut-riders.js';
+import { withoutRiders } from '../../lib/history-walnut-riders.js';
 import { displayQueueRow } from './reference-cards.js';
 
 /** Every stage, in order. The phone's QueueStage enum names the same (a test compares them). */
@@ -87,9 +87,9 @@ export async function liveLineWordsOf(sessionId: string): Promise<LiveLineWords>
   };
 }
 
-/** What the person attached, read off the row's own words (after Walnut's notices in front). */
+/** What the person attached, read off the row's own words (without Walnut's notices in front or after them). */
 function attachmentsOf(words: string, sessionId: string): { text: string; images: QueueRowImage[]; files: QueueRowFile[] } {
-  const split = splitAttachmentHeaders(withoutLeadingRiders(words));
+  const split = splitAttachmentHeaders(withoutRiders(words));
   return {
     text: split.text,
     images: split.images.map((p) => ({ path: p, url: queueImageUrl(p, sessionId) })),
@@ -127,7 +127,7 @@ export function queueRowFacts(
  * frozen meaning (the text without hint blocks and reference cards, as before
  * 2026-11-06): an older phone resends it as it is (Undo), so it must still carry
  * the pictures' header. `words` is only what the person typed (no attachment
- * headers, no Walnut notices in front); `images`/`files` name what it carries.
+ * headers, no Walnut notices in front or after); `images`/`files` name what it carries.
  * An edit with `words` alone keeps the row's headers and notices (editMessage).
  */
 export function queueRowView<T extends { id: string; status?: string; message: string }>(

@@ -17,6 +17,8 @@ import { sendMessageToSession, getQueue, enqueueMessage, resetCache, editMessage
 import { collectOpenItems } from '../../src/core/sessions/open-items.js';
 import { notePlaceCompaction } from '../../src/core/sessions/place-notice.js';
 import { editOrgNode } from '../../src/core/org/org-node-edit.js';
+import { joinQueuedRows } from '../../src/lib/ai-only-envelope.js';
+import { noticeInFlight } from '../../src/core/sessions/instruction-notice-flight.js';
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
@@ -83,8 +85,9 @@ describe('changed default instructions for a session spawned before them', () =>
     const queued = await sendMessageToSession(sid, 'Independent sorting goal', { source: 'ui' });
     expect(queued.message).not.toContain(RELAY);
     const [first] = await markProcessing(sid);
-    expect(first.message.startsWith('<walnut-message kind="notification"')).toBe(true);
-    expect(first.message.endsWith('Independent sorting goal')).toBe(true);
+    // His words lead, the notice after them (sessions/person-words-first.ts).
+    expect(first.message.startsWith('Independent sorting goal\n\n<walnut-message kind="notification"')).toBe(true);
+    expect(first.message.endsWith('</walnut-message>')).toBe(true);
     await removeProcessed(sid, [first.id]);
     expect((await getSessionByClaudeId(sid))?.taskRoutingNoted?.promptHash).toBeTruthy();
     expect(copies((await deliver(sid, 'Additional screenshot'))[0].message)).toBe(0);
@@ -171,7 +174,7 @@ describe('changed default instructions for a session spawned before them', () =>
     const [ra] = await markProcessing(a.sid);
     const [rb] = await markProcessing(b.sid);
     expect(stripInstructionNotice(ra.message)).toBe('A');
-    expect(ra.message.slice(0, ra.message.indexOf('</walnut-message>'))).toBe(rb.message.slice(0, rb.message.indexOf('</walnut-message>')));
+    expect(ra.message.slice('A'.length)).toBe(rb.message.slice('B'.length));
     // Both leads' instructions change while the lines wait (a dead CLI, a resume).
     for (const t of [a.task, b.task]) await editOrgNode(t.id, { instructions: 'Ship on Fridays only.' });
     await removeProcessed(a.sid, [ra.id]);
@@ -211,6 +214,27 @@ describe('changed default instructions for a session spawned before them', () =>
     const line = batch.map((row) => row.message).join('\n\n');
     expect(copies(line)).toBe(1);
     expect(line.startsWith('<walnut-message kind="notification"')).toBe(true);
+  });
+  it('a line his words lead ends with the rules, counts as told, and a quote inside his words is none (2026-12-03)', async () => {
+    // A Walnut notice in front of his words read as the whole line (sessions/person-words-first.ts).
+    const { sid } = await seed('main');
+    const policy = (await instructionNoticeForSession(sid))!.text;
+    await enqueueMessage(sid, 'A peer note.', { sentBy: 'agent' });
+    await enqueueMessage(sid, 'His words.', { sentBy: 'person' });
+    const batch = await markProcessing(sid);
+    const line = joinQueuedRows(batch.map((row) => row.message));
+    expect(line.startsWith('His words.')).toBe(true);
+    expect(line.endsWith(`\n\n${policy}`)).toBe(true);
+    expect(copies(line)).toBe(1);
+    // In flight, so no other row gets a second copy; and a line handed on drops it.
+    expect(noticeInFlight(batch)).toBe(true);
+    expect(stripInstructionNotice(batch.at(-1)!.message)).toBe('A peer note.');
+    await removeProcessed(sid, batch.map((row) => row.id));
+    expect((await getSessionByClaudeId(sid))?.taskRoutingNoted?.version).toBeTruthy();
+    // His words that quote the notice and go on after it carry no notice of Walnut's.
+    const quoted = `See this:\n\n${policy}\n\nWhat does it mean?`;
+    expect(stripInstructionNotice(quoted)).toBe(quoted);
+    expect(noticeInFlight([{ status: 'pending', message: quoted }])).toBe(false);
   });
   it('a slash command reaches the CLI as typed and does not count as told', async () => {
     const { sid } = await seed('lead');

@@ -26,7 +26,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { splitLeadingBanners } from '../../lib/history-injected-banner.js';
-import { withoutLeadingRiders } from '../../lib/history-walnut-riders.js';
+import { withoutRiders } from '../../lib/history-walnut-riders.js';
 import { buildOrgTree, type OrgTaskNode } from './org-tree.js';
 import type { TeamAsk } from './team-note.js';
 import { ambientTestRun } from '../test-run.js';
@@ -142,12 +142,13 @@ const QUOTE_LINE = /^>(?: |$)/;
 
 /**
  * What a message says, in one line, without what Walnut or the composer put around it: Walnut's
- * notes riding in front, its `[Name]…[/Name]` blocks (a question's banner among them, whose number
+ * notes riding in front of it or after a person's words, its `[Name]…[/Name]` blocks (a question's banner among them, whose number
  * comes back as `question`), and the composer's framing lines. A message that is only a quoted
  * passage says that passage.
  */
 export function askWords(text: string): { words: string; question?: number } {
-  const own = withoutLeadingRiders(text);
+  // Walnut's notes on either side: in front of an agent's message, after a person's words.
+  const own = withoutRiders(text);
   const split = splitLeadingBanners(own);
   const seq = split?.banners.map((b) => QUESTION_BANNER.exec(b.name.trim())?.[1]).find(Boolean);
   const lines = (split ? split.body : own).replace(/<[^>]+>/g, ' ').split('\n').map((l) => l.trim()).filter(Boolean);

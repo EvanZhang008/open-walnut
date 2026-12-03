@@ -281,7 +281,12 @@ function buildNote(entry: Published, before: Told | undefined, proactive: boolea
 }
 
 export interface PendingAppState {
+  /** The whole note: `briefs`, then `notes`. */
   text: string;
+  /** The AI-only briefs (app-brief.ts): they lead every line, a person's too (an AI-only flag counts only at a line's head). */
+  briefs: string;
+  /** What the Apps show now ("Background, not a request"): after a person's words, in front of anyone else's. */
+  notes: string;
   /**
    * The row that holds the text was queued: the session now knows this state. `as` names the
    * session when the note was made before it had an id (a provider-issued one, task-start.ts).
@@ -331,6 +336,8 @@ export async function pendingAppState(
     let settled = false;
     return {
       text: [...briefNotes.map((n) => n.body), ...notes.map((n) => n.text)].join('\n\n'),
+      briefs: briefNotes.map((n) => n.body).join('\n\n'),
+      notes: notes.map((n) => n.text).join('\n\n'),
       markTold: (as?: string) => {
         if (settled) return;
         settled = true;

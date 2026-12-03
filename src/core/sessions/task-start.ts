@@ -817,7 +817,13 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         // start with no message (an idle engine switch) runs no turn: the next message carries it.
         const { pendingAppState } = await import('./app-state.js');
         const appState = !area && firstMessage.trim() ? await pendingAppState(runtimeId, firstMessage, Date.now(), { taskId: task.id }) : null;
-        if (appState) firstMessage = `${appState.text}\n\n${firstMessage}`;
+        // The briefs lead; the App's notes follow a person's words, as on every send (person-words-first.ts).
+        if (appState) {
+          const person = (await import('./send-sent-by.js')).isPersonSource(params.source);
+          firstMessage = person
+            ? [appState.briefs, firstMessage, appState.notes].filter(Boolean).join('\n\n')
+            : `${appState.text}\n\n${firstMessage}`;
+        }
         const starting = spawnStill = sessionRunner.startSession({ ...launch, ...(subagentModel ? { subagentModel } : {}), message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId } : {}) }).then(async (ready) => {
           appState?.markTold(ready.claudeSessionId);
           await settle({ state: 'started', session_id: ready.claudeSessionId });

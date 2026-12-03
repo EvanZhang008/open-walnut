@@ -127,6 +127,8 @@ export async function parkIfQueued(
           delete row.lineUuid;
           delete row.lineTries;
         }
+        // A line of its own now: its place in the old one says nothing (QueuedMessage.lineAt).
+        delete row.lineAt;
         delete row.lineTracked;
         delete row.lineInDoubt;
       }
@@ -199,6 +201,7 @@ export async function unparkMessage(sessionId: string, messageId: string): Promi
     if (!msg.lineUuid && !msg.userUuid) {
       msg.lineUuid = randomUUID();
       msg.lineTries = 0;
+      delete msg.lineAt;
     }
     leaveParked(msg);
     return true;
@@ -267,6 +270,7 @@ async function unparkWhere(sessionId: string, pick: (msg: QueuedMessage) => bool
       if (!msg.lineUuid && !msg.userUuid) {
         msg.lineUuid = randomUUID();
         msg.lineTries = 0;
+        delete msg.lineAt;
       }
       leaveParked(msg);
       done.push(msg.id);

@@ -12,17 +12,19 @@
  *     (lib/history-walnut-riders.ts splitTrailingRiders), so nothing new is drawn.
  *   - markProcessing: rows that go out as one line (a held notice put back in line, a quiet tell, a
  *     peer's note sent before his) are ordered his rows first (personRowsFirst).
- * Three things still lead his words, each for a reason of its own: the App brief (an AI-only flag
- * counts only at a line's head, lib/ai-only-envelope.ts), the conversation an engine switch carried
- * (history before the message, not a notice) and the changed default instructions (its delivery is
- * told by the line's head, instruction-notice-flight.ts leadsWithNotice). And the CLI may join
+ * The App's state notes and the changed default instructions follow his words too (the notice ends
+ * his line: markProcessing puts it on the line's last row, instruction-notice-flight.ts noticeSpan
+ * finds it there). Two things still lead them, each for a reason of its own: an App's AI-only brief
+ * (the flag counts only at a line's head, lib/ai-only-envelope.ts; anywhere else a typed envelope
+ * could hide words from every view) and the conversation an engine switch carried (history before
+ * the message, not a notice). And the CLI may join
  * lines written one by one while a turn runs. So the order is not the only guard: the turn that
  * carried his words may not end on the agent-ack line alone (ack-on-person.ts, the server's brake).
  * Ratchet: tests/core/sessions/person-words-first-ratchet.test.ts.
  */
 
 export interface LineParts {
-  /** The App brief: leads every line. */
+  /** An App's AI-only briefs: lead every line. */
   appState?: string;
   /** Walnut's notices that ride this message, in the order they are told. */
   notes: readonly string[];

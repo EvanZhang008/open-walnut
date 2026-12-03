@@ -281,9 +281,10 @@ quiet notices, an org digest, a restart note) go in front of an agent's message 
 AFTER a person's words, in the same line; rows that go out as one line put his rows
 first (`src/core/sessions/person-words-first.ts`). Since 2026-12-03: a status notice
 in front of the user's words from his phone read as the whole line, and a lead
-answered only the agent-ack line, twice. Only the App brief, an engine switch's
-context and the changed default instructions still lead, each for a reason named
-there. The server also brakes: a turn that took his words and wrote only the
+answered only the agent-ack line, twice. An App's state notes and the changed default
+instructions follow his words too (the notice ends his line). Only an App's AI-only
+brief and an engine switch's context still lead, each for a reason named there. The
+server also brakes: a turn that took his words and wrote only the
 agent-ack line goes back at the Stop hook, once, and one that still ends so gets one
 Walnut message asking it to answer him (`src/core/sessions/ack-on-person.ts`).
 Ratchet: `tests/core/sessions/person-words-first-ratchet.test.ts`.

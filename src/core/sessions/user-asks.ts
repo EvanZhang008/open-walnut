@@ -18,7 +18,7 @@ import { orgEnabledCached } from '../org/org-enabled.js';
 import { requeueTaskSearch } from '../search/task-requeue.js';
 import {
   addAsk, applyOwed, asksToJudge, closeAll, dueToWake, MAX_ASK_STOP_NUDGES, normalizeUserAsks, openAsks, owedQuestionBlock, personWordsText,
-  owedReadback, owedStopReason, owedWakeBody, prune, readOwedLine, recentWordsReadback, staleOwed, type UserAsk, type UserAsksFile,
+  owedReadback, owedStopReason, owedWakeBody, prune, UNANSWERED_WAKE_ATTRS, readOwedLine, recentWordsReadback, staleOwed, type UserAsk, type UserAsksFile,
 } from './user-asks-model.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 
@@ -288,7 +288,7 @@ export async function wakeIdleOwed(nowMs = Date.now()): Promise<string[]> {
       const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
       await sendMessageToSession(target.claudeSessionId, buildWalnutMessage({
         kind: 'trigger',
-        attrs: { from: 'Walnut: unanswered', note: 'the user still waits for your answer' },
+        attrs: { ...UNANSWERED_WAKE_ATTRS },
         body: owedWakeBody(due, nowMs),
       }), { source: WAIT_UNTIL_SEND_SOURCE, taskId: task.id });
       woken.push(task.id);

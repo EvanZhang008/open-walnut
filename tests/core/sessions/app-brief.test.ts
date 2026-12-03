@@ -50,7 +50,7 @@ const rows = async (sid: string) => (await getQueue(sid)).map((m) => m.message)
 const brief = (taskId: string, text: string, label?: string) => setAppBrief(PLUGIN, NAME, { taskId, text, ...(label ? { label } : {}) })
 
 describe('an App brief rides the next message once', () => {
-  it('whole, ahead of the app state and the words, flagged for the AI only; then never again', async () => {
+  it('whole, ahead of the words, flagged for the AI only, the app state after his words; then never again', async () => {
     const { task, sid } = await spawned()
     await brief(task.id, RUBRIC)
     await publishAppState(PLUGIN, NAME, { taskId: task.id, state: { level: 1 } })
@@ -62,7 +62,8 @@ describe('an App brief rides the next message once', () => {
     expect(first).toContain('def answer():\n    return 42')
     expect(first).toContain('It is for you only')
     expect(first.indexOf('ai-only="true"')).toBeLessThan(first.indexOf('title="current state"'))
-    expect(first.endsWith('\n\nhow should I start?')).toBe(true)
+    // The AI-only brief counts only at the line's head; the App's state follows his words (sessions/person-words-first.ts).
+    expect(first.indexOf('</walnut-message>\n\nhow should I start?\n\n<walnut-message kind="app-state" from="Quiz Coach" title="current state"')).toBeGreaterThan(0)
     // Told: no later message carries it.
     expect(second).toBe('and now?')
     expect(third).toBe('one more')

@@ -67,23 +67,23 @@ describe('passive app state rides the next message', () => {
 
     await sendMessageToSession(sid, 'what do you think so far?', { source: 'ui' })
     const [first] = await rows(sid)
-    expect(first).toMatch(/^<walnut-message kind="app-state" from="Interview Practice" title="current state" about-task="[^"]+"/)
+    // His words lead his line, the App's state after them (sessions/person-words-first.ts, 2026-12-03).
+    expect(first).toMatch(/^what do you think so far\?\n\n<walnut-message kind="app-state" from="Interview Practice" title="current state" about-task="[^"]+"/)
     expect(first).toContain('The pattern is left out on purpose.')
     expect(first).toContain('note="automated app state, background only"')
     expect(first).toContain('Background, not a request.')
     expect(first).toContain('lastRun:\n  passed: 3\n  total: 7')
     expect(first).toContain('    step(119)')
-    expect(first.endsWith('\n\nwhat do you think so far?')).toBe(true)
     // The state is the App's data, framed; the plugin's note and Walnut's lines stay outside the frame.
     const block = first.slice(first.indexOf('<external-content source="app state" app="Interview Practice" trust="untrusted">'), first.indexOf('</external-content>'))
     expect(block).toContain('lastRun:\n  passed: 3')
     expect(block).not.toContain('The pattern is left out on purpose.')
     expect(block).not.toContain('Background, not a request.')
 
-    // The parser the web and history use reads it as one app-state card, then the text.
+    // The parser the web and history use reads his text, then one app-state card.
     const segments = parseSessionEnvelopes(first)!
-    expect(segments[0]).toMatchObject({ kind: 'envelope', envelope: { kind: 'app-state', title: 'current state', peer: { title: NAME, taskId: task.id } } })
-    expect(segments[segments.length - 1]).toMatchObject({ kind: 'text' })
+    expect(segments[0]).toMatchObject({ kind: 'text' })
+    expect(segments[segments.length - 1]).toMatchObject({ kind: 'envelope', envelope: { kind: 'app-state', title: 'current state', peer: { title: NAME, taskId: task.id } } })
 
     await sendMessageToSession(sid, 'and now?', { source: 'ui' })
     expect((await rows(sid))[1]).toBe('and now?')

@@ -157,7 +157,7 @@ describe('every note the queue puts in a line beside a message passes the net (s
     expect(notes, 'session-message-queue.ts builds its notes list in one place').toBeTruthy()
     expect(notes![2]).toMatch(/^\.map\(rider\)/)
     // The App brief and the switch context lead every line, through the same net.
-    expect(src).toMatch(/const leads = \[appState\?\.text, switchContext\?\.text\]\.map\(rider\)/)
+    expect(src).toMatch(/const leads = \[appState\?\.briefs, switchContext\?\.text\]\.map\(rider\)/)
     // One place builds the line around the body (sessions/person-words-first.ts composeLine); a second
     // would skip the net.
     expect(src.match(/composeLine\(/g)).toHaveLength(1)

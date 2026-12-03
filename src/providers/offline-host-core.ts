@@ -1255,7 +1255,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * server says it is due and this host has not delivered it under that key.
    * `restate` (the compaction hook) states it whatever was said before.
    */
-  function withTaskRouting(home: string, sid: string, text: string, restate = false): { text: string; due?: string } {
+  function withTaskRouting(home: string, sid: string, text: string, restate = false, person = false): { text: string; due?: string } {
     const row = sessionOf(home, sid)
     const policy = row?.taskRoutingPolicy
     const due = row?.taskRoutingDue
@@ -1270,7 +1270,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (envelope === policy) return { text }
       rest = rest.slice(end + '</walnut-message>'.length).trimStart()
     }
-    return restate ? { text: `${policy}\n\n${text}` } : { text: `${policy}\n\n${text}`, due }
+    if (text.trimEnd().endsWith(`\n\n${policy}`)) return { text }
+    // A person's words lead his line, the notice after them (core/sessions/person-words-first.ts).
+    const routed = person ? `${text.replace(/\s+$/, '')}\n\n${policy}` : `${policy}\n\n${text}`
+    return restate ? { text: routed } : { text: routed, due }
   }
 
   function markRouted(sid: string, messageId: string, due: string): void {
@@ -1294,16 +1297,16 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return missing.length ? `${text}\n\n${missing.join('\n\n')}` : text
   }
 
-  async function deliverWithTaskRouting(home: string, sid: string, text: string, messageId: string, o?: { resend?: boolean }): Promise<DeliverResult> {
-    const routed = withTaskRouting(home, sid, withReplyTail(home, sid, text))
-    const delivered = o?.resend ? await deps.deliver(sid, routed.text, messageId, o) : await deps.deliver(sid, routed.text, messageId)
+  async function deliverWithTaskRouting(home: string, sid: string, text: string, messageId: string, o?: { resend?: boolean; person?: boolean }): Promise<DeliverResult> {
+    const routed = withTaskRouting(home, sid, withReplyTail(home, sid, text), false, o?.person)
+    const delivered = o?.resend ? await deps.deliver(sid, routed.text, messageId, { resend: true }) : await deps.deliver(sid, routed.text, messageId)
     // A notice the daemon left out (the server's path gave it) is the server's to record.
     if (delivered.ok && routed.due && !delivered.noticeLeftOut) markRouted(sid, messageId, routed.due)
     return delivered
   }
 
-  async function resumeWithTaskRouting(home: string, sid: string, text: string, messageId: string, taskId: string): Promise<DeliverResult> {
-    const routed = withTaskRouting(home, sid, withReplyTail(home, sid, text))
+  async function resumeWithTaskRouting(home: string, sid: string, text: string, messageId: string, taskId: string, person = false): Promise<DeliverResult> {
+    const routed = withTaskRouting(home, sid, withReplyTail(home, sid, text), false, person)
     const resumed = await deps.resume!(home, sid, routed.text, messageId, taskId)
     if (resumed.ok && routed.due) markRouted(sid, messageId, routed.due)
     return resumed
@@ -3739,7 +3742,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (full) return full
         const mid = messageId(given)
         const taskId = sessionOf(home, sid)?.taskId ?? ''
-        const resumed = await resumeWithTaskRouting(home, sid, body, mid, taskId)
+        const resumed = await resumeWithTaskRouting(home, sid, body, mid, taskId, true)
         if (!resumed.ok) return fail('not_running', `this session is stopped and could not be started again here: ${resumed.reason}`)
         append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid })
         deps.log('info', 'offline host: a person\'s message resumed a stopped session while no server leads', { home, sid, taskId, messageId: mid })
@@ -3767,7 +3770,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         return ok({ delivered: true, targetSessionId: sid, messageId: mid, duplicate: true })
       }
       const run = (async (): Promise<GatewayResult> => {
-        const delivered = await deliverWithTaskRouting(home, sid, body, mid)
+        const delivered = await deliverWithTaskRouting(home, sid, body, mid, { person: true })
         if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
         append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid })
         deps.log('info', 'offline host: a person wrote to a session while no server leads', { home, to: sid, messageId: mid })

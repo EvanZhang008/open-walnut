@@ -296,6 +296,13 @@ export function owedStopReason(asks: readonly UserAsk[], nowMs: number): string 
 }
 
 /** The note that wakes an idle session about an ask it still owes. */
+/**
+ * The envelope attributes of Walnut's one message waking a session because the user still waits for
+ * its answer: the owed-ask wake (user-asks.ts wakeIdleOwed) and the agent-ack brake's
+ * (ack-on-person.ts). One owner, so both read the same to the session and to every reader.
+ */
+export const UNANSWERED_WAKE_ATTRS = { from: 'Walnut: unanswered', note: 'the user still waits for your answer' } as const;
+
 export function owedWakeBody(asks: readonly UserAsk[], nowMs: number): string {
   return [
     `The user is still waiting for your answer to ${asks.length === 1 ? 'a message' : `${asks.length} messages`} in this task (your last status said you owe it):`,

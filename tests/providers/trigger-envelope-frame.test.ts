@@ -173,6 +173,7 @@ describe('guards: every way watched items reach a session goes through the frame
     const WALNUT_WORDS: Record<string, string> = {
       'src/core/task-wait-until.ts': 'the time a task waited for has passed',
       'src/core/sessions/user-asks.ts': "the user's own unanswered asks",
+      'src/core/sessions/ack-on-person.ts': "the user's own words a turn answered with the agent-ack line alone",
       'src/core/sessions/matter-news.ts': "another of the user's teams reported on the same matter",
       'src/core/sessions/letter-recheck.ts': 'letters this session sent the user',
       'src/core/sessions/promise-alarm.ts': 'a follow-up Walnut set from the session\'s own turn',

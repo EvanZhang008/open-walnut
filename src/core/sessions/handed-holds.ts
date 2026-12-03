@@ -86,6 +86,7 @@ export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[]
       await enqueueMessage(sid, text, {
         // By the leader's row id, once: a resend whose first answer was lost queues nothing again.
         ...(l.id ? { id: l.id, onceById: true } : {}), ...(l.userUuid ? { userUuid: l.userUuid } : {}), ...(l.lineUuid ? { lineUuid: l.lineUuid } : {}),
+        ...(l.lineUuid && typeof l.lineAt === 'number' ? { lineAt: l.lineAt } : {}),
         ...(l.closesPrompt ? { closesPrompt: true } : {}), ...(l.sentBy ? { sentBy: l.sentBy } : {}),
         ...held,
       })

@@ -46,7 +46,7 @@ import { FileLockTimeoutError } from '../utils/file-lock.js';
 import { noteSettledLine, settledLineUuid } from './session-queue-lines.js';
 import { staleTriggerText } from './routines/trigger-stale.js';
 import type { PendingInstructionNotice } from './sessions/instruction-notice.js';
-import { leadsWithNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
+import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, isPersonSendSource, queueSentBy, sendSourceOf } from './sessions/send-sent-by.js';
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
@@ -57,7 +57,7 @@ import { noteUserActivity } from './self-update/idle-gate.js';
 import { endQuietTurn, isKeptQuietRowId, isQuietRowId, isRidingQuietRowId, noteQuietTurnDelivery, noteSessionSend as noteQuietTurnSend, quietTurnRow } from './sessions/quiet-turn.js';
 import { aiOnlyEnvelopes, hasAiOnly, keepAiOnly, withoutAiOnly } from '../lib/ai-only-envelope.js';
 import { forgetBriefsTold } from './sessions/app-brief.js';
-import { keepLeadingFrame } from './sessions/queue-edit-frame.js';
+import { keepWalnutFrame } from './sessions/queue-edit-frame.js';
 import { assertDemoAdmission, demoAdmissionClosed, DemoAdmissionClosedError } from './sessions/demo-admission.js';
 import { noteTaskInput } from './sessions/task-input-clock.js';
 import { recordQueuedRow } from './sessions/delivery-ledger.js';
@@ -141,7 +141,9 @@ export function setQueuedRowLedger(fn: ((sessionId: string, id: string) => void)
 export async function enqueueMessage(
   sessionId: string,
   message: string,
-  opts?: { id?: string; userUuid?: string; stopFence?: string | null; relayTaken?: boolean; lineUuid?: string; closesPrompt?: boolean; sentBy?: 'person' | 'agent'; recentText?: string; heldReason?: string;
+  opts?: { id?: string; userUuid?: string; stopFence?: string | null; relayTaken?: boolean; lineUuid?: string;
+    /** With lineUuid: the row's place in that line (QueuedMessage.lineAt), as the leader sent it. */
+    lineAt?: number; closesPrompt?: boolean; sentBy?: 'person' | 'agent'; recentText?: string; heldReason?: string;
     /** A person's send: its dictations (QueuedMessage.dictation). */
     dictation?: SentDictation;
     /** With heldReason: the readiness kind the row waits on (QueuedMessage.waitsFor). */
@@ -184,6 +186,7 @@ export async function enqueueMessage(
     // a new-shaped one are byte-identical on disk.
     ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),
     ...(inherited ? { lineUuid: inherited, lineTries: 1 } : {}),
+    ...(inherited && typeof opts?.lineAt === 'number' ? { lineAt: opts.lineAt } : {}),
     ...(opts?.closesPrompt ? { closesPrompt: true as const } : {}),
     ...(opts?.sentBy ? { sentBy: opts.sentBy } : {}),
     ...(opts?.dictation?.ids.length ? { dictation: opts.dictation } : {}),
@@ -515,10 +518,12 @@ export async function sendMessageToSession(
     // Walnut's notices about other things. On a person's message they go AFTER his words, never in
     // front (sessions/person-words-first.ts: 2026-12-03, a status notice in front of his words twice
     // read as the whole line, and the lead answered only the agent-ack line).
-    const notes = [place?.text, folderMoved?.text, restart?.text, digest?.text, statusNote?.text, heldNotes?.text, withdrawn?.text, waitNote, retiredNote].map(rider).filter(Boolean) as string[];
-    // What leads every line, his too: the App brief (an AI-only flag counts only at a line's head) and
-    // the conversation an engine switch carried (history before the message, not a notice).
-    const leads = [appState?.text, switchContext?.text].map(rider) as (string | undefined)[];
+    // The App state notes ("Background, not a request") among them.
+    const notes = [appState?.notes, place?.text, folderMoved?.text, restart?.text, digest?.text, statusNote?.text, heldNotes?.text, withdrawn?.text, waitNote, retiredNote].map(rider).filter(Boolean) as string[];
+    // What leads every line, his too: an App's AI-only briefs (an AI-only flag counts only at a line's
+    // head, so the brief stays hidden from every reader) and the conversation an engine switch carried
+    // (history before the message, not a notice).
+    const leads = [appState?.briefs, switchContext?.text].map(rider) as (string | undefined)[];
     const enqueueText = bare ? body : composeLine({ appState: leads[0], notes, switchContext: leads[1], body, personFirst: personWords });
     /** Mark told each note `carrier` (stored as row `rowId`) holds; App state and held notices it does not are put back. */
     const tellCarried = async (carrier: string, rowId?: string): Promise<void> => {
@@ -533,7 +538,8 @@ export async function sendMessageToSession(
       if (statusNote && holds(statusNote.text)) statusNote.markTold();
       if (withdrawn && holds(withdrawn.text)) await withdrawn.markTold();
       if (appState) {
-        if (holds(appState.text)) appState.markTold();
+        // Its briefs lead the line and its notes may follow his words: told when the row holds both.
+        if ((!appState.briefs || holds(appState.briefs)) && (!appState.notes || holds(appState.notes))) appState.markTold();
         else appState.release();
       }
       if (heldNotes) {
@@ -811,13 +817,20 @@ export async function markProcessing(
     // this line (a cold hold put back, a quiet tell) never leads his message. A line that went out
     // once keeps its order byte for byte.
     const batch = head.lineUuid ? inLineOrder(run) : personRowsFirst(splitBatchAtUuid(run));
-    // A fresh line whose order is not the queue's keeps it on its rows, for a resend.
-    if (!head.lineUuid && batch.some((m, i) => m !== run[i])) batch.forEach((m, i) => { m.lineAt = i; });
-    const first = batch[0]!;
-    if (routing && isFreshRow(first)) {
-      const freshText = staleTriggerText(first.message, first.enqueuedAt, Date.now()) ?? first.message;
+    // A fresh line whose order is not the queue's keeps it on its rows, for a resend; one in queue
+    // order keeps none (a value left from a line it went out in before would mis-sort it).
+    if (!head.lineUuid) {
+      const reordered = batch.some((m, i) => m !== run[i]);
+      batch.forEach((m, i) => { if (reordered) m.lineAt = i; else delete m.lineAt; });
+    }
+    // The notice leads the line, or, when his words lead it, ends it (sessions/person-words-first.ts):
+    // on the last row, so every reader (the host's once-only check too) finds it at the line's end.
+    const personLed = batch[0]!.sentBy === 'person';
+    const carrier = personLed ? batch[batch.length - 1]! : batch[0]!;
+    if (routing && isFreshRow(carrier)) {
+      const freshText = staleTriggerText(carrier.message, carrier.enqueuedAt, Date.now()) ?? carrier.message;
       // The whole line counts: Walnut's notes at its head may lead a person's message.
-      first.message = routing.apply(freshText, queue, batch.map((m) => (m === first ? freshText : m.message)));
+      carrier.message = routing.apply(freshText, queue, batch.map((m) => (m === carrier ? freshText : m.message)), personLed);
     }
     // A fresh line holds each hint once, however many rows it merges, the last copy kept (it is
     // the newest state), and one threads note: a cleanup joins the filing note, as in one row
@@ -892,7 +905,7 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
 
     next.status = 'processing';
     next.message = staleTriggerText(next.message, next.enqueuedAt, Date.now()) ?? next.message;
-    if (routing && isFreshRow(next)) next.message = routing.apply(next.message, queue);
+    if (routing && isFreshRow(next)) next.message = routing.apply(next.message, queue, undefined, next.sentBy === 'person');
     return { next, queueDepth: queue.length };
   });
   if (!picked) return [];
@@ -928,7 +941,7 @@ export async function removeProcessed(sessionId: string, ids?: string[]): Promis
     // A phone message among them ran here: recorded in the same write (relay-fates.ts).
     const removed = queue.filter(gone);
     // Inside the lock: no other line gets a notice until this one is recorded as told.
-    if (removed.some((m) => leadsWithNotice(m.message))) markNoticeDelivering(sessionId);
+    if (removed.some((m) => carriesNotice(m.message))) markNoticeDelivering(sessionId);
     noteDelivered(s, removed);
     for (const m of removed) noteSettledLine(s, m);
     s.queues[sessionId] = queue.filter((m) => !gone(m));
@@ -941,7 +954,7 @@ export async function removeProcessed(sessionId: string, ids?: string[]): Promis
   if (!found) return;
   log.session.debug('message queue drained', { sessionId, scoped: !!ids });
   // A delivered line led by the instruction notice: the session has now been told its lines.
-  if (found.some(leadsWithNotice)) {
+  if (found.some(carriesNotice)) {
     const { noteInstructionNoticeDelivered } = await import('./sessions/instruction-notice.js');
     await noteInstructionNoticeDelivered(sessionId, found);
   }
@@ -1019,7 +1032,7 @@ export async function editMessage(
     // (sessions/queue-edit-frame.ts).
     const priorMessage = msg.message;
     if (newText.startsWith('/') && hasAiOnly(msg.message)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
-    msg.message = newText.startsWith('/') ? newText : replaceHintedText(msg.message, keepAiOnly(msg.message, keepLeadingFrame(msg.message, newText)));
+    msg.message = newText.startsWith('/') ? newText : replaceHintedText(msg.message, keepAiOnly(msg.message, keepWalnutFrame(msg.message, newText)));
     if (automated) { msg.sentBy = 'agent'; delete msg.closesPrompt; }
     // Its dictations pair with the words that go now: the person's edit is the box text; an agent's
     // words are no one's dictation, and the person's old pairing goes.

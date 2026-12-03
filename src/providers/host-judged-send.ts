@@ -111,6 +111,7 @@ export function queuedLineOf(m: QueuedMessage): QueuedLine {
   return {
     id: m.id, message: m.message,
     ...(m.userUuid ? { userUuid: m.userUuid } : {}), ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}),
+    ...(m.lineUuid && typeof m.lineAt === 'number' ? { lineAt: m.lineAt } : {}),
     ...(m.closesPrompt ? { closesPrompt: true as const } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}),
     ...(held ? { held } : {}),
   }

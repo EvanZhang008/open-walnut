@@ -14,7 +14,7 @@ import { CANCELLED_UNRUN_REASON, fateOf, isPhoneMessageId, noteDelivered, setFat
 /** Parks a cancelled line sets its rows aside under (a Stop's, or a cancel that was no Stop): kept, never removed with the line. */
 const setAsideByCancel = (reason: string | undefined): boolean => reason === STOP_PARKED_REASON || reason === CANCELLED_UNRUN_REASON;
 import { compareEnqueueOrder, getStore, mutateStore, type QueuedMessage, type QueueStore } from './session-queue-store.js';
-import { leadsWithNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
+import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
 import { noteQueueExit } from './session-queue-exits.js';
 
 /**
@@ -42,6 +42,7 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
         m.lineTries = 0;
         delete m.lineTracked;
         delete m.lineInDoubt;
+        delete m.lineAt;
       }
     }
     const gone = queue.filter(matches);
@@ -65,7 +66,7 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
     }
     if (ran) noteDelivered(s, gone);
     // Inside the lock: no other line gets a notice until this one is recorded as told.
-    if (ran && gone.some((m) => leadsWithNotice(m.message))) markNoticeDelivering(sessionId);
+    if (ran && gone.some((m) => carriesNotice(m.message))) markNoticeDelivering(sessionId);
     if (s.queues[sessionId].length === 0) delete s.queues[sessionId];
     if (gone.length === 0) return false;
     return gone;
@@ -74,7 +75,7 @@ export async function removeTaken(sessionId: string, ids: string[], opts?: { ran
   log.session.debug('taken messages removed from queue', { sessionId, count: found.length });
   // The CLI took a line led by the instruction notice: the session has now been told its lines.
   const messages = ran ? found.map((m) => m.message) : [];
-  if (messages.some(leadsWithNotice)) {
+  if (messages.some(carriesNotice)) {
     const { noteInstructionNoticeDelivered } = await import('./sessions/instruction-notice.js');
     await noteInstructionNoticeDelivered(sessionId, messages);
   }
@@ -158,6 +159,8 @@ export async function unmarkUnwritten(messages: QueuedMessage[]): Promise<void> 
       delete row.lineTries;
       delete row.lineUuid;
       delete row.lineTracked;
+      // Fresh again: the next line it goes in sets its place anew.
+      delete row.lineAt;
     }
   });
 }

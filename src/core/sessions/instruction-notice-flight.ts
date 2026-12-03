@@ -17,8 +17,31 @@ const DELIVERING_MS = 30_000;
 export const NOTICE_OUTCOME_ATTR = 'outcome="task-routing-policy"';
 export const NOTICE_OPENING = `<walnut-message kind="notification" from="Walnut" ${NOTICE_OUTCOME_ATTR}`;
 
-export function leadsWithNotice(text: string): boolean {
-  return text.trimStart().startsWith(NOTICE_OPENING);
+const NOTICE_CLOSE = '</walnut-message>';
+
+/**
+ * Where the notice sits in a row's text: leading it (an agent's message), or ending it, after a
+ * person's words and their notes (sessions/person-words-first.ts: his words lead his line), as a
+ * block of its own. One quoted inside his words is neither. Null when the row carries none.
+ */
+export function noticeSpan(text: string): { notice: string; start: number; end: number } | null {
+  const lead = text.length - text.trimStart().length;
+  if (text.startsWith(NOTICE_OPENING, lead)) {
+    const close = text.indexOf(NOTICE_CLOSE, lead);
+    return close < 0 ? null : { notice: text.slice(lead, close + NOTICE_CLOSE.length), start: lead, end: close + NOTICE_CLOSE.length };
+  }
+  const at = text.lastIndexOf(`\n\n${NOTICE_OPENING}`);
+  if (at < 0) return null;
+  const start = at + 2;
+  const close = text.indexOf(NOTICE_CLOSE, start);
+  const end = close + NOTICE_CLOSE.length;
+  if (close < 0 || text.slice(end).trim()) return null;
+  return { notice: text.slice(start, end), start, end };
+}
+
+/** The row carries the instruction notice, in front of its words or after them. */
+export function carriesNotice(text: string): boolean {
+  return noticeSpan(text) !== null;
 }
 
 /** A line led by a notice left the queue for the CLI: told, as soon as the record is written. */
@@ -52,5 +75,5 @@ export function bumpNoticeTold(sessionId: string): void {
 
 /** A row still on its way (pending or written, not parked) already carries a notice. */
 export function noticeInFlight(rows: ReadonlyArray<{ status: string; message: string }>): boolean {
-  return rows.some((m) => (m.status === 'pending' || m.status === 'processing') && leadsWithNotice(m.message));
+  return rows.some((m) => (m.status === 'pending' || m.status === 'processing') && carriesNotice(m.message));
 }

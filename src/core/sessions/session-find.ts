@@ -18,7 +18,7 @@ import { isHistorySentRow } from '../../lib/history-turn-window.js'
 import { typedUserText } from '../../lib/history-injected-banner.js'
 import { envelopeCardText, parseSessionEnvelopes } from '../../lib/history-session-envelope.js'
 import { stripTurnMarker } from '../../lib/turn-end-marker.js'
-import { splitLeadingRiders } from '../../lib/history-walnut-riders.js'
+import { splitRiders } from '../../lib/history-walnut-riders.js'
 import { toolCardKind, toolHeaderText } from '../../lib/tool-header-text.js'
 import type { SessionHistoryMessage } from '../session-history.js'
 import type { SessionRecord } from '../types.js'
@@ -63,7 +63,9 @@ export const SESSION_FIND_MAX_QUERY = 200
 export function findableText(row: Pick<SessionHistoryMessage, 'role' | 'text' | 'injected' | 'tools'> & { toolText?: string }): string {
   if (row.role === 'user') {
     if (!isHistorySentRow(row)) return ''
-    const riders = (splitLeadingRiders(row.text)?.riders ?? []).map(envelopeCardText)
+    // Walnut's notes on both sides: in front of an agent's message, after a person's words.
+    const split = splitRiders(row.text)
+    const riders = [...(split?.riders ?? []), ...(split?.trailing ?? [])].map(envelopeCardText)
     const typed = typedUserText(row.text)
     const segments = parseSessionEnvelopes(typed.trim())
     const own = segments

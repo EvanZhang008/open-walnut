@@ -21,7 +21,7 @@ const QUEUE = fs.readFileSync('src/core/session-message-queue.ts', 'utf8')
 
 /** What may lead a person's words, and why. */
 const LEADS_HIS_WORDS: Record<string, string> = {
-  appState: 'an App\'s AI-only brief counts only at the head of a line (lib/ai-only-envelope.ts)',
+  appState: 'an App\'s AI-only brief counts only at the head of a line (lib/ai-only-envelope.ts); its state-change notes follow his words',
   switchContext: 'the conversation an engine switch carried: history before the message, not a notice',
 }
 
@@ -34,7 +34,7 @@ function sendBody(): string {
 const listOf = (src: string, name: string): string[] => {
   const m = new RegExp(`const ${name} = \\[([^\\]]*)\\]`).exec(src)
   expect(m, `sendMessageToSession declares \`const ${name} = [...]\``).toBeTruthy()
-  return m![1].split(',').map((s) => s.trim().replace(/\?\.text$/, '')).filter(Boolean)
+  return m![1].split(',').map((s) => s.trim().replace(/\?\.\w+$/, '')).filter(Boolean)
 }
 
 describe('no notice leads a person\'s words', () => {
@@ -45,6 +45,9 @@ describe('no notice leads a person\'s words', () => {
     const notes = listOf(body, 'notes')
     const leads = listOf(body, 'leads')
     expect(leads.sort()).toEqual(Object.keys(LEADS_HIS_WORDS).sort())
+    // Only the App's AI-only briefs lead; its notes of what changed ride after his words.
+    expect(body).toMatch(/const leads = \[appState\?\.briefs, switchContext\?\.text\]/)
+    expect(notes).toContain('appState')
     const unplaced = read.filter((n) => !notes.includes(n) && !leads.includes(n))
     expect(unplaced, 'a new note: add it to `notes` (it follows his words), or to `leads` here with why').toEqual([])
   })
@@ -65,7 +68,8 @@ describe('no notice leads a person\'s words', () => {
   it('rows of one line go his first', () => {
     expect(QUEUE).toMatch(/const batch = head\.lineUuid \? inLineOrder\(run\) : personRowsFirst\(splitBatchAtUuid\(run\)\)/)
     // A reordered line keeps its order on its rows, so a resend is byte for byte the same.
-    expect(QUEUE).toMatch(/batch\.forEach\(\(m, i\) => \{ m\.lineAt = i; \}\)/)
+    // One in queue order keeps none, so a value from an earlier line never mis-sorts it.
+    expect(QUEUE).toMatch(/batch\.forEach\(\(m, i\) => \{ if \(reordered\) m\.lineAt = i; else delete m\.lineAt; \}\)/)
     const rows = [{ id: 'n1' }, { id: 'p1', sentBy: 'person' }, { id: 'n2', sentBy: 'agent' }, { id: 'p2', sentBy: 'person' }]
     expect(personRowsFirst(rows).map((r) => r.id)).toEqual(['p1', 'p2', 'n1', 'n2'])
     expect(personRowsFirst(rows.slice(0, 1))).toEqual(rows.slice(0, 1))

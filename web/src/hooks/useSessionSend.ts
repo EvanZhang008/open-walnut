@@ -9,7 +9,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { failedFromSameBox, removeBatchMessages, markDeliveredMessages, settleShownByUuid, statusOnAdopt, unmatchedDeliveredIds } from '@/components/sessions/optimistic-dedup';
 import { launchSeedFor } from '@/components/sessions/launch-prompt-seed';
 import { markBubblesFailed } from '@/components/sessions/parked-bubbles';
-import { withoutLeadingRiders } from '@open-walnut/history-walnut-riders';
+import { withoutRiders } from '@open-walnut/history-walnut-riders';
 import { parseHinted } from '@open-walnut/hint-format';
 import { splitAttachmentHeaders } from '@open-walnut/attachment-headers';
 import { adoptSendAnswer, reconcileWithQueue, rehydrateFromQueue, rowVerdict } from './queue-reconcile';
@@ -88,12 +88,12 @@ interface UseSessionSendReturn {
 /**
  * A queue row's text as the panel shows it (`text`), and what history will show
  * for it once delivered (`dedupText`, when different): the stored row carries
- * the server's image-ref prefix and the notices Walnut put ahead of the words,
+ * the server's image-ref prefix and the notices Walnut put ahead of the words (or after a person's),
  * which history shows as their own card. One rule for a reload and a live row.
  */
 function queuedRowText(raw: string): { text: string; dedupText?: string } {
   const historyBasis = toDisplayedUserText(raw);
-  const text = stripImageRefPrefix(withoutLeadingRiders(historyBasis));
+  const text = stripImageRefPrefix(withoutRiders(historyBasis));
   return text !== historyBasis ? { text, dedupText: historyBasis } : { text };
 }
 

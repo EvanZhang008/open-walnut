@@ -8,13 +8,15 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const sent = vi.hoisted(() => [] as Array<{ sid: string; text: string; opts: Record<string, unknown> }>)
+const records = vi.hoisted(() => new Map<string, { pid?: number; lineLifecyclePid?: number }>())
+vi.mock('../../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async (sid: string) => records.get(sid) ?? null }))
 vi.mock('../../../src/core/session-message-queue.js', () => ({
   sendMessageToSession: async (sid: string, text: string, opts: Record<string, unknown>) => { sent.push({ sid, text, opts }); return { id: 'qm-x' } },
 }))
 
 import { NO_ACTION_TAG } from '../../../src/lib/turn-end-marker.js'
 import {
-  ACK_ON_PERSON_REASON, ackOnPersonAtStop, isAckOnly, onAckOnPersonEvent, _clearAckOnPersonForTest, _personTurnForTest,
+  ACK_ON_PERSON_REASON, ackOnPersonAtStop, isAckOnly, onAckOnPersonEvent, _clearAckOnPersonForTest, _personRowsForTest,
 } from '../../../src/core/sessions/ack-on-person.js'
 import { notePersonRow, _clearPersonRowsForTest } from '../../../src/core/sessions/ack-on-person-rows.js'
 import { sessionStreamBuffer } from '../../../src/web/session-stream-buffer.js'
@@ -35,6 +37,7 @@ const says = (text: string, msgId: string) => sessionStreamBuffer.appendTextDelt
 
 beforeEach(() => {
   sent.length = 0
+  records.clear()
   _clearAckOnPersonForTest()
   _clearPersonRowsForTest()
   sessionStreamBuffer.clear(SID)
@@ -100,7 +103,7 @@ describe('at the Stop hook', () => {
     expect(await ackOnPersonAtStop(SID)).toBeNull()
     await result(NO_ACTION_TAG, { turnGen: 5 })
     expect(sent).toHaveLength(0)
-    expect(_personTurnForTest(SID)).toBeDefined()
+    expect(_personRowsForTest(SID).length).toBeGreaterThan(0)
     // The next turn opens on his line and answers only the agent-ack line.
     await took(['qm-mobile-4'])
     says(NO_ACTION_TAG, 'msg_p')
@@ -119,7 +122,7 @@ describe('at the Stop hook', () => {
     expect(await ackOnPersonAtStop(SID)).toBeNull()
     await result(NO_ACTION_TAG, { turnGen: 7 })
     expect(sent).toHaveLength(0)
-    expect(_personTurnForTest(SID)).toBeUndefined()
+    expect(_personRowsForTest(SID)).toEqual([])
   })
 })
 
@@ -135,7 +138,7 @@ describe('at the turn end', () => {
     expect(sent[0]!.text).toContain('Is it computed before the send?')
     expect(sent[0]!.text).toContain('Answer him now')
     expect(sent[0]!.opts).toMatchObject({ taskId: 't-lead' })
-    expect(_personTurnForTest(SID)).toBeUndefined()
+    expect(_personRowsForTest(SID)).toEqual([])
     // The turn that wake starts carries none of his rows: its own agent-ack is fine.
     await took(['qm-x'])
     says(NO_ACTION_TAG, 'msg_2')
@@ -148,12 +151,12 @@ describe('at the turn end', () => {
     await delivered(['qm-mobile-7'], 9)
     await result(NO_ACTION_TAG, { turnGen: 8 })
     await result(NO_ACTION_TAG, { turnGen: 9, backgroundActive: true })
-    expect(_personTurnForTest(SID)).toBeDefined()
+    expect(_personRowsForTest(SID).length).toBeGreaterThan(0)
     await took(['qm-mobile-7'])
     says('Next is the gamma deploy.', 'msg_1')
     await result('Next is the gamma deploy.', { turnGen: 9 })
     expect(sent).toHaveLength(0)
-    expect(_personTurnForTest(SID)).toBeUndefined()
+    expect(_personRowsForTest(SID)).toEqual([])
   })
 
   it('a turn whose earlier words answered him is not woken for its last line', async () => {
@@ -180,9 +183,61 @@ describe('at the turn end', () => {
     notePersonRow('qm-mobile-10', 'Hello?')
     await delivered(['qm-mobile-10'], 3)
     await onAckOnPersonEvent(ev('session:result', { sessionId: SID, result: NO_ACTION_TAG, turnGen: 3 }, { late: true }))
-    expect(_personTurnForTest(SID)).toBeDefined()
+    expect(_personRowsForTest(SID).length).toBeGreaterThan(0)
     await result(NO_ACTION_TAG, { turnGen: 3, interrupted: true })
     expect(sent).toHaveLength(0)
-    expect(_personTurnForTest(SID)).toBeUndefined()
+    expect(_personRowsForTest(SID)).toEqual([])
+  })
+})
+
+describe('every message of his is judged by the turn that took it', () => {
+  it('a second message the CLI holds for the next turn is judged there, after the first turn is judged', async () => {
+    notePersonRow('qm-mobile-p1', 'Which account is it?')
+    notePersonRow('qm-mobile-p2', 'And is it computed before the send?')
+    await delivered(['qm-mobile-p1'], 10)
+    await took(['qm-mobile-p1'])
+    // P2 is written while turn 10 runs (reported with that turn's generation); the CLI keeps it for turn 11.
+    await delivered(['qm-mobile-p2'], 10)
+    says('It is the gamma account.', 'msg_p1')
+    expect(await ackOnPersonAtStop(SID)).toBeNull()
+    await result('It is the gamma account.', { turnGen: 10 })
+    expect(sent).toHaveLength(0)
+    expect(_personRowsForTest(SID)).toEqual(['qm-mobile-p2'])
+    // Turn 11 takes P2 and ends on the line alone: held at its stop, and asked at its end.
+    await took(['qm-mobile-p2'])
+    says(NO_ACTION_TAG, 'msg_p2')
+    expect((await ackOnPersonAtStop(SID))?.rows).toEqual(['qm-mobile-p2'])
+    await result(NO_ACTION_TAG, { turnGen: 11 })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.text).toContain('And is it computed before the send?')
+    expect(sent[0]!.text).not.toContain('Which account is it?')
+    expect(_personRowsForTest(SID)).toEqual([])
+  })
+
+  it('the CLI\'s word that it took a line may come before the line\'s delivery is reported', async () => {
+    notePersonRow('qm-mobile-early', 'Hello, are you there?')
+    await took(['qm-mobile-early'])
+    await delivered(['qm-mobile-early'], 12)
+    says(NO_ACTION_TAG, 'msg_e')
+    expect((await ackOnPersonAtStop(SID))?.rows).toEqual(['qm-mobile-early'])
+    await result(NO_ACTION_TAG, { turnGen: 12 })
+    expect(sent).toHaveLength(1)
+  })
+
+  it('after a restart, a CLI whose record says it reports its lines is not judged on a turn that never took his line', async () => {
+    // This process has seen no line of the session yet; its record says its live process reports them.
+    records.set(SID, { pid: 4242, lineLifecyclePid: 4242 })
+    notePersonRow('qm-mobile-r', 'Still there?')
+    await delivered(['qm-mobile-r'], 3)
+    await result(NO_ACTION_TAG, { turnGen: 3 })
+    expect(sent).toHaveLength(0)
+    expect(_personRowsForTest(SID)).toEqual(['qm-mobile-r'])
+  })
+
+  it('a deleted session\'s rows go', async () => {
+    notePersonRow('qm-mobile-d', 'Bye')
+    await delivered(['qm-mobile-d'], 1)
+    await onAckOnPersonEvent(ev('session:deleted', { sessionIds: [SID] }))
+    expect(_personRowsForTest(SID)).toEqual([])
   })
 })

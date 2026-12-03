@@ -33,7 +33,7 @@ import { currentUserProfile } from './user-profile-context.js';
 import { refreshPromptInputs } from './prompt-inputs.js';
 import { dueChanges, hash, lineHashesOf, parseInstructions, renderDue, sameRule, viewsAfter, answeredGone, mergeBlockViews, type BlockView, type Due, type Parsed } from './instruction-diff.js';
 import {
-  NOTICE_OPENING, bumpNoticeTold, clearNoticeDelivering, leadsWithNotice, noticeDelivering, noticeInFlight,
+  NOTICE_OPENING, bumpNoticeTold, clearNoticeDelivering, noticeDelivering, noticeInFlight, noticeSpan,
   noticeToldGeneration,
 } from './instruction-notice-flight.js';
 import { log } from '../../logging/index.js';
@@ -344,8 +344,15 @@ export function isSlashCommandText(text: string): boolean {
   return text.trimStart().startsWith('/');
 }
 
-export function withInstructionNotice(text: string, notice: string | null): string {
+/**
+ * The text with the notice added: in front of it, or, when the line is led by a person's words
+ * (`after`), after them (sessions/person-words-first.ts: 2026-12-03, a Walnut notice in front of his
+ * words read as the whole line). Unchanged when it already carries it.
+ */
+export function withInstructionNotice(text: string, notice: string | null, after = false): string {
   if (!notice || isSlashCommandText(text)) return text;
+  if (noticeSpan(text)?.notice === notice) return text;
+  if (after) return `${text.replace(/\s+$/, '')}\n\n${notice}`;
   let rest = text.trimStart();
   while (rest.startsWith('<walnut-message ')) {
     const end = rest.indexOf('</walnut-message>');
@@ -356,29 +363,30 @@ export function withInstructionNotice(text: string, notice: string | null): stri
   return `${notice}\n\n${text}`;
 }
 
-/** The notice envelope leading a line, or null. */
-export function leadingNotice(text: string): string | null {
-  if (!leadsWithNotice(text)) return null;
-  const rest = text.trimStart();
-  const end = rest.indexOf('</walnut-message>');
-  return end < 0 ? null : rest.slice(0, end + '</walnut-message>'.length);
+/** The notice envelope a row carries (in front of its words or after them), or null. */
+export function noticeOf(text: string): string | null {
+  return noticeSpan(text)?.notice ?? null;
 }
 
-/** The text without an instruction notice leading it (a line handed to a session spawned on the current prompt). */
+/** The text without its instruction notice (a line handed to a session spawned on the current prompt). */
 export function stripInstructionNotice(text: string): string {
-  const notice = leadingNotice(text);
-  return notice ? text.trimStart().slice(notice.length).trimStart() : text;
+  const span = noticeSpan(text);
+  if (!span) return text;
+  // In front: the words after it. At the end: what came before it.
+  if (!text.slice(0, span.start).trim()) return text.slice(span.end).trimStart();
+  return text.slice(0, span.start).replace(/\s+$/, '');
 }
 
 export interface PendingInstructionNotice {
   text: string;
   /**
-   * Inside the queue lock: the text with the notice leading it, or the text
+   * Inside the queue lock: the text with the notice leading it (after the words of a row that holds a
+   * person's: `after`), or the text
    * unchanged (a slash command, one that already leads with it, another live row
    * of `queue` already carries a notice, one is being recorded as told, or the
    * line, `line` being every text it joins, holds only Walnut's own notes).
    */
-  apply(text: string, queue: ReadonlyArray<{ status: string; message: string }>, line?: readonly string[]): string;
+  apply(text: string, queue: ReadonlyArray<{ status: string; message: string }>, line?: readonly string[], after?: boolean): string;
 }
 
 /**
@@ -486,13 +494,13 @@ export async function instructionNoticeForSession(sessionId: string): Promise<Pe
     const { text, told } = found;
     return {
       text,
-      apply: (input, queue, line = [input]) => {
+      apply: (input, queue, line = [input], after = false) => {
         // Told since this was looked up: what it says may be told already.
         if (noticeToldGeneration(sessionId) !== gen) return input;
         if (noticeDelivering(sessionId) || noticeInFlight(queue)) return input;
         // It waits for a message from a person, a task or a trigger; Walnut's own notes never carry it alone.
         if (line.every(isWalnutNotesOnly)) return input;
-        const out = withInstructionNotice(input, text);
+        const out = withInstructionNotice(input, text, after);
         if (out !== input) remember(hash(text), sessionId, told);
         return out;
       },
@@ -536,12 +544,12 @@ export function forgetAttachedNotice(sessionId: string, notice: string): void {
 
 /**
  * Lines that reached the CLI (session-message-queue.ts removeProcessed, session-queue-lines.ts
- * removeTaken, which marked them delivering inside their lock): the notice leading one is
+ * removeTaken, which marked them delivering inside their lock): the notice one carries is
  * recorded as told, as it was attached. Never throws; always clears the mark.
  */
 export async function noteInstructionNoticeDelivered(sessionId: string, messages: string[]): Promise<void> {
   try {
-    const notices = messages.map(leadingNotice).filter((n): n is string => !!n);
+    const notices = messages.map(noticeOf).filter((n): n is string => !!n);
     if (!notices.length) return;
     const kept = notices.map((n) => takeAttached(sessionId, hash(n))).find((n) => !!n);
     if (kept) {

@@ -40,10 +40,11 @@ describe('the rider list names every note Walnut puts in front of a message', ()
     // the conversation, no rider): sessions/person-words-first.ts.
     const leads = src.match(/const leads = \[([^\]]*)\]/);
     expect(leads, 'sendMessageToSession composes what leads every line as `const leads = [...]`').toBeTruthy();
-    const names = [...line![1].split(','), ...leads![1].split(',')].map((s) => s.trim().replace(/\?\.text$/, '')).filter((s) => s && s !== 'switchContext');
+    const names = [...line![1].split(','), ...leads![1].split(',')].map((s) => s.trim().replace(/\?\.\w+$/, '')).filter((s) => s && s !== 'switchContext');
     // A new note here also needs its outcome in RIDER_NOTICE_OUTCOMES
     // (src/lib/history-walnut-riders.ts) and TimelineInboundMessage.riderOutcomes (iOS).
-    expect(names.sort()).toEqual(Object.keys(PRODUCERS).sort());
+    // The App's briefs lead and its notes of what changed ride with the others: one producer.
+    expect([...new Set(names)].sort()).toEqual(Object.keys(PRODUCERS).sort());
   });
 
   it('each producer writes the outcome the list holds', () => {

@@ -129,6 +129,8 @@ export type StartAnswer = { ok: true; sessionId: string; title: string } | { ok:
  */
 export interface QueuedLine {
   id?: string; message: string; userUuid?: string; lineUuid?: string; closesPrompt?: true; sentBy?: 'person' | 'agent'
+  /** The row's place in its line (QueuedMessage.lineAt): a resend on the host keeps the line's order. */
+  lineAt?: number
   /**
    * A row the leader held (a message lined up for after the running turn, one held for a cold
    * session's next wake): the host keeps it held under the same reason and releases it itself

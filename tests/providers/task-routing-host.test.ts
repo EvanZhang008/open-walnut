@@ -14,6 +14,8 @@ const mainSid = 'aaaaaaaa-1111-4111-8111-111111111111';
 const workerSid = 'bbbbbbbb-2222-4222-8222-222222222222';
 const policy = createEnvelopeKit().buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'task-routing-policy' }, body: TASK_ROUTING_CONTRACT });
 const dirs: string[] = [];
+/** A person's words lead his line, the rule after them (core/sessions/person-words-first.ts); it leads any other line. */
+const carries = (text: string) => text.startsWith(policy) || text.endsWith(`\n\n${policy}`);
 const journals: Array<{ close: () => void }> = [];
 const local = (host: ReturnType<typeof createOfflineHost>, sid: string, args: Record<string, unknown>) =>
   host.handleLocal(home, sid, 'tools.call', { name: 'task_send', args });
@@ -76,7 +78,7 @@ describe('host-local routing policy from the receiving host slice', () => {
     // Not told by this host, so its next delivery offers it again (the daemon decides once more).
     f.state.leftOut = false;
     await f.host.deliverHuman(home, mainSid, 'second', 'qm-left-2');
-    expect(f.writes.map((w) => w.text.startsWith(policy))).toEqual([true, true]);
+    expect(f.writes.map((w) => carries(w.text))).toEqual([true, true]);
   });
 
   it('a new due key (after a compaction or a new prompt) carries it once more', async () => {
@@ -86,7 +88,7 @@ describe('host-local routing policy from the receiving host slice', () => {
     f.host.configure({ ...f.slice, hash: 'policy-two', sessions: [{ sid: mainSid, taskId: 'main-task', taskRoutingPolicy: policy, taskRoutingDue: 'due-two' }, { sid: workerSid, taskId: 'work-task' }] });
     await f.host.deliverHuman(home, mainSid, 'third', 'qm-c');
     await f.host.deliverHuman(home, mainSid, 'fourth', 'qm-d');
-    expect(f.writes.map((w) => w.text.startsWith(policy))).toEqual([true, false, true, false]);
+    expect(f.writes.map((w) => carries(w.text))).toEqual([true, false, true, false]);
   });
 
   it('an offline compact restates the rules even after this host delivered them', async () => {
@@ -97,7 +99,7 @@ describe('host-local routing policy from the receiving host slice', () => {
     // A restarted host has no memory of it: one more copy at worst, never silence.
     const restarted = fixture(first.dir);
     await restarted.host.deliverHuman(home, mainSid, 'after restart', 'qm-after');
-    expect(restarted.writes[0].text.startsWith(policy)).toBe(true);
+    expect(carries(restarted.writes[0].text)).toBe(true);
   });
 
   it('a slash command reaches the CLI as typed', async () => {
@@ -112,8 +114,21 @@ describe('host-local routing policy from the receiving host slice', () => {
     expect(f.writes[0].text.split(policy)).toHaveLength(2);
     // A formal leading copy counts as not added here: the next message still gets one.
     await f.host.deliverHuman(home, mainSid, `Here is a quote:\n${policy}\nNot configuration`, 'qm-quote');
-    expect(f.writes[1].text.startsWith(policy)).toBe(true);
+    expect(f.writes[1].text.endsWith(`Not configuration\n\n${policy}`)).toBe(true);
     expect(f.writes[1].text.split(policy)).toHaveLength(3);
+  });
+
+  it('a person\'s words lead his line and the rule follows them; an agent\'s line is led by it', async () => {
+    const f = fixture();
+    await f.host.deliverHuman(home, mainSid, 'Which account does the gamma deploy use?', 'qm-his');
+    expect(f.writes[0].text).toBe(`Which account does the gamma deploy use?\n\n${policy}`);
+    // His words that already end with the formal rule are not given a second copy.
+    f.host.configure({ ...f.slice, hash: 'policy-two', sessions: [{ sid: mainSid, taskId: 'main-task', taskRoutingPolicy: policy, taskRoutingDue: 'due-two' }, { sid: workerSid, taskId: 'work-task' }] });
+    await f.host.deliverHuman(home, mainSid, `Words.\n\n${policy}`, 'qm-his-2');
+    expect(f.writes[1].text.split(policy)).toHaveLength(2);
+    const g = fixture();
+    await local(g.host, workerSid, { to: 'main-task', text: 'A peer note', expect_reply: false });
+    expect(g.writes[0].text.startsWith(policy)).toBe(true);
   });
 
   it('failure retries once, duplicate ids do not send twice, cold resumes get the rule', async () => {
@@ -123,7 +138,7 @@ describe('host-local routing policy from the receiving host slice', () => {
     f.state.fail = false;
     await Promise.all([1, 2].map(() => f.host.deliverHuman(home, mainSid, 'goal', 'qm-retry')));
     expect(f.writes).toHaveLength(1);
-    expect(f.writes[0].text.startsWith(policy)).toBe(true);
+    expect(carries(f.writes[0].text)).toBe(true);
     f.live.delete(mainSid);
     await f.host.deliverHuman(home, mainSid, 'resume goal', 'qm-resume');
     expect(f.writes[1]).toMatchObject({ resumed: true });
@@ -133,7 +148,7 @@ describe('host-local routing policy from the receiving host slice', () => {
     cold.live.delete(mainSid);
     await cold.host.deliverHuman(home, mainSid, 'cold goal', 'qm-cold');
     expect(cold.writes[0]).toMatchObject({ resumed: true });
-    expect(cold.writes[0].text.startsWith(policy)).toBe(true);
+    expect(carries(cold.writes[0].text)).toBe(true);
   });
 
   it('a slice with no due key (told, or a current prompt) adds nothing', async () => {

@@ -14,25 +14,25 @@
  * is due, if anything. Never throws.
  */
 import { log } from '../../logging/index.js';
-import { leadsWithNotice } from './instruction-notice-flight.js';
+import { carriesNotice } from './instruction-notice-flight.js';
 
 type Row = { id?: string; message: string };
 /** The prompt that CLI runs on, or a read of it, made only when a row carries a notice. */
 type PromptOf = string | undefined | (() => Promise<string | undefined>);
 
 /**
- * Drop a stale notice leading any of `rows`: in place and in the queue's copy, both or neither (the
+ * Drop a stale notice any of `rows` carries (in front of its words or after a person's): in place and in the queue's copy, both or neither (the
  * queue's own write keeps its cache and catches the file up on its next write, as for every row). True
  * when one was dropped.
  */
 export async function dropStaleNotices(sessionId: string, rows: Row[], promptOf: PromptOf): Promise<boolean> {
-  if (!rows.some((r) => leadsWithNotice(r.message))) return false;
+  if (!rows.some((r) => carriesNotice(r.message))) return false;
   try {
-    const { forgetAttachedNotice, leadingNotice, noticeStillDue, stripInstructionNotice } = await import('./instruction-notice.js');
+    const { forgetAttachedNotice, noticeOf, noticeStillDue, stripInstructionNotice } = await import('./instruction-notice.js');
     const prompt = typeof promptOf === 'function' ? await promptOf() : promptOf;
     const stale: Array<{ row: Row; notice: string; to: string }> = [];
     for (const row of rows) {
-      const notice = leadingNotice(row.message);
+      const notice = noticeOf(row.message);
       if (notice && !(await noticeStillDue(sessionId, notice, prompt))) stale.push({ row, notice, to: stripInstructionNotice(row.message) });
     }
     if (!stale.length) return false;

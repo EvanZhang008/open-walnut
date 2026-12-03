@@ -268,6 +268,7 @@ async function retrySession(sessionId: string, rows: QueuedMessage[], now: numbe
       if (!msg.lineUuid && !msg.userUuid) {
         msg.lineUuid = randomUUID();
         msg.lineTries = 0;
+        delete msg.lineAt;
       }
       msg.autoRetries = (msg.autoRetries ?? 0) + 1;
       leaveParked(msg, now);
