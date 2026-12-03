@@ -9,10 +9,12 @@
  *   - he wrote again on it (thread-view.ts readsAsReaction): his word there, a follow-up too, as
  *     after his Acknowledge (a line's words since it are news again, it is no longer quiet).
  *
- * Read from the source: every call of either predicate under src/ and web/src/, and of
- * threadReactionAt (the newest receipt, built on readsWhatCameBefore), is listed here by file and
- * the function it is in, with its meaning; a new caller fails until it is placed on one side, and a
- * caller listed here that is gone fails too.
+ * Read from the source: every use of either predicate under src/ and web/src/ (a call, or the
+ * predicate passed by name: `.some(readsAsReaction)`), and of threadReactionAt (the newest receipt,
+ * built on readsWhatCameBefore), is listed here by file and the function it is in, with its meaning;
+ * a new use fails until it is placed on one side, and a use listed here that is gone fails too. The
+ * node-wide readers (any thread of the node: lastUserAt, reactedSince) are listed the same way
+ * (review round 2, S3): a receipt reader skips a message filed as reading nothing.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -28,19 +30,20 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** Comments out, line breaks kept, so a line number still names its function. */
+/** Comments, imports and re-exports out, line breaks kept, so a line number still names its function. */
 const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ''))
   .replace(/^\s*\/\/.*$/gm, '')
+  .replace(/^(?:import|export)\b[^;]*?\bfrom\s*'[^']*';?/gms, (c) => c.replace(/[^\n]/g, ''))
 
-/** `file > function` of every call of `name(` outside its own definition. */
+/** `file > function` of every use of `name` (a call, or passed by name) outside its own definition. */
 function callers(name: string): string[] {
   const out: string[] = []
-  const call = new RegExp(String.raw`\b${name}\(`)
+  const use = new RegExp(String.raw`\b${name}\b`)
   for (const f of [...walk('src'), ...walk('web/src')]) {
     const lines = code(f).split('\n')
     lines.forEach((line, i) => {
-      if (!call.test(line) || new RegExp(String.raw`function ${name}\(`).test(line)) return
+      if (!use.test(line) || new RegExp(String.raw`function ${name}\b`).test(line)) return
       let fn = '(top level)'
       for (let j = i; j >= 0; j--) {
         const m = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/.exec(lines[j]!)
@@ -58,7 +61,6 @@ const READ_BEFORE: Record<string, string> = {
   'src/core/org/thread-view.ts > threadReactionAt': 'the newest receipt on the thread: what summaryUnread, the settled rule and the related pairs read as his reading',
   'src/core/org/threads-model.ts > preserveReaction': 'the receipt written down before a merge, split or move takes his messages elsewhere',
   'src/core/org/threads-model.ts > checkClose': 'a node closes on his acknowledgement only when it read what the node said before it',
-  'src/core/org/thread-answered-check.ts > answerCandidates': 'a judged answer may be judged again only while no message of his since says he read it',
 }
 
 /** He wrote again on the thread: his word, a receipt or not. */
@@ -78,7 +80,41 @@ const RECEIPT_READERS: Record<string, string> = {
   'src/core/org/thread-subject-pairs.ts > seenThereAt': 'the related pairs: when he last showed he read the thread',
 }
 
+/** Node-wide: his newest message to the node, any thread. A receipt reader goes through reactedSince or lastReactionAt. */
+const NODE_WIDE: Record<string, Record<string, string>> = {
+  lastUserAt: {
+    'src/core/org/thread-capture.ts > threadsTidyOf': 'whether the node looked at a thread since his last message: any message, a follow-up too',
+    'src/core/sessions/status-thread-line.ts > wroteSinceQuestion': 'he wrote anything since the question the line answers: its known mark waits',
+    'src/core/sessions/status-thread-question.ts > listForQuestion': 'the time of his newest message, the fence of the question the status line answers',
+  },
+  reactedSince: {
+    'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: a receipt',
+    'src/core/org/thread-seen-check.ts > timingOnlyWords': 'the answers the seen check asks about: a receipt',
+    'src/core/org/threads-model.ts > checkClose': 'a node closes on his reaction since: a receipt',
+    'src/core/org/threads-model.ts > knownThrough': 'a node marks known what he reacted to since: a receipt',
+    'src/core/org/threads-model.ts > updateThread': 'a node acknowledges an answer he reacted to since: a receipt',
+    'src/core/org/thread-capture.ts > threadsTidyOf': 'a thread to tidy because he reacted to its answer: a receipt',
+  },
+  lastReactionAt: {
+    'src/core/org/thread-reacted.ts > reactedSince': 'the receipt time reactedSince reads',
+    'src/core/org/threads-model.ts > updateThread': 'the read time a node\'s known mark writes: a receipt',
+  },
+}
+
 describe('each reader of his messages on a thread says which "he reacted" it means', () => {
+  for (const [name, list] of Object.entries(NODE_WIDE)) {
+    it(`every node-wide reader ${name} is listed, with why`, () => {
+      expect(callers(name)).toEqual(Object.keys(list).sort())
+      for (const why of Object.values(list)) expect(why.length).toBeGreaterThan(20)
+    })
+  }
+
+  it('the node-wide receipt skips a message filed as reading nothing', () => {
+    const model = code('src/core/org/thread-reacted.ts')
+    expect(/export function reactedSince\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(model)![1]).toMatch(/lastReactionAt\(file\)/)
+    expect(/export function lastReactionAt\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(model)![1]).toMatch(/m\.readsNothing !== true/)
+  })
+
   it('every caller of readsWhatCameBefore is a receipt reader, listed with why', () => {
     expect(callers('readsWhatCameBefore')).toEqual(Object.keys(READ_BEFORE).sort())
   })

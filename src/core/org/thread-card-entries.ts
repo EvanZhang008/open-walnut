@@ -23,7 +23,8 @@
  * summary, unread and waiting, whose meaning is unchanged.
  */
 import type { ThreadExchange, ViewMessage } from './thread-view.js';
-import { answerIsDescription } from './thread-reply-view.js';
+import { answerIsDescription, flat } from './thread-reply-view.js';
+import { isInterim } from './thread-answer-facts.js';
 
 export interface CardEntry<M extends ViewMessage = ViewMessage> {
   /** Stable within the card: its first message's id, `opener`, or `description`. */
@@ -60,17 +61,13 @@ export interface EntriesInput<M extends ViewMessage> {
 }
 
 /**
- * The exchange's answer is a holding part (`interim`): the node is still on his message, so it is no
- * answer for him to read. Never news by itself (unreactedAnswers, hasThreadNews, a snooze), never an
- * entry nor acknowledged (thread-answer-ack.ts); with the `reply` option the card draws it with his
- * words as still waiting (thread-view.ts cardView `waiting`). Pure.
+ * The exchange's answer is a holding part (thread-answer-facts.ts isInterim, the one fact): no answer
+ * for him to read. Never news by itself (unreactedAnswers, hasThreadNews, a snooze), never an entry
+ * nor acknowledged (thread-answer-ack.ts); with the `reply` option the card draws it as still waiting
+ * while the node works on the thread (heldOpen, cardView `waiting`), else as an earlier exchange.
  */
-export function isInterim(x: { answer?: { at: string; interim?: boolean } }): boolean {
-  return x.answer?.interim === true;
-}
+export { heldOpen, isInterim } from './thread-answer-facts.js';
 
-
-const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /** The card's unread entries, oldest first. Pure. */
 export function cardEntriesOf<M extends ViewMessage>(x: EntriesInput<M>): CardEntry<M>[] {

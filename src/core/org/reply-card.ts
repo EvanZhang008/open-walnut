@@ -126,8 +126,10 @@ export function readBefore(sessionId: string, report?: Pick<StatusReport, 'sessi
  * The turn of `sessionId` whose reply ends now (thread-question.ts ReplyTurn): his messages to it
  * after what the last ended turn read, up to `upToMs`. Read before this turn's own reading is noted.
  */
-export function replyTurnOf(sessionId: string, task: Pick<Task, 'status_report'>, upToMs: number): ReplyTurn {
-  const after = readBefore(sessionId, task.status_report);
+export function replyTurnOf(sessionId: string, task: Pick<Task, 'status_report'>, upToMs: number, prevEndedAt?: string): ReplyTurn {
+  // What the last ended turn read (memory, or this session's stored report), else when the session's
+  // turn before this one ended (the session record's turn ends, kept over a restart: review round 2, M2).
+  const after = readBefore(sessionId, task.status_report) ?? prevEndedAt;
   return { sid: sessionId, upTo: new Date(upToMs).toISOString(), ...(after ? { after } : {}) };
 }
 
@@ -273,7 +275,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // turn's check owes none for them.
     const saw: ReplySaw = { queued: await queuedThreads(sessionId), ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
     // What this reply answers, read before its own reading is noted (a merge line of his question).
-    const turn = input.turn ?? replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now());
+    const turn = input.turn ?? replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now(), input.prevEndedAt);
     if (!input.wordless) noteRead(sessionId, await store.readThreads(task.id), saw);
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
     refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
@@ -467,13 +469,13 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
   if (!notes && !asks) return Promise.resolve(undefined);
   const endedAt = input.endedAt ?? new Date().toISOString();
   // threads_one_matter: every turn end settles the threads Walnut opened for his messages, after its lines, a cut-off or failed one too with no judge (thread-for-now.ts).
-  const forNow = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt)), judge: !input.settledOnly };
+  const forNow = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt), input.prevEndedAt), judge: !input.settledOnly };
   const settle = () => import('./thread-for-now.js').then((m) => m.settleForNow(forNow), () => {});
   let noted!: (turn: ReplyTurn | undefined) => void;
   const ended = new Promise<ReplyTurn | undefined>((r) => { noted = r; });
   void queueCardWrite(sessionId, async (questionWentOn) => {
     // Read in the write, after the turn before it noted what it read (readBefore).
-    const turn = notes ? replyTurnOf(sessionId, task, Date.parse(endedAt)) : undefined;
+    const turn = notes ? replyTurnOf(sessionId, task, Date.parse(endedAt), input.prevEndedAt) : undefined;
     noted(turn);
     try {
       if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), questionWentOn });

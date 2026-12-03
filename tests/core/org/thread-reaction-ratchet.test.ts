@@ -193,15 +193,24 @@ describe('a reaction is durable news provenance, not a state', () => {
 
   it('ratchets every exported model mutation into the reviewed inventory', () => {
     // A new write path must be classified and covered, not silently bypass the receipt rules.
-    const source = fs.readFileSync(new URL('../../../src/core/org/threads-model.ts', import.meta.url), 'utf8');
-    const parsed = ts.createSourceFile('threads-model.ts', source, ts.ScriptTarget.Latest, true);
-    const writes = parsed.statements.filter(ts.isFunctionDeclaration)
-      .filter((fn) => fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
-        && /ThreadsFile|OrgThread\[\]/.test([...fn.parameters.map((p) => p.type?.getText(parsed) ?? ''), fn.type?.getText(parsed) ?? ''].join(' ')))
-      .map((fn) => fn.name!.text);
+    // The model's own functions, and those it exports from a module of its own (`export { ... } from`):
+    // moved out of the file, a write path is still the model's.
+    const read = (f: string) => fs.readFileSync(new URL(`../../../src/core/org/${f}`, import.meta.url), 'utf8');
+    const source = read('threads-model.ts');
+    const files: Array<{ name: string; only?: Set<string> }> = [{ name: 'threads-model.ts' }];
+    for (const m of source.matchAll(/^export \{([^}]*)\} from '\.\/([\w-]+)\.js';/gm)) {
+      files.push({ name: `${m[2]}.ts`, only: new Set(m[1].split(',').map((x) => x.trim().replace(/^type\s+/, '')).filter(Boolean)) });
+    }
+    const writes = files.flatMap(({ name, only }) => {
+      const parsed = ts.createSourceFile(name, read(name), ts.ScriptTarget.Latest, true);
+      return parsed.statements.filter(ts.isFunctionDeclaration)
+        .filter((fn) => fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) && (!only || only.has(fn.name!.text))
+          && /ThreadsFile|OrgThread\[\]/.test([...fn.parameters.map((p) => p.type?.getText(parsed) ?? ''), fn.type?.getText(parsed) ?? ''].join(' ')))
+        .map((fn) => fn.name!.text);
+    });
     expect(writes.sort()).toEqual([
       // keepMergedIds writes `was` alone (thread-merged-ids.test.ts: nothing else of the thread moves).
-      'addMovedMessages', 'carryHisWords', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastUserAt', 'linesNow', 'markClosesTold',
+      'addMovedMessages', 'carryHisWords', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
       'markRechecked', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
       'reactedSince', 'recentConversation', 'relocateThreadOut', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread',

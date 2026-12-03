@@ -40,6 +40,7 @@ import type { JudgedPair } from './thread-audit-store.js';
 import type { DupReason } from './thread-dup-words.js';
 import { heldResult } from './thread-words-over.js';
 import { oneLayer } from './thread-under.js';
+import { waitsForAnswer } from './thread-answer-facts.js';
 
 export async function autoMergeOn(): Promise<boolean> {
   try {
@@ -101,7 +102,7 @@ export function sightRefusal(from: OrgThread, into: OrgThread, now: number): Dup
  */
 export function losesNothing(from: OrgThread, into: OrgThread, now: number, across: boolean): boolean {
   if (across) return false;
-  if (from.state === 'needs' || from.options?.length || notItsWords(from) || from.messages.some((m) => !m.answer)) return false;
+  if (from.state === 'needs' || from.options?.length || notItsWords(from) || from.messages.some((m) => waitsForAnswer(from, m))) return false;
   const at = new Date(now).toISOString();
   let merged: OrgThread;
   try {
@@ -260,7 +261,7 @@ async function mergePair(f: AuditFinding, all: readonly Task[], now: number, how
   // Merged by rule with no second read: it must still lose nothing as the cards are now.
   if (how.byRule && !losesNothing(a, b, now, from.taskId !== into.taskId)) return { refused: 'second_unread' };
   const opts = how.carry ? { carry: true } : {};
-  const kept = { state: b.state, answered: a.messages.every((m) => !!m.answer) };
+  const kept = { state: b.state, answered: a.messages.every((m) => !waitsForAnswer(a, m)) };
   let holder = into.taskId;
   if (from.taskId === into.taskId) await store.mergeThread(from.taskId, from.id, into.id, 'agent', opts);
   else {
@@ -287,7 +288,7 @@ async function keepState(holder: string, intoId: string, kept: { state: ThreadSt
     await writeThreadsFor(holder, (cur) => {
       const id = threadIdNow(cur, intoId);
       const t = cur.threads.find((x) => x.id === id && isOpen(x));
-      if (!t || t.state !== 'working' || t.messages.some((m) => !m.answer)) return { file: cur, out: undefined };
+      if (!t || t.state !== 'working' || t.messages.some((m) => waitsForAnswer(t, m))) return { file: cur, out: undefined };
       return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, state: kept.state } : x)) }, out: undefined, changed: { kind: 'updated', threadId: id } };
     });
   } catch (err) {

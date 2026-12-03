@@ -34,7 +34,8 @@ export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
   at?: string;
 }
 
-const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** Words with every run of white space as one space: how a description and an answer are compared (the one copy). */
+export const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /** The label of the earlier note a card keeps under newer words (thread-one-matter.ts withEarlier, the reply's own: cardView). */
 export const EARLIER_LABEL = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a**' } as const;

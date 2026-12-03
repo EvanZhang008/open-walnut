@@ -26,7 +26,8 @@
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
-import { holdingAnswer, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
+import type { OrgThread, ThreadAnswer, ThreadMessage, ThreadsFile, ThreadTextSource } from './threads-model.js';
+import { isInterim, mayFillHeld } from './thread-answer-facts.js';
 import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow } from './reply-card-decision.js';
 
@@ -52,9 +53,10 @@ export function partAnswers(
     const text = replyPartText(c.part);
     const t = file.threads.find((x) => x.id === c.thread);
     if (!text || !t || t.closed || t.movedTo) continue;
-    // His messages this turn answered, and every earlier one whose answer only held the work: one exchange.
-    const now = new Set(turnMessages(t, turn, (m) => saw(t, m)).map((m) => m.id));
-    const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && holdingAnswer(m))).map((m) => m.id);
+    // His messages this turn answered, and every earlier one whose holding words these may fill
+    // (mayFillHeld: never when the turn answered a newer message of his): one exchange.
+    const now = new Set(turnMessages(t, turn, (m) => saw(t, m)).filter((m) => !isInterim(m)).map((m) => m.id));
+    const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m, now))).map((m) => m.id);
     if (!messages.length) continue;
     done.add(t.id);
     const kept = text.slice(0, cutEnd(text, REPLY_PART_MAX));

@@ -31,6 +31,7 @@ import { changedForHimAt, hasUnseenAnswer, shownToHim, snoozedNow, watchedNow } 
 import { inAcknowledged } from './thread-known.js';
 import { summaryPointsElsewhere } from './thread-summary-content.js';
 import { ownResult } from './thread-words-over.js';
+import { heldOpen } from './thread-answer-facts.js';
 
 /** A task's work counts as ended this long after it completed. */
 export const ENDED_MS = 3 * 24 * 3600_000;
@@ -44,12 +45,13 @@ export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
  * A word of his after the node's last answer on `t`, other than a bare ok or thanks. An answer is
  * one the node gave him (its chat reply on his message, a summary it wrote itself), never a status
  * line's routine summary (`lineReplyAt` equal to `replyAt`), which rewrites the card each turn
- * whatever he asked. A card a line's words went above an unread result (thread-words-over.ts) is
+ * whatever he asked, nor holding words while the node still works on it (heldOpen). A card a line's words went above an unread result (thread-words-over.ts) is
  * read by that result: its own time, when it was the node's own answer.
  */
 export function hisWordOpen(t: OrgThread): boolean {
   const own = ownResult(t)?.at;
-  const answered = [own, ...t.messages.map((m) => m.answer?.at)].filter((v): v is string => !!v).sort().pop() ?? '';
+  // Holding words on a thread the node still works on are no answer (thread-answer-facts.ts heldOpen).
+  const answered = [own, ...t.messages.map((m) => (heldOpen(t, m) ? undefined : m.answer?.at))].filter((v): v is string => !!v).sort().pop() ?? '';
   return t.messages.some((m) => m.at > answered && !isPlainReaction(m.text));
 }
 

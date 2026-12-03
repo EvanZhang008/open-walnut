@@ -20,9 +20,11 @@
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
 import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } from './thread-reply-view.js';
-import { cardEntriesOf, isInterim, type CardEntry } from './thread-card-entries.js';
+import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
+import { heldOpen, isInterim } from './thread-answer-facts.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
-export { cardEntriesOf, isInterim, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
+export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
+export { heldOpen, isInterim } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn } from './thread-reply-view.js';
 
@@ -84,6 +86,8 @@ export interface ViewMessage {
 /** What the view reads of a thread. */
 export interface ViewThread<M extends ViewMessage = ViewMessage> {
   messages: M[];
+  /** Its state, where the reader has it: a holding answer waits only while the node works on it (heldOpen). */
+  state?: string;
   known?: { through: string; at?: string; by?: string };
   /** The user's last reaction on this subject, retained when its message is split out. */
   reactedAt?: string;
@@ -383,13 +387,15 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   const shown = cardMessages(whole);
   const t = shown === whole.messages ? whole : { ...whole, messages: shown };
   const exchanges = exchangesOf(t);
-  // With the reply option a holding part is no reply yet: his message still waits (isInterim).
-  const holds = (x: ThreadExchange<M>) => !!opts.reply && isInterim(x);
+  // With the reply option a holding part is no reply yet while the node works on the thread: his
+  // message still waits (heldOpen); on a thread it calls answered or done it is an earlier exchange.
+  const holds = (x: ThreadExchange<M>) => !!opts.reply && heldOpen(t, x);
   let lastSaid = -1;
   exchanges.forEach((x, i) => { if ((x.answer && !holds(x)) || x.opener) lastSaid = i; });
   // threads_reply_is_card: the newer of the stored description and the newest answer, whole; the answer it is never shows twice.
   const described = opts.reply ? replyDescription(t, exchanges, shared, summaryAt(t)) : undefined;
-  const unread = (described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared)).filter((x) => !holds(x));
+  // With the reply option a holding part is never an unread answer, open or not (isInterim).
+  const unread = (described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared)).filter((x) => !(opts.reply && isInterim(x)));
   // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts),
   // and with the reply option every message of his whose answer is only a holding part.
   const { repliedAt } = replyStanding(t);
@@ -698,7 +704,7 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
   const due = Math.max(at, Number.isFinite(checked) ? checked : at) + (why === 'reply' ? REPLY_DUE_MS : NEEDS_QUIET_MS);
   if (!Number.isFinite(at) || now < due) return null;
   const standing = replyStanding(t);
-  const holding = !standing.unanswered && t.messages.some(isInterim);
+  const holding = !standing.unanswered && t.messages.some((m) => heldOpen(t, m));
   return { why, since: last, dueAt: new Date(due).toISOString(), showAt: new Date(due + OVERDUE_SHOW_MS).toISOString(), unanswered: standing.unanswered, ...(standing.unanswered ? { hisAt: standing.hisAt } : {}), ...(holding ? { holding: true as const } : {}) };
 }
 

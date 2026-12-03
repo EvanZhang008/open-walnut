@@ -39,6 +39,7 @@ import type { StatusReport, UserStatus } from '../user-status.js';
 import { log } from '../../logging/index.js';
 import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type ThreadKeeper } from './keeps-threads.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
+import { waitsForAnswer } from './thread-answer-facts.js';
 
 const flag = experimentCache('ask_threads');
 
@@ -102,7 +103,7 @@ export function askThreadAsOpened(t: OrgThread): boolean {
  */
 function endedAskThread(t: OrgThread, reportAt: string | undefined): boolean {
   if (!askThreadAsOpened(t) || t.closed || t.movedTo || t.reportAsk || watchedNow(t)) return false;
-  return !t.messages.some((m) => deliveryOpen(m) || (!m.answer && (!reportAt || m.at > reportAt)));
+  return !t.messages.some((m) => deliveryOpen(m) || (waitsForAnswer(t, m) && (!reportAt || m.at > reportAt)));
 }
 
 /** The file with every ended ask thread closed by Walnut; the same file when none ended. Pure. */

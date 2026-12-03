@@ -11,6 +11,7 @@
  */
 import type { OrgThread, ThreadMessage } from '../core/org/threads-model.js'
 import { messagesAwaitingReply } from '../core/org/thread-reply-standing.js'
+import { heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import { ANSWER_CEILING_CHARS, CONTENT_MAX_CHARS, cutMark, type OpAnswer } from './answer.js'
 // Note for the coordinator: src/ops/answer-text.ts (the shared short/cut helpers) did not exist when
@@ -164,7 +165,7 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
     ...(t.opener ? { opened_by_you: t.opener.from } : {}),
     ...(t.owner ? { owner: t.owner } : {}),
     ...(t.shown !== undefined ? { shown: t.shown } : {}),
-    ...(opts.bodies ? { messages_shown: messages.map((m, i) => messageView(m, messages, i, bodyMax)) } : {}),
+    ...(opts.bodies ? { messages_shown: messages.map((m, i) => messageView(m, messages, i, bodyMax, true, t)) } : {}),
   }
 }
 
@@ -172,14 +173,15 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
  * One message for a read: his words and the node's answer, each cut to `max`. An answer that is
  * the same text as an earlier message's (one reply under several of his messages) names that
  * message instead of being copied again. One that only held the work (a holding part,
- * threads_reply_is_card) says so (`interim`): his message still waits for its answer.
+ * threads_reply_is_card) says so (`interim`) while the thread still owes it (heldOpen): his message
+ * still waits for its answer. On a thread answered or done it reads as any answer: the thread's is in.
  */
-function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number, max: number, dedupe = true): Obj {
+function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number, max: number, dedupe: boolean, t: { state?: string }): Obj {
   const earlier = m.answer && dedupe ? all.slice(0, i).find((x) => x.answer && x.answer.text === m.answer!.text) : undefined
   const text = typeof m.text === 'string' ? m.text : ''
   const answer = m.answer
     ? earlier ? { same_as: earlier.id, at: m.answer.at }
-      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(m.answer.part && m.answer.interim ? { interim: true } : {}) }
+      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(heldOpen(t, m) ? { interim: true } : {}) }
     : undefined
   return {
     id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),
@@ -203,7 +205,7 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
   if (one >= 0) {
     // One message asked for: whole, never `same_as`, beside only where the thread stands.
     const m = messages[one]
-    const view = messageView(m, messages, one, Number.MAX_SAFE_INTEGER, false)
+    const view = messageView(m, messages, one, Number.MAX_SAFE_INTEGER, false, t)
     const part = opts.part ?? 'both'
     if (part === 'text') delete view.answer
     if (part === 'answer') { delete view.text; delete view.images }
@@ -230,7 +232,7 @@ export function threadRead(t: ThreadLike, opts: { limit?: number; bodyMax?: numb
     ...(t.createdAt ? { created_at: t.createdAt } : {}),
     ...(t.updatedAt ? { updated_at: t.updatedAt } : {}),
     // The newest, each cut, with how many came before.
-    messages_shown: shown.map((m, k) => messageView(m, messages, from + k, max)),
+    messages_shown: shown.map((m, k) => messageView(m, messages, from + k, max, true, t)),
     ...(from > 0 ? { earlier_messages: from } : {}),
   }
 }

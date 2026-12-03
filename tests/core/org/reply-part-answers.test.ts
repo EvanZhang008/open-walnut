@@ -197,13 +197,13 @@ describe('a holding part is not the answer (phase 2c)', () => {
     expect(JSON.stringify(next)).not.toContain('pricing the wire')
   })
 
-  it('q1 held, q2 typed, then an answered line: q1 and q2 share the result', () => {
+  it('q1 held, q2 typed, then an answered line: the result goes under q2, the turn\'s newer question; q1 keeps its holding words (review round 2, M1)', () => {
     const { f, id } = held()
     const g = fileMessage(f, { text: 'and is it rabbit proof?', via: 'chat', threadId: id, at: at(12) }).file
     const next = fileParts(g, `${RESULT}\n<walnut-card thread="${id}" state="answered"/>`, T2)
     const [q1, q2] = msgs(next, id)
-    expect(q1.answer).toEqual(q2.answer)
-    expect(q1.answer).toMatchObject({ text: RESULT, part: true })
+    expect(q2.answer).toMatchObject({ text: RESULT, part: true })
+    expect(q1.answer).toMatchObject({ text: HOLD, part: true, interim: true })
   })
 
   it('two working lines in a row: the newer holding words are under q1, still holding', () => {

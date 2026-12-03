@@ -64,7 +64,7 @@ import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { ACK_PLACES, hasThreadNews, readAfter, readsWhatCameBefore, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { ackAnswerOn } from './thread-answer-ack.js';
+import { ackAnswersOn, ackSeenOf, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
@@ -80,7 +80,13 @@ import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
-import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
+import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
+import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
+import { isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
+import { lastReactionAt, reactedSince } from './thread-reacted.js';
+import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
+export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
+export { answerShareable } from './thread-answer-facts.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
@@ -109,8 +115,6 @@ export const THREAD_TASKS_MAX = 12;
 /** How many ids of threads merged into one it keeps (OrgThread.was). */
 export const THREAD_WAS_MAX = 20;
 export const THREAD_IMAGES_MAX = 12;
-/** An answer kept whole up to this; the view folds it to a few lines. */
-export const THREAD_ANSWER_MAX = 16_000;
 /** Closed threads kept at most, newest first; open threads are never dropped. */
 export const CLOSED_KEPT = 200;
 /**
@@ -123,7 +127,7 @@ export const CLOSED_KEEP_MS = 7 * 24 * 3600_000;
 export const THREAD_ID_RE = /^th-[a-f0-9]{6,32}$/;
 export const THREAD_MESSAGE_ID_RE = /^tm-[a-f0-9]{6,32}$/;
 
-export interface ThreadMessage {
+export interface ThreadMessage extends ReplyCardMessageFields {
   id: string;
   at: string;
   /** The user's words as he sent them (attachment headers taken off), capped. */
@@ -173,14 +177,6 @@ export interface ThreadMessage {
    * was filed here, or merged before 2026-12-03. Optional; an older release keeps it as it is.
    */
   mergedFrom?: string;
-  /**
-   * Filed as reading nothing before it (readsNothingNow): no read receipt on the answers, first post
-   * or summary before it, here or wherever a merge, split or move takes it (thread-view.ts
-   * readsWhatCameBefore). Still his word on the thread (readsAsReaction). Additive: absent on data
-   * written before it and on every message filed with the switch off, which read as before; an older
-   * release keeps it and never reads it.
-   */
-  readsNothing?: true;
 }
 
 /**
@@ -251,71 +247,6 @@ export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
  */
 export function replyUnread(m: Pick<ThreadMessage, 'delivery'>): boolean {
   return deliveryOpen(m) && !m.delivery?.seen;
-}
-
-export interface ThreadAnswer {
-  /** The node's reply as its chat shows it (Markdown, its rich markup kept for the chat renderer). */
-  text: string;
-  at: string;
-  /** The tasks the reply is about (its `<walnut-about>` line, or the history parse). */
-  about?: string[];
-  clipped?: boolean;
-  /** Read from the letter's own thread (a letter note's answer, thread-answers.ts letterAnswerOf). */
-  from?: 'letter';
-  /**
-   * Put here by the answered check (thread-answered-check.ts): a model judged this reply the answer to
-   * his question. While he has not reacted, a later reply the model names may replace it. An older
-   * build keeps the field (normalizeMessage spreads it) and reads the answer as before.
-   */
-  judged?: true;
-  /**
-   * threads_reply_is_card: the words of the reply above this thread's line (its part), filed under
-   * each message of his its turn answered (reply-part-answers.ts), so each thread reads its own words,
-   * never the whole reply that spoke for several. A whole reply read from the chat never goes over it
-   * (setAnswers). An older build keeps the field (normalizeMessage spreads it) and reads the answer
-   * as before.
-   */
-  part?: true;
-  /**
-   * Beside `part` only: the part of a line that held the work (working, waiting), not its result.
-   * The thread's next part takes its place, or a write that answers the thread (the answered check's
-   * `replace`, a summary that makes it answered or needs); the chat's whole reply never does. An
-   * older build keeps the field and reads the answer as before.
-   */
-  interim?: true;
-  /**
-   * The session whose words these are: the transcript they were read from, or the letter turn's
-   * recorded writer. Absent = not recorded (an answer kept before 2026-11-07, or a letter turn with
-   * no writer on it): a path in it opens nowhere until the user picks a machine.
-   */
-  sid?: string;
-  /** That session's host as Walnut read it then ('__local__' = the primary). */
-  host?: string;
-}
-
-/**
- * Who wrote a piece of a thread (its summary, its first post), as Walnut verified it: the caller's
- * own session record behind `x-walnut-caller-sid`, never a sid or host from a request body
- * (2026-11-07: a summary's path opened on the node's current machine, not the writer's).
- */
-export interface ThreadTextSource {
-  sid: string;
-  /** '__local__' = the primary. */
-  host?: string;
-}
-
-/**
- * May this answer be "one reply to this and another thread" (thread-view.ts sharedAnswers, the
- * settle rule's shared_answer)? A whole reply filed under messages in several threads may; a reply's
- * part (ThreadAnswer.part) is its own thread's words, never shared, even where two lines shared them.
- */
-export function answerShareable(a: Pick<ThreadAnswer, 'part'> | undefined): boolean {
-  return !!a && !a.part;
-}
-
-/** A letter note whose answer was not read from its letter (filed before 2026-11-03, taken from the chat). */
-export function letterAnswerMissing(m: Pick<ThreadMessage, 'via' | 'answer'>): boolean {
-  return m.via === 'letter' && m.answer?.from !== 'letter';
 }
 
 /** Where a thread the node opened came from. */
@@ -418,7 +349,7 @@ export interface ThreadWatched {
 /** Why a thread his message opened is another subject than the threads it could have joined. */
 export interface ThreadApart { reason: string; at: string; by: ThreadWriter; from: string[] }
 
-export interface OrgThread {
+export interface OrgThread extends ReplyCardThreadFields {
   id: string;
   /** A few words. Walnut's first line of the first message until the node writes one. */
   title: string;
@@ -439,45 +370,6 @@ export interface OrgThread {
   reply_by?: ThreadWriter;
   reply_sid?: string;
   reply_host?: string;
-  /**
-   * `reply` is the node's chat reply itself, whole (its part above the card line, reply-part.ts;
-   * experiment threads_reply_is_card), not a summary written apart. Gone once anyone writes `reply`
-   * otherwise. An older version keeps it unread.
-   */
-  replyIs?: 'reply';
-  /**
-   * The reply's part whole (up to THREAD_ANSWER_MAX), only when it is longer than `reply` holds:
-   * `reply` then holds its head (at most THREAD_REPLY_MAX, cut at a line or sentence end), the
-   * bounded text every other reader knows. Read only through thread-reply-view.ts descriptionOf;
-   * any other write of `reply` drops it (setReply). Its name is the API's. An older version keeps it unread.
-   */
-  replyWhole?: string;
-  /**
-   * The result a reply's part replaced while he had not seen it, its head (reply-earlier.ts): drawn as
-   * one earlier note under the part while the summary is unread; `reply` carries it too. Any other
-   * write of `reply` drops it (setReply). Its name is the API's. An older version keeps it unread.
-   */
-  replyEarlier?: string;
-  /**
-   * The digest of the `reply` the whole and the note were written beside (thread-reply-view.ts
-   * replyKeyOf): with another `reply` they read as absent, and the next write drops them. An older
-   * version keeps it unread.
-   */
-  replyKey?: string;
-  /**
-   * One line under the subject: what is newest on it (his newest question while it waits for an
-   * answer, else the result or what he must decide), at most LATEST_MAX width units (thread-latest.ts;
-   * experiment threads_reply_is_card). Its name is the API's (`latest`, `latest_at`), as `reply_by` is.
-   * An older version keeps them unread.
-   */
-  latest?: string;
-  latest_at?: string;
-  /**
-   * When a session's own title was taken (threads_reply_is_card): Walnut keeps the subject from then
-   * on, and a later one is not written; his rename, a split and a merge still change it. An older
-   * version keeps it unread.
-   */
-  titleTaken?: string;
   /**
    * When the task's status answer last moved this thread's state (sessions/status-threads.ts,
    * updateThread's `line`); gone once any other write sets it. A pending with none (the task's own thread_update, his
@@ -700,25 +592,6 @@ export function fallbackTitle(text: string, lang: LetterLang = 'en'): string {
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
-
-const SOURCE_MAX = 128;
-/** A recorded session id or host as kept: a short non-empty string, else nothing. */
-const sourceStr = (v: unknown): string | undefined => (isStr(v) && v.trim() && v.length <= SOURCE_MAX ? v.trim() : undefined);
-
-/** A source handed in by Walnut's own code (the route's verified caller, a transcript read), checked the same way. */
-export function verifiedSource(s: ThreadTextSource | undefined | null): ThreadTextSource | undefined {
-  const sid = sourceStr(s?.sid);
-  if (!sid) return undefined;
-  const host = sourceStr(s?.host);
-  return { sid, ...(host ? { host } : {}) };
-}
-
-/** `x` with `sid`/`host` kept only as short strings (a host only with its session), none at all for the user's own words. */
-function withSource<T extends { sid?: string; host?: string }>(x: T, human: boolean): T {
-  const { sid, host, ...rest } = x;
-  const s = human ? undefined : verifiedSource({ sid: sid ?? '', host });
-  return { ...rest, ...(s ? { sid: s.sid, ...(s.host ? { host: s.host } : {}) } : {}) } as unknown as T;
-}
 
 /**
  * The summary's writer as read from disk: kept only with a summary and a writer named. A summary
@@ -1302,7 +1175,7 @@ function preserveReaction(t: OrgThread): OrgThread {
 /** A split source with no unanswered work and no unseen words is finished, not a fresh result. */
 function ackReaction(t: OrgThread, by: ThreadWriter, at: string): OrgThread {
   if (t.closed || t.state === 'needs' || t.watched || !t.reactedAt || hasThreadNews(t)) return t;
-  if (t.messages.some((m) => !m.answer)) return t;
+  if (t.messages.some((m) => waitsForAnswer(t, m))) return t;
   return { ...t, closed: { how: 'acked', at, by, reacted: true } };
 }
 
@@ -1329,6 +1202,10 @@ export interface ThreadPatch {
   known?: string;
   /** He read the answer to this message of his (tm-...): that one answer leaves his card, the rest stay (thread-answer-ack.ts). */
   ack_answer?: string;
+  /** The answer's time as his card drew it, with ack_answer: an answer filed in its place since is refused as stale. */
+  ack_answer_at?: string;
+  /** Several answers he read (tm-... or { id, at }): exactly these leave his card ("Acknowledge all"). */
+  ack_answers?: Array<AckSeen | string>;
   /** Put it aside until this time: an ISO datetime or a duration from now ("4h", "3d"); "" takes the snooze off. */
   snooze?: string;
   /** true lists it in his Watching group (it stays in its own group too), false ends the watch (a node never ends one of his). */
@@ -1448,20 +1325,7 @@ function checkPatch(p: ThreadPatch): void {
   if (p.answer_off !== undefined && p.close) throw new ThreadError('bad_input', 400, 'answer_off and close cannot go together: the question waits again.');
 }
 
-/** The newest of the user's messages to this node, any thread (every one he sends is filed). */
-export function lastUserAt(file: ThreadsFile): string | null {
-  let last: string | null = null;
-  for (const t of file.threads) for (const m of t.messages) if (!last || m.at > last) last = m.at;
-  return last;
-}
-
-/**
- * He wrote to the node after the node's `word` (a reply, an ok, a follow-up), late enough to have
- * read it (thread-view.ts readAfter): what was said before may be known.
- */
-export function reactedSince(file: ThreadsFile, word: { at: string; text?: string }): boolean {
-  return readAfter(word, lastUserAt(file));
-}
+export { lastReactionAt, lastUserAt, reactedSince } from './thread-reacted.js';
 
 /** When the node last spoke in the exchanges through `upTo` (its answers, its first post); '' = never. */
 /** The node's newest word in `t` up to message `upTo` (its opener or an answer), with its text. */
@@ -1793,11 +1657,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   else if (patch.answer_off !== undefined) next.state = 'working';
   // A new summary on a thread out of his sight is news: it shows (answered), unless the same write names a state.
   else if (HIDDEN_STATES.has(cur.state) && next.reply !== undefined && next.reply !== cur.reply) next.state = 'answered';
-  // A summary that answers the thread (answered or needs, new words) goes under his messages a holding
-  // part answered (fileAnswer); a line's part is filed by its own turn (reply-part-answers.ts).
-  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(holdingAnswer)) {
+  // A summary that answers the thread (answered or needs, new words) goes under his messages whose holding
+  // words it may fill (mayFillHeld: never when he has a newer message still waiting, which it answers
+  // instead); a line's part is filed by its own turn (reply-part-answers.ts).
+  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(isInterim)) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
-    next.messages = next.messages.map((m) => (holdingAnswer(m) ? fileAnswer(m, said, { replace: true }) : m));
+    const waiting = new Set(next.messages.filter((m) => !m.answer).map((m) => m.id));
+    const t0 = next;
+    next.messages = next.messages.map((m) => (isInterim(m) ? fileAnswer(m, said, { replace: true, fillsHeld: mayFillHeld(t0, m, waiting) }) : m));
   }
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
   if (opts.line && patch.line_done === true) next.doneAt = at;
@@ -1833,12 +1700,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // One answer read (threads_reply_is_card, thread-answer-ack.ts): its exchange as of now, no other.
   // A node's write of it rests on his word, as its close does (checkClose): his words asking for it,
   // or his reaction since, either read against his words when they were judged (`unseen`).
-  if (patch.ack_answer !== undefined) {
-    const acked = ackAnswerOn(next, patch.ack_answer, at);
+  const seen = ackSeenOf(patch);
+  if (seen) {
+    const acked = ackAnswersOn(next, seen, at);
     if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
     const read = !!opts.unseen?.has(id);
     const onHisWord = !!closeAskOf(cur, patch.user_words) && (!read || opts.closeAsked === true);
-    if (by !== 'human' && !onHisWord && !(reactedSince(file, acked.answer) && !read)) throw notReacted('acknowledged', acked.answer.at, patch.user_words, read);
+    const unreacted = acked.answers.find((a) => !reactedSince(file, a));
+    if (by !== 'human' && !onHisWord && (unreacted || read)) throw notReacted('acknowledged', (unreacted ?? acked.answers[0])?.at ?? '', patch.user_words, read);
     next.messages = acked.messages;
   }
   // Closing a closed thread again changes nothing (the node is not told twice).
@@ -1850,7 +1719,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     next.known = { through: cur.messages[through].id, by, at };
     // An agent's prefix mark never proves the user read this thread's summary.
     if (by === 'human') next.reactedAt = at;
-    const readAt = by === 'human' ? at : lastUserAt(file)!;
+    const readAt = by === 'human' ? at : lastReactionAt(file) ?? '';
     // His own mark covers what he marked; the node's covers only what his last message could follow.
     next.messages = next.messages.map((m, i) => i <= through && m.answer && (by === 'human' ? m.answer.at <= readAt : readAfter(m.answer, readAt))
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
@@ -2352,60 +2221,6 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
   if (quiet) { setReply(thread, quiet, by, source); thread.replyAt = at; }
   else if (isStr(input.reply) && input.reply.trim()) { setReply(thread, clip(input.reply, THREAD_REPLY_MAX), by, source); thread.replyAt = at; }
   return { file: { ...file, threads: prune([...file.threads, thread], at) }, thread };
-}
-
-/**
- * Walnut read these answers from the node's chat (thread-answers.ts): each lands on its message, by
- * id, wherever the message is now (a merge or split moved it). An answer already kept stays, unless
- * `replace`: the node's later reply that gave the answer to his question takes the place of an
- * interim one ("I am looking into it"; org/thread-answered-check.ts). A letter note's answer is
- * never replaced from the chat. The rule for a reply's part is fileAnswer's.
- */
-export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean } = {}): { file: ThreadsFile; changed: string[] } {
-  if (!answers.size) return { file, changed: [] };
-  const changed: string[] = [];
-  const threads = file.threads.map((t) => {
-    let hit = false;
-    const messages = t.messages.map((m) => {
-      const a = answers.get(m.id);
-      const next = a ? fileAnswer(m, a, opts) : m;
-      if (next !== m) hit = true;
-      return next;
-    });
-    if (!hit) return t;
-    changed.push(t.id);
-    const next = { ...t, messages };
-    if (next.closed?.reacted && hasThreadNews(next)) delete next.closed;
-    return next;
-  });
-  return changed.length ? { file: { ...file, threads }, changed } : { file, changed };
-}
-
-/**
- * The one rule that files an answer under one message (setAnswers, and updateThread for a summary
- * that answers a holding part): `m` with `a` as its answer, or `m` itself when it keeps its own. An
- * answer already kept stays, unless `replace` (the answered check). A letter note's answer from its
- * letter replaces one an older Walnut took from the chat. A reply's part (ThreadAnswer.part, phase 2
- * of threads_reply_is_card): a part takes the place of a whole reply filed first; a real part is
- * never replaced; a holding part (`interim`) gives way to the thread's next part or to `replace`,
- * never to the chat's whole reply. Pure.
- */
-export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean } = {}): ThreadMessage {
-  const was = m.answer;
-  const over = !was ? false : was.part ? !!was.interim && (!!a.part || !!opts.replace) : !!opts.replace || !!a.part;
-  const replaces = over && m.via !== 'letter' && !(was!.at === a.at && was!.text === a.text);
-  if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
-  // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
-  if (!answerMayAttach(m, a)) return m;
-  const clipped = a.text.length > THREAD_ANSWER_MAX;
-  const { answerOff: _ended, ...kept } = m;
-  // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.
-  return { ...kept, answer: { ...withSource(a, false), text: clipped ? `${a.text.slice(0, THREAD_ANSWER_MAX - 1)}…` : a.text, ...(clipped ? { clipped: true } : {}) } };
-}
-
-/** A message whose answer only held the work (ThreadAnswer.interim): it still waits for its answer. Pure. */
-export function holdingAnswer(m: Pick<ThreadMessage, 'answer'>): boolean {
-  return !!m.answer?.part && !!m.answer.interim;
 }
 
 /** Walnut woke the node about these threads' overdue stretches (thread-recheck.ts). Moves no clock. */

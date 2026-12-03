@@ -36,17 +36,34 @@ const BY_HAND: Array<{ what: string; re: RegExp }> = [
 /**
  * Every place that decides something from whether a message has its own filed answer
  * (`.some/.filter/.find((m) => !m.answer`, `.every((m) => !!m.answer`): each goes through the rule,
- * or asks another question than "has his last message a reply", said here. A new one fails until listed.
+ * or asks another question than "has his last message a reply", said here, with what holding words
+ * (threads_reply_is_card: an answer that only held the work) are to it. A new one fails until listed.
  */
 const OWN_ANSWER = [/\.(?:some|filter|find)\(\(?(\w+)\)?\s*=>\s*!\1\.answer\b/, /\.every\(\(?(\w+)\)?\s*=>\s*!!\1\.answer\b/]
 const OWN_ANSWER_READERS: Record<string, string> = {
-  'src/core/org/thread-view.ts': 'cardView `waiting`: through the rule (his words after replyStanding\'s repliedAt)',
-  'src/core/org/thread-one-reply.ts': 'one reply as one card: every message carries the same filed answer, none read yet; a summary is no filed answer',
-  'src/core/org/thread-audit-merge.ts': 'keepState: the kept card keeps its state only when every moved message had its own filed answer',
-  'src/core/org/thread-question.ts': 'mergedState: every word that joined has its own filed answer, or came in the merging reply\'s turn',
-  'src/core/org/threads-model.ts': 'ackReaction: a split source closes as acknowledged only when every message has its own filed answer',
-  'src/core/org/thread-answers.ts': 'which messages still wait for their answer to be read from the node\'s chat (filing, not the verdict)',
+  'src/core/org/thread-view.ts': 'cardView `waiting`: through the rule (his words after replyStanding\'s repliedAt); holding words wait with the reply option while the thread owes them (heldOpen)',
+  'src/core/org/thread-one-reply.ts': 'one reply as one card: every message carries the same filed answer, none read yet; a summary is no filed answer, nor holding words the node still owes (heldOpen)',
+  'src/core/org/threads-model.ts': 'updateThread\'s summary over holding words: the messages with no answer at all, newer than a held one, keep it held (mayFillHeld)',
+  'src/core/org/thread-answers.ts': 'which messages still wait for their answer to be read from the node\'s chat (filing, not the verdict); holding words are a part, which the chat\'s whole reply never replaces',
   'src/core/org/thread-settle.ts': 'answerUnseen: whether an answer he has not reacted to is also filed under a message of another thread (shared_answer), and whether a proof the summary names shows in any filed answer (proof_unseen); not whether his last message has a reply',
+}
+
+/**
+ * Every reader that asks whether his word is still owed with holding words read as no answer while
+ * the node still works on the thread (thread-answer-facts.ts heldOpen, waitsForAnswer: review round 2,
+ * M3). Holding words never count as the answer in any of these.
+ */
+const HELD_READERS: Record<string, string> = {
+  'src/core/org/thread-answer-facts.ts': 'the one fact (waitsForAnswer over heldOpen)',
+  'src/core/org/thread-view.ts': 'cardView (waiting and unread) and threadOverdue (the holding reminder)',
+  'src/core/org/thread-ended.ts': 'hisWordOpen: his word is open, so the settle rule (waitsOnHim) and the close keep the card',
+  'src/core/org/ask-threads.ts': 'endedAskThread: an ask thread with a word of his still owed is not over',
+  'src/core/org/threads-model.ts': 'ackReaction: a split source with a word still owed is not finished',
+  'src/core/org/thread-one-reply.ts': 'one reply as one card: a message still owed is not answered',
+  'src/core/org/thread-audit-merge.ts': 'losesNothing and keepState: a card with a word still owed is no finished one',
+  'src/core/org/thread-question.ts': 'ownQuestionRefusal and mergedState: his question with only holding words still waits',
+  'src/core/org/thread-answered-check.ts': 'answerOne: holding words the reply may fill are still waiting',
+  'src/ops/org-answer-shapes.ts': 'thread_get says `interim` only while the thread owes the answer',
 }
 
 /** The readers of the verdict, each with the call that takes it from the rule. */
@@ -75,6 +92,11 @@ describe('one rule for "his last message has no reply"', () => {
     expect(found.filter((f) => !OWN_ANSWER_READERS[f]), 'a new decision from m.answer alone: route it through thread-reply-standing.ts, or list it with why it is another question').toEqual([])
     expect(Object.keys(OWN_ANSWER_READERS).filter((f) => !found.includes(f)), 'listed but no longer reads it: take it off').toEqual([])
     expect(code(read('src/core/org/thread-view.ts'))).toMatch(/const \{ repliedAt \} = replyStanding\(t\)/)
+  })
+
+  it('every reader of "still owed" with holding words is listed', () => {
+    const found = FILES.filter((f) => /\b(?:heldOpen|waitsForAnswer)\(/.test(code(read(f))))
+    expect(found.sort()).toEqual(Object.keys(HELD_READERS).sort())
   })
 
   it('the rule reads a summary written after his message as its reply, and when a message reached its thread', () => {

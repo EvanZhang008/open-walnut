@@ -25,6 +25,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { cutEnd } from '../text-cut.js';
 import { THREAD_ANSWER_MAX, type OrgThread, type ThreadMessage } from './threads-model.js';
+import { isInterim } from './thread-answer-facts.js';
 import type { StatusThreadLine } from '../sessions/status-thread-line.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
@@ -61,17 +62,25 @@ export function partWords(c: Pick<CardTag, 'state' | 'summary' | 'latest' | 'par
 
 /**
  * The turn answered a message of his in this thread: one the reply saw (`saw`), within the turn
- * (after what the last ended turn read, up to its end); with no earlier turn's end known, one with
- * no answer filed yet (the answer to this turn's message is filed after it ends). Pure.
+ * (after what the last ended turn read, up to its end); with no start of the turn known at all, only
+ * his newest message there, and only while it has no answer (or holding words) and came after the
+ * thread's last answer or description (review round 2, M2: a loss is acceptable, a wrong filing is
+ * not; "every message with no answer" took an old one the description had answered). Pure.
  */
-export function hisInTurn(t: Pick<OrgThread, 'messages'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): boolean {
+export function hisInTurn(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): boolean {
   return turnMessages(t, turn, saw).length > 0;
 }
 
 /** Those messages of his (hisInTurn), oldest first: the ones a part is filed under (reply-part-answers.ts). Pure. */
-export function turnMessages(t: Pick<OrgThread, 'messages'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
+export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
   if (!turn) return [];
-  return t.messages.filter((m) => saw(m) && m.via !== 'letter' && m.at <= turn.upTo && (turn.after ? m.at > turn.after : !m.answer));
+  const his = t.messages.filter((m) => saw(m) && m.via !== 'letter' && m.at <= turn.upTo);
+  if (turn.after) return his.filter((m) => m.at > turn.after!);
+  const newest = his[his.length - 1];
+  if (!newest || (newest.answer && !isInterim(newest))) return [];
+  let wrote = t.replyAt ?? '';
+  for (const m of t.messages) if (m !== newest && m.answer && m.answer.at > wrote) wrote = m.answer.at;
+  return newest.at > wrote ? [newest] : [];
 }
 
 /** The lines as the Done check reads them (done-read.ts tellDoneLate): a line under words of the reply reads those words, its card. Pure. */

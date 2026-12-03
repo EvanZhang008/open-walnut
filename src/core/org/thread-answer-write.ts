@@ -1,0 +1,144 @@
+/**
+ * The answer under a message of his, and the one way it is written (moved out of threads-model.ts,
+ * review round 2, S8). setAnswers files answers by message id; fileAnswer is the rule for one
+ * message; what an answer is (a holding part, open or not; what may fill it) is
+ * thread-answer-facts.ts, which the view and the web read too.
+ * Guards: tests/core/org/reply-part-answers-guard.test.ts, tests/core/org/thread-answer-off-guard.test.ts.
+ */
+import type { ThreadMessage, ThreadsFile } from './threads-model.js';
+import { hasThreadNews } from './thread-view.js';
+import { answerMayAttach } from './thread-answer-off.js';
+import { isInterim, mayFillHeld } from './thread-answer-facts.js';
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+
+/** An answer kept whole up to this; the view folds it to a few lines. */
+export const THREAD_ANSWER_MAX = 16_000;
+
+export interface ThreadAnswer {
+  /** The node's reply as its chat shows it (Markdown, its rich markup kept for the chat renderer). */
+  text: string;
+  at: string;
+  /** The tasks the reply is about (its `<walnut-about>` line, or the history parse). */
+  about?: string[];
+  clipped?: boolean;
+  /** Read from the letter's own thread (a letter note's answer, thread-answers.ts letterAnswerOf). */
+  from?: 'letter';
+  /**
+   * Put here by the answered check (thread-answered-check.ts): a model judged this reply the answer to
+   * his question. While he has not reacted, a later reply the model names may replace it. An older
+   * build keeps the field (normalizeMessage spreads it) and reads the answer as before.
+   */
+  judged?: true;
+  /**
+   * threads_reply_is_card: the words of the reply above this thread's line (its part), filed under
+   * each message of his its turn answered (reply-part-answers.ts), so each thread reads its own words,
+   * never the whole reply that spoke for several. A whole reply read from the chat never goes over it
+   * (fileAnswer). An older build keeps the field (normalizeMessage spreads it) and reads the answer
+   * as before.
+   */
+  part?: true;
+  /**
+   * Beside `part` only: the part of a line that held the work (working, waiting), not its result
+   * (thread-answer-facts.ts isInterim). Words that may fill it (mayFillHeld) take its place: a later
+   * part, a summary that answers the thread, the answered check's `replace`; the chat's whole reply
+   * never does. An older build keeps the field and reads the answer as before.
+   */
+  interim?: true;
+  /**
+   * The session whose words these are: the transcript they were read from, or the letter turn's
+   * recorded writer. Absent = not recorded (an answer kept before 2026-11-07, or a letter turn with
+   * no writer on it): a path in it opens nowhere until the user picks a machine.
+   */
+  sid?: string;
+  /** That session's host as Walnut read it then ('__local__' = the primary). */
+  host?: string;
+}
+
+/**
+ * Who wrote a piece of a thread (its summary, its first post), as Walnut verified it: the caller's
+ * own session record behind `x-walnut-caller-sid`, never a sid or host from a request body
+ * (2026-11-07: a summary's path opened on the node's current machine, not the writer's).
+ */
+export interface ThreadTextSource {
+  sid: string;
+  /** '__local__' = the primary. */
+  host?: string;
+}
+
+/** A letter note whose answer was not read from its letter (filed before 2026-11-03, taken from the chat). */
+export function letterAnswerMissing(m: Pick<ThreadMessage, 'via' | 'answer'>): boolean {
+  return m.via === 'letter' && m.answer?.from !== 'letter';
+}
+
+const SOURCE_MAX = 128;
+/** A recorded session id or host as kept: a short non-empty string, else nothing. */
+const sourceStr = (v: unknown): string | undefined => (isStr(v) && v.trim() && v.length <= SOURCE_MAX ? v.trim() : undefined);
+
+/** A source handed in by Walnut's own code (the route's verified caller, a transcript read), checked the same way. */
+export function verifiedSource(s: ThreadTextSource | undefined | null): ThreadTextSource | undefined {
+  const sid = sourceStr(s?.sid);
+  if (!sid) return undefined;
+  const host = sourceStr(s?.host);
+  return { sid, ...(host ? { host } : {}) };
+}
+
+/** `x` with `sid`/`host` kept only as short strings (a host only with its session), none at all for the user's own words. */
+export function withSource<T extends { sid?: string; host?: string }>(x: T, human: boolean): T {
+  const { sid, host, ...rest } = x;
+  const s = human ? undefined : verifiedSource({ sid: sid ?? '', host });
+  return { ...rest, ...(s ? { sid: s.sid, ...(s.host ? { host: s.host } : {}) } : {}) } as unknown as T;
+}
+
+/**
+ * Walnut read these answers from the node's chat (thread-answers.ts): each lands on its message, by
+ * id, wherever the message is now (a merge or split moved it). An answer already kept stays, unless
+ * `replace`: the node's later reply that gave the answer to his question takes the place of an
+ * interim one ("I am looking into it"; org/thread-answered-check.ts). A letter note's answer is
+ * never replaced from the chat. The rule for a reply's part is fileAnswer's; whether words may fill a
+ * holding answer is mayFillHeld's, asked here for every message (review round 2, M1).
+ */
+export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean } = {}): { file: ThreadsFile; changed: string[] } {
+  if (!answers.size) return { file, changed: [] };
+  const changed: string[] = [];
+  const threads = file.threads.map((t) => {
+    let hit = false;
+    // The messages these answers are for: a holding one is filled only when it is one of them, or none is newer (mayFillHeld).
+    const answered = new Set(t.messages.filter((m) => answers.has(m.id)).map((m) => m.id));
+    const messages = t.messages.map((m) => {
+      const a = answers.get(m.id);
+      const next = a ? fileAnswer(m, a, { ...opts, fillsHeld: isInterim(m) && mayFillHeld(t, m, answered) }) : m;
+      if (next !== m) hit = true;
+      return next;
+    });
+    if (!hit) return t;
+    changed.push(t.id);
+    const next = { ...t, messages };
+    if (next.closed?.reacted && hasThreadNews(next)) delete next.closed;
+    return next;
+  });
+  return changed.length ? { file: { ...file, threads }, changed } : { file, changed };
+}
+
+/**
+ * The one rule that files an answer under one message (setAnswers, and updateThread for a summary
+ * that answers a holding part): `m` with `a` as its answer, or `m` itself when it keeps its own. An
+ * answer already kept stays, unless `replace` (the answered check). A letter note's answer from its
+ * letter replaces one an older Walnut took from the chat. A reply's part (ThreadAnswer.part, phase 2
+ * of threads_reply_is_card): a part takes the place of a whole reply filed first; a real part is
+ * never replaced; a holding part (`interim`) gives way only to words that may fill it (`fillsHeld`,
+ * thread-answer-facts.ts mayFillHeld) that are a part or a `replace`, never to the chat's whole
+ * reply. Pure.
+ */
+export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean } = {}): ThreadMessage {
+  const was = m.answer;
+  const over = !was ? false : was.part ? !!was.interim && !!opts.fillsHeld && (!!a.part || !!opts.replace) : !!opts.replace || !!a.part;
+  const replaces = over && m.via !== 'letter' && !(was!.at === a.at && was!.text === a.text);
+  if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
+  // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
+  if (!answerMayAttach(m, a)) return m;
+  const clipped = a.text.length > THREAD_ANSWER_MAX;
+  const { answerOff: _ended, ...kept } = m;
+  // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.
+  return { ...kept, answer: { ...withSource(a, false), text: clipped ? `${a.text.slice(0, THREAD_ANSWER_MAX - 1)}…` : a.text, ...(clipped ? { clipped: true } : {}) } };
+}

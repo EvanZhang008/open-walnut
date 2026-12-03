@@ -10,13 +10,24 @@
  * last unread entry of an answered thread, the store does what his Acknowledge of the card does
  * instead (`last`; never while a message of his has only holding words). A message that is not on
  * the thread, has no answer yet or only holding words (thread-view.ts isInterim), or whose answer
- * he already read is refused, with what to do. Pure.
+ * he already read is refused, with what to do. What he saw (`seenAt`, the answer's time on the card
+ * he clicked) guards a race: an answer filed in its place since is refused as stale (`thread_changed`), never read
+ * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
+ * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
 import { cardView, exchangesOf, isInterim, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
-  | { ok: false; code: 'no_message' | 'no_answer' | 'already_read'; status: 404 | 409; message: string };
+  | { ok: false; code: AckRefusal; status: 404 | 409; message: string };
+
+export type AckRefusal = 'no_message' | 'no_answer' | 'already_read' | 'thread_changed';
+
+/** One answer he read: his message it answers (tm-...), or a node entry ("opener", "description"), and its time as his card drew it. */
+export interface AckSeen { id: string; at?: string }
+
+/** At most this many answers in one ack_answers. */
+export const ACK_ANSWERS_MAX = 50;
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -25,18 +36,76 @@ const NONE: ReadonlySet<string> = new Set();
  * shared with another thread (thread-view.ts sharedAnswers over the node's threads), so `last`
  * counts the entries his card draws.
  */
-export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, messageId: string, at: string, shared: ReadonlySet<string> = NONE): AnswerAck<M> {
+export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, messageId: string, at: string, shared: ReadonlySet<string> = NONE, seenAt?: string): AnswerAck<M> {
   const where = t.id ? ` in thread ${t.id}` : '';
   const x = exchangesOf(t).find((e) => e.messages.some((m) => m.id === messageId));
   if (!x) return { ok: false, code: 'no_message', status: 404, message: `No message ${messageId}${where}: acknowledge an answer by a message of his it answers (tm-...), as the thread lists it now.` };
   if (!x.answer) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has no answer yet: there is nothing to acknowledge on it.` };
   if (isInterim(x)) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has only holding words so far (the node is still on it): there is nothing to acknowledge on it yet.` };
+  if (seenAt !== undefined && seenAt !== x.answer.at) return { ok: false, code: 'thread_changed', status: 409, message: `The answer to ${messageId}${where} changed after he saw it (he saw the one of ${seenAt}, it is now the one of ${x.answer.at}): it stays on his card for him to read.` };
   if (x.known) return { ok: false, code: 'already_read', status: 409, message: `The answer to ${messageId}${where} is read already: it is with the earlier messages, and nothing is left to acknowledge on it.` };
   const own = new Set(x.messages.map((m) => m.id));
   const messages = legacyReadMarks(t).map((m) => (own.has(m.id) && !(m.readAt && m.readAt >= at) ? { ...m, readAt: at } : m));
   const after = cardView({ ...t, messages }, shared, { reply: true });
   // Last only with nothing left for him on it: no entry, and no message of his still on holding words.
   return { ok: true, messages, answer: { text: x.answer.text, at: x.answer.at }, last: !after.entries?.length && !after.waiting.some(isInterim) };
+}
+
+/** The answers a patch acknowledges: `ack_answer` (with `ack_answer_at`, what he saw) and `ack_answers`; none when it names none. */
+export function ackSeenOf(p: { ack_answer?: string; ack_answer_at?: string; ack_answers?: ReadonlyArray<AckSeen | string> }): AckSeen[] | null {
+  const out: AckSeen[] = [];
+  if (p.ack_answer !== undefined) out.push({ id: p.ack_answer, ...(p.ack_answer_at !== undefined ? { at: p.ack_answer_at } : {}) });
+  for (const s of p.ack_answers ?? []) out.push(typeof s === 'string' ? { id: s } : { id: s.id, ...(s.at !== undefined ? { at: s.at } : {}) });
+  return p.ack_answer !== undefined || p.ack_answers !== undefined ? out : null;
+}
+
+const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
+/** The node's own entries on a card (thread-card-entries.ts CardEntry.kind), named in ack_answers by kind. */
+const NODE_ENTRIES: ReadonlySet<string> = new Set(['opener', 'description']);
+const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
+
+/** `ack_answers` as sent (an array of tm- ids or { id, at }), or null when it is not one. */
+export function parseAckAnswers(v: unknown): AckSeen[] | null {
+  if (!Array.isArray(v) || !v.length || v.length > ACK_ANSWERS_MAX) return null;
+  const out: AckSeen[] = [];
+  for (const x of v) {
+    const id = typeof x === 'string' ? x : x && typeof x === 'object' ? (x as { id?: unknown }).id : undefined;
+    const at = x && typeof x === 'object' ? (x as { at?: unknown }).at : undefined;
+    if (typeof id !== 'string' || !(MESSAGE_ID.test(id) || NODE_ENTRIES.has(id)) || (at !== undefined && !ISO(at))) return null;
+    out.push({ id, ...(at !== undefined ? { at: at as string } : {}) });
+  }
+  return out;
+}
+
+export type AnswersAck<M extends ViewMessage> =
+  | { ok: true; messages: M[]; answers: Array<{ text: string; at: string }>; last: boolean; skipped: Array<{ id: string; code: AckRefusal }> }
+  | Extract<AnswerAck<M>, { ok: false }>;
+
+/**
+ * `t` with each answer in `seen` read at `at`, exactly those: one already read, filed anew since he
+ * saw it (`thread_changed`) or gone from the thread is skipped and named (`skipped`), the rest stay read. Refused
+ * only when none could be read, with the first refusal. The node's own entries he saw ("opener",
+ * "description", with the time drawn) are read by his Acknowledge of the card only: `last` when every
+ * entry left is one of them as he saw it and no message of his holds only holding words. Pure.
+ */
+export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], at: string, shared: ReadonlySet<string> = NONE): AnswersAck<M> {
+  let cur = t;
+  const answers: Array<{ text: string; at: string }> = [];
+  const skipped: Array<{ id: string; code: AckRefusal }> = [];
+  const nodeSeen = seen.filter((s) => NODE_ENTRIES.has(s.id));
+  let first: Extract<AnswerAck<M>, { ok: false }> | undefined;
+  for (const s of seen) {
+    if (NODE_ENTRIES.has(s.id)) continue;
+    const one = ackAnswerOn(cur, s.id, at, shared, s.at);
+    if (!one.ok) { skipped.push({ id: s.id, code: one.code }); first ??= one; continue; }
+    cur = { ...cur, messages: one.messages };
+    answers.push(one.answer);
+  }
+  const after = cardView(cur, shared, { reply: true });
+  const left = after.entries ?? [];
+  const last = !after.waiting.some(isInterim) && left.every((e) => nodeSeen.some((s) => s.id === e.kind && s.at === e.at));
+  if (!answers.length && !(nodeSeen.length && last)) return first ?? { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no answer he can read now: list his messages whose answers he read (tm-...).' };
+  return { ok: true, messages: cur.messages, answers, last, skipped };
 }
 
 /**

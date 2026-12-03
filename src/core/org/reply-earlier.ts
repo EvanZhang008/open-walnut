@@ -19,12 +19,10 @@
  * the summary is unread (cardView); any write of the description that is not a part drops it (setReply).
  */
 import { cardSummaryOf, EARLIER_MAX, withEarlier } from './thread-one-matter.js';
-import { descriptionOf } from './thread-reply-view.js';
+import { descriptionOf, flat } from './thread-reply-view.js';
 import { replyHead } from './thread-latest-write.js';
 import { summaryUnread } from './thread-view.js';
 import type { OrgThread } from './threads-model.js';
-
-const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /** How much of `reply` the note may take: its head, its label and the paragraph break. */
 const NOTE_ROOM = EARLIER_MAX + 40;

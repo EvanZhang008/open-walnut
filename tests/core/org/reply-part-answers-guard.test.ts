@@ -57,14 +57,55 @@ const SET_THREAD_ANSWERS: Record<string, string> = {
 }
 /** Who files one answer under one message: the rule itself (fileAnswer). */
 const FILE_ANSWER: Record<string, string> = {
-  'src/core/org/threads-model.ts setAnswers': 'every answer by message id',
+  'src/core/org/thread-answer-write.ts setAnswers': 'every answer by message id',
   'src/core/org/threads-model.ts updateThread': 'a summary that answers the thread, under the messages a holding part answered',
 }
-/** A message given another answer object anywhere: none of them files a new answer but the rule. */
+/**
+ * A message given an answer, found by what the write does (review round 2, S6): an object built with
+ * an `answer` key (or shorthand) beside a spread of another object, or an assignment to `.answer`, in
+ * the code that keeps threads. A destructuring that takes the answer off is not a write.
+ */
 const MESSAGE_ANSWERS: Record<string, string> = {
-  'src/core/org/threads-model.ts fileAnswer': 'the one rule',
+  'src/core/org/thread-answer-write.ts fileAnswer': 'the one rule',
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
+  'src/core/org/thread-answer-off.ts carryAnswer': 'one message from two copies of a thread: the answer either copy holds, never a new one',
+  'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back with its source checked',
+  'src/core/org/reflection/candidates.ts languageStep': 'a reflection signal quotes the answer; it is never stored on a message',
   'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored; it keeps the part mark',
+}
+/** The code that keeps threads and their messages. */
+const THREAD_CODE = /^src\/(core\/org\/|ops\/org-|web\/routes\/org-)/
+
+/** Strings blanked too, so a word in a message or a prompt is never read as code. */
+const bare = (f: string): string => code(f).replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, (m) => m.replace(/[^\n]/g, ' '))
+/** The braces around `at`, or null. */
+function enclosing(src: string, at: number): [number, number] | null {
+  let d = 0
+  for (let i = at; i >= 0; i--) {
+    if (src[i] === '}') d++
+    else if (src[i] === '{') {
+      if (d-- > 0) continue
+      let e = 0
+      for (let j = i; j < src.length; j++) if (src[j] === '{') e++; else if (src[j] === '}' && --e === 0) return [i, j]
+      return null
+    }
+  }
+  return null
+}
+const topLevel = (body: string): string => { let d = 0, out = ''; for (const c of body) { if ('{[('.includes(c)) d++; if (d === 0) out += c; if ('}])'.includes(c)) d-- } return out }
+function answerWrites(): string[] {
+  const out = new Set<string>()
+  for (const f of SRC.filter((x) => THREAD_CODE.test(x))) {
+    const src = bare(f)
+    for (const m of src.matchAll(/(?<=[{,]\s*)answer\??(?=\s*[:,}])/g)) {
+      const r = enclosing(src, m.index!)
+      if (!r || !/\.\.\.\s*[\w(]/.test(topLevel(src.slice(r[0] + 1, r[1])))) continue
+      if (/^\s*=(?![=>])/.test(src.slice(r[1] + 1))) continue // a destructuring takes it off
+      out.add(`${f} ${fnAt(src, m.index!)}`)
+    }
+    for (const m of src.matchAll(/\.answer\s*=(?![=>])/g)) out.add(`${f} ${fnAt(src, m.index!)}`)
+  }
+  return [...out].sort()
 }
 
 describe('every answer filed under a message goes through the rule that keeps a part', () => {
@@ -80,23 +121,43 @@ describe('every answer filed under a message goes through the rule that keeps a 
     expect(sites(/\bfileAnswer\(/g, /function fileAnswer\(/)).toEqual(Object.keys(FILE_ANSWER).sort())
   })
 
-  it('a message is given another answer object only in the listed places', () => {
-    expect(sites(/\.\.\.\w+, answer: \{/g)).toEqual(Object.keys(MESSAGE_ANSWERS).sort())
-    // In the model: the answer is made in fileAnswer, and only normalized (its source checked) on a read.
-    const model = code('src/core/org/threads-model.ts')
-    const made = [...model.matchAll(/\banswer:\s*\{|\.answer\s*=(?!=)/g)].map((m) => fnAt(model, m.index!))
-    expect([...new Set(made)].sort()).toEqual(['fileAnswer', 'normalizeMessage'])
+  it('a message is given another answer only in the listed places, found by what the write does', () => {
+    expect(answerWrites()).toEqual(Object.keys(MESSAGE_ANSWERS).sort())
+  })
+
+  it('the scan finds a write however it is spelled', () => {
+    const probe = (body: string): boolean => {
+      const src = `\nfunction probe() {\n${body}\n}\n`
+      const at = src.search(/answer/)
+      const r = enclosing(src, at)
+      return /\.answer\s*=(?![=>])/.test(src) || (!!r && /\.\.\.\s*[\w(]/.test(topLevel(src.slice(r[0] + 1, r[1]))) && !/^\s*=(?![=>])/.test(src.slice(r[1] + 1)))
+    }
+    expect(probe('return { ...m, answer: a };')).toBe(true)
+    expect(probe('return { ...m, answer };')).toBe(true)
+    expect(probe('return { ...m,\n  answer:\n  { text, at } };')).toBe(true)
+    expect(probe('m.answer = a;')).toBe(true)
+    expect(probe('const { answer: _gone, ...rest } = m;')).toBe(false)
+  })
+
+  it('every write that may fill a holding answer asks mayFillHeld, the one rule (M1)', () => {
+    const fills = SRC.flatMap((f) => [...bare(f).matchAll(/\bfillsHeld:\s*([^,}]*)/g)].map((m) => ({ f, v: m[1] })))
+    expect(fills.length).toBeGreaterThan(0)
+    for (const x of fills) expect(`${x.f}: ${x.v}`).toMatch(/mayFillHeld\(/)
+    // A holding answer gives way only to a write that may fill it.
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/was\.part \? !!was\.interim && !!opts\.fillsHeld && /)
+    // The two selectors that take a held message as a target ask it too.
+    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/isInterim\(m\) && mayFillHeld\(t, m, now\)/)
+    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/heldOpen\(t, m\) && mayFillHeld\(t, m, questions\)/)
   })
 
   it('the rule: a part goes over a whole reply, a real part is never replaced, a holding one gives way to a part or a replace only; the read cut keeps the marks', () => {
-    const model = code('src/core/org/threads-model.ts')
-    expect(model).toMatch(/const over = !was \? false : was\.part \? !!was\.interim && \(!!a\.part \|\| !!opts\.replace\) : !!opts\.replace \|\| !!a\.part;/)
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = !was \? false : was\.part \? !!was\.interim && !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : !!opts\.replace \|\| !!a\.part;/)
     // A summary that answers the thread goes under the holding answers only, through the rule.
-    expect(model).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(holdingAnswer\(m\) \? fileAnswer\(m, said, \{ replace: true \}\) : m\)\);/)
+    expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(isInterim\(m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: mayFillHeld\(/)
     // The answered check reads a holding answer as still waiting, and never goes over a real part.
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| holdingAnswer\(m\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
+    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| \(heldOpen\(t, m\) && mayFillHeld\(t, m, questions\)\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
     // The turn's end files a part under the messages a holding part answered too.
-    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && holdingAnswer\(m\)\)/)
+    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m, now\)\)/)
     expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.m\.answer, /)
   })
 

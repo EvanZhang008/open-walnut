@@ -51,8 +51,9 @@ import { readTurnMarker } from '../../lib/turn-end-marker.js';
 import { quotedEvidence, verdictWord } from './judge-line.js';
 import { inReplyTurn, ownQuestionOf, type ReplyTurn } from './thread-question.js';
 import { titledForAll } from './thread-one-reply.js';
-import { holdingAnswer, answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { readsWhatCameBefore, snoozedNow } from './thread-view.js';
+import { answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { snoozedNow } from './thread-view.js';
+import { heldOpen, mayFillHeld } from './thread-answer-facts.js';
 import { ackHoldsResult } from './thread-known.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { answerOfRow, isReplyRow, ROW_BEFORE_MS, rowMatches, type AnswerRow } from './thread-answers.js';
@@ -181,8 +182,9 @@ function judgedUnseen(t: OrgThread, q: ThreadMessage, replyAt: string, hisLastAt
 export function answerCandidates(file: ThreadsFile, replyAt: string, nowMs: number = Date.now(), spoken: ReadonlySet<string> = new Set(), turn?: ReplyTurn): AnswerCandidate[] {
   const out: AnswerCandidate[] = [];
   let hisLastAt = '';
-  // A message filed as reading nothing (readsWhatCameBefore) is no sign he read the judged answer.
-  for (const t of file.threads) for (const m of t.messages) if (m.at > hisLastAt && readsWhatCameBefore(m)) hisLastAt = m.at;
+  // A message filed as reading nothing (threads_reply_is_card) is no sign he read the judged answer;
+  // with the switch off no message carries the mark, so every one counts, as before (review round 2, M4).
+  for (const t of file.threads) for (const m of t.messages) if (m.at > hisLastAt && m.readsNothing !== true) hisLastAt = m.at;
   for (const t of file.threads) {
     if (t.closed || movedAway(t) || snoozedNow(t, nowMs) || ackHoldsResult(t) || spoken.has(t.id)) continue;
     const question = ownQuestionOf(t);
@@ -357,8 +359,9 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   if (!t || !first) return null;
   const followed = (a: ThreadAnswer) => t.messages.some((x) => x.at > a.at && x.at < answer.at && !questions.has(x.id));
   // Never under a message the node took this reply off (thread-answer-off.ts), nor over a reply's real
-  // part; one whose part only held the work still waits for its answer (threads-model.ts fileAnswer).
-  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || holdingAnswer(m) || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
+  // part; one whose holding words this reply may fill still waits for its answer (heldOpen, mayFillHeld:
+  // on a thread the node calls answered they are an earlier exchange, and never another question's).
+  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || (heldOpen(t, m) && mayFillHeld(t, m, questions)) || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
   if (!ids.length) return null;
   const judged: ThreadAnswer = { ...answer, judged: true };
   const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true }).file;

@@ -45,7 +45,7 @@ describe('a holding part is not an answer', () => {
     { id: 'tm-1', at: at(0), text: 'Which gates need hinges?', answer: { text: A1, at: at(1), part: true } },
     // Filed as reading nothing (thread-reads-nothing.test.ts): his follow-up is no receipt for a1.
     { id: 'tm-2', at: at(3), text: 'Do they have them in stock?', readsNothing: true, answer: { text: HOLD, at: at(4), part: true, interim: true } },
-  ], { reply: HOLD, replyAt: at(4), replyIs: 'reply' })
+  ], { state: 'working', reply: HOLD, replyAt: at(4), replyIs: 'reply' })
 
   it('q1 with a holding part and nothing else: no entry, one waiting row with the holding words', () => {
     const v = cardView(onlyHolding, new Set(), { reply: true })
@@ -71,6 +71,14 @@ describe('a holding part is not an answer', () => {
     expect(!refused.ok && refused.message).toMatch(/holding words/)
     const acked = ackAnswerOn(realThenHolding, 'tm-1', at(9))
     expect(acked).toMatchObject({ ok: true, last: false })
+  })
+
+  it('on a thread the node calls answered, q2\'s holding words are an earlier exchange: not waiting, and q1 is the last to acknowledge (review round 2, M1)', () => {
+    const answered = { ...realThenHolding, state: 'answered' }
+    const v = cardView(answered, new Set(), { reply: true })
+    expect(v.waiting).toEqual([])
+    expect(v.entries!.map((e) => e.key)).toEqual(['tm-1'])
+    expect(ackAnswerOn(answered, 'tm-1', at(9))).toMatchObject({ ok: true, last: true })
   })
 
   it('without the reply option (switch off): the card reads as today', () => {

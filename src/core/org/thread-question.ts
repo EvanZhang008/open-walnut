@@ -22,6 +22,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { parseCardAnswer } from '../user-status.js';
 import type { OrgThread, ThreadMessage, ThreadState, ThreadWriter } from './threads-model.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
+import { waitsForAnswer } from './thread-answer-facts.js';
 
 const flag = experimentCache('threads_each_question');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
@@ -183,8 +184,8 @@ export function inReplyTurn(q: Pick<ThreadMessage, 'sid' | 'at'>, turn?: ReplyTu
  * 2026-11-30: a session-wide test let a quiet turn, or a reply to Walnut's status question, merge
  * a question nobody answered). Pure.
  */
-export function questionAnswered(q: Pick<ThreadMessage, 'answer' | 'sid' | 'at'>, turn?: ReplyTurn): boolean {
-  return !!q.answer || inReplyTurn(q, turn);
+export function questionAnswered(q: Pick<ThreadMessage, 'answer' | 'sid' | 'at'>, turn: ReplyTurn | undefined, t: Pick<OrgThread, 'state'>): boolean {
+  return !waitsForAnswer(t, q) || inReplyTurn(q, turn);
 }
 
 /**
@@ -201,7 +202,7 @@ export function ownQuestionRefusal(
 ): string | null {
   if (!eachQuestionNow() || by === 'human' || heAsked) return null;
   const q = ownQuestionOf(from);
-  if (!q || !AWAITS_ANSWER.has(from.state) || questionAnswered(q, turn)) return null;
+  if (!q || !AWAITS_ANSWER.has(from.state) || questionAnswered(q, turn, from)) return null;
   const said = wordsKey(q.text);
   if (into.messages.some((m) => wordsKey(m.text) === said)) return null;
   return `Thread ${from.id} is his own question and still waits for its answer, so it stays its own thread and does not go into ${into.id}: ${OWN_QUESTION_DO}. `
@@ -224,13 +225,13 @@ export function mergedState(
 ): { state?: ThreadState } {
   if (!from.messages.length) return {};
   const q = turn ? ownQuestionOf(from) : undefined;
-  if (q && AWAITS_ANSWER.has(from.state) && !q.answer && inReplyTurn(q, turn)) return into.state === 'needs' ? {} : { state: 'answered' };
+  if (q && AWAITS_ANSWER.has(from.state) && waitsForAnswer(from, q) && inReplyTurn(q, turn)) return into.state === 'needs' ? {} : { state: 'answered' };
   // Every word of his that joined has its answer already: nothing new for the node, the target stays.
-  if (from.messages.every((m) => !!m.answer)) return {};
+  if (from.messages.every((m) => !waitsForAnswer(from, m))) return {};
   // The rest came in the merging reply's own turn: that reply is their answer, read under them once
   // the turn ends (2026-11-30, real use: six merges by op, each with his words quoted, turned an
   // answered card working, and once those answers were read it stayed working with none owed).
   // Only a turn with its start known: with none (after a restart) every message of the last hours would read as this turn's.
-  if (turn?.after && from.messages.every((m) => !!m.answer || inReplyTurn(m, turn))) return into.state === 'pending' ? { state: 'answered' } : {};
+  if (turn?.after && from.messages.every((m) => !waitsForAnswer(from, m) || inReplyTurn(m, turn))) return into.state === 'pending' ? { state: 'answered' } : {};
   return into.state === 'answered' || into.state === 'pending' ? { state: 'working' } : {};
 }

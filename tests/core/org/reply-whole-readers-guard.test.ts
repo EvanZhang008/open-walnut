@@ -28,7 +28,8 @@ function walk(dir: string, out: string[] = []): string[] {
 const NAMED: Record<string, string> = {
   'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
-  'src/core/org/threads-model.ts': 'the type, its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, and the drop of one written beside another reply',
+  'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
+  'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, and the drop of one written beside another reply',
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
   'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, descriptionOf)',
   'web/src/components/org/thread-row-merge.ts': 'a field the server\'s record owns when it is laid over a listed row (withRecord): one it deleted goes with it',
@@ -48,7 +49,8 @@ describe('a reply whole is read only through descriptionOf', () => {
     expect(view).toMatch(/return t\.replyWhole !== undefined && besideReply\(t\) \? t\.replyWhole : t\.reply;/)
     expect(code('src/core/org/thread-view.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyWhole\b/g)?.length).toBe(5)
+    expect(model.match(/\breplyWhole\b/g)?.length).toBe(4)
+    expect(code('src/core/org/thread-reply-fields.ts').match(/\breplyWhole\b/g)?.length).toBe(1)
     expect(model).toMatch(/delete next\.replyIs;\s*delete next\.replyWhole;/)
     expect(model).toMatch(/if \(full !== text\) next\.replyWhole = full;/)
     expect(model).toMatch(/if \(next\.replyWhole !== undefined \|\| next\.replyEarlier\) next\.replyKey = replyKeyOf\(text\);/)
@@ -129,7 +131,8 @@ describe('the readers of the description are listed, and no answer carries the w
  * only. A new writer or reader fails here until it is listed.
  */
 const EARLIER: Record<string, string> = {
-  'src/core/org/threads-model.ts': 'the type, its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, and the drop of one written beside another reply',
+  'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
+  'src/core/org/threads-model.ts': 'its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, and the drop of one written beside another reply',
   'src/core/org/thread-view.ts': 'the view thread type (cardView reads it through earlierNoteOf)',
   'src/core/org/thread-reply-view.ts': 'earlierNoteOf, the one reader, only beside its reply (replyKey); asideStale',
   'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, earlierNoteOf)',
@@ -144,7 +147,8 @@ describe('the earlier note beside a part has one writer and one reader', () => {
 
   it('the store writes it only with a part, from replyEarlierOf, and drops it in setReply', () => {
     const model = code('src/core/org/threads-model.ts')
-    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(5)
+    expect(model.match(/\breplyEarlier\b/g)?.length).toBe(4)
+    expect(code('src/core/org/thread-reply-fields.ts').match(/\breplyEarlier\b/g)?.length).toBe(1)
     expect(model).toMatch(/const earlier = full && whole \? replyEarlierOf\(cur, full, /)
     expect(model).toMatch(/if \(earlier\) next\.replyEarlier = earlier;/)
     expect(model).toMatch(/delete next\.replyWhole;\s*delete next\.replyEarlier;/)
