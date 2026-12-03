@@ -67,6 +67,8 @@ export interface ViewMessage {
   readAt?: string;
   /** Filed here only for coming right after his last message, not yet checked by the node (threads-model.ts ThreadMessage.joined). */
   joined?: string;
+  /** Filed as reading nothing before it (threads-model.ts ThreadMessage.readsNothing; readsWhatCameBefore). */
+  readsNothing?: boolean;
   /** When a merge brought it under a summary written before it came (threads-model.ts ThreadMessage.arrivedAt). */
   arrivedAt?: string;
   /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery). */
@@ -223,15 +225,29 @@ export interface ThreadExchange<M extends ViewMessage = ViewMessage> {
 }
 
 /**
- * A message of his read as his reaction to what came before it in its thread. One joined only for
- * coming right after his last message is not, until the node has checked it is this subject
- * (2026-11-23, the user: his words on another subject, joined to the card he had just read, made it
- * read as known and leave his view: "我随便一聊，它就直接就消失"). Pure.
+ * A message of his that counts as his word on its thread: he wrote on it (since his Acknowledge, say:
+ * lineWordsSinceAck, thread-known.ts quietSinceAck). One joined only for coming right after his last
+ * message is not, until the node has checked it is this subject (2026-11-23, the user: his words on
+ * another subject, joined to the card he had just read, made it read as known and leave his view:
+ * "我随便一聊，它就直接就消失"). Whether it also says he read what came before it is
+ * readsWhatCameBefore. Pure.
  */
 export function readsAsReaction(m: Pick<ViewMessage, 'joined'>): boolean {
   // Its mark on, however old: never read as his reaction unchecked (the threads inspection, item 6:
   // a mark swept after a day read as his reaction, which could take an unread result out of his sight).
   return m.joined !== 'recent';
+}
+
+/**
+ * A message of his that says he read what came before it in its thread (the answers, the first post,
+ * the summary): his word there (readsAsReaction), and not one filed as reading nothing
+ * (`readsNothing`, threads-model.ts readsNothingNow: with threads_reply_is_card in force, a follow-up
+ * that is not a plain reaction; 2026-12-03, the user, paraphrased: q1, q2, q3 typed apart show a1, a2,
+ * a3, each to acknowledge or act on, never only the last). The mark is read whatever the switch:
+ * data written before it existed has none and reads as before. Pure.
+ */
+export function readsWhatCameBefore(m: Pick<ViewMessage, 'joined' | 'readsNothing'>): boolean {
+  return readsAsReaction(m) && m.readsNothing !== true;
 }
 
 /** A join is checked within this time by the node's status answers; past it, his words show on the card unchecked (never as a reaction). */
@@ -261,7 +277,7 @@ export function exchangesOf<M extends ViewMessage>(t: ViewThread<M>): ThreadExch
   const ackedByHim = t.closed?.by === 'human';
   if (t.opener) {
     const o = t.opener;
-    out.push({ n: 0, messages: [], opener: o, known: ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || readAfter(o, t.reactedAt) || t.messages.some((m) => readsAsReaction(m) && readAfter(o, m.at)) });
+    out.push({ n: 0, messages: [], opener: o, known: ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
   }
   let n = 1;
   let i = 0;
@@ -280,7 +296,7 @@ export function exchangesOf<M extends ViewMessage>(t: ViewThread<M>): ThreadExch
     }
     const messages = t.messages.slice(i, j);
     const answer = first.answer as NonNullable<M['answer']> | undefined;
-    const later = t.messages.slice(j).some((m) => !!answer && readsAsReaction(m) && readAfter(answer, m.at));
+    const later = t.messages.slice(j).some((m) => !!answer && readsWhatCameBefore(m) && readAfter(answer, m.at));
     const read = messages.some((m) => !!answer && !!m.readAt && m.readAt >= answer.at);
     const marked = !t.reactedAt && !t.messages.some((m) => m.readAt) && knownThrough >= i
       && (!t.known?.at || !answer || t.known.at >= answer.at);
@@ -568,7 +584,7 @@ export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: st
 
 /** The reaction receipt survives splitting out the follow-up; older files infer it from his messages. */
 export function threadReactionAt(t: ViewThread): string {
-  return t.messages.reduce((last, m) => readsAsReaction(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
+  return t.messages.reduce((last, m) => readsWhatCameBefore(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
 }
 
 /**
