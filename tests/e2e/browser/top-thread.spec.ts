@@ -32,7 +32,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { serverFlags } from './server-flags'
+import { holdServerFlags, serverFlags, type RestoreServerFlags } from './server-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -43,6 +43,8 @@ const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
 const REPLY = `Ship it on Monday ${STAMP}`
 // Every flag it sets is put back exactly as it was, unset included (server-flags.ts).
 const flagLedger = serverFlags()
+/** The hold on threads_layers the Part of test takes (server-flags.ts): the server's move route reads it, and specs beside this one hold it too. */
+let releaseLayers: RestoreServerFlags | undefined
 let cwd = ''
 
 test.describe.configure({ mode: 'serial' })
@@ -185,6 +187,7 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
+  await releaseLayers?.(request)
   await flagLedger.restore(request)
   for (const id of made) await removeTask(request, id)
 })
@@ -415,7 +418,9 @@ test('a task with Threads on: its letter still shows above its thread; the switc
 test('a branch card above the chat: its "Part of" title opens the closed Threads pane on the parent\'s card', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
-  await setFlags(request, { threads_layers: true })
+  // The test before this one leaves the top off: it is this one's subject.
+  await setFlags(request, { top_thread: true })
+  releaseLayers = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { threads_layers: true })
   // A parent in progress (nothing for him, so no card above the chat) and a branch of it waiting on him.
   const parentTitle = `Plan the shed roof ${STAMP}`
   const { thread: parent } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads`, { text: `${parentTitle}, how does it stand?` })
@@ -428,7 +433,8 @@ test('a branch card above the chat: its "Part of" title opens the closed Threads
   const top = topOf(page.getByTestId('org-chat'))
   const rail = page.getByTestId('org-rail')
   // The Threads pane closed: the top above the chat shows the cards for him; step to the branch.
-  await page.getByTestId('org-detail').getByTestId('org-rail-toggle').click()
+  const toggle = page.getByTestId('org-detail').getByTestId('org-rail-toggle')
+  if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click()
   await expect(rail).toHaveCount(0)
   await expect(top).toBeVisible({ timeout: 30_000 })
   for (let k = 0; k < 8 && (await top.getAttribute('data-thread-id')) !== branch; k++) {
@@ -449,7 +455,8 @@ test('a branch card above the chat: its "Part of" title opens the closed Threads
   await shot(page, '11-part-of-opened', page.getByTestId('org-detail'))
   await patch(request, `/api/v1/tasks/${ids.lead}/threads/${branch}`, { close: 'acked' })
   await patch(request, `/api/v1/tasks/${ids.lead}/threads/${parent.id}`, { close: 'acked' })
-  await setFlags(request, { threads_layers: false })
+  await releaseLayers?.(request)
+  releaseLayers = undefined
   expect(pageErrors).toEqual([])
   await keepVideo(page, 'part-of')
 })
