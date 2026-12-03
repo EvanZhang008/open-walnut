@@ -160,6 +160,13 @@ export interface ThreadMessage {
    * when he wrote it. Optional, so an older file reads the same and an older release ignores it.
    */
   arrivedAt?: string;
+  /**
+   * The thread it came out of when a merge brought it here (mergeThreads; Walnut's merge or a node's).
+   * A split that takes such a message back out is an undo of that merge: the new thread stands alone,
+   * never under the one it leaves (threads-store.ts splitThread). Taken off at the split. Absent: it
+   * was filed here, or merged before 2026-12-03. Optional; an older release keeps it as it is.
+   */
+  mergedFrom?: string;
 }
 
 /**
@@ -674,6 +681,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.readAt !== undefined && !(isStr(next.readAt) && Number.isFinite(Date.parse(next.readAt)))) delete next.readAt;
   if (next.joined !== undefined && next.joined !== 'recent') delete next.joined;
   if (next.arrivedAt !== undefined && !(isStr(next.arrivedAt) && Number.isFinite(Date.parse(next.arrivedAt)))) delete next.arrivedAt;
+  if (next.mergedFrom !== undefined && !isStr(next.mergedFrom)) delete next.mergedFrom;
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
     next.delivery = delivery;
@@ -1849,7 +1857,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A watch goes with the messages: the thread he watches is the one they are in now (his watch wins).
   const watched = into.watched?.by === 'human' ? into.watched : from.watched?.by === 'human' ? from.watched : into.watched ?? from.watched;
   // His words reach `into` now; under a summary carried from `from` they are where they were.
-  const moved = carried && carried.at > intoWordAt ? from.messages : arrived(from, into, at, opts.replyTurn);
+  // Each says the thread it came out of: a split of it later is an undo (ThreadMessage.mergedFrom).
+  const moved = (carried && carried.at > intoWordAt ? from.messages : arrived(from, into, at, opts.replyTurn)).map((m) => ({ ...m, mergedFrom: fromId }));
   const messages = [...into.messages, ...moved].sort((a, b) => a.at.localeCompare(b.at));
   const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
@@ -2050,7 +2059,7 @@ export interface SplitOptions {
  * Take one message out of a thread into a thread of its own (a wrong merge undone).
  * `closedFrom`: the source closed with this split (nothing was left open on it).
  */
-export function splitThreadMessage(file: ThreadsFile, threadId: string, messageId: string, by: ThreadWriter, at: string, newId?: string, lang: LetterLang = 'en', opts: SplitOptions = {}): { file: ThreadsFile; thread: OrgThread; from: OrgThread; closedFrom: boolean } {
+export function splitThreadMessage(file: ThreadsFile, threadId: string, messageId: string, by: ThreadWriter, at: string, newId?: string, lang: LetterLang = 'en', opts: SplitOptions = {}): { file: ThreadsFile; thread: OrgThread; from: OrgThread; closedFrom: boolean; undo?: boolean } {
   file = stampLegacyReplyAt(file);
   const found = find(file, threadId);
   const cur = preserveReaction(found);
@@ -2066,13 +2075,15 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   }
   // The first message names a thread Walnut titled: it follows the message that is now first.
   if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang);
-  // Out on its own, the question whether it belongs there is answered.
-  const { joined: _j, ...moved } = msg;
+  // Out on its own, the question whether it belongs there is answered, and where it came from is its own thread now.
+  const { joined: _j, mergedFrom, ...moved } = msg;
   const thread = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang), createdAt: msg.at, updatedAt: at, by }, { split: at });
   const settled = opts.keepOpen ? from : ackReaction(from, by, at);
   return {
     file: { ...file, threads: [...file.threads.map((t) => (t.id === threadId ? settled : t)), thread] },
     thread, from: settled, closedFrom: !cur.closed && !!settled.closed,
+    // A message a merge brought in, taken back out: the merge is undone (ThreadMessage.mergedFrom).
+    undo: !!mergedFrom,
   };
 }
 

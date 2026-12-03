@@ -11,7 +11,8 @@
  *   3. the lead's session names the thread a new one branched from (thread_create's branch_of) and
  *      names a parent over two siblings (thread_parent), renames it: `by: task:<lead>`, `via: said`;
  *   4. a split puts the new thread under its source; a merge hands the merged thread's branches to
- *      the thread it went into;
+ *      the thread it went into; a split that takes back out a message a merge brought in undoes that
+ *      merge, so its thread stands alone (and with the layers off nothing hangs under anything);
  *   5. the counts (`shown_count`) are what they are without layers.
  * Only the Claude CLI is mocked (no CLI runs). Invented garden data.
  */
@@ -28,6 +29,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { executeOp } from '../../src/ops/index.js'
 
 const LEAD_SID = '77777777-6666-4777-8888-999999999999'
 let base = ''
@@ -178,6 +180,47 @@ describe('Threads under a parent', () => {
     expect((await patch(north.id, { branch_of: bedsAgain.id })).status).toBe(200)
     expect((await patch(bedsAgain.id, { merge_into: beds.id })).status).toBe(200)
     expect((await byId(north.id)).parent?.id).toBe(beds.id)
+  })
+
+  it('a split that takes back out what a merge put in undoes it: the new thread stands alone; a split of its own message still hangs under it', async () => {
+    const asLead = { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: LEAD_SID } as const
+    const peas = await ask('Sow the peas along the fence')
+    const hose = await ask('The garden hose has a split in it')
+    const hoseMsg = hose.messages[0]!.id
+    expect((await patch(hose.id, { merge_into: peas.id })).status).toBe(200)
+    expect((await byId(peas.id)).messages.find((m) => m.id === hoseMsg)?.mergedFrom).toBe(hose.id)
+    const undo = await executeOp('thread_split', { id: peas.id, message: hoseMsg, keep_open: true }, asLead)
+    expect(undo.ok, JSON.stringify(undo)).toBe(true)
+    expect(JSON.stringify(undo)).not.toContain('hangs under')
+    const back = (await list()).threads.find((t) => t.id !== peas.id && t.messages.some((m) => m.id === hoseMsg))!
+    expect(back.branchOf).toBeUndefined()
+    expect(back.parent).toBeUndefined()
+    // Out on its own, the message is that thread's own: a split of it later is no undo.
+    expect(back.messages[0]!.mergedFrom).toBeUndefined()
+    // His second message filed straight into the thread (no merge): its split hangs under it, and the answer says so.
+    const filed = await api('POST', threadsPath(), { text: 'and the fence posts lean', thread: peas.id })
+    const plain = await executeOp('thread_split', { id: peas.id, message: filed.json.message.id, keep_open: true }, asLead)
+    expect(plain.ok, JSON.stringify(plain)).toBe(true)
+    expect(JSON.stringify(plain)).toContain(`It hangs under ${peas.id} as another question of its matter.`)
+    const under = (await list()).threads.find((t) => t.messages.some((m) => m.id === filed.json.message.id))!
+    expect(under.branchOf).toMatchObject({ id: peas.id, via: 'split' })
+  })
+
+  it('with the layers off a split hangs under nothing, an undo or not, as before', async () => {
+    await setLayers(false)
+    try {
+      const rake = await ask('Buy a new leaf rake')
+      const gate = await ask('The side gate squeaks')
+      expect((await patch(gate.id, { merge_into: rake.id })).status).toBe(200)
+      const own = await api('POST', threadsPath(), { text: 'a wide one, for the lawn', thread: rake.id })
+      for (const message of [gate.messages[0]!.id, own.json.message.id]) {
+        const split = await api('POST', `${threadsPath()}/${rake.id}/split`, { message, keep_open: true })
+        expect(split.status).toBe(201)
+        expect(split.json.thread.branchOf).toBeUndefined()
+      }
+    } finally {
+      await setLayers(true)
+    }
   })
 
   it('counts are threads: shown_count is the same with the layers off', async () => {

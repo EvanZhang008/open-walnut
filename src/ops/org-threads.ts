@@ -570,7 +570,10 @@ defineOp({
       return withOutcome(marked(), `Moved ${String(args.message)} into ${body.thread.id} "${body.thread.title}" (${body.thread.messages?.length ?? 0} messages, ${body.thread.state}).${source}${titleWords}`,
         `Update ${body.thread.id} with thread_update {"id":"${body.thread.id}",...} if its ${title.words ? 'title or ' : ''}summary changed.`)
     }
-    return withOutcome(marked(), `The message is its own thread now: ${body.thread.id}${named}.${source}${titleWords}`, giveTitle())
+    // threads_layers: a split of the thread's own message hangs under it; one a merge brought in stands alone (threads-store.ts splitThread).
+    const under = (body.thread as { branchOf?: { id?: string } }).branchOf?.id
+    const place = under ? ` It hangs under ${under} as another question of its matter.` : ''
+    return withOutcome(marked(), `The message is its own thread now: ${body.thread.id}${named}.${place}${source}${titleWords}`, giveTitle())
   },
   answer: {
     kind: 'receipt', whole: READ_WHOLE,

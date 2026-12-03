@@ -720,8 +720,9 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
     const r = into
       ? splitMessageInto(cur, threadId, messageId, into, by, at, lang, keep)
       : splitThreadMessage(cur, threadId, messageId, by, at, undefined, lang, keep);
-    // threads_layers: a thread split out of another hangs under it, or under its parent (thread-layers.ts).
-    const file = into ? r.file : splitBranch(r.file, r.thread.id, threadId, by, at);
+    // threads_layers: a thread split out of another hangs under it, or under its parent (thread-layers.ts);
+    // a message a merge brought in, split back out, undoes that merge: another matter, so it stands alone.
+    const file = into || ('undo' in r && r.undo) ? r.file : splitBranch(r.file, r.thread.id, threadId, by, at);
     const thread = file.threads.find((t) => t.id === r.thread.id) ?? r.thread;
     return { file, out: { thread, from: r.from, closedFrom: r.closedFrom, ...(into ? { mergedInto: into } : {}) } };
   });
