@@ -23,7 +23,7 @@
  * UNSUPPORTED_REST_MS, so it pays one extra put, not one per round.
  */
 
-import { PUT_BATCH_BYTES, PUT_TIMEOUT_MS, UNSUPPORTED_REST_MS, sha12 } from './kind.js'
+import { HASH_SLICE, PUT_BATCH_BYTES, PUT_TIMEOUT_MS, UNSUPPORTED_REST_MS, sha12 } from './kind.js'
 import { putRow, type KindManifest, type KindRoundResult, type LeaderKind } from './kind-leader.js'
 import { DigestMap } from './search-digest.js'
 import type { KindState } from './replica-status.js'
@@ -44,15 +44,42 @@ type DeltaTarget = Pick<ReplicaTarget, 'id' | 'post'>
 const manifestDigests = new WeakMap<object, string>()
 /** An ordered kind's digest also names its order (kind-follower.ts rowSetDigest works it out the same way). */
 export function manifestDigest(manifest: KindManifest<unknown>, ordered = false): string {
-  let d = manifestDigests.get(manifest)
-  if (d === undefined) {
-    const map = new DigestMap()
-    let i = 0
-    for (const e of manifest.entries) map.set(i++, e.k, e.h)
-    d = ordered ? `${map.digest}.${sha12(manifest.entries.map((e) => e.k).join('\n'))}` : map.digest
-    manifestDigests.set(manifest, d)
+  const known = manifestDigests.get(manifest)
+  if (known !== undefined) return known
+  const map = new DigestMap()
+  manifest.entries.forEach((e, i) => map.set(i, e.k, e.h))
+  return finishDigest(map, manifest, ordered)
+}
+
+/**
+ * The same digest, worked out a slice of rows at a time with a turn of the loop between: each row
+ * is a sha1, and the tasks' 6,500 rows took 20 to 29 ms of CPU in one stretch, the longest hold of a
+ * leader's round (2026-12-03, clouddev). The manifest is the round's own object and never changes.
+ */
+export async function manifestDigestSliced(manifest: KindManifest<unknown>, ordered = false, pause: () => Promise<void> = nextTurn): Promise<string> {
+  const known = manifestDigests.get(manifest)
+  if (known !== undefined) return known
+  const map = new DigestMap()
+  for (let i = 0; i < manifest.entries.length; i++) {
+    map.set(i, manifest.entries[i].k, manifest.entries[i].h)
+    if (i % HASH_SLICE === HASH_SLICE - 1) await pause()
   }
+  return manifestDigests.get(manifest) ?? finishDigest(map, manifest, ordered)
+}
+
+function finishDigest(map: DigestMap, manifest: KindManifest<unknown>, ordered: boolean): string {
+  const d = ordered ? `${map.digest}.${sha12(manifest.entries.map((e) => e.k).join('\n'))}` : map.digest
+  manifestDigests.set(manifest, d)
   return d
+}
+
+/** A confirm waits for the next manifest round, and a kind turned off takes only a sync. */
+function deltaBarred(st: KindState): boolean {
+  return st.confirmNext || st.action === 'off'
+}
+
+function nextTurn(): Promise<void> {
+  return new Promise((r) => setImmediate(r))
 }
 
 /** What each target took whole last (key -> hash, in the manifest's order), kept against its kind state. */
@@ -153,9 +180,11 @@ export async function runDeltaRound<Row>(
   // A kind turned on again after a purge takes the manifest: only a sync replaces the host's off marker
   // (kinds/gate.ts), even when both sides are empty and the digests agree.
   // Rows the leader could not read ride only on a sync (`keep`), never on a delta.
-  if (!kind.digest || st.confirmNext || st.manifest === manifest.hash || st.action === 'off' || (manifest.keep?.length ?? 0) > 0) return null
+  if (!kind.digest || deltaBarred(st) || st.manifest === manifest.hash || (manifest.keep?.length ?? 0) > 0) return null
   if ((st.deltaRestUntil ?? 0) > now()) return null
-  const digest = manifestDigest(manifest, kind.ordered)
+  const digest = await manifestDigestSliced(manifest, kind.ordered)
+  // A purge or a confirm the user gave may have come during the digest's turns of the loop.
+  if (deltaBarred(st)) return null
   const prev = taken.get(st)
   const changed = prev ? deltaKeys(kind.ordered, manifest, prev) : []
   if (changed === null) return null
