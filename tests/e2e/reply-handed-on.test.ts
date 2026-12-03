@@ -12,9 +12,10 @@
  *      node hands it on with task_send naming that thread, and the turn's only line merges it into
  *      the older thread; the chat's read files the reply on the older thread: still holding words,
  *      and the next result fills that question;
- *   5. progress never fills a hand-off (S4): the worker's "60% done" wakes the node, whose status
- *      answer says answered with the progress: still held; once the worker finished, the status
- *      answer of a later turn fills it;
+ *   5. a status answer never fills a hand-off, whatever its state (2026-12-03: a status answer writes
+ *      the state and the latest line only): the worker's "60% done" wakes the node, whose status
+ *      answer says answered with the progress, then the worker finishes and the next status answer
+ *      gives the result: still held both times; the node's reply with the result above its line fills it;
  *   6. no hand-off is noted for a guessed link, a letter's or Walnut's own write (S2): the reply is
  *      his answer;
  *   7. the server's reader of the handed work follows the task store (review round 2, F1);
@@ -195,7 +196,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     await doneAsked
   }, 120_000)
 
-  it('progress never fills a hand-off; the status answer after the worker finished does', async () => {
+  it('a status answer never fills a hand-off, whatever its state; the reply\'s part with the result does', async () => {
     const hensTask = (await addTask({ title: 'Mend the hen house door', project: 'Garden' })).task.id
     await say('Separately: why is the hen house door still loose?')
     const rows = await cliTakes()
@@ -206,29 +207,36 @@ describe('a reply that hands his request on is no answer to it', () => {
     const ref = (prompt: string) => new RegExp(`\\b(t\\d+) "[^"]*hen house[^"]*"`).exec(prompt)?.[1] ?? 'none'
     const PROGRESS = 'The hen house task is 60% done: the hinge is off.'
     const BOLT = 'The hen house door has a new bolt and closes tight.'
+    const heldNow = async () => expect(of(await threads(), hens)!.messages[0].answer).toMatchObject({ text: HANDOFF, interim: true, handedTo: [hensTask] })
     flow.statusAnswer = (prompt: string) => `FOR_USER_STATE: working\nFOR_USER_NOW: The door is with the hen house task.\nFOR_USER_THREAD: ${ref(prompt)} | waiting | The hen house task has the door.`
     const ended = await turnEnds(rows, HANDOFF)
     const endedAsked = questionAfter(ended)
-    await vi.waitFor(async () => { expect(of(await threads(), hens)!.messages[0].answer).toMatchObject({ text: HANDOFF, interim: true, handedTo: [hensTask] }) }, { timeout: 20_000, interval: 300 })
+    await vi.waitFor(heldNow, { timeout: 20_000, interval: 300 })
     await endedAsked
     // The worker's progress wakes the node; that turn's status answer says answered with it: still held.
     flow.statusAnswer = (prompt: string) => `FOR_USER_STATE: working\nFOR_USER_NOW: The door is with the hen house task.\nFOR_USER_THREAD: ${ref(prompt)} | answered | ${PROGRESS}`
     const woke = await noticeTurnEnds('The hen house task wrote: 60% done, the hinge is off.', 'The hen house task is getting on.')
     const wokeAsked = await questionAfter(woke)
     expect(ref(wokeAsked.prompt), wokeAsked.prompt).not.toBe('none')
-    await vi.waitFor(async () => { expect(of(await threads(), hens)!.reply).toBe(PROGRESS) }, { timeout: 20_000, interval: 300 })
-    expect(of(await threads(), hens)!.messages[0].answer).toMatchObject({ text: HANDOFF, interim: true, handedTo: [hensTask] })
-    // The worker finished; the node's next turn says it with no line, its status answer gives the result.
+    await vi.waitFor(async () => { expect(of(await threads(), hens)!.state).toBe('answered') }, { timeout: 20_000, interval: 300 })
+    await heldNow()
+    // The worker finished; the next status answer gives the result: a status answer still fills nothing.
     await completeTask(hensTask)
     await new Promise((r) => setTimeout(r, 30))
     flow.statusAnswer = (prompt: string) => `FOR_USER_STATE: working\nFOR_USER_NOW: Garden work goes on.\nFOR_USER_THREAD: ${ref(prompt)} | answered | ${BOLT}`
-    const done = await noticeTurnEnds('The hen house task replied: the door is fixed.', BOLT)
+    const done = await noticeTurnEnds('The hen house task replied: the door is fixed.', 'The hen house door is done.')
     const asked2 = await questionAfter(done)
     expect(ref(asked2.prompt), asked2.prompt).not.toBe('none')
-    await vi.waitFor(async () => { expect(of(await threads(), hens)!.messages[0].answer?.text).toBe(BOLT) }, { timeout: 20_000, interval: 300 })
-    expect(of(await threads(), hens)!.messages[0].answer!.interim).toBeUndefined()
+    await vi.waitFor(async () => { expect(of(await threads(), hens)!.latest ?? of(await threads(), hens)!.reply ?? '').toContain('new bolt') }, { timeout: 20_000, interval: 300 })
+    await heldNow()
+    // The node's reply gives the result above its line: that part fills it.
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the garden.'
-  }, 120_000)
+    const filled = await noticeTurnEnds('The hen house task is finished.', `${BOLT}\n\n<walnut-card thread="${hens}" state="answered"/>`)
+    const filledAsked = questionAfter(filled)
+    await vi.waitFor(async () => { expect(of(await threads(), hens)!.messages[0].answer).toMatchObject({ text: BOLT, part: true }) }, { timeout: 20_000, interval: 300 })
+    expect(of(await threads(), hens)!.messages[0].answer!.interim).toBeUndefined()
+    await filledAsked
+  }, 150_000)
 
   it('a guessed link, a letter\'s write and Walnut\'s own write note no hand-off: the reply is his answer', async () => {
     const cases: Array<[string, (thread: string) => Promise<void>]> = [

@@ -9,12 +9,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileAnswer, fileMessage, mergeThreads, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
-import { handedByWrite, handedOnFor, handOffHold, holdsHandOff, lineFills, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
+import { handedByWrite, handedOnFor, handOffHold, holdsHandOff, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { markAnswered, markAnsweredGroup } from '../../../src/core/org/thread-answered-check.js'
 import { isQuestionThread, setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { cardView, overdueLine, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
-import { handedWorkOf, resultSince } from '../../../src/core/org/thread-at-work.js'
+import { handedWorkOf } from '../../../src/core/org/thread-at-work.js'
 import { heldOpen, waitsForAnswer } from '../../../src/core/org/thread-answer-facts.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
@@ -201,7 +201,7 @@ describe('door 2: a reply\'s part at the turn\'s end (reply-part-answers.ts)', (
     expect(a.handedTo).toBeUndefined()
   })
 
-  it('S4: a working line later replaces the hand-off\'s words and keeps with whom it is', () => {
+  it('S4: a reply\'s part above a later working line replaces the hand-off\'s words and keeps with whom it is', () => {
     const { f, id, q } = asked('working')
     handOff(f, id, 2)
     const held = fileWhole(f, q, whole(HANDOFF, 3))
@@ -239,32 +239,14 @@ describe('door 4 and 5: a summary that answers the thread (threads-model.ts upda
     expect(a.handedTo).toBeUndefined()
   })
 
-  it('a status line fills it only for the messages it names (line_fills), never stored', () => {
-    const { f, id, q } = held()
-    const none = updateThread(f, id, { state: 'answered', reply: 'The fence task is on it.' }, BY, at(4), undefined, { line: true }).file
-    expect(thread(none, id).messages[0].answer).toMatchObject({ text: HANDOFF, interim: true })
-    const named = updateThread(f, id, { state: 'answered', reply: RESULT, line_fills: [q] }, BY, at(12), undefined, { line: true }).file
-    expect(thread(named, id).messages[0].answer).toMatchObject({ text: RESULT, part: true })
-    expect(JSON.stringify(thread(named, id))).not.toContain('line_fills')
-  })
-
-  // S4: hand-off in turn 1; the worker's "60% done" wakes the node; turn 2's status answer says answered.
-  it('S4: progress never fills it; the result in does', () => {
-    const { f, id, q } = held()
-    const working = { id: WORKER, phase: 'IN_PROGRESS' as const }
-    const resultIn = (t: Parameters<typeof resultSince>[0]) => (x: string, after: string) => x === WORKER && resultSince(t, after)
-    // The hand-off's own turn began before it: nothing.
-    expect(lineFills(thread(f, id), at(0), resultIn({ ...working, phase: 'COMPLETE', completed_at: at(9) }))).toEqual([])
-    // A later turn, the worker still at work (its progress woke the node): nothing; the line keeps it held.
-    expect(lineFills(thread(f, id), at(9), resultIn(working))).toEqual([])
-    const progress = updateThread(f, id, { state: 'answered', reply: 'The fence task is 60% done.' }, BY, at(10), undefined, { line: true }).file
-    expect(thread(progress, id).messages[0].answer).toMatchObject({ text: HANDOFF, interim: true, handedTo: [WORKER] })
-    // The worker handed its result back (To read) or finished, after the hand-off: the line fills it.
-    expect(lineFills(thread(f, id), at(9), resultIn({ ...working, phase: 'NEED_ACTION' }))).toEqual([])
-    expect(lineFills(thread(f, id), at(9), resultIn({ ...working, phase: 'COMPLETE', completed_at: at(9) }))).toEqual([q])
-    expect(lineFills(thread(f, id), at(9), resultIn({ ...working, user_status: { state: 'read', at: at(9) } as never }))).toEqual([q])
-    // Finished before the hand-off: no result of it.
-    expect(lineFills(thread(f, id), at(9), resultIn({ ...working, phase: 'COMPLETE', completed_at: at(1) }))).toEqual([])
+  // 2026-12-03: a status answer writes the thread's state and its latest line only; a hand-off row is
+  // filled only by a reply's part or the node's own thread_update.
+  it('a status answer never fills it, whatever its state or words: the row and its handedTo stay', () => {
+    const { f, id } = held()
+    for (const [state, reply] of [['answered', 'The fence task is 60% done.'], ['answered', RESULT], ['working', 'The fence task is on it.'], ['pending', 'The fence task has it.']] as const) {
+      const out = updateThread(f, id, { state, reply }, BY, at(12), undefined, { line: true }).file
+      expect(thread(out, id).messages[0].answer, `${state}: ${reply}`).toMatchObject({ text: HANDOFF, interim: true, handedTo: [WORKER] })
+    }
   })
 
   it('a status line still fills holding words that are no hand-off, as before', () => {
