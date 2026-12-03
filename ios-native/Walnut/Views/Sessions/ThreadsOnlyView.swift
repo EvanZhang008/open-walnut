@@ -23,7 +23,6 @@ struct ThreadsOnlyView: View {
     /// The thread a push or a link asked for, once per request.
     var focus: OrgThreadFocus? = nil
     /// The thread the page last brought forward, for the box's short remark rule.
-    var onOpen: (ThreadsOnlyOpen?) -> Void = { _ in }
     /// The page took `focus`: the session page drops it, so a rebuilt page does not replay it.
     var onFocusTaken: () -> Void = {}
 
@@ -53,11 +52,6 @@ struct ThreadsOnlyView: View {
     private static let aimSeconds = 2.5
     private static let litSeconds = 2.5
 
-    private var open: ThreadsOnlyOpen? {
-        guard let id = latest, let t = store.threads?.first(where: { $0.id == id }), t.closed == nil else { return nil }
-        return ThreadsOnlyOpen(id: id, needs: t.state == "needs")
-    }
-
     var body: some View {
         OrgThreadsView(store: store, name: name, sessionId: sessionId, focus: pageFocus,
                        revealedAt: $revealedAt, cover: $cover, flightPlaces: places,
@@ -75,7 +69,6 @@ struct ThreadsOnlyView: View {
                 latest = f.threadId
                 onFocusTaken()
             }
-            .onChange(of: open, initial: true) { _, o in onOpen(o) }
             .task {
                 await store.hydrate()
                 await store.load()
@@ -113,13 +106,10 @@ struct ThreadsOnlyView: View {
         for s in sends where !launched.contains(s.id) {
             let id = s.id
             launched.insert(id)
-            // One sent straight to a thread (a short remark) has no card of its own: that card lights.
-            if s.threadId == nil {
-                topAt = Date()
-                if !reduceMotion {
-                    flights.append(ThreadsOnlyFlight(text: s.text, from: nil, sendId: id, mergedId: nil))
-                    fly(sendId: id, toPlace: ThreadsOnlyPendingCard.placeKey(id))
-                }
+            topAt = Date()
+            if !reduceMotion {
+                flights.append(ThreadsOnlyFlight(text: s.text, from: nil, sendId: id, mergedId: nil))
+                fly(sendId: id, toPlace: ThreadsOnlyPendingCard.placeKey(id))
             }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(Self.pendingMaxSeconds))
@@ -143,13 +133,13 @@ struct ThreadsOnlyView: View {
     private func land(_ all: [OrgThread]) {
         var landed: [(send: ThreadsOnlySend, thread: String)] = []
         for s in sends {
-            guard let t = ThreadsOnlyFiling.filedUnder(text: s.text, threadId: s.threadId, sentAt: s.at, in: all, known: s.known) else { continue }
+            guard let t = ThreadsOnlyFiling.filedUnder(text: s.text, sentAt: s.at, in: all, known: s.known) else { continue }
             landed.append((s, t.id))
         }
         guard !landed.isEmpty else { return }
         sends.removeAll { s in landed.contains { $0.send.id == s.id } }
         latest = landed.last?.thread
-        let had = Set(landed.filter { $0.send.known.contains($0.thread) || $0.send.threadId != nil }.map(\.thread))
+        let had = Set(landed.filter { $0.send.known.contains($0.thread) }.map(\.thread))
         guard !had.isEmpty else { return }
         withAnimation(reduceMotion ? nil : .easeIn(duration: 0.2)) { lit.formUnion(had) }
         Task { @MainActor in

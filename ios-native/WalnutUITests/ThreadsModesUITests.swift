@@ -5,8 +5,8 @@ import XCTest
 /// only and stores it (`PATCH /tasks/:id {threads_on, threads_only}`). Threads only turns the
 /// session page into the task's Threads view, one column of the usual cards with the box under it
 /// (design 1, 2026-12-01, the user: "one column of threads, the chat at the bottom"): the box files
-/// each message by subject and its card comes forward, a new subject is a new card, a short remark
-/// answers the decision the page brought forward, and the ⋮ menu's Show Chat shows the chat.
+/// each message by subject and its card comes forward, a new subject is a new card, even a short
+/// remark never answers a card, and the ⋮ menu's Show Chat shows the chat.
 ///
 /// The app is paired to `ChatPlaceFixtureServer`; its ask ("Compare two laptops") is the task. The
 /// fixture serves the experiment on, the task's switch, its threads, and files a message the way
@@ -382,8 +382,8 @@ final class ThreadsModesUITests: XCTestCase {
     }
 
     /// Threads only already set: a push brings its thread forward on the page; a short remark then
-    /// answers that decision (sent under its thread); On opens the Threads sheet beside the chat.
-    func testAShortRemarkAnswersTheOpenDecisionAndOnGivesTheChatWithThreads() throws {
+    /// still goes to the session with no thread; On opens the Threads sheet beside the chat.
+    func testAShortRemarkNeverAnswersTheOpenDecisionAndOnGivesTheChatWithThreads() throws {
         try startFixture(on: true, only: true)
         let app = try launchPaired(["-walnut.debugThreadPush", "\(Self.taskID) \(Self.hotelID)"])
         XCTAssertTrue(element(app, "threadsOnly.view").waitForExistence(timeout: 45), "the push opened no Threads only page")
@@ -393,7 +393,11 @@ final class ThreadsModesUITests: XCTestCase {
         type(app, "ok")
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline, !state.sends.contains(where: { $0["text"] == "ok" }) { Thread.sleep(forTimeInterval: 0.25) }
-        XCTAssertEqual(state.sends.first { $0["text"] == "ok" }?["threadId"], Self.hotelID, "the short remark did not answer the open decision card")
+        // The box never answers a card, even an "ok" while one waits on him (2026-11-20, the user;
+        // the web's 3299813f8a): it goes to the session, filed by subject.
+        let ok = state.sends.first { $0["text"] == "ok" }
+        XCTAssertNotNil(ok, "the remark was not sent")
+        XCTAssertEqual(ok?["threadId"], "", "the box's remark answered the open decision card")
         shot(app, "6-short-remark")
 
         pick(app, "on", expectRow: "Only")

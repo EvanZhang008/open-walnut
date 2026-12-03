@@ -85,51 +85,20 @@ struct ThreadsModeBody: Encodable, Equatable {
     }
 }
 
-/// Where the Threads only page's bottom box sends a message, and which thread a sent one was filed
-/// under (the web's `threads-only-sends.ts`, word for word).
+/// Which thread a message from the Threads only page's bottom box was filed under (the web's
+/// `threads-only-sends.ts`). The box never names a thread: every message goes to the session, which
+/// files it by subject (2026-11-20, the user: plain typing is never an answer to a thread; the web's
+/// 3299813f8a). Only a card's own box and option buttons answer a card.
 enum ThreadsOnlyFiling {
-    /// Words with no subject of their own ("ok", "thanks", a Chinese "fine, do that"): every piece of it, split at
-    /// its punctuation, is a plain yes, no or thanks. Never a question, a / command or anything longer.
-    static let acks: Set<String> = [
-        "ok", "okay", "k", "yes", "yep", "yeah", "no", "nope", "sure", "thanks", "thank you", "thx", "ty", "got it", "sounds good",
-        "go ahead", "do it", "agreed", "fine", "great", "perfect", "ok thanks", "okay thanks", "yes please", "no thanks",
-        "\u{597D}", "\u{597D}\u{7684}", "\u{597D}\u{5427}", "\u{53EF}\u{4EE5}", "\u{884C}", "\u{55EF}", "\u{5BF9}", "\u{662F}",
-        "\u{662F}\u{7684}", "\u{540C}\u{610F}", "\u{6536}\u{5230}", "\u{8C22}\u{8C22}", "\u{4E0D}\u{7528}", "\u{4E0D}\u{8981}",
-        "\u{4E0D}\u{884C}", "\u{5C31}\u{8FD9}\u{4E48}\u{529E}", "\u{5C31}\u{8FD9}\u{6837}", "\u{6CA1}\u{95EE}\u{9898}",
-        "\u{53BB}\u{505A}\u{5427}", "\u{505A}\u{5427}",
-    ]
-
-    /// Its punctuation (ASCII and the CJK marks), where a remark splits into pieces.
-    private static let splitters = CharacterSet(charactersIn: ",.!;:\u{3002}\u{FF0C}\u{FF01}\u{FF1B}\u{3001}~")
-
-    static func isShortRemark(_ text: String) -> Bool {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if t.isEmpty || t.hasPrefix("/") || t.contains("?") || t.contains("\u{FF1F}") || t.count > 40 { return false }
-        let pieces = t.components(separatedBy: splitters)
-            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-            .filter { !$0.isEmpty }
-        return !pieces.isEmpty && pieces.allSatisfy { acks.contains($0) }
-    }
-
-    /// The thread a message from the bottom box goes to: a short remark while the thread the page
-    /// last brought forward (a push, or where his last message went) waits on his decision answers
-    /// that thread; anything else is filed by subject by Walnut (nil).
-    static func target(_ text: String, open: ThreadsOnlyOpen?) -> String? {
-        guard let open, open.needs, isShortRemark(text) else { return nil }
-        return open.id
-    }
-
     private static func norm(_ s: String) -> String {
         s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    /// The thread a send was filed under, once the list shows it: the thread it named, else the one
-    /// holding its words, sent at or after the send (less half a minute of clock skew). Else, words
+    /// The thread a send was filed under, once the list shows it: the one holding its words, sent at or after the send (less half a minute of clock skew). Else, words
     /// Walnut wrapped on the way (a quote, an attachment line): a thread that was not there when it
     /// was sent (`known`), opened by his chat message from then that holds these words; never one a
     /// mail or the node opened (the web's threads-only-sends.ts filedUnder).
-    static func filedUnder(text: String, threadId: String?, sentAt: Date, in threads: [OrgThread], known: Set<String> = []) -> OrgThread? {
-        if let threadId { return threads.first { $0.id == threadId } }
+    static func filedUnder(text: String, sentAt: Date, in threads: [OrgThread], known: Set<String> = []) -> OrgThread? {
         let words = norm(text)
         guard !words.isEmpty else { return nil }
         let since = sentAt.addingTimeInterval(-30)

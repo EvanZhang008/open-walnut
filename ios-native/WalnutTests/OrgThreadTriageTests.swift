@@ -24,7 +24,8 @@ final class OrgThreadTriageTests: XCTestCase {
         let s = OrgThreadModel.sections([fresh], now: now)
         XCTAssertEqual(s.triage.map(\.id), ["a"])
         XCTAssertTrue(s.working.isEmpty, "a thread in Pending triage is in no other group")
-        XCTAssertEqual(OrgThreadModel.stateLabel(fresh, inView: false, now: now), "Pending triage")
+        XCTAssertEqual(OrgThreadTriage.tagLabel(fresh, inView: false, now: now), "Pending triage")
+        XCTAssertEqual(OrgThreadModel.stateLabel(fresh, inView: false, now: now), "Working", "for every count it is still the agent's move")
         // Placed: an answer since the mark, or the agent's summary since.
         let answered = try thread("b", extra: #","forNow":"2026-12-01T10:00:00.000Z""#,
                                   messages: #"[{"id":"m","at":"2026-12-01T10:00:00.000Z","text":"Hi","answer":{"text":"Done","at":"2026-12-01T10:01:00.000Z"}}]"#)
@@ -81,8 +82,8 @@ final class OrgThreadTriageTests: XCTestCase {
         let sent = WalnutTask.parseISO("2026-12-01T10:00:00.000Z")!
         let fresh = try thread("new", messages: #"[{"id":"m","at":"2026-12-01T10:00:01.000Z","text":"> quoted\nBook a car","via":"chat"}]"#)
         let older = try thread("old", messages: #"[{"id":"m","at":"2026-12-01T10:00:01.000Z","text":"> other\nBook a car","via":"chat"}]"#)
-        XCTAssertEqual(ThreadsOnlyFiling.filedUnder(text: "Book a car", threadId: nil, sentAt: sent, in: [older, fresh], known: ["old"])?.id, "new")
-        XCTAssertNil(ThreadsOnlyFiling.filedUnder(text: "Book a car", threadId: nil, sentAt: sent, in: [older], known: ["old"]),
+        XCTAssertEqual(ThreadsOnlyFiling.filedUnder(text: "Book a car", sentAt: sent, in: [older, fresh], known: ["old"])?.id, "new")
+        XCTAssertNil(ThreadsOnlyFiling.filedUnder(text: "Book a car", sentAt: sent, in: [older], known: ["old"]),
                      "a thread he already had is never another send's new one")
     }
 }

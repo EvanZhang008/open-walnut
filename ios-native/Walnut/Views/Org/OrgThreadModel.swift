@@ -429,10 +429,7 @@ enum OrgThreadModel {
     /// closed card reads Closed, never Done or Moved, and a pending one Waiting / Snoozed (2026-11-20,
     /// the user: "why the done here means close"; 2026-11-21, a review: a badge disagreed with its group).
     static func stateLabel(_ t: OrgThread, inView: Bool = true, now: Date = Date()) -> String {
-        let g = group(t, inView: inView, now: now)
-        // Drawn under Pending triage: that group's word; still the agent's move (Working) for every count.
-        if g == .working, OrgThreadTriage.awaits(t, now: now) { return OrgThreadTriage.label }
-        return g.label
+        group(t, inView: inView, now: now).label
     }
 
     /// Where a thread the node opened itself came from (threads-model.ts THREAD_SOURCES).

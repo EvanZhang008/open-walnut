@@ -16,6 +16,13 @@ import Foundation
 /// memory of what it drew there (`seen`).
 enum OrgThreadTriage {
     static let label = "Pending triage"
+
+    /// The word a card's tag reads: Pending triage while it is drawn there (still the agent's move,
+    /// Working, for every count), else its group's own word (`OrgThreadModel.stateLabel`).
+    static func tagLabel(_ t: OrgThread, inView: Bool, now: Date) -> String {
+        if OrgThreadModel.group(t, inView: inView, now: now) == .working, awaits(t, now: now) { return label }
+        return OrgThreadModel.stateLabel(t, inView: inView, now: now)
+    }
     /// A `forNow` mark older than this is one no turn end cleared (web FOR_NOW_MAX_MS).
     static let forNowMax: TimeInterval = 30 * 60
     /// How long a merged record stays in Pending triage (web MERGED_SHOWN_MS).

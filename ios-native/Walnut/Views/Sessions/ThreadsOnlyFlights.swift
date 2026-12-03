@@ -7,8 +7,6 @@ struct ThreadsOnlySend: Identifiable, Equatable {
     let text: String
     /// When it went (a filed message at or after this, less a little clock skew, is it).
     let at: Date
-    /// Sent straight to this thread (a short remark on an open decision card): no guess needed.
-    let threadId: String?
     /// The threads the page had when it went: filed into one of them, that card lights where it is.
     var known: Set<String> = []
 }
@@ -48,14 +46,6 @@ struct ThreadsOnlyPendingCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("threadsOnly.pending")
     }
-}
-
-/// The thread the Threads only page last brought forward (a push, or where his last message went),
-/// as the bottom box needs it: a short remark answers it while it waits on his decision
-/// (`ThreadsOnlyFiling.target`).
-struct ThreadsOnlyOpen: Equatable {
-    let id: String
-    let needs: Bool
 }
 
 /// One bubble on its way: a sent message from the box into its thread's card, or a merged thread's

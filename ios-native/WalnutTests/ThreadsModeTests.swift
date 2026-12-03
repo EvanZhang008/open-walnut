@@ -58,32 +58,13 @@ final class ThreadsModeTests: XCTestCase {
         XCTAssertNil(try task("").threadsOnly)
     }
 
-    func testAShortRemarkIsOnlyAPlainYesNoOrThanks() {
-        for yes in ["ok", "OK thanks", "  sounds good. ", "yes, do it!", "\u{597D}\u{7684}\u{FF0C}\u{5C31}\u{8FD9}\u{4E48}\u{529E}", "\u{8C22}\u{8C22}"] {
-            XCTAssertTrue(ThreadsOnlyFiling.isShortRemark(yes), yes)
-        }
-        for no in ["", "ok?", "/compact", "is it refundable", "ok book the car", String(repeating: "ok ", count: 20),
-                   "\u{597D}\u{7684}\u{FF0C}\u{9152}\u{5E97}\u{600E}\u{4E48}\u{6837}"] {
-            XCTAssertFalse(ThreadsOnlyFiling.isShortRemark(no), no)
-        }
-    }
-
-    func testAShortRemarkAnswersTheOpenCardOnlyWhileItWaitsOnHim() {
-        let needs = ThreadsOnlyOpen(id: "th-1", needs: true)
-        XCTAssertEqual(ThreadsOnlyFiling.target("ok", open: needs), "th-1")
-        XCTAssertNil(ThreadsOnlyFiling.target("ok", open: ThreadsOnlyOpen(id: "th-1", needs: false)))
-        XCTAssertNil(ThreadsOnlyFiling.target("ok", open: nil))
-        XCTAssertNil(ThreadsOnlyFiling.target("Is the hotel refundable?", open: needs))
-    }
-
     func testASendIsFoundUnderTheThreadHoldingItsWords() throws {
         let sent = WalnutTask.parseISO("2026-11-30T10:00:00Z")!
         let older = try thread("th-old", messages: #"[{"id":"m0","at":"2026-11-30T08:00:00Z","text":"Is the hotel refundable?"}]"#)
         let hotel = try thread("th-hotel", messages: #"[{"id":"m1","at":"2026-11-30T10:00:01Z","text":"Is the hotel\n refundable?"}]"#)
-        XCTAssertEqual(ThreadsOnlyFiling.filedUnder(text: "Is the hotel refundable?", threadId: nil, sentAt: sent, in: [older, hotel])?.id, "th-hotel",
+        XCTAssertEqual(ThreadsOnlyFiling.filedUnder(text: "Is the hotel refundable?", sentAt: sent, in: [older, hotel])?.id, "th-hotel",
                        "the same words said an hour before are not this send")
-        XCTAssertNil(ThreadsOnlyFiling.filedUnder(text: "Book a car", threadId: nil, sentAt: sent, in: [older, hotel]))
-        XCTAssertEqual(ThreadsOnlyFiling.filedUnder(text: "ok", threadId: "th-old", sentAt: sent, in: [older, hotel])?.id, "th-old")
+        XCTAssertNil(ThreadsOnlyFiling.filedUnder(text: "Book a car", sentAt: sent, in: [older, hotel]))
     }
 
     func testAMergeIsFoundWhetherTheMergedThreadIsClosedOrGone() throws {

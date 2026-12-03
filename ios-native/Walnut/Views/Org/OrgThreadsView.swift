@@ -588,7 +588,7 @@ struct OrgThreadsView: View {
     @ViewBuilder
     private func triageGroup(_ sections: OrgThreadModel.Sections, shared: Set<String>, now: Date,
                              parents: [String: OrgThreadLayers.Parent]) -> some View {
-        let unfiled = pending.filter { $0.threadId == nil }.reversed()
+        let unfiled = pending.reversed()
         if !sections.triage.isEmpty || !unfiled.isEmpty {
             HStack(spacing: 6) {
                 Text(OrgThreadTriage.label)
@@ -848,7 +848,7 @@ struct OrgThreadCard: View {
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
     private var rowLine: String {
         if snoozed, let sn = t.snoozed { return "Snoozed until \(OrgThreadModel.backAt(sn.until, now: now))" }
-        return "\(watched ? "Watching · " : "")\(OrgThreadModel.stateLabel(t, inView: inView, now: now)) · \(timeAgo)"
+        return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now)) · \(timeAgo)"
     }
 
     private var compactRow: some View {
@@ -1115,7 +1115,7 @@ struct OrgThreadCard: View {
 
     private var stateText: some View {
         // A watched thread wears the eye beside its state, in its own group and in Watching.
-        (watched ? Text("\(Image(systemName: "eye.fill")) \(Text(verbatim: OrgThreadModel.stateLabel(t, inView: inView, now: now)))") : Text(OrgThreadModel.stateLabel(t, inView: inView, now: now)))
+        (watched ? Text("\(Image(systemName: "eye.fill")) \(Text(verbatim: OrgThreadTriage.tagLabel(t, inView: inView, now: now)))") : Text(OrgThreadTriage.tagLabel(t, inView: inView, now: now)))
             .font(.caption.weight(.semibold))
             .foregroundStyle(t.state == "needs" && !closed ? Theme.needsText : .secondary)
     }

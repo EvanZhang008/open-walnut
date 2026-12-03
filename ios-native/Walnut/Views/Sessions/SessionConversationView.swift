@@ -67,7 +67,6 @@ struct SessionConversationView: View {
     /// page's box sent and the page has not flown yet, its open thread, its chat shown in its
     /// place (the ⋮ menu's Show Chat), the thread a push asked for, and a mode on its way.
     @State private var onlySends: [ThreadsOnlySend] = []
-    @State private var onlyOpen: ThreadsOnlyOpen?
     @State private var onlyChatShown = false
     @State private var onlyFocus: OrgThreadFocus?
     @State private var modeSaving = false
@@ -590,7 +589,7 @@ struct SessionConversationView: View {
             onStop: { await requestStop() },
             stopping: store.stopRequestedAt != nil,
             onInterruptSend: { text, images, files in
-                let sent = threadsOnlyActive && !onlyChatShown && files.isEmpty ? noteOnlySend(text, threadId: nil) : nil
+                let sent = threadsOnlyActive && !onlyChatShown && files.isEmpty ? noteOnlySend(text) : nil
                 let ok = await store.sendFromComposer(text, images: images, files: files, interrupt: true)
                 if !ok, let sent { onlySends.removeAll { $0.id == sent } }
                 return ok
@@ -673,7 +672,7 @@ struct SessionConversationView: View {
             } else {
                 ThreadsOnlyView(
                     store: OrgThreadsStore.forNode(taskId), name: modeTask?.title ?? session.taskTitle ?? "Task",
-                    sessionId: session.id, sends: $onlySends, focus: onlyFocus, onOpen: { onlyOpen = $0 },
+                    sessionId: session.id, sends: $onlySends, focus: onlyFocus,
                     // Taken once: a page rebuilt (Show Chat and back, a mode switch) does not replay it.
                     onFocusTaken: { onlyFocus = nil })
             }
@@ -715,29 +714,24 @@ struct SessionConversationView: View {
         }
     }
 
-    /// A message from the Threads only page's box: a short remark while the open card waits on his
-    /// decision answers that card; anything else goes to the session, which files it by subject.
-    /// Either way its bubble flies to where it went.
+    /// A message from the Threads only page's box: it goes to the session, which files it by
+    /// subject, and its bubble flies to where it went. It never answers a card, even a short "ok"
+    /// while one waits on him (2026-11-20, the user; the web's 3299813f8a): a card is answered only
+    /// by its own box and option buttons.
     private func sendFromOnly(_ text: String, images: [SelectedImage]) async -> Bool {
-        let target = images.isEmpty ? ThreadsOnlyFiling.target(text, open: onlyOpen) : nil
-        let sent = noteOnlySend(text, threadId: target)
-        let ok: Bool
-        if let target, let taskId = session.taskId {
-            ok = await OrgThreadsStore.forNode(taskId).followUp(target, sessionId: session.id, text: text, images: images)
-        } else {
-            ok = await store.sendFromComposer(text, images: images)
-        }
+        let sent = noteOnlySend(text)
+        let ok = await store.sendFromComposer(text, images: images)
         if !ok, let sent { onlySends.removeAll { $0.id == sent } }
         return ok
     }
 
     /// The bubble of a message the box sends under Threads only.
     @discardableResult
-    private func noteOnlySend(_ text: String, threadId: String?) -> UUID? {
+    private func noteOnlySend(_ text: String) -> UUID? {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, session.taskId != nil else { return nil }
         let had = Set((OrgThreadsStore.forNode(session.taskId ?? "").threads ?? []).map(\.id))
-        let send = ThreadsOnlySend(text: words, at: Date(), threadId: threadId, known: had)
+        let send = ThreadsOnlySend(text: words, at: Date(), known: had)
         onlySends.append(send)
         return send.id
     }
