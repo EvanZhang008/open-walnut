@@ -13,15 +13,25 @@
  * another thread". A message no line spoke for, a line with no words (the status path) and the
  * switch off: filed as before.
  *
+ * A line that holds the work (working, waiting) gives a holding part (ThreadAnswer.interim): his
+ * question is still waiting, so the thread's next part takes its place under it, with every message
+ * of his it answered since, as one exchange (2026-12-03: "on it" then the result in a later turn
+ * read as q1 → "on it", then an update). A summary that answers the thread replaces it too
+ * (threads-model.ts updateThread); the chat's whole reply never does. A line in answered, done or
+ * needs gives the real answer, which nothing replaces.
+ *
  * Only open threads that are here: a merge line moves its thread, a close line closes it, and a
  * closed thread is never opened again by an answer filed late.
  * Guard: tests/core/org/reply-part-answers-guard.test.ts.
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
-import type { OrgThread, ThreadAnswer, ThreadMessage, ThreadsFile, ThreadTextSource } from './threads-model.js';
+import { answerHolds, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow } from './reply-card-decision.js';
+
+/** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
+const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
 
 /** A part filed under the messages of one thread. */
 export interface PartAnswer { thread: string; messages: string[]; answer: ThreadAnswer }
@@ -42,11 +52,13 @@ export function partAnswers(
     const text = replyPartText(c.part);
     const t = file.threads.find((x) => x.id === c.thread);
     if (!text || !t || t.closed || t.movedTo) continue;
-    const messages = turnMessages(t, turn, (m) => saw(t, m)).map((m) => m.id);
+    // His messages this turn answered, and every earlier one whose answer only held the work: one exchange.
+    const now = new Set(turnMessages(t, turn, (m) => saw(t, m)).map((m) => m.id));
+    const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && answerHolds(m))).map((m) => m.id);
     if (!messages.length) continue;
     done.add(t.id);
     const kept = text.slice(0, cutEnd(text, REPLY_PART_MAX));
-    out.push({ thread: t.id, messages, answer: { text: kept, at, part: true, ...(kept.length < text.length ? { clipped: true } : {}) } });
+    out.push({ thread: t.id, messages, answer: { text: kept, at, part: true, ...(HOLDING.has(c.state ?? '') ? { interim: true } : {}), ...(kept.length < text.length ? { clipped: true } : {}) } });
   }
   return out;
 }

@@ -159,3 +159,90 @@ describe('older data and a rollback', () => {
     expect(msgs(normalizeThreads(stored, 'lead-1'), fence)[1].answer!.part).toBeUndefined()
   })
 })
+
+describe('a holding part is not the answer (phase 2c)', () => {
+  const T1 = { after: at(0), upTo: at(10) }
+  const T2 = { after: at(10), upTo: at(20) }
+  const HOLD = 'On it: pricing the wire at the yard now.'
+  const HOLD2 = 'Still on it: the yard calls back after lunch.'
+  const RESULT = 'Welded mesh, 2 m, 140 for the whole north side; posts on Monday.'
+  /** His question at 1 in a new thread; the first turn answers it with a working line and words. */
+  function held(): { f: ThreadsFile; id: string } {
+    const f = fileMessage(emptyThreads('lead-1'), { text: 'which wire for the fence, and what does it cost?', via: 'chat', at: at(1) }).file
+    const id = f.threads[0].id
+    return { f: fileParts(f, `${HOLD}\n<walnut-card thread="${id}" state="working"/>`, T1), id }
+  }
+
+  it('a working line\'s part is marked holding; an answered, done or needs line\'s part is not', () => {
+    const { f, id } = held()
+    expect(msgs(f, id)[0].answer).toMatchObject({ text: HOLD, part: true, interim: true })
+    for (const state of ['answered', 'done', 'needs']) {
+      const g = fileMessage(emptyThreads('lead-1'), { text: 'which wire?', via: 'chat', at: at(1) }).file
+      const [p] = partAnswers(g, cardsOf(`${RESULT}\n<walnut-card thread="${g.threads[0].id}" state="${state}"${state === 'needs' ? ' ask="Order the mesh?" options="Order; Wait" kind="spending" why="it costs money"' : ''}/>`), SAW, T1, T1.upTo)
+      expect(p.answer.interim, state).toBeUndefined()
+    }
+    const g = fileMessage(emptyThreads('lead-1'), { text: 'which wire?', via: 'chat', at: at(1) }).file
+    const [p] = partAnswers(g, cardsOf(`${HOLD}\n<walnut-card thread="${g.threads[0].id}" state="waiting"/>`), SAW, T1, T1.upTo)
+    expect(p.answer.interim).toBe(true)
+  })
+
+  it('q1, a working line, then a later turn\'s answered line with no new message: q1\'s answer is the result, the holding words gone, one exchange', () => {
+    const { f, id } = held()
+    const next = fileParts(f, `${RESULT}\n<walnut-card thread="${id}" state="answered"/>`, T2)
+    expect(msgs(next, id)).toHaveLength(1)
+    expect(msgs(next, id)[0].answer).toMatchObject({ text: RESULT, at: at(20), part: true })
+    expect(msgs(next, id)[0].answer!.interim).toBeUndefined()
+    expect(JSON.stringify(next)).not.toContain('pricing the wire')
+  })
+
+  it('q1 held, q2 typed, then an answered line: q1 and q2 share the result', () => {
+    const { f, id } = held()
+    const g = fileMessage(f, { text: 'and is it rabbit proof?', via: 'chat', threadId: id, at: at(12) }).file
+    const next = fileParts(g, `${RESULT}\n<walnut-card thread="${id}" state="answered"/>`, T2)
+    const [q1, q2] = msgs(next, id)
+    expect(q1.answer).toEqual(q2.answer)
+    expect(q1.answer).toMatchObject({ text: RESULT, part: true })
+  })
+
+  it('two working lines in a row: the newer holding words are under q1, still holding', () => {
+    const { f, id } = held()
+    const next = fileParts(f, `${HOLD2}\n<walnut-card thread="${id}" state="working"/>`, T2)
+    expect(msgs(next, id)[0].answer).toMatchObject({ text: HOLD2, part: true, interim: true })
+  })
+
+  it('a real part is never replaced: not by a later part, the chat\'s whole reply or the answered check', () => {
+    const { f, id } = held()
+    const answered = fileParts(f, `${RESULT}\n<walnut-card thread="${id}" state="answered"/>`, T2)
+    const q = msgs(answered, id)[0].id
+    // A later turn's line: q1 is neither this turn's message nor a holding one.
+    expect(partAnswers(answered, cardsOf(`Other words.\n<walnut-card thread="${id}" state="answered"/>`), SAW, { after: at(20), upTo: at(30) }, at(30))).toEqual([])
+    expect(setAnswers(answered, new Map([[q, { text: 'Other words.', at: at(30), part: true }]])).changed).toEqual([])
+    expect(setAnswers(answered, new Map([[q, { text: WHOLE, at: at(30) }]])).changed).toEqual([])
+    expect(setAnswers(answered, new Map([[q, { text: WHOLE, at: at(30), judged: true }]]), { replace: true }).changed).toEqual([])
+  })
+
+  it('the chat\'s whole reply (another thread\'s turn) never replaces a holding part', () => {
+    const { f, id } = held()
+    const q = msgs(f, id)[0].id
+    expect(setAnswers(f, new Map([[q, { text: WHOLE, at: at(15) }]])).changed).toEqual([])
+    expect(msgs(f, id)[0].answer?.text).toBe(HOLD)
+  })
+
+  it('a thread_update summary that answers the thread replaces the holding part under q1; one that keeps it working does not', () => {
+    const { f, id } = held()
+    const working = updateThread(f, id, { state: 'working', reply: 'Still pricing the wire.' }, BY, at(14)).file
+    expect(msgs(working, id)[0].answer?.text).toBe(HOLD)
+    const answered = updateThread(f, id, { state: 'answered', reply: RESULT }, BY, at(15), { sid: 'lead-session' }).file
+    expect(msgs(answered, id)[0].answer).toEqual({ text: RESULT, at: at(15), part: true, sid: 'lead-session' })
+    // His own edit of the card is no answer.
+    expect(msgs(updateThread(f, id, { state: 'answered', reply: RESULT }, 'human', at(15)).file, id)[0].answer?.text).toBe(HOLD)
+  })
+
+  it('the answered check reads a holding answer as still waiting and puts its judged reply there', () => {
+    const { f, id } = held()
+    const g = updateThread(f, id, { state: 'working' }, BY, at(11), undefined, { line: true }).file
+    const r = markAnswered(g, id, { text: RESULT, at: at(16) }, at(17), at(0))
+    expect(r.out).toBe(true)
+    expect(msgs(r.file, id)[0].answer).toMatchObject({ text: RESULT, judged: true })
+  })
+})

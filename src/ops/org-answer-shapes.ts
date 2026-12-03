@@ -171,14 +171,15 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
 /**
  * One message for a read: his words and the node's answer, each cut to `max`. An answer that is
  * the same text as an earlier message's (one reply under several of his messages) names that
- * message instead of being copied again.
+ * message instead of being copied again. One that only held the work (a holding part,
+ * threads_reply_is_card) says so (`interim`): his message still waits for its answer.
  */
 function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number, max: number, dedupe = true): Obj {
   const earlier = m.answer && dedupe ? all.slice(0, i).find((x) => x.answer && x.answer.text === m.answer!.text) : undefined
   const text = typeof m.text === 'string' ? m.text : ''
   const answer = m.answer
     ? earlier ? { same_as: earlier.id, at: m.answer.at }
-      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}) }
+      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(m.answer.part && m.answer.interim ? { interim: true } : {}) }
     : undefined
   return {
     id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),

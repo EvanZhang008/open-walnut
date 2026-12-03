@@ -7,7 +7,9 @@
  *      own part, also after Walnut read the chat's whole reply; neither card shows the other's words,
  *      and neither answer is "one reply to this and another thread";
  *   3. two follow-ups typed in a row, one reply: one answer for both; the earlier exchange keeps its own;
- *   4. the switch off: the whole reply is filed under both messages, as today.
+ *   4. a holding reply ("on it", a working line), then the result in a turn he did not start: his
+ *      question's answer is the result, the holding words gone (phase 2c);
+ *   5. the switch off: the whole reply is filed under both messages, as today.
  * Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -20,7 +22,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardView, sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2501'
 const ON = { threads_reminder: true, threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
@@ -106,6 +108,25 @@ describe('every question keeps its own answer', () => {
     expect(ms[0].answer).toMatchObject({ text: FENCE, part: true })
     expect(ms.at(-2)!.answer).toEqual(ms.at(-1)!.answer)
     expect(ms.at(-1)!.answer).toMatchObject({ text: WIRE, part: true })
+    await questionAfter(endedAt)
+  }, 60_000)
+
+  it('a holding reply, then the result in a turn he did not start: his question\'s answer is the result', async () => {
+    await say('Separately: can you price the gate hinges at the yard?')
+    const rows = await cliTakes()
+    const gate = filedUnder(rows[0])
+    const HOLD = 'On it: I asked the yard for the hinge prices.'
+    const RESULT = 'The yard has galvanised hinges at 18 a pair; two pairs hold the gate.'
+    const held = await turnEnds(rows, `${HOLD}\n\n${line(gate, ' title="Gate hinges"').replace('answered', 'working')}`)
+    await vi.waitFor(async () => { expect(of(await threads(), gate)!.messages[0].answer).toMatchObject({ text: HOLD, part: true, interim: true }) }, { timeout: 20_000, interval: 300 })
+    await questionAfter(held)
+    const endedAt = await noticeTurnEnds('A trigger fired: the yard replied with its prices.', `${RESULT}\n\n${line(gate)}`)
+    await vi.waitFor(async () => { expect(of(await threads(), gate)!.messages[0].answer?.text).toBe(RESULT) }, { timeout: 20_000, interval: 300 })
+    await chatRead()
+    const t = of(await threads(), gate)!
+    expect(t.messages).toHaveLength(1)
+    expect(t.messages[0].answer).toMatchObject({ text: RESULT, part: true })
+    expect(t.messages[0].answer!.interim).toBeUndefined()
     await questionAfter(endedAt)
   }, 60_000)
 

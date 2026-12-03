@@ -55,9 +55,14 @@ const SET_THREAD_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answers.ts resolveOnce': 'the whole reply read from the node\'s chat',
   'src/core/org/reply-card.ts filePartAnswers': 'a line\'s part, at the turn\'s end (reply-part-answers.ts)',
 }
-/** A message given another answer object anywhere: none of them files a new answer. */
+/** Who files one answer under one message: the rule itself (fileAnswer). */
+const FILE_ANSWER: Record<string, string> = {
+  'src/core/org/threads-model.ts setAnswers': 'every answer by message id',
+  'src/core/org/threads-model.ts updateThread': 'a summary that answers the thread, under the messages a holding part answered',
+}
+/** A message given another answer object anywhere: none of them files a new answer but the rule. */
 const MESSAGE_ANSWERS: Record<string, string> = {
-  'src/core/org/threads-model.ts setAnswers': 'the one rule',
+  'src/core/org/threads-model.ts fileAnswer': 'the one rule',
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
   'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored; it keeps the part mark',
 }
@@ -71,17 +76,27 @@ describe('every answer filed under a message goes through the rule that keeps a 
     expect(sites(/\bsetThreadAnswers\(/g, /function setThreadAnswers\(/)).toEqual(Object.keys(SET_THREAD_ANSWERS).sort())
   })
 
-  it('a message is given another answer object only in the listed places', () => {
-    expect(sites(/\.\.\.\w+, answer: \{/g)).toEqual(Object.keys(MESSAGE_ANSWERS).sort())
-    // In the model: the answer is made in setAnswers, and only normalized (its source checked) on a read.
-    const model = code('src/core/org/threads-model.ts')
-    const made = [...model.matchAll(/\banswer:\s*\{|\.answer\s*=(?!=)/g)].map((m) => fnAt(model, m.index!))
-    expect([...new Set(made)].sort()).toEqual(['normalizeMessage', 'setAnswers'])
+  it('fileAnswer, the rule for one message, is called only by the listed writers', () => {
+    expect(sites(/\bfileAnswer\(/g, /function fileAnswer\(/)).toEqual(Object.keys(FILE_ANSWER).sort())
   })
 
-  it('the rule: a part goes over a whole reply, nothing that is not a part goes over a part, and the read cut keeps the mark', () => {
-    expect(code('src/core/org/threads-model.ts')).toMatch(/const replaces = \(!!opts\.replace \|\| !!a\?\.part\) && m\.via !== 'letter' && !!m\.answer && !m\.answer\.part && /)
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
+  it('a message is given another answer object only in the listed places', () => {
+    expect(sites(/\.\.\.\w+, answer: \{/g)).toEqual(Object.keys(MESSAGE_ANSWERS).sort())
+    // In the model: the answer is made in fileAnswer, and only normalized (its source checked) on a read.
+    const model = code('src/core/org/threads-model.ts')
+    const made = [...model.matchAll(/\banswer:\s*\{|\.answer\s*=(?!=)/g)].map((m) => fnAt(model, m.index!))
+    expect([...new Set(made)].sort()).toEqual(['fileAnswer', 'normalizeMessage'])
+  })
+
+  it('the rule: a part goes over a whole reply, a real part is never replaced, a holding one gives way to a part or a replace only; the read cut keeps the marks', () => {
+    const model = code('src/core/org/threads-model.ts')
+    expect(model).toMatch(/const over = !was \? false : was\.part \? !!was\.interim && \(!!a\.part \|\| !!opts\.replace\) : !!opts\.replace \|\| !!a\.part;/)
+    // A summary that answers the thread goes under the holding answers only, through the rule.
+    expect(model).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(answerHolds\(m\) \? fileAnswer\(m, said, \{ replace: true \}\) : m\)\);/)
+    // The answered check reads a holding answer as still waiting, and never goes over a real part.
+    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| answerHolds\(m\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
+    // The turn's end files a part under the messages a holding part answered too.
+    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && answerHolds\(m\)\)/)
     expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.m\.answer, /)
   })
 
