@@ -39,6 +39,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/sessions/held-notices-sweep.ts#longWaitMark': { 'no-text': 'which long-wait warning a target\'s held notes were last logged at; a restart only logs the current step once more' },
   'src/core/sessions/held-notices-sweep.ts#goneSince': { 'no-text': 'when a sweep lap first found a session gone; a restart only means one more lap before what waits for it is moved or dropped' },
   // The queue itself: what it keeps beside its rows (the rows are in the queue file).
+  'src/core/session-message-queue.ts#ranAlreadyRows': { 'no-text': 'the message objects one enqueue just returned without storing (an id taken once already), read by the same call\'s send; a WeakSet, empty of anything a restart could need' },
   'src/core/session-message-queue.ts#sessionHostSeen': { 'no-text': 'which host each session runs on, read from its row once a minute while a ban stands (revokedHostOfSession); a restart reads it again' },
   // Status lines and turn notices of the tasks a node follows.
   'src/core/sessions/status-riding.ts#riding': { durable: 'status-riding.json' },
