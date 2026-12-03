@@ -58,6 +58,20 @@ describe('a phone UI test waits on the screen through the shared polling waits',
     expect(offenders).toEqual([])
   })
 
+  it('the shared waits read an element once a look: exists, then a property, is two queries', () => {
+    // CI run 47119279787: `waitOffScreen` read `exists` true, then the frame of a sheet that had just
+    // closed, and XCTest failed the test ("Failed to get matching snapshot"). A helper reads through
+    // `readOnce` (one snapshot) instead.
+    const twice = /\b(\w+)\.exists\s*(?:&&|\?|\|\|)[^\n]*\b\1\.(?:frame|value|label|isEnabled|isHittable|isSelected)\b/
+    expect(twice.test('pollUntil(timeout: t) { element.exists && (element.value as? String) == v }')).toBe(true)
+    expect(twice.test('let now: CGRect? = element.exists ? element.frame : nil')).toBe(true)
+    expect(twice.test('return !e.exists || e.frame.isEmpty')).toBe(true)
+    expect(twice.test('pollUntil(timeout: t) { (readOnce(element)?.value as? String) == v }')).toBe(false)
+    const lines = read('ElementWaits.swift').split('\n').map((l, i) => [i + 1, l.replace(/\/\/.*$/, '')] as const)
+    expect(lines.filter(([, l]) => twice.test(l)).map(([n]) => `ElementWaits.swift:${n}`)).toEqual([])
+    expect(read('ElementWaits.swift')).toMatch(/func readOnce\(_ element: XCUIElement\) -> XCUIElementSnapshot\? \{ try\? element\.snapshot\(\) \}/)
+  })
+
   it('waitToMatch polls: it is built on pollUntil', () => {
     const helper = read('ElementWaits.swift')
     const body = /func waitToMatch\(_ element: XCUIElement, _ predicate: NSPredicate[^{]*\{([\s\S]*?)\n\}/.exec(helper)

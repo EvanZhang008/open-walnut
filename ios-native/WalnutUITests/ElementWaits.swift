@@ -55,6 +55,15 @@ func pollUntil(timeout: TimeInterval, _ read: () -> Bool) -> Bool {
     }
 }
 
+/// One read of `element`: its snapshot, or nil when it is not there.
+///
+/// Reading `exists` and then a property is two queries, and an element that went between them fails
+/// the test ("Failed to get matching snapshot"): CI run 47119279787, RoutinesUITests' `waitOffScreen`
+/// read `exists` true and then the frame of a sheet that had just closed. A poll reads four times a
+/// second, so it meets that moment often. Every helper here that reads more than whether the element
+/// is there reads it once, through this; `tests/web/ios-ui-test-predicate-wait-guard.test.ts` holds it.
+func readOnce(_ element: XCUIElement) -> XCUIElementSnapshot? { try? element.snapshot() }
+
 /// True once `element` reads `value`, within `timeout`.
 ///
 /// A field's value follows what was typed into it a moment later: `typeText` returns once the keys
@@ -63,13 +72,13 @@ func pollUntil(timeout: TimeInterval, _ read: () -> Bool) -> Bool {
 /// count or a fold state read after a tap lags the same way. Every such read waits here;
 /// `tests/web/ios-ui-test-typed-value-guard.test.ts` fails on a typed field read at once again.
 func waitForValue(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 15) -> Bool {
-    pollUntil(timeout: timeout) { element.exists && (element.value as? String) == value }
+    pollUntil(timeout: timeout) { (readOnce(element)?.value as? String) == value }
 }
 
 /// True once `element`'s value contains `text`, within `timeout`: `waitForValue` for a box that
 /// holds more than what was typed (a comment box, an editor that already had words).
 func waitForValueContaining(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 15) -> Bool {
-    pollUntil(timeout: timeout) { element.exists && (element.value as? String)?.contains(text) == true }
+    pollUntil(timeout: timeout) { (readOnce(element)?.value as? String)?.contains(text) == true }
 }
 
 /// True once `element` is off the screen, within `timeout`: it no longer exists, or it has no frame.
@@ -81,10 +90,10 @@ func waitForValueContaining(_ element: XCUIElement, _ text: String, timeout: Tim
 /// sheet closed waits here; `tests/web/ios-sheet-closed-guard.test.ts` fails on an `exists == false`
 /// one again.
 func waitOffScreen(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
-    waitToMatch(element, NSPredicate { object, _ in
-        guard let e = object as? XCUIElement else { return false }
-        return !e.exists || e.frame.isEmpty
-    }, timeout: timeout)
+    pollUntil(timeout: timeout) {
+        guard let shown = readOnce(element) else { return true }
+        return shown.frame.isEmpty
+    }
 }
 
 /// True once `element` exists and its frame reads the same twice, 0.3 s apart, within `timeout`.
@@ -98,7 +107,7 @@ func waitStill(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
     let end = Date().addingTimeInterval(timeout)
     var last: CGRect?
     while Date() < end {
-        let now: CGRect? = element.exists ? element.frame : nil
+        let now: CGRect? = readOnce(element)?.frame
         if let now, !now.isEmpty, now == last { return true }
         last = now
         // A poll between two reads of the frame, not a wait for the work: the loop ends on the reads.
