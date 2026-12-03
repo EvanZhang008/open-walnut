@@ -31,6 +31,7 @@ import { startProofVideo } from './proof-video'
 import { PHONE, setKeyboardInset } from './phone-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
 import { serverFlags } from './server-flags'
+import { fadedOverFirstLine } from './top-word-fade'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -228,6 +229,8 @@ test('a 1280 x 800 window: the summary keeps its lines within a half, and the co
   await expect(card).toHaveAttribute('data-thread-id', ids.thread, { timeout: 30_000 })
   // 6. The summary keeps at least two lines, the top within a half, the choices and the box in sight.
   await measure(page, panel, 2)
+  // No word block is faded over the first line of its words (top-word-fade.ts).
+  await expect.poll(() => fadedOverFirstLine(card)).toEqual([])
   await page.screenshot({ path: `${SHOTS}/4-800-summary.png` })
   // "Conversation" opens a list that shows and scrolls inside the card, the top still within a half.
   await card.getByTestId('org-thread-history').click()
@@ -246,6 +249,7 @@ test('a 1280 x 800 window: the summary keeps its lines within a half, and the co
   expect(l.height, 'the conversation shows at least two lines').toBeGreaterThanOrEqual(36)
   expect(l.y + l.height).toBeLessThanOrEqual(t.y + t.height + 1)
   expect(shown.scrolls, 'the long request scrolls inside the list').toBe(true)
+  await expect.poll(() => fadedOverFirstLine(card)).toEqual([])
   await list.hover()
   for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 160); await page.waitForTimeout(120) }
   expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)

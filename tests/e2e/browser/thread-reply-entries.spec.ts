@@ -26,8 +26,10 @@
  *     the card is no finished one, and its Acknowledge reads the answer and leaves the card open
  *     with the held question. Seeded as the write side stores it
  *     (`answer: { text, at, part: true, interim: true }`).
- *  9. The card above the chat at 1440, 1100 and 800 wide (review round 2, S2): no button cut at an
- *     edge, and a list with more below its end fades and offers Show all.
+ *  9. The card above the chat at 1440, 1100 and 800 wide and in a short top (review round 2, S2):
+ *     no button cut at an edge, and a list with more below its end fades and offers Show all; no
+ *     word block faded over its first line, three lines of the answer clear in a full room
+ *     (top-word-fade.ts), and the Earlier fold left to the "N earlier answers" line.
  *
  * Seeded: the part under each message of his is the write side's shape (a reply's part filed as the
  * answer under the messages it answered), written straight into the node's threads file before its
@@ -46,6 +48,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
+import { fadedOverFirstLine, topFades } from './top-word-fade'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -73,7 +76,10 @@ const GATES = 'Gates: the hinges are ordered for Thursday.'
 const PAINT = 'Paint: both green tins came this morning, and the shop kept the receipt.'
 const EARLY = 'The south field gates were found open on Monday; the hinges looked worn.'
 /** UI fixes after the proof: five answers, a card at work with two answers and a held question, a card from before the switch, an earlier note. */
-const FIVE = ['Two gates need new hinges.', 'The farm shop has them.', 'They deliver on Thursdays.', 'Ten hinges cost forty dollars.', 'Ordered for Thursday, with a latch.']
+// The newest answer runs over several lines and its question wraps at 800: the top's short room must
+// still show the answer's first lines clear of the fade (2026-12-03 review).
+const FIVE = ['Two gates need new hinges.', 'The farm shop has them.', 'They deliver on Thursdays.', 'Ten hinges cost forty dollars.', 'Ordered for Thursday, with a latch. The shop packs ten heavy hinges and one spring latch in a single box, and the driver leaves it at the barn door when nobody is in. The hinges take the old screw holes on the north gate; the barn gate needs two new holes on its lower rail. The latch goes on the north field gate, which the wind opens, at the height of the top rail.']
+const FIVE_ASKED = (i: number) => i === 4 ? 'Gate question 5: which hinges and which latch should we order for the north gate and the barn gate, and on which day will they arrive at the farm?' : `Gate question ${i + 1}?`
 const OLD_SUMMARY = 'Looked at the gates; the order comes next.'
 const NEWER = 'The hinges are ordered; the shop delivers Thursday morning.'
 const EARLIER_NOTE = 'The barn gate was rehung on Monday.'
@@ -149,7 +155,7 @@ test.beforeAll(async ({ request }) => {
     // Five questions, each with its own unread answer (U2: the card above the chat shows the newest first).
     {
       id: T.five, title: `Gate hardware ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: at(50), reply: FIVE[4], replyAt: at(50), replyIs: 'reply',
-      messages: FIVE.map((a, i) => ({ ...m(`tm-00000000e1${i}0`, 60 - i * 2, `Gate question ${i + 1}?`), readsNothing: true, answer: { text: a, at: at(59 - i * 2), part: true } })),
+      messages: FIVE.map((a, i) => ({ ...m(`tm-00000000e1${i}0`, 60 - i * 2, FIVE_ASKED(i)), readsNothing: true, answer: { text: a, at: at(59 - i * 2), part: true } })),
     },
     // A card at work: two answers he has not read and a third question on holding words (U1).
     {
@@ -312,8 +318,9 @@ test('the card above the chat draws the same entries', async ({ page }) => {
   await shot(top, 'chat-top-entries')
   // Review round 2, S2: at each width no button is cut at an edge; a list with more below its end
   // fades there and the bar offers Show all.
-  for (const width of [1440, 1100, 800]) {
-    await page.setViewportSize({ width, height: 900 })
+  // A short top too (2026-12-03 review: the question took the list's room, the answer lay under the fade).
+  for (const [width, height] of [[1440, 900], [1100, 900], [800, 900], [800, 760], [1100, 640]] as const) {
+    await page.setViewportSize({ width, height })
     await expect(entriesOf(card)).toHaveCount(1)
     await expect.poll(() => top.evaluate((el) => {
       const cut: string[] = []
@@ -339,9 +346,21 @@ test('the card above the chat draws the same entries', async ({ page }) => {
       await expect(list).toHaveAttribute('data-clipped', 'true')
       await expect(top.getByTestId('top-thread-whole')).toBeVisible()
     }
-    await shot2(top, `chat-top-entries-${width}`)
+    // No word block is faded over its first line; with the room in full, three lines of the answer read clear.
+    await expect.poll(() => fadedOverFirstLine(top), { message: `${width} x ${height}: a block faded over its first line` }).toEqual([])
+    const room = await panel.getByTestId('session-top').getAttribute('data-room')
+    const reads = await topFades(top)
+    if (process.env.WALNUT_TASK_DIR) fs.appendFileSync(`${process.env.WALNUT_TASK_DIR}/scratch/replydesc/shots/round2/fade-reads.jsonl`, `${JSON.stringify({ width, height, room, reads })}\n`)
+    const entriesFade = reads.find((r) => r.block === 'org-thread-entries')
+    if (entriesFade && room === 'full') expect(entriesFade.clearLines, `${width} x ${height}: answer lines above the fade`).toBeGreaterThanOrEqual(3)
+    // Compact: the "N earlier answers" line opens the card whole, so the Earlier fold leaves it.
+    await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
+    await shot2(top, `chat-top-entries-${width}x${height}`)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
+  // It opens like the card's other opening lines: the same disclosure, with its chevron.
+  await expect(others).toHaveClass(/\bwn-disclosure\b/)
+  await expect(others.locator('svg').first()).toBeVisible()
   // The line opens the card whole, its five entries in asking order.
   await others.click()
   const whole = page.locator(`[data-testid="org-thread"][data-thread-id="${T.five}"]:not([data-copy])`).filter({ hasNot: page.getByTestId('org-thread-earlier-answers') })

@@ -118,10 +118,14 @@
 /* A decision of this task on another thread: the bar names it and steps to it (TopThread.tsx). */
 /* Layout only: its look is the shared .btn-link (buttons.css). */
 .top-thread-elsewhere { margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; }
-/* A block of words with more below its end fades out there, never a line cut in half. */
+/* A block of words with more below its end fades out there, never a line cut in half. The fade
+   never starts above the end of the block's first line (1.5em, the line of its 1.5 line height), so
+   a short block's first line reads at full contrast; a block of two lines or more fades as before
+   (2026-12-03, review: a 2.4em fade over a block of one line washed it out). Ratchet:
+   tests/e2e/browser/top-word-fade.ts. */
 .top-thread-list [data-clipped="true"] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 max(calc(100% - 2.4em), 1.5em), transparent);
+  mask-image: linear-gradient(to bottom, #000 max(calc(100% - 2.4em), 1.5em), transparent);
 }
 /* Its × (NoticeClose) at the bar's end, where Hide stood: it folds the top to its line. */
 .top-thread-bar > .top-thread-close { margin-left: auto; }

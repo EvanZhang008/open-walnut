@@ -128,7 +128,16 @@ const MIN_SHARE = 0.6;
  */
 const WORDS = `.top-thread-list :is(${TOP_WORD_BLOCKS_SELECTOR})`;
 
-/** Each block of the card's words keeps `lines` lines, or all of it when shorter (0: no floor, the level hides them). */
+const lineOf = (cs: CSSStyleDeclaration) => parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 13) * 1.45;
+
+/**
+ * Each block of the card's words keeps `lines` lines, or all of it when shorter (0: no floor, the
+ * level hides them). A block holding blocks of its own (the entries list: each question above its
+ * answer's box) counts its lines from where the first of them starts, and keeps them clear of its
+ * fade (top-thread.css: 2.4em at most): its floor is the question, then that many lines of the
+ * answer at full contrast (2026-12-03, review: the list kept three of its own lines, the question
+ * took them and the one line of answer left lay under the fade).
+ */
 function floorWords(top: HTMLElement, lines: number): void {
   for (const w of top.querySelectorAll<HTMLElement>(WORDS)) {
     w.style.minHeight = '';
@@ -137,9 +146,15 @@ function floorWords(top: HTMLElement, lines: number): void {
     card?.style.removeProperty('--ask-card-floor');
     if (!lines) continue;
     const cs = getComputedStyle(w);
-    const line = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 13) * 1.45;
     const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-    const floor = Math.ceil(Math.min(w.scrollHeight, lines * line + pad));
+    // Where its words start: a block of its own below something else it holds (the question).
+    // A box that only wraps its words (the reply box around them) starts at its top, as before.
+    const inner = w.querySelector<HTMLElement>(TOP_WORD_BLOCKS_SELECTOR);
+    const start = inner ? inner.getBoundingClientRect().top - w.getBoundingClientRect().top + w.scrollTop : 0;
+    const words = inner && start > 1
+      ? start + lines * lineOf(getComputedStyle(inner)) + 2.4 * (parseFloat(cs.fontSize) || 13)
+      : lines * lineOf(cs) + pad;
+    const floor = Math.ceil(Math.min(w.scrollHeight, words));
     w.style.minHeight = `${floor}px`;
     // Read with no floor set, the card stands at its whole height: all its rows, and the summary as
     // tall as it now is. The least it may be is that with the summary at its floor (top-thread.css).

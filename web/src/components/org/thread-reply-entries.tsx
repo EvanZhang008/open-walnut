@@ -27,10 +27,13 @@
  * only with the switch in force; the message row is the conversation's own (ThreadMessageRow).
  *
  * Compact (the card above a chat, `compact`): only the newest entry, under one quiet line for the
- * others ("N earlier answers") that opens the card whole, where they are in asking order (U2).
+ * others ("N earlier answers") that opens the card whole, where they are in asking order (U2). It
+ * carries the chevron of the card's other opening lines, and the card's Earlier fold gives way to it
+ * (OrgThreads.tsx), the room going to the answer's lines (2026-12-03 review).
  */
 import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { DisclosureButton } from '@/components/controls';
 import { clockTime, fullTime, pointInTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -113,9 +116,9 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   const others = entries.length - 1;
   return (<>
     {newestOnly && (
-      <button type="button" className="btn btn-link btn-sm org-thread-earlier-answers" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" onClick={compact!.onShowAll}>
+      <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" onClick={compact!.onShowAll}>
         {others} earlier {others === 1 ? 'answer' : 'answers'}
-      </button>
+      </DisclosureButton>
     )}
     <ol className="org-thread-entries" data-testid="org-thread-entries">
       {rows.map((row) => {

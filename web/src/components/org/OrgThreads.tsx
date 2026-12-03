@@ -433,7 +433,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           ))}
         </ol>
       )}
-      {count > 0 && (
+      {/* Compact above a chat with its "N earlier answers" line, which opens the card whole: the fold
+          gives way to the answer's lines (thread-reply-entries.tsx; 2026-12-03 review). */}
+      {count > 0 && !(compact && entries.length > 1) && (
         <DisclosureButton expanded={open} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={`${domId}-conversation`} onClick={toggleOpen}>
           {drawn ? (open ? 'Hide earlier' : 'Earlier') : open ? 'Hide the conversation' : 'Conversation'} · <span data-testid="org-thread-count">{count} {count === 1 ? 'message' : 'messages'}</span>{acked > 0 && <span data-testid="org-thread-count-acked">{`, ${acked} acknowledged`}</span>}
         </DisclosureButton>

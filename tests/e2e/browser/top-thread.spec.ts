@@ -34,6 +34,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { pinPageFlags } from './page-flags'
+import { fadedOverFirstLine } from './top-word-fade'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -333,6 +334,8 @@ test('a card cut off in the top fades at its end, and Show all opens it whole in
   await expect(top.locator('[data-clipped="true"]').first()).toBeVisible()
   const mask = await top.locator('[data-clipped="true"]').first().evaluate((el) => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage)
   expect(mask).toContain('linear-gradient')
+  // Never over the first line of its words (top-word-fade.ts).
+  await expect.poll(() => fadedOverFirstLine(top)).toEqual([])
   await expect(top.getByTestId('top-thread-whole')).toBeVisible()
   await shot(page, '8-clipped', detail)
   // Show all: the side bar opens on the Threads, brings the card into view and marks it; the top,
