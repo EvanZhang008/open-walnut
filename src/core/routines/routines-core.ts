@@ -575,7 +575,7 @@ export async function listRoutineExecutors(): Promise<Record<string, unknown>> {
   const config = await getConfig();
   // Each machine once, enabled ones only; a routine already on another row keeps it (RoutineForm).
   const { pickableHosts } = await import('../hosts/joined-twins.js');
-  const hosts = pickableHosts(config.hosts ?? {}, config.net).map(([alias, def]) => ({
+  const hosts = pickableHosts(config.hosts ?? {}, config.net, config).map(([alias, def]) => ({
     value: alias,
     label: (def as { label?: string })?.label ?? alias,
   }));
@@ -618,7 +618,7 @@ export async function draftRoutineFromText(text: unknown): Promise<{ draft: unkn
   } catch { /* degrade to no suggestions rather than failing the draft */ }
   const { pickableHosts } = await import('../hosts/joined-twins.js');
   const result = await draftRoutine(text, {
-    hosts: pickableHosts(config.hosts ?? {}, config.net).map(([alias]) => alias),
+    hosts: pickableHosts(config.hosts ?? {}, config.net, config).map(([alias]) => alias),
     models: SESSION_MODELS.map((m) => m.id),
     dataTools,
   });

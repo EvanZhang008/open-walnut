@@ -8,6 +8,7 @@
  * through the same code.
  */
 
+import { isOwnRowNow } from './this-machine-row.js'
 import { CLOUD_MODE, IS_DEMO, IS_EPHEMERAL } from '../../constants.js'
 import { demoIsolationInput, isDemoLiftedHost } from '../../providers/demo-remote-host.js'
 import { foundHostWaitingNote } from './found-hosts.js'
@@ -126,6 +127,9 @@ export async function connectHostNow(host: string, opts: { deadlineMs?: number; 
   if (isFollower()) return refuse(409, 'a cloud replica cannot connect to hosts; run this on the primary')
   const def = await configHostDef(host)
   if (!def) return refuse(404, `Unknown host: ${host}`)
+  // The leading machine's own row is this machine: nothing to connect to, and nothing that waits on a connect (the start
+  // gate and a session's Retry go on as for `__local__`; link.ts answers the row with this machine's own daemon).
+  if (await isOwnRowNow(host)) return refuse(409, `${def.label ?? host} is this computer: Walnut needs no connection to it`, 'host_this_computer')
   // The link's dial gate (link.ts dialRefusal), in the button's words. A found host waits for the
   // person's yes on Remote Hosts (found-hosts.ts): no dial before it. A host turned off: the warmup
   // would skip it silently and the button would look dead.

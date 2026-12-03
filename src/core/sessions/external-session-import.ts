@@ -270,7 +270,9 @@ async function scanTargets(excludedCwds: Record<string, string[]>): Promise<{ sc
     const config = await getConfig();
     const { joinedTwins } = await import('../hosts/joined-twins.js');
     const twins = new Set(joinedTwins(config.hosts ?? {}, config.net).map((t) => t.alias));
-    for (const [name, entry] of Object.entries(config.hosts ?? {})) {
+    const { withoutOwnRows } = await import('../hosts/this-machine-row.js');
+    // Not the leading machine's own row: it is this machine, scanned as `__local__` above.
+    for (const [name, entry] of withoutOwnRows(config, Object.entries(config.hosts ?? {}))) {
       // A disabled host is hidden from the UI; don't scan it either.
       if (entry && entry.enabled === false) continue;
       // A machine found in ~/.ssh/config that joined since is one machine: only its

@@ -48,6 +48,7 @@ import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import { getConfig } from '../core/config-manager.js'
 import { knownHost } from '../core/hosts/known-host.js'
+import { hostsWithoutOwn } from '../core/hosts/this-machine-row.js'
 import { daemonTwinsReadyWithin, onDaemonTwinsChange } from '../core/hosts/daemon-twins.js'
 import { ExposeSupervisor, PROBE_TIMEOUT_MS, nodeSpawn, resolveRun, type SupervisorDeps } from '../core/expose/supervisor.js'
 import { answerTunnelProbe, httpProbe, probeAnswer } from '../core/expose/probe.js'
@@ -320,7 +321,7 @@ export function startExposeRuntime(opts: ExposeRuntimeOptions): ExposeRuntime {
       // Stopped while it waited (a restart soon after the start): start nothing a stopped runtime would leave behind.
       if (stopped) return status()
     }
-    const placed = exposePlacement(cfg.run_on, def, config?.hosts, config?.net)
+    const placed = exposePlacement(cfg.run_on, def, config ? hostsWithoutOwn(config) : undefined, config?.net)
     if (placed.where === 'host') {
       // Named as the person knows the machine (core/hosts/known-host.ts).
       const label = config ? (await knownHost(placed.hostKey, config).catch(() => null))?.label ?? placed.label : placed.label

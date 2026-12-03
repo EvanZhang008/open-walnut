@@ -28,6 +28,7 @@
  * take care find it").
  */
 
+import { withoutOwnRows } from '../../core/hosts/this-machine-row.js'
 import os from 'node:os'
 import { thisMachineLabel } from '../../core/own-machine.js'
 import path from 'node:path'
@@ -119,7 +120,8 @@ function pathOrigin(p: string): 'mac' | 'linux' | null {
 async function otherHosts(sessionHost: string | undefined, p: string, withLocal = !!sessionHost): Promise<Array<{ key?: string; name: string }>> {
   const config = await getConfig()
   const { runsSessions } = await import('../../core/server-role.js')
-  const remotes = Object.entries(config.hosts ?? {})
+  // Not the leading machine's own row: it is this machine, asked as `local` below (hosts/this-machine-row.ts).
+  const remotes = withoutOwnRows(config, Object.entries(config.hosts ?? {}))
     .filter(([key, def]) => key !== sessionHost && def?.hostname && def.enabled !== false)
     .map(([key, def]) => ({ key, name: hostDisplayName(key, def.label) }))
   // A box where no session runs (the companion) holds none of their files (linkPathsExist answers nothing there anyway).

@@ -36,6 +36,7 @@
  * DoorDaemonRefusal with nothing sent, at the dial or at the send. The door never lets a leader it
  * knows is stale act, though such a machine had no door before and got today's daemon link answer.
  */
+import { isOwnHostRow } from '../leader/switch/own-host-row.js'
 import type { DaemonCommandResult, DaemonConnection } from '../../providers/daemon-connection.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
 import { HostRequestNotSent, requestNotSent } from '../session-channel/leader-links.js'
@@ -226,8 +227,11 @@ export async function doorDaemonLink(host: string): Promise<DoorDaemonLink | nul
   if (!call || !(await doorDaemonCallsOn())) return null
   // The dial gate, as link() asks it: the door never reaches a host Walnut would not dial.
   const [{ getConfig }, { dialRefusal }] = await Promise.all([import('../config-manager.js'), import('./link.js')])
-  const hosts = (await getConfig()).hosts ?? {}
+  const config = await getConfig()
+  const hosts = config.hosts ?? {}
   if (!Object.hasOwn(hosts, host) || dialRefusal(hosts[host])) return null
+  // The leading machine's own row has no door to speak through: link() answers it with this machine's own daemon.
+  if (isOwnHostRow(config, host)) return null
   // Asked before any frame: a machine that may not act is refused here, and sends nothing.
   const standing = await callerStanding(host)
   if (!standing) return null

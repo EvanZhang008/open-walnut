@@ -62,6 +62,11 @@ export interface HostWarmupCandidate {
   discovered?: boolean
   enabled?: boolean
   /**
+   * The row is the machine this server runs on (leader/switch/own-host-row.ts, via this-machine-row.ts): the leader's
+   * own row a switch left in its config. Never dialled, never warmed, never retried; it reads skipped.
+   */
+  own?: boolean
+  /**
    * Walnut keeps something running there with no click: its Walnut server (the person's
    * switch, or this computer's tunnel placed on it). A host known only from ~/.ssh/config
    * is dialled like a configured one then, or the server there never starts (2026-11-02:
@@ -420,6 +425,8 @@ export class HostWarmup {
   /** '' = eligible. Only host-intrinsic reasons live here. */
   private skipReason(host: HostWarmupCandidate, explicit: boolean): HostWarmupState | '' {
     if (host.key === '__local__') return 'skipped'
+    // The leading machine's own row (this-machine-row.ts): this machine, never dialled, whoever asks (even a person's Connect).
+    if (host.own === true) return 'skipped'
     if (host.enabled === false) return 'skipped'
     // ~/.ssh/config entries the user never asked Walnut to manage — unless the
     // user is asking right now, for this one, or Walnut runs a server there.

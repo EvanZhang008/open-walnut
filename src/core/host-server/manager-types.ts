@@ -303,6 +303,12 @@ export interface ManagerDeps {
    * daemon names the same id is this computer (manager.ts onThisMachine). Absent or null: no row is known so.
    */
   ownMachineId?(): Promise<string | null>
+  /**
+   * The rows of config.hosts that are this server's own machine (hosts/this-machine-row.ts ownRowsNow): the leader's own
+   * row a switch left in its config. Such a row never dials, so no daemon link ever says it is this computer; the
+   * manager reads it as this computer from this alone (manager.ts reconcileOnce). Absent: no row is.
+   */
+  ownRows?(): Promise<string[]>
   /** The root on the host (WALNUT_HOST_SERVER_ROOT; default HOST_ROOT). */
   hostRoot?: string
   /**

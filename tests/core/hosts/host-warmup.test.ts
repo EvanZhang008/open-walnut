@@ -99,6 +99,24 @@ describe('HostWarmup', () => {
     expect(snap['devbox'].state).toBe('done');
   });
 
+  it('never dials the leading machine\'s own row, whoever asks (startup, resweep, a failed connect, a person\'s kick)', async () => {
+    // leader/switch/own-host-row.ts: after a switch the new leader's config keeps a row for its own machine.
+    const connect = trackingConnect(10);
+    warmup = new HostWarmup({
+      startupDelayMs: 1, paceMs: 1, resweepIntervalMs: 60_000, log: silent,
+      listHosts: async () => [host('cloud-box', { own: true, standing: true }), host('devbox')],
+      connect: connect.fn, isConnected: () => false,
+    });
+    warmup.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await warmup.kick('cloud-box');
+    warmup.connectFailed('cloud-box', 'ssh: connect to host cloud-box port 22: Connection refused');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(connect.order).toContain('devbox');
+    expect(connect.order).not.toContain('cloud-box');
+    expect(warmup.snapshot()['cloud-box'].state).toBe('skipped');
+  });
+
   it('dials a host known only from ~/.ssh/config when Walnut runs a server there', async () => {
     // 2026-11-02: Auto placed the tunnel on a discovered dev box, nothing dialled it, and the
     // address went dark as soon as the Mac slept.

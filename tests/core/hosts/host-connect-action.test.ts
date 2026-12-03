@@ -9,11 +9,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import express from 'express'
 import request from 'supertest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { OWN_ROW_ON, asMachine } from '../../helpers/own-row-machine.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants())
 
 const dc = vi.hoisted(() => ({
   phase: 'reconnecting' as string,
+  /** Config keys beside the hosts (a leader's own row needs the experiment and leader_switch). */
+  extra: {} as Record<string, unknown>,
   clearDaemonFailureCache: vi.fn(),
   cancelReconnectBackoff: vi.fn(() => true),
   joined: null as Promise<void> | null,
@@ -33,7 +36,7 @@ vi.mock('../../../src/providers/daemon-connection.js', async (orig) => ({
 }))
 vi.mock('../../../src/core/config-manager.js', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  getConfig: async () => ({ hosts: { devbox: { hostname: 'devbox.example.com', user: 'alice', label: 'Dev box' }, offbox: { hostname: 'off.example.com', enabled: false } } }),
+  getConfig: async () => ({ hosts: { devbox: { hostname: 'devbox.example.com', user: 'alice', label: 'Dev box' }, offbox: { hostname: 'off.example.com', enabled: false }, 'cloud-box': { hostname: 'cloud-box.example.com', label: 'Cloud box' } }, ...dc.extra }),
 }))
 const reset = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/core/hosts/host-readiness.js', async (orig) => ({
@@ -45,6 +48,7 @@ vi.mock('../../../src/core/hosts/host-readiness.js', async (orig) => ({
 const action = await import('../../../src/core/hosts/host-connect-action.js')
 
 beforeEach(() => {
+  dc.extra = {}
   dc.phase = 'reconnecting'
   dc.joined = null
   for (const f of [dc.clearDaemonFailureCache, dc.cancelReconnectBackoff, dc.reconnectHostNow, dc.getDaemonConnection, reset]) f.mockClear()
@@ -130,5 +134,30 @@ describe('redialAfterWake', () => {
   it('with warmup disabled the failure cache is kept: clearing it alone hid the failure while nothing redialled', () => {
     action.redialAfterWake('devbox')
     expect(dc.clearDaemonFailureCache).not.toHaveBeenCalled()
+  })
+})
+
+
+describe('connectHostNow on the leading machine\'s own row', () => {
+  // After a leader switch the new leader's config keeps a row for its own machine (leader/switch/own-host-row.ts).
+  it('is refused as "this computer": nothing dials, nothing is cleared, no connect waits', async () => {
+    dc.extra = OWN_ROW_ON
+    await asMachine('machine-b', async () => {
+      const r = await action.connectHostNow('cloud-box', { deadlineMs: 1_000 })
+      expect(r.httpStatus).toBe(409)
+      expect(r.body).toMatchObject({ code: 'host_this_computer', error: 'Cloud box is this computer: Walnut needs no connection to it' })
+      expect(dc.reconnectHostNow).not.toHaveBeenCalled()
+      expect(dc.getDaemonConnection).not.toHaveBeenCalled()
+      expect(dc.clearDaemonFailureCache).not.toHaveBeenCalled()
+    })
+  })
+
+  it('is dialled as before with the experiment off, and on another machine', async () => {
+    dc.joined = Promise.resolve()
+    dc.extra = { ...OWN_ROW_ON, experimental: { switchable_leader: false } }
+    await asMachine('machine-b', async () => { expect((await action.connectHostNow('cloud-box')).httpStatus).toBe(200) })
+    dc.extra = OWN_ROW_ON
+    await asMachine('machine-a', async () => { expect((await action.connectHostNow('cloud-box')).httpStatus).toBe(200) })
+    expect(dc.reconnectHostNow).toHaveBeenCalledTimes(2)
   })
 })

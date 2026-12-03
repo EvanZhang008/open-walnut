@@ -23,6 +23,7 @@ import { MaskedValueError, maskSecretShapes, restoreMaskedSecrets } from '../../
 import { getExposeProvider, listExposeProviders } from '../../core/expose/registry.js'
 import { RUN_ON_HERE, exposePlaces, exposePlacement, validRunOn, type ExposePlace } from '../../core/expose/placement.js'
 import { knownHost } from '../../core/hosts/known-host.js'
+import { hostsWithoutOwn } from '../../core/hosts/this-machine-row.js'
 import type { Config } from '../../core/types.js'
 import { emitConfigChanged } from '../../core/config-broadcast.js'
 import { EXPOSE_PROVIDER_ID } from '../../core/expose/types.js'
@@ -72,13 +73,15 @@ exposeRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     const providers = listExposeProviders(cfg.command)
     const providerId = cfg.provider ?? providers[0]?.id ?? null
     const def = providerId ? getExposeProvider(providerId, cfg.command) : null
-    const placed = exposePlacement(cfg.run_on, def, config.hosts, config.net)
+    // Without the leading machine's own row: a pick of it, or a pattern naming it, runs the tunnel here (hosts/this-machine-row.ts).
+    const hosts = hostsWithoutOwn(config)
+    const placed = exposePlacement(cfg.run_on, def, hosts, config.net)
     const placedOn = placed.where === 'host' ? placed.hostKey : RUN_ON_HERE
     res.json({
       status: getExposeRuntime()?.status() ?? offStatus(),
       providers,
       // Where it can run (a host the provider names as always on, and here); empty: here only.
-      places: await placesAsKnown(exposePlaces(cfg.run_on, def, config.hosts, config.net), config, placedOn),
+      places: await placesAsKnown(exposePlaces(cfg.run_on, def, hosts, config.net), config, placedOn),
       settings: {
         enabled: cfg.enabled === true,
         provider: cfg.provider ?? null,
@@ -108,7 +111,7 @@ exposeRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
       res.status(400).json({ error: 'provider is a provider id' })
       return
     }
-    if (body.run_on !== undefined && !validRunOn(body.run_on, (await getConfig()).hosts)) {
+    if (body.run_on !== undefined && !validRunOn(body.run_on, hostsWithoutOwn(await getConfig()))) {
       res.status(400).json({ error: 'run_on is "here", a host in config.yaml, or null' })
       return
     }

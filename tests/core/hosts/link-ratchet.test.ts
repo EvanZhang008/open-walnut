@@ -33,6 +33,12 @@
  * `hostHasSshRoute`, `sshDestination`, `sshTargetOf`, `resolveTerminalRoute`, `hostRouteFields`),
  * says in DOOR_STOP how a door row stops there, and the stop it names is read in its source. A new
  * one fails until it says so. The behaviour itself: tests/core/hosts/door-row-never-dialed.test.ts.
+ *
+ * And the leading machine's own row is never dialled or managed (leader/switch/own-host-row.ts,
+ * hosts/this-machine-row.ts): a leader switch leaves `hosts.<its own host_key>` in the new leader's config for the
+ * switch back, and a part that walks `config.hosts` to dial, warm, install, probe or count its rows must leave that row
+ * out. Every file that walks `config.hosts` is in OWN_ROW_AWARE (and uses the one rule, read in its source) or in
+ * WALKS_NO_DIAL (with why it dials and manages nothing). A new walk fails until it says which.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -319,5 +325,163 @@ describe('link ratchet', () => {
     } finally {
       fs.rmSync(path.dirname(tmp), { recursive: true, force: true })
     }
+  })
+})
+
+
+// ---- the leading machine's own row: never dialled, never managed -------------------------------------------------
+
+/** What a file that walks `config.hosts` asks to leave the own row out: the one rule (own-host-row.ts) or a shape of it (this-machine-row.ts). */
+const OWN_ROW_RULE = /\b(isOwnHostRow|ownHostRowsOf|ownRowsOf|ownRowsNow|isOwnRowNow|withoutOwnRows|hostsWithoutOwn)\b/
+
+/** Files that walk `config.hosts` to dial, warm, install, probe, count or offer its rows, and so ask the rule. */
+const OWN_ROW_AWARE: Record<string, string> = {
+  'src/web/server.ts': 'the warmup lists the row as own (skipped), the daemons list leaves it out, a tunnel provider change kicks no own row',
+  'src/core/hosts/host-status.ts': 'listStatusHosts, which the host.down gauge, the diagnostics probes, the fix record and the fleet read, leaves it out',
+  'src/core/hosts/host-connect-action.ts': 'a person\'s Connect on it is refused as "this computer", and the start gate and a retry go on as for `__local__`',
+  'src/core/hosts/joined-twins.ts': 'pickableHosts leaves it out of every list a person or a collector picks from',
+  'src/core/hosts/ssh-cert-expiry-alert.ts': 'this machine signs in to no ssh door of its own',
+  'src/core/hosts/found-host-alert.ts': 'a found-host card is never raised for it',
+  'src/core/host-server/index.ts': 'reconcileAllHostServers names it so the manager gives it the this-computer view, and the tunnel is never placed on it',
+  'src/core/routines/clock-placement.ts': 'a clock it held before the switch is taken back by this server',
+  'src/core/sessions/external-session-import.ts': 'the import scan reads this machine as `__local__`',
+  'src/core/sessions/host-lost.ts': 'it is this machine: never gone, never an "other host"',
+  'src/web/routes/files-locate.ts': 'this machine is asked as local',
+  'src/web/routes/console-v1.ts': 'the phone lists this machine once',
+  'src/web/routes/system.ts': 'the daemons list leaves it out',
+  'src/web/terminal/dtach-lifecycle.ts': 'its sockets are swept as the local ones, never over ssh to itself',
+  'src/core/hosts/this-machine-row.ts': 'the helpers themselves',
+}
+
+/** Files that walk `config.hosts` and dial or manage nothing with the row, and why. */
+const WALKS_NO_DIAL: Record<string, string> = {
+  'src/commands/demo-ssh-masters.ts': 'the Demo\'s own fixture hosts',
+  'src/commands/ephemeral-snapshot.ts': 'turns tunnel flags off in a snapshot copy of the config',
+  'src/core/companion-sessions.ts': 'labels in the companion\'s config copy',
+  'src/core/diagnostics/local-probes.ts': 'a count for diagnostics',
+  'src/core/expose/placement.ts': 'pure: every caller passes hostsWithoutOwn (read below)',
+  'src/core/hosts/cloud-box-host.ts': 'finds the cloud box row',
+  'src/core/hosts/fleet-cache.ts': 'the fleet cache\'s own store keys',
+  'src/core/hosts/found-host-offer.ts': 'offers found rows waiting for a yes: an offer dials nothing',
+  'src/core/hosts/found-hosts.ts': 'merges rows found in ~/.ssh/config: no dial',
+  'src/core/hosts/host-fixture.ts': 'a test fixture\'s own rows',
+  'src/core/hosts/known-host.ts': 'a fingerprint of the rows',
+  'src/core/human-inbox/credential-ask.ts': 'matches every existing alias or label in a renewal sentence',
+  'src/core/leader/switch/switch-host-needs.ts': 'reads each row by its machine (machineOfHost) for the switch\'s needs: the row stays for the switch back',
+  'src/core/leader/switch/switch-link.ts': 'a switch\'s begin refusal checks the standby host is a configured row (beginRefusal needs the own row)',
+  'src/core/leader/switch/witness-transport.ts': 'matches the host a witness names against the rows',
+  'src/core/net/net-hosts.ts': 'the joined rows themselves',
+  'src/core/net/net-mac.ts': 'the joined rows themselves',
+  'src/core/net/net-rows.ts': 'the joined rows themselves',
+  'src/core/observability/bug-report.ts': 'a bug report lists every row as it is',
+  'src/core/plugins/backend-forward.ts': 'labels only',
+  'src/core/plugins/plugin-hosts.ts': 'a plugin names a row from the config; its work goes through link(), which answers the own row with this machine\'s daemon',
+  'src/core/replication/config-allowlist.ts': 'which keys of the config copy travel',
+  'src/core/replication/search-replica.ts': 'a change key of the keep settings',
+  'src/core/routines/executors/claude-code.ts': 'names the configured hosts in an error',
+  'src/core/self-repair/host-fix-record.ts': 'disabled rows; its failures come from listStatusHosts, which leaves the own row out',
+  'src/core/session-channel/leader-issue.ts': 'the keys a door lets in: the own row is a door row like any other',
+  'src/core/session-channel/switch.ts': 'reads each row\'s runs_sessions flag',
+  'src/core/session-projection.ts': 'labels only',
+  'src/core/session-service-preview.ts': 'matches a preview URL against the rows and the names their machines give',
+  'src/core/sessions/mobile-launch.ts': 'reserved alias names; the picker list is pickableHosts with the config',
+  'src/core/sessions/subscription-limits.ts': 'reads a file of limits by host',
+  'src/core/transfer/transfer.ts': 'checks a named target exists',
+  'src/core/usage/session-budget.ts': 'asks the connected daemons only: a row that never connects is never asked',
+  'src/providers/host-link-ledger.ts': 'a ledger file\'s own host keys',
+  'src/providers/service-launcher-flag.ts': 'a service offer is a config rule between rows, no dial',
+  'src/web/routes/browser-pair.ts': 'lists the tunnels of servers running on rows: the own row\'s view is never running',
+  'src/web/routes/config.ts': 'validates a config write and compares its host server keys',
+  'src/web/routes/host-servers.ts': 'lists every row with its view: the own row\'s view says this computer',
+  'src/web/routes/hosts-net.ts': 'the joined rows themselves',
+  'src/web/routes/leader-hosts.ts': 'the page\'s own row facts (own-host-row.ts)',
+  'src/web/routes/test-host-fixture.ts': 'a test fixture\'s own rows',
+}
+
+/** Files under src/ that walk `config.hosts` (Object.entries / keys / values / for-in over an expression naming `hosts`). */
+function hostWalks(): string[] {
+  const out: string[] = []
+  for (const file of sourceFiles(path.join(repoRoot, 'src'))) {
+    const text = fs.readFileSync(file, 'utf8')
+    if (!/hosts/.test(text)) continue
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    let walks = false
+    const names = (e: ts.Node) => /\bhosts(Cfg|Config)?\b/.test(e.getText(sf))
+    const visit = (n: ts.Node): void => {
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression)
+        && n.expression.expression.text === 'Object' && ['entries', 'keys', 'values'].includes(n.expression.name.text)
+        && n.arguments[0] && names(n.arguments[0])) walks = true
+      if (ts.isForInStatement(n) && names(n.expression)) walks = true
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+    if (walks) out.push(path.relative(repoRoot, file).split(path.sep).join('/'))
+  }
+  return out.sort()
+}
+
+describe('the leading machine\'s own row is never dialled or managed', () => {
+  const walks = hostWalks()
+  const read = (f: string) => fs.readFileSync(path.join(repoRoot, f), 'utf8')
+
+  it('every walk over config.hosts says what it does with the own row', () => {
+    const unsaid = walks.filter((f) => !(f in OWN_ROW_AWARE) && !(f in WALKS_NO_DIAL))
+    expect(unsaid, 'A file walks config.hosts. After a leader switch the new leader\'s config holds a row for its OWN machine '
+      + '(leader/switch/own-host-row.ts): a part that dials, warms, installs on, probes or counts its rows must leave that row out '
+      + '(withoutOwnRows / ownRowsOf in core/hosts/this-machine-row.ts, which ask the one rule). List the file in OWN_ROW_AWARE when it does, '
+      + 'or in WALKS_NO_DIAL with why it dials and manages nothing.').toEqual([])
+    expect(Object.keys(OWN_ROW_AWARE).filter((f) => !walks.includes(f)), 'Remove these from OWN_ROW_AWARE: they no longer walk config.hosts.').toEqual([])
+    expect(Object.keys(WALKS_NO_DIAL).filter((f) => !walks.includes(f)), 'Remove these from WALKS_NO_DIAL: they no longer walk config.hosts.').toEqual([])
+    expect(Object.keys(OWN_ROW_AWARE).filter((f) => f in WALKS_NO_DIAL)).toEqual([])
+  })
+
+  it('an aware file really asks the one rule, and says why', () => {
+    const silent = Object.keys(OWN_ROW_AWARE).filter((f) => !OWN_ROW_RULE.test(read(f)))
+    expect(silent, 'These files are listed as asking the own-row rule but do not (src/core/hosts/this-machine-row.ts).').toEqual([])
+    expect(Object.entries({ ...OWN_ROW_AWARE, ...WALKS_NO_DIAL }).filter(([, why]) => !why.trim()).map(([f]) => f)).toEqual([])
+  })
+
+  it('there is one predicate: nothing outside own-host-row.ts decides which row is this machine', () => {
+    // The rule reads leader_switch.machines for this machine's host_key; a second reader of it that matches rows would be a second rule.
+    const readers = sourceFiles(path.join(repoRoot, 'src/core/hosts')).concat(sourceFiles(path.join(repoRoot, 'src/core/host-server')))
+      .filter((f) => /\bhostKey\b[^\n]*\bleader_switch\b|\bleader_switch\b[^\n]*\bhost_key\b|machines\.find\(/.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.relative(repoRoot, f).split(path.sep).join('/'))
+    expect(readers, 'Ask isOwnHostRow / ownHostRowsOf (leader/switch/own-host-row.ts) instead of reading leader_switch.machines here.').toEqual([])
+  })
+
+  it('every pickableHosts call names the config its rows came from, so the own row is left out', () => {
+    const bare = sourceFiles(path.join(repoRoot, 'src')).flatMap((file) => {
+      const f = path.relative(repoRoot, file).split(path.sep).join('/')
+      if (f === 'src/core/hosts/joined-twins.ts') return []
+      const text = fs.readFileSync(file, 'utf8')
+      if (!/pickableHosts\(/.test(text)) return []
+      const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+      const hits: string[] = []
+      const visit = (n: ts.Node): void => {
+        if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'pickableHosts' && n.arguments.length < 3) hits.push(`${f}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`)
+        ts.forEachChild(n, visit)
+      }
+      visit(sf)
+      return hits
+    })
+    expect(bare, 'pickableHosts(hosts, net, config): pass the config the rows came from, which leaves the leader\'s own row out.').toEqual([])
+  })
+
+  it('the tunnel is placed from hosts without the own row, wherever it is read', () => {
+    for (const f of ['src/web/routes/expose.ts', 'src/web/expose-runtime.ts', 'src/core/host-server/index.ts']) {
+      const text = read(f)
+      const calls = text.match(/exposePlace(?:ment|s)\(([^)]*)\)/g) ?? []
+      expect(calls.length, f).toBeGreaterThan(0)
+      for (const c of calls) expect(/hostsWithoutOwn|[ (]hosts,/.test(c), `${f}: ${c}`).toBe(true)
+      expect(text, f).toMatch(/hostsWithoutOwn/)
+    }
+  })
+
+  it('the link, the warmup and the manager each stop at the own row', () => {
+    expect(read('src/core/hosts/link.ts')).toMatch(/isOwnHostRow\(config, key\)/)
+    expect(read('src/core/hosts/link.ts')).toMatch(/if \(target === 'own'\) return dc\.getDaemonConnection\(LOCAL_LINK, \{ hostname: LOCAL_LINK \}\)/)
+    expect(read('src/core/hosts/host-warmup.ts')).toMatch(/if \(host\.own === true\) return 'skipped'/)
+    expect(read('src/web/server.ts')).toMatch(/\.\.\.\(isOwn \? \{ own: true \} : \{\}\)/)
+    expect(read('src/core/host-server/manager.ts')).toMatch(/deps\.ownRows\?\.\(\)[^\n]*includes\(hostKey\)\) return asThisComputer\(/)
   })
 })

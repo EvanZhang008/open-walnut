@@ -22,6 +22,7 @@
  */
 import os from 'node:os';
 import { hostWords, isOwnMachineHost } from '../own-machine.js';
+import { isOwnRowNow, withoutOwnRows } from '../hosts/this-machine-row.js';
 import { AWAKE_TICK_MS, AwakeDownClock } from '../../providers/awake-down-clock.js';
 import type { SessionRecord } from '../types.js';
 import { daemonDialsClosed } from '../../providers/daemon-dial-gate.js';
@@ -91,7 +92,9 @@ async function realFacts(): Promise<GoneFacts> {
     awakeDownMs: (host) => dc.getDaemonDisconnectedAwakeMs(host),
     uptimeMs: () => sinceBoot.sample(Date.now()),
     otherHosts: async (host) => {
-      const hosts = Object.entries((await getConfig()).hosts ?? {})
+      const config = await getConfig();
+      // Not the leading machine's own row: it never connects and is no other machine (hosts/this-machine-row.ts).
+      const hosts = withoutOwnRows(config, Object.entries(config.hosts ?? {}))
         .filter(([name, def]) => name !== host && (def as { enabled?: boolean } | undefined)?.enabled !== false);
       return { configured: hosts.length, connected: hosts.filter(([name]) => !!dc.getConnectedDaemonConnection(name)).length };
     },
@@ -109,6 +112,8 @@ async function realFacts(): Promise<GoneFacts> {
  */
 export async function hostGone(host: string | null | undefined, opts: { target?: string | null; now?: number } = {}): Promise<HostGone> {
   if (isOwnMachineHost(host)) return { gone: false, why: 'it is this machine' };
+  // The leading machine's own row is this machine too: its work runs through this machine's own daemon (link.ts).
+  if (await isOwnRowNow(String(host))) return { gone: false, why: 'it is this machine' };
   const now = opts.now ?? Date.now();
   const words = hostWords(host);
   // The facts this server already holds first: a dial costs up to HOST_LOST_PROBE_MS.

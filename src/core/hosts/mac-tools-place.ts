@@ -96,7 +96,7 @@ export function defaultMacHostsDeps(): MacHostsDeps {
     hosts: async () => {
       const [{ getConfig }, { pickableHosts }] = await Promise.all([import('../config-manager.js'), import('./joined-twins.js')]);
       const config = await getConfig();
-      return pickableHosts(config.hosts ?? {}, config.net) as Array<[string, { cloud_box?: unknown; label?: unknown }]>;
+      return pickableHosts(config.hosts ?? {}, config.net, config) as Array<[string, { cloud_box?: unknown; label?: unknown }]>;
     },
     tags: async (host) => {
       const { readHostCapabilities } = await import('./capability-reader.js');

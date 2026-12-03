@@ -359,7 +359,7 @@ export async function hostLoads(opts: { hosts?: string[]; cloudBox?: boolean } =
   const config = await getConfig();
   // Each machine once (hosts/joined-twins.ts): the Move to host menu reads this list.
   const { pickableHosts } = await import('./joined-twins.js');
-  const entries = pickableHosts(config.hosts ?? {}, config.net).filter(([, h]) => opts.cloudBox === true || !h.cloud_box);
+  const entries = pickableHosts(config.hosts ?? {}, config.net, config).filter(([, h]) => opts.cloudBox === true || !h.cloud_box);
   const names = opts.hosts ?? [LOCAL, ...entries.map(([k]) => k)];
   // Each host's numbers are asked first, so their probes run while the sessions are judged
   // below: the answer waits for the slower of the two, never their sum (loadOf never rejects).

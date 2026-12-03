@@ -383,6 +383,15 @@ describe('a clock on a host that is not connected', () => {
     expect(back.state.clockReturned).toEqual({ host: HOST, fromMs: slot(1), beforeMs: slot(1) })
   })
 
+  it('a clock held by the leading machine\'s own row (a host before the switch, never connected now) comes back at once, whatever its session reads', async () => {
+    // leader/switch/own-host-row.ts: the row is this machine, which the server runs; nothing there will answer.
+    const state = makeState()
+    const job = await stranded(state)
+    expect(await takeBackStrandedClocks(serviceOf(state), await jobs(state), away('error'))).toEqual([])
+    expect(await takeBackStrandedClocks(serviceOf(state), await jobs(state), { ...away('error'), ownRows: async () => new Set([HOST]) })).toEqual([job.id])
+    expect((await jobOf(state, job.id))!.state.clockHost).toBeUndefined()
+  })
+
   it('comes back when the routine stops qualifying (now main-agent, a cron only croner reads); a paused one stays', async () => {
     const state = makeState()
     const a = await stranded(state)

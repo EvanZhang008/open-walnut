@@ -10,6 +10,7 @@ import { buildHostStatus, daemonUpdateSentence, listStatusHosts, type HostDef } 
 import { DAEMON_CONNECT_STEPS, describeConnectPhase } from '../../../src/core/sessions/host-connect-hint.js';
 import type { DaemonConnectPhase, DaemonConnectState } from '../../../src/providers/daemon-connection.js';
 import type { Config } from '../../../src/core/types.js';
+import { OWN_ROW_ON, asMachine } from '../../helpers/own-row-machine.js';
 
 const AT = new Date('2026-09-14T09:00:00Z').getTime();
 
@@ -234,6 +235,16 @@ describe('listStatusHosts', () => {
 
   it('answers empty for a config with no hosts at all', () => {
     expect(listStatusHosts({} as Config)).toEqual([]);
+  });
+
+  it('leaves out the leading machine\'s own row (never unreachable: it is this machine), and only with the experiment on', async () => {
+    const hosts = { devbox: { hostname: 'devbox.example.test' }, 'cloud-box': { hostname: 'cloud-box.example.test' } };
+    const keys = (extra: Record<string, unknown>) => listStatusHosts({ hosts, ...extra } as unknown as Config).map((h) => h.key);
+    await asMachine('machine-b', () => {
+      expect(keys(OWN_ROW_ON)).toEqual(['devbox']);
+      expect(keys({ ...OWN_ROW_ON, experimental: { switchable_leader: false } })).toEqual(['devbox', 'cloud-box']);
+    });
+    await asMachine('machine-a', () => { expect(keys(OWN_ROW_ON)).toEqual(['devbox', 'cloud-box']); });
   });
 });
 

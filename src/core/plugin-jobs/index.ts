@@ -21,6 +21,7 @@ import { semanticLaneDecision } from '../search/semantic-default.js'
 import { createJobBundler } from './bundle.js'
 import { createPluginJobsManager, jobsVerdict, LOCAL_HOST, type JobPlugin, type JobsHost, type PluginJobsManager } from './manager.js'
 import { forwardJobRoute, JobRouteError, type JobRouteRequest, type JobRouteResponse } from './serve.js'
+import { asLocalIfOwn } from '../hosts/this-machine-row.js'
 
 let manager: PluginJobsManager | null = null
 let unsubscribe: (() => void) | null = null
@@ -46,7 +47,8 @@ async function jobPlugins(waitMs: number): Promise<JobPlugin[] | null> {
     state: s.state,
     jobs: s.jobs,
     config: { ...((config.plugins?.[s.id] ?? {}) as Record<string, unknown>) },
-    runOn: config.plugin_jobs?.[s.id]?.run_on?.trim() || LOCAL_HOST,
+    // The leading machine's own row is this machine: its jobs run on this computer's daemon (hosts/this-machine-row.ts).
+    runOn: asLocalIfOwn(config, config.plugin_jobs?.[s.id]?.run_on?.trim() ?? '') || LOCAL_HOST,
   }))
 }
 
@@ -110,7 +112,7 @@ export function getPluginJobsManager(): PluginJobsManager | null {
       const config = await getConfig()
       // Each machine once (a host joined twice is one choice): hosts/joined-twins.ts.
       const { pickableHosts } = await import('../hosts/joined-twins.js')
-      return pickableHosts(config.hosts ?? {}, config.net)
+      return pickableHosts(config.hosts ?? {}, config.net, config)
         .map(([key, h]) => ({ key, label: (h as { label?: string }).label?.trim() || key }))
     },
     log: (level, msg, data) => log.session[level](msg, data),

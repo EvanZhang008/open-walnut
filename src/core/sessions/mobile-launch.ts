@@ -272,7 +272,7 @@ export async function computeLaunchOptions(): Promise<LaunchOptionsResult> {
   const { joinedAliasOf, pickableHosts } = await import('../hosts/joined-twins.js');
   const hosts = [
     { alias: '', label: thisMachineLabel() },
-    ...pickableHosts(hostsCfg, config.net)
+    ...pickableHosts(hostsCfg, config.net, config)
       .filter(([alias, h]) => !reserved.has(alias) && !(h.cloud_box === true && cloudBoxRefusal()))
       .map(([alias, h]) => ({ alias, label: h.label ?? alias })),
   ];

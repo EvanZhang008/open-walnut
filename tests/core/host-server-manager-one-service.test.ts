@@ -535,9 +535,10 @@ describe('a failure never takes down a host that runs as this Walnut\'s one serv
       "'no-build'": /!service\b/,
     }
     expect(gates.map((g) => g.reason).sort()).toEqual([...Object.keys(gateWhy), "'this-computer'"].sort())
-    // A row ruled this computer: the probe said so, or its hello names this machine's id.
+    // A row ruled this computer: the config says it is the leading machine's own row (it never connects), its hello names this
+    // machine's id, or the probe said so. Each reaches takeDown through asThisComputer, which keeps a one-service host.
     const asSelf = [...src.matchAll(/\n([^\n]*)return asThisComputer\(/g)].map((x) => x[1]!.trim())
-    expect(asSelf).toEqual(['if (host?.connected && await onThisMachine(host))', 'if (self === true)'])
+    expect(asSelf).toEqual(['if ((await deps.ownRows?.().catch((): string[] => []))?.includes(hostKey))', 'if (host?.connected && await onThisMachine(host))', 'if (self === true)'])
     for (const g of gates) expect(scope(g.at).headers, g.reason).toMatch(gateWhy[g.reason]!)
     expect(src.slice(src.indexOf('async function firstOnByDefault'), src.indexOf('async function firstOnByDefault') + 600)).toContain('oneServiceHere(host)')
 

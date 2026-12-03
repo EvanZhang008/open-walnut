@@ -64,6 +64,21 @@ This Mac's row is drawn (no fleet answer yet, or a failed one: the row stays). T
 turning it off with 409 `own_host_row` (`hostsWriteRefusal`, an agent's merging write too, and the host network's
 DELETE /machines/:host, `switch-host-guard.ts`) while `leader_switch.machines` names this machine; editing its address
 stays allowed. With the experiment off, an older server (no `here.host`) or no own row, Remote Hosts is as before.
+The own row is never dialled or managed (`core/hosts/this-machine-row.ts`, asking the one rule `isOwnHostRow` in
+`own-host-row.ts`; with the experiment off no row is this machine, so nothing changes): the link layer answers it with this
+machine's own daemon (`link()` gives `__local__`; work addressed to the row, such as a project's default host, a session's
+or a trigger's, runs here and is not refused), the warmup skips it (`own`: no startup dial, no resweep, no redial, not on a
+person's kick), a person's Connect on it says "this computer" (409 `host_this_computer`) and the Start gate goes ahead as
+for a local start, `listStatusHosts` leaves it out (the `host.down` gauge, the diagnostics probes, the fix record and the
+fleet never count it unreachable), the pickers (`pickableHosts(hosts, net, config)`) and the daemons lists leave it out,
+the tunnel is placed from the hosts without it (`hostsWithoutOwn`: a pick of it, or an always-on pattern naming it, runs the
+tunnel here), a clock a host held there before the switch is taken back by this server, and the Walnut servers list reads
+it as this computer (`not-eligible`, gate reason `this-computer`, or off when its switch is off) with no connect: the
+manager takes this Walnut's follower off this machine's own daemon through `__local__` when it is linked, and the switch
+steps (`takeBackSwitchLeftovers`) already take back the one a switch left. The guard that keeps a new walk over
+`config.hosts` honest is `tests/core/hosts/link-ratchet.test.ts` (OWN_ROW_AWARE, WALKS_NO_DIAL); the rehearsal checks it
+after the switch and after the switch back (`checkOwnRowQuiet`, remote-rehearsal.ts). Not covered: a terminal or VS Code on a
+session whose recorded host is the own row still builds an ssh target for the row (a session started on it keeps that host).
 Known gaps: only the row `here.host` names folds (another row of the same machine, `old-machine-rows.ts`, stays drawn);
 a window's first paint draws it once until the first answer; a joined (net) own row folds with no address part.
 

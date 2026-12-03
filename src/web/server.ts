@@ -13,6 +13,7 @@ export { shutdownStepSuffix } from './shutdown-steps.js'
 import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } from '../providers/daemon-dial-gate.js'
 import { reopenInProcessDaemon } from '../providers/in-process-daemon.js'
 import { serverBindAddress } from './bind-address.js'
+import { ownRowsOf, withoutOwnRows } from '../core/hosts/this-machine-row.js'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { attachClientErrorAnswer } from './client-error-answer.js'
 import fs from 'node:fs'
@@ -5621,7 +5622,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         if (!hosts || Object.keys(hosts).length === 0) return
 
         const activeMap = new Map(getDaemonPoolStatus().map(d => [d.host, d]))
-        const daemons = Object.entries(hosts).map(([key, def]) => ({
+        // Not the leading machine's own row: it is this machine, its daemon is `__local__` (this-machine-row.ts).
+        const daemons = withoutOwnRows(config, Object.entries(hosts)).map(([key, def]) => ({
           host: key,
           label: def.label ?? def.hostname,
           connected: activeMap.get(key)?.connected ?? false,
@@ -5800,13 +5802,17 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         listHosts: async () => {
           const config = await getConfig()
           const hosts = config.hosts ?? {}
+          // The leading machine's own row is this machine: listed so its state reads skipped, never dialled (this-machine-row.ts).
+          const own = ownRowsOf(config)
           return Object.entries(hosts).filter(([key]) => warmable(key)).map(([key, def]) => {
             // No hostname: the warmup skips it (host-warmup.ts), as before the link layer. Nor a host reached
             // only through its door (link.ts DOOR_TRANSPORT): there is no daemon link of its own to dial.
+            const isOwn = own.includes(key)
             const sshTarget = def.hostname && !reachedOnlyThroughDoor(def) ? linkTarget(key, { hosts }) : { hostname: '' }
             return {
               key,
               sshTarget,
+              ...(isOwn ? { own: true } : {}),
               enabled: def.enabled,
               // Known only from ~/.ssh/config: no yes on it (core/hosts/found-hosts.ts). A yes is a configured host.
               discovered: foundHostUnadopted(def),
@@ -5841,8 +5847,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // computer's tunnel on is dialled then, not at the next resweep.
       const offProviders = onExposeProvidersChanged(() => {
         void getConfig().then((config) => {
+          const own = ownRowsOf(config)
           for (const key of Object.keys(config.hosts ?? {})) {
-            if (warmable(key) && !isDaemonConnected(key) && hostRunsServer(key, config)) void hostWarmup?.kick(key)
+            if (!own.includes(key) && warmable(key) && !isDaemonConnected(key) && hostRunsServer(key, config)) void hostWarmup?.kick(key)
           }
         }).catch(() => { /* the next resweep looks again */ })
       })

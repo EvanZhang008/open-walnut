@@ -13,6 +13,7 @@ import {
 import { hostMisfit } from '../../../src/core/plugins/backend-fit.js'
 import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
 import { declaredPlainSettings, placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-places.js'
+import { OWN_ROW_LEADER_SWITCH, asMachine } from '../../helpers/own-row-machine.js'
 import { backendRecordFile, backendRecordOf, noteBackendSignedInHere, _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
 
 /** Each runner keeps its durable record in a home of its own. */
@@ -143,6 +144,17 @@ describe('what a host\'s spec names', () => {
     expect(placedBackends({ plugin_jobs: runOn }, { placeable, formerLeader }).size).toBe(0)
     expect(formerLeader).not.toHaveBeenCalled()
     expect([...placedBackends({ ...on, plugin_jobs: runOn }, { placeable, formerLeader })]).toEqual([['jira', 'oldmac'], ['calendar', 'oldmac'], ['mail', 'devbox']])
+  })
+
+  it('a pick of the leading machine\'s own row places nothing: the backend runs here, on the leader (hosts/this-machine-row.ts)', async () => {
+    const hosts = { oldmac: {}, devbox: {}, 'cloud-box': {} }
+    const config = { ...on, experimental: { plugin_backend_on_host: true, switchable_leader: true }, leader_switch: OWN_ROW_LEADER_SWITCH, hosts, plugin_jobs: { ...runOn, jira: { run_on: 'cloud-box' } } }
+    await asMachine('machine-b', () => {
+      expect(placedBackends(config, { placeable, formerLeader: () => 'oldmac' }).get('jira')).toBeUndefined()
+      expect(placedBackends(config, { placeable, formerLeader: () => 'oldmac' }).get('mail')).toBe('devbox')
+    })
+    // On another machine the same pick is a host as before.
+    await asMachine('machine-a', () => { expect(placedBackends(config, { placeable, formerLeader: () => 'oldmac' }).get('jira')).toBe('cloud-box') })
   })
 })
 

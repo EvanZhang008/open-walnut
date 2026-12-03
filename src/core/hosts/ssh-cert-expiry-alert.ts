@@ -22,6 +22,7 @@
  * The wording is generic; the user's own renew step comes from config `ssh_login_hint`.
  */
 
+import { withoutOwnRows } from './this-machine-row.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
@@ -476,7 +477,8 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
     ownerLabel: async () => (await credentialHost('__local__', await getConfig())).label,
     hosts: async () => {
       const config = await getConfig()
-      return Promise.all(Object.entries(config.hosts ?? {})
+      // Not the leading machine's own row: this machine signs in to no ssh door of its own (hosts/this-machine-row.ts).
+      return Promise.all(withoutOwnRows(config, Object.entries(config.hosts ?? {}))
         .filter(([key, def]) => key !== '__local__' && key !== CLOUD_BOX_HOST_ALIAS && def.enabled !== false && (def as { transport?: string }).transport !== 'net' && !reachedOnlyThroughDoor(def))
         .map(async ([key]) => ({ host: key, label: (await credentialHost(key, config)).label })))
     },

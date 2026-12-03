@@ -64,8 +64,11 @@ async function buildConfigProjection(res?: Response): Promise<Record<string, unk
   // Each machine once: a found twin of a joined machine is left out (hosts/joined-twins.ts).
   const { joinedTwins } = await import('../../core/hosts/joined-twins.js')
   const twins = new Set(joinedTwins(config.hosts ?? {}, config.net).map((t) => t.alias))
+  // The leading machine's own row is this machine, which the phone already has as its own: not listed twice (hosts/this-machine-row.ts).
+  const { ownRowsOf } = await import('../../core/hosts/this-machine-row.js')
+  const ownRows = ownRowsOf(config)
   for (const [alias, h] of Object.entries(config.hosts ?? {})) {
-    if (twins.has(alias)) continue
+    if (twins.has(alias) || ownRows.includes(alias)) continue
     hosts[alias] = {
       label: h.label ?? alias,
       enabled: h.enabled !== false,

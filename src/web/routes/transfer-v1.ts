@@ -45,7 +45,7 @@ async function enabledHosts(): Promise<string[]> {
   const { getConfig } = await import('../../core/config-manager.js')
   const { pickableHosts } = await import('../../core/hosts/joined-twins.js')
   const config = await getConfig()
-  return pickableHosts(config.hosts ?? {}, config.net).map(([alias]) => alias)
+  return pickableHosts(config.hosts ?? {}, config.net, config).map(([alias]) => alias)
 }
 
 transferV1Router.get('/tasks/:id/transfer-options', async (req: Request, res: Response, next: NextFunction) => {

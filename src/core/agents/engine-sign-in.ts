@@ -228,7 +228,7 @@ export async function engineSignInHosts(engine: string): Promise<EngineSignInSta
   const config = await configNow()
   const { pickableHosts } = await import('../hosts/joined-twins.js')
   // The hosts a person picks from elsewhere too: enabled, each machine once.
-  const hosts = [LOCAL_HOST, ...pickableHosts((config.hosts ?? {}) as Record<string, { enabled?: unknown }>, config.net).map(([alias]) => alias)]
+  const hosts = [LOCAL_HOST, ...pickableHosts((config.hosts ?? {}) as Record<string, { enabled?: unknown }>, config.net, config).map(([alias]) => alias)]
   return Promise.all(hosts.map((h) => engineSignInStatus(engine, h, { dial: false }).catch((err) => ({
     engine, host: h, hostName: signInHostName(h, config as { hosts?: Record<string, unknown> }), state: 'unknown' as const, installed: null, version: null,
     reason: err instanceof Error ? err.message : String(err), method: null, google: null, apiKey: { set: false, source: null }, signIn: null,

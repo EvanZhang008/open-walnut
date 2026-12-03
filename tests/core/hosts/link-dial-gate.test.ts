@@ -16,15 +16,15 @@
  *     ~/.ssh/config included (the real merge and read rule), and a host that leaves Settings is
  *     refused at once, not after the link's target cache runs out.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 
-const state = vi.hoisted(() => ({ hosts: {} as Record<string, unknown>, dials: [] as string[], reads: 0 }))
+const state = vi.hoisted(() => ({ hosts: {} as Record<string, unknown>, extra: {} as Record<string, unknown>, dials: [] as string[], reads: 0 }))
 
 vi.mock('../../../src/core/config-manager.js', () => ({
-  getConfig: async () => { state.reads++; return { hosts: state.hosts } },
+  getConfig: async () => { state.reads++; return { hosts: state.hosts, ...state.extra } },
 }))
 vi.mock('../../../src/providers/daemon-connection.js', () => ({
   getDaemonConnection: async (key: string) => { state.dials.push(key); return { host: key, connected: true } },
@@ -40,6 +40,7 @@ import { dialRefusal, link, resetLinkTargetsForTest, UnknownHostError } from '..
 import { endHostLink } from '../../../src/core/hosts/host-link-end.js'
 import { applyFoundHostAnswers, mergeFoundHosts } from '../../../src/core/hosts/found-hosts.js'
 import type { Config } from '../../../src/core/types.js'
+import { OWN_ROW_ON, useMachineId } from '../../helpers/own-row-machine.js'
 
 const repoRoot = path.resolve(__dirname, '../../..')
 const rel = (f: string) => path.relative(repoRoot, f).split(path.sep).join('/')
@@ -126,9 +127,10 @@ describe('dial gate ratchet: every new daemon link passes the gate', () => {
   it('link() dials a remote host only with the target remoteTarget gave, and remoteTarget asks the gate', () => {
     const body = fnText('src/core/hosts/link.ts', 'link')
     const calls = sites.filter((s) => s.site === 'src/core/hosts/link.ts getDaemonConnection').map((s) => s.call.getText())
-    expect(calls).toHaveLength(3)
-    // The local daemon and a replica's own host by their own names; every other key through the gate.
-    expect(calls.filter((c) => !/\{ hostname: (LOCAL_LINK|key) \}/.test(c))).toEqual(['dc.getDaemonConnection(key, await remoteTarget(key))'])
+    expect(calls).toHaveLength(4)
+    // The local daemon, a replica's own host and the leader's own row (this machine's daemon) by their own names; every other key through the gate.
+    expect(calls.filter((c) => !/\{ hostname: (LOCAL_LINK|key) \}/.test(c))).toEqual(['dc.getDaemonConnection(key, target)'])
+    expect(body).toMatch(/const target = await remoteTarget\(key\)/)
     expect(body).toMatch(/if \(key === LOCAL_LINK\) return/)
     expect(body).toMatch(/if \(isSelfHost\(key\)\) return/)
     const gate = fnText('src/core/hosts/link.ts', 'remoteTarget')
@@ -228,5 +230,51 @@ describe('link(): the gate refuses before any dial', () => {
     expect(dialRefusal({ enabled: false })).toBe('off')
     expect(dialRefusal({ discovered: true, connect: 'ask' })).toBe('waiting')
     expect(dialRefusal({ discovered: true, connect: 'yes', connect_by: 'walnut' })).toBeNull()
+  })
+})
+
+
+describe('link(): the leading machine\'s own row is this machine, never a host to dial', () => {
+  // A leader switch leaves the new leader's own row (hosts.<its host_key>) in its config for the switch back.
+  const ROWS = { 'home-pc': { hostname: 'home-pc.invalid' }, 'cloud-box': { hostname: 'cloud-box.invalid' }, 'build-box': { hostname: 'build.invalid' } }
+  let machine: ReturnType<typeof useMachineId>
+  beforeAll(() => { machine = useMachineId('machine-b') })
+  afterAll(() => { machine.restore(); state.extra = {} })
+  beforeEach(() => {
+    machine.set('machine-b')
+    state.dials = []
+    state.hosts = ROWS
+    state.extra = OWN_ROW_ON
+    resetLinkTargetsForTest()
+  })
+
+  it('work addressed to the own row runs on this machine\'s own daemon: no dial under the row\'s name', async () => {
+    const c = await link('cloud-box')
+    expect(c).toMatchObject({ host: '__local__' })
+    expect(state.dials).toEqual(['__local__'])
+  })
+
+  it('every other row is dialled as before, the old leader\'s row (home-pc) included', async () => {
+    await link('home-pc')
+    await link('build-box')
+    expect(state.dials).toEqual(['home-pc', 'build-box'])
+  })
+
+  it('a row that is off or waiting for a yes is still refused when it is not this machine\'s', async () => {
+    state.hosts = { ...ROWS, 'home-pc': { hostname: 'home-pc.invalid', enabled: false } }
+    await expect(link('home-pc')).rejects.toMatchObject({ why: 'off' })
+    expect(state.dials).toEqual([])
+  })
+
+  it('with the experiment off nothing changes: the row is dialled like any other host', async () => {
+    state.extra = { ...OWN_ROW_ON, experimental: { switchable_leader: false } }
+    await link('cloud-box')
+    expect(state.dials).toEqual(['cloud-box'])
+  })
+
+  it('another machine\'s id reads no row as this machine (the old leader after a switch back)', async () => {
+    machine.set('machine-a')
+    await link('cloud-box')
+    expect(state.dials).toEqual(['cloud-box'])
   })
 })

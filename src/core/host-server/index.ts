@@ -18,6 +18,7 @@ import { DEFAULT_UPDATE_MAX_BEHIND_MS, DEFAULT_UPDATE_QUIET_MS, minutesFromEnv }
 import { getExposeProvider, onExposeProvidersChanged, type CommandProviderConfig } from '../expose/registry.js'
 import { exposePlacement, machineKeyOf, tunnelKey, type PlacementHost } from '../expose/placement.js'
 import { daemonTwinsReadyWithin, onDaemonTwinsChange } from '../hosts/daemon-twins.js'
+import { hostsWithoutOwn } from '../hosts/this-machine-row.js'
 import { COMMAND_PROVIDER_ID, type ExposeProviderDefinition } from '../expose/types.js'
 import { followerOnByDefault } from './follower-default.js'
 import type { Config } from '../types.js'
@@ -123,6 +124,9 @@ interface TunnelConfig {
   hosts?: Record<string, PlacementHost>
   /** The host-network switch: which alias of a machine carries it (expose/placement.ts machineKeyOf). */
   net?: unknown
+  /** What says which row is this machine (hosts/this-machine-row.ts): the tunnel is never placed on it. */
+  experimental?: unknown
+  leader_switch?: unknown
 }
 
 /**
@@ -162,9 +166,9 @@ export function withThisWalnutTunnel(
   if (!def) {
     // Not registered now (a plugin still loading, or one that failed): where it runs is not
     // known, so a host that may carry it is left as it was, its tunnel with it.
-    return mayCarryUnknownTunnel(hostKey, e, config.hosts, config.net) ? { ...settings, keepAsConfigured: `the tunnel provider "${e.provider}" is not registered` } : settings
+    return mayCarryUnknownTunnel(hostKey, e, hostsWithoutOwn(config), config.net) ? { ...settings, keepAsConfigured: `the tunnel provider "${e.provider}" is not registered` } : settings
   }
-  const placed = exposePlacement(e.run_on, def, config.hosts, config.net)
+  const placed = exposePlacement(e.run_on, def, hostsWithoutOwn(config), config.net)
   if (placed.where === 'host' && placed.hostKey === hostKey) {
     // The tunnel puts it there, not the default: no gate keeps it off (manager.ts firstOnByDefault).
     const { byDefault: _byDefault, ...own } = settings
@@ -185,7 +189,7 @@ export function withThisWalnutTunnel(
  */
 export function hostServerSettingsOf(
   hostKey: string,
-  config: Pick<Config, 'hosts' | 'expose' | 'net'>,
+  config: Pick<Config, 'hosts' | 'expose' | 'net' | 'experimental' | 'leader_switch'>,
   lookup: (id: string, command?: CommandProviderConfig) => ExposeProviderDefinition | null = getExposeProvider,
 ): HostServerSettings | null {
   const host = config.hosts && Object.hasOwn(config.hosts, hostKey) ? config.hosts[hostKey] : undefined
@@ -329,6 +333,7 @@ export function getHostServerManager(): HostServerManager | null {
     copiesNeedNewer: async (hostKey) => (await import('../replication/replica-status.js')).restedAsOlder(`host:${hostKey}`),
     // A row whose daemon names this machine's id is this computer (manager.ts onThisMachine).
     ownMachineId: async () => (await import('../machine-id.js')).readMachineId().catch(() => null),
+    ownRows: async () => (await import('../hosts/this-machine-row.js')).ownRowsNow(),
     health: {
       failed: (hostKey, message, retries) => {
         void quietly(import('./health-item.js').then((m) => m.noteHostServerFailed(hostKey, message, retries)), 'raising the Walnut Health item', hostKey)

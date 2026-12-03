@@ -12,6 +12,8 @@ import {
 import { validateExposeDefinition } from '../../src/core/expose/registry.js'
 import type { ExposeProviderDefinition } from '../../src/core/expose/types.js'
 import { hostRunsServer, hostServerSettingsFrom, withThisWalnutTunnel } from '../../src/core/host-server/index.js'
+import { hostsWithoutOwn } from '../../src/core/hosts/this-machine-row.js'
+import { OWN_ROW_ON, asMachine } from '../helpers/own-row-machine.js'
 
 const def: ExposeProviderDefinition = {
   id: 'acme-tunnel',
@@ -299,5 +301,57 @@ describe('hostRunsServer', () => {
     const config = { expose: { enabled: true, provider: def.id, run_on: 'devbox' }, hosts: { devbox: { ...discovered, enabled: false } } }
     expect(hostRunsServer('devbox', config, lookup)).toBe(false)
     expect(hostRunsServer('nope', config, lookup)).toBe(false)
+  })
+})
+
+
+// The leading machine's own row (leader/switch/own-host-row.ts): after a switch it is this machine, so a tunnel placed on it
+// stays here (no host server of this Walnut on the machine that leads it, nothing to wait for).
+describe('the leading machine\'s own row never carries the tunnel', () => {
+  const lookup = (id: string) => (id === def.id ? def : null)
+  const config = (expose: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    ...OWN_ROW_ON,
+    expose: { enabled: true, provider: 'acme-tunnel', ...expose },
+    hosts: { 'cloud-box': { hostname: 'always-on-cloud-box.example.test', server: on }, zeta: { hostname: 'always-on-zeta.example.test', server: on }, ...extra },
+  })
+
+  it('the always-on host that is this machine places nothing there: the next always-on host, else here', async () => {
+    await asMachine('machine-b', () => {
+      const c = config({})
+      expect(exposePlacement(undefined, def, hostsWithoutOwn(c), undefined)).toMatchObject({ where: 'host', hostKey: 'zeta', auto: true })
+      expect(withThisWalnutTunnel('cloud-box', hostServerSettingsFrom({ enabled: true }), c, lookup)).toMatchObject({ enabled: true })
+      expect(withThisWalnutTunnel('cloud-box', hostServerSettingsFrom({ enabled: true }), c, lookup)).not.toHaveProperty('carriesTunnel')
+      expect(hostRunsServer('zeta', c, lookup)).toBe(true)
+      const only = config({}, { zeta: undefined })
+      expect(exposePlacement(undefined, def, hostsWithoutOwn(only), undefined)).toEqual({ where: 'here', auto: true })
+    })
+  })
+
+  it('a pick of the own row runs the tunnel here; Settings offers it no more and takes no pick of it', async () => {
+    await asMachine('machine-b', () => {
+      const c = config({ run_on: 'cloud-box' })
+      const hosts = hostsWithoutOwn(c)
+      expect(exposePlacement('cloud-box', def, hosts, undefined)).toEqual({ where: 'here', auto: false })
+      expect(exposePlaces('cloud-box', def, hosts, undefined).map((p) => p.id)).not.toContain('cloud-box')
+      expect(validRunOn('cloud-box', hosts)).toBe(false)
+      expect(validRunOn('zeta', hosts)).toBe(true)
+    })
+  })
+
+  it('a provider not registered yet leaves the own row as it is: it reads this computer, never "kept as configured"', async () => {
+    await asMachine('machine-b', () => {
+      const c = config({ provider: 'gone' })
+      expect(withThisWalnutTunnel('cloud-box', hostServerSettingsFrom({ enabled: true }), c, lookup)).not.toHaveProperty('keepAsConfigured')
+      expect(withThisWalnutTunnel('zeta', hostServerSettingsFrom({ enabled: true }), c, lookup)).toHaveProperty('keepAsConfigured')
+    })
+  })
+
+  it('on another machine, or with the experiment off, the row carries it as before', async () => {
+    const c = config({})
+    await asMachine('machine-a', () => { expect(exposePlacement(undefined, def, hostsWithoutOwn(c), undefined)).toMatchObject({ hostKey: 'cloud-box' }) })
+    await asMachine('machine-b', () => {
+      const off = { ...c, experimental: { switchable_leader: false } }
+      expect(exposePlacement(undefined, def, hostsWithoutOwn(off), undefined)).toMatchObject({ hostKey: 'cloud-box' })
+    })
   })
 })

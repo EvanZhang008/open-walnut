@@ -15,6 +15,7 @@ import { createDesktopUpdateCache, EMPTY_DESKTOP_UPDATE, type DesktopUpdateAnswe
 import { getBuildInfo } from '../../lib/build-info.js'
 import { memoryReport, writeHeapSnapshot } from '../../core/observability/memory-ledger.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
+import { withoutOwnRows } from '../../core/hosts/this-machine-row.js'
 
 export const systemRouter = Router()
 
@@ -64,7 +65,8 @@ async function systemHealth(req: Request, res: Response): Promise<void> {
         activeMap = new Map(getDaemonPoolStatus().map(d => [d.host, d]))
       } catch { /* pool not ready */ }
 
-      response.daemons = Object.entries(hosts).map(([key, def]) => ({
+      // Not the leading machine's own row: it is this machine, never a daemon to reach (hosts/this-machine-row.ts).
+      response.daemons = withoutOwnRows(config, Object.entries(hosts)).map(([key, def]) => ({
         host: key,
         label: def.label ?? def.hostname,
         connected: activeMap.get(key)?.connected ?? false,

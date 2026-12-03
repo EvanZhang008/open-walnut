@@ -19,6 +19,7 @@
  * ends such a shell through the TerminalManager, which holds its only process.
  */
 
+import { ownRowsOf } from '../../core/hosts/this-machine-row.js'
 import type { SessionRecord } from '../../core/types.js'
 import { dtachSocketPath, dtachPidPath, dtachOwnerMarkerPath, DTACH_SOCKET_DIR, REMOTE_DTACH_SOCKET_DIR, REMOTE_TEST_ROOT } from './spawn.js'
 import { hostLinkRunsScripts, runOnTerminalHost } from './host-shell.js'
@@ -438,6 +439,9 @@ export async function reapOrphanDtach(opts: { remoteHosts?: boolean } = {}): Pro
     try {
       const config = await getConfig()
       for (const h of Object.keys(config.hosts ?? {})) hosts.add(h)
+      // The leading machine's own row is this machine: its sockets are swept as the local ones, never over ssh to itself
+      // (core/hosts/this-machine-row.ts), whatever session still names the row.
+      for (const h of ownRowsOf(config)) hosts.delete(h)
       // A host with no SSH route is swept over its daemon link, only while that link is
       // up and can run a script: the sweep never dials one, nor fails on every start.
       const { hostHasSshRoute } = await import('../../core/hosts/host-status.js')

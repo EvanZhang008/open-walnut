@@ -131,3 +131,81 @@ describe('a host row on this server\'s own machine', () => {
     }
   })
 })
+
+// The leader's own row never dials (hosts/this-machine-row.ts), so no link of its own ever says "this computer": the config
+// does (deps.ownRows). 2026-12-03: after a switch the new leader's own row read "waiting for host" for good, and a follower
+// of this Walnut that the machine ran as a host before the switch had no one to take it down.
+describe('the leading machine\'s own row, which never connects', () => {
+  const own = { ownRows: async () => ['machine-b'] }
+
+  it('reads this computer at once, with no connect: no "waiting for the host", nothing set up', async () => {
+    for (const settings of [TURNED_ON, ON_BY_DEFAULT]) {
+      b.settings = settings
+      const m = createHostServerManager(b.deps(own))
+      await m.reconcile('machine-b')
+      expect(m.view('machine-b')).toMatchObject({ enabled: true, phase: 'not-eligible', gate: { reason: 'this-computer' } })
+      expect(m.view('machine-b').message).toBe('No Walnut server runs on this host: it is the machine that leads this Walnut, which runs Walnut already.')
+      m.stop()
+    }
+  })
+
+  it('its switch off reads off', async () => {
+    b.settings = OFF
+    const m = createHostServerManager(b.deps(own))
+    await m.reconcile('machine-b')
+    expect(m.view('machine-b')).toMatchObject({ enabled: false, phase: 'off' })
+    m.stop()
+  })
+
+  it('a follower of this Walnut that this machine\'s own daemon still runs (it was a host before the switch) is taken down through `__local__`', async () => {
+    b.settings = TURNED_ON
+    const m = createHostServerManager(b.deps(own))
+    const local = hostOn('mid-b', '__local__')
+    local.daemonState = 'running'
+    await m.connected(local)
+    await vi.waitFor(() => expect(m.view('machine-b')).toMatchObject({ phase: 'not-eligible', gate: { reason: 'this-computer' } }))
+    expect(local.specs).toEqual([null])
+    expect(local.uploads).toEqual([])
+    m.stop()
+  })
+
+  it('this machine running as this Walnut\'s one service: nothing is taken down', async () => {
+    b.settings = TURNED_ON
+    const m = createHostServerManager(b.deps(own))
+    const local = hostOn('mid-b', '__local__')
+    local.daemonState = 'running'
+    local.servesAs = () => ({ serves: 'walnut-serve', serviceHome: '/Users/me/.open-walnut' })
+    await m.connected(local)
+    await m.reconcile('machine-b')
+    expect(local.specs).toEqual([])
+    m.stop()
+  })
+
+  it('the row is judged again when this machine\'s own daemon links', async () => {
+    b.settings = TURNED_ON
+    const m = createHostServerManager(b.deps(own))
+    const local = hostOn('mid-b', '__local__')
+    await m.connected(local)
+    await vi.waitFor(() => expect(m.view('machine-b').phase).toBe('not-eligible'))
+    m.stop()
+  })
+
+  it('another row is set up as before while the own row reads this computer', async () => {
+    b.settings = TURNED_ON
+    const m = createHostServerManager(b.deps(own))
+    const other = hostOn(null, 'machine-a')
+    await m.connected(other)
+    expect(m.view('machine-a').phase).toBe('running')
+    await m.reconcile('machine-b')
+    expect(m.view('machine-b').phase).toBe('not-eligible')
+    m.stop()
+  })
+
+  it('with no own row named (the experiment off) a row that never connects waits for its host as before', async () => {
+    b.settings = TURNED_ON
+    const m = createHostServerManager(b.deps({ ownRows: async () => [] }))
+    await m.reconcile('machine-b')
+    expect(m.view('machine-b')).toMatchObject({ phase: 'waiting-for-host' })
+    m.stop()
+  })
+})

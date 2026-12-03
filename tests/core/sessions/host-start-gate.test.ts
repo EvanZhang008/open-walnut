@@ -46,6 +46,16 @@ describe('hostStartGate', () => {
     expect(d.check).not.toHaveBeenCalled()
   })
 
+  it('the leading machine\'s own row goes ahead as a local start does: no connect, no check, nothing to wait for', async () => {
+    const d = deps({ isOwnRow: async (h) => h === 'cloud-box', frame: () => frame({ connected: false, phase: 'failed', kind: 'refused' } as Partial<HostStatus>) });
+    expect(await hostStartGate({ host: 'cloud-box' }, d)).toBeNull();
+    expect(d.connect).not.toHaveBeenCalled();
+    expect(d.check).not.toHaveBeenCalled();
+    // Any other row still reads its own standing: its failed frame is redialled first.
+    await hostStartGate({ host: 'buildbox' }, d);
+    expect(d.connect).toHaveBeenCalledTimes(1);
+  });
+
   it('Start anyway skips only the overridable kind: a later hard block still refuses', async () => {
     const d = deps({ readinessFor: () => readiness([OUTDATED, MISSING]) })
     expect(await hostStartGate({ host: 'buildbox', overrideReadiness: true }, d)).toMatchObject({ code: 'host_not_ready', kind: 'claude_missing' })

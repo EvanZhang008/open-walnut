@@ -28,7 +28,7 @@ async function hostFacts(): Promise<SetupHostFacts[]> {
     import('../../host-server/index.js'), import('../../hosts/host-profile.js'), import('../../session-channel/host-door.js'),
   ])
   const config = await getConfig()
-  const rows = pickableHosts(config.hosts ?? {}, config.net).filter(([, h]) => !(h as { cloud_box?: unknown }).cloud_box)
+  const rows = pickableHosts(config.hosts ?? {}, config.net, config).filter(([, h]) => !(h as { cloud_box?: unknown }).cloud_box)
   const manager = getHostServerManager()
   return Promise.all(rows.map(async ([alias, h]): Promise<SetupHostFacts> => {
     const profile = await readHostProfile(alias).catch(() => null)

@@ -145,7 +145,7 @@ async function placeByLoad(input: Parameters<typeof choosePlacement>[0], from: s
   const { getConfig } = await import('../config-manager.js');
   const config = await getConfig();
   const { pickableHosts } = await import('./joined-twins.js');
-  const candidates = [LOCAL, ...pickableHosts(config.hosts ?? {}, config.net)
+  const candidates = [LOCAL, ...pickableHosts(config.hosts ?? {}, config.net, config)
     .filter(([k, h]) => !h.cloud_box && placementWeight(k, config) > 0).map(([k]) => k)];
   if (!candidates.includes(from)) candidates.push(from);
   if (candidates.length < 2) return null;

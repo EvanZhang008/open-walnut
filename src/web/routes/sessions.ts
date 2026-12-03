@@ -207,7 +207,7 @@ sessionsRouter.get('/working-dirs', async (_req: Request, res: Response, next: N
     // Only include enabled hosts (enabled defaults to true when unset).
     // rawName marks auto-discovered FQDN-only entries (alias == hostname, no
     // human-chosen alias) so the launcher can nudge the user to name them.
-    const configuredHosts = pickableHosts(hosts, config.net)
+    const configuredHosts = pickableHosts(hosts, config.net, config)
       .map(([alias, h]) => ({
         alias,
         label: h.label ?? alias,

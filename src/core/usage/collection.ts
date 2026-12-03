@@ -159,7 +159,7 @@ async function collect(since: string | undefined, until: string) {
   // Every host Walnut knows is read for Claude Code sessions it did not start; one with no Claude session record of Walnut's is
   // skipped quietly when it cannot be read or cannot do it.
   const extraHosts = new Set<string>();
-  for (const [alias] of pickableHosts(config.hosts ?? {}, config.net)) {
+  for (const [alias] of pickableHosts(config.hosts ?? {}, config.net, config)) {
     const machine = machineOf(alias);
     if (!hosts.has(machine)) { hosts.set(machine, []); extraHosts.add(machine); }
   }
@@ -274,7 +274,7 @@ async function collect(since: string | undefined, until: string) {
   if (!rollup.isReady()) await rollup.backfill();
   const engines = await collectEngineSessions(sessions, sinceFor, machineOf);
   // Every host Walnut knows, whatever engine its sessions use: a host with only terminal Codex runs counts too. One machine once.
-  const outsideList = outsideHosts(hosts.keys(), sessions.map(s => s.host ?? '__local__'), pickableHosts(config.hosts ?? {}, config.net).map(([alias]) => alias))
+  const outsideList = outsideHosts(hosts.keys(), sessions.map(s => s.host ?? '__local__'), pickableHosts(config.hosts ?? {}, config.net, config).map(([alias]) => alias))
     .map(host => machineOf(host));
   const outside = await collectOutside(sessions, [...new Set(outsideList)], machineOf).catch((error) => {
     log.usage.warn('outside codex collection failed', { error: String(error) });

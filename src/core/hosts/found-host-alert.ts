@@ -27,6 +27,7 @@
  */
 
 import { log } from '../../logging/index.js'
+import { withoutOwnRows } from './this-machine-row.js'
 import { sshDestination } from '../../providers/session-io.js'
 import type { NewNotification } from '../notifications/store.js'
 import { classifyHostConnectError, hintForKind, type HostConnectErrorKind } from '../sessions/host-connect-hint.js'
@@ -185,7 +186,11 @@ async function defaultDeps(): Promise<FoundHostAlertDeps> {
   ])
   return {
     onPhase: (cb) => addOnDaemonPhaseChange((state) => cb(state)),
-    readHosts: async () => ((await getConfig()).hosts ?? {}) as Record<string, Row>,
+    // Not the leading machine's own row: it is this machine, so no connect of it fails and no card is raised for it.
+    readHosts: async () => {
+      const config = await getConfig()
+      return Object.fromEntries(withoutOwnRows(config, Object.entries(config.hosts ?? {}))) as Record<string, Row>
+    },
     everConnected: (alias) => hostConnectedBefore(alias),
     markNotLinux: (alias, os) => marks.markNotLinux(alias, os),
     clearNotLinux: (alias) => marks.clearNotLinux(alias),

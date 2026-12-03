@@ -10,6 +10,7 @@ import { formerLeaderHost, readFormerLeaderHost, readFormerLeaderHosts } from '.
 import { backendPlaceOf, strictPlacementRefused, type BackendPlace } from './backend-placement.js'
 import { placePlugin, type PlacementHost } from './plugin-placement.js'
 import { withoutConfigKeys } from './credential-places.js'
+import { ownRowsOf } from '../hosts/this-machine-row.js'
 import { isSecretField, type PluginFieldSchema } from './plugin-config-schema.js'
 
 /** The parts of the config the placement reads. */
@@ -19,6 +20,8 @@ export interface BackendPlacementConfig {
   plugins?: Record<string, { enabled?: unknown } | undefined>
   /** Walnut's machines (config.hosts): a pick of a machine that is not one of them places nothing. */
   hosts?: Record<string, unknown>
+  /** What says which row is this machine (hosts/this-machine-row.ts): a pick of it places nothing, the backend runs here. */
+  leader_switch?: unknown
 }
 
 /** What decides whether a plugin may be placed: on the machine that led before (`home`), and on any other (`own`). */
@@ -50,11 +53,13 @@ export function placesOf(config: BackendPlacementConfig, o: Placeability & { for
   if (!backendExperimentOn(config)) return out
   const former = (o.formerLeader ?? (() => formerLeaderHost()))()
   const hosts = config.hosts
+  // The leading machine's own row is this machine: a plugin "run on" it runs here, on the leader, as it does on no pick.
+  const own = ownRowsOf(config)
   for (const id of new Set([...Object.keys(config.plugin_jobs ?? {}), ...(o.automatic?.keys() ?? [])])) {
     const place = backendPlaceOf(id, {
       experimentOn: true, formerLeader: former, runOn: config.plugin_jobs?.[id]?.run_on, enabled: config.plugins?.[id]?.enabled,
       placeable: o.placeable(id), ...(o.placeableOwn ? { placeableOwn: o.placeableOwn(id) } : {}), automatic: o.automatic?.get(id) ?? null,
-      ...(hosts ? { knownHost: (h: string) => Object.prototype.hasOwnProperty.call(hosts, h) } : {}),
+      ...(hosts ? { knownHost: (h: string) => Object.prototype.hasOwnProperty.call(hosts, h) && !own.includes(h) } : {}),
       ...(o.ownRefusedOn ? { ownRefused: (h: string) => o.ownRefusedOn!(id, h) } : {}),
       ...(o.leaseRefusedOn ? { leaseRefused: (h: string) => o.leaseRefusedOn!(id, h) } : {}),
     })

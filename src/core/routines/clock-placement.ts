@@ -99,6 +99,11 @@ export interface PlacementDeps {
   sessionsForTask(taskId: string): Promise<DeliverySessionCandidate[]>;
   /** Whether that host's daemon is connected now. */
   connected?(host: string): Promise<boolean>;
+  /**
+   * The rows of config.hosts that are this machine itself (hosts/this-machine-row.ts): the leader's own row, which never
+   * connects. A clock a host held there before a switch is this server's own to run; absent: no row is.
+   */
+  ownRows?(): Promise<ReadonlySet<string>>;
   /** What that host may start a claude-code routine's run from (routineStartOf); absent: never. */
   routineStart?(job: CronJob, host: string, at?: { cwd: string }): Promise<ClockStartSpec | null>;
   /**
@@ -141,6 +146,9 @@ function realPlacementDeps(): PlacementDeps {
       const config = await getConfig();
       if (isFallbackConfig(config)) return null;
       return new Set(Object.keys(config.hosts ?? {}).filter((h) => h && h !== '__local__'));
+    },
+    async ownRows() {
+      return new Set(await (await import('../hosts/this-machine-row.js')).ownRowsNow());
     },
     async connected(host) {
       const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js');
@@ -598,9 +606,13 @@ export async function takeBackStrandedClocks(
   const hosts = await deps.hosts();
   if (!hosts) return [];
   const byHost = new Map<string, string[]>();
+  const own = await deps.ownRows?.().catch(() => new Set<string>()) ?? new Set<string>();
   for (const job of jobs) {
     const holder = job.state?.clockHost;
     if (!holder || !hosts.has(holder)) continue;
+    // The leader's own row never connects: a clock it held when this machine was a host (before a switch) is this
+    // server's own to run now, never one stranded on a host that does not come.
+    if (own.has(holder)) { byHost.set(holder, [...(byHost.get(holder) ?? []), job.id]); continue; }
     if (await deps.connected?.(holder).catch(() => true) ?? true) continue;
     if ((await belongsOn(job, holder, deps, hosts).catch(() => 'unknown' as const)) !== 'no') continue;
     byHost.set(holder, [...(byHost.get(holder) ?? []), job.id]);

@@ -87,6 +87,8 @@ export interface HostStartGateDeps {
   cliDefaultModel: (host: string) => Promise<string | undefined>
   /** The pool's own phase for the host ('fails-fast': it learned the failure moments ago). */
   wouldWait?: (host: string) => string
+  /** The row is this machine itself (hosts/this-machine-row.ts): a start on it goes the way a local start does. Absent: no row is. */
+  isOwnRow?: (host: string) => Promise<boolean>
   cloudMode?: boolean
   now?: () => number
 }
@@ -101,8 +103,10 @@ async function defaultDeps(): Promise<HostStartGateDeps> {
   try {
     wouldWait = typeof pool?.daemonConnectWouldWait === 'function' ? pool.daemonConnectWouldWait : undefined
   } catch { wouldWait = undefined }
+  const { isOwnRowNow } = await import('../hosts/this-machine-row.js')
   return {
     wouldWait,
+    isOwnRow: isOwnRowNow,
     configDef: action.configHostDef,
     frame: (host, def) => action.hostStatusFrame(host, def),
     connect: action.connectHostNow,
@@ -131,6 +135,8 @@ export async function hostStartGate(input: HostStartGateInput, depsArg?: HostSta
   // A replica never dials and learns readiness from the primary's pushes: the
   // primary gates the relayed launch itself.
   if (deps.cloudMode) return null
+  // The leading machine's own row: this machine, run through its own daemon (link.ts). Nothing to connect, nothing to wait for.
+  if (await deps.isOwnRow?.(host).catch(() => false)) return null
   const source = input.source ?? 'human'
   const now = deps.now ?? Date.now
   const started = now()
