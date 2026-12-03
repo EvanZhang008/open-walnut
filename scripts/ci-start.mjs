@@ -212,6 +212,20 @@ function lastRuns(head) {
   return []
 }
 
+/**
+ * Runs of main going on a commit the walk did not reach, each read again by id. The walk reads
+ * `CHAIN_DEPTH` of main's commits, and on 2026-12-03 103 landed within the hour CI run 47119279787
+ * waited for macOS machines: the walk missed it, and a second run started beside it (47130483839).
+ * GitHub's list of the workflow's runs (no branch or status filter: those the stale index answers)
+ * names the newest; each is read again by id, as the list may still call an ended run going.
+ */
+function goingPastTheWalk(runs) {
+  const seen = new Set(runs.map((r) => String(r.id)))
+  const listed = gh([`repos/{owner}/{repo}/actions/workflows/${CI_WORKFLOW}/runs?per_page=30&page=1`]).workflow_runs ?? []
+  return mainRuns(listed).filter((r) => GOING.has(r.status) && !seen.has(String(r.id)))
+    .map((r) => gh([`repos/{owner}/{repo}/actions/runs/${r.id}`]))
+}
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pollMs = () => Number(process.env.CI_START_POLL_MS) || 5000
 
@@ -307,7 +321,8 @@ function main() {
   // HTTP 502 every time, and every ask stopped here, so main's new head got no run.)
   const plan = own(`reading the legs of CI run ${ended?.id}`, () => retryPlan(ended), null)
   if (own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, plan, dryRun), true)) return
-  const verdict = decide({ head, runs })
+  // A run going anywhere on main holds the next one, reached by the walk or not.
+  const verdict = decide({ head, runs: [...runs, ...own('listing the newest runs of CI', () => goingPastTheWalk(runs), [])] })
   console.log(verdict.reason)
   if (!verdict.start || dryRun) return
   const since = new Date(Date.now() - 5_000).toISOString().replace(/\.\d+Z$/, 'Z')

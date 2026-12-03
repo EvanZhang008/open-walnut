@@ -284,6 +284,24 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
     })
   })
 
+  it('a run going on a commit past the walk holds the next one: a hundred commits can land while one runs', () => {
+    // 2026-12-03: 103 commits landed in the hour CI run 47119279787 waited for macOS machines; the
+    // walk read 100 and found no run, and a second one started beside it (47130483839).
+    const far = 'f'.repeat(40)
+    const going = run(1, far, 'in_progress')
+    withState({ head: HEAD, chain: [HEAD, MID], bySha: {}, lists: { 'ci.yml': [going] }, byId: { 1: going }, dispatched: fresh() }, (go, calls) => {
+      const r = go()
+      expect(r.code, r.out).toBe(0)
+      expect(r.out).toContain('CI run 1 of main is in_progress')
+      expect(dispatches(calls())).toEqual([])
+    })
+    // Listed as going but ended when read by id: the head gets its run.
+    withState({ head: HEAD, chain: [HEAD, MID], bySha: {}, lists: { 'ci.yml': [going] }, byId: { 1: { ...going, status: 'completed', conclusion: 'success' } }, dispatched: fresh() }, (go, calls) => {
+      expect(go().code).toBe(0)
+      expect(dispatches(calls())).toHaveLength(1)
+    })
+  })
+
   it('never dispatches again while the runs index lags behind the run it started', () => {
     // The index would show main idle (2026-10-05: six hours stale); the fake refuses every list
     // from it, so only the per-commit query and the run itself can answer.
