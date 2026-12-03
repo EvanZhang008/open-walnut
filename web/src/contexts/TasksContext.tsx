@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useHandedWorkFeed } from '@/components/org/handed-work-feed';
 import { useTasks, type CreateHooks, type FolderMeta } from '@/hooks/useTasks';
 import type { Task } from '@open-walnut/core';
 import type { BatchTaskOutcome, CreateTaskInput, PluginFieldRef, UpdateTaskInput } from '@/api/tasks';
@@ -210,6 +211,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     [t.tasks, t.taskGroups, t.hiddenGroups, t.folderMeta, t.loading, t.refreshing, t.error, t.operationError]);
 
   const rows = useState<TaskRows>(() => makeTaskRows(t.tasks, t.loading, t.error))[0];
+  // Every reader of a thread's reply clock asks which handed tasks work from this list (core/org/thread-at-work.ts).
+  useHandedWorkFeed(rows);
   useLayoutEffect(() => {
     rows.store = value;
   }, [rows, value]);

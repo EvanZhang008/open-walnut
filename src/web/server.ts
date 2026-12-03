@@ -690,6 +690,7 @@ function releaseSelfApiRoot(): void {
 }
 /** Counts wake events for routines that run on a count, not only on the clock. */
 let routineWakeHandle: import('../core/routines/wake-events.js').RoutineWakeHandle | null = null
+let handedWorkHandle: { stop: () => void } | null = null
 let healthMonitor: SessionHealthMonitor | null = null
 let changesPrewarmer: import('../core/session-changes-prewarm.js').SessionChangesPrewarmer | null = null
 let stopMemoryBurstProbe: (() => void) | null = null
@@ -2771,6 +2772,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const { startRoutineWake } = await import('../core/routines/wake-events.js')
     routineWakeHandle = startRoutineWake()
   }
+
+  // ── Handed work: which tasks a thread's question was handed to work now, read by every reader
+  // of a thread's reply clock (core/org/handed-work-feed.ts). Every server that serves threads.
+  handedWorkHandle?.stop()
+  handedWorkHandle = (await import('../core/org/handed-work-feed.js')).startHandedWorkFeed()
 
   // ── wait_until: the clock on a WAITING task (src/core/task-wait-until.ts).
   if (bootPolicy('wait-until')) {
@@ -8651,6 +8657,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     const { stopBoardKanbanWatch } = await import('../core/boards/board-kanban-watch.js')
     stopBoardKanbanWatch()
   } catch { /* import failed (partial dist): nothing started to stop */ }
+  handedWorkHandle?.stop()
+  handedWorkHandle = null
   if (routineWakeHandle) {
     routineWakeHandle.stop()
     routineWakeHandle = null

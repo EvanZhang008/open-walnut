@@ -22,7 +22,7 @@ import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-
 import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { heldOpen, isInterim } from './thread-answer-facts.js';
-import type { HandedWorkOf } from './thread-at-work.js';
+import { handedWorkNow, type HandedWorkOf } from './thread-at-work.js';
 import { readsNothing } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
@@ -681,9 +681,11 @@ export interface ThreadOverdue {
  * `work` (the tasks as they stand, thread-at-work.ts handedWorkOf): a question handed on to a task
  * (ThreadAnswer.handedTo) keeps no clock while one of those tasks works, and its clock runs from
  * when the last of them changed once none does (review round 1, S5); with every question waiting
- * there so held, the thread is not overdue. Without it, a handed question keeps his message's clock.
+ * there so held, the thread is not overdue. Left out, it is the registered reader's (handedWorkNow:
+ * every reader asks the same fact, review round 2, F1); with none, a handed question keeps his
+ * message's clock.
  */
-export function threadOverdue(t: ViewThread & { state: string }, now: number = Date.now(), deadline?: string, work?: HandedWorkOf): ThreadOverdue | null {
+export function threadOverdue(t: ViewThread & { state: string }, now: number = Date.now(), deadline?: string, work: HandedWorkOf | undefined = handedWorkNow()): ThreadOverdue | null {
   // The task's own ask on it keeps the ask's own clock (needs-recheck.ts), never a second one.
   if (t.closed || snoozedNow(t, now) || t.heldAsk) return null;
   // His message joined only for its timing keeps the card's state, so its clock is the reply one (review 2026-11-23).

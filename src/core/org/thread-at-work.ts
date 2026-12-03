@@ -61,10 +61,14 @@ export function nodeWorks(t: { owner?: unknown }, working: WorkingTasks | undefi
 }
 
 /** A task as the hand-off's clock reads it: its status, and when it last changed. */
-export type StampedTask = Pick<OrgTaskLike, 'id' | 'phase' | 'user_status'> & { updated_at?: string; completed_at?: string; user_status?: { at?: string } };
+export type StampedTask = Pick<OrgTaskLike, 'id' | 'phase' | 'user_status'> & { completed_at?: string; user_status?: { at?: string } };
 
-/** When a task last changed: the newest of its completion, its last write and its status words. Pure. */
-const stampOf = (t: StampedTask): string => [t.completed_at, t.updated_at, t.user_status?.at].filter((x): x is string => typeof x === 'string').sort().pop() ?? '';
+/**
+ * When a task's state last changed: its completion, or when its status was last written (review
+ * round 2, F2). Never its `updated_at`: any write (a note, a title, Walnut's bookkeeping) moves that,
+ * and a stopped task written to now and then would keep the node's reply clock from ever running. Pure.
+ */
+const stampOf = (t: StampedTask): string => [t.completed_at, t.user_status?.at].filter((x): x is string => typeof x === 'string').sort().pop() ?? '';
 
 /**
  * A task his request was handed to has its result in since `after` (ISO): it finished, or it handed
@@ -88,3 +92,16 @@ export function handedWorkOf(tasks: Iterable<StampedTask>): HandedWorkOf {
   for (const t of tasks) { const at = stampOf(t); by.set(t.id, { working: userStateOf(t) === 'working', ...(at ? { at } : {}) }); }
   return (id) => by.get(id);
 }
+
+let readHandedWork: () => HandedWorkOf | undefined = () => undefined;
+
+/**
+ * Where every reader of the reply clock that holds no list of tasks reads the handed work (review
+ * round 2, F1): the server (org/handed-work-feed.ts, its live task list) and the web (its task store,
+ * components/org/handed-work-feed.ts) each hand theirs in, as the switch above is. The one rule is
+ * handedWorkOf; a reader with the list at hand passes its own.
+ */
+export function setHandedWorkRead(fn: () => HandedWorkOf | undefined): void { readHandedWork = fn; }
+
+/** The handed work as the registered reader has it now; undefined when none is registered (a test, a tool). */
+export const handedWorkNow = (): HandedWorkOf | undefined => readHandedWork();
