@@ -33,8 +33,21 @@ export function topFades(top: Locator): Promise<FadeRead[]> {
       const cs = getComputedStyle(b)
       const mask = cs.maskImage && cs.maskImage !== 'none' ? cs.maskImage : cs.webkitMaskImage
       const box = b.getBoundingClientRect()
-      // The first stop's position: "linear-gradient(rgb(0, 0, 0) <position>, rgba(0, 0, 0, 0))".
-      const stop = /^linear-gradient\((?:to bottom,\s*)?rgba?\([^)]*\)\s+(.+?),\s*rgba?\(/.exec(mask ?? '')?.[1]
+      // The first stop's position: "linear-gradient(<its colour> <position>, <the other colour>)",
+      // read past the colour's parentheses up to the next comma outside any.
+      const body = (mask ?? '').replace(/^[\w-]+\(\s*/, '').replace(/^to bottom,\s*/, '')
+      let i = 0
+      for (let depth = 0; i < body.length; i++) {
+        if (body[i] === '(') depth++
+        else if (body[i] === ')' && --depth === 0) { i++; break }
+      }
+      let j = i
+      for (let depth = 0; j < body.length; j++) {
+        if (body[j] === '(') depth++
+        else if (body[j] === ')') depth--
+        else if (body[j] === ',' && depth === 0) break
+      }
+      const stop = mask && mask !== 'none' ? body.slice(i, j).trim() : ''
       let fadeStart = box.height
       if (stop) {
         // Resolved by the engine: a box as tall as the block, and a child that tall as the stop.
