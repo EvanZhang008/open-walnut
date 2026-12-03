@@ -364,7 +364,8 @@ test('Acknowledge on the middle entry: it goes under Earlier, the others stay, n
   expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e011', 'tm-00000000e013'])
   expect(await inCard()).toBe(firstAt)
   await expect(card).toHaveAttribute('data-state', 'answered')
-  await expect(card.getByTestId('org-thread-history')).toHaveText(/^Earlier · 1 message$/)
+  // Its line says it holds an answer he acknowledged (U6), so the gap in the numbers reads.
+  await expect(card.getByTestId('org-thread-history')).toHaveText(/^Earlier · 1 message, 1 acknowledged$/)
   await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 2')
   await shot(card, 'after-middle-ack')
   // The server has it: read again, the same.

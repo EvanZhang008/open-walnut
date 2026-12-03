@@ -328,6 +328,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const onCard = cardMessages(t);
   const last = onCard[onCard.length - 1] ?? t.opener;
   const count = drawn ? exchanges.reduce((n, x) => n + (x.opener ? 1 : x.messages.length), 0) : onCard.length + (t.opener ? 1 : 0);
+  // With entries drawn, the answers he acknowledged one by one are in Earlier: its line says so (U6), so a gap in the numbers reads.
+  const acked = drawn ? exchanges.filter((x) => !x.opener && x.messages.some((m) => m.readAt)).length : 0;
   const quote = (x: ThreadExchange<OrgThreadMessage>) => `\u201c${oneLine(x.messages.map((m) => m.text || 'A picture').join(' / '), QUOTE_WORDS)}\u201d`;
   const from = fromLabel;
   // Its × (a Watching copy's folds it back to its line): the card stays as it is, one line here.
@@ -433,7 +435,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       )}
       {count > 0 && (
         <DisclosureButton expanded={open} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={`${domId}-conversation`} onClick={toggleOpen}>
-          {drawn ? (open ? 'Hide earlier' : 'Earlier') : open ? 'Hide the conversation' : 'Conversation'} · <span data-testid="org-thread-count">{count} {count === 1 ? 'message' : 'messages'}</span>
+          {drawn ? (open ? 'Hide earlier' : 'Earlier') : open ? 'Hide the conversation' : 'Conversation'} · <span data-testid="org-thread-count">{count} {count === 1 ? 'message' : 'messages'}</span>{acked > 0 && <span data-testid="org-thread-count-acked">{`, ${acked} acknowledged`}</span>}
         </DisclosureButton>
       )}
       {open && (

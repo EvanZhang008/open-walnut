@@ -45,3 +45,11 @@ describe('U4: the node is named once', () => {
     expect(css).toMatch(/\.org-thread-entry-ack \{ margin-left: auto;/)
   })
 })
+
+describe('U6: the Earlier line says it holds acknowledged answers', () => {
+  it('only with entries drawn, counting the exchanges he read one by one', () => {
+    const src = read('web/src/components/org/OrgThreads.tsx')
+    expect(src).toMatch(/const acked = drawn \? exchanges\.filter\(\(x\) => !x\.opener && x\.messages\.some\(\(m\) => m\.readAt\)\)\.length : 0;/)
+    expect(src).toMatch(/acked > 0 && <span data-testid="org-thread-count-acked">\{`, \$\{acked\} acknowledged`\}<\/span>/)
+  })
+})
