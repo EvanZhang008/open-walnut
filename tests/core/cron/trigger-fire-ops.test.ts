@@ -466,11 +466,14 @@ describe('a fire another machine began and left no result for', () => {
     const s = service()
     cron.service = s
     const id = await watchRoutine(s)
-    permit()
+    const other = await watchRoutine(s)
+    permit({ [`${other}:e1:1`]: 'unknown-by-olddev' })
     await fires(id, [fire(id, 1)])
     expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: true }])
-    await new Promise((r) => setTimeout(r, 50))
-    expect(health.raised).toEqual([])
+    // A fire in doubt after it: its line is the only one (each try raises its line before the next try's).
+    await fires(other, [fire(other, 1)])
+    await until(() => health.raised.length >= 1)
+    expect(health.raised.map((h) => h.dedupKey)).toEqual([`leader-fire-again:${other}:e1:1`])
   })
 
   it('with the takeover off nothing changes: no onceById, no doubt, and a row that ran is queued again by the same id', async () => {
