@@ -149,7 +149,9 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
       return 'retry';
     }
     // EEXIST: a waiter that found the previous lock stale claimed this one first. It is theirs.
-    return claimed === 'ok' ? 'acquired' : claimed === 'EEXIST' ? 'wait' : 'retry';
+    if (claimed !== 'ok') return claimed === 'EEXIST' ? 'wait' : 'retry';
+    // That waiter may also have held our dir and released it since: our claim then landed in its grave.
+    return (yield* holds(lock, token)) ? 'acquired' : 'retry';
   }
   const holder = yield* findHolder(lock);
   // Vanished: its holder released it. Make it again; removing "it" could remove a newer lock.
@@ -161,11 +163,22 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
   const claimed = yield { kind: 'claim', lock, entry: holder.entry, token };
   if (claimed instanceof Error) throw claimed;
   if (claimed !== 'ok') return claimed === 'EEXIST' ? 'wait' : 'retry';
-  if (holder.entry === OWNER) return 'acquired';
+  if (holder.entry === OWNER) return (yield* holds(lock, token)) ? 'acquired' : 'retry';
   // `owner-<dead token>` only joins the chain of the lock that token held. If that lock was
   // released and made again since we read it, our entry sits on no chain: check before holding.
+  return (yield* holds(lock, token)) ? 'acquired' : 'wait';
+}
+
+/**
+ * Whether the lock on the path now names `token` as its holder. A claim that succeeded proves
+ * nothing until the path says so: its rename looked the lock up by path, and its holder may have
+ * moved the lock to its grave just after, then emptied `owner/`, which a rename may replace. The
+ * claim then lands in the grave (2026-12-02, a loaded machine: the claimer held nothing, and its
+ * "release" later moved the next holder's lock off the path; two holders at once).
+ */
+function* holds(lock: string, token: string): Generator<Step, boolean, Reply> {
   const now = yield* findHolder(lock);
-  return now !== null && now !== 'foreign' && now.token === token ? 'acquired' : 'wait';
+  return now !== null && now !== 'foreign' && now.token === token;
 }
 
 /** True only for a real folder holding nothing but what a lock of this protocol holds. */
@@ -392,7 +405,21 @@ function releaseSync(lock: string, token: string): void {
     fs.unlinkSync(path.join(grave, PID));
     fs.rmdirSync(grave);
   } catch {
-    try { fs.rmSync(grave, { recursive: true, force: true }); } catch { /* no longer a lock */ }
+    removeGraveSync(grave);
+  }
+}
+
+/**
+ * A claim that looked the lock up just before its release moved it can still land in the grave
+ * (see holds) while it is removed, so a remove can come up short: remove again until it is gone.
+ * Once gone it stays gone (a removed folder takes no entry, and its name is this release's own).
+ */
+const GRAVE_TRIES = 5;
+
+function removeGraveSync(grave: string): void {
+  for (let i = 0; i < GRAVE_TRIES; i++) {
+    try { fs.rmSync(grave, { recursive: true, force: true }); } catch { /* an entry landed meanwhile */ }
+    try { fs.lstatSync(grave); } catch { return; }
   }
 }
 
@@ -519,7 +546,15 @@ async function release(lock: string, token: string): Promise<void> {
     await fsp.unlink(path.join(grave, PID));
     await fsp.rmdir(grave);
   } catch {
-    await fsp.rm(grave, { recursive: true, force: true }).catch(() => { /* no longer a lock */ });
+    await removeGrave(grave);
+  }
+}
+
+/** removeGraveSync, for the async variant. */
+async function removeGrave(grave: string): Promise<void> {
+  for (let i = 0; i < GRAVE_TRIES; i++) {
+    await fsp.rm(grave, { recursive: true, force: true }).catch(() => { /* an entry landed meanwhile */ });
+    try { await fsp.lstat(grave); } catch { return; }
   }
 }
 

@@ -259,6 +259,58 @@ async function replayVanishedLockRace(): Promise<{ overlaps: number; order: stri
   return seen;
 }
 
+/**
+ * A claim that lands in a released lock, step by step. V finds a dead holder and is paused at its
+ * claim's rename; H takes that lock over, holds it, releases it (moved to its grave, `owner/` emptied)
+ * and is paused there. Then V's rename goes on as the kernel runs a rename that looked the lock up
+ * before the move: into the grave, where it replaces the empty `owner/` and succeeds. X then comes
+ * for the free path. 2026-12-02, a loaded machine: V took that success for the lock and held
+ * nothing, so X got in too, and V's release later moved the next holder's lock off the path.
+ */
+async function replayClaimInGrave(): Promise<{ overlaps: number; order: string[]; h: Promise<string> }> {
+  const realMkdir = fsp.mkdir.bind(fsp);
+  const realRename = fsp.rename.bind(fsp);
+  const realRmdir = fsp.rmdir.bind(fsp);
+  const vAtRename = gate();
+  const hAtOwner = gate();
+  let landed!: () => void;
+  const vLanded = new Promise<void>((resolve) => { landed = resolve; });
+  let vPrep: string | null = null;
+  let redirected = false;
+  vi.spyOn(fsp, 'mkdir').mockImplementation((async (p: fs.PathLike, o?: fs.MakeDirectoryOptions) => {
+    if (vPrep === null && String(p).startsWith(path.join(lock, '.claim-'))) vPrep = String(p);
+    return realMkdir(p, o);
+  }) as never);
+  vi.spyOn(fsp, 'rename').mockImplementation((async (from: fs.PathLike, to: fs.PathLike) => {
+    if (redirected || String(from) !== vPrep) return realRename(from, to);
+    redirected = true;
+    vAtRename.hit();
+    await hAtOwner.reached;
+    const grave = fs.readdirSync(dir).find((n) => n.startsWith(`${path.basename(lock)}.`) && n.endsWith('.lock'));
+    try {
+      if (!grave) throw new Error('no grave to land in');
+      return await realRename(path.join(dir, grave, path.basename(String(from))), path.join(dir, grave, path.basename(String(to))));
+    } finally { landed(); }
+  }) as never);
+  vi.spyOn(fsp, 'rmdir').mockImplementation((async (p: fs.PathLike) => {
+    // H's release, `owner/` emptied in its grave: V's rename lands now, then H goes on.
+    if (!redirected || !/\.lock\.[^/]+\.lock\/owner$/.test(String(p))) return realRmdir(p);
+    hAtOwner.hit();
+    await vLanded;
+    return realRmdir(p);
+  }) as never);
+  const { run, seen } = lockers();
+  const v = run('V');
+  await within(vAtRename.reached, 'V at its claim');
+  const h = withFileLock(store, async () => 'h');
+  await within(hAtOwner.reached, 'H releasing, owner/ emptied in its grave');
+  await within(vLanded, 'V\'s claim landing in the grave');
+  const x = run('X');
+  await within(Promise.all([v, x, h]), 'all three lockers finishing');
+  vi.restoreAllMocks();
+  return { ...seen, h };
+}
+
 /** One holder after the other; `first` names who must go first. */
 function expectOneAtATime({ overlaps, order }: { overlaps: number; order: string[] }, first?: string): void {
   expect(overlaps).toBe(0);
@@ -287,6 +339,14 @@ describe('withFileLock: one holder at a time', () => {
       expect(leftovers()).toEqual([]);
     }
     expect(overlapRounds).toBe(0);
+  });
+
+  it('a claim that landed in a lock its holder just released is not taken for the lock', async () => {
+    plantLegacyLock(deadPid);
+    const { h, ...seen } = await replayClaimInGrave();
+    expectOneAtATime(seen);
+    expect(await h).toBe('h');
+    expect(leftovers()).toEqual([]);
   });
 
   it.each([
