@@ -105,6 +105,19 @@ export interface StreamEndpoint {
   size(): number
 }
 
+/**
+ * A stream the far side never answered (no accept, no refusal) within the open's time. Its own
+ * class so a caller can tell this silence from a refusal: on a link that went quiet it is the host
+ * being away, not a fault of the stream (host-terminal.ts asks the link before it says which).
+ */
+export class StreamOpenTimeoutError extends Error {
+  readonly code = 'stream_open_timeout'
+  constructor(message: string) {
+    super(message)
+    this.name = 'StreamOpenTimeoutError'
+  }
+}
+
 const CHUNK = 48 * 1024
 const DEFAULT_WINDOW = 256 * 1024
 const DEFAULT_OPEN_TIMEOUT_MS = 10_000
@@ -294,7 +307,7 @@ class Endpoint implements StreamEndpoint {
       const timer = setTimeout(() => {
         this.opening.delete(sid)
         stream.destroy()
-        reject(new Error(`no answer from ${what} within ${Math.round(this.openTimeoutMs / 1000)}s`))
+        reject(new StreamOpenTimeoutError(`no answer from ${what} within ${Math.round(this.openTimeoutMs / 1000)}s`))
       }, this.openTimeoutMs)
       timer.unref?.()
       this.opening.set(sid, { resolve, reject, timer, stream })

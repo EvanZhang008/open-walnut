@@ -24,6 +24,7 @@ import { automatedClientIsAgent, automatedClientOf, withAutomatedClient, type Au
 import { asPersonCall } from '../../core/session-channel/person-call.js'
 import { isPersonCaller } from '../routes/person-caller.js'
 import { withRpcCaller } from './rpc-caller.js'
+import { hostAnswerCode, hostAnswerHost, rpcErrorLevel } from './rpc-error-level.js'
 import { authenticateFeatureNode, upgradeFeatureNode, startFeatureNodes, closeFeatureNodes } from './feature-node-runtime.js'
 import { BRIDGE_SESSION_STREAM_PATH, closeAllBridgeSessionStreams, handleBridgeSessionStreamUpgrade } from './bridge-session-stream.js'
 
@@ -354,7 +355,11 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
     sendResponse(client.ws, frame.id, true, result ?? undefined)
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    log.ws.error(`RPC handler error for "${frame.method}"`, { error: message })
+    // A host that is away answers as such (rpc-error-level.ts): a warn, never Walnut's own error.
+    const level = rpcErrorLevel(err)
+    const host = hostAnswerHost(err)
+    if (level === 'error') log.ws.error(`RPC handler error for "${frame.method}"`, { error: message })
+    else log.ws[level](`RPC call answered degraded: its host is not reachable now ("${frame.method}")`, { error: message, code: hostAnswerCode(err), ...(host ? { host } : {}) })
     sendResponse(client.ws, frame.id, false, undefined, message)
   } finally {
     open = false
