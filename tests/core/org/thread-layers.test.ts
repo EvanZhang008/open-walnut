@@ -119,6 +119,17 @@ describe('the line a card carries: "Part of <parent title>", nothing of the pare
     expect(parentLines([shut, soil], true).get(soil.id)).toMatchObject({ title: 'Raised beds', linkable: true })
   })
 
+  it('a link never ends nowhere: a parent that is a thread of a task below, or a merged record, is plain text', () => {
+    const below = thread('Task below ask', 'answered', 9, { owner: { task: 'x', title: 'y' } } as unknown as Partial<OrgThread>)
+    const branch = thread('Under the ask', 'answered', 8, { branchOf: under(below) })
+    expect(parentLines([below, branch], true).get(branch.id)).toMatchObject({ id: below.id, linkable: false, named: false })
+    const merged = thread('Beds again', 'answered', 7, { closed: { how: 'merged', at: AT, by: 'human' }, mergedInto: { id: beds.id, title: beds.title, at: AT, by: 'human' } } as unknown as Partial<OrgThread>)
+    const soilTwo = thread('Soil two', 'answered', 6, { branchOf: under(merged) })
+    expect(parentLines([beds, merged, soilTwo], true).get(soilTwo.id)).toMatchObject({ id: merged.id, linkable: false })
+    // A parent drawn as a card (open, or closed and acknowledged) still links.
+    expect(parentLines([beds, soil], true).get(soil.id)).toMatchObject({ linkable: true })
+  })
+
   it('a thread of a task below has no line (its parent is that task\'s, never this node\'s)', () => {
     const popped = { ...soil, owner: { task: 'x', title: 'y' } } as unknown as OrgThread
     expect(parentLines([beds, popped], true).size).toBe(0)

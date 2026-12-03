@@ -22,6 +22,9 @@
  *     Show all landed mid-card, the title out of sight, once wholly above the view).
  *  4. A task with Threads on and a letter to answer, in a Home column: the letter (not a thread)
  *     still shows in the strip, the thread under it. The switch off: today's strip alone.
+ *  5. With threads_layers on, a card above the chat whose thread hangs under another carries "Part of
+ *     <parent>"; the parent is no card for him, and the Threads pane is closed: a click on the title
+ *     opens the pane on the parent's card, in view and marked (as the chat's thread line does).
  * The fixture is shared: this file makes its own project, tasks and letter, and puts the flags back.
  */
 import fs from 'node:fs'
@@ -407,4 +410,46 @@ test('a task with Threads on: its letter still shows above its thread; the switc
   await shot(page, '7-task-off', panel)
   expect(pageErrors).toEqual([])
   await keepVideo(page, 'task')
+})
+
+test('a branch card above the chat: its "Part of" title opens the closed Threads pane on the parent\'s card', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  await setFlags(request, { threads_layers: true })
+  // A parent in progress (nothing for him, so no card above the chat) and a branch of it waiting on him.
+  const parentTitle = `Plan the shed roof ${STAMP}`
+  const { thread: parent } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads`, { text: `${parentTitle}, how does it stand?` })
+  await patch(request, `/api/v1/tasks/${ids.lead}/threads/${parent.id}`, { title: parentTitle, reply: `${parentTitle}: under way.`, state: 'working' })
+  const branch = await needsThread(request, ids.lead, ids.leadSid, `Roof tiles or sheet ${STAMP}`)
+  await patch(request, `/api/v1/tasks/${ids.lead}/threads/${branch}`, { branch_of: parent.id })
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const top = topOf(page.getByTestId('org-chat'))
+  const rail = page.getByTestId('org-rail')
+  // The Threads pane closed: the top above the chat shows the cards for him; step to the branch.
+  await page.getByTestId('org-detail').getByTestId('org-rail-toggle').click()
+  await expect(rail).toHaveCount(0)
+  await expect(top).toBeVisible({ timeout: 30_000 })
+  for (let k = 0; k < 8 && (await top.getAttribute('data-thread-id')) !== branch; k++) {
+    await top.getByTestId('top-thread-next').click()
+    await expect(top.getByTestId('top-thread-pos')).toContainText(`${k + 2} /`)
+  }
+  await expect(top).toHaveAttribute('data-thread-id', branch)
+  const line = top.getByTestId('org-thread-parent-line')
+  await expect(line).toHaveText(`Part of ${parentTitle}`)
+  await shot(page, '10-part-of', page.getByTestId('org-detail'))
+  // The parent is no card on the top: the click opens the Threads pane, on the parent's card, in view and marked.
+  await line.getByTestId('org-thread-parent-link').click()
+  await expect(rail).toBeVisible({ timeout: 15_000 })
+  const inRail = rail.locator(`[data-testid="org-thread"][data-thread-id="${parent.id}"]`)
+  await expect(inRail).toBeVisible({ timeout: 15_000 })
+  await expect(inRail).toHaveAttribute('data-focused', 'true', { timeout: 10_000 })
+  await expect(inRail).toBeInViewport()
+  await shot(page, '11-part-of-opened', page.getByTestId('org-detail'))
+  await patch(request, `/api/v1/tasks/${ids.lead}/threads/${branch}`, { close: 'acked' })
+  await patch(request, `/api/v1/tasks/${ids.lead}/threads/${parent.id}`, { close: 'acked' })
+  await setFlags(request, { threads_layers: false })
+  expect(pageErrors).toEqual([])
+  await keepVideo(page, 'part-of')
 })

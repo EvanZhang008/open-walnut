@@ -8,7 +8,7 @@
  *  - one click takes it out: the line goes, the card stays where it was, stored with no parent and
  *    his no on it (`branchRefused`, so Walnut never places it again); no toast says it again;
  *  - a branch whose parent he closed carries the same line and Take out;
- *  - the line stays one line at 800 wide, Take out in sight;
+ *  - the line stays inside the card at 800 wide (it may wrap), Take out in sight;
  *  - the switch off: Walnut's lines are gone at once (the session's stays), nothing stored changes;
  *    on again, they are back.
  * Real clicks only after the first load, in a node's grouped Threads (brief_off), at 1440x900. The
@@ -115,7 +115,7 @@ const PLACED = /^Part of Service the road bike\s+\u00b7\s+put here by Walnut\s+\
 const readIds = (page: Page) => page.locator('section[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
 
 // The two that take a thread out run last: they change what is stored, and the fixture is seeded once.
-test('at 800 wide the line stays one line with Take out in sight', async ({ page }) => {
+test('at 800 wide the line stays inside the card with Take out in sight', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 })
   await isolateUiPrefs(page)
   await pinPageFlags(page, VIEW)
@@ -126,7 +126,6 @@ test('at 800 wide the line stays one line with Take out in sight', async ({ page
   await card(page, TYRE).scrollIntoViewIfNeeded()
   const box = (await line.boundingBox())!
   const cardBox = (await card(page, TYRE).boundingBox())!
-  expect(box.height).toBeLessThanOrEqual(26)
   expect(box.x + box.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1)
   await expect(line.getByTestId('org-thread-parent-takeout')).toBeInViewport()
   await page.screenshot({ path: `${SHOTS}/walnut-line-800.png` })
@@ -189,6 +188,11 @@ test('a thread Walnut placed: the line says so, Take out is one click and the ca
   // The card below did not move (the line above it went with its own, one line of height at most).
   expect(Math.abs((await card(page, CHAIN).boundingBox())!.y - top)).toBeLessThanOrEqual(28)
   await page.screenshot({ path: `${SHOTS}/taken-out.png` })
+  // A mis-click is recoverable: mod+z puts it back as Walnut's placement and takes his stored no off.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(lineOf(page, TYRE)).toHaveText(PLACED)
+  await expect.poll(async () => (await stored(request, lead, TYRE))?.branchOf).toMatchObject({ id: P, by: 'agent', via: 'walnut' })
+  expect((await stored(request, lead, TYRE))?.branchRefused).toBeUndefined()
   expect(errors).toEqual([])
 })
 

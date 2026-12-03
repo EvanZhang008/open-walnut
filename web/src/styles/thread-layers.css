@@ -3,13 +3,10 @@
  * card. A thread under another carries one quiet line, "Part of <parent title>", the title a link to
  * the parent's own card (ThreadParentLine.tsx), and the ⋯ menu's Move under / Take out.
  */
-/* One line, never wrapped: the title shrinks first (an ellipsis, its full text is its title attribute); the words around it keep their size. */
-.org-thread-parent-line { display: flex; align-items: baseline; gap: 4px; min-width: 0; margin: 0; font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-muted); white-space: nowrap; }
-.org-thread-parent-lead, .org-thread-parent-by { flex: none; }
-.org-thread-parent-title, .org-thread-parent-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Plain flowing text under the card's title: the parent's title is the only name of where the link goes, so it is never cut; a long one wraps inside the card, and the Walnut suffix follows it. */
+.org-thread-parent-line { margin: 0; font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-muted); overflow-wrap: anywhere; }
 .org-thread-parent-name { color: var(--fg-secondary); }
-.btn-link.btn-link-inline.org-thread-parent-title { display: block; max-width: none; white-space: nowrap; overflow-wrap: normal; }
-.org-thread-parent-by .btn-link.btn-link-inline { white-space: nowrap; }
+.btn-link.btn-link-inline.org-thread-parent-title, .org-thread-parent-by .btn-link.btn-link-inline { display: inline; }
 
 /* The ⋯ of Move under / Take out, at the end of a card's tools. */
 .org-thread-layer-anchor { display: inline-flex; align-items: center; gap: 2px; }

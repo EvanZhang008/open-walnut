@@ -113,6 +113,8 @@ export interface LayerThread extends Linked {
   movedTo?: { title: string };
   /** A thread of a task below (thread-popup.ts): its parent is that task's, never this node's. */
   owner?: unknown;
+  /** A merged record (threads-model.ts mergeThreads): drawn as one quiet line, never as a card. */
+  mergedInto?: unknown;
 }
 
 export interface LayerParent {
@@ -147,7 +149,7 @@ export interface ParentLine {
   title: string;
   /** Only a name Walnut or a session gave sibling threads: it has no card to go to. */
   named: boolean;
-  /** The parent is a thread of this node's list, so the title can take him to its card. */
+  /** The parent is drawn as a card in this node's list (not a thread of a task below, not a merged record), so the title can take him to it: a link never ends nowhere. */
   linkable: boolean;
   /** Walnut put the thread there by itself (`via` walnut): the line offers a one-click Take out. */
   walnut: boolean;
@@ -160,13 +162,13 @@ export interface ParentLine {
  */
 export function parentLines<T extends LayerThread>(all: readonly T[], walnutOn: boolean): Map<string, ParentLine> {
   const drawn = branchesDrawn(all, walnutOn);
-  const ids = new Set(drawn.map((t) => t.id));
+  const cards = new Set(drawn.filter((t) => !t.owner && !(t.closed && t.mergedInto)).map((t) => t.id));
   const parents = threadParents(drawn);
   const out = new Map<string, ParentLine>();
   for (const t of drawn) {
     const p = parents.get(t.id);
     if (!p) continue;
-    out.set(t.id, { ...p, linkable: !p.named && ids.has(p.id), walnut: !!t.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut' });
+    out.set(t.id, { ...p, linkable: !p.named && cards.has(p.id), walnut: !!t.branchOf && branchViaOf(t.branchOf.via, t.branchOf.by) === 'walnut' });
   }
   return out;
 }

@@ -14,8 +14,8 @@
  *  - Acknowledge on a branch card leaves by the one leave path, alone: the parent stays;
  *  - the card menu's Move under... and Take out change the line and leave the card where it is, with no
  *    toast; a named parent has no card to go to, its name is plain text;
- *  - a 90-character parent title stays one line (an ellipsis, the full text its title, nothing over the
- *    card's close button) at 1440 and 800 wide, in light and dark;
+ *  - a 90-character parent title is never cut: it wraps inside the card, in the same small type, and
+ *    nothing of it sits over the card's close button or actions, at 1440 and 800 wide, light and dark;
  *  - off: no line anywhere and the stored parents are kept;
  *  - with the close motion on too (threads_close_motion): Move under and Take out change a card's line
  *    and never make it leave, so no grey copy is drawn in any frame.
@@ -212,27 +212,35 @@ function manyFile(lead: string) {
 }
 
 
-/** The line is one line: its box is one text line tall, the title is cut with an ellipsis (when it must) and shows whole on hover (the console's peek), and nothing of it sits over the card's close button. */
-async function expectOneLine(page: Page, id: string, title: string, cut: boolean | undefined): Promise<void> {
+/** Where two boxes meet (in pixels, both ways): zero or less when they are apart. */
+const overlap = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+  Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0
+
+/**
+ * The line is whole: the parent's title is never cut (no ellipsis, nothing clipped: its whole text is
+ * in the card), a long one wraps inside the card in the same small type, and nothing of the line sits
+ * over the card's close button or its actions.
+ */
+async function expectWholeLine(page: Page, id: string, title: string, wraps: boolean): Promise<void> {
   const c = card(page, id)
   await c.scrollIntoViewIfNeeded()
   const line = c.getByTestId('org-thread-parent-line')
   await expect(line).toBeVisible()
-  const box = (await line.boundingBox())!
-  expect(box.height, 'one text line tall').toBeLessThanOrEqual(26)
   const link = line.getByTestId('org-thread-parent-link')
   await expect(link).toHaveText(title)
-  const clipped = await link.evaluate((el) => el.scrollWidth > el.clientWidth + 1)
-  if (cut !== undefined) expect(clipped, 'the title is cut with an ellipsis only when it does not fit').toBe(cut)
-  if (clipped) {
-    // The whole text shows on hover: the console's peek widens it, or (outside a zone) lends it as a native tooltip.
-    await link.hover()
-    await expect.poll(() => link.evaluate((el, full) => el.getAttribute('title') === full || el.scrollWidth <= el.clientWidth + 1 || !!el.closest('[data-peek-open]'), title), { timeout: 5000 }).toBe(true)
-  }
+  const look = await link.evaluate((el) => { const s = getComputedStyle(el); return { cut: s.textOverflow === 'ellipsis', clip: s.overflow !== 'visible', size: s.fontSize } })
+  expect(look.cut, 'no ellipsis').toBe(false)
+  expect(look.clip, 'nothing clipped').toBe(false)
+  expect(look.size, 'the same small type as the line').toBe(await line.evaluate((el) => getComputedStyle(el).fontSize))
+  const box = (await line.boundingBox())!
+  expect(box.height > 26, wraps ? 'a long title wraps' : 'a short title stays on one line').toBe(wraps)
   const cardBox = (await c.boundingBox())!
-  expect(box.x >= cardBox.x && box.x + box.width <= cardBox.x + cardBox.width + 1, 'inside the card').toBe(true)
-  const close = await c.getByTestId('org-thread-close').boundingBox()
-  if (close) expect(box.y + box.height <= close.y || box.y >= close.y + close.height || box.x + box.width <= close.x || box.x >= close.x + close.width, 'clear of the close button').toBe(true)
+  const rects = await link.evaluate((el) => Array.from(el.getClientRects()).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })))
+  for (const r of rects) expect(r.x >= cardBox.x - 1 && r.x + r.width <= cardBox.x + cardBox.width + 1, 'every line of the title is inside the card').toBe(true)
+  for (const other of [c.getByTestId('org-thread-close'), c.locator('.org-thread-actions')]) {
+    const o = await other.first().boundingBox()
+    if (o) expect(overlap(box, o), 'clear of the card\'s close button and actions').toBe(false)
+  }
 }
 
 async function walk(page: Page, request: APIRequestContext, project: string, lead: string, full: boolean, flags: PageFlags): Promise<void> {
@@ -299,10 +307,25 @@ async function walk(page: Page, request: APIRequestContext, project: string, lea
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
   expect(await cardsIn(page, 'read')).toContain(PLAIN)
   await expect(page.getByText('Moved under')).toHaveCount(0)
+  // mod+z takes the move back (its undo is on the stack with no toast): the line goes, nothing is stored under it.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(lineOf(page, PLAIN)).toHaveCount(0)
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
+  await menuPick(page, PLAIN, 'Office move')
+  await expect(lineOf(page, PLAIN)).toHaveText('Part of Office move')
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
   await menuPick(page, PLAIN, 'Take out')
   await expect(lineOf(page, PLAIN)).toHaveCount(0)
   await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   expect(await cardsIn(page, 'read')).toContain(PLAIN)
+  // mod+z takes the Take out back: the line returns under its named parent, and the card did not move.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(lineOf(page, PLAIN)).toHaveText('Part of Office move')
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf?.id, { timeout: 15_000 }).toBe(NAMED)
+  expect(await cardsIn(page, 'read')).toContain(PLAIN)
+  await menuPick(page, PLAIN, 'Take out')
+  await expect(lineOf(page, PLAIN)).toHaveCount(0)
+  await expect.poll(async () => (await stored(request, lead)).find((t) => t.id === PLAIN)?.branchOf, { timeout: 15_000 }).toBeUndefined()
   // Moved under a thread of the list, its title is the link to that thread's card.
   await menuPick(page, PLAIN, P_TITLE)
   await expect(lineOf(page, PLAIN).getByTestId('org-thread-parent-link')).toHaveText(P_TITLE)
@@ -359,7 +382,7 @@ test('the same cards at 800 wide', async ({ page, request }) => {
 
 for (const scheme of ['light', 'dark'] as const) {
   for (const width of [1440, 800]) {
-    test(`a 90-character parent title is one line with an ellipsis at ${width} wide, ${scheme}`, async ({ page }) => {
+    test(`a 90-character parent title wraps whole inside the card at ${width} wide, ${scheme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
       await page.emulateMedia({ colorScheme: scheme })
       await isolateUiPrefs(page)
@@ -368,9 +391,9 @@ for (const scheme of ['light', 'dark'] as const) {
       await openLead(page, PROJECTS.long)
       expect(LONG_TITLE.length).toBe(90)
       await expect(lineOf(page, LONG_B)).toHaveText(`Part of ${LONG_TITLE}`)
-      // Whether the title is cut depends on the pane; either way it stays one line, inside the card and clear of its close button.
-      await expectOneLine(page, LONG_B, LONG_TITLE, undefined)
-      if (width === 800) await expectOneLine(page, LONG_B, LONG_TITLE, true)
+      // The 90-character title wraps inside the card at either width; a short one stays on its one line.
+      await expectWholeLine(page, LONG_B, LONG_TITLE, true)
+      await expectWholeLine(page, NEEDS, P_TITLE, false)
       await shot(page, `long-title-${scheme}`, card(page, LONG_B))
       await viewShot(page, `long-title-${scheme}-view`)
     })
