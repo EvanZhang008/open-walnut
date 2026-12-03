@@ -209,8 +209,8 @@ class ThreadPushUITestCase: XCTestCase {
     }
 
     /// A launch from a push lands on the VP's page; Back goes to the VP's chat.
-    func launchToVPChat(_ name: String) throws {
-        app = try launchPaired(["-walnut.debugThreadPush", "\(vp) \(ids[0])"])
+    func launchToVPChat(_ name: String, extra: [String] = []) throws {
+        app = try launchPaired(["-walnut.debugThreadPush", "\(vp) \(ids[0])"] + extra)
         XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 60), "the launch tap opened no VP page")
         XCTAssertTrue(card(ids[0]).waitForExistence(timeout: 20), "the launch tap's page shows no threads")
         back()

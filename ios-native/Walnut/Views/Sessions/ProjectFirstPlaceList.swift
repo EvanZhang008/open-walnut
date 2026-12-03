@@ -94,7 +94,7 @@ struct ProjectFirstPlaceOrderSwitch: View {
 
     var body: some View {
         WalnutSegmentedPicker("Which places", selection: $order,
-                              items: ProjectFirst.PlaceOrder.allCases.map { ($0, $0.title) }, identifier: identifier)
-            .fixedSize()
+                              items: ProjectFirst.PlaceOrder.allCases.map { ($0, $0.title) }, identifier: identifier,
+                              compact: true)
     }
 }

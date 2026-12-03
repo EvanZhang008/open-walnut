@@ -560,6 +560,35 @@ describe('iOS UI standard: one look per kind of control', () => {
       expect(DESIGN_SYSTEM_FILES).toContain(PICKER)
     })
 
+    it('no segmented switch cuts its words: it collapses to a menu key where it does not fit, and every call site has its words checked', () => {
+      // 2026-12-01: the New Session sheet's six Permission Modes read "Don't…" and "Acce…" on a
+      // phone (standard.md: "The words that tell one item from another never cut"). The system
+      // control gives each segment the widest one's width and truncates; WalnutSegmentedPicker
+      // draws it only where it fits whole (ViewThatFits) and else one key whose menu lists them.
+      const PICKER = 'Walnut/Views/Shared/DesignSystem/WalnutSegmentedPicker.swift'
+      const src = read(PICKER)
+      expect(src).toMatch(/ViewThatFits\(in: \.horizontal\) \{\s*segmented\s*collapsed\s*\}/)
+      // A call site that fixes the switch's size proposes no width, so it would never collapse.
+      const sites = new Set<string>()
+      const fixed: string[] = []
+      for (const rel of appSwiftFiles()) {
+        if (rel === PICKER) continue
+        const lines = codeLines(read(rel))
+        lines.forEach((l, i) => {
+          if (!/\bWalnutSegmentedPicker\s*(?:<[^>]*>)?\(/.test(l)) return
+          sites.add(path.basename(rel))
+          // The call with its modifier chain, where a size fix on it would sit.
+          if (/\.fixedSize\(\s*(?:\)|horizontal:\s*true)/.test(blockAt(lines, i).join('\n'))) fixed.push(`ios-native/${rel}:${i + 1}`)
+        })
+      }
+      expect(fixed, 'pass compact: true instead of .fixedSize(): the switch still collapses then').toEqual([])
+      // WalnutTests/WalnutSegmentedPickerFitTests draws each call site's words at the default and
+      // the largest text size and fails on a cut word: a new call site joins its list.
+      const fit = read('WalnutTests/WalnutSegmentedPickerFitTests.swift')
+      const listed = [...(fit.match(/static let callSites = \[([\s\S]*?)\]/)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort()
+      expect(listed, 'WalnutSegmentedPickerFitTests.callSites must name every file that calls WalnutSegmentedPicker').toEqual([...sites].sort())
+    })
+
     it('every control that keeps its own touch is still there and still drawn small', () => {
       const stale = KEEPS_ITS_OWN.filter((k) => !members.some((m) => m.rel === k.rel && m.text.includes(k.match) && !m.through))
       expect(stale.map((k) => `${k.rel}: ${k.match}`), 'gone or fixed: drop it from KEEPS_ITS_OWN').toEqual([])

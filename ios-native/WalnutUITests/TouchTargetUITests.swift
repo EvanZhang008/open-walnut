@@ -316,4 +316,38 @@ final class TouchTargetOrgUITests: ThreadPushUITestCase {
                       "a tap 4 pt above \(name) did not pick it")
         shot("seg-drawer-above")
     }
+
+    /// At the largest text size the Org page's switch is its own full-width key (OrgNodeViewPicker)
+    /// and the drawer's Org | Chats is whole: a segmented switch whose words fit, or the menu key
+    /// `WalnutSegmentedPicker` collapses to, naming the view shown. Proof shots for both.
+    func testTheSegmentedSwitchesKeepTheirWordsAtTheLargestTextSize() throws {
+        try launchToVPChat("seg-ax", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        el("org.bar.threads").tap()
+        XCTAssertTrue(el("org.node.page").waitForExistence(timeout: 15), "Threads on the bar opened no page")
+        let view = el("org.node.tabs")
+        XCTAssertTrue(view.waitForExistence(timeout: 10), "no view switch on the VP's page")
+        print("[touch] org.node.tabs at the largest size: \(view.elementType.rawValue) \(view.label) frame \(view.frame)")
+        shot("seg-ax-org-page")
+        back()
+        XCTAssertTrue(el("org.bar.threads").waitForExistence(timeout: 10), "Back did not reach the VP chat")
+        let menu = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["chat.session.menu", "chat.menu"])).firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "the VP chat has no sidebar button")
+        menu.tap()
+        let drawer = el("chat.drawer.viewSwitch")
+        XCTAssertTrue(drawer.waitForExistence(timeout: 10), "no Org | Chats in the drawer")
+        waitStill(drawer)
+        print("[touch] chat.drawer.viewSwitch at the largest size: \(drawer.elementType.rawValue) \(drawer.label) frame \(drawer.frame)")
+        if drawer.elementType == .segmentedControl {
+            XCTAssertTrue(drawer.buttons["Org"].exists && drawer.buttons["Chats"].exists, "the drawer's switch lost a word")
+        } else {
+            XCTAssertGreaterThanOrEqual(drawnPoints(drawer.frame.height), 44, "the drawer's key is under a finger tall")
+            XCTAssertTrue(drawer.label.hasSuffix(": Org") || drawer.label.hasSuffix(": Chats"), "the drawer's key names no view: \(drawer.label)")
+            drawer.tap()
+            let chats = app.buttons["Chats"].firstMatch
+            XCTAssertTrue(chats.waitForExistence(timeout: 10), "the drawer's menu has no Chats")
+            chats.tap()
+            XCTAssertTrue(waitToMatch(drawer, NSPredicate(format: "label ENDSWITH %@", ": Chats"), timeout: 10), "picking Chats left the key on \(drawer.label)")
+        }
+        shot("seg-ax-drawer")
+    }
 }
