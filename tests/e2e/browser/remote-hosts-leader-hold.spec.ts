@@ -83,7 +83,7 @@ test.describe('Settings > Remote Hosts: the hosts a running switch needs', () =>
     await expect(item(page, 'Remove')).toBeDisabled()
     await expect(item(page, 'Details')).toBeEnabled()
     await expect(reasons.filter({ hasText: 'Its address and sign-in wait too: a change could cut the link to witness 3.' })).toBeVisible()
-    await expect(reasons.filter({ hasText: 'Waits for the switch to Alpha box to end: Beta box keeps witness 3, which the switch needs.' }).first()).toBeVisible()
+    await expect(reasons.filter({ hasText: 'Turn off and Remove wait for the switch to Alpha box to end: Beta box keeps witness 3, which the switch needs.' }).first()).toBeVisible()
     await shot(page, '01-witness-host-menu')
     // A press of a held key does nothing: no fields open, no confirm.
     await item(page, 'Edit').click({ force: true })
@@ -99,6 +99,12 @@ test.describe('Settings > Remote Hosts: the hosts a running switch needs', () =>
     if (await toggle.isChecked()) {
       await expect(toggle).toBeDisabled()
       await expect(page.getByTestId('host-server-held-downbox')).toHaveText('Turning it off waits for the switch to Alpha box to end: Beta box keeps witness 3, which the switch needs.')
+      // Its update and tunnel wait too, said once, every such key held.
+      await expect(page.getByTestId('host-server-held-downbox-parts')).toHaveText('Updating it and its tunnel wait too: a restart could cut the link to witness 3.')
+      for (const id of ['host-server-retry-downbox', 'host-server-tunnel-retry-downbox', 'host-server-expose-downbox']) {
+        const key = page.getByTestId(id)
+        if (await key.count()) await expect(key).toBeDisabled()
+      }
       await page.getByTestId('host-server-held-downbox').scrollIntoViewIfNeeded()
       await shot(page, '02-witness-host-walnut')
     }
@@ -107,7 +113,7 @@ test.describe('Settings > Remote Hosts: the hosts a running switch needs', () =>
     await openMenu(page, 'devbox')
     await expect(item(page, 'Edit')).toBeDisabled()
     await expect(item(page, 'Remove')).toBeDisabled()
-    await expect(reasons.filter({ hasText: 'Waits for the switch to Alpha box to end: it is moving your main Walnut there, and Alpha box keeps witness 2.' }).first()).toBeVisible()
+    await expect(reasons.filter({ hasText: 'Turn off and Remove wait for the switch to Alpha box to end: it is moving your main Walnut there, and Alpha box keeps witness 2.' }).first()).toBeVisible()
     await shot(page, '03-target-menu')
     await page.keyboard.press('Escape')
 

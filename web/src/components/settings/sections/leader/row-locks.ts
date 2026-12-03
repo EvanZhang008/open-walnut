@@ -21,6 +21,8 @@ export interface RowLocks {
   remove: string | null;
   /** Why "Walnut on this host" stays on. */
   walnutOff: string;
+  /** Why its update and tunnel wait (a running switch only: a restart could cut its link), or null. */
+  parts: string | null;
 }
 
 /** A witness as a person reads it: `w3` is "witness 3" (the server's setup names them w1, w2, ...). */
@@ -35,16 +37,18 @@ export function listWords(items: string[]): string {
 
 export function needLocks(need: HostNeed, name: string, target: string | null): RowLocks {
   const kept = listWords(need.witnesses.map(witnessWords));
-  const until = `Waits for the switch${target ? ` to ${target}` : ''} to end`;
+  const until = `wait for the switch${target ? ` to ${target}` : ''} to end`;
   const why = need.target
     ? kept ? `it is moving your main Walnut there, and ${name} keeps ${kept}` : 'it is moving your main Walnut there'
     : `${name} keeps ${kept}, which the switch needs`;
-  const cut = `${until}: ${why}.`;
+  // Drawn once under the run of keys it holds (ContextMenu): it names them, so Turn off does not read unexplained.
+  const cut = `Turn off and Remove ${until}: ${why}.`;
   return {
     edit: `Its address and sign-in wait too: a change could cut the link to ${kept || name}.`,
     off: cut,
     remove: cut,
-    walnutOff: `Turning it off ${cut.charAt(0).toLowerCase()}${cut.slice(1)}`,
+    walnutOff: `Turning it off ${until.replace(/^wait/, 'waits')}: ${why}.`,
+    parts: `Updating it and its tunnel wait too: a restart could cut the link to ${kept || name}.`,
   };
 }
 
@@ -53,6 +57,7 @@ const STANDBY_LOCKS: RowLocks = {
   off: 'Holds your standby copy: stop the copy first, in its Details (Stop...).',
   remove: null,
   walnutOff: 'Turning it off waits until the standby copy is stopped (Stop... below): it would end the copy too.',
+  parts: null,
 };
 
 /** The locks of host row `alias`, or null when neither a running switch nor the standby copy holds it. */

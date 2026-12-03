@@ -175,6 +175,11 @@ describe('a running switch keeps the links it needs', () => {
     openSwitch()
     const tunnel = await request(app()).put('/api/host-servers/spare-box').send({ expose: { enabled: false } })
     expect([tunnel.status, tunnel.body.code]).toEqual([409, 'switch_needs_host'])
+    // Its Walnut started again (an update) and its tunnel restarted: both could cut the link.
+    for (const p of ['/api/host-servers/spare-box/retry', '/api/host-servers/spare-box/expose/retry']) {
+      const r = await request(app()).post(p).send({})
+      expect([p, r.status, r.body.code, r.body.error]).toEqual([p, 409, 'switch_needs_host', SPARE_WORDS])
+    }
     const relay = await request(app()).put('/api/hosts/net/relay').send({ relay: 'off' })
     expect([relay.status, relay.body.code, relay.body.field]).toEqual([409, 'switch_needs_host', 'relay'])
     expect((await hostCutRefusal('spare-box', { standby: false, then: 'Cancel the switch first (under its row) to revoke it now.' }))?.error)

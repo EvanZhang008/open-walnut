@@ -176,8 +176,10 @@ answers 409 `standby_moved` and nothing is done; an older page sends no host and
 3. only then `standby` removed from config.yaml: the runner stops at once. The witnesses and `leader_switch` stay.
 
 A read back that cannot show it safe answers 409 `standby_unconfirmed` with why and `takeoverTurnedOff`, stops no copy,
-and the confirm says it in the row's shared error line with what still runs ("The copy still runs; the automatic
-takeover is off now."); the same Stop the copy tries again. No answer at all (the network) says it is not known whether
+and the confirm says it in the row's shared error line with what still runs ("Your main Walnut turned the automatic
+takeover off; the standby has not confirmed it yet. The copy still runs."): off here is not yet off there. The same
+Stop the copy tries again; once it went through, the focus lands on "Stopped at ..." (in the Remove confirm, on
+Cancel, never the red Remove it unlocked). No answer at all (the network) says it is not known whether
 the stop went through. The standby's watch is what leaves the note: its daemon runs it (`daemon-standby-watch.ts`, while
 `walnut` is on its PATH), or a handed-over home's standby. A standby host that runs none can never be read back, and
 its copy cannot be stopped from the page. A copy kept in a folder on this machine has no watch elsewhere and stops at once; a switch
@@ -186,7 +188,11 @@ copies stopped while that config still had the takeover on would leave a watch t
 
 While `standby.host` names a host, it holds the copy (`routes/switch-host-guard.ts`, 409 `standby_host`): a `hosts`
 write that drops or turns it off, `PUT /api/host-servers/:host` with `enabled: false` and `DELETE
-/api/hosts/net/machines/:host` wait for the stop. The menu disables Turn off with why, "Walnut on this host" stays on
+/api/hosts/net/machines/:host` wait for the stop. While a switch runs, a host it needs also keeps its Walnut and
+tunnel as they are: `POST /api/host-servers/:host/retry` (an update or a start again) and `/expose/retry` (a tunnel
+restart) answer 409 `switch_needs_host`, and its Details hold those keys with one line ("Updating it and its tunnel wait
+too: a restart could cut the link to witness 3."). The menu's shared reason names its keys ("Turn off and Remove wait for
+the switch to ... to end: ..."). The menu disables Turn off with why, "Walnut on this host" stays on
 with why, and Remove opens its own confirm (`StandbyRemoveConfirm.tsx`): "It holds your standby copy and witness 2.
 Remove unlocks once the copy is stopped", the host's own removal note, the witnesses left once it goes, Stop the copy
 (the same stop, grey: Remove is the red key), and Remove enabled only once the copy stopped. GET /api/leader-hosts says

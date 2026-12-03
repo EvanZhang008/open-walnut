@@ -201,8 +201,13 @@ describe('the readers of switch notes', () => {
     ])
     expect(fs.readFileSync(path.join(SRC, 'core/leader/switch/watch-view.ts'), 'utf8')).toMatch(/n\.switchId === WATCH_NOTE_ID/)
   })
-  it('each call of readSwitchNotes asks for a switch\'s own id', () => {
+  it('each call of readSwitchNotes asks for a switch\'s own id, or the watch\'s own', () => {
     const calls = all.flatMap((x) => [...x.text.matchAll(/readSwitchNotes\(\s*\w+\s*,\s*([^)]+?)\s*\)/g)].map((m) => `${x.f}: ${m[1]}`))
-    expect(calls.sort()).toEqual(['core/leader/switch/source-job.ts: s.id', 'core/leader/switch/switch-command.ts: switchId'])
+    expect(calls.sort()).toEqual([
+      'core/leader/switch/source-job.ts: s.id',
+      // The stop of the standby copy reads back the standby's watch: the watch's own id, never a switch's.
+      'core/leader/switch/standby-stop.ts: WATCH_NOTE_ID',
+      'core/leader/switch/switch-command.ts: switchId',
+    ])
   })
 })

@@ -34,10 +34,11 @@ describe('the standby copy\'s part', () => {
 
   it('a stop that did not go through: what still runs, the takeover off by now, a refusal as it is, no answer as not known', () => {
     const why = "no witness answered the read back of Alpha box's watch"
-    expect(refusalLine({ kind: 'read-back', why, takeoverOff: false }, 'stop the standby copy')).toBe(`Can't confirm it is safe to stop the standby copy: ${why}. The copy still runs.`)
-    expect(refusalLine({ kind: 'read-back', why, takeoverOff: true }, 'remove Alpha box')).toBe(`Can't confirm it is safe to remove Alpha box: ${why}. The copy still runs; the automatic takeover is off now.`)
-    expect(refusalLine({ kind: 'refused', why: 'A stop of the standby copy is running now: wait for it to end.' }, 'remove Alpha box')).toBe('A stop of the standby copy is running now: wait for it to end.')
-    expect(refusalLine({ kind: 'unknown', why: 'Failed to fetch' }, 'stop the standby copy')).toBe("Can't tell whether the stop went through: Failed to fetch. Stop the copy again to find out.")
+    expect(refusalLine({ kind: 'read-back', why, takeoverOff: false })).toBe(`Can't confirm it is safe to stop the standby copy: ${why}. The copy still runs.`)
+    // Off here is not off there: what this server did is said apart from what the standby has not confirmed.
+    expect(refusalLine({ kind: 'read-back', why, takeoverOff: true })).toBe(`Can't confirm it is safe to stop the standby copy: ${why}. Your main Walnut turned the automatic takeover off; the standby has not confirmed it yet. The copy still runs.`)
+    expect(refusalLine({ kind: 'refused', why: 'A stop of the standby copy is running now: wait for it to end.' })).toBe('A stop of the standby copy is running now: wait for it to end.')
+    expect(refusalLine({ kind: 'unknown', why: 'Failed to fetch' })).toBe("Can't tell whether the stop went through: Failed to fetch. Stop the copy again to find out.")
   })
 
   it('the stop row\'s help fits a help line (ui-words HELP_MAX, 120)', () => {

@@ -218,11 +218,21 @@ function noteSessionRetry(req: Request, what: string, hostKey: string): void {
   if (callerSid) log.web.info(`host server: ${what} asked by a session`, { host: hostKey, callerSid })
 }
 
+/** 409 switch_needs_host while a running leader switch needs this host (experiment switchable_leader only). */
+async function switchHeld(res: Response, hostKey: string): Promise<boolean> {
+  const cut = await (await import('./switch-host-guard.js')).hostCutRefusal(hostKey, { standby: false })
+  if (!cut) return false
+  res.status(409).json(cut)
+  return true
+}
+
 hostServersRouter.post('/:hostKey/retry', async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!isOnThisMachine(req)) return refuse(res)
     const hostKey = String(req.params.hostKey)
     if (await refusedHost(res, hostKey)) return
+    // A restart there could cut a link a running leader switch needs (switch-host-guard.ts); the copy never holds it.
+    if (await switchHeld(res, hostKey)) return
     noteSessionRetry(req, 'retry', hostKey)
     // The Retry (the person's, or a session's on this machine): a failed install and a build that did not answer are tried again.
     void getHostServerManager()?.reconcile(hostKey, { retry: true })
@@ -237,6 +247,7 @@ hostServersRouter.post('/:hostKey/expose/retry', async (req: Request, res: Respo
     if (!isOnThisMachine(req)) return refuse(res)
     const hostKey = String(req.params.hostKey)
     if (await refusedHost(res, hostKey)) return
+    if (await switchHeld(res, hostKey)) return
     noteSessionRetry(req, 'tunnel retry', hostKey)
     await getHostServerManager()?.retryExpose(hostKey).catch((err: Error) => { throw Object.assign(err, { status: 502 }) })
     res.json({ host: await hostEntry(hostKey) })

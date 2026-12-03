@@ -18,13 +18,15 @@ export type StopRefusal =
   | { kind: 'unknown'; why: string };
 
 /**
- * The red line of a stop that did not go through, `what` the act asked ("stop the standby copy", "remove Alpha box"):
- * what still runs, and whether the takeover is off by now; with no answer, that it is not known.
+ * The red line of a stop that did not go through: why, and what still runs. When this server turned the automatic
+ * takeover off for it, that is said apart: the standby has not confirmed it, so nothing says none will start there.
+ * With no answer, that it is not known.
  */
-export function refusalLine(r: StopRefusal, what: string): string {
+export function refusalLine(r: StopRefusal): string {
   if (r.kind === 'unknown') return `Can't tell whether the stop went through: ${r.why}. Stop the copy again to find out.`;
   if (r.kind === 'refused') return r.why;
-  return `Can't confirm it is safe to ${what}: ${r.why}. The copy still runs${r.takeoverOff ? '; the automatic takeover is off now' : ''}.`;
+  const off = r.takeoverOff ? ' Your main Walnut turned the automatic takeover off; the standby has not confirmed it yet.' : '';
+  return `Can't confirm it is safe to stop the standby copy: ${r.why}.${off} The copy still runs.`;
 }
 
 /** This main Walnut keeps its standby copy on host `alias`, and this window may act on it. */
@@ -63,7 +65,7 @@ export function readBackWords(r: { code?: string; step?: string; why?: string } 
   switch (r?.code) {
     case 'unknown-machine': return `${name} is not one of the leader switch's machines, so its watch cannot be read back`;
     case 'unreached': return `no witness answered the read back of ${name}'s watch`;
-    case 'no-note': return `no witness this server reaches holds a check of ${name}'s watch (none answered, or it left none)`;
+    case 'no-note': return `none of the witnesses that answered has a check from ${name}'s watch (it may not be running there)`;
     case 'stale': return `${name}'s last check is too old to show what its watch does now`;
     case 'ahead': return `${name}'s last check is dated ahead of this clock`;
     case 'not-yet': return `${name}'s watch has not checked since the takeover was turned off; it does once the next copy lands`;

@@ -21,18 +21,20 @@ const facts = (over: Partial<LeaderHostsFacts> = {}): LeaderHostsFacts => ({
 
 describe('rowLocks', () => {
   it('a host keeping a witness of a running switch: every cutting key, each with why', () => {
-    const cut = 'Waits for the switch to Alpha box to end: spare-box keeps witness 3, which the switch needs.'
+    const cut = 'Turn off and Remove wait for the switch to Alpha box to end: spare-box keeps witness 3, which the switch needs.'
     expect(rowLocks(facts(), 'spare-box', names)).toEqual({
       edit: 'Its address and sign-in wait too: a change could cut the link to witness 3.',
       off: cut, remove: cut,
       walnutOff: 'Turning it off waits for the switch to Alpha box to end: spare-box keeps witness 3, which the switch needs.',
+      parts: 'Updating it and its tunnel wait too: a restart could cut the link to witness 3.',
     })
   })
 
   it('the host the switch goes to, by its row name: the switch, not the copy, holds it', () => {
     expect(rowLocks(facts(), 'devbox', names)).toMatchObject({
       edit: 'Its address and sign-in wait too: a change could cut the link to Alpha box.',
-      remove: 'Waits for the switch to Alpha box to end: it is moving your main Walnut there.',
+      remove: 'Turn off and Remove wait for the switch to Alpha box to end: it is moving your main Walnut there.',
+      parts: 'Updating it and its tunnel wait too: a restart could cut the link to Alpha box.',
     })
     expect(holdsStandby(facts(), 'devbox')).toBe(false)
   })
@@ -43,6 +45,7 @@ describe('rowLocks', () => {
       edit: null, remove: null,
       off: 'Holds your standby copy: stop the copy first, in its Details (Stop...).',
       walnutOff: 'Turning it off waits until the standby copy is stopped (Stop... below): it would end the copy too.',
+      parts: null,
     })
     expect(holdsStandby(f, 'devbox')).toBe(true)
     expect(rowLocks(f, 'spare-box', names)).toBeNull()

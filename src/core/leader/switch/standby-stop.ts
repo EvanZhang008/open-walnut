@@ -40,7 +40,7 @@ export function readBackVerdict(o: { machine: string | null; name: string; notes
   if (!o.machine) return { ok: false, code: 'unknown-machine', why: `${o.name} is not one of the leader switch's machines, so its watch cannot be read back` }
   if (!o.notes) return { ok: false, code: 'unreached', why: `no witness answered the read back of ${o.name}'s watch` }
   const n = o.notes.get(o.machine)
-  if (!n) return { ok: false, code: 'no-note', why: `no witness this server reaches holds a check of ${o.name}'s watch (none answered, or it left none)` }
+  if (!n) return { ok: false, code: 'no-note', why: `none of the witnesses that answered has a check from ${o.name}'s watch (it may not be running there)` }
   const at = Date.parse(n.at)
   if (!Number.isFinite(at)) return { ok: false, code: 'no-note', why: `${o.name}'s last check has no readable time` }
   if (at > o.now + o.bounds.aheadMs) return { ok: false, code: 'ahead', at: n.at, why: `${o.name}'s last check is dated ahead of this clock` }

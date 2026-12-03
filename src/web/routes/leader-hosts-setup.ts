@@ -170,7 +170,7 @@ leaderHostsSetupRouter.post('/stop', async (req, res, next) => {
       const r = await stopStandbyCopy(await productionStandbyStopDeps(WALNUT_HOME, process.env), expect)
       log.web.info('standby copy: stop from Settings', r.stopped ? { host: r.host, stopped: true, readBack: r.readBack } : { host: r.host, stopped: false, code: r.code, why: r.why })
       if (r.stopped) { res.json(r); return }
-      res.status(409).json({ ...r, error: `Can't confirm it is safe to stop the standby copy: ${clause(r.why)}. The copy still runs${r.takeoverTurnedOff ? '; the automatic takeover is off now' : ''}.`, code: 'standby_unconfirmed', readBack: r.code })
+      res.status(409).json({ ...r, error: `Can't confirm it is safe to stop the standby copy: ${clause(r.why)}.${r.takeoverTurnedOff ? ' Your main Walnut turned the automatic takeover off; the standby has not confirmed it yet.' : ''} The copy still runs.`, code: 'standby_unconfirmed', readBack: r.code })
     } catch (err) {
       if (!(err instanceof StandbyStopRefused)) throw err
       res.status(err.status).json({ error: err.message, code: err.code })

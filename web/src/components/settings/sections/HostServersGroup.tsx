@@ -73,6 +73,9 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
   const running = host.view?.phase === 'running';
   const carries = host.settings.carriesTunnel === true;
   const offHeld = on && locks ? locks.walnutOff : null;
+  // A running switch that needs the host: its update and tunnel wait too (the server refuses them).
+  const partsHeld = on && locks?.parts ? locks.parts : null;
+  const heldId = `host-server-held-${host.hostKey}`;
   const hostBusy = busy === host.hostKey;
   const pressing = (what: 'retry' | 'tunnel') => hostBusy && pressed === what;
   // A running Walnut on an older build: the retry starts this computer's build.
@@ -100,7 +103,8 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
               <span className="browser-access-dot" data-dot={on ? line.dot : 'off'} aria-hidden="true" />
               <span>{on ? line.text : host.view?.copyless ? COPYLESS_OFF_TEXT : 'Off: no Walnut runs there, so a browser there cannot open Walnut while your Mac is away.'}</span>
             </span>
-            {offHeld && <span className="rh-leader-held-note" id={`host-server-held-${host.hostKey}`} data-testid={`host-server-held-${host.hostKey}`}>{offHeld}</span>}
+            {offHeld && <span className="rh-leader-held-note" id={heldId} data-testid={heldId}>{offHeld}</span>}
+            {partsHeld && <span className="rh-leader-held-note" id={`${heldId}-parts`} data-testid={`${heldId}-parts`}>{partsHeld}</span>}
           </>
         }
         error={errors[host.hostKey]}
@@ -110,7 +114,8 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
               <SettingsButton
                 holdFocus
                 busy={pressing('retry')}
-                disabled={hostBusy && !pressing('retry')}
+                disabled={(hostBusy && !pressing('retry')) || !!partsHeld}
+                aria-describedby={partsHeld ? `${heldId}-parts` : undefined}
                 busyLabel={update ? 'Updating...' : 'Starting...'}
                 reserve={['Update to this build', 'Start it again']}
                 onClick={() => { setPressed('retry'); void call(host.hostKey, () => apiPost(`${PATH}/${encodeURIComponent(host.hostKey)}/retry`)); }}
@@ -128,7 +133,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
               id={`host-server-enabled-${host.hostKey}`}
               checked={on}
               disabled={carries || !!offHeld}
-              aria-describedby={offHeld ? `host-server-held-${host.hostKey}` : undefined}
+              aria-describedby={offHeld ? heldId : undefined}
               busy={hostBusy}
               aria-label={`Run Walnut on ${host.label}`}
               data-testid={`host-server-enabled-${host.hostKey}`}
@@ -189,7 +194,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
                 <SegmentedControl
                   aria-label={`Tunnel on ${host.label}`}
                   value={providerId ?? ''}
-                  disabled={hostBusy}
+                  disabled={hostBusy || !!partsHeld}
                   onChange={(v) => { void write(host.hostKey, { expose: { provider: v } }); }}
                   options={providers.map((p) => ({ value: p.id, label: p.title, testId: `host-server-provider-${host.hostKey}-${p.id}` }))}
                 />
@@ -210,6 +215,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
                   type="text"
                   data-no-draft="autosave"
                   className="settings-input settings-input--short"
+                  disabled={!!partsHeld}
                   value={optionValue(option.key)}
                   placeholder={option.default}
                   spellCheck={false}
@@ -240,7 +246,8 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
                   <SettingsButton
                     holdFocus
                     busy={pressing('tunnel')}
-                    disabled={hostBusy && !pressing('tunnel')}
+                    disabled={(hostBusy && !pressing('tunnel')) || !!partsHeld}
+                    aria-describedby={partsHeld ? `${heldId}-parts` : undefined}
                     busyLabel="Restarting..."
                     reserve={['Restart tunnel', 'Restarting...']}
                     onClick={() => { setPressed('tunnel'); void call(host.hostKey, () => apiPost(`${PATH}/${encodeURIComponent(host.hostKey)}/expose/retry`)); }}
@@ -252,6 +259,8 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
                 <ToggleSwitch
                   id={`host-server-expose-${host.hostKey}`}
                   checked={exposeSettings.enabled}
+                  disabled={!!partsHeld}
+                  aria-describedby={partsHeld ? `${heldId}-parts` : undefined}
                   busy={hostBusy}
                   aria-label={`Open Walnut on ${host.label} from anywhere`}
                   data-testid={`host-server-expose-${host.hostKey}`}

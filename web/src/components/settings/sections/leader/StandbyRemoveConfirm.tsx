@@ -54,13 +54,21 @@ export function StandbyRemoveConfirm({ host, name, note: hostNote, busy, onCance
           {kept.length > 0 && of > 0 && <span data-testid="rh-standby-remove-witness">{`Then ${of - kept.length} of ${of} witnesses are left: losing one more can cost Walnut its permission to write.`}</span>}
         </span>
       }
-      error={s.refused && holds ? <span data-testid="rh-standby-remove-refused">{refusalLine(s.refused, `remove ${name}`)}</span> : null}
+      error={s.refused && holds ? <span data-testid="rh-standby-remove-refused">{refusalLine(s.refused)}</span> : null}
       onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
       control={
         <>
           <SettingsButton id={cancelId} variant="ghost" onClick={onCancel} aria-describedby={questionId} data-testid="rh-standby-remove-cancel">Cancel</SettingsButton>
           {holds && (
-            <SettingsButton holdFocus busy={s.busy} busyLabel="Stopping..." onClick={() => void s.stop()} aria-describedby={questionId} data-testid="rh-standby-remove-stop">
+            <SettingsButton
+              holdFocus
+              busy={s.busy}
+              busyLabel="Stopping..."
+              // Stopped: its key goes, and the focus lands on Cancel, never on the red Remove it unlocked.
+              onClick={() => { void s.stop().then((ok) => { if (ok) requestAnimationFrame(() => focusLanded(document.getElementById(cancelId))); }); }}
+              aria-describedby={questionId}
+              data-testid="rh-standby-remove-stop"
+            >
               Stop the copy
             </SettingsButton>
           )}

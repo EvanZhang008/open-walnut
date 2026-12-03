@@ -95,7 +95,7 @@ describe('POST /api/leader-hosts/setup/stop', () => {
     // The host it was confirmed for: the stop goes on (here to the read back, the takeover turned off first).
     const named = await stop({}, { host: 'cloud-box' })
     expect([named.status, named.body.readBack, named.body.takeoverTurnedOff]).toEqual([409, 'not-yet', true])
-    expect(named.body.error).toMatch(/The copy still runs; the automatic takeover is off now\.$/)
+    expect(named.body.error).toMatch(/ Your main Walnut turned the automatic takeover off; the standby has not confirmed it yet\. The copy still runs\.$/)
   })
 
   it('the takeover on: turned off first; the older off note stops nothing; a newer one stops the copies', async () => {

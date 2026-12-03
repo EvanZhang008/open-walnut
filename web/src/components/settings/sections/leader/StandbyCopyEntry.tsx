@@ -6,7 +6,8 @@
  * then the copies stop: useStandbyStop.ts) and what stopping loses; once stopped, when. Nothing with the experiment off,
  * outside Remote Hosts, for a window that reads only, or on a server that is not the main Walnut.
  */
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { focusLanded } from '@/utils/focus-landed';
 import { SettingsRow } from '../../SettingsSection';
 import { SettingsButton } from '../../inputs/SettingsButton';
 import { RemoveConfirmRow } from '../RemoveConfirmRow';
@@ -20,6 +21,7 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
   const ctx = useLeaderHosts();
   const stop = useStandbyStop(ctx?.names.host(alias) ?? alias, alias);
   const [asking, setAsking] = useState(false);
+  const entryId = `rh-standby-entry-${useId().replace(/:/g, '')}`;
   if (!ctx?.facts) return null;
   const f = ctx.facts;
   const e = standbyEntry(f, alias, ctx.names);
@@ -30,6 +32,8 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
   return (
     <>
       <SettingsRow
+        id={entryId}
+        className="rh-standby-entry"
         data-testid={`rh-standby-entry-${alias}`}
         label="Standby copy of your Walnut"
         help={<span className="rh-leader-line">{stopped ?? (here ? keptLine(f) : e?.help)}</span>}
@@ -56,12 +60,22 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
               testId={`rh-standby-stop-confirm-${alias}`}
               question={`Stop the standby copy on ${ctx.names.host(alias)}?`}
               note={STOPPING_LOSES}
-              error={stop.refused ? refusalLine(stop.refused, 'stop the standby copy') : null}
+              error={stop.refused ? refusalLine(stop.refused) : null}
               action="Stop the copy"
               busyLabel="Stopping..."
               busy={stop.busy}
               onCancel={() => { if (!stop.busy) setAsking(false); }}
-              onConfirm={() => { void stop.stop().then((ok) => { if (ok) setAsking(false); }); }}
+              onConfirm={() => {
+                void stop.stop().then((ok) => {
+                  if (!ok) return;
+                  setAsking(false);
+                  // The confirm and its rows go: the focus lands on what it did ("Stopped at ..."), in sight under the sticky head.
+                  requestAnimationFrame(() => {
+                    const el = document.getElementById(entryId);
+                    if (focusLanded(el)) el?.scrollIntoView({ block: 'nearest' });
+                  });
+                });
+              }}
             />
           )}
           {/* The confirm says what stopping loses while it asks: not twice on screen. */}

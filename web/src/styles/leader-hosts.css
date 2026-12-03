@@ -49,6 +49,9 @@
   margin-top: 4px;
 }
 
+/* The standby entry takes the focus after a stop: scrolled to, it stays clear of the bar and the Details' sticky head. */
+.rh-standby-entry { scroll-margin-top: calc(var(--rh-sticky-top, 44px) + 48px); }
+
 /* The lines of the standby host's Remove confirm, one under another. */
 .rh-leader-lines {
   display: flex;
