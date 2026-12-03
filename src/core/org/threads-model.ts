@@ -1807,11 +1807,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
   if (patch.add_tasks?.length) next.tasks = taskList([...(next.tasks ?? []), ...patch.add_tasks]);
   // One answer read (threads_reply_is_card, thread-answer-ack.ts): its exchange as of now, no other.
-  // A node's write of it rests on his word, as its close does: his words asking for it, or his reaction since.
+  // A node's write of it rests on his word, as its close does (checkClose): his words asking for it,
+  // or his reaction since, either read against his words when they were judged (`unseen`).
   if (patch.ack_answer !== undefined) {
     const acked = ackAnswerOn(next, patch.ack_answer, at);
     if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
-    if (by !== 'human' && !closeAskOf(cur, patch.user_words) && !reactedSince(file, acked.answer)) throw notReacted('acknowledged', acked.answer.at, patch.user_words);
+    const read = !!opts.unseen?.has(id);
+    const onHisWord = !!closeAskOf(cur, patch.user_words) && (!read || opts.closeAsked === true);
+    if (by !== 'human' && !onHisWord && !(reactedSince(file, acked.answer) && !read)) throw notReacted('acknowledged', acked.answer.at, patch.user_words, read);
     next.messages = acked.messages;
   }
   // Closing a closed thread again changes nothing (the node is not told twice).

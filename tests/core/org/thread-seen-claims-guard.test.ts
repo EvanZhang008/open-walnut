@@ -33,7 +33,7 @@ function uses(call: RegExp, declared: RegExp): Record<string, string[]> {
 
 /** Each file that asks "did he write after this word", how often, and what the answer decides there. */
 const TIME_RULE: Record<string, { calls: number; decides: string }> = {
-  'core/org/threads-model.ts': { calls: 3, decides: 'checkClose (the node\'s own post with no message of his: its to drop anyway; the last answer: only when not unseen) and knownThrough (throws first when unseen)' },
+  'core/org/threads-model.ts': { calls: 4, decides: 'checkClose (the node\'s own post with no message of his: its to drop anyway; the last answer: only when not unseen), knownThrough (throws first when unseen) and a node\'s ack_answer in updateThread (only when not unseen, as checkClose)' },
   'core/org/thread-seen-check.ts': { calls: 1, decides: 'timingOnlyWords: which answers the judge is asked about' },
   'core/sessions/status-threads.ts': { calls: 1, decides: 'answersHeWroteAfter: which threads a seen mark may name; the mark itself goes through unseenClaims in applyThreadLines' },
   'core/org/thread-capture.ts': { calls: 1, decides: 'the tidy note names threads he may have reacted to: a note to the node, never a write' },
@@ -81,10 +81,11 @@ describe('a node\'s claim that he reacted is read against his words, wherever it
     expect(patch.indexOf('unseenClaims(')).toBeGreaterThan(0)
     expect(patch.indexOf('unseenClaims(')).toBeLessThan(patch.indexOf('mutateThreads('))
     // Every known mark and every close of a node, one that quotes his words too.
-    expect(patch).toMatch(/by !== 'human' && !placing && \(rest\.known !== undefined \|\| rest\.close\) \? await import\('\.\/thread-seen-check\.js'\)/)
+    // A node's ack_answer (one answer read, thread-answer-ack.ts) is the same claim.
+    expect(patch).toMatch(/by !== 'human' && !placing && \(rest\.known !== undefined \|\| rest\.close \|\| rest\.ack_answer !== undefined\) \? await import\('\.\/thread-seen-check\.js'\)/)
     expect(patch).not.toMatch(/!rest\.user_words/)
     // On a refused claim his quoted words move under the thread, and close it, only when they ask for a close.
-    expect(patch).toMatch(/unseen\?\.has\(id\) && rest\.close && rest\.user_words \? \(await seenCheck\.closeAsked\(taskId, rest\.user_words, id\)\) === true/)
+    expect(patch).toMatch(/unseen\?\.has\(id\) && \(rest\.close \|\| rest\.ack_answer !== undefined\) && rest\.user_words \? \(await seenCheck\.closeAsked\(taskId, rest\.user_words, id\)\) === true/)
     expect(patch).toMatch(/if \(carryLang && closeAsked !== false\) cur = carryHisWords\(/)
     const lines = fs.readFileSync(path.join(SRC, 'core/sessions/status-threads.ts'), 'utf8')
     const apply = lines.slice(lines.indexOf('export async function applyThreadLines('))

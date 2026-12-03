@@ -30,6 +30,8 @@ const NAMED: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/threads-model.ts': 'the type, its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, and the drop of one written beside another reply',
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
+  'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, descriptionOf)',
+  'web/src/components/org/thread-row-merge.ts': 'a field the server\'s record owns when it is laid over a listed row (withRecord): one it deleted goes with it',
 }
 
 const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
@@ -80,6 +82,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],
+  'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],
 }
 
 /** Where threads are spread whole into an answer: each row a read with answer_max lists leaves the whole out. */
@@ -129,6 +132,8 @@ const EARLIER: Record<string, string> = {
   'src/core/org/threads-model.ts': 'the type, its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, and the drop of one written beside another reply',
   'src/core/org/thread-view.ts': 'the view thread type (cardView reads it through earlierNoteOf)',
   'src/core/org/thread-reply-view.ts': 'earlierNoteOf, the one reader, only beside its reply (replyKey); asideStale',
+  'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, earlierNoteOf)',
+  'web/src/components/org/thread-row-merge.ts': 'a field the server\'s record owns when it is laid over a listed row (withRecord): one it deleted goes with it',
 }
 
 describe('the earlier note beside a part has one writer and one reader', () => {

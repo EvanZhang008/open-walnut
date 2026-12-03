@@ -25,6 +25,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/ask-threads.ts': [1, 'a thread Walnut opened for a task\'s question whose place came off, holding nothing of his unread (closeEndedAskThreads)'],
   'src/core/org/thread-supersede.ts': [2, 'an ask a newer ask of the same node replaced: the decision is asked there'],
   'web/src/components/org/useOrgThreads.ts': [1, 'his own click, drawn before the server answers'],
+  'src/core/org/thread-answer-ack.ts': [1, 'his own Acknowledge of one answer (ack_answer); a node\'s only on his word, checked in updateThread as checkClose'],
 }
 
 function sources(dir: string): string[] {

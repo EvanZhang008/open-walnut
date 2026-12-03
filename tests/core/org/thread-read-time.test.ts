@@ -119,7 +119,12 @@ describe('reading time', () => {
     expect([...new Set(writers)].sort()).toEqual(['markSeen', 'mergeMovedCopy', 'preserveReaction', 'recordReaction', 'updateThread'].sort());
     expect(src).toMatch(/m\.answer && readAfter\(m\.answer, at\)/);
     expect(src).toMatch(/readAfter\(m\.answer, readAt\)/);
-    for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && f !== 'threads-model.ts')) {
+    // thread-answer-ack.ts: his own Acknowledge of one answer (threads_reply_is_card), a pure rule the
+    // store and the web's drawing share: his act needs no time (as his Acknowledge of the card), and a
+    // known mark from before read times is copied to the answers it covered, as preserveReaction does.
+    const ack = fs.readFileSync('src/core/org/thread-answer-ack.ts', 'utf8');
+    expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: at', 'readAt: t.known!.at ?? m.answer.at']);
+    for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && f !== 'threads-model.ts' && f !== 'thread-answer-ack.ts')) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);
     }
