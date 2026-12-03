@@ -188,11 +188,13 @@ describe('a standby target on another host', () => {
     dbs.push(...seedHome(sb.home).dbs)
     await settle()
     const l = fakeStandbyHost(sb.root)
-    l.state.fault = (cmd, params) => (cmd === 'fs.readRange' && String(params.path).endsWith('.status.json') ? 'lost-before' : undefined)
+    let reached = false
+    // The link drops once the apply is at its hold point, so the batch's wait for the link (300 ms)
+    // starts there and not while a slow machine is still getting the apply that far.
+    l.state.fault = (cmd, params) => (reached && cmd === 'fs.readRange' && String(params.path).endsWith('.status.json') ? 'lost-before' : undefined)
     // The apply stops after its journal, mid-commit, until the batch has given up on it.
     let release!: () => void
     const held = new Promise<void>((r) => { release = r })
-    let reached = false
     l.state.applyPoint = async (point) => { if (point === 'journal-written') { reached = true; await held } }
     const out = await batch(remote(l, { linkWaitMs: 300 }))
     expect(out.ok).toBe(false)

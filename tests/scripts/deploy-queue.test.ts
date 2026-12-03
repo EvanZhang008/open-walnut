@@ -18,6 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { gitChildEnv } from '../../src/lib/git-env.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const SCRIPTS = path.join(import.meta.dirname, '..', '..', 'scripts')
 const GAP = 4
@@ -153,11 +154,13 @@ describe('the deploy queue', () => {
   it('callers in a burst share ONE deploy, of the newest commit, after the gap', async () => {
     const f = fixture()
     stampNow(f) // production just restarted
-    const gap = 10 // room for the second caller to file under load
+    // The second caller files once the first is queued in the gap (its own words say so), and the gap
+    // stretches by the measured load: the window the second caller has to file in is the gap itself.
+    const gap = loadScaled(10)
     const t0 = Math.floor(Date.now() / 1000)
     const first = git(f.repo, 'rev-parse', 'HEAD')
     const a = call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: String(gap) })
-    await sleep(500)
+    await until(() => /Deploy queued: production restarted recently/.test(a.out()), loadScaled(20_000), 'the first caller to be queued in the gap')
     const second = commit(f, 'second')
     const b = call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: String(gap) })
     const [ra, rb] = await Promise.all([a.done, b.done])
@@ -180,35 +183,43 @@ describe('the deploy queue', () => {
     const f = fixture()
     stampNow(f) // production just restarted
     const last = stamp(f)
-    const gap = 20
+    // The gap and the build's head start stretch alike on a busy machine (as in the test below).
+    const gap = loadScaled(20)
+    const lead = loadScaled(15)
     const head = commit(f, 'next')
-    const r = await call(f, prebuild(gap, 15)).done
+    const r = await call(f, prebuild(gap, lead)).done
     expect(r.code, r.stderr).toBe(0)
     const start = deploys(f).find((d) => d.kind === 'start')!
     const stop = deploys(f).find((d) => d.kind === 'stop')!
     expect(start.sha).toBe(head)
-    // The build began well before the gap's end (15 s ahead, with room for a loaded machine)...
-    expect(start.at).toBeGreaterThanOrEqual(last + gap - 15)
-    expect(start.at).toBeLessThan(last + gap - 5)
-    // ...and the stop still waited for it: restarts stay a gap apart.
-    expect(stop.at).toBeGreaterThanOrEqual(last + gap)
+    // The build began no earlier than its head start before the gap's end...
+    expect(start.at).toBeGreaterThanOrEqual(last + gap - lead)
+    // ...and was done before it: the runner says its stop waits for the gap's end, which a build
+    // started at the gap's end could not say (2026-12-03: a fixed "5 s before" ran out under load).
     expect(logText(f)).toMatch(/the build is ready: production stops at .*, once the gap since the last restart is over/)
+    // The stop still waited for it: restarts stay a gap apart.
+    expect(stop.at).toBeGreaterThanOrEqual(last + gap)
     await runnerGone(f)
     expect(fs.existsSync(path.join(f.queue, 'stop-at'))).toBe(false)
   }, 90_000)
 
   it('two deploys in a row: the second builds during the gap, and its stop is still a gap after the first one\'s', async () => {
     const f = fixture()
-    const gap = 12
+    // The gap and the head start of the build are what the test hands the runner: both stretch alike
+    // on a busy machine, so the build still fits in its head start.
+    const gap = loadScaled(12)
+    const pre = loadScaled(8)
     commit(f, 'one')
-    expect((await call(f, prebuild(gap, 8)).done).code).toBe(0)
+    expect((await call(f, prebuild(gap, pre)).done).code).toBe(0)
     const two = commit(f, 'two')
-    expect((await call(f, prebuild(gap, 8)).done).code).toBe(0)
+    expect((await call(f, prebuild(gap, pre)).done).code).toBe(0)
     const ends = deploys(f).filter((d) => d.kind === 'end')
     const starts = deploys(f).filter((d) => d.kind === 'start')
     const stops = deploys(f).filter((d) => d.kind === 'stop')
     expect(starts.map((d) => d.sha).at(-1)).toBe(two)
-    expect(starts[1].at).toBeLessThan(ends[0].at + gap - 2)
+    // The second build was done before the gap ended (the runner says its stop waits for the gap's end),
+    // which a build started at the gap's end could not be.
+    expect(logText(f)).toMatch(/the build is ready: production stops at .*, once the gap since the last restart is over/)
     expect(stops[1].at).toBeGreaterThanOrEqual(ends[0].at + gap)
     await runnerGone(f)
   }, 90_000)
@@ -431,13 +442,15 @@ esac
 
     // A move that runs on past the hold: the deploy goes at the bound.
     const g = fixture()
-    marker(g, 'mvtask-2', process.pid)
+    // The marker is stamped an hour ahead, so on a machine that starts the runner late it is never
+    // "too old" (the age check would end the hold before the hold's own clock): only the 6 s hold ends it.
+    marker(g, 'mvtask-2', process.pid, Math.floor(Date.now() / 1000) + 3_600)
     const t1 = Math.floor(Date.now() / 1000)
     const bounded = await call(g, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_MOVE_HOLD_SECS: '6' }).done
     expect(bounded.code, bounded.stderr).toBe(0)
     expect(deploys(g).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t1 + 6)
-    // The hold ends at its bound, by the hold's clock or the marker's age, whichever comes first.
-    expect(fs.readFileSync(path.join(g.queue, 'runner.log'), 'utf8')).toMatch(/(still runs at the end of its 6s hold|the move ended \(or its marker is past the 6s hold\)): the deploy goes/)
+    // The hold ends at its bound, by the hold's clock (the marker is too young to age out first).
+    expect(fs.readFileSync(path.join(g.queue, 'runner.log'), 'utf8')).toMatch(/still runs at the end of its 6s hold: the deploy goes/)
     await runnerGone(g)
 
     // A marker of a server no longer alive, and one older than the hold: no wait.
@@ -476,10 +489,14 @@ esac
     const f = fixture()
     fs.writeFileSync(f.fail, '')
     stampNow(f)
-    const a = call(f)
-    await sleep(300)
+    // As above: the second caller files while the first waits in the gap, a gap with room for both
+    // callers' start-up that stretches by the load (2026-12-03: a fixed 300 ms ahead of a 4 s gap,
+    // and on a busy host the first deployed alone).
+    const env = { WALNUT_DEPLOY_MIN_GAP_SECS: String(loadScaled(10)) }
+    const a = call(f, env)
+    await until(() => /Deploy queued: production restarted recently/.test(a.out()), loadScaled(20_000), 'the first caller to be queued in the gap')
     commit(f, 'second')
-    const b = call(f)
+    const b = call(f, env)
     for (const r of await Promise.all([a.done, b.done])) {
       expect(r.code).toBe(1)
       expect(r.stderr).toMatch(/Deploy failed: the deploy of [0-9a-f]{12}, which includes your commit [0-9a-f]{12}, exited 7; nothing of it is live\. Log: /)

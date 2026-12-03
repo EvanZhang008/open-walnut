@@ -11,6 +11,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { loadScaled } from '../../helpers/load-timeout-scale.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-drain-online-rules'))
 const told = vi.hoisted(() => [] as Array<{ sid: string; text: string }>)
@@ -137,10 +138,11 @@ beforeEach(() => {
   _resetOfflineHandoverForTesting(); _resetHostClocksForTesting(); _setHandoverBackoffForTesting([1, 1])
   told.length = 0; callers.clear(); titleModel.answers.clear(); titleModel.asked.length = 0
 })
-/** Polls until `get` is truthy (a background refine), or gives up after ~2 s. */
+/** Polls until `get` is truthy (a background refine), or gives up after ~2 s (stretched on a busy machine). */
 async function eventually<T>(get: () => Promise<T>): Promise<T> {
+  const until = Date.now() + loadScaled(2_000)
   let v = await get()
-  for (let i = 0; i < 100 && !v; i++) { await new Promise((r) => setTimeout(r, 20)); v = await get() }
+  while (!v && Date.now() < until) { await new Promise((r) => setTimeout(r, 20)); v = await get() }
   return v
 }
 afterAll(() => { _setHandoverBackoffForTesting(null); closeDb() })
@@ -319,8 +321,9 @@ describe('an away create follows the online create rules (create-rules.ts)', () 
     expect(t.title.length).toBeLessThanOrEqual(60)
     expect(t.description).toBe(long)
     expect(t.parent_task_id).toBe(lead)
-    expect(titleModel.asked).toEqual([heuristicShortTitle(long)])
+    // The refine is fire-and-forget: wait for its result, then read what it was asked.
     expect(await eventually(async () => (await getTask('mintrules0000000000b1')).title === 'Duplicate export rows')).toBe(true)
+    expect(titleModel.asked).toEqual([heuristicShortTitle(long)])
   })
 
   it('a session\'s long away rename is cut and then refined in the background; a device\'s is neither', async () => {
@@ -328,8 +331,8 @@ describe('an away create follows the online create rules (create-rules.ts)', () 
     const long = 'Rename this task to say that the marina ledger export is now retried twice with a backoff of ten minutes'
     titleModel.answers.set(heuristicShortTitle(long), 'Ledger export retries')
     await drain([fieldsRec(id, { title: { base: 'Short name', value: long } })])
-    expect(titleModel.asked).toEqual([heuristicShortTitle(long)])
     expect(await eventually(async () => (await getTask(id)).title === 'Ledger export retries')).toBe(true)
+    expect(titleModel.asked).toEqual([heuristicShortTitle(long)])
     const other = await newTask('Device name')
     await drain([fieldsRec(other, { title: { base: 'Device name', value: long } }, { actor: NOT_SESSION })])
     expect((await getTask(other)).title).toBe(long)

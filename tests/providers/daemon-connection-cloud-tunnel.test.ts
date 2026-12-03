@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-cloud-tunnel-conn'))
 
@@ -461,9 +462,12 @@ describe('the liveness probe (a read that went quiet asks the link)', () => {
       }
       expect(direct.probeDeadlineMs(3_000)).toBe(3_000)
       // With the link idle, a late pong is the link's own and is still measured.
-      dproxy.setMode('slow', { delayMs: 800, bytesPerSec: 1e9 })
-      expect(await direct.probeLiveness(300)).toBe(false)
-      await waitFor(() => direct.roundTripMs >= 1_400, 5_000, 'the late pong on an idle link, measured')
+      // The probe's deadline and the link's delay stretch alike by the host's measured slowdown: a busy host fires the
+      // deadline late, and the probe gives the wire that lateness again (watchedDeadline), so a fixed 300 ms against
+      // a fixed 800 ms each way let the late pong in (2026-12-03, a loaded run read the link as alive).
+      dproxy.setMode('slow', { delayMs: loadScaled(800), bytesPerSec: 1e9 })
+      expect(await direct.probeLiveness(loadScaled(300))).toBe(false)
+      await waitFor(() => direct.roundTripMs >= 1_400, loadScaled(5_000), 'the late pong on an idle link, measured')
     } finally {
       direct.disconnect()
       await dproxy.close()
@@ -622,17 +626,21 @@ describe('progress on a slow link that is alive', () => {
   }, 30_000)
 
   it('a stuck bulk command is cut at its timeout: the pongs on its socket are not its reply arriving', async () => {
-    // The Mac pings both sockets every 50ms: the pongs keep coming on the bulk socket.
+    // The Mac pings both sockets every 50ms (on an idle host): the pongs keep coming on the bulk socket.
     const D = DaemonConnection as unknown as { CLOUD_TUNNEL_PING_INTERVAL_MS: number }
     const interval = D.CLOUD_TUNNEL_PING_INTERVAL_MS
-    D.CLOUD_TUNNEL_PING_INTERVAL_MS = 50
+    // The ping interval and the command's timeout stretch alike by the host's measured slowdown: three silent ticks
+    // close a link (dropSilentLink), and a pong a starved process answers late must not be three of them before the
+    // command's own timeout (2026-12-03: a loaded run closed the link at 50 ms ticks first).
+    const T = loadScaled(1_000)
+    D.CLOUD_TUNNEL_PING_INTERVAL_MS = loadScaled(50)
     try {
       const c = await connectWithBulk()
       const bulkHeard = () => (c as unknown as { _bulkHeardBytes: number })._bulkHeardBytes
       daemon.swallowNextCommand('fs.readRange')
       const before = bulkHeard()
-      const { result: err, armedAt } = await timeoutWindows(1_000, () => c.send('fs.readRange', { path: `${dir}/big.bin`, start: 0, length: 4096 }, 1_000).then(() => null, (e: Error) => e))
-      expect(err?.message).toMatch(/daemon command timeout: fs.readRange \(1000ms\)/)
+      const { result: err, armedAt } = await timeoutWindows(T, () => c.send('fs.readRange', { path: `${dir}/big.bin`, start: 0, length: 4096 }, T).then(() => null, (e: Error) => e))
+      expect(err?.message).toContain(`daemon command timeout: fs.readRange (${T}ms)`)
       // Cut at its first window: the pongs never stretched it by another.
       expect(armedAt).toHaveLength(1)
       // Its socket was not quiet meanwhile: pongs arrived on it, and were not taken for the reply.
@@ -644,16 +652,20 @@ describe('progress on a slow link that is alive', () => {
 
   it('a main-socket reply in line behind a bulk reply on one link outlives its timeout; with nothing ahead of it, its timeout stands', async () => {
     const c = await connectWithBulk()
-    proxy.setMode('slow', { delayMs: 5, bytesPerSec: 128 * 1024, shared: true })
+    // The window and the link's pace stretch alike by the host's measured slowdown (the window must
+    // see 4 KiB of the reply ahead go by, and a starved test process hears less in the same real time).
+    const k = loadScaled(1_000) / 1_000
+    const W = Math.round(800 * k)
+    proxy.setMode('slow', { delayMs: 5, bytesPerSec: Math.round(128 * 1024 / k), shared: true })
     const bulkHeard = () => (c as unknown as { _bulkHeardBytes: number })._bulkHeardBytes
     // About 4s of base64 on the shared link, ahead of anything sent after it.
     let bulkBefore = bulkHeard()
     const big = c.send('fs.readRange', { path: `${dir}/big.bin`, start: 0, length: 384 * 1024 })
-    await waitFor(() => bulkHeard() > bulkBefore, 10_000, 'the bulk reply to start streaming')
+    await waitFor(() => bulkHeard() > bulkBefore, loadScaled(10_000), 'the bulk reply to start streaming')
     const t0 = Date.now()
-    const list = await c.send('fs.ls', { path: dir }, 800)
+    const list = await c.send('fs.ls', { path: dir }, W)
     expect(list.ok).toBe(true)
-    expect(Date.now() - t0).toBeGreaterThan(800)
+    expect(Date.now() - t0).toBeGreaterThan(W)
     expect((await big).ok).toBe(true)
 
     // The daemon never answers it: it waits while the bulk reply ahead of it
@@ -662,10 +674,10 @@ describe('progress on a slow link that is alive', () => {
     const big2 = c.send('fs.readRange', { path: `${dir}/big.bin`, start: 0, length: 256 * 1024 })
     let bigAt = 0
     void big2.then(() => { bigAt = Date.now() })
-    await waitFor(() => bulkHeard() > bulkBefore, 10_000, 'the second bulk reply to start streaming')
+    await waitFor(() => bulkHeard() > bulkBefore, loadScaled(10_000), 'the second bulk reply to start streaming')
     daemon.swallowNextCommand('fs.ls')
-    const waited = await timeoutWindows(800, () => c.send('fs.ls', { path: dir }, 800).then(() => null, (e: Error) => e))
-    expect(waited.result?.message).toMatch(/daemon command timeout: fs.ls \(800ms\)/)
+    const waited = await timeoutWindows(W, () => c.send('fs.ls', { path: dir }, W).then(() => null, (e: Error) => e))
+    expect(waited.result?.message).toContain(`daemon command timeout: fs.ls (${W}ms)`)
     await big2
     // Once the bulk reply ahead of it is in, no window more is armed: the one running then stands.
     expect(bigAt).toBeGreaterThan(0)
@@ -673,8 +685,8 @@ describe('progress on a slow link that is alive', () => {
 
     // No bulk reply ahead of it: the timeout is the timeout.
     proxy.setMode('blackhole')
-    const lost = await timeoutWindows(800, () => c.send('fs.ls', { path: dir }, 800).then(() => null, (e: Error) => e))
-    expect(lost.result?.message).toMatch(/daemon command timeout: fs.ls \(800ms\)/)
+    const lost = await timeoutWindows(W, () => c.send('fs.ls', { path: dir }, W).then(() => null, (e: Error) => e))
+    expect(lost.result?.message).toContain(`daemon command timeout: fs.ls (${W}ms)`)
     expect(lost.armedAt).toHaveLength(1)
   }, 40_000)
 

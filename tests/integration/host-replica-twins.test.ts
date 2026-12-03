@@ -39,11 +39,17 @@ import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 import type { HostSlice, OfflineRecord } from '../../src/providers/offline-host-core.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { daemonLogUntil } from '../helpers/wall-clock-cures.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
-/** The daemon's keepalive beat: 3 missed = silent (reads skip it), 8 = the socket is closed. */
-const BEAT = 600
-const GATEWAY_TIMEOUT = 3_000
+/**
+ * The daemon's keepalive beat: 3 missed = silent (reads skip it), 8 = the socket is closed. Both it
+ * and the gateway timeout are handed to the daemon and stretched by the measured load: on a machine
+ * that gives the daemon a fifth of a CPU, 8 beats of 600 ms passed while the test still made its
+ * calls after a freeze, and the socket closed under it (2026-12-03, 48 spinners on 48 CPUs).
+ */
+const BEAT = loadScaled(600)
+const GATEWAY_TIMEOUT = loadScaled(3_000)
 const BUN: string | undefined = testBun()
 /** The host's key: the name its copy and its slice go by. */
 const HOST = 'devbox'
@@ -130,7 +136,7 @@ class Primary {
       }
     })
   }
-  send = (cmd: string, params: Record<string, unknown>, timeoutMs = 15_000): Promise<Record<string, unknown>> => {
+  send = (cmd: string, params: Record<string, unknown>, timeoutMs = loadScaled(15_000)): Promise<Record<string, unknown>> => {
     const my = ++this.id
     return new Promise((resolve) => {
       const t = setTimeout(() => { this.pending.delete(my); resolve({ ok: false, error: `${cmd} timed out` }) }, timeoutMs)
@@ -164,7 +170,7 @@ async function spawnDaemon(name: string, sid: string): Promise<Daemon> {
   delete env.VITEST; delete env.VITEST_MODE; delete env.VITEST_WORKER_ID; delete env.VITEST_POOL_ID
   const proc = spawn(BUN!, [path.join(ROOT, 'src/providers/daemon-standalone.ts'), '--start'], { env, stdio: ['ignore', 'ignore', 'pipe'], cwd: ROOT })
   if (process.env.DEBUG_DAEMON) proc.stderr?.on('data', (b) => process.stderr.write(`[${name}] ` + b.toString()))
-  await waitFor(() => fs.existsSync(portFile) && fs.existsSync(sock) && fs.existsSync(pidFile), 60_000, `${name} daemon`)
+  await waitFor(() => fs.existsSync(portFile) && fs.existsSync(sock) && fs.existsSync(pidFile), loadScaled(60_000), `${name} daemon`)
   return {
     proc, dir, sock, sid,
     port: parseInt(fs.readFileSync(portFile, 'utf8').trim(), 10),
@@ -180,7 +186,7 @@ async function startSession(d: Daemon): Promise<void> {
   const started = await p.send('start', { sid: d.sid, cwd: d.dir, message: 'init', args: [process.execPath, mock, d.sid], origin: { home: WALNUT_HOME, task: 'mtask000-0001' } })
   expect(started.ok, JSON.stringify(started)).toBe(true)
   p.close()
-  await waitFor(() => { try { return fs.readFileSync(path.join(d.dir, 'streams', `${d.sid}.jsonl`), 'utf8').includes('"state":"idle"') } catch { return false } }, 30_000, `${d.sid} idle`)
+  await waitFor(() => { try { return fs.readFileSync(path.join(d.dir, 'streams', `${d.sid}.jsonl`), 'utf8').includes('"state":"idle"') } catch { return false } }, loadScaled(30_000), `${d.sid} idle`)
 }
 
 function gatewayCall(d: Daemon, name: string, args: Record<string, unknown> = {}): Promise<GatewayResponse & { ms: number }> {
@@ -188,7 +194,7 @@ function gatewayCall(d: Daemon, name: string, args: Record<string, unknown> = {}
   return new Promise((resolve, reject) => {
     const s = net.connect(d.sock)
     let buf = ''
-    const t = setTimeout(() => { s.destroy(); reject(new Error(`gateway ${name} timeout`)) }, 30_000)
+    const t = setTimeout(() => { s.destroy(); reject(new Error(`gateway ${name} timeout`)) }, loadScaled(30_000))
     s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid: d.sid, args: { name, args } }) + '\n'))
     s.on('data', (c) => {
       buf += c.toString('utf8')
@@ -349,12 +355,12 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
     }
     // Awake again on the same socket: the host's nudge, buffered while it slept,
     // has the server take the write; then calls go to the server again.
-    await waitFor(() => primary.drained.some((r) => r.kind === 'op' && r.op === 'task_update'), 15_000, 'the server to take the queued write')
+    await waitFor(() => primary.drained.some((r) => r.kind === 'op' && r.op === 'task_update'), loadScaled(15_000), 'the server to take the queued write')
     const op = primary.drained.find((r) => r.kind === 'op') as Extract<OfflineRecord, { kind: 'op' }>
     expect(op).toMatchObject({ op: 'task_update', args: { id: 'mtask000-0001', description: 'Drafted while the Mac slept.' } })
     expect(primary.drained.filter((r) => r.kind === 'op')).toHaveLength(1)
     primary.relays = []
-    await waitFor(async () => (await gatewayCall(d, 'note_read', { path: 'Projects/Retro' })).ok === true && primary.relays.includes('note_read'), 15_000, 'reads to go back to the server')
+    await waitFor(async () => (await gatewayCall(d, 'note_read', { path: 'Projects/Retro' })).ok === true && primary.relays.includes('note_read'), loadScaled(15_000), 'reads to go back to the server')
     primary.relays = []
     expect(await gatewayCall(d, 'note_read', { path: 'Projects/Retro' })).toMatchObject({ ok: true, result: { answeredBy: 'primary' } })
   }, 60_000)
@@ -371,7 +377,7 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
   it('a daemon restart keeps the copy: a session reads it with no server at all', async () => {
     primary.close()
     try { process.kill(d.pid, 'SIGTERM') } catch { /* gone */ }
-    await waitFor(() => { try { process.kill(d.pid, 0); return false } catch { return true } }, 20_000, 'the daemon to stop')
+    await waitFor(() => { try { process.kill(d.pid, 0); return false } catch { return true } }, loadScaled(20_000), 'the daemon to stop')
     const again = await spawnDaemon('daemon', d.sid)
     daemons.push(again)
     Object.assign(d, again)
@@ -405,7 +411,7 @@ describe.skipIf(!BUN)("standalone daemon: reads from the host's copy while the s
     await vi.waitFor(async () => {
       const r = await gatewayCall(d, 'note_read', { path: 'Projects/Retro' })
       expect(r).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'not_kept_here' } } })
-    }, { timeout: 20_000, interval: 50 })
+    }, { timeout: loadScaled(20_000), interval: 50 })
     // A note written here needs the Mac the same way.
     const w = await gatewayCall(d, 'note_write', { path: 'Projects/New idea', content: '# New idea\n' })
     expect(w).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'not_kept_here' } } })

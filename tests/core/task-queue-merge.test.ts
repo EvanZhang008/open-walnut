@@ -13,6 +13,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-queue-merge'))
 vi.mock('../../src/core/sessions/session-send-core.js', async (importOriginal) => ({
@@ -65,7 +66,7 @@ async function drainHost(records: Array<Record<string, unknown>>): Promise<void>
   await vi.waitFor(async () => {
     if (d.pending.length) await runOfflineHandover(d.conn as never).catch(() => undefined)
     expect(d.pending).toHaveLength(0)
-  }, { timeout: 10_000, interval: 15 })
+  }, { timeout: loadScaled(10_000), interval: 15 })
 }
 
 /** A host journal record: the session on the host set `fields` at host time `at`. */

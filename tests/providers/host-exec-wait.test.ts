@@ -25,6 +25,7 @@ import {
 import { createMatcher, type Matcher, type MatchResult } from '../../src/providers/host-exec-matcher.js'
 import { measureLoopHold } from '../helpers/loop-hold.js'
 import { testMatcherStart } from '../helpers/wait-matcher.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 import { never, timeBase } from '../helpers/wall-clock-cures.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-wait-')))
@@ -567,11 +568,13 @@ describe('the wait on a log', () => {
     fs.writeFileSync(busyLog, `${'a'.repeat(600)}\n`.repeat(20_000))
     const quickLog = path.join(root, 'quick.log')
     fs.writeFileSync(quickLog, 'boot\nready\n')
-    const busy = waitUntil(checkOn(busyLog, { output: 'a.*a.*b' }), running, 4_000)
+    // Both bounds stretch by the host's measured slowdown: the quick wait's turn comes in the busy
+    // one's gaps, and a loaded host stretches those, so a fixed busy bound ended first.
+    const busy = waitUntil(checkOn(busyLog, { output: 'a.*a.*b' }), running, loadScaled(4_000))
     let busyEnded = false
     void busy.then(() => { busyEnded = true })
     await new Promise((r) => setTimeout(r, 300))
-    const quick = await waitUntil(checkOn(quickLog, { output: '^ready$' }), running, 4_000)
+    const quick = await waitUntil(checkOn(quickLog, { output: '^ready$' }), running, loadScaled(4_000))
     expect(quick).toMatchObject({ matched: 'output', match: 'ready' })
     // Answered while the busy wait still tests: a quick wait queued behind it gets its turn only once
     // the busy one ends at its bound and withdraws.

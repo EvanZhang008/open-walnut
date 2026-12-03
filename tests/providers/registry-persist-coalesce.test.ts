@@ -38,7 +38,7 @@ function slowFs(gate: { rename?: Promise<void>; failSync?: boolean }) {
   return new Proxy(fs, { get(target, prop, receiver) { return prop === 'promises' ? promises : Reflect.get(target, prop, receiver) } }) as typeof fs
 }
 
-function writer(sessions: Map<string, RegistrySessionLike>, opts: { fs?: typeof fs; strict?: boolean; pid?: number; deadlineMs?: number } = {}) {
+function writer(sessions: Map<string, RegistrySessionLike>, opts: { fs?: typeof fs; strict?: boolean; pid?: number; deadlineMs?: number; probeMs?: number } = {}) {
   const writes: string[] = []
   const logs: string[] = []
   const w = createRegistryWriter({
@@ -48,7 +48,8 @@ function writer(sessions: Map<string, RegistrySessionLike>, opts: { fs?: typeof 
     onWrite: (kind) => { writes.push(kind) },
     pid: opts.pid,
     asyncDeadlineMs: opts.deadlineMs,
-    armDeadline: armFilePoolDeadline,
+    // A probe window a test sets only when the pool is meant to answer it (a busy host answers late).
+    armDeadline: opts.probeMs ? (o) => armFilePoolDeadline({ ...o, probeMs: opts.probeMs }) : armFilePoolDeadline,
   })
   return { w, writes, logs }
 }
@@ -195,10 +196,15 @@ describe('registry writer', () => {
   it('the pool answers again: the late write never lands over the newer sync one, and writes go async again', async () => {
     let release!: () => void
     const gate = new Promise<void>((r) => { release = r })
+    // The late write ends by dropping its temp file (a synchronous write went first): that unlink is the event
+    // "the pool's write is over", which a fixed sleep after the release guessed at (a busy host ran past it).
+    let lateWriteDropped!: () => void
+    const lateWriteEnded = new Promise<void>((r) => { lateWriteDropped = r })
     const slowOpen = new Proxy(fs.promises, {
       get(target, prop, receiver) {
         if (prop === 'open') return async (...args: Parameters<typeof fs.promises.open>) => { await gate; return target.open(...args) }
         if (prop === 'stat') return async (p: string) => { await gate; return target.stat(p) }
+        if (prop === 'unlink') return async (p: string) => { try { return await target.unlink(p) } finally { lateWriteDropped() } }
         return Reflect.get(target, prop, receiver)
       },
     })
@@ -211,7 +217,9 @@ describe('registry writer', () => {
     await w.durable()
     expect(onDisk()).toEqual(['a', 'b'])
     release()
-    await new Promise((r) => setTimeout(r, 30))
+    await lateWriteEnded
+    // The writer hears the write end a few microtasks after its unlink: one turn of the loop is more than enough.
+    await new Promise((r) => setImmediate(r))
     expect(onDisk()).toEqual(['a', 'b'])
     sessions.set('c', live(3))
     await w.durable()
@@ -237,7 +245,7 @@ describe('registry writer', () => {
     })
     const slowFsNoWedge = new Proxy(fs, { get(t, p, r) { return p === 'promises' ? slowSync : Reflect.get(t, p, r) } }) as typeof fs
     const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
-    const { w, writes, logs } = writer(sessions, { fs: slowFsNoWedge, strict: true, deadlineMs: 30 })
+    const { w, writes, logs } = writer(sessions, { fs: slowFsNoWedge, strict: true, deadlineMs: 30, probeMs: 5_000 })
     const started = Date.now()
     await w.durable(true)
     expect(Date.now() - started).toBeGreaterThanOrEqual(190)

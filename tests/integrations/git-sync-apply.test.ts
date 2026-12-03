@@ -549,9 +549,12 @@ describe('the rename gate (write-gate.ts): an app write in flight is never overw
     return { base: sh('git rev-parse HEAD'), target: targetCommit(() => { put('a.json', '{"v":"target"}\n'); put('store.json', '{"v":"target"}\n'); }) };
   };
 
-  it('a rename handed to the thread pool just before the pull closes the gate: the pull sees it and writes nothing', async () => {
+  it('a rename handed to the thread pool just before the pull closes the gate: the pull sees it and writes nothing', async ({ signal }) => {
     const { base, target } = twoStores();
     for (let trial = 0; trial < 40; trial++) {
+      // A test cut at its timeout does not go on in the background: its next trials would reset and pull
+      // the shared repo under the next test (2026-12-03: that test then read the pull's file, not the app's).
+      if (signal.aborted) break;
       sh(`git reset -q --hard ${base}`);
       const mine = `{"v":"app-${trial}"}\n`;
       fs.writeFileSync(at('.app.tmp'), mine);

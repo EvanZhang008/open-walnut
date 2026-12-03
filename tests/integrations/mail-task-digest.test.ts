@@ -25,6 +25,7 @@ import path from 'node:path';
 import type { Server as HttpServer } from 'node:http';
 import yaml from 'js-yaml';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { loadScaled } from '../helpers/load-timeout-scale.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('mail-task-digest-test'));
 
@@ -626,7 +627,7 @@ describe('the daily digest', () => {
     await vi.waitFor(async () => {
       const status = await (await fetch(`${root}/execution`)).json();
       expect(status.receipts.at(-1).status).toBe('success');
-    });
+    }, { timeout: loadScaled(1_000) });
     expect(marks().read).toEqual(['INBOX:100:5']);
     const persisted = await getLetter(letter.id);
     expect(persisted?.answered).toBeUndefined();

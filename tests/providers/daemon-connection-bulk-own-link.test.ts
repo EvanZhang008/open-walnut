@@ -49,6 +49,7 @@ import { linkFailureKind } from '../../src/providers/link-failure.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { proxyForward } from '../helpers/proxy-forward.js'
 import { waitFor } from '../helpers/poll-wait.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const TARGET = { hostname: '127.0.0.1', user: undefined, port: undefined }
 type Statics = { BULK_REDIAL_DELAY_MS: number; BULK_UPLOAD_WAIT_MS: number; BULK_OWN_RETRY_MS: number }
@@ -150,7 +151,7 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
   it('O8: the whole host copy rides the bulk channel unbound, after leader.configure on the session link', async () => {
     daemon.answerWith('leader.configure', { epoch: 1, holder: 'primary' })
     await connectWithForward()
-    await waitFor(() => daemon.getCommandHistoryFor('host.slice').some((c) => typeof c.payload.sliceGz === 'string'), 10_000, 'the host copy')
+    await waitFor(() => daemon.getCommandHistoryFor('host.slice').some((c) => typeof c.payload.sliceGz === 'string'), loadScaled(10_000), 'the host copy')
     const slices = daemon.getCommandHistoryFor('host.slice')
     const copy = slices.find((c) => typeof c.payload.sliceGz === 'string')!
     expect(copy.payload.bind).toBe(false)
@@ -165,7 +166,7 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
 
   it('O9: a daemon that refuses leader.configure takes the copy bound, on the session link', async () => {
     await connectWithForward()
-    await waitFor(() => daemon.getCommandHistoryFor('host.slice').some((c) => typeof c.payload.sliceGz === 'string'), 10_000, 'the host copy')
+    await waitFor(() => daemon.getCommandHistoryFor('host.slice').some((c) => typeof c.payload.sliceGz === 'string'), loadScaled(10_000), 'the host copy')
     const copy = daemon.getCommandHistoryFor('host.slice').find((c) => typeof c.payload.sliceGz === 'string')!
     expect(copy.payload.bind).toBeUndefined()
     expect(copy.connIndex).toBe(0)
@@ -241,7 +242,9 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
     const big = { config: { version: 1, hooks: [{ run: 'A'.repeat(DaemonConnection.COPY_BULK_BYTES) }] }, home: '/h' }
     await conn.send('hooks.configure', { config: { version: 1, hooks: [] }, home: '/h' })
     await conn.send('hooks.configure', big)
-    expect(daemon.getCommandHistoryFor('hooks.configure').map((r) => r.connIndex)).toEqual([0, 1])
+    // Only this test's own pushes (home '/h'): the connect's own hooks push (this Walnut's home) may land
+    // before or after the history was cleared, as the host's load decides.
+    expect(daemon.getCommandHistoryFor('hooks.configure').filter((r) => r.payload.home === '/h').map((r) => r.connIndex)).toEqual([0, 1])
     // A copy the daemon binds to its socket stays on the session link at any size.
     for (const cmd of DaemonConnection.COPIES_BOUND_TO_SOCKET) {
       expect(DaemonConnection.isBigAutomaticCopy(cmd, { data: 'A'.repeat(DaemonConnection.COPY_BULK_BYTES) })).toBe(false)
@@ -281,6 +284,11 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
     const file = path.join(os.tmpdir(), `bulk-own-q-${process.pid}-${Date.now()}.bin`)
     fs.writeFileSync(file, Buffer.alloc(8 * 1024, 7))
     try {
+      // The walnut skills (about 360 KB) go up the bulk channel on connect: let them land first (as O11 does). A
+      // busy host sends them after the parts below, and they then wait on the paced connection when the last read
+      // is sent, so that read rightly takes the session link (READ_BEHIND_UPLOAD_BYTES).
+      await waitFor(() => daemon.getCommandHistoryFor('skills.sync').length > 0
+        && (conn as unknown as { pendingCommands: Map<number, unknown> }).pendingCommands.size === 0, loadScaled(10_000), 'connect copies sent')
       daemon.clearCommandHistory()
       const part = 'A'.repeat(1024 * 1024)
       // The mock answers a part it has no handler for with ok:false; what counts is that each is answered.
@@ -305,7 +313,7 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
     // The walnut skills (about 360 KB) go up the bulk channel on connect: let them land first, so
     // the read below is sent on an empty queue.
     await waitFor(() => daemon.getCommandHistoryFor('skills.sync').length > 0
-      && (conn as unknown as { pendingCommands: Map<number, unknown> }).pendingCommands.size === 0, 10_000, 'connect copies sent')
+      && (conn as unknown as { pendingCommands: Map<number, unknown> }).pendingCommands.size === 0, loadScaled(10_000), 'connect copies sent')
     const part = 'A'.repeat(1024 * 1024)
     const send = (i: number) => conn.send('fs.writePart', { path: '/tmp/q', offset: i * part.length, data: part }, 60_000)
     daemon.clearCommandHistory()
@@ -430,11 +438,14 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
     const repushed: string[] = []
     ;(conn as unknown as { repushCopy(cmd: string): void }).repushCopy = (cmd) => { repushed.push(cmd) }
     daemon.clearCommandHistory()
+    // Only what this test sends (the blobs, and its probe naming a hash): the connect's own pushes of this Walnut's
+    // copies are small ones that may land before or after the history was cleared, as the host's load decides.
+    const mine = (cmd: string) => daemon.getCommandHistoryFor(cmd).filter((r) => 'blob' in r.payload || r.payload.hash === 'abc')
     for (const cmd of DaemonConnection.AUTOMATIC_COPIES) {
       const err = await conn.send(cmd, { blob: 'A'.repeat(DaemonConnection.COPY_HOLD_BYTES) }).then(() => null, (e: Error) => e)
       expect(err?.message, cmd).toMatch(/nothing was sent/)
       expect(linkFailureKind(err)).toBe('no-link')
-      expect(daemon.getCommandHistoryFor(cmd), cmd).toEqual([])
+      expect(mine(cmd), cmd).toEqual([])
     }
     // A dial in progress (a reconnect under the same refused login) sets bulkOwnLink before it
     // knows the login works: the copy still waits.
@@ -445,7 +456,7 @@ describe('DaemonConnection: the bulk channel on a connection of its own', () => 
     d.bulkOwnLink = false
     // A small one (a probe naming a hash) still goes.
     await conn.send('host.slice', { home: '/h', hash: 'abc', asOf: 1 })
-    expect(daemon.getCommandHistoryFor('host.slice')).toHaveLength(1)
+    expect(mine('host.slice')).toHaveLength(1)
     expect(conn.connected).toBe(true)
     // The login works again: every held copy is pushed again, once.
     refuse = false

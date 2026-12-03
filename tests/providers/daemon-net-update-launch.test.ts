@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterAll, describe, expect, it } from 'vitest'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 import { answerOfRecord, launcherScript, NetUpdateHeldError } from '../../src/providers/daemon-net-update-io.js'
 
 // 2026-11-04 review: with one try, a CLI that gave up on the install lock another `walnut daemon`
@@ -46,10 +47,17 @@ describe('the launch lock', () => {
     const { dir, marker, lock } = launchDir()
     fs.mkdirSync(lock)
     fs.writeFileSync(path.join(lock, 'pid'), String(process.pid))
-    const started = Date.now()
-    const out = spawnSync('/bin/sh', ['-c', launcherScript(dir, marker)], { encoding: 'utf8', timeout: 60_000 })
+    // A `sleep` that only records what it was asked for and returns: the wait is 150 turns of 0.1 s,
+    // and what the test checks is that the launcher asked for all of them, not how long the host
+    // took to wake it (on a busy host 15 s of real sleeps ran past any fixed limit).
+    const bin = path.join(path.dirname(marker), 'bin')
+    fs.mkdirSync(bin)
+    fs.writeFileSync(path.join(bin, 'sleep'), `#!/bin/sh\necho "$1" >> '${path.join(bin, 'asked')}'\n`, { mode: 0o755 })
+    const out = spawnSync('/bin/sh', ['-c', launcherScript(dir, marker)], { encoding: 'utf8', timeout: loadScaled(60_000), env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
     expect(out.stdout).toContain(`walnut-update-busy dir=launch-lock pid=${process.pid}`)
-    expect(Date.now() - started).toBeGreaterThanOrEqual(14_000)
+    const asked = fs.readFileSync(path.join(bin, 'asked'), 'utf8').split('\n').filter(Boolean)
+    expect(asked.length).toBe(150)
+    expect(new Set(asked)).toEqual(new Set(['0.1']))
     expect(fs.existsSync(path.join(dir, 'update.nogo'))).toBe(true)
     expect(fs.existsSync(path.join(dir, 'update.pid'))).toBe(false)
     expect(fs.readFileSync(path.join(lock, 'pid'), 'utf8')).toBe(String(process.pid))

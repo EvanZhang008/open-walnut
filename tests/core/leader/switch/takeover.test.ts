@@ -380,7 +380,18 @@ describe('the old leader learns it was taken over', () => {
     const h = openPermitClient('machine-b', settings.witnesses, params)
     // Each ask waits until a majority answered (as crashedLeader's): a refusal while the old record holds ends it at
     // once, and a process stalled past the default 3 s does not read a grant the witnesses took as still open.
-    await until('the takeover grant', async () => (await proposeAndWait(h, (c) => c.requestGrant(), 30_000))?.outcome === 'chosen')
+    // What the last ask came back with, and each witness's files then, said if the grant never comes.
+    let last: unknown = null
+    await until('the takeover grant', async () => {
+      const r = await proposeAndWait(h, (c) => c.requestGrant(), 30_000)
+      // Read while the case runs: by the time a failure is reported the tree is already removed.
+      // A lock made or removed under the walk throws ENOENT: that reading is skipped, never the test's failure.
+      const files = settings.witnesses.map((x) => {
+        try { return { id: x.id, files: fs.readdirSync(x.dir, { recursive: true }) } } catch { return { id: x.id, files: null } }
+      })
+      last = r ? { outcome: r.outcome, record: r.record, files } : { files }
+      return r?.outcome === 'chosen'
+    }, () => last)
     h.client.stop('done')
     for (const l of links) fs.renameSync(`${l.dir}.off`, l.dir)
     await until('the restart', () => events.some((e) => e.startsWith('restart')), () => events)
@@ -508,9 +519,22 @@ describe('the standby\'s watch', () => {
     await watch.stop()
   }, 30_000)
 
-  /** Every file in the witness dirs and its bytes, the switch notes aside (the one file a watch's note may change). */
-  const witnessFiles = () => Object.fromEntries(settings.witnesses.flatMap((w) => (fs.readdirSync(w.dir, { recursive: true }) as string[])
-    .filter((f) => !f.startsWith(NOTES_FILE) && fs.statSync(path.join(w.dir, f)).isFile()).map((f) => [`${w.id}/${f}`, fs.readFileSync(path.join(w.dir, f), 'utf8')])))
+  /** A reader's lock on a record (`permit-record.json.lock/pid`): there for the length of a read, then gone. */
+  const isLock = (f: string) => /\.lock(\/|\.|$)/.test(f)
+  /**
+   * Every file in the witness dirs and its bytes, the switch notes aside (the one file a watch's note may change).
+   * Locks only with `withLocks`: a read that a stopped watch left in flight takes its lock whenever its thread runs
+   * (found under load, 2026-12-03: three of them showed up after the files were judged settled), which is no change
+   * to a record. The compare of the records leaves them out; a lock left for good is a separate wait.
+   */
+  const witnessFilesOnce = (withLocks: boolean) => Object.fromEntries(settings.witnesses.flatMap((w) => (fs.readdirSync(w.dir, { recursive: true }) as string[])
+    .filter((f) => !f.startsWith(NOTES_FILE) && (withLocks || !isLock(f)) && fs.statSync(path.join(w.dir, f)).isFile()).map((f) => [`${w.id}/${f}`, fs.readFileSync(path.join(w.dir, f), 'utf8')])))
+  /** A walk that meets a lock removed under it (ENOENT) is made again: the lock is gone, which is what it waits for. */
+  const witnessFiles = (withLocks = false) => {
+    for (let n = 0; ; n++) {
+      try { return witnessFilesOnce(withLocks) } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || n >= 50) throw err }
+    }
+  }
   const watchNote = (w: string) => {
     const f = path.join(settings.witnesses.find((x) => x.id === w)!.dir, NOTES_FILE)
     return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).notes as Array<Record<string, unknown>>).find((n) => n.switchId === WATCH_NOTE_ID) ?? null : null
@@ -546,10 +570,11 @@ describe('the standby\'s watch', () => {
     expect(reads).toBeGreaterThanOrEqual(4)
     expect(started).toEqual([])
     // Only reads reached the witnesses: every record and file there byte for byte as before, the notes aside. A read a
-    // slow witness answers after its round gave up on it releases its lock in its own time; a lock left for good, or a
-    // changed record, still fails here on the test's timeout.
-    const same = () => { try { expect(witnessFiles()).toEqual(before); return true } catch { return false } }
-    await until('every witness lock of a read in flight to be released', same, () => Object.keys(witnessFiles()).filter((f) => !(f in before)))
+    // slow witness answers after its round gave up on it takes and releases its lock in its own time, so a lock is no
+    // change to a record: the records are compared without them, and a lock left for good still fails here on the
+    // test's timeout (the wait for every lock to be gone).
+    const lockFiles = () => Object.keys(witnessFiles(true)).filter(isLock)
+    await until('every witness lock of a read in flight to be released', () => lockFiles().length === 0, lockFiles)
     expect(witnessFiles()).toEqual(before)
     for (const w of ['w1', 'w2', 'w3']) {
       expect(watchNote(w)).toMatchObject({ machine: 'machine-a', step: 'off', why: TAKEOVER_OFF_WHY, leader: 'machine-b', gone: true, answered: 3, of: 3, needed: 2 })

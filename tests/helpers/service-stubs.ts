@@ -6,8 +6,9 @@
  * `list`) and `systemctl --user` (is-active,
  * start, restart of one unit). A load whose config names an executable with "good" in its path
  * starts a "daemon": a `sleep` whose pid and a port file land in the runtime dir; one with "bad"
- * starts nothing (it never answers); one with "flaky" too answers, and exits a second later (a
- * build that listens and then dies); one with "crash" is started and exits at once, so launchd's
+ * starts nothing (it never answers); one with "flaky" too answers, and exits once the script has looked
+ * at it (flakyEndsAtFirstLook; a build that listens and then dies, whenever the script's first look
+ * comes: a fixed life ran out before a script on a busy host looked); one with "crash" is started and exits at once, so launchd's
  * job is idle again (and `runs` counts it, as launchd's print does). Every call is logged in `calls`.
  *
  * As the real ones do (2026-11-04 review: the stubs assumed "never two at once" instead of
@@ -77,7 +78,8 @@ export function createServiceStubs(dir: string, os: 'Darwin' | 'Linux'): Service
     // A build that crashes at once: launchd ran it, and its job is idle again.
     `case "$1" in *crash*) : > '${state}/idle'; exit 0;; esac`,
     'case "$1" in *good*) ;; *) exit 0;; esac',
-    'case "$1" in *flaky*) life=1;; *) life=300;; esac',
+    // A flaky one is ended by flakyEndsAtFirstLook, not by a timer the script's start-up can outrun.
+    'life=300',
     `rt='${runtime}'; st='${state}'`,
     'h=$(cat "$rt/daemon.pid" 2>/dev/null)',
     'if [ -n "$h" ] && kill -0 "$h" 2>/dev/null; then',
@@ -257,3 +259,21 @@ export function psLooks(stubs: Pick<ServiceStubs, 'bin' | 'env'>, dir: string): 
   return (pid) => (fs.existsSync(said) ? fs.readFileSync(said, 'utf8').split('\n').filter((l) => l === `-o etime= -p ${pid}`).length : 0)
 }
 
+
+/**
+ * Ends a "flaky" stub daemon when a script first looks at it: a `ps` first on PATH hands each call on
+ * to the real one, and after the look's `ps -o etime= -p <pid>` (t_up's t_pstart, the same look
+ * psLooks counts) on the job's own pid it stops that process, once (the daemon put back after it lives on). So the daemon answers that first look
+ * however late the script starts, and is gone at the next. Put in place before the script starts.
+ */
+export function flakyEndsAtFirstLook(stubs: Pick<ServiceStubs, 'bin' | 'env' | 'state'>): void {
+  // The real ps by its own path: this stub is first on PATH.
+  const realPs = ['/usr/bin/ps', '/bin/ps'].find((p) => fs.existsSync(p)) ?? 'ps'
+  fs.writeFileSync(path.join(stubs.bin, 'ps'), [
+    '#!/bin/sh',
+    `'${realPs}' "$@"; rc=$?`,
+    `if [ "$1 $2 $3" = "-o etime= -p" ] && [ -n "$4" ] && [ "$4" = "$(cat '${path.join(stubs.state, 'jobpid')}' 2>/dev/null)" ] && [ ! -e '${path.join(stubs.state, 'flaky-ended')}' ]; then : > '${path.join(stubs.state, 'flaky-ended')}'; kill "$4" 2>/dev/null; fi`,
+    'exit $rc',
+    '',
+  ].join('\n'), { mode: 0o755 })
+}

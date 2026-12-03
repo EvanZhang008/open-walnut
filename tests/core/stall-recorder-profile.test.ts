@@ -14,6 +14,7 @@ import { startStallRecorder, stopStallRecorder } from '../../src/core/stall-reco
 import { startEventLoopMonitor, stopEventLoopMonitor } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
 import { eventually, withTimersStopped } from '../helpers/wall-clock-cures.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -66,7 +67,11 @@ describe('stall flight recorder with the real profiler', () => {
     // Short windows, so real make-before-break rotations happen before the block
     // and the claim (current vs previous window) runs against real timing.
     expect(await startStallRecorder({ force: true, dir, windowMs: 400, postStallMs: 200, profileMinMs: 500, systemContext: false })).toBe(true)
-    await new Promise((r) => setTimeout(r, 1_100)) // one on-time probe and two rotations first
+    // One on-time probe and two rotations first, and the second of normal turns the verdict's baseline needs (BASE_MIN_MS
+    // in stall-recorder-hold.ts: without it the loop's own rate is unknown and a CPU-bound hold cannot read `cpu`). The
+    // recorder's own checkpoints run late on a busy host, so that second of turns takes the host's measured slowdown
+    // of wall clock to gather.
+    await new Promise((r) => setTimeout(r, loadScaled(1_100)))
     // A second of the thread's own CPU, four times a stall's worth (the recorder's 250 ms), however busy the machine.
     holdTheLoopForTest(2_600, 1_000)
     // Complete = the .json beside the profile and the flight record logged
@@ -96,12 +101,18 @@ describe('stall flight recorder with the real profiler', () => {
     // (the counters alone called a loaded-machine hot loop `starved`).
     const profileHold = record?.profileHold as { codeShare: number; top: { frame: string }[] }
     expect(profileHold.codeShare).toBeGreaterThanOrEqual(0.5)
-    expect(profileHold.top[0].frame).toContain('holdTheLoopForTest')
+    // The hold's own code: the function, or the CPU-clock read it makes between runs. On a busy machine the thread is
+    // taken off the CPU where it makes that system call, so the samples of its waits land on the call (2026-12-03: it
+    // led the three). The function itself stays in the top three, and nothing else leads them.
+    const topFrames = profileHold.top.map((t) => t.frame)
+    expect(topFrames.join('\n')).toContain('holdTheLoopForTest')
+    expect(topFrames[0]).toMatch(/holdTheLoopForTest|threadCpuMs/)
     expect((record?.hold as Record<string, unknown>).verdict).toBe('cpu')
 
     const summary = execFileSync(process.execPath, [path.join(repoRoot, 'scripts/stall-profile-summary.mjs'), path.join(dir, files[0]), '--top', '5'], { encoding: 'utf8' })
     const selfSection = summary.split('top self time')[1] ?? ''
-    expect(selfSection.split('\n').slice(1, 3).join('\n')).toContain('holdTheLoopForTest')
+    // The summary's first three rows of self time name the hold, as the profile's top three do above.
+    expect(selfSection.split('\n').slice(1, 4).join('\n')).toContain('holdTheLoopForTest')
     fs.rmSync(dir, { recursive: true, force: true })
     // Longer than before: the hold now lasts until it burned its CPU, which a busy machine stretches.
   }, 40_000)

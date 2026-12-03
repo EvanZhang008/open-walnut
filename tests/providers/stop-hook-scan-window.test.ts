@@ -78,8 +78,10 @@ describe('the scan reads a window at the transcript\'s end', () => {
     fs.truncateSync(file, 2 * 1024 * 1024 * 1024)
     fs.appendFileSync(file, ['', user(askHintText('6', 'six')), bulk(2000, 1), answer('6', 'six'), user(askHintText('7', 'seven')), bulk(2000, 2), ''].join('\n'))
     // Read whole, the 2 GiB would outlast the scan's time box (no lists at all) or name 3 as well:
-    // the lists below say only the window was read.
-    const { args, calls } = run(STOP_UNANSWERED_HOOK_COMMAND, file)
+    // the lists below say only the window was read. The box is longer than run()'s 20 s limit: a
+    // busy host (the 32 MiB window read taking over the default box) must not drop the lists, and
+    // a whole-file read still shows in the lists (3 named) or in run()'s own limit.
+    const { args, calls } = run(stopHookCommand(true, { secs: 60 }), file)
     expect(calls).toBe(1)
     expect(args?.last_lines).toBe(`x\n${cardTagLine(FENCE)}`)
     // 7 is open, 6 answered after its ask; 3 was asked 2 GiB ago, past the window, and is knowingly not named.

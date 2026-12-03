@@ -19,6 +19,7 @@ import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 import { gitChildEnv } from '../../../src/lib/git-env.js';
+import { loadScaled } from '../../helpers/load-timeout-scale.js';
 
 // The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts);
 // the last describe reads a server that is not a Mac.
@@ -301,7 +302,17 @@ function world(taskId: string): { clone: string } {
   return { clone };
 }
 
+/**
+ * Placement's own budgets (start-placement.ts: 25 s shared, 60 s for a move for its files), stretched
+ * by the measured load: the real git work a placement does here ran past 25 s with 48 spinners on 48
+ * CPUs (2026-12-03), and the start stayed for want of time, not for any choice it made.
+ */
+const PLACE_SETUP_MS = String(loadScaled(25_000));
+const PLACE_FILES_SETUP_MS = String(loadScaled(60_000));
+
 beforeEach(async () => {
+  process.env.WALNUT_PLACE_SETUP_MS = PLACE_SETUP_MS;
+  process.env.WALNUT_PLACE_FILES_SETUP_MS = PLACE_FILES_SETUP_MS;
   closeTaskDb(); closeSessionDb(); _resetForTesting(); _resetSessionTrackerForTesting();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
@@ -321,6 +332,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  delete process.env.WALNUT_PLACE_SETUP_MS;
+  delete process.env.WALNUT_PLACE_FILES_SETUP_MS;
   __setOwnerViewForTesting(null);
   __setTransferConnectionResolverForTesting(null);
   __setPathsCheckerForTesting(null);
@@ -675,7 +688,7 @@ describe('task_move', () => {
         }
         expect(late).toEqual({ host: '', cwd: shared, message: 'x' });
       } finally {
-        delete process.env.WALNUT_PLACE_SETUP_MS;
+        process.env.WALNUT_PLACE_SETUP_MS = PLACE_SETUP_MS;
       }
     } finally {
       __setHostLoadProberForTesting(null);
@@ -752,14 +765,14 @@ describe('task_move', () => {
       // load 80 had the brief, the set-up ran out of time, and the task started without it):
       // a move for its files sets the repository up in a window of its own.
       // The slot is taken after the choice and before the set-up: a slow admission spends the rest.
-      const slowAdmit = async () => { await new Promise((r) => setTimeout(r, 8_500)); return () => {}; };
-      process.env.WALNUT_PLACE_SETUP_MS = '8000';
+      const slowAdmit = async () => { await new Promise((r) => setTimeout(r, loadScaled(8_500))); return () => {}; };
+      process.env.WALNUT_PLACE_SETUP_MS = String(loadScaled(8_000));
       try {
         const late = { host: '', cwd: shared, message: reviewer.description };
         expect(await placeStartByLoad(reviewer, {}, late, 'claude', { admit: slowAdmit })).toMatchObject({ host: 'cloud', moved: true, cwd: dest, setUp: true });
         expect(late).toMatchObject({ host: 'cloud', cwd: dest });
       } finally {
-        delete process.env.WALNUT_PLACE_SETUP_MS;
+        process.env.WALNUT_PLACE_SETUP_MS = PLACE_SETUP_MS;
       }
       await clearCloud();
 
@@ -958,7 +971,7 @@ describe('task_move', () => {
     let open!: () => void;
     W.gate = new Promise<void>((r) => { open = r; });
     const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
-    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: 60_000, interval: 50 });
+    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: loadScaled(60_000), interval: 50 });
     // The move stays held at its gate until the message has returned: a send that waited for the
     // copy would never return.
     const row = await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
@@ -978,7 +991,7 @@ describe('task_move', () => {
     let open!: () => void;
     W.gate = new Promise<void>((r) => { open = r; });
     const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
-    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: 60_000, interval: 50 });
+    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: loadScaled(60_000), interval: 50 });
     expect((await getSessionByClaudeId(sid))?.archived).toBe(true);
     const byTask = await performSessionSend({ to: taskId, text: 'Also add a test.', expectReply: false });
     const bySession = await performSessionSend({ to: sid, text: 'And a second one.', expectReply: false });
@@ -998,7 +1011,7 @@ describe('task_move', () => {
     W.gate = new Promise<void>((r) => { open = r; });
     W.failStart = true;
     const moving = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' }).catch((e: unknown) => e);
-    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: 60_000, interval: 50 });
+    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: loadScaled(60_000), interval: 50 });
     const row = await sendMessageToSession(sid, 'Also add a test.', { source: 'ui', taskId });
     open();
     expect(await moving).toMatchObject({ code: 'start_failed' });
@@ -1122,7 +1135,7 @@ describe('task_move from a host that cannot be reached', () => {
     // Walnut's own copy holds nothing newer than the standby's.
     writeHistoryCache(sid, [{ role: 'user', text: 'Make the parser faster', timestamp: '2026-11-07T04:10:00Z' }] as never);
     flushHistoryCacheWrites();
-    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(1));
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(1), { timeout: loadScaled(1_000) });
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
     expect(res.state).toBe('done');
     expect(W.starts.at(-1)?.forkedFromSessionId).toBe(sid);
@@ -1142,7 +1155,7 @@ describe('task_move from a host that cannot be reached', () => {
       { role: 'assistant', text: 'Committed the fast path; the word is PETREL.', timestamp: '2026-11-07T04:20:00Z' },
     ] as never);
     flushHistoryCacheWrites();
-    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(2));
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(2), { timeout: loadScaled(1_000) });
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
     expect(res.state).toBe('done');
     expect(W.starts.at(-1)?.forkedFromSessionId).toBeUndefined();
@@ -1158,7 +1171,7 @@ describe('task_move from a host that cannot be reached', () => {
       { role: 'assistant', text: 'Committed the fast path; the word is PETREL.', timestamp: '2026-11-07T04:10:00Z' },
     ] as never);
     flushHistoryCacheWrites();
-    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(2));
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(2), { timeout: loadScaled(1_000) });
     await mutateStore((st) => {
       st.queues[sid] = [{ id: 'qm-wait', sessionId: sid, message: 'one more thing', status: 'parked', createdAt: new Date().toISOString() } as never];
     }, false, true);
@@ -1213,7 +1226,7 @@ describe('task_move from a host that cannot be reached', () => {
     }
     writeHistoryCache(sid, rows.map((r, i) => ({ ...(r as object), timestamp: `2026-11-07T04:0${i}:00Z` })) as never);
     flushHistoryCacheWrites();
-    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(rows.length));
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(rows.length), { timeout: loadScaled(1_000) });
     const { LOST_TURN_NOTE } = await import('../../../src/core/sessions/engine-switch.js');
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
     expect(res.state).toBe('done');
@@ -1233,7 +1246,7 @@ describe('task_move from a host that cannot be reached', () => {
       { role: 'system', systemVariant: 'error', text: 'API Error: overloaded', timestamp: '2026-11-07T04:01:00Z' },
     ] as never);
     flushHistoryCacheWrites();
-    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(2));
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(2), { timeout: loadScaled(1_000) });
     const { LOST_TURN_NOTE } = await import('../../../src/core/sessions/engine-switch.js');
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
     expect(res.state).toBe('done');
@@ -1466,7 +1479,7 @@ describe('task_move cut short by this server\'s stop (a deploy)', () => {
     __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
     const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
     expect(await resumeEngineSwitches()).toBe(1);
-    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: 30_000, interval: 250 });
+    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: loadScaled(30_000), interval: 250 });
     return (await getTask(taskId)).engine_switch!;
   };
   const marinas = (dir: string) => fs.readdirSync(dir).filter((n) => n.startsWith('marina')).sort();
@@ -1615,7 +1628,7 @@ describe('task_move cut short by this server\'s stop (a deploy)', () => {
     __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
     const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
     expect(await resumeEngineSwitches()).toBe(1);
-    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: 30_000, interval: 250 });
+    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: loadScaled(30_000), interval: 250 });
 
     const done = (await getTask(taskId)).engine_switch!;
     expect(done.error).toBeUndefined();
@@ -1854,7 +1867,7 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     let open!: () => void;
     W.gate = new Promise<void>((r) => { open = r; });
     const cut = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true });
-    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: 60_000, interval: 50 });
+    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: loadScaled(60_000), interval: 50 });
     const before = await sendMessageToSession(SID, 'Sent during the cut run.', { source: 'ui', taskId });
     open();
     await expect(cut).rejects.toMatchObject({ code: 'server_restarting' });
@@ -1866,7 +1879,7 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
     expect(await resumeEngineSwitches()).toBe(1);
     // Its first look found the start still in doubt and said so on the task.
-    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.error).toContain('was not confirmed'); }, { timeout: 30_000, interval: 50 });
+    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.error).toContain('was not confirmed'); }, { timeout: loadScaled(30_000), interval: 50 });
     expect((await getSessionByClaudeId(SID))?.archived).toBe(true);
     expect((await getTask(taskId)).engine_switch?.state).toBe('switching');
     expect(W.starts).toHaveLength(1);
@@ -1882,7 +1895,7 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     expect(onOld.filter((r) => r.parkedReason !== MOVE_HELD_REASON)).toEqual([]);
     // The owner confirms: the old session is the task's for a moment, and the move runs again to its end.
     W.stopRefused.delete(cutSid);
-    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: 60_000, interval: 250 });
+    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: loadScaled(60_000), interval: 250 });
     expect(W.starts).toHaveLength(2);
     expect(isSwitching(taskId)).toBe(false);
     const done = (await getTask(taskId)).engine_switch!;

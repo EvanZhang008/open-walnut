@@ -19,7 +19,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { daemonInstallRoot, readDaemonServiceDir, renderDaemonLaunchAgent, renderDaemonSystemdUnit } from '../../src/providers/daemon-service-config.js'
 import { renderDaemonBootScript } from '../../src/providers/daemon-service-boot-script.js'
 import { dirLines, parseUpdateTail, updateSnapshotScript, updateTailScript, type UpdateTailOptions } from '../../src/providers/daemon-update-tail.js'
-import { createServiceStubs, psLooks, swapDaemon, type ServiceStubs } from '../helpers/service-stubs.js'
+import { createServiceStubs, flakyEndsAtFirstLook, psLooks, swapDaemon, type ServiceStubs } from '../helpers/service-stubs.js'
 import { fakeUpdateRunner } from '../helpers/fake-update-runner.js'
 import { guardedPath } from '../setup/exec-guard.js'
 
@@ -120,8 +120,9 @@ describe('the tail of a LaunchAgent update', () => {
     sh(updateSnapshotScript(record, { scope: 'user' }))
     const FLAKY = '/opt/walnut/versions/good-flaky/open-walnut-daemon'
     install('darwin', FLAKY)
-    // launchd runs the new executable: it answers, and exits a second later.
+    // launchd runs the new executable: it answers, and exits once the tail has looked at it.
     stubs!.startDaemon(FLAKY)
+    flakyEndsAtFirstLook(stubs!)
     const tail = parseUpdateTail(sh(updateTailScript(record, { scope: 'user', ...FAST, staySeconds: 3 })))
     expect(tail).toEqual({ outcome: 'restored', words: 'the new daemon answered and then did not stay serving for 3 s, so the previous service config was put back, and its daemon answers' })
     expect(fs.readFileSync(before.config, 'utf8')).toBe(previousPlist)

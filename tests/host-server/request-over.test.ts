@@ -11,6 +11,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { TOTAL_FACTOR, requestOver } from '../../src/core/host-server/request-over.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rq-over-'))
 const servers: net.Server[] = []
@@ -66,13 +67,16 @@ describe('requestOver on a stream that is already connected', () => {
 
   it('a large upload the peer reads slowly past the bound: never cut while it moves', async () => {
     const body = Buffer.alloc(8 * 1024 * 1024, 7)
+    // The idle bound the call gets (and so its whole-call bound, ten times it) and the peer's pause per
+    // piece (about 128 of them) are both deadlines of this one race: they stretch alike on a busy machine.
+    const idleMs = loadScaled(300)
     const srv = http.createServer((req, res) => {
       let got = 0
       req.on('data', (c: Buffer) => {
         got += c.length
         // Read a while, then hold off: the writer waits on backpressure, then moves again.
         req.pause()
-        setTimeout(() => req.resume(), 20)
+        setTimeout(() => req.resume(), loadScaled(20))
       })
       req.on('end', () => { res.writeHead(200); res.end(String(got)) })
     })
@@ -80,10 +84,10 @@ describe('requestOver on a stream that is already connected', () => {
     await new Promise<void>((r) => srv.listen(sock, () => r()))
     try {
       const t0 = Date.now()
-      const r = await requestOver(await connect(sock), 'POST', '/x', body, 300)
+      const r = await requestOver(await connect(sock), 'POST', '/x', body, idleMs)
       expect(await r.text()).toBe(String(body.length))
       // It did run past its bound (else this proves nothing about the idle reset).
-      expect(Date.now() - t0).toBeGreaterThan(300)
+      expect(Date.now() - t0).toBeGreaterThan(idleMs)
     } finally { await new Promise<void>((r) => srv.close(() => r())) }
   }, 30_000)
 })

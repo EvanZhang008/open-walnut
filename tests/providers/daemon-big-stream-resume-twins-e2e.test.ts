@@ -27,6 +27,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { guardedPath } from '../setup/exec-guard.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 
@@ -155,6 +156,15 @@ function daemonLog(dirs: Dirs): string {
     return fs.readdirSync(dirs.daemon).filter((f) => f.startsWith('daemon-') && f.endsWith('.log'))
       .map((f) => fs.readFileSync(path.join(dirs.daemon, f), 'utf8')).join('')
   } catch { return '' }
+}
+
+/** Bytes the daemon process has read so far (Linux /proc/<pid>/io `rchar`); null where that cannot be read. */
+function daemonReadBytes(): number | null {
+  if (!proc?.pid) return null
+  try {
+    const m = /^rchar: (\d+)/m.exec(fs.readFileSync(`/proc/${proc.pid}/io`, 'utf8'))
+    return m ? Number(m[1]) : null
+  } catch { return null }
 }
 
 const L = (o: unknown) => JSON.stringify(o) + '\n'
@@ -321,17 +331,21 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
     fs.mkdirSync(dirs.streams, { recursive: true })
     // A cut fold keeps a checkpoint only past fold-checkpoint-core's 8 MB floor. Where the
     // fold stands when the stop lands depends on the machine (2026-10-28 CI: a stop at
-    // 100 ms found it under the floor), so a stop that came too early tries again later.
+    // 100 ms found it under the floor). Where the daemon's own read count can be seen (Linux
+    // /proc), the stop waits for the fold to read past the floor; elsewhere a stop that came
+    // too early tries again later.
     const CHECKPOINT_FLOOR = 8 * 1024 * 1024
     for (let attempt = 1, delayMs = 100; ; attempt++, delayMs *= 2) {
       const sid = `stop-${attempt}`
       const jsonl = path.join(dirs.streams, `${sid}.jsonl`)
       const size = writeBigStream(jsonl, BIG_MB)
+      const readBefore = daemonReadBytes()
       const started = rpc({
         cmd: 'start', sid, cwd: root, message: '', mode: 'default', resume: true,
         args: ['/bin/sh', '-c', 'sleep 30', 'sh'],
       })
-      await new Promise((r) => setTimeout(r, delayMs))
+      if (readBefore === null) await new Promise((r) => setTimeout(r, delayMs))
+      else expect(await waitFor(() => (daemonReadBytes() ?? 0) - readBefore > CHECKPOINT_FLOOR + 1024 * 1024, loadScaled(60_000), 10), 'the fold read past the checkpoint floor').toBe(true)
       const t0 = Date.now()
       const stopped = rpc({ cmd: 'stop', sid, reason: 'user' })
       const [start, stop] = await Promise.all([started, stopped])

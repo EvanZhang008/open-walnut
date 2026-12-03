@@ -74,7 +74,9 @@ describe('a job whose shell exited by itself', () => {
   }, 30_000)
 
   it('a deadline right after its shell exited is no timeout: the exit stands, and the `&` child is stopped and named', async () => {
-    const r = await core.run({ jobId: 'hx-job-end-0002', command: 'sleep 1; sleep 30 >/dev/null 2>&1 &', timeoutMs: 1_500, cwd: root, endGroup: true })
+    // The shell exits at once (no sleep ahead of it, whose wake-up a busy host delays past the
+    // deadline): the 1.5 s deadline then falls after its exit and before the group's stop 2 s on.
+    const r = await core.run({ jobId: 'hx-job-end-0002', command: 'sleep 30 >/dev/null 2>&1 &', timeoutMs: 1_500, cwd: root, endGroup: true })
     expect(r).toMatchObject({ running: false, exitCode: 0, timedOut: false, killed: false, leftBehind: true, leftCommands: ['sleep 30'] })
   }, 20_000)
 

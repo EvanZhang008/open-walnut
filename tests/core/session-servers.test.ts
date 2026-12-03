@@ -14,6 +14,7 @@ import {
   SessionServerStopError,
 } from '../../src/core/session-servers.js'
 import type { SessionRecord } from '../../src/core/types.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const session = (over: Partial<SessionRecord> = {}): SessionRecord =>
   ({ claudeSessionId: 'sess-1', taskId: 't1', project: 'p', process_status: 'running', mode: 'default', ...over } as SessionRecord)
@@ -69,7 +70,9 @@ describe('listSessionServers', () => {
   // at warn though a good answer stood in for it. Warn is only for a poll that waited; every way a
   // read can be slow is told at info. A new kind of slow read joins `kinds`.
   describe('only a poll that waited logs "list slow"; a slow read nobody waited on is told at info', () => {
-    const slowMs = 40
+    // The threshold the test hands the code, and the held reads below are slowMs + 20 of it: both stretch
+    // with the machine's load, so a poll a busy timer made late is still not "slow".
+    const slowMs = loadScaled(40)
     const kinds: Array<[string, (n: number) => Record<string, unknown> | Promise<Record<string, unknown>>]> = [
       ['a read the link held', async () => { await new Promise((r) => setTimeout(r, slowMs + 20)); return {} }],
       ['a slow look, told once', () => ({ stale: true, staleWhy: 'running', slowLook: 'ps -A 5004ms failed; look 5100ms' })],

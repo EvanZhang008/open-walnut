@@ -28,6 +28,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 import { buildDeps, makeTestSession, createDaemonCore } from '../helpers/daemon-core-fixtures.js'
 
 const PLAIN_MS = 300
@@ -193,6 +194,10 @@ describe('send-boot-wait-v1: daemon-core', () => {
     ['a raw line', (core: ReturnType<typeof createDaemonCore>) =>
       core.handleSendRawCommand('sid', JSON.stringify({ type: 'control_request', request_id: 'sq-3', request: { subtype: 'side_question', question: BIG } }))],
   ])('%s into a CLI booting past the boot deadline waits for it, never reaps it (the 2026-11-11 kill loop)', async (_label, write) => {
+    // The hold outlasts the test: only a write that gave up at the plain deadline could end it early
+    // (the hold's own end is the fake-clock test above).
+    await ctx.cleanup()
+    ctx = await buildDeps({ fifoWriteDeadlineMs: PLAIN_MS, fifoBootWriteDeadlineMs: BOOT_MS, fifoBootHoldMaxMs: NEVER_MS })
     const core = createDaemonCore(ctx.deps)
     const { fifo, fd } = stalledFifo()
     // Spawned past the boot deadline, still inside the hold, as each 2026-11-11 start was.
@@ -246,19 +251,31 @@ describe('send-boot-wait-v1: daemon-core', () => {
 
   it('a line queued behind a hold gets its own window once the CLI boots (no reap of the booted CLI)', async () => {
     await ctx.cleanup()
-    ctx = await buildDeps({ fifoWriteDeadlineMs: 1_000, fifoBootWriteDeadlineMs: 1_500, fifoBootHoldMaxMs: 20_000 })
+    // The daemon's clock is the real one plus a skew the test moves: the plain window running out, and
+    // the wait of the second line behind the hold, are steps of the clock, not stretches of real time.
+    // The windows stretch by the measured load, and the clock's steps with them: on a busy machine the
+    // second line's own 1 s window ran out in real time while the reader drained the first (2026-12-03).
+    const k = (ms: number) => loadScaled(ms)
+    let skew = 0
+    ctx = await buildDeps({ fifoWriteDeadlineMs: k(1_000), fifoBootWriteDeadlineMs: k(1_500), fifoBootHoldMaxMs: k(20_000), clockImpl: () => Date.now() + skew })
     const core = createDaemonCore(ctx.deps)
     const { fifo, fd } = stalledFifo()
     // Past its boot deadline already: the first write is held from its first full pipe.
-    const session = makeTestSession({ pid: 909, pipePath: fifo, spawnTs: Date.now() - 2_000, sawInit: false })
+    const session = makeTestSession({ pid: 909, pipePath: fifo, spawnTs: Date.now() - k(2_000), sawInit: false })
     ctx.sessions.set('sid', session)
     const first = core.handleSendCommand('sid', BIG)
-    // Queued once the first write holds (its plain window ran out at 1 s).
-    await new Promise((r) => setTimeout(r, 1_300))
+    // The first write has its prefix in and waits on the full pipe (its retry timer is set).
+    await vi.waitFor(() => expect(ctx.spies.setTimeoutFn).toHaveBeenCalled(), { timeout: loadScaled(5_000) })
+    // Its plain window runs out at 1 s: it holds.
+    skew += k(1_100)
+    await vi.waitFor(() => expect(ctx.spies.logger.mock.calls.some(([, msg]) => msg === 'send: a booting CLI holds part of the line; waiting for it to read on')).toBe(true), { timeout: loadScaled(5_000) })
+    // Queued once the first write holds.
+    const heldChain = session.fifoWriteChain
     const second = core.handleSendCommand('sid', 'second'.padEnd(BIG.length, 'q'))
+    await vi.waitFor(() => expect(session.fifoWriteChain).not.toBe(heldChain), { timeout: loadScaled(5_000) })
     // The CLI reads 2.5 s later, past the second write's own plain window, and shows its
     // init once it took the first line, before the second one is in.
-    await new Promise((r) => setTimeout(r, 2_500))
+    skew += k(2_500)
     void first.then(() => { session.sawInit = true })
     const reader = drainAfter(fd, 0)
     const [a, b] = await Promise.all([first, second])

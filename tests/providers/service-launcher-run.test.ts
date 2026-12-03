@@ -12,9 +12,18 @@ import path from 'node:path'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { renderLauncherScript } from '../../src/providers/service-launcher-script.js'
 import { guardedPath } from '../setup/exec-guard.js'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 
 const SHELLS = [['dash', '/bin/dash'], ['bash --posix', '/bin/bash']].filter(([, bin]) => fs.existsSync(bin!))
-const CLOCKS = { stall: 2, trial: 3, probation: 5, tick: 0.2, stopWait: 3 }
+/**
+ * The launcher's clocks in seconds, shortened for the test. The stall, trial and probation windows
+ * stretch by the measured load (whole seconds: the launcher compares them with `date +%s`): with
+ * 48 spinners on 48 CPUs a stub's 1 s beat came more than 2 s apart and a wake test read "no
+ * heartbeat", and a version quitting 1 s after ready failed its second time past a 5 s probation, so
+ * the put-back the test waits for never came (2026-12-03).
+ */
+const stretch = (seconds: number) => Math.ceil(loadScaled(seconds * 1000) / 1000)
+const CLOCKS = { stall: stretch(2), trial: stretch(3), probation: stretch(5), tick: 0.2, stopWait: 3 }
 
 let dir: string
 let state: string
@@ -205,12 +214,14 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1')
     launch(writeLauncher(v1))
     await until(() => live('v1').length === 1, 'first start')
-    // Busy for 6 s ahead, then the heartbeat stops: no stall while the busy time lasts.
-    fs.writeFileSync(path.join(dir, 'v1.busy'), `${Math.floor(Date.now() / 1000) + 6}\n`)
+    // Busy for 6 s ahead, then the heartbeat stops: no stall while the busy time lasts. The busy time and
+    // the look stretch with the stall clock, so the look still comes after a stall a launcher that
+    // ignored the busy time would have ended it at.
+    fs.writeFileSync(path.join(dir, 'v1.busy'), `${Math.floor(Date.now() / 1000) + stretch(6)}\n`)
     await sleep(700)
     fs.writeFileSync(path.join(dir, 'v1.mode'), 'hang\n')
     const busyPid = live('v1')[0]!.pid
-    await sleep(4_000)
+    await sleep(stretch(4) * 1000)
     expect(alive(busyPid)).toBe(true)
     // Past the busy time: ended (TERM) and started again.
     await until(() => !alive(busyPid), 'stalled service ended')
@@ -277,7 +288,7 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
     await until(() => result().id === id && result().outcome === 'rolledback', 'rollback')
-    expect(result().reason).toMatch(/not ready within 3 s/)
+    expect(result().reason).toContain(`not ready within ${CLOCKS.trial} s`)
     await until(() => live('v1').length === 1 && live('v2').length === 0, 'v1 back')
     expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed' })
     expect(kv(path.join(L, 'rollback'))).toMatchObject({ from: v2, to: v1, build: 'walnut-daemon-v2' })
