@@ -23,7 +23,7 @@ const ATTACH = /\{\s*\.\.\.[\w.]+,[^\n]*?\banswer:\s|[{,]\s*answer:\s*[\w?.]+\.a
 
 /** The writers: each must ask answerMayAttach in its body. */
 const WRITERS: Record<string, string> = {
-  'src/core/org/threads-model.ts:setAnswers': 'the answers job, the turn end\'s filing (setThreadAnswers) and the answered check (answerOne) all keep answers here',
+  'src/core/org/threads-model.ts:fileAnswer': 'the answers job, the turn end\'s filing (setThreadAnswers), the answered check (answerOne) and a summary over a holding part (updateThread) all keep answers here',
   'src/core/org/thread-answer-off.ts:carryAnswer': 'a move run again, or its messages added back (threads-model.ts mergeMovedCopy)',
 }
 
