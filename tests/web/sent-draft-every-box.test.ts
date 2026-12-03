@@ -51,7 +51,7 @@ import { createRoot, type Root } from '../../web/node_modules/react-dom/client.j
 import { ChatInput } from '../../web/src/components/chat/ChatInput'
 import { useDraft, type DraftHandle } from '../../web/src/hooks/useDraft'
 import {
-  draftSaveMark, draftSentBack, initDraftSync, markDraftSent, onDraftSendNews, readDraft, settleSentDraft, shownDraft,
+  bindDraftOrigin, draftSaveMark, draftSentBack, initDraftSync, markDraftSent, onDraftSendNews, readDraft, settleSentDraft, shownDraft,
   unmarkDraftSent, writeDraft, type DraftSendNews,
 } from '../../web/src/utils/drafts'
 import { wrapLocalStorageWrites } from '../../web/src/utils/ui-prefs-sync'
@@ -265,18 +265,18 @@ describe('a box drawn again while its send is on its way', () => {
   })
 })
 
-describe('a refused send from a box with no row of its own (a card\'s box)', () => {
+describe('a refused send from a box with no row of its own (a card\'s, a dock\'s, a notes chat\'s box)', () => {
   it('its words come back in front of words typed since, in the box drawn in place of the sender', async () => {
     const key = 'draft:thread-follow:refused-1'
     const d = deferred()
     const a = box()
-    await a.mount({ draftKey: key, refusedWordsStay: true, onSend: () => d.promise })
+    await a.mount({ draftKey: key, onSend: () => d.promise })
     await a.type(WORDS)
     await wait(400)
     await a.send()
     await a.unmount()
     const b = box()
-    await b.mount({ draftKey: key, refusedWordsStay: true })
+    await b.mount({ draftKey: key })
     await b.type('and the south field too')
     await settle(d, false)
     await wait(500)
@@ -290,7 +290,7 @@ describe('a refused send from a box with no row of its own (a card\'s box)', () 
     const key = 'draft:thread-follow:refused-2'
     const d = deferred()
     const a = box()
-    await a.mount({ draftKey: key, refusedWordsStay: true, onSend: () => d.promise })
+    await a.mount({ draftKey: key, onSend: () => d.promise })
     await a.type(WORDS)
     await wait(400)
     await a.send()
@@ -307,7 +307,7 @@ describe('a refused send from a box with no row of its own (a card\'s box)', () 
     const key = 'draft:thread-follow:refused-3'
     const d = deferred()
     const a = box()
-    await a.mount({ draftKey: key, refusedWordsStay: true, onSend: () => d.promise })
+    await a.mount({ draftKey: key, onSend: () => d.promise })
     await a.type(WORDS)
     await wait(400)
     await a.send()
@@ -317,6 +317,25 @@ describe('a refused send from a box with no row of its own (a card\'s box)', () 
     writeDraft(key, 'written meanwhile')
     await settle(d, false)
     expect(localStorage.getItem(key)).toBe(`${WORDS}\n\nwritten meanwhile`)
+    writeDraft(key, '')
+  })
+})
+
+describe('a refused send whose row keeps its words (the session composer)', () => {
+  it('words typed during the send stay in the box alone; the refused words live in their row', async () => {
+    const key = 'draft:session:row-1'
+    const d = deferred()
+    const a = box()
+    // The session send binds the words to its user line: its failed bubble (Retry) holds them.
+    await a.mount({ draftKey: key, onSend: (_t, _i, origin) => { if (origin) bindDraftOrigin(origin, 'sid-row-1', 'uuid-row-1'); return d.promise } })
+    await a.type(WORDS)
+    await wait(400)
+    await a.send()
+    await a.type('the next question')
+    await settle(d, false)
+    await wait(500)
+    expect(a.text()).toBe('the next question')
+    await a.unmount()
     writeDraft(key, '')
   })
 })
@@ -371,6 +390,35 @@ describe('two boxes of one key on screen at once', () => {
     await act(async () => { refs[0]!.current!.clear(key, WORDS) })
     expect(refs[1]!.current!.text).toBe('the next answer')
     expect(readDraft(key)).toBe('the next answer')
+    await act(async () => { root.unmount() })
+    writeDraft(key, '')
+  })
+
+  it('useDraft boxes: the same words typed again in the other box during the send stay', async () => {
+    const key = 'draft:question:two-3'
+    const refs: Array<{ current: DraftHandle | null }> = [{ current: null }, { current: null }]
+    const Probe = ({ i }: { i: number }) => { refs[i]!.current = useDraft(key); return null }
+    const el = doc.createElement('div')
+    doc.body.appendChild(el)
+    const root = createRoot(el as unknown as Element)
+    await act(async () => { root.render([createElement(Probe, { i: 0, key: 'a' }), createElement(Probe, { i: 1, key: 'b' })]) })
+    await act(async () => { refs[0]!.current!.setText(WORDS) })
+    await wait(400)
+    expect(refs[1]!.current!.text).toBe(WORDS)
+    // The first box's send is on its way; the person types in the second box (it has the caret),
+    // changes the words and types them again, the same.
+    const field = doc.createElement('textarea')
+    field.setAttribute('data-draft-key', key)
+    const caret = focusOn(field as unknown as Element)
+    await act(async () => { refs[1]!.current!.setText('Please') })
+    await act(async () => { refs[1]!.current!.setText(WORDS) })
+    await wait(400)
+    // Accepted: the first box clears; the words typed again are the person's next draft.
+    await act(async () => { refs[0]!.current!.clear(key, WORDS) })
+    expect(refs[0]!.current!.text).toBe('')
+    expect(refs[1]!.current!.text).toBe(WORDS)
+    expect(readDraft(key)).toBe(WORDS)
+    caret()
     await act(async () => { root.unmount() })
     writeDraft(key, '')
   })

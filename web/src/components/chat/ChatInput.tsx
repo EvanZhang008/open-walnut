@@ -32,7 +32,7 @@ import { claimDictation, forgetDictatedTakes, noteDictatedTake } from '@/utils/d
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
-import { claimFailedDraft, discardedSince, draftSaveMark, draftSentBack, isSentDraftCopy, markDraftSent, onDraftSendNews, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { claimFailedDraft, discardedSince, draftSaveMark, draftSentBack, isSentDraftCopy, markDraftSent, onDraftSendNews, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
 import { PlusMenuActionRows } from './PlusMenuActionRows';
@@ -371,9 +371,6 @@ interface ChatInputProps {
   onDictationInsert?: () => void;
   /** localStorage key for persisting draft text. When set, input value is saved on change (debounced) and restored on mount. */
   draftKey?: string;
-  /** A refused send has no row of its own to keep its words (a card's box, ReplyComposer): they always
-   *  come back to the draft, in front of words typed since, even when the draft was edited meanwhile. */
-  refusedWordsStay?: boolean;
   /** false: nothing reads this draft key after a reload (a new-session draft's key is
    *  swept on load), so a reload or restart would lose the text and it still counts as unsaved. */
   draftKeptOnReload?: boolean;
@@ -504,7 +501,7 @@ export function ChatInput(props: ChatInputProps) {
   );
 }
 
-function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, refusedWordsStay = false, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
+function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
   const [value, setValue] = useState(initialDraft.body);
@@ -1272,10 +1269,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       // This box, still on the key: a box that went (a card that left with its send) restores nothing itself.
       const here = aliveRef.current && sentKey === draftKeyRef.current;
       // A session send's refused words live on in their own row (origin, useSessionSend): words
-      // typed (or arrived) since the send stay in the box, alone. With no row to hold them,
-      // restoreInput puts the failed words back in front of what was typed.
-      // A refused save has no such row: its words always come back.
-      const ownRow = origin && kind === 'send' && !refusedWordsStay;
+      // typed (or arrived) since the send stay in the box, alone. With no row to hold them (every
+      // other box: a card's, a dock's, a notes chat's), restoreInput puts the failed words back in
+      // front of what was typed. A refused save has no such row: its words always come back.
+      // Decided here, by the store, never by the caller (tests/web/refused-words-come-back-guard.test.ts).
+      const ownRow = !!origin && kind === 'send' && refusedRowHolds(origin);
       if (here && ownRow && composeRefs(valueRef.current, tableRef.current).trim()) return;
       // The failed words are the draft again unless it was edited since the send (drafts.ts).
       const restored = origin ? claimFailedDraft(origin) : 0;

@@ -6,7 +6,8 @@
  * same draft key while the send is on its way. Every send is held back 1.5 s over the socket.
  *  1. Sent: the box drawn again is empty during the send and after it was accepted; nothing is kept.
  *  2. Refused: the card is back with his words in the box, the "Not sent" line, and the words kept.
- *  3. Typed again during the send: the new words stay, the sent ones never come back.
+ *  3. Typed again during the send: the new words stay, the sent ones never come back; refused, both
+ *     come back, the refused words first.
  *  4. Two boxes of one thread (its card and its open Watching copy): a send from one empties both.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
@@ -176,6 +177,27 @@ test('a refused Follow up: the card is back with his words in the box, the Not s
   await expect(boxOf(cardOf(page, id))).toHaveValue(words, { timeout: 5_000 })
   await expect(cardOf(page, id).getByTestId('org-thread-follow-failed')).toBeVisible()
   expect(await stored(page, id)).toBe(words)
+  sends.fail = false
+})
+
+test('a refused Follow up with words typed during it: both come back, the refused ones first', async ({ page, request }) => {
+  const sends = await openPane(page)
+  await openInProgress(page)
+  const id = await thread(request, 'cherry trees')
+  await expect(cardOf(page, id)).toBeVisible({ timeout: 30_000 })
+  sends.fail = true
+  const words = `Stake the young ones ${STAMP}`
+  await followUp(page, id, words)
+  const again = cardOf(page, id)
+  await expect(again.locator('xpath=ancestor::*[@data-testid="org-thread-list-hidden"]')).toHaveCount(1, { timeout: 5_000 })
+  // He types the next message into the card drawn again while the first is on its way; it is refused.
+  const next = `And mulch them ${STAMP}`
+  await boxOf(again).click()
+  await boxOf(again).pressSequentially(next)
+  await expect(cardOf(page, id).locator('xpath=ancestor::*[@data-testid="org-thread-list"]')).toHaveCount(1, { timeout: 15_000 })
+  await expect(boxOf(cardOf(page, id))).toHaveValue(`${words}\n\n${next}`, { timeout: 5_000 })
+  await expect(cardOf(page, id).getByTestId('org-thread-follow-failed')).toBeVisible()
+  await expect.poll(() => stored(page, id)).toBe(`${words}\n\n${next}`)
   sends.fail = false
 })
 

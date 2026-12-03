@@ -119,8 +119,9 @@ const discardedAt = new Map<string, number>();
  * the send take a newer mark and save as usual, the same words included.
  * Returns the send's mark, for unmarkDraftSent when the send fails.
  */
-export function markDraftSent(key: string, text: string): number {
-  const mark = ++saveSeq;
+export function markDraftSent(key: string, text: string, at?: number): number {
+  // `at`: the send began earlier than this call (useDraft clears once its send is accepted).
+  const mark = at ?? ++saveSeq;
   if (text.trim()) sentAt.set(key, { text: text.trim(), mark, at: Date.now() });
   return mark;
 }
@@ -195,14 +196,27 @@ function tell(n: DraftSendNews): boolean {
 }
 
 /**
- * The send of `text` from `key` (its mark, markDraftSent) was accepted. Its stored copy goes,
- * unless the draft changed since (typed again, the same words included, or written by another
- * window: kept, keeping words wins), and every box still showing the words empties.
+ * The send of `text` from `key`, begun at mark `since` (markDraftSent), was accepted. Its stored
+ * copy goes, unless the draft changed since (typed again, the same words included, or written by
+ * another window: kept, keeping words wins), and every box still showing the words empties.
  */
-export function settleSentDraft(key: string, text: string, mark: number, from?: unknown): void {
+export function settleSentDraft(key: string, text: string, since: number, from?: unknown): void {
   const stored = storedDraft(key);
-  if (stored !== undefined && stored.trim() === text.trim() && (revisions.get(key)?.mark ?? 0) < mark) writeDraft(key, '');
-  tell({ kind: 'taken', key, text, since: mark, ...(from === undefined ? {} : { from }) });
+  if (stored !== undefined && stored.trim() === text.trim() && draftRevision(key) <= since) writeDraft(key, '');
+  tell({ kind: 'taken', key, text, since, ...(from === undefined ? {} : { from }) });
+}
+
+/** The mark of the key's newest revision (typed in a box, adopted from the server or another tab); 0: none. */
+export function draftRevision(key: string): number {
+  return revisions.get(key)?.mark ?? 0;
+}
+
+/**
+ * A row of the send's own keeps its words if it is refused (useSessionSend bound the origin to its
+ * user line: the failed bubble, with Retry). Every other send has only the box to come back to.
+ */
+export function refusedRowHolds(origin: DraftOrigin): boolean {
+  return bound.has(origin);
 }
 
 /**

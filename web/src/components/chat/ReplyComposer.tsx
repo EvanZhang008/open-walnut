@@ -40,8 +40,6 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
         light
         placeholder={placeholder}
         draftKey={draftKey}
-        // No row keeps a refused send's words here: they come back to this box, before what was typed since.
-        refusedWordsStay
         // A file goes to the asking session's host; with none, to this machine (as the Home composer's).
         fileTarget={sessionId ? { sessionId } : {}}
         onSend={(text, images) => onSend(text, images)}

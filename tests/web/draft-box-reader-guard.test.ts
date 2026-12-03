@@ -123,8 +123,6 @@ describe('every send entry of a thread card settles its draft with the store', (
   it('ReplyComposer is ChatInput under the card\'s key, and ChatInput settles every send with the store', () => {
     const reply = read('components/chat/ReplyComposer.tsx');
     expect(reply).toMatch(/<ChatInput\b[\s\S]*?draftKey=\{draftKey\}/);
-    // A card keeps no row of a refused send: its words come back to the box, before what was typed since.
-    expect(reply).toMatch(/<ChatInput\b[\s\S]*?\brefusedWordsStay\b/);
     const chat = read('components/chat/ChatInput.tsx');
     // Accepted: settleSentDraft (through clearSentDraft, on both the promise and the void path).
     expect(chat).toMatch(/settleSentDraft\(sentKey, text, mark, keeperRef\.current\)/);
