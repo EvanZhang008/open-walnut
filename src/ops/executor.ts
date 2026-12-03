@@ -60,6 +60,16 @@ import { MCP_TOOL_HEADER, noteMcpToolCall } from '../core/sessions/loaded-tools.
 
 /** How long an op's call to the server waits by default (an op's own `timeoutMs` replaces it). */
 export const REQUEST_TIMEOUT_MS = 10_000
+/**
+ * The longest one HTTP call to Walnut may hold before its route answers. The client runtimes cut a
+ * request on their own clocks, whatever its signal says: Bun's fetch at 360 s, Node's (undici) at
+ * 300 s with no headers yet. So the answer-by this client sends is at most this far out, and a route
+ * that waits (a host_exec_read with wait_for, a subagent's answer, a trigger test) answers
+ * "still running, read again" in time, as it does through a host's gateway. 2026-12-03: reads
+ * that asked to wait 10 minutes were cut at 360 140 ms and counted lost ("timed out after 660000ms").
+ * Guard: tests/unit/ops/client-hold-cap.test.ts.
+ */
+export const CLIENT_HOLD_MAX_MS = 290_000
 /** How long a send waits for the reply-language setting before it goes out unjudged. */
 const GATE_SETTING_TIMEOUT_MS = 3_000
 
@@ -253,6 +263,8 @@ async function rawRequest(
     prov.writeCount = (prov.writeCount ?? 0) + 1
   }
   const opId = nextWriteOpId(prov, method, path)
+  const signal = awakeTimeoutSignal(timeoutMs, { graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS })
+  const sentAt = Date.now()
   try {
     res = await fetch(url, {
       method,
@@ -281,7 +293,8 @@ async function rawRequest(
         ...demoApiHeaders(url),
         // When this call's caller stops waiting (src/lib/answer-by.ts): the earlier of a relayed call's
         // deadline and this call's own, so a route that holds an answer or waits on a read lets go in time.
-        ...answerByHeader(Date.now() + timeoutMs),
+        // Never past what the HTTP client itself holds a request (CLIENT_HOLD_MAX_MS).
+        ...answerByHeader(Date.now() + Math.min(timeoutMs, CLIENT_HOLD_MAX_MS)),
         // Always sent, so no self-call can reach a loopback-trusting route unlabelled.
         [ORIGIN_HEADER]: prov.origin,
         [OP_CALL_HEADER]: '1',
@@ -290,7 +303,7 @@ async function rawRequest(
       body: body === undefined ? undefined : JSON.stringify(body),
       // Counted awake (lib/awake-deadline.ts): a self-call in flight when the machine slept is not lost at the wake.
       // Its grace after a wake is more than the host dial's, command's and read's its routes make.
-      signal: awakeTimeoutSignal(timeoutMs, { graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS }),
+      signal,
     })
   } catch (err) {
     const code = fetchErrorCode(err)
@@ -307,6 +320,8 @@ async function rawRequest(
       return { ok: false, unreachable: true, lost: true, message: notRunningMessage(base) }
     }
     if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      // Not our signal: the HTTP client's own limit cut it. Say how long it really ran.
+      if (!signal.aborted) return { ok: false, lost: true, message: `Walnut request timed out after ${Date.now() - sentAt}ms, cut by the HTTP client's own limit before its ${timeoutMs}ms deadline: ${method} ${path}` }
       return { ok: false, lost: true, message: `Walnut request timed out after ${timeoutMs}ms: ${method} ${path}` }
     }
     return { ok: false, lost: true, message: `Walnut request failed: ${err instanceof Error ? err.message : String(err)}` }
