@@ -233,6 +233,7 @@
   "StepFailed",
   "StoppingHere",
   "StoreNotFoundError",
+  "StreamOpenTimeoutError",
   "SttRelayError",
   "SubtaskLimitError",
   "SwitchRefused",
