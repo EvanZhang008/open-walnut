@@ -20,6 +20,11 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
         /// it opens. Absent from an older record: its writer is not known.
         var sid: String? = nil
         var host: String? = nil
+        /// A reply's part, this thread's own words, never one reply shared with another thread
+        /// (additive, 2026-12-03, experiment threads_reply_is_card).
+        var part: Bool? = nil
+        /// Holding words from a line still at work, not the answer: his message still waits for its answer.
+        var interim: Bool? = nil
     }
 
     let id: String
@@ -37,11 +42,17 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// Its answer is one reply that also sits under another thread's message (additive,
     /// 2026-11-06), judged by the server over every thread.
     var shared: Bool? = nil
+    /// Answers through this time were in front of him when he reacted, or acknowledged this one
+    /// (`ack_answer`): the answer under it is read once this is not before the answer's `at`.
+    var readAt: String? = nil
+    /// A follow-up of his that is no receipt for the answers before it (additive, 2026-12-03,
+    /// experiment threads_reply_is_card; server reads-nothing.ts).
+    var readsNothing: Bool? = nil
 }
 
 struct OrgThread: Codable, Equatable, Identifiable {
     struct Closed: Codable, Equatable { let how: String; let at: String; let by: String }
-    struct Known: Codable, Equatable { let through: String }
+    struct Known: Codable, Equatable { let through: String; var at: String? = nil; var by: String? = nil }
     struct Opener: Codable, Equatable {
         let text: String
         let at: String
@@ -79,7 +90,7 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// The node's summary, latest first (markdown, may hold `<task-ref>` tags).
     var reply: String? = nil
     var tasks: [String]? = nil
-    let messages: [OrgThreadMessage]
+    var messages: [OrgThreadMessage]
     /// The closed thread this one asks again about.
     var follows: String? = nil
     let createdAt: String
@@ -147,6 +158,20 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// switch is on. The phone cannot see which tasks are working, so between Working and Waiting
     /// it takes this word (`OrgThreadModel.group`).
     var group: String? = nil
+    /// His last reaction on this subject, kept when its message was split out (server threads-model.ts reactedAt).
+    var reactedAt: String? = nil
+    // Experiment threads_reply_is_card (additive, 2026-12-02 and 12-03; docs/reference/api-v1.md):
+    /// One line under the title saying what is newest, when it was written, and whether `reply` is the node's chat reply itself ("reply").
+    var latest: String? = nil
+    var latest_at: String? = nil
+    var replyIs: String? = nil
+    /// `reply` is its head when the reply was longer; this carries it whole. A result the reply replaced
+    /// before he saw it rides as `replyEarlier`. `replyKey` says they were written beside this `reply`.
+    var replyWhole: String? = nil
+    var replyEarlier: String? = nil
+    var replyKey: String? = nil
+    /// When a session's own title was taken (later titles from a session are not written).
+    var titleTaken: String? = nil
 }
 
 /// A field read only for whether the server sent it (its shape is the server's own business).
@@ -187,6 +212,10 @@ enum OrgThreadEdit: Equatable {
     /// Hang it under a thread (`th-`) or a named parent (`tp-`); "" takes it out. `name`: a named
     /// parent's name, sent only by an undo that brings back a parent nothing else carries any more.
     case branchOf(String, name: String? = nil)
+    /// He read the answer under his message `id` (experiment threads_reply_is_card): its whole
+    /// exchange leaves the card. `at` is the answer's time as the card drew it, so an answer filed in
+    /// its place since is refused (409 thread_changed), never read unseen.
+    case ackAnswer(id: String, at: String)
 
     var body: [String: AnyEncodable] {
         switch self {
@@ -200,6 +229,7 @@ enum OrgThreadEdit: Equatable {
             var body: [String: AnyEncodable] = ["branch_of": AnyEncodable(id)]
             if let name { body["branch_name"] = AnyEncodable(name) }
             return body
+        case .ackAnswer(let id, let at): return ["ack_answer": AnyEncodable(id), "ack_answer_at": AnyEncodable(at)]
         }
     }
 }

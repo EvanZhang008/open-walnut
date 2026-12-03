@@ -24,6 +24,7 @@ final class ThreadsModesUITests: XCTestCase {
     private static let carID = "th-7c0000b3"
     private static let longID = "th-7c0000b4"
     private static let at = "2026-11-30T10:00:00.000Z"
+    private static let replyID = "th-7c0000d1"
 
     /// The task's switch, its threads and what was sent, on the server's queue.
     final class TaskState: @unchecked Sendable {
@@ -69,10 +70,17 @@ final class ThreadsModesUITests: XCTestCase {
         var long = false
         /// Threads in layers: the experiment on, and a parent with two branches served.
         var layers = false
+        /// "The reply is the card" (experiment threads_reply_is_card and the two it needs): the thread
+        /// whose four questions asked apart each have their own answer is served.
+        var replyIsCard = false
+        /// When each message's answer was read (`ack_answer`), stored as the server stores it: its `readAt`.
+        private var readAts: [String: String] = [:]
         private(set) var threadPatches: [[String: String]] = []
         func threadPatch(_ id: String, _ json: [String: Any]) {
             lock.lock(); defer { lock.unlock() }
             threadPatches.append(json.mapValues { "\($0)" }.merging(["thread": id]) { a, _ in a })
+            // One answer read: that message reads as read now (a failed write stores nothing).
+            if !failWrites, let message = json["ack_answer"] as? String { readAts[message] = ISO8601DateFormatter().string(from: Date()) }
             // A move is stored as the server stores it, so the next read draws it (a failed write stores nothing).
             guard !failWrites, let to = json["branch_of"] as? String else { return }
             if to.isEmpty { branches[id] = nil; return }
@@ -122,6 +130,7 @@ final class ThreadsModesUITests: XCTestCase {
             let filed = Date() >= newThreadAt ? newThread : nil
             let all = (filed.map { [$0] } ?? []) + [hotel, light] + (long ? [ThreadsModesUITests.longThread] : [])
                 + (layers ? ThreadsModesUITests.layerThreads : [])
+                + (replyIsCard ? [ThreadsModesUITests.replyCardThread(readAts)] : [])
             return all.map { t in
                 guard let id = t["id"] as? String, let b = branches[id] else { return t }
                 var moved = t; moved["branchOf"] = b; return moved
@@ -187,6 +196,27 @@ final class ThreadsModesUITests: XCTestCase {
         ]
     }()
 
+    static let replyQuestions = ["tm-d1q1", "tm-d1q2", "tm-d1q3", "tm-d1q4"]
+    static let replyAnswerAts = ["2026-11-30T10:00:30.000Z", "2026-11-30T10:03:30.000Z", "2026-11-30T10:06:30.000Z", "2026-11-30T10:09:30.000Z"]
+    /// A thread at work whose questions q1, q2, q3 were asked apart, minutes between them, each
+    /// answered on its own (a1, a2, a3), and a fourth whose answer is only holding words. The three
+    /// later messages are filed as reading nothing before them, as the server files a follow-up.
+    private static func replyCardThread(_ readAts: [String: String]) -> [String: Any] {
+        let words = ["Answer one", "Answer two", "Answer three", "On it"]
+        let messages = (0..<4).map { i -> [String: Any] in
+            var m: [String: Any] = [
+                "id": replyQuestions[i], "at": "2026-11-30T10:0\(i * 3):00.000Z", "text": "Question \(["one", "two", "three", "four"][i])", "via": "chat",
+                "answer": (["text": words[i], "at": replyAnswerAts[i]] as [String: Any]).merging(i == 3 ? ["interim": true] : [:]) { a, _ in a },
+            ]
+            if i > 0 { m["readsNothing"] = true }
+            if let read = readAts[replyQuestions[i]] { m["readAt"] = read }
+            return m
+        }
+        return ["id": replyID, "title": "Rental plan", "state": "working", "messages": messages,
+                "latest": "Three questions answered, one still running", "latest_at": "2026-11-30T10:09:31.000Z",
+                "createdAt": at, "updatedAt": "2026-11-30T10:09:31.000Z", "shown": true]
+    }
+
     private static func taskRow(_ mode: (on: Bool?, only: Bool)) -> [String: Any] {
         var row = ChatPlaceFixtureServer.taskRow(id: taskID, title: taskTitle, phase: "IN_PROGRESS")
         row["session_ids"] = [sessionID]
@@ -217,7 +247,9 @@ final class ThreadsModesUITests: XCTestCase {
             let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
             switch (method, path) {
             case ("GET", "/api/v1/config"):
-                return (200, ["config": ["experimental": ["threads_modes": true, "threads_layers": state.layers]]])
+                return (200, ["config": ["experimental": ["threads_modes": true, "threads_layers": state.layers,
+                    // Every switch `OrgThreadEntries.inForce` needs.
+                    "threads_reply_is_card": state.replyIsCard, "threads_reply_tag": state.replyIsCard, "threads_one_matter": state.replyIsCard]]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow(state.mode)], "syncedAt": Self.at])
             case ("GET", task):
@@ -585,5 +617,65 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertEqual(movedLine.label, "Part of Kitchen remodel")
         XCTAssertTrue(light.exists, "the moved thread lost its own card")
         shot(app, "16-moved-under")
+    }
+
+    /// "The reply is the card" (experiment threads_reply_is_card, 2026-12-03, the user: q1, q2, q3 typed
+    /// apart show a1, a2, a3, each to acknowledge on its own, "ack or action needed"): each answer is
+    /// drawn whole with its own Acknowledge, a question on holding words says it still waits and has
+    /// none, and one answer read leaves at once while the rest stay, written as `ack_answer`.
+    func testEachQuestionAskedApartShowsItsOwnAnswerToAcknowledgeAlone() throws {
+        state.replyIsCard = true
+        try startFixture(on: true, only: true)
+        let app = try launchPaired(["-walnut.debugThreadPush", "\(Self.taskID) \(Self.replyID)"])
+        let card = element(app, "org.thread.\(Self.replyID)")
+        XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the thread of four questions")
+        let entries = card.descendants(matching: .any).matching(identifier: "org.thread.entry")
+        let acks = card.buttons.matching(identifier: "org.thread.entry.ack")
+        func text(_ words: String) -> XCUIElement {
+            card.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        }
+        XCTAssertTrue(entries.element(boundBy: 2).waitForExistence(timeout: 15), "the card does not draw three answers")
+        XCTAssertEqual(entries.count, 3, "the card should draw a1, a2 and a3, one entry each")
+        for words in ["Answer one", "Answer two", "Answer three"] { XCTAssertTrue(text(words).exists, "\(words) is not drawn whole on the card") }
+        XCTAssertEqual(acks.count, 3, "each answer has its own Acknowledge, and the holding row has none")
+        // The question still on holding words: waiting, no key.
+        let holding = element(app, "org.thread.entry.holding")
+        XCTAssertTrue(holding.exists, "the question on holding words has no row")
+        let waits = holding.descendants(matching: .any)["org.thread.entry.waits"]
+        XCTAssertTrue(waits.exists && waits.label.contains("Still waiting for its answer"), "the holding row does not say it still waits")
+        XCTAssertEqual(holding.buttons.count, 0, "the holding row has an Acknowledge")
+        // What is newest, one grey line under the title.
+        let latest = card.staticTexts["org.thread.latest"]
+        XCTAssertTrue(latest.exists, "no latest line under the title")
+        XCTAssertEqual(latest.label, "Three questions answered, one still running")
+        shot(app, "17-each-answer-its-own-key")
+
+        // a2's key: a2 leaves at once, before the write answers; a1 and a3 stay.
+        let second = acks.element(boundBy: 1)
+        XCTAssertTrue(bringIntoSight(app, second), "a2's Acknowledge is not in sight")
+        state.holdWrites = true
+        let held = state.answeredWrites
+        second.tap()
+        XCTAssertFalse(text("Answer two").exists, "a2 stayed while its write was out")
+        XCTAssertEqual(state.answeredWrites, held, "a2 left only when the write answered")
+        XCTAssertTrue(text("Answer one").exists && text("Answer three").exists, "another answer left with a2")
+        XCTAssertEqual(acks.count, 2)
+        shot(app, "18-a2-read-a1-a3-stay")
+        state.holdWrites = false
+        state.releaseWrites()
+
+        // Exactly one write, naming q2 and a2's time as the card drew it; the reload keeps a2 gone.
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, state.answeredWrites == held { Thread.sleep(forTimeInterval: 0.2) }
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(state.threadPatches.count, 1, "the tap should send exactly one write")
+        let patch = try XCTUnwrap(state.threadPatches.first)
+        XCTAssertEqual(patch["thread"], Self.replyID)
+        XCTAssertEqual(patch["ack_answer"], Self.replyQuestions[1])
+        XCTAssertEqual(patch["ack_answer_at"], Self.replyAnswerAts[1])
+        XCTAssertFalse(text("Answer two").exists, "a2 came back after the thread was read again")
+        XCTAssertTrue(text("Answer one").exists && text("Answer three").exists)
+        XCTAssertEqual(acks.count, 2)
+        shot(app, "19-a2-stays-gone-after-reload")
     }
 }

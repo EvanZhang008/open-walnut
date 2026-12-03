@@ -1,0 +1,342 @@
+import Foundation
+
+/// "The reply is the card" (experiment `threads_reply_is_card`), the phone's side. The rules ported,
+/// pure, from the server's `src/core/org/thread-view.ts` (`exchangesOf`, `readAfter`, `readMsFor`,
+/// `readsWhatCameBefore`, `summaryUnread`), `thread-card-entries.ts` (`cardEntriesOf`),
+/// `thread-reply-view.ts` (`descriptionOf`, `splitEarlier`, `answerIsDescription`) and
+/// `thread-answer-facts.ts` (`isInterim`); pinned in `OrgThreadEntriesTests`.
+///
+/// 2026-12-03, the user: the card's description is the answer's own words; q1, q2, q3 asked apart
+/// each show their own a1, a2, a3, each to acknowledge on its own (or marked as needing him); a
+/// reply is cut into parts by thread (the server does it, the phone draws the part it gets).
+///
+/// Every function here is a no-op for the phone until the caller passes the switch: with it off
+/// `OrgThreadModel.exchanges` reads as it always did.
+enum OrgThreadEntries {
+    // MARK: - The switch
+
+    static let experimentID = "threads_reply_is_card"
+    /// The experiments it is in force only with (server thread-reply-view.ts REPLY_IS_CARD_NEEDS).
+    static let needs = ["threads_reply_tag", "threads_one_matter"]
+
+    /// In force as the server reads it: the experiment and each experiment it needs are on.
+    static func inForce(_ isOn: (String) -> Bool) -> Bool {
+        isOn(experimentID) && needs.allSatisfy(isOn)
+    }
+
+    // MARK: - When he could have read a word
+
+    static let readCharsPerSecond = 25.0
+    static let readMinMs = 2000.0
+
+    /// How long reading `text` takes him at least, in ms (server readMsFor).
+    static func readMs(_ text: String?) -> Double {
+        let n = Double(text?.unicodeScalars.count ?? 0)
+        return max(readMinMs, (n / readCharsPerSecond * 1000).rounded(.up))
+    }
+
+    /// His message at `hisAt` came long enough after the word written at `at` to have read it:
+    /// a message seconds after a long answer, typed while it was still being written, read nothing.
+    static func readAfter(at: String, text: String?, hisAt: String?) -> Bool {
+        guard let hisAt, !hisAt.isEmpty else { return false }
+        guard let a = WalnutTask.parseISO(at), let h = WalnutTask.parseISO(hisAt) else { return hisAt > at }
+        return (h.timeIntervalSince(a) * 1000).rounded() >= readMs(text)
+    }
+
+    /// His word on its thread: not one joined only for its timing and unchecked (server readsAsReaction).
+    static func readsAsReaction(_ m: OrgThreadMessage) -> Bool { m.joined != "recent" }
+
+    /// His message says he read what came before it: a reaction, and not filed as reading nothing
+    /// (server readsWhatCameBefore, read only while the switch is in force).
+    static func readsWhatCameBefore(_ m: OrgThreadMessage) -> Bool {
+        readsAsReaction(m) && m.readsNothing != true
+    }
+
+    /// The answer is holding words from a line still at work, not the result (server isInterim).
+    static func isInterim(_ x: OrgThreadModel.Exchange) -> Bool { x.answer?.interim == true }
+
+    // MARK: - Exchanges
+
+    /// The server's current `exchangesOf`: an exchange is known (context, not news) when a later
+    /// message of his read it after he could (`readAfter`), he acknowledged this answer (`readAt`),
+    /// his Acknowledge or close came after it, or the node's known mark covers it.
+    static func exchanges(_ t: OrgThread) -> [OrgThreadModel.Exchange] {
+        var out: [OrgThreadModel.Exchange] = []
+        let m = t.messages
+        let knownThrough = t.known.flatMap { k in m.firstIndex { $0.id == k.through } } ?? -1
+        let ackedByHim = t.closed?.by == "human"
+        let reacted = t.reactedAt.flatMap { $0.isEmpty ? nil : $0 }
+        if let o = t.opener {
+            let read = ackedByHim
+                || (t.ackedAt.map { $0 >= o.at } ?? false)
+                || readAfter(at: o.at, text: o.text, hisAt: reacted)
+                || m.contains { readsWhatCameBefore($0) && readAfter(at: o.at, text: o.text, hisAt: $0.at) }
+            out.append(.init(n: 0, messages: [], answer: nil, opener: o, known: read))
+        }
+        var n = 1
+        var i = 0
+        while i < m.count {
+            let first = m[i]
+            var j = i + 1
+            while j < m.count && sameAnswer(first.answer, m[j].answer) { j += 1 }
+            if let answer = first.answer {
+                // A message whose reply was not found, sent before the same reply covered a later one, was covered by it too.
+                var k = j
+                while k < m.count && m[k].answer == nil && m[k].at < answer.at {
+                    if k + 1 < m.count, sameAnswer(answer, m[k + 1].answer) { j = k + 2 }
+                    k += 1
+                }
+                while j < m.count && sameAnswer(answer, m[j].answer) { j += 1 }
+            }
+            let messages = Array(m[i..<j])
+            let answer = first.answer
+            var isKnown = false
+            if let answer {
+                let later = m[j...].contains { readsWhatCameBefore($0) && readAfter(at: answer.at, text: answer.text, hisAt: $0.at) }
+                // His own Acknowledge of this answer (`ack_answer`) marks its message read.
+                let read = messages.contains { ($0.readAt.map { !$0.isEmpty && $0 >= answer.at }) ?? false }
+                let marked = reacted == nil && !m.contains { !($0.readAt ?? "").isEmpty } && knownThrough >= i
+                    && (t.known?.at.map { $0 >= answer.at } ?? true)
+                // His Acknowledge covers every answer given before it.
+                let beforeAck = t.ackedAt.map { $0 >= answer.at } ?? false
+                isKnown = later || read || ackedByHim || marked || beforeAck
+            }
+            out.append(.init(n: n, messages: messages, answer: answer, opener: nil, known: isKnown))
+            n += messages.count
+            i = j
+        }
+        return out
+    }
+
+    private static func sameAnswer(_ a: OrgThreadMessage.Answer?, _ b: OrgThreadMessage.Answer?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        return a.at == b.at && a.text == b.text
+    }
+
+    /// His messages the node's check of a join has not cleared yet are not on the card (server cardMessages).
+    static func cardMessages(_ t: OrgThread, now: Date) -> [OrgThreadMessage] {
+        let waits = { (m: OrgThreadMessage) -> Bool in
+            guard m.joined == "recent" else { return false }
+            guard let at = WalnutTask.parseISO(m.at) else { return true }
+            // A join the node has not checked within a day shows as his words (server JOIN_CHECK_MS).
+            return at.addingTimeInterval(24 * 3600) >= now
+        }
+        return t.messages.contains(where: waits) ? t.messages.filter { !waits($0) } : t.messages
+    }
+
+    // MARK: - The description
+
+    /// Words with every run of white space as one space: how a description and an answer are compared.
+    static func flat(_ s: String) -> String {
+        s.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// FNV-1a over UTF-16 units, 8 hex digits: the digest `replyKey` carries (server replyKeyOf).
+    static func replyKeyOf(_ reply: String?) -> String {
+        var h: UInt32 = 0x811c9dc5
+        for u in (reply ?? "").utf16 { h = (h ^ UInt32(u)) &* 0x01000193 }
+        let hex = String(h, radix: 16)
+        return String(repeating: "0", count: max(0, 8 - hex.count)) + hex
+    }
+
+    /// `replyWhole` and `replyEarlier` were written beside the `reply` it holds now.
+    private static func besideReply(_ t: OrgThread) -> Bool {
+        guard let key = t.replyKey, !key.isEmpty else { return false }
+        return key == replyKeyOf(t.reply)
+    }
+
+    /// The card's description whole: the part kept whole when it was written beside this `reply`,
+    /// else `reply` (server descriptionOf). A list read leaves `replyWhole` out (`answer_max`).
+    static func descriptionOf(_ t: OrgThread) -> String {
+        let whole = t.replyWhole.flatMap { besideReply(t) ? $0 : nil }
+        return (whole ?? t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The description is the head of a part the list read left whole out of (`replyWhole`), so the
+    /// card reads the thread whole once (`OrgThreadsStore.loadWhole`).
+    static func descriptionCut(_ t: OrgThread) -> Bool {
+        t.replyIs == "reply" && t.replyWhole == nil
+            && (t.reply?.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("\u{2026}") ?? false)
+    }
+
+    /// The earlier note a part keeps, when written beside this `reply` (server earlierNoteOf).
+    static func earlierNote(_ t: OrgThread) -> String? {
+        guard let note = t.replyEarlier?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty, besideReply(t) else { return nil }
+        return note
+    }
+
+    private static let earlierLabels = ["**Earlier on this card:**", "**\u{8FD9}\u{5F20}\u{5361}\u{4E4B}\u{524D}\u{FF1A}**"]
+
+    /// A summary as its own words and the earlier note the older writers wrote into its end (server splitEarlier).
+    static func splitEarlier(_ summary: String) -> (head: String, note: String?) {
+        let labels = earlierLabels.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        let head = "\\n\\n(?:\(labels)) "
+        guard let re = try? NSRegularExpression(pattern: "\(head)[\\s\\S]*$"),
+              let hit = re.firstMatch(in: summary, range: NSRange(summary.startIndex..., in: summary)),
+              let r = Range(hit.range, in: summary) else { return (summary.trimmingCharacters(in: .whitespacesAndNewlines), nil) }
+        var note = String(summary[r])
+        if let heads = try? NSRegularExpression(pattern: head) {
+            note = heads.stringByReplacingMatches(in: note, range: NSRange(note.startIndex..., in: note), withTemplate: "\n\n")
+        }
+        note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (String(summary[..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines), note.isEmpty ? nil : note)
+    }
+
+    /// The answer is the description: the same words, or the reply the description is a part of.
+    static func answerIsDescription(_ answer: String?, _ description: String, isReply: Bool) -> Bool {
+        guard let answer else { return false }
+        let a = flat(answer), d = flat(description)
+        return !d.isEmpty && (a == d || (isReply && a.contains(d)))
+    }
+
+    /// When the node last wrote the description (server summaryAt: `replyAt`; an older one with no
+    /// mark has no time here).
+    static func describedAt(_ t: OrgThread) -> String? {
+        (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : t.replyAt
+    }
+
+    /// His last reaction on the thread (server threadReactionAt).
+    static func reactionAt(_ t: OrgThread) -> String {
+        t.messages.reduce(t.reactedAt ?? "") { last, m in readsWhatCameBefore(m) && m.at > last ? m.at : last }
+    }
+
+    /// The description is newer than what he read of it: his reaction after he could read it, or
+    /// his own Acknowledge (server summaryUnread; the node's routine lines after an Acknowledge
+    /// (`lineWordsSinceAck`) are not ported: such a card is Acknowledged, which draws no entries).
+    static func descriptionUnread(_ t: OrgThread) -> Bool {
+        let reply = (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reply.isEmpty, let summary = describedAt(t) else { return false }
+        let reaction = reactionAt(t)
+        let reacted = readAfter(at: summary, text: t.reply, hisAt: reaction) ? reaction : ""
+        var read = reacted
+        if t.known?.by == "human", let at = t.known?.at, !at.isEmpty, at > reacted { read = at }
+        return summary > read && (t.replyAt != nil || (t.known == nil && t.reactedAt == nil))
+    }
+
+    /// The grey line under the title: the server's `latest` while it is not older than the description.
+    static func latestLine(_ t: OrgThread) -> String? {
+        guard let own = t.latest?.trimmingCharacters(in: .whitespacesAndNewlines), !own.isEmpty else { return nil }
+        if let at = t.latest_at, let d = describedAt(t), at < d { return nil }
+        return own
+    }
+
+    // MARK: - Entries
+
+    /// One thing the card draws whole, oldest first.
+    struct Entry: Equatable, Identifiable {
+        enum Kind: Equatable { case exchange, opener, description }
+        struct Previous: Equatable { let text: String; let at: String }
+        /// Stable within the card: its first message's id, `opener`, or `description`.
+        let key: String
+        let kind: Kind
+        let exchange: OrgThreadModel.Exchange?
+        /// The words drawn whole.
+        let text: String
+        /// When they were written.
+        let at: String
+        /// The words are the stored description (a part of a reply, or a summary), not the answer as filed.
+        var described = false
+        /// The result the description replaced before he saw it, folded under the entry.
+        var earlier: String? = nil
+        /// The description older than this answer, the newest drawn: what the card said before it.
+        var previous: Previous? = nil
+        /// The message to acknowledge this entry by (`ack_answer`); none on a node entry.
+        var ackId: String? = nil
+        var id: String { key }
+    }
+
+    /// What the card draws: the unread entries, and his messages whose answer is only holding words.
+    struct Body: Equatable {
+        var entries: [Entry] = []
+        var holding: [OrgThreadModel.Exchange] = []
+        var isEmpty: Bool { entries.isEmpty && holding.isEmpty }
+    }
+
+    /// The card's body with the switch on (server cardView with `reply`, cardEntriesOf). Pure.
+    static func body(_ t: OrgThread, shared: Set<String>, now: Date) -> Body {
+        var shown = t
+        shown.messages = cardMessages(t, now: now)
+        let xs = exchanges(shown)
+        return Body(entries: entries(shown, exchanges: xs, shared: shared), holding: xs.filter(isInterim))
+    }
+
+    static func entries(_ t: OrgThread, exchanges xs: [OrgThreadModel.Exchange], shared: Set<String>) -> [Entry] {
+        let isReply = t.replyIs == "reply"
+        let (description, inlineNote) = splitEarlier(descriptionOf(t))
+        // The exchange whose answer the description is: the newest one.
+        let host = description.isEmpty ? nil : xs.last { $0.answer != nil && answerIsDescription($0.answer?.text, description, isReply: isReply) }
+        var out: [Entry] = []
+        for e in xs {
+            if e.known || (e.answer == nil && e.opener == nil) || isInterim(e) { continue }
+            if let o = e.opener { out.append(Entry(key: "opener", kind: .opener, exchange: e, text: o.text, at: o.at)); continue }
+            guard let answer = e.answer else { continue }
+            let isHost = host.map { $0.id == e.id } ?? false
+            // A whole reply that spoke for another thread too: never this card's words, unless the description is its part.
+            if !isHost && e.messages.contains(where: { shared.contains($0.id) }) { continue }
+            let part = isHost && flat(answer.text) != flat(description)
+            out.append(Entry(key: e.messages.first?.id ?? "n\(e.n)", kind: .exchange, exchange: e,
+                             text: part ? description : answer.text.trimmingCharacters(in: .whitespacesAndNewlines),
+                             at: answer.at, described: part, ackId: e.messages.last?.id))
+        }
+        // A description no exchange answered (a thread_update's summary), while unread: its own entry
+        // when newer than every answer drawn; older, the newest answer's previous summary.
+        let at = describedAt(t)
+        if !description.isEmpty, host == nil, descriptionUnread(t) {
+            let newestIdx = out.indices.filter { out[$0].kind == .exchange }.max { out[$0].at < out[$1].at }
+            if let i = newestIdx, let at, at < out[i].at {
+                out[i].previous = .init(text: description, at: at)
+            } else {
+                out.append(Entry(key: "description", kind: .description, exchange: nil, text: description, at: at ?? "", described: true))
+            }
+        }
+        // The earlier note goes with the description's entry, unless an entry already says it.
+        let note = (descriptionUnread(t) ? earlierNote(t) : nil) ?? inlineNote
+        if let note, !out.contains(where: { answerIsDescription($0.text, note, isReply: true) }) {
+            let owner = out.firstIndex { $0.kind == .description || ($0.exchange != nil && host != nil && $0.exchange?.id == host?.id) }
+                ?? out.firstIndex { $0.previous != nil }
+            if let owner { out[owner].earlier = note }
+        }
+        // Oldest first; an entry with no time keeps its place.
+        return out.enumerated().sorted { a, b in
+            if !a.element.at.isEmpty, !b.element.at.isEmpty, a.element.at != b.element.at { return a.element.at < b.element.at }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    // MARK: - Acknowledge
+
+    /// Each entry has its own Acknowledge on an open card unless the card's own key reads it alone:
+    /// several entries, a decision waiting on him, a question on holding words beside it, or a card
+    /// still at work (no Acknowledge of its own) (web thread-card-actions.ts entryAcks).
+    static func ackEach(_ t: OrgThread, entries: Int, holding: Int) -> Bool {
+        t.closed == nil && (entries > 1 || t.state == "needs" || holding > 0 || !OrgThreadTriage.showsAcknowledge(t))
+    }
+
+    /// This entry shows its own Acknowledge: a message to name, and not the node's words a decision
+    /// waits on (answered by its choices, not acknowledged).
+    static func entryAcknowledges(_ e: Entry, thread t: OrgThread, entries: Int, holding: Int) -> Bool {
+        ackEach(t, entries: entries, holding: holding) && e.ackId != nil && !(t.state == "needs" && e.described)
+    }
+
+    /// The edit that reads this entry: its answer's time as the card drew it.
+    static func ackEdit(_ e: Entry) -> OrgThreadEdit? {
+        e.ackId.map { .ackAnswer(id: $0, at: e.at) }
+    }
+
+    /// The thread the moment he reads one answer, before the server answers: that message reads as
+    /// read now, and a card with nothing left to read closes as acknowledged (the server's rule).
+    static func afterAckAnswer(_ t: OrgThread, id: String, at: String, now: String) -> OrgThread {
+        var t = t
+        guard let i = t.messages.firstIndex(where: { $0.id == id }) else { return t }
+        let answerAt = t.messages[i].answer?.at ?? at
+        t.messages[i].readAt = max(now, answerAt)
+        let left = body(t, shared: [], now: WalnutTask.parseISO(now) ?? Date())
+        if t.state == "answered", t.closed == nil, left.isEmpty {
+            t.closed = .init(how: "acked", at: now, by: "human")
+            t.updatedAt = now
+            t.shown = false
+            t.counted = false
+        }
+        return t
+    }
+}

@@ -43,7 +43,10 @@ enum OrgThreadModel {
 
     // MARK: - Exchanges
 
-    static func exchanges(_ t: OrgThread) -> [Exchange] {
+    /// `replyIsCard`: the experiment threads_reply_is_card is in force (`OrgThreadEntries.inForce`):
+    /// the server's current read rules (`OrgThreadEntries.exchanges`). Off, the rules below, as ever.
+    static func exchanges(_ t: OrgThread, replyIsCard: Bool = false) -> [Exchange] {
+        if replyIsCard { return OrgThreadEntries.exchanges(t) }
         var out: [Exchange] = []
         let knownThrough = t.known.flatMap { k in t.messages.firstIndex { $0.id == k.through } } ?? -1
         let ackedByHim = t.closed?.by == "human"
@@ -86,9 +89,11 @@ enum OrgThreadModel {
 
     /// The answers (and the node's first post) he has not reacted to, minus a reply shared with
     /// another thread, which reads only in the whole conversation.
-    static func unread(_ t: OrgThread, shared: Set<String> = []) -> [Exchange] {
-        exchanges(t).filter { x in
+    static func unread(_ t: OrgThread, shared: Set<String> = [], replyIsCard: Bool = false) -> [Exchange] {
+        exchanges(t, replyIsCard: replyIsCard).filter { x in
             (x.answer != nil || x.opener != nil) && !x.known && !x.messages.contains { shared.contains($0.id) }
+                // Holding words are no answer to read (OrgThreadEntries.isInterim).
+                && !(replyIsCard && OrgThreadEntries.isInterim(x))
         }
     }
 

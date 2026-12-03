@@ -41,6 +41,9 @@ extension OrgThreadModel {
             t.updatedAt = at
             t.shown = false
             t.counted = false
+        case .edit(.ackAnswer(let id, let answerAt)):
+            // That one answer reads at once, the rest stay; a card with nothing left closes, as the server does.
+            return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at)
         case .edit(.watch(let on)):
             // A watch moves no clock and no count: its own group keeps it where it was.
             if on {

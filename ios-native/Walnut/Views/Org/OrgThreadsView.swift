@@ -834,6 +834,16 @@ struct OrgThreadCard: View {
     private var closed: Bool { t.closed != nil }
     private var watched: Bool { OrgThreadModel.watchedNow(t) }
     private var known: Bool { OrgThreadModel.isKnown(t) }
+    /// "The reply is the card" is in force (experiment threads_reply_is_card): the card draws each answer whole.
+    private var replyIsCard: Bool { OrgThreadEntries.inForce(ServerClientSettings.shared.isOn) }
+    /// With it on and the card open: its unread answers each with its own key, and the questions still waiting.
+    private var entries: OrgThreadEntries.Body? {
+        guard replyIsCard, !closed, !known, t.askedIn == nil else { return nil }
+        let b = OrgThreadEntries.body(t, shared: shared, now: now)
+        return b.isEmpty ? nil : b
+    }
+    /// One line under the title saying what is newest (the server's `latest`), with the switch on.
+    private var latestLine: String? { replyIsCard ? OrgThreadEntries.latestLine(t) : nil }
     /// His view lists it (the server's `shown`): an answered one reads Done, else Waiting / Snoozed.
     private var inView: Bool { OrgThreadModel.inView(t, shared: shared, now: now) }
 
@@ -866,6 +876,13 @@ struct OrgThreadCard: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(2)
+                    if let latest = latestLine {
+                        Text(latest)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("org.thread.latest")
+                    }
                     Text(rowLine)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -914,14 +931,17 @@ struct OrgThreadCard: View {
             } else if known {
                 // Placed in Working or Waiting: what it waits on, in place of the summary.
                 OrgThreadKnownBlock(thread: t, name: name)
-            } else if let reply = t.reply?.trimmingCharacters(in: .whitespacesAndNewlines), !reply.isEmpty {
+            } else if !conversation, let parts = entries {
+                // The reply is the card: each answer whole under the title, never a short version over it.
+                OrgThreadEntriesBlock(thread: t, parts: parts, name: name, now: now, busy: busy, onEdit: onEdit)
+            } else if let reply = (replyIsCard ? OrgThreadEntries.descriptionOf(t) : t.reply?.trimmingCharacters(in: .whitespacesAndNewlines)), !reply.isEmpty {
                 OrgFoldedMarkdown(markdown: reply, budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.summary", source: OrgThreadModel.summarySource(t))
             }
             chips
             // An approval its work waits on, answered here or in the sheet (OrgThreadApprovals.swift).
             OrgThreadApprovals(thread: t, all: all)
-            if !conversation {
-                let unread = OrgThreadModel.unread(t, shared: shared)
+            if !conversation, entries == nil {
+                let unread = OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard)
                 ForEach(unread) { x in OrgThreadAnswer(exchange: x, name: name, now: now, quote: x.opener == nil) }
             }
             if let sent = followUpSentAt, now.timeIntervalSince(sent) < 600 {
@@ -932,7 +952,7 @@ struct OrgThreadCard: View {
             }
             conversationToggle()
             if conversation {
-                OrgThreadConversation(thread: t, shared: shared, name: name, now: now)
+                OrgThreadConversation(thread: t, shared: shared, name: name, now: now, replyIsCard: replyIsCard)
                 // A conversation that runs screens long closes from its end too.
                 if OrgThreadCardLayout.closesFromEnd(t) { conversationToggle(atEnd: true) }
             }
@@ -979,15 +999,17 @@ struct OrgThreadCard: View {
         .overlay(alignment: .topLeading) { if highlighted { DebugRevealMarker(threadId: t.id, visible: true, outlineOf: highlightFocus) } }
         #endif
         .opacity(closed ? 0.75 : 1)
-        .onAppear { if startsOpen, OrgThreadModel.unread(t, shared: shared).isEmpty { conversation = true } }
+        .onAppear { if startsOpen, OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { conversation = true } }
         // Opened (its Conversation, or a folded row) with a cut answer in it: the whole thread.
         // Keyed by the cut too: a refresh that brings the cut copy back while it is open reads it whole again.
-        .task(id: "\(conversation || expanded)-\(OrgThreadModel.hasCutAnswer(t))") {
+        .task(id: "\(conversation || expanded)-\(OrgThreadModel.hasCutAnswer(t))-\(replyIsCard && OrgThreadEntries.descriptionCut(t))") {
             if conversation || expanded, OrgThreadModel.hasCutAnswer(t) { await onWhole() }
+            // The reply's part is longer than the list read carries: read the thread whole once (its `replyWhole`).
+            else if replyIsCard, OrgThreadEntries.descriptionCut(t) { await onWhole() }
         }
         // Asked for while its card is already on the page (a push for the page that is up).
         .onChange(of: startsOpen) { _, open in
-            if open, OrgThreadModel.unread(t, shared: shared).isEmpty { conversation = true }
+            if open, OrgThreadModel.unread(t, shared: shared, replyIsCard: replyIsCard).isEmpty { conversation = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.\(t.id)")
@@ -1021,6 +1043,13 @@ struct OrgThreadCard: View {
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("org.thread.title")
+            if let latest = latestLine {
+                Text(latest)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("org.thread.latest")
+            }
             if let parent { parentLine(parent) }
         }
     }
@@ -1271,12 +1300,14 @@ struct OrgThreadCard: View {
                     .accessibilityIdentifier("org.thread.reopen")
             }
         } else if !known && !waitsOnHim && OrgThreadTriage.showsAcknowledge(t) {
-            // Acknowledged already: the AI places it (server thread-known.ts), no second button.
-            // A card still on its way has Follow up alone (OrgThreadTriage.showsAcknowledge).
-            Button { onEdit(.acknowledge) } label: { actionLabel("Acknowledge", fullWidth: wide) }
-                .buttonStyle(.walnut(.primary, size: .small, fullWidth: wide))
-                .disabled(busy)
-                .accessibilityIdentifier("org.thread.ack")
+            // Acknowledged already: the AI places it (server thread-known.ts), no second button. A card
+            // still on its way has Follow up alone; a question on holding words, each answer's own key.
+            if entries?.holding.isEmpty != false && OrgThreadTriage.showsAcknowledge(t) {
+                Button { onEdit(.acknowledge) } label: { actionLabel("Acknowledge", fullWidth: wide) }
+                    .buttonStyle(.walnut(.primary, size: .small, fullWidth: wide))
+                    .disabled(busy)
+                    .accessibilityIdentifier("org.thread.ack")
+            }
         }
     }
 
@@ -1466,6 +1497,8 @@ struct OrgThreadConversation: View {
     let shared: Set<String>
     let name: String
     let now: Date
+    /// The server's current read rules (experiment threads_reply_is_card): which answers read as known.
+    var replyIsCard = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1477,7 +1510,7 @@ struct OrgThreadConversation: View {
 
     private var messages: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(OrgThreadModel.exchanges(thread)) { x in
+            ForEach(OrgThreadModel.exchanges(thread, replyIsCard: replyIsCard)) { x in
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(x.messages.enumerated()), id: \.element.id) { i, m in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
