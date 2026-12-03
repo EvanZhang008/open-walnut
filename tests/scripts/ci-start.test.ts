@@ -237,7 +237,7 @@ if (/commits\\/main$/.test(ep)) out({ sha: state.head })
 else if (/commits\\?sha=main/.test(ep)) out(state.chain.map((sha, i) => ({ sha, parents: state.chain[i + 1] ? [{ sha: state.chain[i + 1] }] : [] })))
 else if ((m = /runs\\?head_sha=([0-9a-f]+)/.exec(ep))) out({ workflow_runs: state.bySha[m[1]] ?? [] })
 else if ((m = /actions\\/workflows\\/([\\w.-]+)\\/runs\\?per_page=\\d+&page=(\\d+)$/.exec(ep))) out({ workflow_runs: m[2] === '1' ? ((state.lists ?? {})[m[1]] ?? []) : [] })
-else if ((m = /actions\\/runs\\/(\\d+)\\/jobs\\?per_page=100&page=(\\d+)$/.exec(ep))) out({ total_count: ((state.jobs ?? {})[m[1]] ?? []).length, jobs: m[2] === '1' ? ((state.jobs ?? {})[m[1]] ?? []) : [] })
+else if ((m = /actions\\/runs\\/(\\d+)\\/jobs\\?per_page=\\d+&page=(\\d+)$/.exec(ep))) out({ total_count: ((state.jobs ?? {})[m[1]] ?? []).length, jobs: m[2] === '1' ? ((state.jobs ?? {})[m[1]] ?? []) : [] })
 else if ((m = /actions\\/runs\\/(\\d+)$/.exec(ep))) {
   const r = (state.byId ?? {})[m[1]] ?? Object.values(state.bySha).flat().find((x) => String(x.id) === m[1])
   if (!r) { process.stderr.write('no run ' + m[1]); process.exit(1) }

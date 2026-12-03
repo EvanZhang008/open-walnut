@@ -19,6 +19,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { allJobs, jobsPage } from './lib/run-jobs.mjs'
 
 const WORKFLOW = 'ci.yml'
 const MAX_RUNS = 300
@@ -62,13 +63,7 @@ function mainRuns(repo) {
 const jobsCache = new Map()
 function jobsOf(repo, runId) {
   if (!jobsCache.has(runId)) {
-    const jobs = []
-    for (let page = 1; ; page++) {
-      const r = gh(`repos/${repo}/actions/runs/${runId}/jobs?per_page=100&page=${page}`)
-      jobs.push(...(r.jobs ?? []))
-      if ((r.jobs ?? []).length < 100) break
-    }
-    jobsCache.set(runId, jobs)
+    jobsCache.set(runId, allJobs((page) => gh(jobsPage(runId, page, repo))))
   }
   return jobsCache.get(runId)
 }

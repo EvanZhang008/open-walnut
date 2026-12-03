@@ -13,6 +13,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { MAX_ATTEMPT, WORKFLOWS, ghRetry, neverRan, planRetry, requiredLegPatterns } from '../../scripts/ci-runner-retry.mjs'
+import { JOBS_PER_PAGE } from '../../scripts/lib/run-jobs.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
 const ciYml = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')
@@ -169,8 +170,9 @@ describe('the script against a fake gh', () => {
   it('reads every page of the run\'s jobs and runs again the matrix row on the second page', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-runner-retry-'))
     try {
-      // 101 jobs: CI OK and 99 report-only legs on page 1, the dropped row on page 2.
-      const page1 = [ran(9, 'CI OK', 'failure'), ...Array.from({ length: 99 }, (_, i) => ran(1000 + i, `Browser (${i + 1}/99)`))]
+      // One page and one more job: CI OK and report-only legs fill page 1, the dropped row is on page 2.
+      const legs = JOBS_PER_PAGE - 1
+      const page1 = [ran(9, 'CI OK', 'failure'), ...Array.from({ length: legs }, (_, i) => ran(1000 + i, `Browser (${i + 1}/${legs})`))]
       const page2 = [dropped(777, 'Binary matrix / macos-15 (walnut-darwin-arm64)')]
       fs.writeFileSync(path.join(tmp, 'pages.json'), JSON.stringify({ 1: page1, 2: page2 }))
       const bin = path.join(tmp, 'bin')
@@ -181,18 +183,18 @@ const dir = ${JSON.stringify(tmp)}
 const args = process.argv.slice(2)
 fs.appendFileSync(path.join(dir, 'calls.log'), args.join(' ') + '\\n')
 if (args.includes('POST')) process.exit(0)
-const m = /runs\\/123\\/jobs\\?per_page=100&page=(\\d+)/.exec(args[1])
+const m = /runs\\/123\\/jobs\\?per_page=${JOBS_PER_PAGE}&page=(\\d+)/.exec(args[1])
 if (!m) { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
 const pages = JSON.parse(fs.readFileSync(path.join(dir, 'pages.json'), 'utf8'))
-process.stdout.write(JSON.stringify({ total_count: 101, jobs: pages[m[1]] ?? [] }))
+process.stdout.write(JSON.stringify({ total_count: ${JOBS_PER_PAGE + 1}, jobs: pages[m[1]] ?? [] }))
 `, { mode: 0o755 })
       execFileSync(process.execPath, [path.join(ROOT, 'scripts/ci-runner-retry.mjs'), '123', '1', 'CI'], {
         encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'pipe'],
       })
       const calls = fs.readFileSync(path.join(tmp, 'calls.log'), 'utf8').trim().split('\n')
       expect(calls).toEqual([
-        'api repos/{owner}/{repo}/actions/runs/123/jobs?per_page=100&page=1',
-        'api repos/{owner}/{repo}/actions/runs/123/jobs?per_page=100&page=2',
+        `api repos/{owner}/{repo}/actions/runs/123/jobs?per_page=${JOBS_PER_PAGE}&page=1`,
+        `api repos/{owner}/{repo}/actions/runs/123/jobs?per_page=${JOBS_PER_PAGE}&page=2`,
         'api -X POST repos/{owner}/{repo}/actions/jobs/777/rerun',
       ])
     } finally {

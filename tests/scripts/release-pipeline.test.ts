@@ -27,7 +27,7 @@ import { parse as parseYaml } from 'yaml'
 import { nextVersion, rollChangelog, setManifestVersion } from '../../scripts/release.mjs'
 import { NIGHTLY_GAP_HOURS, lastNightlyCommit, newerBase, nightlyDue, nightlyVersion, servesNightly } from '../../scripts/nightly-version.mjs'
 import { MATRIX_JOB, combinedVerdict, isMatrixRow, isTransientGhFailure, matrixVerdict, pickLastGreen, releaseGateRev, verdictOf } from '../../scripts/ci-gate.mjs'
-import { allJobs } from '../../scripts/lib/run-jobs.mjs'
+import { JOBS_PER_PAGE, MAX_PAGES, allJobs } from '../../scripts/lib/run-jobs.mjs'
 import { releaseNotes } from '../../scripts/release-notes.mjs'
 import { compareVersions } from '../../src/core/self-update/version-compare.js'
 import { channelOf } from '../../src/core/self-update/update-check.js'
@@ -340,15 +340,16 @@ describe('ci-gate', () => {
   it('reads every page of a run\'s jobs: CI\'s run holds about 80 and GitHub lists 100 a page', () => {
     const jobs = Array.from({ length: 230 }, (_, i) => ({ name: `job ${i}` }))
     const pages: number[] = []
-    const page = (n: number) => { pages.push(n); return { total_count: jobs.length, jobs: jobs.slice((n - 1) * 100, n * 100) } }
+    const per = JOBS_PER_PAGE
+    const page = (n: number) => { pages.push(n); return { total_count: jobs.length, jobs: jobs.slice((n - 1) * per, n * per) } }
     expect(allJobs(page)).toHaveLength(230)
-    expect(pages).toEqual([1, 2, 3])
+    expect(pages).toEqual(Array.from({ length: Math.ceil(230 / per) }, (_, i) => i + 1))
     // Exactly one full page: the count says it is all.
     pages.length = 0
-    expect(allJobs((n) => { pages.push(n); return { total_count: 100, jobs: jobs.slice(0, 100) } })).toHaveLength(100)
+    expect(allJobs((n) => { pages.push(n); return { total_count: per, jobs: jobs.slice(0, per) } })).toHaveLength(per)
     expect(pages).toEqual([1])
     // An answer that never runs short stops at its bound.
-    expect(allJobs(() => ({ jobs: jobs.slice(0, 100) })).length).toBe(1000)
+    expect(allJobs(() => ({ jobs: jobs.slice(0, per) })).length).toBe(per * MAX_PAGES)
   })
 
   it('a commit passes only when CI and the binary matrix both did; the matrix is asked only after CI', () => {
@@ -477,7 +478,7 @@ else { process.stderr.write('unexpected endpoint ' + endpoint); process.exit(1) 
         expect.stringContaining(filesRed), expect.stringContaining(green),
       ])
       // CI's jobs are read once per run, page by page.
-      expect(calls.filter((c) => c.includes('runs/6/jobs'))).toEqual([expect.stringContaining('per_page=100&page=1')])
+      expect(calls.filter((c) => c.includes('runs/6/jobs'))).toEqual([expect.stringContaining(`per_page=${JOBS_PER_PAGE}&page=1`)])
       expect(calls.some((c) => c.includes(`head_sha=${old}`))).toBe(false)
 
       // GitHub answers 502 once to every call: each is asked again and the answer holds.
