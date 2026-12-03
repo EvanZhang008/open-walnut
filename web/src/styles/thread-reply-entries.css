@@ -1,0 +1,14 @@
+/* The card is the conversation (threads_reply_is_card, phase 2; components/org/thread-reply-entries.tsx):
+   each unread question of his with its own answer whole in the reply box, oldest first. His words
+   are the conversation's own rows (org-threads.css .org-thread-message); the box is the reply's
+   (thread-reply-card.css). Only the list, the gap between entries and the quiet line under each. */
+.org-thread-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.org-thread-entry { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* A node entry's head: who wrote it, where it came from. */
+.org-thread-entry-head { font-size: var(--font-size-xs); color: var(--fg-muted); }
+/* Who answered and when, and its own Acknowledge: one quiet line under the answer. */
+.org-thread-entry-meta { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: var(--font-size-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.org-thread-entry-by { min-width: 0; }
+
+/* The top of a chat: the list gives way like the card's other words, scrolling inside itself (top-thread.css). */
+.top-thread-list > .org-thread > .org-thread-entries { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }

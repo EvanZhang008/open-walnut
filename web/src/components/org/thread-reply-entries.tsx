@@ -1,0 +1,94 @@
+/**
+ * The card is the conversation (experiment threads_reply_is_card, phase 2; core/org/thread-card-entries.ts):
+ * the card's body is every question of his whose answer he has not reacted to, with its own answer
+ * whole, oldest first (2026-12-03, the user: each of q1, q2, q3 asked apart shows its own a1, a2, a3,
+ * each to acknowledge or act on; the description is the answer itself, never a short version over it).
+ *
+ *   an exchange entry   his words as the conversation draws them (number, the Follow up mark, Split
+ *                       out), then the answer in the reply box (thread-reply-card.tsx: about 12
+ *                       lines, Show all), then one quiet line: who and when, and its own Acknowledge
+ *   a node entry        the node's first post or a summary it wrote with no message of his: the same
+ *                       box under a quiet head ("<node> opened this", "<node>'s update")
+ *
+ * Each entry has its own quiet Acknowledge while more than one is drawn, or while the card waits on
+ * his decision (whose own answer row has no Acknowledge): it reads that one answer (the thread's
+ * `ack_answer`) through the card's one leave path (useLeaveCard.ts), and the entry goes to the
+ * conversation's Earlier fold in place; the card's own Acknowledge reads "Acknowledge all" then. A
+ * node entry has no message to name, so the card's Acknowledge takes it. Mounted by OrgThreads.tsx
+ * only with the switch in force; the message row is the conversation's own (ThreadMessageRow).
+ */
+import type { CardEntry } from '@open-walnut/thread-view';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { clockTime, fullTime, pointInTime } from '@/utils/time';
+import type { CardLeave } from './useLeaveCard';
+import type { OrgThreadsState } from './useOrgThreads';
+import { ThreadReplyDescription } from './thread-reply-card';
+import { Words } from './thread-card-text';
+import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
+import '@/styles/thread-reply-entries.css';
+
+/** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
+const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', letter: 'A letter', trigger: 'A trigger', node: 'Its own finding' };
+export const fromLabel = (o: { from: string; ref?: string }): string => `${FROM_LABEL[o.from] ?? FROM_LABEL.node}${o.ref ? `: ${o.ref}` : ''}`;
+
+/** One message of his as the conversation numbers it: its number, the Follow up mark, his words, Split out. */
+export function ThreadMessageRow({ m, n, t, state }: { m: OrgThreadMessage; n: number; t: OrgThread; state: OrgThreadsState }) {
+  return (
+    <div className="org-thread-message" data-testid="org-thread-message" data-message-id={m.id}>
+      <span className="org-thread-n" aria-hidden="true">{n}</span>
+      <div className="org-thread-said">
+        {(m.via === 'follow-up' || m.via === 'letter') && (
+          <div className="org-thread-via">{m.via === 'follow-up' ? 'Follow up' : `Answering “${m.about ?? 'a letter'}”`}</div>
+        )}
+        <Words m={m} />
+      </div>
+      {(t.messages.length > 1 || !!t.opener) && !t.closed && (
+        <button type="button" className="org-thread-link org-thread-split" data-testid="org-thread-split" title="This message is about something else: make it its own thread" onClick={() => void state.split(t.id, m.id)}>
+          Split out
+        </button>
+      )}
+    </div>
+  );
+}
+
+const when = (at: string, now: number): string => {
+  const words = pointInTime(at, { now });
+  return words.startsWith('today ') ? clockTime(at) : words;
+};
+
+/** The words of an entry, read from the machine of whoever wrote them (./thread-text-source.ts). */
+function sourceOf(e: CardEntry<OrgThreadMessage>, t: OrgThread) {
+  if (e.kind === 'opener' && t.opener) return threadOpenerSource(t.opener);
+  if (e.described || !e.exchange?.answer) return threadSummarySource(t);
+  return threadAnswerSource(e.exchange.answer);
+}
+
+export function ThreadReplyEntries({ t, entries, name, now, state, leave, ackEach, decision }: {
+  t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
+  /** Each entry with a message to name has its own Acknowledge. */
+  ackEach: boolean;
+  /** The card waits on his decision: the entry holding its question is answered by its choices, not acknowledged. */
+  decision: boolean;
+}) {
+  return (
+    <ol className="org-thread-entries" data-testid="org-thread-entries">
+      {entries.map((e) => {
+        const ack = ackEach && !!e.ackId && !(decision && e.described);
+        return (
+          <li key={e.key} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key}>
+            {e.kind === 'exchange'
+              ? e.exchange!.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={e.exchange!.n + i} t={t} state={state} />)
+              : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{e.kind === 'opener' && t.opener ? `${name} opened this · ${fromLabel(t.opener)}` : `${name}'s update`}</div>}
+            <ThreadReplyDescription text={e.text} earlier={e.earlier} source={sourceOf(e, t)} />
+            <div className="org-thread-entry-meta">
+              <span className="org-thread-entry-by" title={e.at ? fullTime(e.at) : undefined}>{name}{e.at ? ` · ${when(e.at, now)}` : ''}</span>
+              {ack && (
+                <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answer: e.ackId! })}>Acknowledge</button>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

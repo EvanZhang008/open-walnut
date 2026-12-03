@@ -191,12 +191,19 @@ describe('thread card words', () => {
     const mounts = org.split('\n').filter((l) => /<ThreadReplyDescription\b/.test(l))
     expect(mounts.length).toBeGreaterThan(0)
     // Every mount in the web, in any file: each sits inside a `{replyCard && ...}` expression of its
-    // file (the switch in force there), and only a file that reads replyCard may mount it at all.
-    const mountsIn = walkTsx(WEB).flatMap((file) => {
+    // file (the switch in force there), and only a file that reads replyCard may mount it at all. The
+    // card's entries (phase 2, thread-reply-entries.tsx) draw one box each: that file is a reply-card
+    // part itself, its component mounted only behind the switch (below).
+    const ENTRIES_FILE = 'components/org/thread-reply-entries.tsx'
+    const mountsOf = (name: string) => walkTsx(WEB).flatMap((file) => {
       const src = read(file)
-      return [...src.matchAll(/<ThreadReplyDescription\b/g)].map((m) => ({ file: path.relative(WEB, file), src, at: m.index! }))
+      return [...src.matchAll(new RegExp(`<${name}\\b`, 'g'))].map((m) => ({ file: path.relative(WEB, file), src, at: m.index! }))
     })
-    expect(mountsIn.map((m) => m.file), 'the scan found no mount: the matcher broke').toContain('components/org/OrgThreads.tsx')
+    const boxes = mountsOf('ThreadReplyDescription')
+    expect(boxes.map((m) => m.file), 'the scan found no mount: the matcher broke').toContain('components/org/OrgThreads.tsx')
+    expect(boxes.map((m) => m.file)).toContain(ENTRIES_FILE)
+    const mountsIn = [...boxes.filter((m) => m.file !== ENTRIES_FILE), ...mountsOf('ThreadReplyEntries')]
+    expect(mountsIn.map((m) => m.file), 'the entries are mounted by the card').toContain('components/org/OrgThreads.tsx')
     // The rule itself, on made-up sources: inside the expression, after it, and with no switch at all.
     const mount = '<ThreadReplyDescription text={d} />'
     for (const [src, ok] of [[`{replyCard && d ? (<>${mount}</>) : null}`, true], [`{replyCard && <p />}\n${mount}`, false], [`{d && ${mount}}`, false]] as const) {
@@ -206,6 +213,25 @@ describe('thread card words', () => {
     expect(loose, 'mount the reply box only inside `{replyCard && ...}`, replyCard being the threads_reply_is_card switch in force').toEqual([])
     const unread = [...new Set(mountsIn.map((m) => m.file))].filter((f) => !/const replyCard = /.test(read(path.join(WEB, f))))
     expect(unread, 'a file that mounts the reply box reads the switch into replyCard').toEqual([])
+  })
+
+  it("one component draws the card's entries, at every surface the card is drawn on", () => {
+    // Only it draws the entries' list.
+    const drawers = walkTsx(WEB).filter((f) => /className="[^"]*\borg-thread-entries\b/.test(read(f))).map((f) => path.relative(WEB, f))
+    expect(drawers).toEqual(['components/org/thread-reply-entries.tsx'])
+    // Mounted once, in the thread card every surface draws through (OrgThreads.tsx ThreadItem: the
+    // Threads view, Threads only and the card above the chat), from the card view's own entries.
+    const org = read(path.join(ORG, 'OrgThreads.tsx'))
+    const mounts = tags(org, 'ThreadReplyEntries')
+    expect(mounts).toHaveLength(1)
+    expect(mounts[0]!.text).toMatch(/entries=\{entries\}/)
+    expect(org).toMatch(/card\.entries/)
+    expect(read(path.join(ORG, 'TopThread.tsx')), 'the card above the chat draws through ThreadItem').toMatch(/<ThreadItem\b/)
+    expect(read(path.join(WEB, 'components/sessions/ThreadsOnlyView.tsx')), 'Threads only draws the Threads view itself').toMatch(/<OrgThreads\b/)
+    // Its own Acknowledge goes through the card's one leave path (useLeaveCard.ts), naming its answer.
+    const entries = read(path.join(ORG, 'thread-reply-entries.tsx'))
+    expect(entries).toMatch(/leave\.patch\(\{ ack_answer: /)
+    expect(entries).not.toMatch(/state\.update\(|patchOrgThread\(/)
   })
 
   it('the earlier note sits under the reply box, outside it, at every mount, never cut', () => {

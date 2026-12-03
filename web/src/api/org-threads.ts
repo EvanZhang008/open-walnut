@@ -147,6 +147,8 @@ export interface OrgThreadPatch {
   title?: string;
   state?: OrgThreadState;
   close?: 'acked' | 'dropped';
+  /** He read the answer to this message of his (tm-...): only that answer leaves the card (core/org/thread-answer-ack.ts). */
+  ack_answer?: string;
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;

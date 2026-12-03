@@ -15,6 +15,7 @@ import { afterPaint } from '@/utils/after-paint';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { leftByHimAt } from './leave-motion-parts';
 import { withRecord } from './thread-row-merge';
+import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 
 export interface OrgThreadsState {
@@ -80,6 +81,8 @@ function optimistic(t: OrgThread, patch: OrgThreadPatch): OrgThread {
     return { ...t, watched: { at: patch.watch_at ?? was.at, by: patch.watch ? 'human' : was.by } };
   }
   if (patch.reopen) { const { closed: _c, ...rest } = t; return { ...rest, updatedAt: at }; }
+  // One answer read (threads_reply_is_card): the server's own rule (core/org/thread-answer-ack.ts), drawn now.
+  if (patch.ack_answer) { const acked = ackAnswerOn(t, patch.ack_answer, at); return acked.ok ? { ...t, messages: acked.messages } : t; }
   // A move under a parent or out (threads_layers): drawn at once, the server's own record follows on the read.
   if (patch.branch_of !== undefined) {
     const { branchOf: _b, ...rest } = t;

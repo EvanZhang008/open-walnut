@@ -122,9 +122,10 @@ const MIN_SHARE = 0.6;
  * The card's words that give way, each down to its level's floor of lines (top-thread.css scrolls
  * them): a card's own summary, unread answers and open conversation, and the summary of a card that
  * asks (a thread of a task below, a held ask), which lives in its ask card. With threads_reply_is_card
- * the summary sits in its reply box (org/thread-reply-card.tsx): the box is the block that gives way.
+ * the summary sits in its reply box (org/thread-reply-card.tsx): the box is the block that gives way,
+ * and with entries (org/thread-reply-entries.tsx) their list gives way too, each box inside it.
  */
-const WORDS = '.top-thread-list :is(.org-thread-summary, .org-thread-desc, .org-thread-unread, .org-thread-conversation, .ask-card-detail)';
+const WORDS = '.top-thread-list :is(.org-thread-summary, .org-thread-entries, .org-thread-desc, .org-thread-unread, .org-thread-conversation, .ask-card-detail)';
 
 /** Each block of the card's words keeps `lines` lines, or all of it when shorter (0: no floor, the level hides them). */
 function floorWords(top: HTMLElement, lines: number): void {
