@@ -62,7 +62,8 @@ import { oneCardNow } from './one-card.js';
 import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
-import { ACK_PLACES, hasThreadNews, readAfter, readsAsReaction, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ACK_PLACES, hasThreadNews, readAfter, readsWhatCameBefore, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { ackAnswerOn } from './thread-answer-ack.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
@@ -172,6 +173,14 @@ export interface ThreadMessage {
    * was filed here, or merged before 2026-12-03. Optional; an older release keeps it as it is.
    */
   mergedFrom?: string;
+  /**
+   * Filed as reading nothing before it (readsNothingNow): no read receipt on the answers, first post
+   * or summary before it, here or wherever a merge, split or move takes it (thread-view.ts
+   * readsWhatCameBefore). Still his word on the thread (readsAsReaction). Additive: absent on data
+   * written before it and on every message filed with the switch off, which read as before; an older
+   * release keeps it and never reads it.
+   */
+  readsNothing?: true;
 }
 
 /**
@@ -759,6 +768,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   const next = { ...x, via: isStr(x.via) ? x.via : 'chat', ...(Array.isArray(x.images) ? { images: x.images.filter(isStr) } : {}) } as ThreadMessage;
   if (next.readAt !== undefined && !(isStr(next.readAt) && Number.isFinite(Date.parse(next.readAt)))) delete next.readAt;
   if (next.joined !== undefined && next.joined !== 'recent') delete next.joined;
+  if (next.readsNothing !== undefined && next.readsNothing !== true) delete next.readsNothing;
   if (next.arrivedAt !== undefined && !(isStr(next.arrivedAt) && Number.isFinite(Date.parse(next.arrivedAt)))) delete next.arrivedAt;
   if (next.mergedFrom !== undefined && !isStr(next.mergedFrom)) delete next.mergedFrom;
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
@@ -1160,6 +1170,18 @@ function closedByHimJustNow(t: OrgThread, at: string, within: number): boolean {
   return Number.isFinite(gap) && gap <= within;
 }
 
+/**
+ * His message reads nothing before it (`readsNothing`): threads_reply_is_card in force, as last read
+ * (reply-is-card-switch.ts), and it is not a plain reaction (thread-question.ts isPlainReaction: his
+ * "ok, thanks" still reads the answer). A follow-up is another question, never his receipt for the
+ * answers before it (2026-12-03, the user, paraphrased: every follow-up's answer must be read, not
+ * only the last; q1, q2, q3 typed apart show a1, a2, a3, each to acknowledge or act on). His answer
+ * to a decision waiting on him (`into` in needs) is not marked: he answers what he read, as before.
+ */
+export function readsNothingNow(text: string, into?: Pick<OrgThread, 'state'>): boolean {
+  return replyIsCardNow() && !isPlainReaction(text) && into?.state !== 'needs';
+}
+
 /** File one message of the user's. Never throws on a missing thread: the message is never lost. */
 export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMessageResult {
   const text = clip(input.text, THREAD_MESSAGE_MAX);
@@ -1191,6 +1213,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // (2026-11-23: his "Done" became a third thread of one issue).
   const reaction = !named && !recent && !ownQuestion && input.joinRecent && input.via === 'chat' && isPlainReaction(text) ? latestAnswered(file, input.at) : undefined;
   const target = named ?? recent ?? reaction;
+  if (readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
   if (target && (isOpen(target) || reopened)) {
     // A bare reaction moves nothing: it is his "ok" to what the node said, never an answer to a
     // decision nor a new turn for the node (review 2026-11-23).
@@ -1214,7 +1237,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // His own message in a snoozed thread brings it back; one he closed minutes ago opens again.
     // His answer ends its needs, and its options with it (a choice clicked is filed as his words).
     const { snoozed: _s, closed: _c, options: _o, ...rest } = target;
-    const reacted = recordReaction(rest, input.at);
+    // A message that reads nothing writes no receipt on what came before it (readsNothingNow); the rest stays.
+    const reacted = message.readsNothing ? rest : recordReaction(rest, input.at);
     const next: OrgThread = {
       ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human',
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
@@ -1263,8 +1287,8 @@ export function markSeen(t: OrgThread, seenAt: string, by: ThreadWriter, at: str
 
 /** Materialize legacy inferred reactions before messages change subjects. */
 function preserveReaction(t: OrgThread): OrgThread {
-  // A message joined only for its timing is no reaction until the node checked it (thread-view.ts readsAsReaction).
-  const at = t.messages.reduce((last, m) => readsAsReaction(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
+  // A message joined only for its timing is no reaction until the node checked it, nor one that reads nothing (thread-view.ts readsWhatCameBefore).
+  const at = t.messages.reduce((last, m) => readsWhatCameBefore(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
   let next = at ? recordReaction(t, at) : t;
   // Legacy marks lack per-message receipts; new marks already carry their exact checked prefix.
   if (t.known && !t.messages.some((m) => m.readAt) && !t.reactedAt) {
@@ -1488,7 +1512,7 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   // His last message is a plain reaction to what the node said before it, sent after he could read
   // it (thread-view.ts readAfter: an "ok" a second after a long answer is not his reading of it).
   const before = nodeWordOf(t, lastIdx - 1);
-  if (before && readAfter(before, last.at) && isAcknowledgement(last.text) && (!read || readsAsReaction(last))) return;
+  if (before && readAfter(before, last.at) && isAcknowledgement(last.text) && (!read || readsWhatCameBefore(last))) return;
   throw notReacted('closed', last.answer?.at ?? nodeWordAt(t, lastIdx), words, read);
 }
 
