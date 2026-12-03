@@ -34,14 +34,17 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { expectChatShown } from './org-view-helpers'
-import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const LED = `Threads led ${STAMP}`
 const made: string[] = []
-// Its cards are the one-card experiment's (threads_one_card): on for this spec, put back after it.
-let oneCardWas: OneCardWas | null = null
+// Its cards are the one-card experiment's (threads_one_card), which the server reads: held on for this
+// spec and let go after it (server-flags.ts holdServerFlags), so a spec beside it in the same run that
+// holds it too keeps it, and none sets it raw under another (review round 3: the org-threads and
+// top-thread pair).
+let releaseOneCard: RestoreServerFlags | undefined
 const ids = { lead: '', leadSid: '', work: '', other: '' }
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
 
@@ -123,8 +126,8 @@ async function shot(page: Page, name: string): Promise<void> {
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(150_000)
-  oneCardWas = await setOneCard(request, true)
-  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  const { fixtureRoot, walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  releaseOneCard = await holdServerFlags(request, walnutHome, { threads_one_card: true })
   const cwd = `${fixtureRoot}/projects/walnut`
   ids.work = await createTask(request, `Build Threads ${STAMP}`, LED)
   ids.other = await createTask(request, `Other ${STAMP}`, LED)
@@ -137,7 +140,7 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  await restoreOneCard(request, oneCardWas)
+  await releaseOneCard?.(request)
   for (const id of made) await removeTask(request, id)
 })
 

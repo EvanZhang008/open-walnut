@@ -32,7 +32,8 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { holdServerFlags, serverFlags, type RestoreServerFlags } from './server-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { pinPageFlags } from './page-flags'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -41,8 +42,13 @@ const made: string[] = []
 const ids = { lead: '', leadSid: '', needs: [] as string[], read: [] as string[], task: '', taskSid: '', taskThread: '' }
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
 const REPLY = `Ship it on Monday ${STAMP}`
-// Every flag it sets is put back exactly as it was, unset included (server-flags.ts).
-const flagLedger = serverFlags()
+/**
+ * The switches only the page reads (the top of the chat, and actions shown everywhere; brief_off for
+ * how the Threads list draws its groups) are pinned on each page (page-flags.ts), never written to
+ * the shared server: two spec files in one run share one server, and this file's write turned the
+ * Threads list of org-threads.spec.ts to its groups mid-test (review round 3: the pair failed).
+ */
+const PAGE_FLAGS = ['top_thread', 'action_needed_everywhere'] as const
 /** The hold on threads_layers the Part of test takes (server-flags.ts): the server's move route reads it, and specs beside this one hold it too. */
 let releaseLayers: RestoreServerFlags | undefined
 let cwd = ''
@@ -62,10 +68,6 @@ async function post<T>(request: APIRequestContext, url: string, data: unknown, s
 async function patch(request: APIRequestContext, url: string, data: unknown, sid?: string): Promise<void> {
   const res = await request.patch(url, { data, ...(sid ? { headers: { 'x-walnut-caller-sid': sid } } : {}) })
   expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
-}
-
-async function setFlags(request: APIRequestContext, flags: Record<string, boolean>): Promise<void> {
-  await flagLedger.set(request, flags)
 }
 
 async function removeTask(request: APIRequestContext, id: string): Promise<void> {
@@ -160,7 +162,6 @@ test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('These checks write tasks, threads and settings: run them on a test server, never production')
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   cwd = `${fixtureRoot}/projects/walnut`
-  await setFlags(request, { top_thread: true, action_needed_everywhere: true })
   // A project with two or more teams gets a lead (org_contact).
   for (const title of [`Side work ${STAMP}`, `More work ${STAMP}`]) {
     made.push((await post<{ task: { id: string } }>(request, '/api/tasks', { title, project: PROJECT, source: 'local' })).task.id)
@@ -188,13 +189,13 @@ test.beforeAll(async ({ request }) => {
 
 test.afterAll(async ({ request }) => {
   await releaseLayers?.(request)
-  await flagLedger.restore(request)
   for (const id of made) await removeTask(request, id)
 })
 
 test('on a VP: the top is the Threads list\'s first, steps through all of them, takes a reply, and hides', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
+  await pinPageFlags(page, PAGE_FLAGS)
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
@@ -313,7 +314,7 @@ test('a card cut off in the top fades at its end, and Show all opens it whole in
   const long = Array.from({ length: 30 }, (_, i) => `Bed ${i + 1}: soil turned, seedlings up.`).join('\n\n')
   await patch(request, `/api/v1/tasks/${ids.lead}/threads/${thread.id}`, { reply: `${long}\n\nWhich bed gets the beans?`, state: 'needs', ...why }, ids.leadSid)
   // The Threads in their groups, with Done long enough to scroll far down in.
-  await setFlags(request, { brief_off: true })
+  await pinPageFlags(page, [...PAGE_FLAGS, 'brief_off'])
   for (let i = 1; i <= 10; i++) await readThread(request, ids.lead, `Shed shelf ${i} ${STAMP}`)
   await isolateUiPrefs(page)
   await loadHome(page)
@@ -374,7 +375,6 @@ test('a card cut off in the top fades at its end, and Show all opens it whole in
   await expect(top).toHaveCount(0)
   await shot(page, '9b-show-all-from-done', detail)
   await patch(request, `/api/v1/tasks/${ids.lead}/threads/${thread.id}`, { close: 'acked' })
-  await setFlags(request, { brief_off: false })
   expect(pageErrors).toEqual([])
   await keepVideo(page, 'show-all')
 })
@@ -382,6 +382,8 @@ test('a card cut off in the top fades at its end, and Show all opens it whole in
 test('a task with Threads on: its letter still shows above its thread; the switch off shows today\'s strip', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
+  // Turned off below on this page only (page-flags.ts set), as Settings tells a page.
+  const flags = await pinPageFlags(page, PAGE_FLAGS)
   await isolateUiPrefs(page)
   await seedColumns(page, [ids.taskSid])
   await loadHome(page)
@@ -405,7 +407,7 @@ test('a task with Threads on: its letter still shows above its thread; the switc
   await panel.getByTestId('session-threads-chip').click()
   await expect(top).toHaveAttribute('data-thread-id', ids.taskThread, { timeout: 15_000 })
 
-  await setFlags(request, { top_thread: false })
+  await flags.set({ top_thread: false })
   await expect(top).toHaveCount(0, { timeout: 30_000 })
   await expect(strip.locator('[data-testid="action-item"][data-kind="letter"]')).toBeVisible()
   // Today's strip alone, in the same room above the chat (a third of it at most, 2026-11-23).
@@ -418,8 +420,7 @@ test('a task with Threads on: its letter still shows above its thread; the switc
 test('a branch card above the chat: its "Part of" title opens the closed Threads pane on the parent\'s card', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
-  // The test before this one leaves the top off: it is this one's subject.
-  await setFlags(request, { top_thread: true })
+  await pinPageFlags(page, PAGE_FLAGS)
   releaseLayers = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { threads_layers: true })
   // A parent in progress (nothing for him, so no card above the chat) and a branch of it waiting on him.
   const parentTitle = `Plan the shed roof ${STAMP}`
