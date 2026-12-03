@@ -6,7 +6,7 @@
  * the same way (turnTakeoverOff): off, the same read back, the copies run on; either's read back is the takeover's last.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { readBackVerdict, resetStandbyStopForTests, stopStandbyCopy, lastStandbyStop, lastTakeoverOff, turnTakeoverOff, StandbyStopRefused, type StandbyStopDeps } from '../../../../src/core/leader/switch/standby-stop.js'
+import { readBackVerdict, resetStandbyStopForTests, stopStandbyCopy, lastStandbyStop, lastTakeoverOff, turnTakeoverOff, StandbyStopRefused, type OffRecord, type OffStore, type StandbyStopDeps } from '../../../../src/core/leader/switch/standby-stop.js'
 import type { SwitchNote } from '../../../../src/core/leader/switch/witness-wire.js'
 
 const BOUNDS = { staleMs: 13 * 60_000, aheadMs: 2 * 60_000 }
@@ -127,13 +127,13 @@ describe('turnTakeoverOff', () => {
   it('off first, then the read back; an off note from before it is not yet enough; the copies run on', async () => {
     const first = await turnTakeoverOff(deps(), { host: 'cloud-box' })
     expect(first).toMatchObject({ confirmed: false, host: 'cloud-box', code: 'not-yet', turnedOff: true })
-    expect(lastTakeoverOff()).toEqual(first)
+    expect(await lastTakeoverOff()).toEqual(first)
     // Pressed again once the standby checked with the change: nothing written, read back again, confirmed.
     clock = NOW + 90_000
     watch = notes({ ...note('off', 0), at: new Date(NOW + 60_000).toISOString() })
     const again = await turnTakeoverOff(deps())
     expect(again).toEqual({ confirmed: true, host: 'cloud-box', at: NOW + 90_000, readBack: new Date(NOW + 60_000).toISOString(), turnedOff: false })
-    expect(lastTakeoverOff()).toEqual(again)
+    expect(await lastTakeoverOff()).toEqual(again)
     expect(log).toEqual(['takeover off', 'read back', 'read back'])
   })
 
@@ -156,7 +156,7 @@ describe('turnTakeoverOff', () => {
 
   it('confirmed for another place than the one keeping the copy: nothing done (standby_moved)', async () => {
     await expect(turnTakeoverOff(deps(), { host: 'spare-box' })).rejects.toMatchObject({ code: 'standby_moved' })
-    expect([log, takeover, lastTakeoverOff()]).toEqual([[], true, null])
+    expect([log, takeover, await lastTakeoverOff()]).toEqual([[], true, null])
   })
 
   it('one at a time with the stop, either way round', async () => {
@@ -177,17 +177,55 @@ describe('turnTakeoverOff', () => {
   it('a stop that turned it off and could not read it back leaves it not confirmed; one that went through, no takeover to wait on', async () => {
     const r = await stopStandbyCopy(deps())
     expect(r).toMatchObject({ stopped: false, code: 'not-yet', takeoverTurnedOff: true })
-    expect(lastTakeoverOff()).toMatchObject({ confirmed: false, host: 'cloud-box', code: 'not-yet', turnedOff: true })
+    expect(await lastTakeoverOff()).toMatchObject({ confirmed: false, host: 'cloud-box', code: 'not-yet', turnedOff: true })
     clock = NOW + 90_000
     watch = notes({ ...note('off', 0), at: new Date(NOW + 60_000).toISOString() })
     expect(await stopStandbyCopy(deps())).toMatchObject({ stopped: true })
-    expect(lastTakeoverOff()).toBeNull()
+    expect(await lastTakeoverOff()).toBeNull()
   })
 
   it('a stop with the takeover off by hand (not by this server) that cannot read back says nothing of the takeover', async () => {
     takeover = false
     watch = null
     expect(await stopStandbyCopy(deps())).toMatchObject({ stopped: false, takeoverTurnedOff: false })
-    expect(lastTakeoverOff()).toBeNull()
+    expect(await lastTakeoverOff()).toBeNull()
+  })
+})
+
+describe('the turn-off kept beside the home', () => {
+  let file: OffRecord | null
+  const store: OffStore = { read: async () => file, write: async (r) => { file = JSON.parse(JSON.stringify(r)) } }
+  const restart = () => resetStandbyStopForTests()
+  beforeEach(() => { resetStandbyStopForTests(); file = null; log = []; takeover = true; clock = NOW; watch = notes(note('off', 60_000)) })
+
+  it('a restart keeps an unconfirmed turn-off, and its moment: an older off note still does not confirm it', async () => {
+    expect(await turnTakeoverOff(deps({ record: store }))).toMatchObject({ confirmed: false, code: 'not-yet' })
+    expect(file).toMatchObject({ v: 1, offAt: NOW, last: { confirmed: false, code: 'not-yet' } })
+    restart()
+    expect(await lastTakeoverOff({ record: store })).toMatchObject({ confirmed: false, host: 'cloud-box', code: 'not-yet' })
+    // Pressed again after the restart: the takeover is off now, and the old note is older than the kept moment.
+    clock = NOW + 30_000
+    expect(await turnTakeoverOff(deps({ record: store }))).toMatchObject({ confirmed: false, code: 'not-yet', turnedOff: false })
+  })
+
+  it('the config on again by hand: the earlier turn-off says nothing any more, kept or not', async () => {
+    watch = notes({ ...note('off', 0), at: new Date(NOW + 1_000).toISOString() })
+    clock = NOW
+    await turnTakeoverOff(deps({ record: store }))
+    clock = NOW + 2_000
+    expect(await turnTakeoverOff(deps({ record: store }))).toMatchObject({ confirmed: true })
+    expect(await lastTakeoverOff({ record: store, takeoverOn: true })).toBeNull()
+    expect(file).toEqual({ v: 1, offAt: null, last: null })
+    restart()
+    expect(await lastTakeoverOff({ record: store })).toBeNull()
+  })
+
+  it('a write that lands and then fails to say so still has only newer notes confirm it; a read back that throws is unanswered', async () => {
+    const failing = deps({ record: store, turnTakeoverOff: async () => { takeover = false; throw new Error('the windows were not told') } })
+    await expect(turnTakeoverOff(failing)).rejects.toThrow('the windows were not told')
+    expect(file?.offAt).toBe(NOW)
+    clock = NOW + 30_000
+    expect(await turnTakeoverOff(deps({ record: store }))).toMatchObject({ confirmed: false, code: 'not-yet' })
+    expect(await turnTakeoverOff(deps({ record: store, readWatch: async () => { throw new Error('no route') } }))).toMatchObject({ confirmed: false, code: 'unreached' })
   })
 })

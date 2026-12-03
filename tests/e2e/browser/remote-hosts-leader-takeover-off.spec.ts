@@ -111,12 +111,16 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     // Off: the read back runs, then Alpha box has not read the change yet.
     await row.getByRole('switch').click()
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Reading back')
+    // Busy, the switch keeps the focus.
+    await expect(sw).toBeFocused()
     await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('Turning it off, then reading it back from Alpha box...')
     await shot(page, '02-reading-back', group)
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
     await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('Turned off here. Still active until Alpha box reads back that it will not start a takeover.')
     await expect(sw).not.toBeChecked()
     await expect(sw).toBeDisabled()
+    // The switch went disabled: the focus is on what comes next, never the page.
+    await expect(page.getByTestId('rh-main-takeover-check')).toBeFocused()
     const standby = page.getByTestId('rh-main-takeover-standby')
     await expect(standby).toContainText('On Alpha box')
     await expect(page.getByTestId('rh-main-takeover-standby-help')).toHaveText(new RegExp(`^Read back at ${TIME}: ${PAGE_NOT_YET.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.$`))
@@ -141,6 +145,8 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await expect(standby).toHaveCount(0)
     await expect(sw).not.toBeChecked()
     await expect(sw).toBeDisabled()
+    // Check again went with the line it was on: the focus lands on the row's words.
+    await expect(page.getByTestId('rh-main-takeover-help')).toBeFocused()
     await shot(page, '04-off', group)
     expect(stub.hosts).toEqual(['devbox', 'devbox'])
 

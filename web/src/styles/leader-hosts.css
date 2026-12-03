@@ -38,6 +38,9 @@
 .rh-main-line[data-tone='warn'] { color: var(--priority-important-text); }
 .rh-main-takeover-control { display: inline-flex; align-items: center; gap: 8px; }
 .rh-main-takeover-word { font-size: var(--font-size-sm); color: var(--fg-muted); white-space: nowrap; }
+/* The words a turn-off lands the focus on: one ring around the block, not one per line. */
+.rh-main-takeover-help { display: inline-block; }
+.rh-main-takeover-help[data-landed='true'] { border-radius: var(--radius-xs); }
 
 /* The confirm before a leader switch: its sentences as short paragraphs. */
 .rh-switch-confirm p { margin: 0 0 8px; }

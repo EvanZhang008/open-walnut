@@ -382,8 +382,12 @@ With the experiment on, More settings starts with a "Main Walnut" group (`leader
   and Check again, which reads back again and writes nothing. Once it confirms: "Off. cloud-box confirmed at 9:40 PM
   that it won't take over automatically. Only config.yaml turns it on again." A standby copy in a folder here, or
   none, has no other machine to take over: confirmed at once. Not confirmed is the row's state, not an error; a press
-  with no answer says so in the row's error line ("Couldn't confirm the change: ..."). The last read back, a stop's
-  too, is kept in memory (GET `takeoverOff`, for the copy kept now; a restart forgets it). This server's own takeover
+  with no answer says so in the row's error line ("Couldn't confirm the change: ..."). The moment it went off and the
+  last read back, a stop's too, are kept beside the home (`local/leader-switch/takeover-off.json`, this machine's own,
+  written after each step, the moment before the config write), so a restart still says "Still active" and an older
+  `off` note still does not confirm it; GET `takeoverOff` gives it for the copy kept now. Once the config reads the
+  takeover on again (by hand), both are dropped. Known gap: the standby moved to another host meanwhile, the page
+  follows the new one and says nothing more of the old host's watch, whose copy stays until deleted. This server's own takeover
   safeguards (registered slots, no batch while its permission ran out, `boot.ts`) stay until its next start: they
   cannot start a takeover, so the row does not wait on them.
 - **When it would act** and **What ends the permission**: the three conditions together, and quitting Walnut or

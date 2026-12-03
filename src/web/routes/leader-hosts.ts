@@ -79,7 +79,10 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     takenOver: await takenOver(machine, now),
     switchNeeds: (await (await import('../../core/leader/switch/switch-host-needs.js')).switchHostNeedsNow(WALNUT_HOME, config.hosts ?? {}, config.experimental))?.needs ?? null,
     standbyStop: (await import('../../core/leader/switch/standby-stop.js')).lastStandbyStop(),
-    takeoverOff: (await import('../../core/leader/switch/standby-stop.js')).lastTakeoverOff(),
+    takeoverOff: await (async () => {
+      const m = await import('../../core/leader/switch/standby-stop.js')
+      return m.lastTakeoverOff({ record: m.takeoverOffStore(WALNUT_HOME), takeoverOn: !!settings?.takeover })
+    })(),
   }
 }
 

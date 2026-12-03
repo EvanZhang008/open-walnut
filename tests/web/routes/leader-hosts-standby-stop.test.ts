@@ -151,6 +151,17 @@ describe('POST /api/leader-hosts/setup/takeover-off', () => {
     expect((await request(app()).get('/api/leader-hosts')).body.takeoverOff?.confirmed).toBe(true)
   })
 
+  it('a restart keeps the unconfirmed turn-off for the page; turned on again by hand, it is gone', async () => {
+    expect((await takeoverOff({}, { host: 'cloud-box' })).status).toBe(409)
+    expect(fs.existsSync(path.join(WALNUT_HOME, 'local', 'leader-switch', 'takeover-off.json'))).toBe(true)
+    resetStandbyStopForTests()
+    expect((await request(app()).get('/api/leader-hosts')).body.takeoverOff).toMatchObject({ confirmed: false, host: 'cloud-box', code: 'not-yet' })
+    await updateConfig({ leader_switch: { ...stored().leader_switch, takeover: TAKEOVER_ON } } as never)
+    expect((await request(app()).get('/api/leader-hosts')).body.takeoverOff).toBeNull()
+    resetStandbyStopForTests()
+    expect((await request(app()).get('/api/leader-hosts')).body.takeoverOff).toBeNull()
+  })
+
   it('confirmed for another host than the one keeping the copy: 409 standby_moved, nothing read or written', async () => {
     const r = await takeoverOff({}, { host: 'spare-box' })
     expect([r.status, r.body.code, h.reads, stored().leader_switch.takeover.enabled]).toEqual([409, 'standby_moved', 0, true])
