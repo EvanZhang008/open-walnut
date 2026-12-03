@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { writeFile, readFile, chmod, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer } from 'node:net';
+import net, { createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { createQwenTtsEngine, qwenDeadlineMs, qwenFitsBudget, qwenStreamDeadlineMs, QWEN_BUDGET_MS, type QwenTtsEngine } from '../../../src/core/tts/engine-qwen.js';
 import { clearTtsCache, speakWithFallback } from '../../../src/core/tts/index.js';
@@ -262,7 +262,11 @@ describe('local voice daemon client', () => {
     await e.warmup();
     expect(e.ready).toBe(true);
     await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    await new Promise((r) => setTimeout(r, 400));
+    // Until the port answers nothing: the daemon is gone, however long a busy machine takes to end it.
+    const listening = () => new Promise<boolean>((resolve) => {
+      const sock = net.connect(port, '127.0.0.1', () => { sock.destroy(); resolve(true) }).on('error', () => resolve(false));
+    });
+    while (await listening()) await new Promise((r) => setTimeout(r, 20));
     // The health probe finds nothing on the port and starts a new daemon: this piece goes
     // elsewhere at once, and the engine says it is not ready until the new one answers.
     await expect(e.synthesize({ text: 'gone', language: 'zh' })).rejects.toMatchObject({ code: 'tts_unavailable', message: expect.stringMatching(/still loading/) });

@@ -244,8 +244,9 @@ d('walnut-trigger on a real daemon', () => {
         version: 1,
         triggers: [
           { id: 't1', name: 'T1', everyMs: EVERY_MS, check: fireCheck(['a', 'b']) },
-          // The sleep is the pipeline's tail: killing only /bin/sh would leave it.
-          { id: 'slow', name: 'Slow', everyMs: EVERY_MS, check: { run: 'sleep 30 | cat', timeoutSeconds: 1 } },
+          // The sleep is the pipeline's tail: killing only /bin/sh would leave it, and `cat` would wait
+          // on it for ten minutes, longer than the test may run: only killing the group ends the check.
+          { id: 'slow', name: 'Slow', everyMs: EVERY_MS, check: { run: 'sleep 600 | cat', timeoutSeconds: 1 } },
         ],
       },
     })
@@ -254,11 +255,10 @@ d('walnut-trigger on a real daemon', () => {
     const errored = await waitFor(() => checkedFor('slow')[0], 20_000, "the slow check's error")
     expect(errored).toMatchObject({ outcome: 'error', consecutiveErrors: 1 })
     expect(errored.error as string).toContain('timed out')
-    expect(errored.durationMs as number).toBeLessThan(5_000)
     expect((readState('slow').consecutiveErrors as number)).toBeGreaterThan(0)
 
     // Nothing from that group may outlive the deadline.
-    const survivors = execFileSync('/bin/sh', ['-c', 'ps -Ao command | grep -c "[s]leep 30 | cat" || true'])
+    const survivors = execFileSync('/bin/sh', ['-c', 'ps -Ao command | grep -c "[s]leep 600 | cat" || true'])
       .toString().trim()
     expect(survivors).toBe('0')
   }, 40_000)

@@ -1076,7 +1076,7 @@ describe('computeNextRunAtMs — edge cases', () => {
     // Should be the next tick after now, aligned to anchor grid
     expect(result).toBeGreaterThanOrEqual(now);
     // Should be within one interval of now
-    expect(result! - now).toBeLessThanOrEqual(everyMs);
+    expect(result! - now).toBeLessThanOrEqual(everyMs); // wall-clock-ok: result is the schedule worked out from the given now; nothing elapses
     // Should be aligned to the anchor grid
     expect((result! - anchor) % everyMs).toBe(0);
   });
@@ -1089,7 +1089,7 @@ describe('computeNextRunAtMs — edge cases', () => {
     );
     expect(result).toBeDefined();
     // The next 9 AM ET should be within 24 hours
-    expect(result! - now).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    expect(result! - now).toBeLessThanOrEqual(24 * 60 * 60 * 1000); // wall-clock-ok: result is the schedule worked out from the given now; nothing elapses
   });
 
   it('cron schedule with invalid expression throws (croner rejects bad patterns)', () => {

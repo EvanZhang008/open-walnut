@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_MAX_STATES, compileLinear, type LinearMatcher } from '../../src/lib/linear-regex/index.js'
-import { timePerCall } from '../helpers/wall-clock-cures.js'
+import { timePerCall, workClockMs } from '../helpers/wall-clock-cures.js'
 
 const N = 300
 const fill = (unit: string): string => unit.repeat(Math.ceil(N / unit.length)).slice(0, N)
@@ -130,11 +130,12 @@ function nearCap(): string[] {
 
 type Options = Parameters<typeof compileLinear>[1]
 
+// Read on the clock timeCapWork's timePerCall reads (the thread's CPU), so the ratio holds under load.
 function timeOne(matcher: LinearMatcher, subject: string, cut: boolean): number {
-  const started = performance.now()
+  const started = workClockMs()
   if (cut) matcher.test(subject, { truncated: true, next: subject[0] })
   else matcher.test(subject)
-  return performance.now() - started
+  return workClockMs() - started
 }
 
 /**
@@ -194,9 +195,9 @@ describe('linear-regex timing', () => {
     let worst = { ms: 0, source: '' }
     for (const source of [...HOSTILE, ...family(), ...nearCap(), ...FAST_LIMIT, ...DEEP_EMPTY]) {
       const ms = [0, 1, 2].map(() => {
-        const started = performance.now()
+        const started = workClockMs()
         expect(compileLinear(source, { maxLength: N }).ok, source).toBe(true)
-        return performance.now() - started
+        return workClockMs() - started
       }).sort((a, b) => a - b)[1]!
       if (ms > worst.ms) worst = { ms, source }
     }

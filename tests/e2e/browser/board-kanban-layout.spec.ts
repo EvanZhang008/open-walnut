@@ -330,12 +330,7 @@ test('C67: a hover holds the layout while sessions push status and a card parks;
   }
 })
 
-
-/**
- * How many wall-clock reference draws the open may take (first render to interactive): 1 s beside the
- * fast core's 165 ms reference is six (cpu-reference.ts FAST_CORE_REFERENCE_MS).
- */
-const OPEN_WALL_REFS = 6
+const OPEN_WALL_REFS = 6 // wall reference draws the open may take: 1 s beside the fast core's 165 ms one
 
 /** The page's main-thread CPU so far in ms (CDP thread ticks), on Chromium; null elsewhere. */
 async function cpuClock(page: Page, engine: string): Promise<(() => Promise<number>) | null> {
@@ -374,10 +369,7 @@ test('C50: 37 cards are on screen and live within 1s of the Board click; no task
   info.annotations.push({ type: 'cpu budgets', description: JSON.stringify({ reference, openBudget, dragBudget }) })
   console.log(`[kanban-layout] ${info.project.name} reference draw ${JSON.stringify({ reference, openCpu, openBudget, dragBudget })}`)
   if (openCpu !== null) expect(openCpu).toBeLessThan(openBudget)
-  // The open on the wall clock, counted in the same reference draw timed on the wall clock of this
-  // page: a busy machine slows both alike, an open that waits on something it should not still fails.
-  const wallReference = await referenceDrawMs(page, async () => performance.now())
-  console.log(`[kanban-layout] ${info.project.name} open wall ${JSON.stringify({ ms: r!.ms, wallReference, refs: +(r!.ms / wallReference).toFixed(2) })}`)
+  const wallReference = await referenceDrawMs(page, async () => performance.now()) // a busy machine slows both alike
   expect(r!.ms).toBeLessThan(OPEN_WALL_REFS * wallReference)
   // A drag across two lanes and back, cancelled: no task over 30ms.
   const supported = await watchLongTasks(page)

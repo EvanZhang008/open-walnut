@@ -156,6 +156,15 @@ export async function timePerCall(fn: () => unknown, runs = 3, spanMs = 20): Pro
   return best
 }
 
+/**
+ * A clock for one piece of work compared with timePerCall's: the thread's CPU clock where the runtime
+ * has one, else the wall clock, the same choice timePerCall makes. Both sides of a ratio read the
+ * same clock, so a busy machine moves neither.
+ */
+export function workClockMs(): number {
+  return threadCpuMs() ?? performance.now()
+}
+
 /** This thread's CPU clock in ms (process.threadCpuUsage), or undefined where the runtime lacks it. */
 function threadCpuMs(): number | undefined {
   const threadCpu = (process as unknown as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage

@@ -68,7 +68,7 @@ describe('a busy daemon with two host names', () => {
     }
     expect(updatedAt, log.slice(-6).join('\n')).not.toBeNull()
     // Overdue at the bound, then at most one turn and one try under way.
-    expect(updatedAt! - start).toBeLessThanOrEqual(DAEMON_UPDATE_BEHIND_MAX_MS + UPDATE_CLAIM_TURN_MS + UPDATE_CLAIM_MAX_MS)
+    expect(updatedAt! - start).toBeLessThanOrEqual(DAEMON_UPDATE_BEHIND_MAX_MS + UPDATE_CLAIM_TURN_MS + UPDATE_CLAIM_MAX_MS) // wall-clock-ok: vi.useFakeTimers: the loop moves the system time a minute at a time
     // Both names tried while it was not overdue: turns, not one name holding the other for hours.
     expect(log, [...new Set(log)].join(',')).toContain('clouddev refused')
   })
@@ -128,7 +128,7 @@ describe('a busy daemon with two host names', () => {
       if (await tryOnce('clouddev', now + 20_000, () => true, log)) updatedAt = now + 20_000
     }
     expect(updatedAt, log.slice(-6).join('\n')).not.toBeNull()
-    expect(updatedAt! - start).toBeLessThanOrEqual(UPDATE_CLAIM_TURN_MS + 2 * 60_000)
+    expect(updatedAt! - start).toBeLessThanOrEqual(UPDATE_CLAIM_TURN_MS + 2 * 60_000) // wall-clock-ok: vi.useFakeTimers: the loop moves the system time a minute at a time
     // It did defer first: a host refusal still holds the other name within its turn.
     expect(log[1]).toBe('clouddev defers')
   })

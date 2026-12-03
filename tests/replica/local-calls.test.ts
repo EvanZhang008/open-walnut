@@ -232,7 +232,7 @@ describe('local calls', () => {
     expect(router.calls).toHaveLength(2)
     // Answered before the daemon's own timer: what is left, less a margin; the hub timeout (20 s) otherwise.
     expect(router.answerBy[0]! - at).toBeGreaterThan(13_000)
-    expect(router.answerBy[0]! - at).toBeLessThan(15_000)
+    expect(router.answerBy[0]! - at).toBeLessThan(15_000) // wall-clock-ok: answerBy is the deadline the code chose; time passing only lowers it
     expect(router.answerBy[1]! - at).toBeGreaterThan(19_000)
   })
 

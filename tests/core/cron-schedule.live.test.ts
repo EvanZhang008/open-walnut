@@ -30,7 +30,7 @@ describe.skipIf(!isLiveTest())('cron schedule live', () => {
     // Next run should be in the future (or exactly now)
     expect(next!).toBeGreaterThanOrEqual(now);
     // Should be within one interval of now
-    expect(next! - now).toBeLessThanOrEqual(everyMs);
+    expect(next! - now).toBeLessThanOrEqual(everyMs); // wall-clock-ok: next is the schedule worked out from the given now; nothing elapses
     // Should be aligned to the anchor grid
     expect((next! - anchor) % everyMs).toBe(0);
   });
@@ -42,7 +42,7 @@ describe.skipIf(!isLiveTest())('cron schedule live', () => {
     const next = computeNextRunAtMs(schedule, now);
     expect(next).toBeDefined();
     // Next run should be within the next 60 seconds
-    expect(next! - now).toBeLessThanOrEqual(60_000);
+    expect(next! - now).toBeLessThanOrEqual(60_000); // wall-clock-ok: next is the schedule worked out from the given now; nothing elapses
     expect(next! - now).toBeGreaterThanOrEqual(0);
   });
 
@@ -52,7 +52,7 @@ describe.skipIf(!isLiveTest())('cron schedule live', () => {
     const next = computeNextRunAtMs(schedule, now);
     expect(next).toBeDefined();
     // The next 9 AM ET should be within 24 hours
-    expect(next! - now).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    expect(next! - now).toBeLessThanOrEqual(24 * 60 * 60 * 1000); // wall-clock-ok: next is the schedule worked out from the given now; nothing elapses
 
     // Verify the computed time is actually 9:00 AM in New York timezone
     const nextDate = new Date(next!);
@@ -68,7 +68,7 @@ describe.skipIf(!isLiveTest())('cron schedule live', () => {
     const next = computeNextRunAtMs(schedule, now);
     expect(next).toBeDefined();
     // Should be within 24 hours
-    expect(next! - now).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    expect(next! - now).toBeLessThanOrEqual(24 * 60 * 60 * 1000); // wall-clock-ok: next is the schedule worked out from the given now; nothing elapses
 
     // Verify the computed time is actually 12:00 UTC
     const nextDate = new Date(next!);
@@ -82,7 +82,7 @@ describe.skipIf(!isLiveTest())('cron schedule live', () => {
     const next = computeNextRunAtMs(schedule, Date.now());
     expect(next).toBeDefined();
     // Should be approximately 1 hour from now (within 1 second tolerance)
-    expect(Math.abs(next! - futureMs)).toBeLessThan(1000);
+    expect(Math.abs(next! - futureMs)).toBeLessThan(1000); // wall-clock-ok: next is the schedule worked out from the given now; nothing elapses
   });
 
   it('at schedule with past ISO string returns undefined', () => {
@@ -99,7 +99,7 @@ describe.skipIf(!isLiveTest())('cron schedule live', () => {
     const next = computeNextRunAtMs(schedule, now);
     expect(next).toBeDefined();
     // Should be within the next 7 days
-    expect(next! - now).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000);
+    expect(next! - now).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000); // wall-clock-ok: next is the schedule worked out from the given now; nothing elapses
     // Verify it's a Monday (0=Sunday, 1=Monday)
     const nextDate = new Date(next!);
     expect(nextDate.getDay()).toBe(1);
@@ -111,7 +111,7 @@ describe.skipIf(!isLiveTest())('cron schedule live', () => {
     const next = computeNextRunAtMs(schedule, now);
     expect(next).toBeDefined();
     // Should be within the next 5 minutes
-    expect(next! - now).toBeLessThanOrEqual(5 * 60_000);
+    expect(next! - now).toBeLessThanOrEqual(5 * 60_000); // wall-clock-ok: next is the schedule worked out from the given now; nothing elapses
     // The minute should be a multiple of 5
     const nextDate = new Date(next!);
     expect(nextDate.getMinutes() % 5).toBe(0);

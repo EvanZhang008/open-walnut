@@ -114,7 +114,7 @@ describe('turns: a refused try never holds the other names for good (2026-11-24)
         if (!('heldBy' in mine)) clouddevClaimedAt = now + 30_000
       }
       expect(clouddevClaimedAt).not.toBeNull()
-      expect(clouddevClaimedAt! - start).toBeLessThanOrEqual(UPDATE_CLAIM_TURN_MS + UPDATE_CLAIM_MAX_MS)
+      expect(clouddevClaimedAt! - start).toBeLessThanOrEqual(UPDATE_CLAIM_TURN_MS + UPDATE_CLAIM_MAX_MS) // wall-clock-ok: vi.useFakeTimers: the loop moves the system time a minute at a time
     } finally { vi.useRealTimers() }
   })
 })

@@ -144,6 +144,8 @@ export function wallClockBounds(src: string): WallClockBound[] {
   const isFixed = (bound: string | null) => !!bound && !CLOCK_READ_RE.test(bound) && !namesIn(bound).some(timed) && !stampDelta(bound)
   /** Strings and template literals hold no clock: `pin.indexOf('Date.now() - started')` times nothing. */
   const noStrings = (s: string) => s.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''")
+  /** TypeScript's non-null `!` and `as T` casts say nothing about time: `endedAt! - t0`, `r.durationMs as number`. */
+  const plain = (s: string) => s.replace(/([\w)\]])!(?!=)/g, '$1').replace(/\s+as\s+[A-Za-z_$][\w$.<>[\]|' ]*?(?=\s*(?:[-+*/<>),]|$))/g, '')
 
   const out: WallClockBound[] = []
   lines.forEach((text, i) => {
@@ -158,10 +160,11 @@ export function wallClockBounds(src: string): WallClockBound[] {
         joined = `${lines[i - k]} ${joined}`
         at += lines[i - k].length + 1
       }
-      hit = isSpan(noStrings(subjectBefore(joined, at))) && isFixed(argAt(joined, at + upper[0].length))
+      const bound = argAt(joined, at + upper[0].length)
+      hit = isSpan(plain(noStrings(subjectBefore(joined, at)))) && isFixed(bound === null ? null : plain(bound))
     }
     const asBoolean = BOOLEAN_BOUND.exec(text)
-    if (!hit && asBoolean) hit = isSpan(asBoolean[1].trim()) && isFixed(asBoolean[2].trim())
+    if (!hit && asBoolean) hit = isSpan(plain(asBoolean[1].trim())) && isFixed(plain(asBoolean[2].trim()))
     if (hit) out.push({ line: i + 1, text: text.trim() })
   })
   return out

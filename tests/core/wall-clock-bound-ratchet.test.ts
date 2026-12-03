@@ -52,6 +52,9 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('assert.ok(Date.now() - t0 < 1000)')).toBe(1)
     expect(seen('expect(process.hrtime.bigint() - t0).toBeLessThan(1_000_000n)')).toBe(1)
     expect(seen('const dt = end - start\nexpect(dt).toBeLessThan(500)')).toBe(1)
+    // Through TypeScript's `!` and `as T`.
+    expect(seen('expect(link.flows[0].daemonEndedAt! - gaveUpAt).toBeLessThan(2_000)')).toBe(1)
+    expect(seen('expect(errored.durationMs as number).toBeLessThan(5_000)')).toBe(1)
     // A pass timed on the same machine, a lower bound, a count, and a fake clock are fine.
     expect(seen('const base = await timeBase(work)\nconst found = performance.now() - t0\nexpect(found).toBeLessThan(40 * base)')).toBe(0)
     expect(seen('const base = await timeBase(work)\nconst limit = 40 * base\nconst took = Date.now() - t0\nexpect(took).toBeLessThan(limit)')).toBe(0)

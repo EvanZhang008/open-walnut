@@ -1,7 +1,7 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Runs a command while every CPU is busy, to prove a test holds on a loaded machine.
 //
-//   node scripts/test-under-load.mjs [--procs N] [--runs K] -- <command> [args...]
+//   bun scripts/test-under-load.mjs [--procs N] [--runs K] -- <command> [args...]
 //
 // It starts N spinning processes at the same priority as the command (default: one per
 // CPU this process may use, cgroup quota included), runs the command K times (default 1),
