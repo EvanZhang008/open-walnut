@@ -1716,7 +1716,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // The result it replaces while he has not seen it stays beside it as one earlier note (reply-earlier.ts).
     const earlier = full && whole ? replyEarlierOf(cur, full, handing && by !== 'human' && cardCheckNow()) : undefined;
     const text = full && whole ? replyWithEarlier(full, earlier, THREAD_REPLY_MAX) : full;
-    if (full !== descriptionOf(cur)) {
+    // A part compares with the whole it would replace; any other write with `reply`, as before the experiment.
+    if (whole ? full !== descriptionOf(cur) : text !== cur.reply) {
       if (cur.reply && !cur.replyAt) next.replyAt = legacySummaryAt(cur);
       setReply(next, text, by, source);
       if (text && whole) {

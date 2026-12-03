@@ -10,7 +10,7 @@
 import { experimentCache } from '../experimental-cache.js';
 import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { oneMatterNow, oneMatterOn } from './one-matter-switch.js';
-import { replyIsCardWith } from './thread-reply-view.js';
+import { descriptionOf, replyIsCardWith, type Described } from './thread-reply-view.js';
 
 const flag = experimentCache('threads_reply_is_card');
 /** The experiment as last read (sessions/prompt-inputs.ts and user-status-sync.ts set it). */
@@ -21,6 +21,13 @@ export const setReplyIsCard = flag.set;
  * replyIsCardWith, the one rule the web asks too (replyIsCardIn).
  */
 export const replyIsCardNow = (): boolean => replyIsCardWith((id) => (id === 'threads_reply_is_card' ? flag.now() : id === 'threads_reply_tag' ? replyTagNow() : oneMatterNow()));
+/**
+ * A thread's description for a compare (the line pipeline, the op's line): the reply's part whole
+ * while the switch is in force (thread-reply-view.ts descriptionOf), else `reply` and nothing else,
+ * as before the experiment, whatever an earlier time with the switch on left beside it (review
+ * round 1, S4).
+ */
+export const descriptionNow = (t: Described): string | undefined => (replyIsCardNow() ? descriptionOf(t) : t.reply);
 /** The same, each experiment read from the config now. */
 export async function replyIsCardOn(): Promise<boolean> {
   const [own, tag, one] = await Promise.all([flag.on(), replyTagOn(), oneMatterOn()]);

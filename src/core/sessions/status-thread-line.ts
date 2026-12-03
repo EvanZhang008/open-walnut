@@ -30,10 +30,10 @@ import { earlierInline, earlierWholeRoom, withEarlierWhole, withoutEarlier } fro
 import { heldResult, lineWordsCurrentNow, ownResult } from '../org/thread-words-over.js';
 import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card.js';
 import { opWroteThisTurn, saysWhatStands, type TurnBound } from '../org/reply-card-op.js';
-import { replyIsCardNow } from '../org/reply-is-card-switch.js';
+import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
 import { statusLineWords } from '../org/reply-part.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
-import { descriptionOf, type Described } from '../org/thread-reply-view.js';
+import type { Described } from '../org/thread-reply-view.js';
 
 // The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
 export { lineWordsCurrentNow, setLineWordsCurrent } from '../org/thread-words-over.js';
@@ -111,8 +111,8 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export function newWords(t: Described | undefined, words: string | undefined): boolean {
   const w = flat(words ?? '');
   if (!w) return false;
-  // A long reply's part compares whole (thread-reply-view.ts descriptionOf).
-  const stands = (t ? descriptionOf(t) : undefined) ?? '';
+  // A long reply's part compares whole while the switch is in force (reply-is-card-switch.ts descriptionNow).
+  const stands = (t ? descriptionNow(t) : undefined) ?? '';
   return w !== flat(stands) && w !== flat(withoutEarlier(stands));
 }
 
@@ -177,7 +177,7 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
     // Its result was settled by his own word: the line's news replaces it (lineSummary keeps none).
     const p = lineOutcome(open, line, taskId, true);
     if (!p.patch) return p;
-    const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionOf(t);
+    const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionNow(t);
     return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
   }
   const plan = linePatch(t, line, taskId, settled);
@@ -333,7 +333,7 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
 
 /** Nothing new: the same state and words again never move its clock or its place in the list. */
 function same(t: OrgThread, state: OrgThread['state'], reply: string | undefined): boolean {
-  return t.state === state && (!reply || (descriptionOf(t) ?? '').trim() === reply.trim());
+  return t.state === state && (!reply || (descriptionNow(t) ?? '').trim() === reply.trim());
 }
 
 /**

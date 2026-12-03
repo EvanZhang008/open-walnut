@@ -56,14 +56,67 @@ describe('a reply whole is read only through descriptionOf', () => {
     expect(route.match(/\breplyWhole\b/g)?.length).toBe(3)
     expect(route).toMatch(/\.\.\.withoutWhole\(t\),/)
     expect(route.match(/\(answerMax === undefined \? t : withoutWhole\(t\)\)/g)?.length).toBe(2)
-    // The readers named in the design: the card view, the one-reply merge, the line pipeline's compares.
+    // The readers named in the design: the card view, the line pipeline's compares (only while the switch is in force).
     for (const [f, re] of [
       ['src/core/org/thread-reply-view.ts', /const stored = descriptionOf\(t\)/],
-      ['src/core/org/thread-one-reply.ts', /flat\(descriptionOf\(t\) \?\? ''\) === flat\(answer\)/],
-      ['src/core/org/reply-card-op.ts', /words === descriptionOf\(t\)/],
-      ['src/core/sessions/status-thread-line.ts', /const stands = \(t \? descriptionOf\(t\) : undefined\) \?\? ''/],
-      ['src/core/sessions/status-thread-line.ts', /\(descriptionOf\(t\) \?\? ''\)\.trim\(\) === reply\.trim\(\)/],
+      ['src/core/org/reply-card-op.ts', /words === descriptionNow\(t\)/],
+      ['src/core/sessions/status-thread-line.ts', /const stands = \(t \? descriptionNow\(t\) : undefined\) \?\? ''/],
+      ['src/core/sessions/status-thread-line.ts', /\(descriptionNow\(t\) \?\? ''\)\.trim\(\) === reply\.trim\(\)/],
+      ['src/core/org/threads-model.ts', /if \(whole \? full !== descriptionOf\(cur\) : text !== cur\.reply\) \{/],
     ] as const) expect(code(f), f).toMatch(re)
+  })
+})
+
+/**
+ * Every call of the two readers (review round 1, S7): descriptionOf, the description whole, and
+ * descriptionNow, the same only while the switch is in force (else `reply` alone, as before the
+ * experiment). A new caller fails until it is listed with why: a reader that hands the whole to a
+ * small model, an agent's answer or a push would grow it eight times.
+ */
+const CALLERS: Record<string, [number, string]> = {
+  'src/core/org/thread-reply-view.ts descriptionOf': [1, 'replyDescription: the card view\'s description (cardView with the reply option)'],
+  'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
+  'src/core/org/reply-earlier.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],
+  'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace (updateThread)'],
+  'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
+  'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],
+}
+
+/** Where threads are spread whole into an answer: each row a read with answer_max lists leaves the whole out. */
+const ROW_SPREADS: Array<[RegExp, string]> = [
+  [/markShared\(answerMax === undefined \? t : clipAnswers\(t, /, 'his own threads: clipAnswers leaves the whole out'],
+  [/\(answerMax === undefined \? t : withoutWhole\(t\)\), shown: true, counted/, 'the rows that pop up from below'],
+  [/\(answerMax === undefined \? t : withoutWhole\(t\)\), shown: true \}/, 'a task\'s own line rows'],
+  [/out\.map\(\(t\) => \(\{ \.\.\.t, one_card: true \}\)\)/, 'the rows above, already cut'],
+]
+
+describe('the readers of the description are listed, and no answer carries the whole by a spread', () => {
+  it('every call of descriptionOf and descriptionNow is listed with how many and why', () => {
+    const found: Record<string, number> = {}
+    for (const f of [...walk('src'), ...walk('web/src')]) {
+      const c = code(f)
+      // A function of its own of the same name (ops/arg-hints.ts reads a schema's description) is not this one.
+      if (!/thread-reply-view|reply-is-card-switch|@open-walnut\/thread-view/.test(c) && !f.endsWith('thread-reply-view.ts')) continue
+      for (const name of ['descriptionOf', 'descriptionNow']) {
+        const n = [...c.matchAll(new RegExp(`(?<!function |const )\\b${name}\\(`, 'g'))].length
+        if (n) found[`${f} ${name}`] = n
+      }
+    }
+    expect(found, 'a new reader of the description: list it in CALLERS with why').toEqual(Object.fromEntries(Object.entries(CALLERS).map(([k, [n]]) => [k, n])))
+  })
+
+  it('the threads list spreads a thread into an answer row only through what leaves the whole out', () => {
+    const route = code('src/web/routes/org-threads-v1.ts')
+    const rows = route.split('\n').filter((l) => /\.map\(\(\w+\) => \(\{/.test(l)).map((l) => l.trim())
+    const listed = rows.filter((l) => ROW_SPREADS.some(([re]) => re.test(l)))
+    const spreadsAThread = (l: string) => /\.\.\.(?:t|thread|one|line)\b/.test(l) || /markShared\(/.test(l)
+    expect(rows.filter((l) => !listed.includes(l) && spreadsAThread(l)), 'a new row that spreads a thread: leave the whole out of a read with answer_max (withoutWhole) and list it').toEqual([])
+    for (const [re, why] of ROW_SPREADS) expect(route, why).toMatch(re)
+    // The agent's reads (thread_get, thread_list) build their rows field by field: no thread is spread into them.
+    for (const f of ['src/ops/org-answer-shapes.ts', 'src/ops/org-threads.ts']) {
+      const spreads = [...code(f).matchAll(/(\w+\()?\{\s*\.\.\.t\b/g)].map((m) => m[1] ?? '')
+      expect(spreads.filter((p) => p !== 'messagesAwaitingReply('), f).toEqual([])
+    }
   })
 })
 
