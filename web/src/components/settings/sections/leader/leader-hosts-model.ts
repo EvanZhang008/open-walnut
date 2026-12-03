@@ -55,7 +55,7 @@ export function firstCopyGoing(s: NonNullable<LeaderHostsFacts['standby']>): boo
 function reasonText(reason: string, host: string | null, name: string): string {
   const bare = reason.replace(/^(?:[A-Za-z]*Error:\s*)+/, '');
   const key = host ? new RegExp(`(?<![\\w.-])${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`, 'g') : null;
-  return sentence(key && name !== host ? bare.replace(key, name) : bare);
+  return sentence(key && name !== host ? bare.replace(key, () => name) : bare);
 }
 
 /** How long a copy may be behind before the page says so: the switch's own limit for a recent batch (300 s). */
