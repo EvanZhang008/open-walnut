@@ -207,9 +207,10 @@ describe('every write that can put a session\'s summary in his sight is read', (
       .filter((u) => /[(=]/.test(u.line) && !u.line.startsWith('export const PROGRESS_MAX'))
       .map((u) => `${u.f}: ${u.line}`)
     expect(uses.sort()).toEqual([
-      // threads_reply_is_card: a line's words through partWords (reply-part.ts), with the same length; its cut is told.
-      'core/org/reply-card.ts: const part = replyIsCardNow() ? partWords(c, hisInTurn(t, turn, (m) => sawMessage(t, m, saw)), max ?? PROGRESS_MAX) : null;',
       'core/org/reply-card.ts: const progress = part ? part.progress ?? \'\' : c.summary ? cut(c.summary, max ?? PROGRESS_MAX) : \'\';',
+      // threads_reply_is_card: a line's words through partWords (reply-part.ts), with the same length; its cut is told.
+      // A part in the turn that handed his request on keeps only its latest line (thread-handed-on.ts handedThisTurn).
+      'core/org/reply-card.ts: const words = replyIsCardNow() ? partWords(c, hisInTurn(t, turn, (m) => sawMessage(t, m, saw)), max ?? PROGRESS_MAX) : null;',
       'core/org/reply-card.ts: if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id, part.part ? \'part\' : \'summary\'));',
       'core/sessions/status-threads.ts: const max = opts.max ?? PROGRESS_MAX;',
       // Not a summary: what a waiting thread waits on, on its status row.
