@@ -1041,14 +1041,15 @@ struct OrgThreadCard: View {
             .multilineTextAlignment(.leading)
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 0) { parentLink(words, p); takeOut }
-            VStack(alignment: .leading, spacing: 0) { parentLink(words, p); takeOut }
+            // Stacked, the two keys sit far enough apart that their 44 pt reaches never overlap.
+            VStack(alignment: .leading, spacing: 12) { parentLink(words, p); takeOut }
         }
     }
 
     @ViewBuilder
     private func parentLink(_ words: some View, _ p: OrgThreadLayers.Parent) -> some View {
         if let onOpenParent {
-            Button(action: onOpenParent) { words.frame(maxWidth: .infinity, alignment: .leading).walnutTouchTarget() }
+            Button(action: onOpenParent) { words.walnutTouchTarget() }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Part of \(p.title)")
                 .accessibilityHint("Shows the parent thread")
@@ -1064,8 +1065,9 @@ struct OrgThreadCard: View {
     @ViewBuilder
     private var takeOut: some View {
         if let onTakeOut {
-            HStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(" \u{00B7} put here by Walnut \u{00B7} ").foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Take out", action: onTakeOut)
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.tint)
@@ -1075,7 +1077,6 @@ struct OrgThreadCard: View {
                     .accessibilityIdentifier("org.thread.parent.takeOut")
             }
             .font(.footnote)
-            .fixedSize()
         }
     }
 

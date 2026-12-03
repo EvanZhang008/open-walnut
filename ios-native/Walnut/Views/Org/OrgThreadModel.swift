@@ -251,7 +251,9 @@ enum OrgThreadModel {
     static func sections(_ threads: [OrgThread], now: Date) -> Sections {
         let shared = sharedAnswers(threads)
         var s = Sections()
-        let shown = threads.filter { inView($0, shared: shared, now: now) }
+        // On his cards unless the server drew it in Working or Waiting (a thread of a task below
+        // whose reply is on its way is sent shown, yet waits): those fold with the rest.
+        let shown = threads.filter { inView($0, shared: shared, now: now) && !servedAway($0, now: now) }
             .sorted { $0.updatedAt > $1.updatedAt }
         s.watching = watching(threads)
         s.open = shown
@@ -261,7 +263,7 @@ enum OrgThreadModel {
         let triageIds = Set(s.triage.map(\.id))
         s.snoozed = threads.filter { !inView($0, shared: shared, now: now) && snoozedNow($0, now: now) }
             .sorted { ($0.snoozed?.until ?? "") < ($1.snoozed?.until ?? "") }
-        let rest = threads.filter { $0.closed == nil && !snoozedNow($0, now: now) && !inView($0, shared: shared, now: now) && !triageIds.contains($0.id) }
+        let rest = threads.filter { $0.closed == nil && !snoozedNow($0, now: now) && !shownIds.contains($0.id) && !triageIds.contains($0.id) }
         s.working = rest.filter { group($0, inView: false, now: now) == .working }
         s.known = rest.filter { group($0, inView: false, now: now) == .known }
         s.waiting = rest.filter { let g = group($0, inView: false, now: now); return g != .working && g != .known }
@@ -311,9 +313,18 @@ enum OrgThreadModel {
         // still read here at once: the server's word is taken only into those two groups, and only
         // over Working, Waiting or Needs you (a thread of a task below, or one whose decision a task
         // asks, waits here though its own state reads needs: server WAIT_REASONS below_needs, asked_in_task).
+        // A snooze that ran out since the read: the server drew it while it was put aside.
+        if let sn = t.snoozed, let until = WalnutTask.parseISO(sn.until), until <= now { return own }
         guard own == .working || own == .waiting || own == .needs, let word = t.group,
               let drawn = Group(rawValue: word), drawn == .working || drawn == .waiting else { return own }
         return drawn
+    }
+
+    /// In his view by `shown`, but the server's group puts it in Working or Waiting.
+    static func servedAway(_ t: OrgThread, now: Date) -> Bool {
+        guard t.group == "working" || t.group == "waiting" else { return false }
+        let g = group(t, inView: true, now: now)
+        return g == .working || g == .waiting
     }
 
     private static func ownGroup(_ t: OrgThread, inView: Bool, now: Date) -> Group {

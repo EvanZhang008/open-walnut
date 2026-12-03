@@ -437,6 +437,14 @@ final class OrgThreadModelTests: XCTestCase {
         for (th, want) in cases {
             XCTAssertEqual(OrgThreadModel.group(th, inView: false, now: Self.now), want, th.id)
         }
+        // A shown thread the server draws in Waiting (his reply on its way to a task below) folds
+        // under Waiting, never under Done; a snooze that ran out reads the phone's own rule.
+        let below = try t("k", state: "needs", extra: #","shown":true,"owner":{"task_id":"t1"}"# + g("waiting"))
+        let ran = try t("l", state: "needs", extra: #","shown":true,"snoozed":{"until":"2026-11-04T11:00:00Z","at":"2026-11-04T09:00:00Z"}"# + g("waiting"))
+        let s = OrgThreadModel.sections([below, ran], now: Self.now)
+        XCTAssertEqual(s.waiting.map(\.id), ["k"])
+        XCTAssertEqual(OrgThreadModel.openCards(.needs, s.open, now: Self.now).map(\.id), ["l"])
+        XCTAssertTrue(OrgThreadModel.openCards(.read, s.open, now: Self.now).isEmpty)
         // A finished result is drawn inside Done; his own move drops the server's word at once.
         let finished = try t("i", state: "answered", extra: #","shown":false,"group":"finished""#)
         XCTAssertTrue(OrgThreadModel.inView(finished, shared: [], now: Self.now))
