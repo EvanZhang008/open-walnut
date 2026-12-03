@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { turnMessages } from '../../../src/core/org/reply-part.js'
+import { replyTurnOf } from '../../../src/core/org/reply-card.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { cardView, threadOverdue } from '../../../src/core/org/thread-view.js'
@@ -114,6 +115,14 @@ describe('M1: a later answer never lands under an older held question it does no
 })
 
 describe('M2: with the turn start unknown, the part goes under his newest message at most', () => {
+  it("a restart where the stored report names another session: the session record's last turn end is the start", () => {
+    const report = { session_id: 'S-other', turn_ended_at: at(30) } as never
+    expect(replyTurnOf('S-restarted', { status_report: report }, Date.parse(at(50)), at(40)).after).toBe(at(40))
+    // This session's own report still wins, and with neither the start stays unknown.
+    expect(replyTurnOf('S-own', { status_report: { session_id: 'S-own', turn_ended_at: at(45) } as never }, Date.parse(at(50)), at(40)).after).toBe(at(45))
+    expect(replyTurnOf('S-new', { status_report: report }, Date.parse(at(50))).after).toBeUndefined()
+  })
+
   it('repro C: q1 answered long ago by a description only never takes the answer meant for q2', () => {
     inForce(true)
     let f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', at: at(1) }).file
