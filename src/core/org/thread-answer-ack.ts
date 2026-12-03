@@ -9,13 +9,14 @@
  * It never answers a decision: a thread waiting on him keeps its ask and options. When it takes the
  * last unread entry of an answered thread, the store does what his Acknowledge of the card does
  * instead (`last`; never while a message of his has only holding words). A message that is not on
- * the thread, has no answer yet or only holding words (thread-view.ts isInterim), or whose answer
- * he already read is refused, with what to do. What he saw (`seenAt`, the answer's time on the card
+ * the thread, has no answer yet or only bare holding words (thread-view.ts isInterim with no words
+ * for him, answerForHim), or whose answer he already read is refused, with what to do. Holding words
+ * with words for him are read like an answer: only their read mark, his question still waits. What he saw (`seenAt`, the answer's time on the card
  * he clicked) guards a race: an answer filed in its place since is refused as stale (`thread_changed`), never read
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
-import { cardView, exchangesOf, isInterim, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, exchangesOf, isInterim, unreadReplyOf, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -46,7 +47,8 @@ export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: str
   const x = exchangesOf(t).find((e) => e.messages.some((m) => m.id === messageId));
   if (!x) return { ok: false, code: 'no_message', status: 404, message: `No message ${messageId}${where}: acknowledge an answer by a message of his it answers (tm-...), as the thread lists it now.` };
   if (!x.answer) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has no answer yet: there is nothing to acknowledge on it.` };
-  if (isInterim(x)) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has only holding words so far (the node is still on it): there is nothing to acknowledge on it yet.` };
+  // Holding words with words for him (answerForHim) are read like an answer; the question still waits for its result.
+  if (isInterim(x) && !answerForHim(x.answer)) return { ok: false, code: 'no_answer', status: 409, message: `Message ${messageId}${where} has only holding words so far (the node is still on it): there is nothing to acknowledge on it yet.` };
   if (seenAt !== undefined && seenAt !== x.answer.at) return { ok: false, code: 'thread_changed', status: 409, message: `The answer to ${messageId}${where} changed after he saw it (he saw the one of ${seenAt}, it is now the one of ${x.answer.at}): it stays on his card for him to read.` };
   if (x.known) return { ok: false, code: 'already_read', status: 409, message: `The answer to ${messageId}${where} is read already: it is with the earlier messages, and nothing is left to acknowledge on it.` };
   const own = new Set(x.messages.map((m) => m.id));
@@ -155,7 +157,10 @@ export function ackAnswersLeave<M extends ViewMessage>(t: ViewThread<M> & { id?:
  */
 export function heldCardAck<M extends ViewMessage>(t: ViewThread<M>, shared: ReadonlySet<string> = NONE): AckSeen[] | null {
   if (!t.messages.some(isInterim)) return null;
-  return (cardView(t, shared, { reply: true }).entries ?? []).flatMap((e) => (e.ackId ? [{ id: e.ackId, at: e.at }] : []));
+  const card = cardView(t, shared, { reply: true });
+  // The holding words with words for him he has not read go with them (unreadReplyOf): read, the question still owed.
+  const held = card.waiting.filter((x) => isInterim(x) && unreadReplyOf(x)).flatMap((x) => { const id = x.messages[x.messages.length - 1]?.id; return id ? [{ id, at: x.answer!.at }] : []; });
+  return [...(card.entries ?? []).flatMap((e) => (e.ackId ? [{ id: e.ackId, at: e.at }] : [])), ...held];
 }
 
 /**

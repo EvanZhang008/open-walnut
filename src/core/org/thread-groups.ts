@@ -9,7 +9,7 @@
  * on the card for him). A thread's task being at work moves it between Working and Waiting only, so
  * the counts never take the `working` lookup (tests/core/org/thread-groups-working.test.ts).
  */
-import { changedForHimAt, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
+import { changedForHimAt, hasUnreadReply, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
@@ -110,8 +110,13 @@ export const WORK_REASONS = {
 } as const;
 export type WorkReason = keyof typeof WORK_REASONS;
 
-/** A thread's group, and what put it in Waiting or Working (the other groups need no reason). */
-export interface GroupWhy { group: ThreadGroup; why?: WaitReason | WorkReason }
+/**
+ * A thread's group, and what put it in Waiting or Working (the other groups need no reason). With an
+ * unread reply for him (`why: 'unread_reply'`, threads_reply_is_card) it is drawn in Done, for him,
+ * and `stands` is the group its state keeps: the word its card reads (Working, Waiting), since the
+ * work goes on beside the words for him.
+ */
+export interface GroupWhy { group: ThreadGroup; why?: WaitReason | WorkReason | 'unread_reply'; stands?: ThreadGroup }
 const waits = (why: WaitReason): GroupWhy => ({ group: 'waiting', why });
 const works = (why: WorkReason): GroupWhy => ({ group: 'working', why });
 const only = (group: Exclude<ThreadGroup, 'waiting' | 'working'>): GroupWhy => ({ group });
@@ -125,6 +130,17 @@ const only = (group: Exclude<ThreadGroup, 'waiting' | 'working'>): GroupWhy => (
  * off, every thread reads as before. Pure but for the switch.
  */
 export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string): GroupWhy {
+  const by = stateGroupWhy(t, listed, now, working, node);
+  // A reply to his own words he has not read is his to read, whatever the state (thread-view.ts
+  // hasUnreadReply): in his view (listed) and not put aside (snoozed) nor asked elsewhere, it is
+  // drawn for him and counted, its card still saying where the work stands. Never Needs you.
+  const asideOrAsked = by.why === 'snoozed' || by.why === 'asked_in_task';
+  if (listed && !asideOrAsked && (by.group === 'working' || by.group === 'waiting' || by.group === 'known') && hasUnreadReply(t, {}, now)) return { group: 'read', why: 'unread_reply', stands: by.group };
+  return by;
+}
+
+/** The group its state and its tasks give a thread (threadGroupWhy before an unread reply). */
+function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?: WorkingTasks, node?: string): GroupWhy {
   if (archivedNow(t, now)) return only('archived');
   if (t.closed) return only('done');
   // The switch is on and the caller knows its tasks: a thread of a task below, or a pending one,

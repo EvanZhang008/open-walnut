@@ -15,6 +15,15 @@ export function setReadsNothingRead(fn: () => boolean): void {
   inForce = fn;
 }
 
+/**
+ * threads_reply_is_card is in force, as the side reading it handed in: also what a reply he has not
+ * read asks before it keeps its card in his sight (thread-view.ts hasUnreadReply), so both read the
+ * switch the same way on the server and on the web.
+ */
+export function replyCardRead(): boolean {
+  return inForce();
+}
+
 /** `m` was filed as reading nothing before it, and the switch that wrote the mark is in force now. */
 export function readsNothing(m: { readsNothing?: boolean }): boolean {
   return m.readsNothing === true && inForce();

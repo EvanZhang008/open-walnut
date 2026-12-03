@@ -7,7 +7,7 @@
  * own lines under the head (Moved to, Asked in, the Acknowledged line). Pure.
  */
 import './reads-nothing-switch';
-import { TO_REVIEW_LABEL, groupLabel, owesAnswer, threadGroupOf, type GroupedThread, type ThreadGroup, type WorkingTasks } from '@open-walnut/thread-groups';
+import { TO_REVIEW_LABEL, groupLabel, owesAnswer, threadGroupWhy, type GroupedThread, type ThreadGroup, type WorkingTasks } from '@open-walnut/thread-groups';
 import './done-kind-switch';
 import './at-work-switch';
 import { TRIAGE_LABEL, awaitsTriage } from './thread-triage';
@@ -28,7 +28,11 @@ export interface ThreadBadge { group: ThreadGroup; label: string; dot: string }
 
 /** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it; `working`: the tasks he reads as Working now (useAtWork) and `node`: the task whose Threads these are, as its list reads them. Pure. */
 export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number, working?: WorkingTasks, node?: string): ThreadBadge {
-  const group = threadGroupOf(t, listed, now, working, node);
+  const why = threadGroupWhy(t, listed, now, working, node);
+  const { group } = why;
+  // Drawn for him for a reply he has not read (threads_reply_is_card): its card still reads where the
+  // work stands (Working, Waiting), with that group's word and dot, never Done while the work goes on.
+  if (why.stands) return { group, label: groupLabel(why.stands), dot: GROUP_DOT[why.stands] };
   // Drawn under Pending triage (thread-triage.ts): that group's word, a quiet dot; still the agent's move (Working) for every count.
   if (group === 'working' && awaitsTriage(t, now)) return { group, label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
   // A card that still owes him an answer (a question of his on holding words) never reads finished:

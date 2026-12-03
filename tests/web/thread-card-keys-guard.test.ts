@@ -40,7 +40,9 @@ describe('an unread answer drawn as its own entry reads on its own in every open
     const org = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/OrgThreads.tsx'), 'utf8')
     expect(org).toMatch(/ackEach=\{entryAcks\(t, /)
     const popped = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/PoppedThreadCard.tsx'), 'utf8')
-    expect(popped).toMatch(/ackEach=\{false\}/)
+    // A card of a task below reads each answer on its own only while it is listed for a reply to his
+    // Follow up he has not read (thread-view.ts unreadReplyAbove); otherwise none, as before.
+    expect(popped).toMatch(/ackEach=\{unreadReplyAbove\(t, now\)\}/)
   })
 })
 
@@ -62,6 +64,8 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (/showsAcknowledge\(t\)/.test(line) || /group === 'read'/.test(line)) return
         // An entry's own key (threads_reply_is_card, U1): gated by entryAcks, its caller's ackEach.
         if (file.endsWith('thread-reply-entries.tsx') && /\{entryAck && <button/.test(line)) return
+        // A holding row's key: gated by its caller's ackEach and by words for him he has not read (unreadReplyOf).
+        if (file.endsWith('thread-reply-entries.tsx') && /\{holdAck && ackId && <button/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1}`)
       })
     }

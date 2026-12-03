@@ -8,13 +8,17 @@
  */
 import { atWork, backingNode, workingTaskIds } from './thread-at-work.js';
 import { atWorkSwitchOn } from './thread-at-work-switch.js';
-import { threadGroupOf, type GroupedThread, type ThreadGroup } from './thread-groups.js';
+import { threadGroupWhy, type GroupedThread, type ThreadGroup } from './thread-groups.js';
 
-export interface ThreadGroupFields { group: ThreadGroup; atWork?: true }
+/** `stands`: drawn for him for a reply he has not read (threads_reply_is_card), the group whose word its card reads (thread-groups.ts GroupWhy). */
+export interface ThreadGroupFields { group: ThreadGroup; atWork?: true; stands?: ThreadGroup }
 
 /** Reads the switch and the tasks once; null with the switch off. `node`: the task whose Threads are read (a lead never backs its own threads: backingNode). */
 export async function threadGroupFields(node: { id: string; org_role?: string }, now: number): Promise<((t: GroupedThread, listed: boolean) => ThreadGroupFields) | null> {
   if (!(await atWorkSwitchOn())) return null;
   const working = workingTaskIds(await (await import('../task-manager.js')).taskStoreSnapshot());
-  return (t, listed) => ({ group: threadGroupOf(t, listed, now, working, backingNode(node)), ...(atWork(t, working) ? { atWork: true as const } : {}) });
+  return (t, listed) => {
+    const why = threadGroupWhy(t, listed, now, working, backingNode(node));
+    return { group: why.group, ...(why.stands ? { stands: why.stands } : {}), ...(atWork(t, working) ? { atWork: true as const } : {}) };
+  };
 }

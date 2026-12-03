@@ -24,9 +24,11 @@ import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { heldOpen, isInterim } from './thread-answer-facts.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { readsNothing } from './reads-nothing.js';
+import { heldOpen, isInterim, typedByHim, unreadReplyOf } from './thread-answer-facts.js';
+import { readsNothing, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
-export { heldOpen, isInterim } from './thread-answer-facts.js';
+export { BARE_HOLD_MAX, answerForHim, heldOpen, isInterim, typedByHim, unreadReplyOf } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { readsNothing, setReadsNothingRead } from './reads-nothing.js';
@@ -83,8 +85,10 @@ export interface ViewMessage {
   readsNothing?: boolean;
   /** When a merge brought it under a summary written before it came (threads-model.ts ThreadMessage.arrivedAt). */
   arrivedAt?: string;
-  /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery). */
-  delivery?: { state: string; seen?: string };
+  /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery); `by`: an agent sent it in his place. */
+  delivery?: { state: string; seen?: string; by?: string };
+  /** Where it came from (threads-model.ts ThreadVia): a letter's answer is not words he typed (typedByHim). */
+  via?: string;
 }
 
 /** What the view reads of a thread. */
@@ -594,13 +598,30 @@ function newsSince(t: ViewThread, at: string): boolean {
  */
 export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now()): boolean {
   if (t.closed) return false;
-  if (t.state === 'pending' || snoozedNow(t, now)) return false;
+  if (snoozedNow(t, now)) return false;
   if (t.state === 'needs') return true;
+  // A reply to his own words he has not read keeps the card in his sight whatever its state, the
+  // work going on beside it (threads_reply_is_card, hasUnreadReply).
+  if (hasUnreadReply(t, {}, now)) return true;
+  if (t.state === 'pending') return false;
   if (t.state === 'answered') return hasThreadNews(t, shared);
   // New or working: the node's move, out of sight even with its chat answer on it (2026-11-07, the
   // user: about 20 s later the real reply comes, "before it replies, what is the use?"), until the
   // node has let it sit past the reminder and there is something for him on it.
   return overdueShown(t, shared, now);
+}
+
+/**
+ * A reply to words he typed that he has not read is on the thread (threads_reply_is_card in force,
+ * thread-answer-facts.ts unreadReplyOf): the card stays in his sight and counts, whatever its state
+ * (2026-12-03, the user: each follow-up he sends shows its own reply on the card, to be read or acted
+ * on; a lead answered him with substance under a waiting line and its card stayed hidden). `onCard`:
+ * only one he typed on the card (a Follow up), what lists a thread of a task below above it. Off,
+ * never. Pure but for the switch.
+ */
+export function hasUnreadReply(t: ViewThread & { closed?: unknown }, opts: { onCard?: boolean } = {}, now: number = Date.now()): boolean {
+  if (!replyCardRead() || t.closed) return false;
+  return exchangesOf({ ...t, messages: cardMessages(t, now) }).some((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && typedByHim(m))));
 }
 
 /** The reaction receipt survives splitting out the follow-up; older files infer it from his messages. */
@@ -841,10 +862,20 @@ export function carriedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: 
   return !!t.carries && !t.closed && t.state === 'answered' && shownToHim(t, shared, now);
 }
 
-/** A thread of a task below is listed above it (thread-popup.ts): his, a result for his thread here (carriedAbove), or his reply on it on its way (aboveForHim). */
+/**
+ * A thread of a task below holds a reply to a Follow up he typed on its card that he has not read
+ * (hasUnreadReply `onCard`), and he did not put it aside: listed above it, his to read here, where
+ * he wrote (2026-12-03: four follow-ups on cards of tasks below a lead, answered under working lines,
+ * and three cards out of his sight). Pure but for the switch.
+ */
+export function unreadReplyAbove<M extends ViewMessage>(t: ViewThread<M>, now: number = Date.now()): boolean {
+  return !snoozedNow(t, now) && hasUnreadReply(t, { onCard: true }, now);
+}
+
+/** A thread of a task below is listed above it (thread-popup.ts): his, a result for his thread here (carriedAbove), a reply to his Follow up he has not read (unreadReplyAbove), or his reply on it on its way (aboveForHim). */
 export function listedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now()): boolean {
   if (t.closed) return false;
-  return aboveForHim(t, shared, now) || carriedAbove(t, shared, now) || replyOnItsWay(t);
+  return aboveForHim(t, shared, now) || carriedAbove(t, shared, now) || replyOnItsWay(t) || unreadReplyAbove(t, now);
 }
 
 /**
@@ -854,7 +885,7 @@ export function listedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: s
  * task's Threads: "why this is working but still show in the up there"). Pure.
  */
 export function forHimInList<T extends ViewThread & { state: string }>(listed: readonly T[], now: number = Date.now()): T[] {
-  return listed.filter((t) => !t.owner || aboveForHim(t, NONE, now) || carriedAbove(t, NONE, now));
+  return listed.filter((t) => !t.owner || aboveForHim(t, NONE, now) || carriedAbove(t, NONE, now) || unreadReplyAbove(t, now));
 }
 
 /**

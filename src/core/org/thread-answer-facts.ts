@@ -13,6 +13,10 @@
  *    answer, except one held by the very same words (one part held them together, so one result fills
  *    them together). A plain reaction ("ok, thanks") is no question that waits.
  *  - answerShareable: a whole reply may be "one reply to this and another thread"; a part never.
+ *  - answerForHim: the answer has words for him to read: written as a reply's part (with the switch
+ *    on, so older answers never count), not a hand-off row, and not bare holding words.
+ *  - typedByHim: the message is words he typed (not a letter's, not an agent's reply in his place).
+ *  - unreadReplyOf: an exchange holds such words under his typed message and he has not read them.
  */
 import { readsAsPlainReaction } from './plain-reaction.js';
 
@@ -58,6 +62,46 @@ function heldTogether(a: HisMessage, b: HisMessage): boolean {
  */
 export function mayFillHeld(t: { state?: string; messages: ReadonlyArray<HisMessage> }, held: HisMessage): boolean {
   return !t.messages.some((m) => m.at > held.at && m.via !== 'letter' && waitsForAnswer(t, m) && !heldTogether(m, held) && !(m.text !== undefined && readsAsPlainReaction(m.text)));
+}
+
+/**
+ * Holding words shorter than this many characters (code points, trimmed) are bare: "on it, back
+ * shortly". Measured on his data (2026-12-03, 73 parts of the last seven days written under a working
+ * or waiting line): every one under 120 characters only said someone was on it, and the shortest one
+ * a person would want to read (a test fixed and merged, production still on the old build) had 148.
+ * A wrongly shown card costs him one click; a wrongly hidden reply is the bug, so the cut stays low.
+ */
+export const BARE_HOLD_MAX = 120;
+
+/** An answer as answerForHim reads it. `handedTo`: a row that only says it was handed on (written by the hand-off change). */
+interface AnswerWords { text?: string; part?: boolean; interim?: boolean; handedTo?: unknown }
+
+/**
+ * The answer has words for him to read (threads_reply_is_card): a reply's part (only the switch
+ * writes `part`, so an answer written before it never counts and no pile of old cards comes back),
+ * never a row that says it was handed on, and holding words only when they say more than that
+ * someone is on it (BARE_HOLD_MAX). A result is always for him. Pure.
+ */
+export function answerForHim(a: AnswerWords | undefined): boolean {
+  if (!a || a.part !== true || a.handedTo !== undefined) return false;
+  return a.interim !== true || Array.from((a.text ?? '').trim()).length >= BARE_HOLD_MAX;
+}
+
+/** Words he typed: not a letter's answer, not a reply an agent sent in his place (ThreadDelivery.by). Pure. */
+export function typedByHim(m: { via?: string; delivery?: { by?: string } }): boolean {
+  return m.via !== 'letter' && (!m.delivery?.by || m.delivery.by === 'human');
+}
+
+/**
+ * An exchange (thread-view.ts exchangesOf: his messages and the answer that covers them) holds a
+ * reply for him he has not read: an answer for him (answerForHim) under words he typed, not known
+ * (his Acknowledge of it, a later message of his after he could read it, his Acknowledge of the
+ * card). The ONE reading of "there are words for him on it", whatever the thread's state: every
+ * reader that decides whether the card is in his sight, or whether it has an Acknowledge, asks it
+ * (tests/core/org/unread-reply-readers-guard.test.ts). Pure.
+ */
+export function unreadReplyOf(x: { messages: ReadonlyArray<{ via?: string; delivery?: { by?: string } }>; answer?: AnswerWords; known: boolean }): boolean {
+  return !x.known && answerForHim(x.answer) && x.messages.some(typedByHim);
 }
 
 /**

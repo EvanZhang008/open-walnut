@@ -37,7 +37,7 @@
 import { useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
 import { userStateOf } from '@open-walnut/org-tree';
-import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
+import { unreadReplyOf, type CardEntry, type ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { clockTime, fullTime, pointInTime } from '@/utils/time';
@@ -152,6 +152,10 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
         if ('holding' in row) {
           const h = row.holding;
           const handed = h.answer!.handedTo;
+          // Holding words with words for him he has not read have their Acknowledge (unreadReplyOf): it
+          // reads them and nothing else; the question still waits for its answer, and its row stays.
+          const holdAck = ackEach && unreadReplyOf(h) && !t.closed;
+          const ackId = h.messages[h.messages.length - 1]?.id;
           return (
             <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} {...(handed ? { 'data-handed': '' } : {})}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
@@ -160,6 +164,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
               <div className="org-thread-entry-meta">
                 {/* Handed on: who has it, in place of the generic waiting words, never both. */}
                 <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <HandedTo ids={handed} tasks={tasks} /> : <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span> · working on it</>} · {when(h.answer!.at, now)}</span>
+                {holdAck && ackId && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [{ id: ackId, at: h.answer!.at }] })}>Acknowledge</button>}
               </div>
             </li>
           );
