@@ -86,7 +86,7 @@ describe('every refusal of a turn\'s end goes through the one function that logs
   it('a line that yields to the turn\'s own thread_update and says otherwise is refused', () => {
     const [cards0, cards1] = bodyOf(/^export function cardLines\(/)
     const body = code.slice(cards0, cards1).join('\n')
-    expect(body).toMatch(/if \(opWroteThisTurn\(t, op\)\) \{[\s\S]*?refused\.push\(refusal\.yielded\(c, !op\?\.since\)\)/)
+    expect(body).toMatch(/const opWrote = opWroteThisTurn\(t, op\);[\s\S]*?if \(opWrote && !part\?\.part\) \{[\s\S]*?refused\.push\(refusal\.yielded\(c, !op\?\.since\)\)/)
   })
 
   // Review 2026-11-30: a throw part way through the writes dropped every refusal collected and the row.
