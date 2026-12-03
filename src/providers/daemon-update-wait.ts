@@ -10,15 +10,21 @@
  * Settings' grey info lines), and a wait that is long reaches Walnut Health once
  * (core/hosts/daemon-update-wait-health.ts): a postponed update still waiting past the overdue
  * bound (daemon-update-behind.ts), or a skip that means something went wrong (WAIT_HEALTH) for more
- * than an hour. Never a skip the person chose (a host's setting, the switch that turns these updates
- * off), and never a steady fact of the host (a shared daemon that lacks nothing, a daemon Walnut
- * cannot update, no build for its system): those stay a grey line, an alarm would never clear.
+ * than an hour. A skip the person chose (a host's setting, the switch that turns these updates off)
+ * and a steady fact of the host (a shared daemon that lacks nothing, a daemon Walnut cannot update, no
+ * build for its system) stay a grey line for their own sake; but a host behind this server's build for
+ * a day (BEHIND_HEALTH_MS), whatever it waits for, reaches Health too (2026-12-03: home-pc, held by
+ * its setting, ran a build a week old and nothing said so). That item clears when the host runs the build.
  *
  * Since when: one clock per host, build and kind of wait (WAIT_CLOCKS), kept on disk with the other
  * update hold clocks (acp-upgrade-hold.ts), because every deploy restarts the leader. Within a kind
  * the reason may change (a busy host, then a cooldown) while the build still waits; a move into or
  * out of a skip the person chose, or a shared daemon kept, starts the clock again (a 3-day hold then
  * a short postpone is not a 3-day postpone). The update landing drops it.
+ *
+ * Behind since when: one more clock per host (behindSince), across builds and kinds of wait, started by the
+ * first wait and dropped only when the host runs the build (endUpdateWait) or leaves the config; a host not
+ * seen waiting for a day (away) starts it over, so a host back after a long absence gets its normal update first.
  */
 import type { NetUpdatePhase, NetUpdateSkip } from './daemon-net-update.js'
 import { dropHoldClocks, upgradeHoldClock } from './acp-upgrade-hold.js'
@@ -38,6 +44,8 @@ export interface DaemonUpdateWait {
   expected: string
   /** When the wait ends by itself, when that is known (the update gap: daemon-update-gap.ts). */
   until?: number
+  /** When the host first fell behind this server's build, across builds and kinds of wait (noteUpdateWait). */
+  behindSince?: number
 }
 
 /** What a skip says on the host's status; null: no wait to show (nothing to update, or not this path's host). */
@@ -116,6 +124,18 @@ export const WAIT_HEALTH: Record<DaemonUpdateWaitKind, number | null> = {
   'not-net': null, local: null, 'test-server': null, follower: null, 'no-build-version': null, current: null,
 }
 
+/**
+ * A host behind this server's build this long reaches Walnut Health whatever it waits for, the person's
+ * own hold and the host's steady facts included: an automatic update lands within hours (the 2 h gap,
+ * the 3 h bound), so a day behind is a host left behind, never one on its way.
+ */
+export const BEHIND_HEALTH_MS = 24 * 3600_000
+
+/** The host has been behind this server's build for BEHIND_HEALTH_MS or more. */
+export function updateBehindIsLong(w: Pick<DaemonUpdateWait, 'behindSince'>, now: number): boolean {
+  return w.behindSince !== undefined && now - w.behindSince >= BEHIND_HEALTH_MS
+}
+
 /** Long enough for Walnut Health. */
 export function updateWaitIsLong(w: Pick<DaemonUpdateWait, 'kind' | 'since'>, now: number): boolean {
   const after = WAIT_HEALTH[w.kind]
@@ -133,6 +153,8 @@ export const WAIT_CLOCKS: Record<DaemonUpdateWaitKind, 'own-choice' | 'shared' |
 /** A wait not seen again for this long (a host away a day) starts over. */
 const WAIT_STALE_MS = 24 * 3600_000
 const prefix = (host: string) => `update-wait:${host}:`
+/** The host's behind clock (its own prefix: a wait's dropHoldClocks never takes it; the colon keeps `home` apart from `home-pc`). */
+const behindKey = (host: string) => `update-behind:${host}:`
 /** Hosts whose wait ended (the update landed, or there was none to make) since their last wait. */
 const ended = new Set<string>()
 
@@ -142,12 +164,14 @@ export function noteUpdateWait(host: string, kind: DaemonUpdateWaitKind, why: st
   dropHoldClocks(prefix(host), key)
   ended.delete(host)
   const { heldMs } = upgradeHoldClock(key, true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
-  return { kind, why, since: now - heldMs, expected, ...(until ? { until } : {}) }
+  const behind = upgradeHoldClock(behindKey(host), true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
+  return { kind, why, since: now - heldMs, expected, ...(until ? { until } : {}), behindSince: now - behind.heldMs }
 }
 
 /** The host runs the build (its update landed, or there was none to make): no wait is left. */
 export function endUpdateWait(host: string): void {
   dropHoldClocks(prefix(host), '')
+  dropHoldClocks(behindKey(host), '')
   ended.add(host)
 }
 
@@ -159,5 +183,6 @@ export function updateWaitEnded(host: string): boolean {
 /** A host no longer listed (removed, turned off): its clocks go. */
 export function forgetUpdateWait(host: string): void {
   dropHoldClocks(prefix(host), '')
+  dropHoldClocks(behindKey(host), '')
   ended.delete(host)
 }

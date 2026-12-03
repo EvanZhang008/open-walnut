@@ -16,7 +16,7 @@ vi.mock('../../../src/core/notifications/store.js', () => ({
 }))
 
 import { RECOVER_AFTER_SWEEPS, _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitItem, daemonUpdateWaitKey, forgetDaemonUpdateWaits, noteDaemonUpdateWait } from '../../../src/core/hosts/daemon-update-wait-health.js'
-import { LONG_POSTPONE_MS, LONG_SKIP_MS, endUpdateWait, noteUpdateWait, type DaemonUpdateWait, type DaemonUpdateWaitKind } from '../../../src/providers/daemon-update-wait.js'
+import { BEHIND_HEALTH_MS, LONG_POSTPONE_MS, LONG_SKIP_MS, WAIT_CLOCKS, endUpdateWait, noteUpdateWait, type DaemonUpdateWait, type DaemonUpdateWaitKind } from '../../../src/providers/daemon-update-wait.js'
 import { audienceOf } from '../../../src/core/notifications/audience.js'
 import { setAcpUpgradeHoldFileForTest } from '../../../src/providers/acp-upgrade-hold.js'
 
@@ -79,13 +79,44 @@ describe('Walnut Health for an update that waits long', () => {
     await vi.waitFor(() => expect(recovered).toEqual([[daemonUpdateWaitKey('busybox')]]), { timeout: 10_000 })
   })
 
-  it('only a wait that means something went wrong reaches Health; the person\'s choice and the host\'s steady facts never do', async () => {
+  it('only a wait that means something went wrong reaches Health within a day of falling behind; the person\'s choice and the host\'s steady facts do not', async () => {
     const never: DaemonUpdateWaitKind[] = ['shared', 'unmanaged', 'old-daemon', 'platform-unknown', 'no-binary', 'held', 'turned-off', 'service-set']
     const raisedKinds: DaemonUpdateWaitKind[] = ['gave-up', 'contested', 'refused']
     for (const kind of [...never, ...raisedKinds]) noteDaemonUpdateWait(`h-${kind}`, { kind, why: 'why', since: T, expected: 'b' }, T + 50 * LONG_SKIP_MS)
     await vi.waitFor(() => expect(raised).toHaveLength(raisedKinds.length), { timeout: 10_000 })
     await settle()
     expect(raised.map((i) => i.host).sort()).toEqual(raisedKinds.map((k) => `h-${k}`).sort())
+  })
+
+  // 2026-12-03: home-pc, held by its setting (autofix: false), ran a week-old build and nothing said so.
+  it('class guard: a host a day behind reaches Health whatever it waits for, every kind of wait in the source included', async () => {
+    const kinds = Object.keys(WAIT_CLOCKS) as DaemonUpdateWaitKind[]
+    expect(kinds).toEqual(expect.arrayContaining(['held', 'turned-off', 'shared', 'no-binary', 'postponed']))
+    // Each wait itself started a minute ago (too short on its own): only the day behind raises it.
+    for (const kind of kinds) noteDaemonUpdateWait(`b-${kind}`, { kind, why: 'why', since: T + BEHIND_HEALTH_MS - 60_000, expected: 'b', behindSince: T }, T + BEHIND_HEALTH_MS)
+    await vi.waitFor(() => expect(raised).toHaveLength(kinds.length), { timeout: 10_000 })
+    expect(raised.map((i) => i.host).sort()).toEqual(kinds.map((k) => `b-${k}`).sort())
+  })
+
+  it('a host held by its setting: nothing before a day behind, then one item across new builds, recovered when it runs the build', async () => {
+    const held = (expected: string, since: number): DaemonUpdateWait => ({ kind: 'held', why: 'the host\'s setting says autofix: false, so it is updated only on request (host_daemon_update homebox)', since, expected, behindSince: T })
+    noteDaemonUpdateWait('homebox', held('b1', T), T + BEHIND_HEALTH_MS - 60_000)
+    await settle()
+    expect(raised).toEqual([])
+    noteDaemonUpdateWait('homebox', held('b1', T), T + BEHIND_HEALTH_MS)
+    await vi.waitFor(() => expect(raised).toHaveLength(1), { timeout: 10_000 })
+    const item = raised[0]!
+    expect(item.title).toBe('The daemon on homebox has been behind this Walnut\'s build for over a day')
+    expect(String(item.body)).toContain('host_daemon_update homebox updates it now and leaves its setting as it is')
+    expect(audienceOf(item as never)).toBe('health')
+    // A newer build of this server (its wait clock starts over): the same item, not a new one.
+    for (let i = 1; i <= 3; i++) noteDaemonUpdateWait('homebox', held(`b${i + 1}`, T + BEHIND_HEALTH_MS + i * 3600_000), T + BEHIND_HEALTH_MS + i * 3600_000)
+    await settle()
+    expect(raised).toHaveLength(1)
+    // Updated on request: it runs the build, and the item recovers at once.
+    endUpdateWait('homebox')
+    noteDaemonUpdateWait('homebox', null, T + 2 * BEHIND_HEALTH_MS)
+    await vi.waitFor(() => expect(recovered.at(-1)).toEqual([daemonUpdateWaitKey('homebox')]), { timeout: 10_000 })
   })
 
   it('a host removed from the config recovers its item and loses its clocks', async () => {

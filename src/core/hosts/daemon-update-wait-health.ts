@@ -1,10 +1,11 @@
 /**
  * A host's daemon update that has waited long (src/providers/daemon-update-wait.ts updateWaitIsLong:
- * postponed past the overdue bound, or a skip that means something went wrong for more than an hour;
- * never a skip the person chose or a steady fact of the host) is a Walnut Health item (audience.ts: an
+ * postponed past the overdue bound, or a skip that means something went wrong for more than an hour),
+ * and a host behind this server's build for a day whatever it waits for (updateBehindIsLong: the
+ * person's own hold and the host's steady facts too), is a Walnut Health item (audience.ts: an
  * operation error with no needsYou, never a popup), one per host. The minute sweep over every connected
  * host (host-down-gauge.ts) asks; the item is raised once per wait (the same build waiting since the
- * same time), not at every sweep. A host away is not asked (its link drops do not raise and recover
+ * same time; a host behind: since the same time, whichever build it waits for), not at every sweep. A host away is not asked (its link drops do not raise and recover
  * the item again and again).
  *
  * It recovers when the wait is really over: the update landed (endUpdateWait), the wait is one Health
@@ -17,7 +18,7 @@
  */
 import type { NewNotification } from '../notifications/store.js'
 import { healthConditions, hostLabel } from '../notifications/health-items.js'
-import { daemonUpdateWaitSentence, forgetUpdateWait, updateWaitEnded, updateWaitIsLong, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
+import { daemonUpdateWaitSentence, forgetUpdateWait, sinceTime, updateBehindIsLong, updateWaitEnded, updateWaitIsLong, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
 
 const conditions = healthConditions('daemon-update-wait')
 /** Sweeps in a row with no wait before the item recovers (the sweep runs every minute). */
@@ -32,14 +33,18 @@ export function daemonUpdateWaitKey(hostKey: string): string {
   return `daemon-update-wait:${hostKey}`
 }
 
-export function daemonUpdateWaitItem(hostKey: string, label: string, w: DaemonUpdateWait): NewNotification {
-  const sentence = daemonUpdateWaitSentence(label, w)
+/** `behind`: raised because the host is a day behind this server's build (updateBehindIsLong), not for the wait itself. */
+export function daemonUpdateWaitItem(hostKey: string, label: string, w: DaemonUpdateWait, behind = false, now: number = Date.now()): NewNotification {
+  const sentence = daemonUpdateWaitSentence(label, w, now)
+  const behindWords = behind && w.behindSince !== undefined
+    ? ` ${label} has run an older build than this Walnut's since ${sinceTime(w.behindSince, now)}; host_daemon_update ${hostKey} updates it now and leaves its setting as it is.`
+    : ''
   return {
     kind: 'operation-error',
     severity: 'warning',
-    title: `The daemon on ${label} still waits for its update`,
-    body: `${sentence}. Its sessions keep running on the daemon it has.`,
-    detail: `daemon update of ${hostKey} to ${w.expected} waits (${w.kind}) since ${new Date(w.since).toISOString()}: ${w.why}`,
+    title: behind ? `The daemon on ${label} has been behind this Walnut's build for over a day` : `The daemon on ${label} still waits for its update`,
+    body: `${sentence}.${behindWords} Its sessions keep running on the daemon it has.`,
+    detail: `daemon update of ${hostKey} to ${w.expected} waits (${w.kind}) since ${new Date(w.since).toISOString()}${w.behindSince !== undefined ? `, behind since ${new Date(w.behindSince).toISOString()}` : ''}: ${w.why}`,
     dedupKey: daemonUpdateWaitKey(hostKey),
     recoveryKey: daemonUpdateWaitKey(hostKey),
     category: 'Sessions',
@@ -55,11 +60,14 @@ function recover(hostKey: string): void {
 /** The host's update wait as it is now (null: none), at each sweep of a connected host. */
 export function noteDaemonUpdateWait(hostKey: string, wait: DaemonUpdateWait | null | undefined, now: number = Date.now()): void {
   const was = hosts.get(hostKey)
-  if (wait && updateWaitIsLong(wait, now)) {
-    const tag = `${wait.expected}@${wait.since}`
+  const long = !!wait && updateWaitIsLong(wait, now)
+  const behind = !long && !!wait && updateBehindIsLong(wait, now)
+  if (wait && (long || behind)) {
+    // A host behind is raised once for as long as it stays behind: each new build it waits for is no new item.
+    const tag = long ? `${wait.expected}@${wait.since}` : `behind@${wait.behindSince}`
     if (was && was !== 'clear' && was.tag === tag) { was.misses = 0; return }
     hosts.set(hostKey, { tag, misses: 0 })
-    void conditions.raise(daemonUpdateWaitKey(hostKey), async () => daemonUpdateWaitItem(hostKey, await hostLabel(hostKey), wait))
+    void conditions.raise(daemonUpdateWaitKey(hostKey), async () => daemonUpdateWaitItem(hostKey, await hostLabel(hostKey), wait, behind, now))
     return
   }
   if (was === 'clear') return
