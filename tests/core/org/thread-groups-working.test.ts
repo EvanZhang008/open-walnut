@@ -197,6 +197,15 @@ describe('a thread with tasks that says new or working (switch on)', () => {
     expect(threadGroupOf(handed2(), false, NOW, new Set([lead]))).toBe('waiting')
   })
 
+  it('a thread whose only task is completed or deleted reads Waiting (no_one_working): nothing is left to back it', () => {
+    on(true)
+    const only = th({ state: 'working', tasks: ['t-1'] })
+    expect(threadGroupWhy(only, false, NOW, workingTaskIds([task('t-1', 'working', 'COMPLETE')]), asLead)).toEqual({ group: 'waiting', why: 'no_one_working' })
+    // Deleted: the task is not in the list at all, so no task is working.
+    expect(threadGroupWhy(only, false, NOW, workingTaskIds([task('t-9', 'working')]), asLead)).toEqual({ group: 'waiting', why: 'no_one_working' })
+    expect(threadGroupWhy(below({ state: 'working' }), false, NOW, workingTaskIds([]), asLead)).toEqual({ group: 'waiting', why: 'no_one_working' })
+  })
+
   it('a lead in a turn backs nothing: its thread with both tasks parked is Waiting', () => {
     on(true)
     expect(asLead).toBeUndefined()

@@ -38,7 +38,7 @@ type Row = OrgThread & { group?: string; atWork?: true; owner?: { task_id: strin
 const list = async (): Promise<Row[]> => ((await (await fetch(`${base}/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads: Row[] }).threads
 const one = async (id: string): Promise<Row> => ((await (await fetch(`${base}/api/v1/tasks/${ids.lead}/threads/${id}`)).json()) as { thread: Row }).thread
 const setSwitch = async (on: boolean) => {
-  const res = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { brief_off: true, threads_working_by_task: on } }) })
+  const res = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { brief_off: true, threads_pop_up: true, threads_working_by_task: on } }) })
   expect(res.status).toBe(200)
 }
 /** A task reads Working while its stored status says so; the task store's own row, as the route reads it. */
@@ -120,6 +120,22 @@ describe('the group and atWork fields of a thread', () => {
     expect(t.group).toBe('waiting')
     expect((await one('th-a00002')).group).toBe('waiting')
     await work(ids.lead, 'waiting')
+  })
+
+  it('the single read of a thread that moved to another lead: its group is judged over that thread alone, by the same rule', async () => {
+    const other = (await ensureProjectLead('Meadow')).id
+    const at = iso(HOUR)
+    const moved = (id: string, task: string) => thread(id, 'working', { tasks: [task] })
+    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${other}.json`), JSON.stringify({ version: 1, taskId: other, threads: [moved('th-a00006', ids.busy), moved('th-a00007', ids.parked1)] }))
+    // Here only a closed pointer is left, saying where each went.
+    const pointer = (id: string) => thread(id, 'working', { closed: { how: 'dropped', at, by: 'human' }, movedTo: { task: other, title: 'Meadow', at, by: 'human', kind: 'hand' } } as Partial<OrgThread>)
+    const mine = JSON.parse(await fs.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${ids.lead}.json`), 'utf8')) as { threads: OrgThread[] }
+    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${ids.lead}.json`), JSON.stringify({ ...mine, threads: [...mine.threads, pointer('th-a00006'), pointer('th-a00007')] }))
+    const backed = await one('th-a00006')
+    expect([backed.owner?.task_id, backed.group, backed.atWork]).toEqual([other, 'working', true])
+    const stale = await one('th-a00007')
+    expect([stale.owner?.task_id, stale.group]).toEqual([other, 'waiting'])
+    expect(stale).not.toHaveProperty('atWork')
   })
 
   it('a thread whose decision a task asks carries askedIn, and waits here (the v1 answers already carry it)', async () => {
