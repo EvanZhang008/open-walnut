@@ -92,7 +92,7 @@ check merge a pair it read as one matter twice (below, under threads_audit). One
 alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
 `threads_close_settled` (a thread with nothing left for him closes by itself; below), and
 `threads_done_group` (finished threads in their own folded group; below, under threads_close_settled).
-`threads_working_by_task` (2026-12-03: a thread whose task is working is In progress, not Waiting; below).
+`threads_working_by_task` (2026-12-03: a thread whose task is working is Working, not Waiting; below).
 `threads_one_matter` (2026-11-30, its own switch too): the reply that answers his message joins it
 to the thread of its subject (below). Two more, each its own switch for the same reason:
 `threads_card_check` (a card a node opens is checked against the cards of its matter as it is made)
@@ -626,8 +626,8 @@ list agree: the thread is in its folded Waiting section there, never counted. Te
 
 ### threads_working_by_task
 
-A thread whose task is working is In progress (2026-12-03, the user, paraphrased: a lead's Threads
-showed no In progress group while its header said four were working, because every thread a lead
+A thread whose task is working is Working (2026-12-03, the user, paraphrased: a lead's Threads
+showed no Working group while its header said four were working, because every thread a lead
 handed to a task went to Waiting; those are being worked on, and Waiting is for what waits on
 something outside, on a time or on him). With the switch on, `threadGroupOf` (`thread-groups.ts`)
 takes the tasks he reads as Working now (`workingTaskIds` in `thread-at-work.ts`, from `userStateOf`,
@@ -637,7 +637,7 @@ its tasks (`owner.task_id`, `tasks`) is in that set:
 | Thread | Before | With the switch on |
 |---|---|---|
 | a thread handed to a task, pending | Waiting | Working while a task of it works; Waiting once it parks, finishes, or it has none |
-| a thread of a task below, not listed for him, `new` or `working` | Waiting | Working |
+| a thread of a task below, not listed for him, `new` or `working` | Waiting | Working, whatever its task's status is now: the thread's own state is the task's word that it is at work, and a finished task's old cards are closed by the sweep |
 | the same, `pending` or `answered` | Waiting | Working while its task works, else Waiting |
 | the same, `needs` and not listed (his reply is on its way) | Waiting | Waiting |
 | an answered thread he already read (not listed) | Waiting | Working while its task works, else Waiting |

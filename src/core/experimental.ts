@@ -439,9 +439,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_working_by_task',
-    name: 'A thread whose task is working is In progress',
-    description: 'A thread you handed to a task, and the thread of a task below, is drawn under In progress while that task is working now, instead of under Waiting. It stays under Waiting when the task is parked, waiting on something outside or finished, when you snoozed it, when its decision is asked in a task, or when it was placed in Waiting after you acknowledged it. Counts of what needs you do not change. Off: every thread that was handed to a task stays under Waiting, as before.',
-    summary: 'A thread whose task is working now is drawn under In progress; only what really waits stays under Waiting.',
+    name: 'A thread is Working while its task works',
+    description: 'A thread you handed to a task, and the thread of a task below, is drawn under Working while that task is working now, instead of under Waiting. It stays under Waiting when the task is parked, waiting on something outside or finished, when you snoozed it, when its decision is asked in a task, or when it was placed in Waiting after you acknowledged it. Counts of what needs you do not change. Off: every thread that was handed to a task stays under Waiting, as before.',
+    summary: 'A thread whose task is working now is drawn under Working; only what really waits stays under Waiting.',
     default: false,
   },
   {
