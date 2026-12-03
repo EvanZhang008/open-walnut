@@ -24,8 +24,8 @@ export interface RunStartDeps {
   sessionsForTask(taskId: string): Promise<SessionRecord[]>;
   getTask(taskId: string): Promise<Task | null>;
   findRun?(jobId: string, runAt: string): Promise<Task | null>;
-  /** The task of a run made under session id `sid` (its start record names it, or its wait for a slot does). */
-  findRunBySession?(sid: string): Promise<Task | null>;
+  /** The tasks of runs made under these session ids (a start record names one, or a wait for a slot does), in one read. */
+  findRunBySession?(sids: readonly string[]): Promise<Map<string, Task>>;
   writeStart(taskId: string, start: RoutineStart): Promise<void>;
   failClaimedStart?(taskId: string, expected: RoutineStart, error: string): Promise<boolean>;
   /** Mark an attempt's never-spawned record failed, so the task is free for the retry. */
@@ -213,9 +213,14 @@ export function defaultRunStartDeps(): RunStartDeps {
       const { listTasks } = await import('../task-manager.js');
       return (await listTasks()).find((t) => t.routine_start?.job_id === jobId && t.routine_start.run_at === runAt) ?? null;
     },
-    async findRunBySession(sid) {
+    async findRunBySession(sids) {
       const { listTasks } = await import('../task-manager.js');
-      return (await listTasks()).find((t) => t.routine_start?.session_id === sid || t.start_queue?.routine_session_id === sid) ?? null;
+      const want = new Set(sids);
+      const out = new Map<string, Task>();
+      for (const t of await listTasks()) {
+        for (const sid of [t.routine_start?.session_id, t.start_queue?.routine_session_id]) if (sid && want.has(sid) && !out.has(sid)) out.set(sid, t);
+      }
+      return out;
     },
     async writeStart(taskId, start) {
       const { updateTaskRaw } = await import('../task-manager.js');

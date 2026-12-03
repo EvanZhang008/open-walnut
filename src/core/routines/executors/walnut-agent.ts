@@ -10,18 +10,18 @@
 
 import type { CronJob, ExecutorRunContext } from '../../cron/types.js';
 import type { ExecutorDefinition } from '../types.js';
-import { triggerRunSessionId } from '../routine-run-ids.js';
 
 export type WalnutAgentExecutorDeps = {
   /**
-   * `sessionId`: a trigger fire's own session id under the leader switch's takeover (routine-run-ids.ts
-   * triggerRunSessionId): the run launches under it, and a run made under it already is that run (`ranAlready`).
+   * `onceKey`: a trigger fire's message id under the leader switch's takeover (run-start.ts RoutineRunInput.onceKey): the
+   * run launches under the fire's own session ids, and a run made under one already is that run.
    */
-  runIsolatedAgentJob: (params: { job: CronJob; message: string; markSent?: ExecutorRunContext['markSent']; sessionId?: string }) => Promise<{
+  runIsolatedAgentJob: (params: { job: CronJob; message: string; markSent?: ExecutorRunContext['markSent']; onceKey?: string }) => Promise<{
     status: 'ok' | 'error';
     summary?: string;
     error?: string;
     ranAlready?: true;
+    followed?: true;
   }>;
 };
 
@@ -69,7 +69,7 @@ export function createWalnutAgentExecutor(deps: WalnutAgentExecutorDeps): Execut
       // The session's launch marks the run sent (cron/sent-run.ts markSent).
       return await deps.runIsolatedAgentJob({
         job, message, ...(ctx?.markSent ? { markSent: ctx.markSent } : {}),
-        ...(ctx?.onceById && ctx.messageId ? { sessionId: triggerRunSessionId(ctx.messageId) } : {}),
+        ...(ctx?.onceById && ctx.messageId ? { onceKey: ctx.messageId } : {}),
       });
     },
   };

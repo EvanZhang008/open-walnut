@@ -26,7 +26,6 @@ import type { CronJob } from '../../cron/types.js';
 import { clearHostGateNotices, noteHostGateRefusal, resetHostGateNotices } from '../host-gate-notice.js';
 import { routineLaunchPlacement, routinePlacementOf } from '../run-placement.js';
 import { clockTime, pointInTime } from '../../time-words.js';
-import { triggerRunSessionId } from '../routine-run-ids.js';
 
 /** How a refused run tells the human (a cron notification by default; a seam for tests). */
 export interface RoutineGateNotify {
@@ -274,9 +273,9 @@ export function createClaudeCodeExecutor(opts: { notify?: RoutineGateNotify; sta
           },
           // Its task made and its session starting: the run's work is out (cron/sent-run.ts markSent).
           ...(ctx?.markSent ? { onLaunched: ctx.markSent } : {}),
-          // A trigger fire under the leader switch's takeover launches under its own session id, so a fire delivered
+          // A trigger fire under the leader switch's takeover launches under its own session ids, so a fire delivered
           // again (here or after a takeover) finds the run it made and launches nothing twice (run-start.ts).
-          ...(ctx?.onceById && ctx.messageId ? { sessionId: triggerRunSessionId(ctx.messageId) } : {}),
+          ...(ctx?.onceById && ctx.messageId ? { onceKey: ctx.messageId } : {}),
         });
       } catch (err) {
         // The host gate refused (host-start-gate.ts): the run fails with the
@@ -290,10 +289,12 @@ export function createClaudeCodeExecutor(opts: { notify?: RoutineGateNotify; sta
       // The task id stays in the summary: a later verdict on this run finds its row by it.
       const actual = started.launch ?? config;
       const where = `${actual.cwd}${actual.host ? ` @ ${actual.host}` : ''}`;
-      if (started.ranAlready) {
+      if (started.ranAlready || started.followed) {
         return {
-          status: 'ok', ranAlready: true,
-          summary: `This fire ran already: task ${started.task.id} was started for it (${where}); nothing was started again`,
+          status: 'ok', ...(started.ranAlready ? { ranAlready: true as const } : { followed: true as const }),
+          summary: started.ranAlready
+            ? `This fire ran already: task ${started.task.id} was started for it (${where}); nothing was started again`
+            : `This fire's run was begun already (task ${started.task.id}, ${where}): its start is followed here, nothing was started again`,
           ...(started.sessionId ? { delivered: { sessionId: started.sessionId } } : {}),
         };
       }

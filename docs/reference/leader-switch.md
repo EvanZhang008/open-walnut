@@ -3089,18 +3089,21 @@ the same way). Every executor keeps the id once, and a fire in doubt is delivere
 | Executor | How a fire is kept once by its message id |
 |---|---|
 | `session`, into a session | the session queue's record of the id (above) |
-| `session`, a task with no session | the launch takes the fire's own session id (`routine-run-ids.ts triggerRunSessionId`, derived from the message id alone, the same on every machine), whose record is written before the spawn and rides the copy; that session here means it ran. An engine that issues its own ids (ACP) takes none: the queue's record of the id, written once the launch is accepted |
+| `session`, a task with no session | the launch takes the first free one of the fire's own session ids (`routine-run-ids.ts triggerRunSessionIds`, 4 ids derived from the message id alone, the same on every machine), whose record is written before the spawn and rides the copy. Each id is read in turn: a session under it that started means it ran (nothing launched); one waiting in the task's start queue is followed; one recorded and not started yet is tried again (a retryable error, never a second launch; a record whose spawn never came is closed once nothing runs it, `orphan_no_pid` from the health monitor, after its 2 minute grace for a local one, and then counts as failed); one that never ran gives its id up and the next is read. Past the 4th the fire is not launched again. An engine that issues its own ids (ACP) takes none: the queue's record of the id, written once the launch is accepted |
 | `main-agent` | into the Main task's queue by the id, in both wake modes (with the takeover off, a next-cycle fire is queued for the agent as before); no second notification for a fire in doubt |
-| `claude-code`, `walnut-agent` | the run launches under the fire's own session id (`run-start.ts RoutineRunInput.sessionId`): a session or task under that id here is that run, nothing launches again; and the id's record, written once the run went out |
+| `claude-code`, `walnut-agent` | the run goes by the fire's message id (`run-start.ts RoutineRunInput.onceKey`) and launches under the first free one of the fire's own session ids: a run under an id that started here is that run (nothing launches again); one still starting, or waiting in the task's start queue, is followed here (its start record is written when the copy cut before it, and its watch decides it, with the usual one retry on the same task); one that failed gives its id up for the next; and the id's record, written once the run went out |
 | `watcher`, `router`, any other | the id's record (`trigger-events.ts fireDelivery`): checked before the run, written once it went out |
 
 The id's record is written after the work went out, so a run cut between the two (the machine killed in that moment)
 can go once more. A `watcher` run is a model turn whose outcomes (tasks, notes, messages) keep no id of their own: a
 run the old leader had not finished when the copy was taken may repeat what it did, and the Health line says so. A
-fire found run already raises a line that says it had run (nothing sent twice). What `walnut leader status` lists
-follows what happened: an op delivered again here (`cache/leader-op-redelivered.json`, leader data, at most 1000)
-is under `redeliveredOps`, with the op it went on under and whether it was delivered again, found run already or set
-aside (its target took nothing, as Main with the org off), never under `unresolvedOps` (never sent again). A
+fire found run already raises a line that says it had run (nothing sent twice), and one whose run is still starting
+says it is followed. What `walnut leader status` lists follows what happened: an op delivered again here
+(`cache/leader-op-redelivered.json`, leader data, at most 1000) is under `redeliveredOps`, with the op it went on
+under and whether it was delivered again, found run already, followed or set aside (its target took nothing, as
+Main with the org off); a trigger fire's op not delivered again yet (a routine of this home's, by its op id) is
+under `triggerFiresToGoAgain` (it goes again by its message id when its daemon replays it or its kept copy is
+tried); only the other ops are under `unresolvedOps` (never sent again, check by hand). A
 try that failed before its work was out is reported not sent, and the next try takes the fire's next op id (`#2`,
 `#3`, ...; a kept fire's copy names its next one, `opTry`), so a failing delivery is still retried, here or on the new
 leader. A try whose work may be out (its 2 minute deadline passed, its message still being stored) reports nothing:

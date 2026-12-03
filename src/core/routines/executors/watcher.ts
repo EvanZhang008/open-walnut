@@ -287,7 +287,7 @@ export function createWatcherExecutor(deps: WatcherExecutorDeps = {}): ExecutorD
         // Not an error: a test server / WALNUT_DISABLE_BACKGROUND_AI box is
         // supposed to hold unprompted model calls. Say so in the summary rather
         // than recording a failure that would engage the error backoff.
-        return { status: 'ok', summary: 'skipped — background model calls are disabled here' };
+        return { status: 'ok', skipped: true, summary: 'skipped — background model calls are disabled here' };
       }
 
       const now = nowMs();

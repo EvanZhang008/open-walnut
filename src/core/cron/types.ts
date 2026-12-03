@@ -196,6 +196,10 @@ export type ExecutorRunResult = {
    * session queue took the id, or its launch's session or run is here. Nothing was sent now.
    */
   ranAlready?: true;
+  /** A trigger fire whose run was found begun already and still starting: followed there, nothing launched now. */
+  followed?: true;
+  /** The executor did nothing by its own rule (background model calls are off here): not a run of the fire. */
+  skipped?: true;
 };
 
 /**
@@ -633,16 +637,17 @@ export type CronServiceDeps = {
   broadcastCronNotification: (text: string, jobName: string, opts?: { agentWillRespond?: boolean }) => Promise<void>;
   queueCronNotificationForAgent?: (text: string, jobName: string) => void;
   /** Deliver to the main agent: the CURRENT Main task (routines/main-target.ts). `job` names the run. */
-  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: CronJob, ctx?: ExecutorRunContext) => Promise<void | { setAside?: true; ranAlready?: true }>;
+  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: CronJob, ctx?: ExecutorRunContext) => Promise<void | { setAside?: true; ranAlready?: true; followed?: true }>;
   /**
-   * `markSent`: called when the run's session is launched (ExecutorRunContext.markSent). `sessionId`: a trigger fire's
-   * own session id under the leader switch's takeover (run-start.ts RoutineRunInput.sessionId).
+   * `markSent`: called when the run's session is launched (ExecutorRunContext.markSent). `onceKey`: a trigger fire's
+   * message id under the leader switch's takeover (run-start.ts RoutineRunInput.onceKey).
    */
-  runIsolatedAgentJob: (params: { job: CronJob; message: string; markSent?: ExecutorRunContext['markSent']; sessionId?: string }) => Promise<{
+  runIsolatedAgentJob: (params: { job: CronJob; message: string; markSent?: ExecutorRunContext['markSent']; onceKey?: string }) => Promise<{
     status: 'ok' | 'error';
     summary?: string;
     error?: string;
     ranAlready?: true;
+    followed?: true;
   }>;
   /**
    * Routines layer: dispatch a due job to its registered executor. When

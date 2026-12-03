@@ -506,7 +506,8 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
       return { status: 'ok' as const, ranAlready: true as const, summary: 'This fire ran already (its message id was taken once): nothing was run again' };
     }
     const result = await runExecutor(job, job.executor, message, ctx);
-    if (result.status === 'ok' && !result.ranAlready) {
+    // A run that did nothing by its executor's own rule (background model calls off here) is no run of the fire.
+    if (result.status === 'ok' && !result.ranAlready && !result.skipped) {
       await queue.noteTakenOnce(messageId).catch((err) => log.cron.error('trigger fire: its message id could not be recorded as taken once, so a replay may run it again', {
         host, jobId: job.id, messageId, error: err instanceof Error ? err.message : String(err),
       }));

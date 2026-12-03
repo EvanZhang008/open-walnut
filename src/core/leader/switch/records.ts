@@ -413,10 +413,11 @@ export function readUnresolvedOps(home: string): OpEntry[] {
  * leader-op-redelivered.json, leader data, so a copy carries it): a trigger fire the previous machine began and left no
  * result for, delivered again by its message id (cron/trigger-apply.ts). The witnesses still hold the first op with no
  * outcome; what a person reads (leaderOpsView) lists it as delivered again, never as "never sent again".
- * `outcome`: 'delivered-again' (sent again by its id), 'ran-already' (its id showed it ran: nothing sent),
- * 'set-aside' (its target took nothing, as the org being off). At most REDELIVERED_KEPT, the oldest dropped first.
+ * `outcome`: 'delivered-again' (sent again by its id), 'ran-already' (its id showed it ran: nothing sent), 'followed'
+ * (its run was begun and is still starting: its start is followed, nothing new launched), 'set-aside' (its target took
+ * nothing, as the org being off). At most REDELIVERED_KEPT, the oldest dropped first.
  */
-export interface RedeliveredOp { id: string; as: string; trigger: string; by?: string; at: string; outcome: 'delivered-again' | 'ran-already' | 'set-aside' }
+export interface RedeliveredOp { id: string; as: string; trigger: string; by?: string; at: string; outcome: 'delivered-again' | 'ran-already' | 'followed' | 'set-aside' }
 
 export const REDELIVERED_KEPT = 1_000
 
@@ -438,13 +439,42 @@ export function noteRedeliveredOps(home: string, ops: RedeliveredOp[]): void {
 
 /**
  * Outward ops as a person reads them (`walnut leader status`, the switch's last lines): those with no outcome that
- * nothing went on with (never sent again, check by hand), and those a sender here delivered again under a new op.
+ * nothing goes on with (never sent again, check by hand); a trigger fire's op not delivered again yet (it is, by its
+ * message id, when its daemon replays it or its kept copy is tried: cron/trigger-apply.ts); and those a sender here
+ * went on with under a new op. A trigger fire's op is `<routine id>:<epoch>:<seq>` (cron/trigger-apply.ts
+ * triggerFireOpId) of a routine in this home's cron-jobs.json.
  */
-export function leaderOpsView(home: string): { unresolvedOps: OpEntry[]; redeliveredOps: RedeliveredOp[] } {
+export function leaderOpsView(home: string): { unresolvedOps: OpEntry[]; triggerFiresToGoAgain: OpEntry[]; redeliveredOps: RedeliveredOp[] } {
   const again = new Map(readRedeliveredOps(home).map((o) => [o.id, o]))
+  const routines = routineIdsIn(home)
+  const isFire = (id: string): boolean => {
+    const m = /^(.+):([^:]*):(\d+)(?:#\d+)?$/.exec(id)
+    return !!m && routines.has(m[1]!)
+  }
   const unresolved = readUnresolvedOps(home)
   return {
-    unresolvedOps: unresolved.filter((o) => !again.has(o.id)),
+    unresolvedOps: unresolved.filter((o) => !again.has(o.id) && !isFire(o.id)),
+    triggerFiresToGoAgain: unresolved.filter((o) => !again.has(o.id) && isFire(o.id)),
     redeliveredOps: unresolved.flatMap((o) => (again.has(o.id) ? [again.get(o.id)!] : [])),
   }
+}
+
+/** The ids of this home's routines and triggers (cron-jobs.json), empty when it cannot be read. */
+function routineIdsIn(home: string): Set<string> {
+  const r = readJson<{ jobs?: Array<{ id?: unknown }> }>(path.join(home, 'cron-jobs.json'))
+  return new Set((Array.isArray(r?.jobs) ? r!.jobs : []).flatMap((j) => (typeof j?.id === 'string' ? [j.id] : [])))
+}
+
+/** One line per outcome of the ops delivered again here (leaderOpsView), in words. */
+export function redeliveredWords(ops: readonly RedeliveredOp[]): string[] {
+  const words: Record<RedeliveredOp['outcome'], string> = {
+    'delivered-again': 'Trigger fires an earlier leader began and left no result for, delivered again here by their message id',
+    'ran-already': 'Trigger fires an earlier leader began and left no result for, found run already by their message id (nothing sent again)',
+    followed: 'Trigger fires an earlier leader began and left no result for, whose run is still starting (followed here, nothing new started)',
+    'set-aside': 'Trigger fires an earlier leader began and left no result for, set aside here (their target took nothing)',
+  }
+  return (Object.keys(words) as RedeliveredOp['outcome'][]).flatMap((k) => {
+    const of = ops.filter((o) => o.outcome === k)
+    return of.length ? [`${words[k]}: ${of.map((o) => `${o.id} as ${o.as}`).join(', ')}`] : []
+  })
 }

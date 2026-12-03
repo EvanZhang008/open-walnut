@@ -23,7 +23,7 @@ import { WALNUT_HOME } from '../../../constants.js';
 import { log } from '../../../logging/index.js';
 import type { ExecutorDefinition, ExecutorRunResult } from '../types.js';
 import type { CronJob, ExecutorRunContext } from '../../cron/types.js';
-import { routineRunIdsOf, triggerRunSessionId } from '../routine-run-ids.js';
+import { routineRunIdsOf, triggerRunSessionIds } from '../routine-run-ids.js';
 import { parseWalnutMessage, sessionHandle } from '../../peers/walnut-message-tag.js';
 import { buildScheduledSessionMessage } from '../trigger-envelope.js';
 import {
@@ -59,7 +59,7 @@ export interface SessionDelivery {
    * the queue takes the id once, ever (session-message-queue.ts enqueueMessage), not only while queued.
    */
   sendToSession(sessionId: string, message: string, taskId: string, opts?: { messageId?: string; onStored?: () => void; stillWanted?: () => boolean; onceById?: true }): Promise<void>;
-  getTask(taskId: string): Promise<{ id: string; cwd?: string; phase?: string; transferred_to?: string; org_role?: string } | null>;
+  getTask(taskId: string): Promise<{ id: string; cwd?: string; phase?: string; transferred_to?: string; org_role?: string; start_queue?: { routine_session_id?: string } | null } | null>;
   /**
    * When `id` is a session id rather than a task id: its task ('' = a session
    * with no task). Undefined = no such session.
@@ -71,8 +71,11 @@ export interface SessionDelivery {
    * issues its own ids reports nothing, and the executor waits for the record.
    */
   startSession(params: { message: string; taskId: string; cwd: string; host?: string; title?: string; jobId?: string; sessionId?: string }): Promise<{ sessionId?: string; queued?: true } | void>;
-  /** Whether a session record of this id exists (a trigger fire's own session, routine-run-ids.ts triggerRunSessionId). */
-  hasSession?(sessionId: string): Promise<boolean>;
+  /**
+   * What the record of session `sessionId` says of its start (run-start.ts startVerdictOf), or null when there is no
+   * record: a trigger fire's own session (routine-run-ids.ts triggerRunSessionIds).
+   */
+  sessionStart?(sessionId: string): Promise<'started' | 'failed' | 'pending' | null>;
   /** Whether the session queue took this message id once already (session-message-queue.ts takenOnce). */
   takenOnce?(messageId: string): Promise<boolean>;
   /**
@@ -126,9 +129,12 @@ function defaultDelivery(): SessionDelivery {
         ...(opts?.onceById ? { onceById: true as const } : {}),
       });
     },
-    async hasSession(sessionId) {
+    async sessionStart(sessionId) {
       const { getSessionByClaudeId } = await import('../../session-tracker.js');
-      return !!(await getSessionByClaudeId(sessionId));
+      const rec = await getSessionByClaudeId(sessionId);
+      if (!rec) return null;
+      const { startVerdictOf } = await import('../run-start.js');
+      return startVerdictOf(rec).kind;
     },
     async takenOnce(messageId) {
       const { takenOnce } = await import('../../session-message-queue.js');
@@ -345,14 +351,28 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
     }
     const envelope = envelopeFor(job, message, config.prompt);
 
-    // A trigger fire taken once by its id (the leader switch's takeover on) launches under its own session id
-    // (routine-run-ids.ts triggerRunSessionId). That session here means the fire went out already, by this machine or
-    // the one before (session records ride the standby copy): nothing is sent or launched again.
-    const onceSid = ctx?.onceById && ctx.messageId ? triggerRunSessionId(ctx.messageId) : undefined;
-    if (onceSid && await delivery.hasSession?.(onceSid)) {
-      void ctx?.markSent?.({ sessionId: onceSid, summary: 'ran already' });
-      log.cron.info('trigger fire ran already: its own session is here', { jobId: job.id, taskId, sessionId: onceSid });
-      return { status: 'ok', ranAlready: true, summary: `This fire ran already: session ${onceSid} was started for it`, delivered: { sessionId: onceSid } };
+    // A trigger fire taken once by its id (the leader switch's takeover on) launches under its own session ids
+    // (routine-run-ids.ts triggerRunSessionIds). A session under one of them here means the fire went out already, by
+    // this machine or the one before (session records ride the standby copy): nothing is sent or launched again. One
+    // seeded and not started yet is waited for (the fire is tried again); one that never ran gives its id up.
+    let onceSid: string | undefined;
+    if (ctx?.onceById && ctx.messageId) {
+      for (const sid of triggerRunSessionIds(ctx.messageId)) {
+        const waiting = aimed?.start_queue?.routine_session_id === sid;
+        const start = waiting ? null : await delivery.sessionStart?.(sid) ?? null;
+        if (!waiting && start === null) { onceSid = sid; break; }
+        if (waiting || start === 'started') {
+          void ctx.markSent?.({ ...(waiting ? {} : { sessionId: sid }), summary: 'ran already' });
+          log.cron.info('trigger fire ran already: its own session is here', { jobId: job.id, taskId, sessionId: sid, waiting });
+          return waiting
+            ? { status: 'ok', followed: true, summary: `This fire's session waits for a free slot on task ${taskId}: nothing was started again` }
+            : { status: 'ok', ranAlready: true, summary: `This fire ran already: session ${sid} was started for it`, delivered: { sessionId: sid } };
+        }
+        if (start === 'pending') {
+          return { status: 'error', retryable: true, error: `this fire's session ${sid} is recorded and has not confirmed its start yet: it is tried again, never launched twice` };
+        }
+      }
+      if (!onceSid) return { status: 'error', error: 'this fire\'s session did not start under any of its own session ids: it is not launched again' };
     }
 
     const sessions = await delivery.sessionsForTask(taskId);

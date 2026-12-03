@@ -13,6 +13,7 @@
 import { describe, it, expect } from 'vitest';
 import { RoutineRunStarter, startVerdictOf, _runStartWatchesForTesting, type RunStartTimings } from '../../../src/core/routines/run-start.js';
 import type { RunStartDeps } from '../../../src/core/routines/run-start-deps.js';
+import { triggerRunSessionIds } from '../../../src/core/routines/routine-run-ids.js';
 import type { RoutineLaunch, RoutineStart, SessionRecord, Task } from '../../../src/core/types.js';
 
 const T0 = Date.parse('2026-10-26T16:17:36.000Z');
@@ -429,47 +430,75 @@ describe('startVerdictOf', () => {
 });
 
 /**
- * A trigger fire's run with the leader switch's automatic takeover on (run-start.ts RoutineRunInput.sessionId): its
- * session id is derived from the fire's message id (routine-run-ids.ts triggerRunSessionId), the same on every machine.
- * Its record is written before the spawn (quick-start.ts), and the session records ride the standby copy, so a fire the
- * previous machine began, delivered again here, finds that session and launches nothing a second time.
+ * A trigger fire's run with the leader switch's automatic takeover on (run-start.ts RoutineRunInput.onceKey): its session
+ * ids are derived from the fire's message id (routine-run-ids.ts triggerRunSessionIds), the same on every machine. Its
+ * record is written before the spawn (quick-start.ts), and the records ride the standby copy, so a fire the previous
+ * machine began, delivered again here, finds the run it made and launches nothing a second time.
  */
-describe('a trigger fire\'s run under the takeover: one session per fire', () => {
-  const SID = '0f1e2d3c-4b5a-4987-a654-3210fedcba98';
+describe('a trigger fire\'s run under the takeover: one run per fire', () => {
+  const FIRE_MESSAGE_ID = 'qm-trigger-f0011223344556677889a'
+  const IDS = triggerRunSessionIds(FIRE_MESSAGE_ID)
+  const start = (w: World, runAtMs = T0, deps = w.deps()) => new RoutineRunStarter(deps, TIMINGS).start({ job: JOB, runAtMs, launch: LAUNCH, onceKey: FIRE_MESSAGE_ID })
+  const settled = () => Promise.all([..._runStartWatchesForTesting().values()])
 
-  it('the launch takes the fire\'s own session id', async () => {
-    const w = new World();
-    const started = await new RoutineRunStarter(w.deps(), TIMINGS).start({ job: JOB, runAtMs: T0, launch: LAUNCH, sessionId: SID });
-    await Promise.all([..._runStartWatchesForTesting().values()]);
-    expect(w.launches).toHaveLength(1);
-    expect(w.launches[0].preassignedSessionId).toBe(SID);
-    expect(started).toMatchObject({ sessionId: SID, confirmed: true });
-  });
+  it('the launch takes the fire\'s first own session id', async () => {
+    const w = new World()
+    const started = await start(w)
+    await settled()
+    expect(w.launches).toHaveLength(1)
+    expect(w.launches[0].preassignedSessionId).toBe(IDS[0])
+    expect(started).toMatchObject({ sessionId: IDS[0], confirmed: true })
+  })
 
-  it('delivered again (another try, another dispatch time), it finds the session and launches nothing', async () => {
-    const w = new World();
-    await new RoutineRunStarter(w.deps(), TIMINGS).start({ job: JOB, runAtMs: T0, launch: LAUNCH, sessionId: SID });
-    await Promise.all([..._runStartWatchesForTesting().values()]);
-    const again = await new RoutineRunStarter(w.deps(), TIMINGS).start({ job: JOB, runAtMs: T0 + 90_000, launch: LAUNCH, sessionId: SID });
-    expect(w.launches).toHaveLength(1);
-    expect(again).toMatchObject({ task: { id: 'task-1' }, sessionId: SID, ranAlready: true });
-  });
+  it('delivered again (another try, another dispatch time), it finds the run that started and launches nothing', async () => {
+    const w = new World()
+    await start(w)
+    await settled()
+    const again = await start(w, T0 + 90_000)
+    expect(w.launches).toHaveLength(1)
+    expect(again).toMatchObject({ task: { id: 'task-1' }, sessionId: IDS[0], ranAlready: true })
+  })
 
-  it('a run waiting for a free slot names the id on its task: delivered again, it is that run', async () => {
-    const w = new World();
-    w.tasks.set('task-q', { id: 'task-q', title: 'queued', phase: 'IN_PROGRESS', start_queue: { at: new Date(T0).toISOString(), routine_session_id: SID } } as unknown as Task);
-    const deps = w.deps();
-    deps.findRunBySession = async (sid) => [...w.tasks.values()].find((t) => (t as { start_queue?: { routine_session_id?: string } }).start_queue?.routine_session_id === sid) ?? null;
-    const again = await new RoutineRunStarter(deps, TIMINGS).start({ job: JOB, runAtMs: T0 + 1, launch: LAUNCH, sessionId: SID });
-    expect(w.launches).toHaveLength(0);
-    expect(again).toMatchObject({ task: { id: 'task-q' }, ranAlready: true });
-  });
+  it('a run waiting for a free slot names the id on its task: delivered again, it is that run, followed', async () => {
+    const w = new World()
+    w.tasks.set('task-q', { id: 'task-q', title: 'queued', phase: 'IN_PROGRESS', start_queue: { at: new Date(T0).toISOString(), routine_session_id: IDS[0] } } as unknown as Task)
+    const deps = w.deps()
+    deps.findRunBySession = async (sids) => new Map([...w.tasks.values()].flatMap((t) => {
+      const sid = (t as { start_queue?: { routine_session_id?: string } }).start_queue?.routine_session_id
+      return sid && sids.includes(sid) ? [[sid, t] as [string, Task]] : []
+    }))
+    const again = await start(w, T0 + 1, deps)
+    expect(w.launches).toHaveLength(0)
+    expect(again).toMatchObject({ task: { id: 'task-q' }, queued: true, followed: true })
+  })
+
+  it('a record seeded before a spawn that never came (the copy cut before its start record) is followed: its watch decides it', async () => {
+    const w = new World()
+    w.tasks.set('task-s', { id: 'task-s', title: 'seeded', phase: 'IN_PROGRESS' } as Task)
+    w.sessions.set(IDS[0], { claudeSessionId: IDS[0], taskId: 'task-s', process_status: 'idle', status_reason: 'awaiting_spawn', startedAt: new Date(T0).toISOString() } as SessionRecord)
+    const again = await start(w, T0 + 1)
+    expect(again).toMatchObject({ task: { id: 'task-s' }, sessionId: IDS[0], followed: true })
+    expect(again.ranAlready).toBeUndefined()
+    expect(w.starts[0]).toMatchObject({ taskId: 'task-s', start: { state: 'starting', session_id: IDS[0], attempt: 1 } })
+    // Nothing launched now; the watch, past its deadline, retries it once on the same task.
+    await settled()
+    expect(w.launches).toEqual([expect.objectContaining({ existingTaskId: 'task-s' })])
+  })
+
+  it('a run that failed under the first id gives it up: the fire launches under its next one', async () => {
+    const w = new World()
+    w.tasks.set('task-f', { id: 'task-f', title: 'failed', phase: 'NEED_ACTION', routine_start: { job_id: JOB.id, job_name: JOB.name, run_at: new Date(T0).toISOString(), attempt: 2, attempt_at: new Date(T0).toISOString(), session_id: 'sid-retry', state: 'failed' } } as Task)
+    w.sessions.set(IDS[0], { claudeSessionId: IDS[0], taskId: 'task-f', process_status: 'error', status_reason: 'api_error' } as SessionRecord)
+    await start(w, T0 + 1)
+    await settled()
+    expect(w.launches[0].preassignedSessionId).toBe(IDS[1])
+  })
 
   it('an engine that issues its own ids takes none: the id is not forced on it', async () => {
-    const w = new World();
-    w.ownIds = false;
-    await new RoutineRunStarter(w.deps(), TIMINGS).start({ job: JOB, runAtMs: T0, launch: LAUNCH, sessionId: SID });
-    await Promise.all([..._runStartWatchesForTesting().values()]);
-    expect(w.launches[0].preassignedSessionId).toBeUndefined();
-  });
-});
+    const w = new World()
+    w.ownIds = false
+    await start(w)
+    await settled()
+    expect(w.launches[0].preassignedSessionId).toBeUndefined()
+  })
+})

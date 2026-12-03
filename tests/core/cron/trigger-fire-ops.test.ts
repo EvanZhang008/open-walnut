@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import path from 'node:path'
+import { writeFileSync } from 'node:fs'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-trigger-fire-ops'))
@@ -32,7 +33,7 @@ import { fireMessageId, type TriggerFiredEvent } from '../../../src/providers/tr
 import { setOutwardDoorChecker, setOutwardSender, setRegisteredOpKinds, type KnownOpState } from '../../../src/core/leader/switch/doors.js'
 import { FIRE_OPS_PER_TRY, triggerFireOpId } from '../../../src/core/cron/trigger-apply.js'
 import { enqueueMessage, getQueue, noteTakenOnce, takeLinesForHost, takenOnce } from '../../../src/core/session-message-queue.js'
-import { leaderOpsView, readRedeliveredOps, writeUnresolvedOps } from '../../../src/core/leader/switch/records.js'
+import { leaderOpsView, readRedeliveredOps, redeliveredWords, writeUnresolvedOps } from '../../../src/core/leader/switch/records.js'
 
 let counter = 0
 let delivered: string[]
@@ -507,6 +508,27 @@ describe('a fire another machine began and left no result for', () => {
     expect(ran).toHaveLength(1)
   })
 
+  it('a run that did nothing (a watcher skipped with background AI off) records no id: a later delivery still runs it', async () => {
+    const s = service()
+    cron.service = s
+    const id = await launchRoutine(s, 'watcher')
+    cron.run = async () => ({ status: 'ok', summary: 'skipped', skipped: true })
+    permit()
+    await fires(id, [fire(id, 1)])
+    expect(await takenOnce(fireMessageId(id, 'e1', [1]))).toBe(false)
+  })
+
+  it('with the takeover off a launch records no id', async () => {
+    const s = service()
+    cron.service = s
+    const id = await launchRoutine(s, 'watcher')
+    const ran = launches()
+    permit({}, [])
+    await fires(id, [fire(id, 1)])
+    expect(ran).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: undefined, inDoubt: undefined }])
+    expect(await takenOnce(fireMessageId(id, 'e1', [1]))).toBe(false)
+  })
+
   it('walnut leader status lists a fire delivered again as such, never as outcome unknown, never sent again', async () => {
     const s = service()
     cron.service = s
@@ -515,9 +537,18 @@ describe('a fire another machine began and left no result for', () => {
     await fires(id, [fire(id, 1)])
     await until(() => readRedeliveredOps(WALNUT_HOME).some((r) => r.id === `${id}:e1:1`))
     // The witnesses still hold the first op with no outcome: the runtime lists it so (unresolved-ops.json).
-    writeUnresolvedOps(WALNUT_HOME, [{ id: `${id}:e1:1`, state: 'registered', by: 'olddev', nonce: 'n1' }, { id: 'mail:other', state: 'registered', by: 'olddev', nonce: 'n1' }])
+    // A second fire of it, not delivered again yet, is one that goes again by its message id: not "never sent again".
+    writeUnresolvedOps(WALNUT_HOME, [
+      { id: `${id}:e1:1`, state: 'registered', by: 'olddev', nonce: 'n1' },
+      { id: `${id}:e1:2`, state: 'registered', by: 'olddev', nonce: 'n1' },
+      { id: 'mail:other', state: 'registered', by: 'olddev', nonce: 'n1' },
+    ])
+    // The status names a trigger fire's op by the routines of the home it reads (cron-jobs.json).
+    writeFileSync(path.join(WALNUT_HOME, 'cron-jobs.json'), JSON.stringify({ version: 1, jobs: [{ id }] }))
     const view = leaderOpsView(WALNUT_HOME)
     expect(view.unresolvedOps.map((o) => o.id)).toEqual(['mail:other'])
+    expect(view.triggerFiresToGoAgain.map((o) => o.id)).toEqual([`${id}:e1:2`])
+    expect(redeliveredWords(view.redeliveredOps)).toEqual([expect.stringMatching(/delivered again here by their message id: .*:e1:1 as .*:e1:1#2$/)])
     expect(view.redeliveredOps).toEqual([expect.objectContaining({ id: `${id}:e1:1`, as: `${id}:e1:1#2`, trigger: id, by: 'olddev' })])
   })
 

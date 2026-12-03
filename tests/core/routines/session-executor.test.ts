@@ -18,7 +18,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-session-e
 
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { createSessionExecutor, type SessionDelivery } from '../../../src/core/routines/executors/session.js';
-import { triggerRunSessionId } from '../../../src/core/routines/routine-run-ids.js';
+import { triggerRunSessionId, triggerRunSessionIds } from '../../../src/core/routines/routine-run-ids.js';
 import { buildTriggerMessage } from '../../../src/core/routines/trigger-envelope.js';
 import { parseWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
 import type { CronJob } from '../../../src/core/cron/types.js';
@@ -533,7 +533,7 @@ describe('session executor: a trigger fire with the automatic takeover on', () =
   });
 
   it('a fire in doubt with no session to send into is launched again, under the fire\'s own session id', async () => {
-    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), hasSession: async () => false, takenOnce: async () => false });
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), sessionStart: async () => null, takenOnce: async () => false });
     const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });
     expect(f.calls.started).toHaveLength(1);
     expect((f.calls.started[0] as { sessionId?: string }).sessionId).toBe(triggerRunSessionId('qm-trigger-fabc'));
@@ -546,7 +546,7 @@ describe('session executor: a trigger fire with the automatic takeover on', () =
     const f = fakeDelivery({
       getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }),
       sessionsForTask: async () => [{ claudeSessionId: triggerRunSessionId('qm-trigger-fabc'), process_status: 'idle' }] as Sessions,
-      hasSession: async (sid) => { asked.push(sid); return sid === triggerRunSessionId('qm-trigger-fabc'); },
+      sessionStart: async (sid) => { asked.push(sid); return sid === triggerRunSessionId('qm-trigger-fabc') ? 'started' : null; },
       takenOnce: async () => false,
     });
     const markSent = vi.fn(async () => {});
@@ -557,8 +557,41 @@ describe('session executor: a trigger fire with the automatic takeover on', () =
     expect(markSent).toHaveBeenCalled();
   });
 
+  it('a fire whose own session is recorded and not started yet is tried again, never launched a second time', async () => {
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), sessionStart: async () => 'pending', takenOnce: async () => false });
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });
+    expect(f.calls.started).toEqual([]);
+    expect(result).toMatchObject({ status: 'error', retryable: true });
+  });
+
+  it('a fire whose own session never ran (its start failed) gives that id up and launches under its next one', async () => {
+    const ids = triggerRunSessionIds('qm-trigger-fabc');
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), sessionStart: async (sid) => sid === ids[0] ? 'failed' : null, takenOnce: async () => false });
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });
+    expect(result.status).toBe('ok');
+    expect((f.calls.started[0] as { sessionId?: string }).sessionId).toBe(ids[1]);
+  });
+
+  it('a fire whose every own session failed is not launched again', async () => {
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), sessionStart: async () => 'failed', takenOnce: async () => false });
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });
+    expect(f.calls.started).toEqual([]);
+    expect(result.status).toBe('error');
+    expect(result.retryable).toBeUndefined();
+  });
+
+  it('a fire whose own session waits for a free slot on the task (its start queue names it) is followed: nothing launched', async () => {
+    const sid = triggerRunSessionId('qm-trigger-fabc');
+    const markSent = vi.fn(async () => {});
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo', start_queue: { routine_session_id: sid } }), sessionStart: async () => null, takenOnce: async () => false });
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true, markSent });
+    expect(f.calls.started).toEqual([]);
+    expect(result).toMatchObject({ status: 'ok', followed: true });
+    expect(markSent).toHaveBeenCalled();
+  });
+
   it('a fire whose id the queue took once already (a launch an engine gave its own id) launches nothing', async () => {
-    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), hasSession: async () => false, takenOnce: async (id) => id === 'qm-trigger-fabc' });
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), sessionStart: async () => null, takenOnce: async (id) => id === 'qm-trigger-fabc' });
     const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });
     expect(f.calls.started).toEqual([]);
     expect(result).toMatchObject({ status: 'ok', ranAlready: true });

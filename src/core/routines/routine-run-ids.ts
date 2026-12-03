@@ -28,14 +28,22 @@ export async function hostStartedRunOf(jobId: string, slotMs: number): Promise<s
 }
 
 /**
- * The session id a trigger fire's launch takes with the leader switch's automatic takeover on (ExecutorRunContext.onceById):
- * derived from the fire's message id alone (providers/trigger-check-core.ts fireMessageId: the trigger, the epoch and the
- * fires' seqs), so it is the same on every machine and every try. The launch writes the session's record before its spawn
- * (sessions/quick-start.ts), and the session records ride the standby copy: a fire delivered again, here or after a
- * takeover, finds that record and launches nothing a second time (run-start.ts, executors/session.ts).
+ * The session ids a trigger fire's launch takes with the leader switch's automatic takeover on (ExecutorRunContext.onceById),
+ * in order: derived from the fire's message id alone (providers/trigger-check-core.ts fireMessageId: the trigger, the epoch
+ * and the fires' seqs), so they are the same on every machine and every try. A launch writes its session's record before
+ * its spawn (sessions/quick-start.ts), and the session records ride the standby copy: a fire delivered again, here or after
+ * a takeover, finds the run it made under one of them and launches nothing a second time (run-start.ts,
+ * executors/session.ts). A run under one that never started takes the next; past the last the fire is not launched.
  */
-export function triggerRunSessionId(messageId: string): string {
-  const h = crypto.createHash('sha256').update(`walnut-trigger-run\u0000${messageId}`).digest('hex');
+export const TRIGGER_RUN_IDS = 4;
+
+export function triggerRunSessionId(messageId: string, attempt = 1): string {
+  const h = crypto.createHash('sha256').update(`walnut-trigger-run\u0000${messageId}${attempt > 1 ? `#${attempt}` : ''}`).digest('hex');
   const variant = '89ab'.charAt(parseInt(h.charAt(16), 16) & 3);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** Every session id a fire's launch may take (triggerRunSessionId), first first. */
+export function triggerRunSessionIds(messageId: string): string[] {
+  return Array.from({ length: TRIGGER_RUN_IDS }, (_, i) => triggerRunSessionId(messageId, i + 1));
 }

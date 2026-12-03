@@ -82,7 +82,9 @@ export async function runLeaderSwitchCommand(options: Record<string, unknown>): 
       const { leaderOpsView } = await import('../core/leader/switch/records.js')
       const view = leaderOpsView(st.targetHome)
       if (view.unresolvedOps.length) console.log(`Outward ops ${st.from} registered and never reported (never sent again, check by hand): ${view.unresolvedOps.map((o) => o.id).join(', ')}`)
-      if (view.redeliveredOps.length) console.log(`Trigger fires ${st.from} began and left no result for, delivered again here by their message id: ${view.redeliveredOps.map((o) => `${o.id} as ${o.as} (${o.outcome})`).join(', ')}`)
+      if (view.triggerFiresToGoAgain.length) console.log(`Trigger fires ${st.from} began and left no result for (delivered again here by their message id when they come back, never twice where that id reached): ${view.triggerFiresToGoAgain.map((o) => o.id).join(', ')}`)
+      const { redeliveredWords } = await import('../core/leader/switch/records.js')
+      for (const line of redeliveredWords(view.redeliveredOps)) console.log(line)
     } else if (r.code === 0) {
       // Begun on this machine (candidate-command.ts): no source state here; its message ends with the hand-off line.
       console.log(r.message)
@@ -106,7 +108,10 @@ export async function runLeaderStatus(options: Record<string, unknown>): Promise
     const { leaderOpsView } = await import('../core/leader/switch/records.js')
     // An op delivered again here (a trigger fire by its message id) is listed as such, never as never sent again.
     const ops = leaderOpsView(home)
-    const out: Record<string, unknown> = { home, marker: m.readMarker(home), switch: m.readSwitchState(home), history: m.readHistory(home), unresolvedOps: ops.unresolvedOps, redeliveredOps: ops.redeliveredOps }
+    const out: Record<string, unknown> = {
+      home, marker: m.readMarker(home), switch: m.readSwitchState(home), history: m.readHistory(home),
+      unresolvedOps: ops.unresolvedOps, triggerFiresToGoAgain: ops.triggerFiresToGoAgain, redeliveredOps: ops.redeliveredOps,
+    }
     if (cfg.settings) {
       const { makeWitnessReader, NoLeaderServerToRead } = await import('../core/leader/switch/witness-reader.js')
       const { summarize } = await import('../core/leader/switch/records.js')

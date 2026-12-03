@@ -15,8 +15,8 @@ import type { ExecutorDefinition } from '../types.js';
 
 export type MainAgentExecutorDeps = {
   broadcastCronNotification: (text: string, jobName: string, opts?: { agentWillRespond?: boolean }) => Promise<void>;
-  /** `setAside` / `ranAlready`: what the session executor said of a trigger fire (ExecutorRunResult). */
-  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: import('../../cron/types.js').CronJob, ctx?: import('../../cron/types.js').ExecutorRunContext) => Promise<void | { setAside?: true; ranAlready?: true }>;
+  /** `setAside` / `ranAlready` / `followed`: what the session executor said of a trigger fire (ExecutorRunResult). */
+  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: import('../../cron/types.js').CronJob, ctx?: import('../../cron/types.js').ExecutorRunContext) => Promise<void | { setAside?: true; ranAlready?: true; followed?: true }>;
   queueCronNotificationForAgent?: (text: string, jobName: string) => void;
 };
 
@@ -60,6 +60,7 @@ export function createMainAgentExecutor(deps: MainAgentExecutorDeps): ExecutorDe
         });
         if (res?.setAside) return { status: 'ok', setAside: true, summary: 'set aside: the Main task took nothing (the org is off)' };
         if (res?.ranAlready) return { status: 'ok', ranAlready: true, summary: 'This fire ran already in the Main task: nothing was sent again' };
+        if (res?.followed) return { status: 'ok', followed: true, summary: 'This fire\'s session in the Main task was begun already: it is followed, nothing was sent again' };
       } else {
         deps.queueCronNotificationForAgent?.(message, job.name);
       }

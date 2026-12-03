@@ -474,7 +474,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       if (sig !== unresolvedSig) {
         unresolvedSig = sig
         writeUnresolvedOps(home, un)
-        if (un.length) log('warn', 'leader permit: outward ops of an earlier holder have no known outcome; they are never sent again (walnut leader status lists them)', { ops: un.length })
+        if (un.length) log('warn', 'leader permit: outward ops of an earlier holder have no known outcome; none is sent again under its id, and a trigger fire\'s goes again by its message id (walnut leader status lists them)', { ops: un.length })
       }
     } catch (err) {
       log('warn', 'leader permit: could not write what the witnesses reported of outward ops', { error: (err as Error).message })

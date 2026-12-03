@@ -535,6 +535,8 @@ export type DeliverResult = {
   setAside?: true;
   /** Fires whose work the executor found done already by their message id (ExecutorRunResult.ranAlready). */
   ranAlready?: true;
+  /** Fires whose run the executor found begun already and still starting (ExecutorRunResult.followed). */
+  followed?: true;
 };
 
 /**
@@ -1020,7 +1022,7 @@ async function tellFiresInDoubt(job: CronJob, ops: FireOps, result: DeliverResul
   try {
     const machines = [...new Set(inDoubt.map((d) => d.by).filter((b): b is string => !!b))];
     // What a person reads of these ops (`walnut leader status`): delivered again, never "never sent again".
-    const outcome = result.setAside ? 'set-aside' as const : result.ranAlready ? 'ran-already' as const : 'delivered-again' as const;
+    const outcome = result.setAside ? 'set-aside' as const : result.ranAlready ? 'ran-already' as const : result.followed ? 'followed' as const : 'delivered-again' as const;
     const at = new Date().toISOString();
     try {
       const { noteRedeliveredOps } = await import('../leader/switch/records.js');
@@ -1042,7 +1044,9 @@ async function tellFiresInDoubt(job: CronJob, ops: FireOps, result: DeliverResul
       ? `Trigger "${job.name}": a fire ${who} began, with no result, was set aside here`
       : result.ranAlready
         ? `Trigger "${job.name}": a fire ${who} began, with no result, had run already: not run twice`
-        : `Trigger "${job.name}": a fire ${who} began, with no result, was delivered again here`;
+        : result.followed
+          ? `Trigger "${job.name}": a fire ${who} began, with no result, is still starting: followed here, not run twice`
+          : `Trigger "${job.name}": a fire ${who} began, with no result, was delivered again here`;
     const began = `${from} began delivering trigger ${job.id} (op ${ids.join(', ')}) and left no result ${before}. `;
     // A watcher's run is a model turn: one in flight on the other machine may have done some of its outcomes already.
     const turn = job.executor?.type === 'watcher'
@@ -1052,6 +1056,8 @@ async function tellFiresInDoubt(job: CronJob, ops: FireOps, result: DeliverResul
       ? `${began}${clauseOf(result.summary ?? 'Its target took nothing')}, so Walnut did not deliver it again: check whether it ran.`
       : result.ranAlready
         ? `${began}Its message id shows it ran already, so nothing was sent again${result.summary ? ` (${result.summary.replace(/[.\s]+$/, '')})` : ''}.`
+        : result.followed
+          ? `${began}Its run was begun already and has not started yet: Walnut follows its start here (retried once if it does not come up), and starts nothing new${result.summary ? ` (${result.summary.replace(/[.\s]+$/, '')})` : ''}.`
         : `${began}Walnut delivered it again${where} under the same message id, which this data takes once; `
           + `only a delivery that landed after the standby copy this data came from can show twice.${turn}`;
     const { raiseHealthItem } = await import('../notifications/health-items.js');
