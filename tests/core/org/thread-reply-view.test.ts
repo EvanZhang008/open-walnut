@@ -78,27 +78,28 @@ describe('the card with the switch on', () => {
   })
 })
 
-describe('two cards whose descriptions are one shared reply are one card', () => {
-  const file = (reply: (n: number) => string): ThreadsFile => ({
+describe('two cards answered by one reply join as on main; a description a line wrote is a summary of its own (review round 1, S5)', () => {
+  const file = (reply: ((n: number) => string) | null): ThreadsFile => ({
     version: 1, taskId: 'lead-1',
     threads: [1, 2].map((n) => ({
       id: `th-${String(n).repeat(12)}`, title: n === 1 ? 'Fence height' : 'Gate swing', titled: true, state: 'answered', createdAt: at(n), updatedAt: at(5), by: 'task:lead-1',
-      reply: reply(n), replyIs: 'reply', replyAt: at(5), reply_by: 'task:lead-1',
+      ...(reply ? { reply: reply(n), replyIs: 'reply', replyAt: at(5), reply_by: 'task:lead-1' } : {}),
       messages: [{ id: `tm-${String(n).repeat(12)}`, text: n === 1 ? 'how tall is the fence?' : 'which way does the gate swing?', via: 'chat', at: at(n), answer: { text: ANSWER, at: at(4) } }],
     } as OrgThread)),
   })
 
-  it('the whole reply on both: merged into the older question\'s thread', () => {
-    setEachQuestion(true); replyIsCard()
-    const out = mergeOneReply(file(() => ANSWER), at(6))
-    expect(out.merged).toEqual([{ into: 'th-111111111111', from: ['th-222222222222'] }])
+  it('one reply with no line answered both: merged into the older question\'s thread, the switch on or off', () => {
+    setEachQuestion(true)
+    for (const on of [true, false]) {
+      replyIsCard(on)
+      expect(mergeOneReply(file(null), at(6)).merged, String(on)).toEqual([{ into: 'th-111111111111', from: ['th-222222222222'] }])
+    }
   })
 
-  it('each its own part: two cards; and with the switch off a description of its own keeps them apart', () => {
+  it('a description its line wrote, even the whole reply on both, or a part each: two cards', () => {
     setEachQuestion(true); replyIsCard()
-    expect(mergeOneReply(file((n) => `Part ${n} of the reply.`), at(6)).merged).toEqual([])
-    replyIsCard(false)
     expect(mergeOneReply(file(() => ANSWER), at(6)).merged).toEqual([])
+    expect(mergeOneReply(file((n) => `Part ${n} of the reply.`), at(6)).merged).toEqual([])
   })
 })
 

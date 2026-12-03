@@ -81,8 +81,8 @@ describe('the one-matter card-line block stays short', () => {
 /**
  * threads_reply_is_card (thread-rules.ts ONE_TAG_CARD_REPLY): the reply is the card, so the block
  * says so, and never in more bytes than the block it replaces. Measured 2026-12-02 with the switch
- * off: task 3,235, Main and a lead 2,869 and 2,852, a Threads-only task 3,572; with it on 3,228,
- * 2,862, 2,845 and 3,540. Off, the block is today's to the byte.
+ * off: task 3,235, Main and a lead 2,869 and 2,852, a Threads-only task 3,572; with it on 3,233,
+ * 2,867, 2,850 and 3,561 (review round 1, S5). Off, the block is today's to the byte.
  */
 describe('with the reply as the card, the block says so in no more bytes', () => {
   const TODAY = { task: { tag: 3_235 }, org: { tagOn: 2_869, tagOff: 2_852 } } as const
@@ -103,11 +103,13 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
     expect(bytes(THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag)).toBeLessThanOrEqual(bytes(THREADS_RULE_VARIANTS_ONLY.task.one.tag))
   })
 
-  it('on: the reply is the card, a line under each part, latest in the example, and the rules only this block carries', () => {
+  it('on: the reply is the card, each thread\'s words then its line, latest on every line, and the rules only this block carries', () => {
     for (const text of [THREADS_RULE_VARIANTS_REPLY.task.one.tag, THREADS_RULE_VARIANTS_REPLY.org.one.tagOn, THREADS_RULE_VARIANTS_REPLY.org.one.tagOff]) {
       expect(text).toContain(ONE_MATTER_TAG_RULE)
       expect(text).toContain('the reply is its thread\'s card, whole, read alone')
-      expect(text).toContain('each under its own part')
+      // Said one way (review round 1, S5): each thread's words, then its line; every line carries latest.
+      expect(text).toContain('Each thread\'s words, then its line (one thread: the reply, then its line); every line carries latest')
+      expect(text).not.toContain('each under its own part')
       expect(text).toContain('<walnut-card thread="th-..." state="answered" latest="..."/>')
       expect(text).toContain('at most 60 width units')
       expect(text).not.toContain('summary=')
@@ -118,6 +120,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
       for (const kept of ['never a made-up one', 'proof\'s path or URL', 'never only in a letter', 'Your words say nothing about threads', 'Write each line bare, never in backticks unless it is an example for him.', 'A merge line goes alone.', 'Walnut sends back, before the turn ends, any line it cannot read or write.', 'state="done" words="<his words, exactly>"']) expect(text).toContain(kept)
     }
     expect(THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag).toContain('then your reply whole')
+    expect(THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag).toContain('gives each thread\'s words, then its line, and reads alone')
   })
 
   it('every keeper\'s prompt carries it with the switch on, and today\'s block with it off', () => {

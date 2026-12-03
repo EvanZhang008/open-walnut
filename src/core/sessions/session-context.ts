@@ -350,8 +350,8 @@ const THREADS_ONLY_RULE = ' He set this task to Threads only: his page shows its
   + 'that answers him ends with its thread\'s line and stays short; your chat itself (tool calls and all) he opens only on purpose.'
 /** The same with threads_reply_is_card on: the card is the reply itself, under its subject and latest line. */
 export const THREADS_ONLY_RULE_REPLY = ' He set this task to Threads only: his page shows its threads, not your chat. He reads each answer '
-  + 'as its thread\'s card (its subject, its latest line, then your reply whole), so every reply that answers him carries its '
-  + 'thread\'s line and reads alone; your chat itself (tool calls and all) he opens only on purpose.'
+  + 'as its thread\'s card (its subject, its latest line, then your reply whole), so every reply that answers him gives each '
+  + 'thread\'s words, then its line, and reads alone; your chat itself (tool calls and all) he opens only on purpose.'
 /** A versioned block (instruction-diff.ts `task-threads`): a running session hears it at once when turned on, and that it is gone when turned off. */
 function taskThreadsBlock(rules: string, only = false, reply = false): string {
   const text = only ? rules + (reply ? THREADS_ONLY_RULE_REPLY : THREADS_ONLY_RULE) : rules
@@ -602,8 +602,8 @@ export const ORG_THREADS_ONLY_LINE = (() => {
 /** The same with threads_reply_is_card on: the card is the reply itself, under its subject and latest line. */
 export const ORG_THREADS_ONLY_LINE_REPLY = (() => {
   const rules = 'He set you to Threads only: his Org page shows your threads, not your chat. He reads each answer as '
-    + 'its thread\'s card (its subject, its latest line, then your reply whole), so every reply that answers him carries its '
-    + 'thread\'s line and reads alone; your chat itself (tool calls and all) he opens only on purpose.'
+    + 'its thread\'s card (its subject, its latest line, then your reply whole), so every reply that answers him gives each '
+    + 'thread\'s words, then its line, and reads alone; your chat itself (tool calls and all) he opens only on purpose.'
   const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
   return versionedBlock(`Threads, the user's setting for your task (${version}): he set Threads only for it.`, version, rules)
 })()
