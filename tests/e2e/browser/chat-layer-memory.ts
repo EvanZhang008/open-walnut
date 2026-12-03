@@ -408,6 +408,46 @@ export function chatLayerMemoryReport(): void {
       expect(Object.keys(out).length).toBe(variants.length * 2);
     });
 
+    // 2026-12-03 03:52 to 04:04 on Evan's Mac: he was idle with Home shown while agents worked,
+    // and the page's graphics grew 400 MB with no session streaming much. Home also lists his
+    // tasks under sticky group headers, and each change of a task (its phase, its title) redraws
+    // its row. A list of tasks that agents keep changing, and the layers that makes and drops.
+    test('Home\'s task list while agents change tasks: layers made and dropped', async ({ page, browserName }) => {
+      test.setTimeout(900_000);
+      expect(browserName).toBe('webkit');
+      const stamp = Date.now().toString(36);
+      const ids: string[] = [];
+      for (let i = 0; i < 120; i++) {
+        const res = await page.request.post('/api/tasks', { data: { title: `Layer list task ${stamp} ${i}`, source: 'local', project: `Layer list ${stamp} ${i % 6}` } });
+        expect(res.status()).toBe(201);
+        ids.push(((await res.json()) as { task: { id: string } }).task.id);
+      }
+      try {
+        await page.setViewportSize({ width: 2560, height: 1378 });
+        await page.goto('/');
+        await page.getByText(`Layer list task ${stamp} 0`, { exact: true }).first().waitFor({ timeout: 60_000 });
+        await page.waitForTimeout(2500);
+        const out: Record<string, unknown> = {};
+        await report(page, 'home task list kept', out, 8);
+        const phases = ['IN_PROGRESS', 'NEED_ACTION', 'IN_PROGRESS', 'WAITING'];
+        await layerChurn(page, 'agents change thirty tasks', async () => {
+          for (let k = 0; k < 30; k++) {
+            await page.request.patch(`/api/tasks/${ids[(k * 7) % ids.length]}`, { data: { phase: phases[k % phases.length] } });
+            await page.waitForTimeout(400);
+          }
+        }, out);
+        await layerChurn(page, 'agents rename thirty tasks', async () => {
+          for (let k = 0; k < 30; k++) {
+            await page.request.patch(`/api/tasks/${ids[(k * 11) % ids.length]}`, { data: { title: `Layer list task ${stamp} ${(k * 11) % ids.length} r${k}` } });
+            await page.waitForTimeout(400);
+          }
+        }, out);
+        expect(Object.keys(out).length).toBe(3);
+      } finally {
+        for (const id of ids) await page.request.delete(`/api/tasks/${id}`).catch(() => {});
+      }
+    });
+
     // Evan's Home has three session columns of about 840 px at 2560x1378, where agents' code lines
     // and tables overflow and each overflowing block is a scroller WebKit composites on its own
     // (overflowScrollingTouch, 21 MB for one block at 2x in an earlier run). One such column, read
