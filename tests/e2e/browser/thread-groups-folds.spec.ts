@@ -7,7 +7,8 @@
  *
  * A lead with a thread in every group: Needs you (its Board's choice), Done (a result on its card),
  * Working, Waiting (one pending, one snoozed), one he acknowledged that the AI has not placed yet
- * (experiment ack_means_known: it waits in Pending triage above the groups, saying so; 2026-12-01,
+ * (experiment ack_means_known: it waits in Pending triage, after Done and before Working, saying so
+ * (2026-12-03, the user: "should be after the need before inprogress"); 2026-12-01,
  * the user: "good to be in triateed, and then mention it is ackoneldged") and Closed; Archived holds none.
  *  1. By default Needs you and Done show their cards, open, with no toggle; Working, Waiting /
  *     Snoozed and Closed follow in that order, each one line with its count and no card;
@@ -150,12 +151,14 @@ test('by default Needs you and Done show their cards and every other group is on
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).length, { timeout: 20_000 }).toBe(5)
+  await expect.poll(async () => (await drawn(page)).length, { timeout: 20_000 }).toBe(6)
 
   // 1. Needs you and Done open with their cards and no toggle; the rest folded in order, counted, no card.
   expect(await drawn(page)).toEqual([
     { group: 'needs', open: true, count: '1', cards: [ids.needs], toggle: false },
     { group: 'read', open: true, count: '1', cards: [ids.read], toggle: false },
+    // Pending triage after the cards for him, before In progress (2026-12-03, the user: "should be after the need before inprogress").
+    { group: 'triage', open: false, count: '1', cards: [], toggle: true },
     { group: 'working', open: false, count: '1', cards: [], toggle: true },
     { group: 'waiting', open: false, count: '2', cards: [], toggle: true },
     { group: 'done', open: false, count: '1', cards: [], toggle: true },
@@ -168,6 +171,9 @@ test('by default Needs you and Done show their cards and every other group is on
   const triaged = page.locator(`section[data-group="triage"] [data-testid="org-thread"][data-thread-id="${ids.known}"]`)
   await expect(triaged.getByTestId('org-thread-state')).toHaveText('Acknowledged')
   await expect(triaged.getByTestId('org-thread-ack-line')).toHaveText('AI is deciding where this goes.')
+  // Folded again; his click is kept (the state groups' folds below are not).
+  await triageHead.click()
+  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
   for (const g of ['working', 'waiting', 'done']) {
     await expect(head(page, g)).toHaveAttribute('aria-expanded', 'false')
     await expect(head(page, g)).toContainText(labels[g])
@@ -201,7 +207,7 @@ test('by default Needs you and Done show their cards and every other group is on
   await page.getByTestId('sidebar-core-app-home').click()
   await expect(page.getByTestId('org-page')).toHaveCount(0)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
   expect((await shownIds(page)).sort()).toEqual([ids.needs, ids.read].sort())
   await head(page, 'working').click()
   await expect(group(page, 'working')).toHaveAttribute('data-open', 'true')
@@ -210,12 +216,12 @@ test('by default Needs you and Done show their cards and every other group is on
   await expect(page.getByTestId('org-detail')).not.toHaveAttribute('data-key', rowKey(PROJECT))
   await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
   await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', rowKey(PROJECT))
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
   await head(page, 'working').click()
   await expect(group(page, 'working')).toHaveAttribute('data-open', 'true')
   await loadHome(page)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
 
   // 3. ack_means_known off with nothing left in Acknowledged: no Acknowledged group.
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.known}`, { place: 'waiting', place_why: 'waits on the apples to ripen' }, ids.leadSid)
@@ -408,7 +414,7 @@ test('a long group stays one line until opened', async ({ page, request }) => {
   await expect.poll(async () => Number(await working.getByTestId('org-thread-group-count').textContent()), { timeout: 20_000 }).toBeGreaterThanOrEqual(25)
   await expect(working.getByTestId('org-thread')).toHaveCount(0)
   // The open groups (Needs you and Done, whichever holds cards) lead the pane, the folds under them, in order.
-  const order = ['needs', 'read', 'working', 'waiting', 'known', 'done', 'archived']
+  const order = ['needs', 'read', 'triage', 'working', 'waiting', 'known', 'done', 'archived']
   const rows = await drawn(page)
   expect(rows.map((g) => g.group)).toEqual(order.filter((g) => rows.some((x) => x.group === g)))
   for (const g of rows) expect(g.open, g.group).toBe(g.group === 'needs' || g.group === 'read')

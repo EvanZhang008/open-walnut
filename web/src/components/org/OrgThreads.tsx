@@ -564,7 +564,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
     // A card from below listed only while his reply is on its way goes with the ones in progress (forHimInList).
     const forHim = forHimInList(listed, at);
     const shownSet = new Set(forHim);
-    // Waiting for the agent to place it (thread-triage.ts): its own group on top, never In progress.
+    // Waiting for the agent to place it (thread-triage.ts): its own group, after the cards for him and before In progress.
     // Joined to another just now: its merged record stays in that place a minute (MERGED_SHOWN_MS).
     const mergedEnds = list.filter((t) => wasInTriage(t.id)).map((t) => triageMergeEnds(t, list)).filter((x): x is number => x !== null && x > at);
     // His Acknowledge the AI has not placed yet waits there as well, saying it was acknowledged (ackAwaitsPlace).
@@ -657,20 +657,25 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   const watchingList = all !== null && (
     <OrgThreadsWatching threads={watching} card={(t, copy) => card(t, copy)} onReorder={(writes) => { for (const w of writes) void state.update(w.id, { watch_at: w.watch_at }); }} />
   );
+  // Pending triage: after the cards for him (Needs you, then the results) and before In progress, in
+  // both layouts (2026-12-03, the user: "should be after the need before inprogress").
+  const triageGroup = all !== null && (triage.length > 0 || !!pending)
+    ? <ThreadTriageGroup count={triage.length} pending={pending} open={triageOpen} onOpen={(v) => { openList('triage', v); setTriageOpen(v); }}>{triage.map((t) => card(t))}</ThreadTriageGroup>
+    : null;
   return (
     <layer.Provider value={layer.value}>
     <div ref={rootRef} className="org-threads" data-testid="org-threads" onClick={onEntityClick} {...hold.handlers}>
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={origin.setPick} />}
-      {all !== null && (triage.length > 0 || !!pending) && <ThreadTriageGroup count={triage.length} pending={pending} open={triageOpen} onOpen={(v) => { openList('triage', v); setTriageOpen(v); }}>{triage.map((t) => card(t))}</ThreadTriageGroup>}
-      {hold.groups && all !== null && <OrgThreadsByState quiet={triage.length > 0 || !!pending} watching={watchingList} groups={hold.groups} opened={opened} onOpen={openFold} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
+      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} watching={watchingList} groups={hold.groups} opened={opened} onOpen={openFold} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && (<>
       {watchingList}
       {all !== null && !open.length && !triage.length && !pending && (hidden.length || snoozed.length
         ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
             : <ThreadsEmpty />)}
       {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{layer.draw('open')}</ul>}
+      {triageGroup}
       {snoozed.length > 0 && (
         <DisclosureButton expanded={snoozedOpen} className="org-threads-closed-toggle" data-testid="org-threads-snoozed" onClick={() => { openList('snoozed', !snoozedOpen); setShowSnoozed(!snoozedOpen); }}>
           {snoozed.length} snoozed

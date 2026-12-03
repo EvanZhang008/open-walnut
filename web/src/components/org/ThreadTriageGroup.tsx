@@ -1,5 +1,6 @@
 /**
- * Pending triage, the first group of his Threads (thread-triage.ts): the threads his chat messages
+ * Pending triage, the group after the cards for him and before In progress (thread-triage.ts; 2026-12-03,
+ * the user: "should be after the need before inprogress"): the threads his chat messages
  * opened that the agent has not placed yet, his Acknowledge the AI has not placed, a merged record's
  * minute. Folded to one line with its count, like In progress, until he opens it (2026-12-02, the
  * user, on a Pending triage of five: "this need ot auto collpes also"); whether he opened it is kept

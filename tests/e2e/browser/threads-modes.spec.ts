@@ -303,6 +303,67 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
 })
 
 /*
+ * Where Pending triage stands (2026-12-03, the user: "should be after the need before inprogress"):
+ * under the cards that need him, above In progress, his just-sent message in view there.
+ */
+test('Threads only: Pending triage stands after Needs you and before In progress', async ({ page }) => {
+  test.setTimeout(300_000)
+  const engine = test.info().project.name
+  const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+  await isolateUiPrefs(page)
+  await presetPanelView(page, { section: 'all', project: '' })
+  await openHome(page)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
+  const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Garden plan ready')
+  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
+  await expect(panel.getByText('Garden plan ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
+  await api('PATCH', `/api/tasks/${taskId}`, { title: `${engine}-garden ${stamp}`, threads_on: true, threads_only: true })
+  // Its own threads: a decision for him, and one the agent is on.
+  const sid = { 'x-walnut-caller-sid': sessionId }
+  const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is its own subject.' }
+  const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Plant the pears or the plums? ${stamp}`, text: 'Both fit the bed; the pears fruit a year later.', state: 'needs', from: 'node', ...why }, sid)).thread.id
+  const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order the netting ${stamp}`, text: 'Comparing two sellers now.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${working}`, { state: 'working' }, sid)
+  const view = panel.getByTestId('threads-only-view')
+  await expect(view).toBeVisible({ timeout: 15_000 })
+  await expect(view.locator(`.org-thread[data-thread-id="${needs}"]`)).toBeVisible({ timeout: 15_000 })
+  const hidden = view.getByTestId('org-threads-hidden')
+  await expect(hidden).toBeVisible()
+  // Top to bottom: the cards for him, Pending triage (his message), In progress.
+  const order = async () => view.evaluate((root, ids) => {
+    const top = (el: Element | null) => (el ? el.getBoundingClientRect().top : null)
+    return {
+      needs: top(root.querySelector(`.org-thread[data-thread-id="${ids.needs}"]:not([data-copy])`)),
+      triage: top(root.querySelector('[data-testid="org-thread-group"][data-group="triage"]')),
+      hidden: top(root.querySelector('[data-testid="org-threads-hidden"]')),
+    }
+  }, { needs })
+  const composer = mainComposer(panel)
+  await composer.fill('snapshot-long-turn:8000:Water the seedlings twice a day')
+  await composer.press('Enter')
+  const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
+  const pendingCard = triage.getByTestId('threads-only-pending')
+  await expect(pendingCard).toBeVisible({ timeout: 1_500 })
+  await expect(pendingCard).toBeInViewport()
+  let at = await order()
+  expect(at.needs!, 'Needs you above Pending triage').toBeLessThan(at.triage!)
+  expect(at.triage!, 'Pending triage above In progress').toBeLessThan(at.hidden!)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-8-order-pending.png` })
+  // Filed: its folded line stands in the same place.
+  await expect(triage.getByTestId('org-thread-group-head')).toContainText('Pending triage', { timeout: 15_000 })
+  at = await order()
+  expect(at.needs!).toBeLessThan(at.triage!)
+  expect(at.triage!).toBeLessThan(at.hidden!)
+  // The working thread stays in In progress, folded.
+  await expect(hidden).toHaveAttribute('aria-expanded', 'false')
+  await expect(view.locator(`.org-thread[data-thread-id="${working}"]`)).toHaveCount(0)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-8-order-filed.png` })
+  expect(pageErrors).toEqual([])
+})
+
+/*
  * A lead too (2026-11-30, the design he agreed: "leader 也能关"): its chat's + menu on the Org page
  * offers the same three. Threads only puts its threads in place of its chat and takes the Threads
  * tab out of the side bar; Off takes them away (the routes answer threads_off); On brings the tab back.

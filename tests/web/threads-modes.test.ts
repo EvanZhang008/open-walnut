@@ -12,6 +12,7 @@ import { filedUnder, type OnlySend } from '../../web/src/components/sessions/thr
 import { MERGED_SHOWN_MS, TRIAGE_LABEL, ackAwaitsPlace, awaitsTriage, inPendingTriage, noteInTriage, resetTriageMemoryForTest, triageMergeEnds } from '../../web/src/components/org/thread-triage.js'
 import fs from 'node:fs'
 import { threadBadge } from '../../web/src/components/org/thread-badge.js'
+import { FOLDED_GROUPS, FOR_HIM_GROUPS } from '../../src/core/org/thread-groups.js'
 
 describe('threads mode', () => {
   it('the web and the server agree on Threads only, for every switch and experiment value', () => {
@@ -136,7 +137,28 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(group).toMatch(/\{pending && <ul[^>]*data-show="triage-pending"/)
     expect(group).toMatch(/\{open && count > 0 && <ul/)
   })
-  it('the Threads view draws Pending triage first and keeps its threads out of every other group', () => {
+  it('both layouts draw Pending triage after the cards for him and before In progress', () => {
+    // 2026-12-03, the user: "should be after the need before inprogress".
+    const at = (src: string, re: RegExp) => { const m = re.exec(src); expect(m, String(re)).not.toBeNull(); return m!.index }
+    const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
+    const render = flat.slice(at(flat, /<layer\.Provider value=/))
+    // The flat list: his open cards (Needs you, then the results), Pending triage, then the folds.
+    expect(at(render, /data-show="open"/)).toBeLessThan(at(render, /^\s*\{triageGroup\}$/m))
+    expect(at(render, /^\s*\{triageGroup\}$/m)).toBeLessThan(at(render, /data-testid="org-threads-snoozed"/))
+    expect(at(render, /^\s*\{triageGroup\}$/m)).toBeLessThan(at(render, /data-testid="org-threads-hidden"/))
+    expect(render.match(/^\s*\{triageGroup\}$|<ThreadTriageGroup\b/gm)?.length).toBe(1)
+    // The grouped view draws it itself, between the groups for him and the folded ones (In progress first).
+    expect(render).toMatch(/<OrgThreadsByState triage=\{triageGroup\}/)
+    const grouped = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreadsByState.tsx`, 'utf8')
+    expect(grouped).toMatch(/\{FOR_HIM_GROUPS\.map\(\(g\) => section\(g\)\)\}\s*\{triage\}\s*\{FOLDED_GROUPS\.map\(\(g\) => section\(g\)\)\}/)
+    expect(FOR_HIM_GROUPS).toEqual(['needs', 'read'])
+    expect(FOLDED_GROUPS[0]).toBe('working')
+    // Sending brings his card into view where it stands, never the top of the list.
+    const only = fs.readFileSync(`${process.cwd()}/web/src/components/sessions/ThreadsOnlyView.tsx`, 'utf8')
+    expect(only).not.toMatch(/scrollTo\?\.\(\{ top: 0 \}\)/)
+    expect(only).toMatch(/card\?\.scrollIntoView\?\.\(\{ block: 'nearest' \}\)/)
+  })
+  it('the Threads view keeps the threads of Pending triage out of every other group', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
     expect(src).toMatch(/<ThreadTriageGroup\b/)
     expect(src).toMatch(/hidden: orderedForHim\([^\n]*!inTriage\.has\(t\)/)

@@ -9,7 +9,9 @@
  * The box files each message by subject, as the chat's box does. A message he sends is a card at
  * once, first in Pending triage (2026-12-01, the user: "it shoud immediately show up ... a new
  * category, Pending triage", "put it first in pending triage not in working"): its words fly from the
- * box into it, above Pending triage's folded line (2026-12-02: "this need ot auto collpes also").
+ * box into it, above Pending triage's folded line (2026-12-02: "this need ot auto collpes also"),
+ * the group standing after the cards for him and before In progress (2026-12-03: "should be after the
+ * need before inprogress"), the card brought into view.
  * Once Walnut filed it, the thread it opened goes into that fold (its line lights up) and waits there
  * until the agent places it (thread-triage.ts): joined to an open thread, it flies into that one; its
  * own subject, it goes to its state's group. Words filed into a thread he already had light that card up
@@ -116,9 +118,10 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
     for (const s of mine) {
       if (flown.current.has(s.id)) continue;
       flown.current.add(s.id);
-      // The group is at the top: bring it into view, so the card is where his eye goes.
-      root.scrollTo?.({ top: 0 });
+      // Pending triage stands below the cards for him (OrgThreads): its card is brought into view, so
+      // it is where his eye goes, the list moving only as far as it must.
       const card = root.querySelector(`[data-pending-send="${s.id}"]`);
+      card?.scrollIntoView?.({ block: 'nearest' });
       if (s.from && card) void flyInto(sentBubble(root, s.text, s.from), card);
       // Never filed where this view can see it (another view filed it, the list never came): the card goes.
       window.setTimeout(() => dropOnlySend(s.id), PENDING_MAX_MS);

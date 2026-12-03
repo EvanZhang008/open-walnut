@@ -3,7 +3,8 @@
  * show up ... we creat a thread, also shoudl have a new category, Pending triage", then "put it first
  * in pending triage not in working so messy"). A thread Walnut opened for his chat message and the
  * turn that answers it has not placed yet (its `forNow` mark, core/org/thread-for-now.ts, experiment
- * threads_one_matter) waits in a group of its own at the top of his Threads, never in Working: the
+ * threads_one_matter) waits in a group of its own, never in Working: after the cards for him and
+ * before In progress (2026-12-03, the user: "should be after the need before inprogress"). The
  * agent decides there whether it joins an open thread (it flies into that one) or keeps its own card
  * (it moves to its state's group). The server's groups stay as they are (core/org/thread-groups.ts:
  * it is still the agent's move, counted as Working); this is how the web draws it, and its card's

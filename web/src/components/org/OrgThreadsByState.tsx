@@ -119,7 +119,7 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, onShowThread, epoch = 0, watching, quiet = false }: {
+export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, onShowThread, epoch = 0, watching, triage }: {
   groups: Record<ThreadGroup, OrgThread[]>;
   /** The folded groups he opened while here. */
   opened: ReadonlySet<ThreadGroup>;
@@ -134,8 +134,12 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
   epoch?: number;
   /** His Watching group (OrgThreadsWatching), drawn first: each of its threads is in its own group too. */
   watching?: ReactNode;
-  /** Something sits above (Pending triage): with no card in a group, only Watching, never the empty line. */
-  quiet?: boolean;
+  /**
+   * Pending triage (ThreadTriageGroup), drawn after the groups for him and before the folded ones,
+   * In progress first (2026-12-03, the user: "should be after the need before inprogress"). With no
+   * card in any group it stands alone under Watching, never with the empty line.
+   */
+  triage?: ReactNode;
 }) {
   const shown = useMemo(() => shownGroups(opened), [opened]);
   const { moves, dismiss } = useThreadMoves(groups, shown, epoch);
@@ -165,7 +169,7 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
     const id = requestAnimationFrame(() => keepFocusHome(rootRef.current, focusAt.current, groups, wasTyping.current, () => hadFocus.current));
     return () => cancelAnimationFrame(id);
   }, [moves, groups]);
-  if (!THREAD_GROUPS.some((g) => groups[g].length > 0)) return quiet ? <>{watching}</> : <ThreadsEmpty />;
+  if (!THREAD_GROUPS.some((g) => groups[g].length > 0)) return triage ? <>{watching}{triage}</> : <ThreadsEmpty />;
   // Show opens the card's group, brings the card's top into view and hands the focus to that
   // group's head, so a keyboard keeps its place.
   const show = (m: ThreadMove) => {
@@ -173,6 +177,39 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
     if (!shown.has(m.to)) onOpen(m.to, true);
     onShowThread?.(m.id);
     requestAnimationFrame(() => headOf(rootRef.current, m.to)?.focus({ preventScroll: true }));
+  };
+  const section = (g: ThreadGroup): ReactNode => {
+    const list = groups[g];
+    const folds = FOLDED_GROUPS.includes(g);
+    const open = shown.has(g);
+    const notes = open ? moves.filter((m) => m.from === g) : [];
+    if (!list.length && !notes.length) return null;
+    // Each line stands where its card stood, among the cards still there.
+    const items: ReactNode[] = open ? drawEntries(layered[g], layers?.card ?? card) : [];
+    if (open && list.length && !layered[g].length) items.push(<LayerNote key="layer-note" n={list.length} />);
+    for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} />);
+    const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
+    const count = <span className="org-thread-group-count" data-testid="org-thread-group-count">{list.length}</span>;
+    return (
+      <section
+        key={g} className="org-thread-group" data-testid="org-thread-group" data-group={g} data-open={open ? 'true' : 'false'}
+      >
+        {folds
+          ? (
+            <DisclosureButton block expanded={open} trailing={count} className="org-thread-group-fold" data-testid="org-thread-group-head" onClick={(e) => {
+              onOpen(g, !open);
+              // Opened below the fold of the pane, its cards would start off screen and the click look
+              // like nothing (2026-11-21 review): the head goes to the top, its cards under it.
+              const head = e.currentTarget;
+              if (!open) requestAnimationFrame(() => head.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+            }}>
+              {label}
+            </DisclosureButton>
+          )
+          : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}{count}</h3>}
+        {open && <ul className="org-thread-list" data-testid="org-thread-list" data-show={g}>{items}</ul>}
+      </section>
+    );
   };
   return (
     <div
@@ -182,39 +219,9 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
     >
       <ThreadLayersContext.Provider value={withReveal}>
       {watching}
-      {[...FOR_HIM_GROUPS, ...FOLDED_GROUPS].map((g) => {
-        const list = groups[g];
-        const folds = FOLDED_GROUPS.includes(g);
-        const open = shown.has(g);
-        const notes = open ? moves.filter((m) => m.from === g) : [];
-        if (!list.length && !notes.length) return null;
-        // Each line stands where its card stood, among the cards still there.
-        const items: ReactNode[] = open ? drawEntries(layered[g], layers?.card ?? card) : [];
-        if (open && list.length && !layered[g].length) items.push(<LayerNote key="layer-note" n={list.length} />);
-        for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} />);
-        const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
-        const count = <span className="org-thread-group-count" data-testid="org-thread-group-count">{list.length}</span>;
-        return (
-          <section
-            key={g} className="org-thread-group" data-testid="org-thread-group" data-group={g} data-open={open ? 'true' : 'false'}
-          >
-            {folds
-              ? (
-                <DisclosureButton block expanded={open} trailing={count} className="org-thread-group-fold" data-testid="org-thread-group-head" onClick={(e) => {
-                  onOpen(g, !open);
-                  // Opened below the fold of the pane, its cards would start off screen and the click look
-                  // like nothing (2026-11-21 review): the head goes to the top, its cards under it.
-                  const head = e.currentTarget;
-                  if (!open) requestAnimationFrame(() => head.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-                }}>
-                  {label}
-                </DisclosureButton>
-              )
-              : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}{count}</h3>}
-            {open && <ul className="org-thread-list" data-testid="org-thread-list" data-show={g}>{items}</ul>}
-          </section>
-        );
-      })}
+      {FOR_HIM_GROUPS.map((g) => section(g))}
+      {triage}
+      {FOLDED_GROUPS.map((g) => section(g))}
       </ThreadLayersContext.Provider>
     </div>
   );

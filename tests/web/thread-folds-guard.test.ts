@@ -39,7 +39,8 @@ describe('every Threads group has its place: open or folded', () => {
 
   it('the web draws the open groups, then the folded ones, with no filter row', () => {
     const view = read(BY_STATE)
-    expect(view).toContain('[...FOR_HIM_GROUPS, ...FOLDED_GROUPS].map(')
+    // Pending triage between them (2026-12-03, the user: "should be after the need before inprogress").
+    expect(view).toMatch(/\{FOR_HIM_GROUPS\.map\(\(g\) => section\(g\)\)\}\s*\{triage\}\s*\{FOLDED_GROUPS\.map\(\(g\) => section\(g\)\)\}/)
     // Each fold head is the shared Disclosure, in the list after Done: it scrolls with the list and is
     // never pinned to the pane (2026-11-23, the user: "只有我当 scroll 到下面的时候，它才会显示").
     expect(view).toContain('<DisclosureButton block expanded={open}')
