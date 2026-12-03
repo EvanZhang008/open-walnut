@@ -75,24 +75,7 @@ final class OrgThreadTriageTests: XCTestCase {
         XCTAssertFalse(OrgThreadTriage.showsAcknowledge(try thread("b", state: "answered", extra: #","closed":{"how":"acked","at":"2026-12-01T10:00:00.000Z","by":"human"}"#)))
     }
 
-    /// Guard: every Acknowledge key in the app asks the rule first, so a new one cannot skip it.
-    func testEveryAcknowledgeKeyAsksTheRule() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let views = root.appendingPathComponent("Walnut/Views")
-        let files = FileManager.default.enumerator(at: views, includingPropertiesForKeys: nil)!
-            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
-        var keys = 0
-        for file in files {
-            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
-            for (i, line) in lines.enumerated() where line.contains("onEdit(.acknowledge)") {
-                keys += 1
-                let before = lines[max(0, i - 6)..<i].joined(separator: "\n")
-                XCTAssertTrue(before.contains("OrgThreadTriage.showsAcknowledge"),
-                              "\(file.lastPathComponent):\(i + 1) draws Acknowledge without OrgThreadTriage.showsAcknowledge")
-            }
-        }
-        XCTAssertGreaterThan(keys, 0, "the scan found no Acknowledge key: it reads the wrong folder")
-    }
+    // Every Acknowledge key asks the rule first: tests/web/ios-acknowledge-rule-guard.test.ts (a land runs it).
 
     func testWrappedWordsAreFoundInTheNewThreadTheyOpened() throws {
         let sent = WalnutTask.parseISO("2026-12-01T10:00:00.000Z")!
