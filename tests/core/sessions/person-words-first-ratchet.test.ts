@@ -7,7 +7,7 @@
  * is listed here, read from the source, so a new one fails until it is placed:
  *   - each note sendMessageToSession reads (`await pending...(`, `waitNoteFor(`) is in `notes`
  *     (after his words) or in `leads` with its reason below;
- *   - the line is built by composeLine with `personFirst: personWords`;
+ *   - the line is built by composeLine with `personFirst: hisWords` (hisWords = sentByPerson, the one rule);
  *   - markProcessing orders a fresh line's rows with personRowsFirst;
  *   - the Stop hook runs ackOnPersonAtStop and the server starts the turn-end watch.
  */
@@ -52,9 +52,25 @@ describe('no notice leads a person\'s words', () => {
     expect(unplaced, 'a new note: add it to `notes` (it follows his words), or to `leads` here with why').toEqual([])
   })
 
+  it('one test says whose words a send holds: the line, its rows\' order, the brake and a task\'s start read it', () => {
+    const body = sendBody()
+    // The send's composition and its stored sentBy come from the same rule (send-sent-by.ts).
+    expect(body).toMatch(/const hisWords = sentByPerson\(opts\?\.source\);/)
+    expect(body).toMatch(/sentBy: queueSentBy\(opts\?\.source\)/)
+    expect(fs.readFileSync('src/core/sessions/send-sent-by.ts', 'utf8')).toMatch(/export function sentByPerson\(source: string \| undefined\): boolean \{\n  return queueSentBy\(source\) === 'person';/)
+    // The line's rows, the notice's place and the brake read the row's sentBy, which that rule wrote.
+    expect(QUEUE).toMatch(/const personLed = batch\[0\]!\.sentBy === 'person';/)
+    expect(fs.readFileSync('src/core/sessions/person-words-first.ts', 'utf8')).toMatch(/sentBy === 'person'/)
+    // A task's first message: the same rule plus a person's start sources.
+    expect(fs.readFileSync('src/core/sessions/task-start.ts', 'utf8')).toMatch(/isPersonSource\(params\.source\);\n\s+firstMessage = person/)
+    expect(fs.readFileSync('src/core/sessions/send-sent-by.ts', 'utf8')).toMatch(/return sentByPerson\(source\) \|\| \(PERSON_START_SOURCES/)
+    // No other person test decides the order.
+    expect(body.match(/personFirst: (\w+)/)?.[1]).toBe('hisWords')
+  })
+
   it('the line is composed with his words first', () => {
     const body = sendBody()
-    expect(body).toMatch(/composeLine\(\{ appState: leads\[0\], notes, switchContext: leads\[1\], body, personFirst: personWords \}\)/)
+    expect(body).toMatch(/composeLine\(\{ appState: leads\[0\], notes, switchContext: leads\[1\], body, personFirst: hisWords \}\)/)
     expect(body.match(/\$\{lead\}\\n\\n\$\{body\}/), 'no line is built with notes in front any more').toBeNull()
   })
 

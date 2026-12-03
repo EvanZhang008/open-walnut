@@ -18,6 +18,7 @@ import { collectOpenItems } from '../../src/core/sessions/open-items.js';
 import { notePlaceCompaction } from '../../src/core/sessions/place-notice.js';
 import { editOrgNode } from '../../src/core/org/org-node-edit.js';
 import { joinQueuedRows } from '../../src/lib/ai-only-envelope.js';
+import { renderHintBlock } from '../../src/core/hints/hint-format.js';
 import { noticeInFlight } from '../../src/core/sessions/instruction-notice-flight.js';
 
 beforeEach(async () => {
@@ -235,6 +236,25 @@ describe('changed default instructions for a session spawned before them', () =>
     const quoted = `See this:\n\n${policy}\n\nWhat does it mean?`;
     expect(stripInstructionNotice(quoted)).toBe(quoted);
     expect(noticeInFlight([{ status: 'pending', message: quoted }])).toBe(false);
+  });
+  it('an edit of his row before its resend keeps the notice at its end, after his hint blocks, and it is told once', async () => {
+    const { sid } = await seed('main');
+    const policy = (await instructionNoticeForSession(sid))!.text;
+    const hint = renderHintBlock('rich-output', 'Markdown first.');
+    await enqueueMessage(sid, `His words.\n\n${hint}`, { sentBy: 'person' });
+    const [first] = await markProcessing(sid);
+    expect(first.message.endsWith(`${hint}\n\n${policy}`)).toBe(true);
+    // The write failed; he edits the row before it goes again.
+    await revertToPending([first]);
+    expect(await editMessage(sid, first.id, 'His new words.')).toBe(true);
+    const row = (await getQueue(sid)).find((m) => m.id === first.id)!;
+    expect(row.message.startsWith('His new words.')).toBe(true);
+    expect(row.message.endsWith(`${hint}\n\n${policy}`)).toBe(true);
+    expect(copies(row.message)).toBe(1);
+    const [again] = await markProcessing(sid);
+    expect(copies(again.message)).toBe(1);
+    await removeProcessed(sid, [again.id]);
+    expect((await getSessionByClaudeId(sid))?.taskRoutingNoted?.version).toBeTruthy();
   });
   it('a slash command reaches the CLI as typed and does not count as told', async () => {
     const { sid } = await seed('lead');

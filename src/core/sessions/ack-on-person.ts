@@ -19,12 +19,15 @@
  *   3. At the Stop hook (GET /api/v1/me/open?hook=stop, ackOnPersonAtStop): a row the buffered turn
  *      took, after whose line it wrote only the agent-ack line, sends the turn back with
  *      ACK_ON_PERSON_REASON, and the CLI goes on in the same turn to answer him. Once per row.
- *   4. At the turn's end (`session:result`): the rows that turn took are judged and forgotten; a row
- *      still waiting in the CLI stays for its own turn. One that still ended on the line alone (no
+ *   4. At the turn's end (`session:result`): the rows that turn took are taken out at once, before
+ *      anything awaits (a line taken meanwhile belongs to the next turn, and a second result finds
+ *      none), then judged; a row still waiting in the CLI stays for its own turn. One that still
+ *      ended on the line alone (no
  *      Stop hook: another engine, an old CLI, a hook past its time) gets one Walnut message asking the
  *      session to answer him, which starts a turn of its own (an agent-ack on that one is fine: it
- *      carries no words of his). A CLI that never says which lines it took is judged on the result's
- *      text alone, for the rows given to that turn or an earlier one.
+ *      carries no words of his). A CLI that never says which lines it took is judged, for the rows
+ *      given to that turn or an earlier one, on the result's text and, where the buffer holds his
+ *      line, on what it wrote after it.
  *
  * An intermediate result (a team or a background agent still running) is not the turn's end. Late
  * facts (a host's backlog) are history and change nothing. Bounded: rows older than ROW_MAX_MS, a
@@ -38,6 +41,7 @@ import { stripInternalLines } from '../../lib/internal-lines.js';
 import { personRowWords } from './ack-on-person-rows.js';
 import { isQuietTurn } from './quiet-turn.js';
 import { UNANSWERED_WAKE_ATTRS } from './user-asks-model.js';
+import { getSessionByClaudeIdSync } from '../session-tracker.js';
 
 const SUBSCRIBER = 'ack-on-person';
 /** A row of his delivered longer ago than this and never judged (a process gone) is forgotten. */
@@ -113,16 +117,34 @@ function forget(sessionId: string, ids: Iterable<string>): void {
   if (rows.size === 0) sessions.delete(sessionId);
 }
 
-/** This session's CLI says which lines it took: seen here, or its live process said so (its record, after a restart). */
-async function reportsLines(sessionId: string): Promise<boolean> {
+/**
+ * This session's CLI says which lines it took: seen here, or its live process said so (its record,
+ * after a restart). Sync, so a turn's rows are taken out before anything awaits (one indexed row read).
+ */
+function reportsLines(sessionId: string): boolean {
   if (lifecycle.has(sessionId)) return true;
   try {
-    const { getSessionByClaudeId } = await import('../session-tracker.js');
-    const rec = await getSessionByClaudeId(sessionId);
+    const rec = getSessionByClaudeIdSync(sessionId);
     return typeof rec?.lineLifecyclePid === 'number' && rec.lineLifecyclePid === rec.pid;
   } catch {
     return false;
   }
+}
+
+/**
+ * The rows the turn that ended (generation `turnGen`) is to answer, taken out of the book now, in
+ * the same tick as its result: the CLI's word (`taken`), or, from a CLI that gives none, every row
+ * given to that turn or an earlier one. Sync on purpose.
+ */
+function takeTurnRows(sessionId: string, turnGen: number | undefined, now: number): { ids: string[]; known: boolean } {
+  const rows = rowsOf(sessionId, now);
+  const known = reportsLines(sessionId);
+  if (!rows) return { ids: [], known };
+  const ids = [...rows]
+    .filter(([, r]) => (known ? r.taken : turnGen === undefined || r.turnGen === undefined || r.turnGen <= turnGen))
+    .map(([id]) => id);
+  forget(sessionId, ids);
+  return { ids, known };
 }
 
 /** The Stop hook's reason for `callerSid`, or null when nothing should hold the turn. Never throws. */
@@ -139,7 +161,8 @@ export async function ackOnPersonAtStop(callerSid: string | undefined, now = Dat
       if (isAckOnly(await replyAfter(sid, id))) unanswered.push(id);
     }
     if (!unanswered.length) return null;
-    for (const id of unanswered) rows.get(id)!.held = true;
+    // A row its turn's result took out meanwhile is judged there.
+    for (const id of unanswered) { const r = rows.get(id); if (r) r.held = true; }
     log.session.info('agent-ack on the user\'s words: turn sent back to answer him', { sessionId: sid, rows: unanswered });
     return { reason: ACK_ON_PERSON_REASON, rows: unanswered };
   } catch {
@@ -164,32 +187,21 @@ async function wakeToAnswer(sessionId: string, taskId: string | undefined, ids: 
   }
 }
 
-/** A turn of `sessionId` ended with `final` as its last words: judge the rows it took, forget them. */
-async function judgeTurnEnd(sessionId: string, taskId: string | undefined, final: string, turnGen: number | undefined, now: number): Promise<void> {
-  const rows = rowsOf(sessionId, now);
-  if (!rows) return;
-  const judged: string[] = [];
+/** A turn ended with `final` as its last words: judge `ids`, the rows it took (already out of the book). */
+async function judgeTurnEnd(sessionId: string, taskId: string | undefined, final: string, taken: { ids: string[]; known: boolean }): Promise<void> {
   const unanswered: string[] = [];
-  if (await reportsLines(sessionId)) {
-    for (const [id, r] of rows) {
-      // Still in the CLI's hands, waiting for its own turn.
-      if (!r.taken) continue;
-      judged.push(id);
-      const after = await replyAfter(sessionId, id);
+  for (const id of taken.ids) {
+    const after = await replyAfter(sessionId, id);
+    if (taken.known) {
       // Taken by an earlier turn that ended on an intermediate result: judged at its own stop.
       if (after === undefined) continue;
       // The buffer holds what the turn wrote after his line; with nothing streamed yet, its last words.
       if (after.trim() ? isAckOnly(after) : isAckOnly(final)) unanswered.push(id);
-    }
-  } else {
-    // No word of which turn took a line: every row given to this turn or an earlier one is its.
-    for (const [id, r] of rows) {
-      if (turnGen !== undefined && r.turnGen !== undefined && r.turnGen > turnGen) continue;
-      judged.push(id);
-      if (isAckOnly(final)) unanswered.push(id);
+    } else if (isAckOnly(final) && (!after?.trim() || isAckOnly(after))) {
+      // Its last words are the line alone, and where the buffer holds his line, so is all it wrote after it.
+      unanswered.push(id);
     }
   }
-  forget(sessionId, judged);
   if (unanswered.length) await wakeToAnswer(sessionId, taskId, unanswered);
 }
 
@@ -227,21 +239,26 @@ export async function onAckOnPersonEvent(event: BusEvent, now = Date.now()): Pro
     for (const id of d.rowIds ?? []) {
       const r = rows?.get(id);
       if (r) { r.taken = true; continue; }
-      // Taken before its delivery was reported: kept for that report.
+      // Taken before its delivery was reported: kept for that report (his rows only).
+      if (personRowWords(id) === undefined) continue;
       takenSeen.add(seenKey(d.sessionId, id));
       if (takenSeen.size > TAKEN_SEEN_MAX) takenSeen.delete(takenSeen.values().next().value!);
     }
     return;
   }
   if (event.name === EventNames.SESSION_DELETED) {
-    for (const sid of eventData<'session:deleted'>(event).sessionIds ?? []) { sessions.delete(sid); lifecycle.delete(sid); }
+    for (const sid of eventData<'session:deleted'>(event).sessionIds ?? []) {
+      sessions.delete(sid);
+      lifecycle.delete(sid);
+      for (const key of takenSeen) if (key.startsWith(`${sid}\n`)) takenSeen.delete(key);
+    }
     return;
   }
   if (event.name === EventNames.SESSION_ERROR) {
     // A failed turn answered nothing it took; a row still waiting in the CLI keeps its turn.
     const sid = eventData<'session:error'>(event).sessionId;
     const rows = sid ? sessions.get(sid) : undefined;
-    if (sid && rows) forget(sid, [...rows].filter(([, r]) => r.taken || !lifecycle.has(sid)).map(([id]) => id));
+    if (sid && rows) { const known = reportsLines(sid); forget(sid, [...rows].filter(([, r]) => r.taken || !known).map(([id]) => id)); }
     return;
   }
   if (event.name !== EventNames.SESSION_RESULT) return;
@@ -250,14 +267,12 @@ export async function onAckOnPersonEvent(event: BusEvent, now = Date.now()): Pro
   // Not the turn's end yet; a quiet turn (Walnut's idle compaction) took none of his words, since any
   // send of his ends it first.
   if (d.teamActive || d.backgroundActive || isQuietTurn(d.sessionId)) return;
-  if (d.isError || d.interrupted || d.processDied) {
-    // Stopped or failed: no answer is owed by this turn's words, and none is asked for.
-    const rows = sessions.get(d.sessionId)!;
-    const known = await reportsLines(d.sessionId);
-    forget(d.sessionId, [...rows].filter(([, r]) => (known ? r.taken : d.turnGen === undefined || r.turnGen === undefined || r.turnGen <= d.turnGen)).map(([id]) => id));
-    return;
-  }
-  await judgeTurnEnd(d.sessionId, d.taskId, d.result, d.turnGen, now);
+  // Out of the book in this tick, before any await: a line the CLI takes meanwhile is the next
+  // turn's, and a second result for the same turn finds nothing left to judge.
+  const taken = takeTurnRows(d.sessionId, d.turnGen, now);
+  // Stopped or failed: no answer is owed by this turn's words, and none is asked for.
+  if (d.isError || d.interrupted || d.processDied || !taken.ids.length) return;
+  await judgeTurnEnd(d.sessionId, d.taskId, d.result, taken);
 }
 
 export function startAckOnPersonWatch(): { stop: () => void } {
@@ -271,3 +286,4 @@ export function startAckOnPersonWatch(): { stop: () => void } {
 /** Test seams. */
 export function _clearAckOnPersonForTest(): void { sessions.clear(); lifecycle.clear(); takenSeen.clear(); }
 export function _personRowsForTest(sessionId: string): string[] { return [...(sessions.get(sessionId)?.keys() ?? [])]; }
+export function _takenSeenForTest(): string[] { return [...takenSeen]; }

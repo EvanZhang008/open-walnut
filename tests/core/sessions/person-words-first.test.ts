@@ -24,6 +24,7 @@ import { ANSWERED_KEY } from '../../../src/core/org/thread-answered-notes.js'
 import { personRowWords, _clearPersonRowsForTest } from '../../../src/core/sessions/ack-on-person-rows.js'
 import { splitRiders } from '../../../src/lib/history-walnut-riders.js'
 import { personTextOf } from '../../../src/core/sessions/transcript-sent-by.js'
+import { PERSON_ONLY_SOURCES, PERSON_SEND_SOURCES } from '../../../src/core/sessions/send-sent-by.js'
 
 const SID = 'cccccccc-1111-4222-8333-444444444444'
 const WORDS = 'So which account is it, and is it computed before the send?'
@@ -61,6 +62,16 @@ describe('a notice riding the next message', () => {
     expect(splitRiders(text)?.body.trim()).toBe(WORDS)
     expect(personTextOf(text)).toBe(WORDS)
     // The brake knows the row is his.
+    expect(personRowWords(row.id)).toBe(WORDS)
+  })
+
+  it.each([...PERSON_SEND_SOURCES, ...PERSON_ONLY_SOURCES])('a row stored as his (%s) is composed his words first, and the brake knows it', async (source) => {
+    rideLine(SID, ANSWERED_KEY, NOTE)
+    const row = await sendMessageToSession(SID, WORDS, { source, messageId: `qm-${source}-cccccccccccc` })
+    const stored = (await getQueue(SID)).find((m) => m.id === row.id)!
+    expect(stored.sentBy).toBe('person')
+    expect(stored.message.startsWith(WORDS), stored.message).toBe(true)
+    expect(stored.message).toContain('He answered threads')
     expect(personRowWords(row.id)).toBe(WORDS)
   })
 

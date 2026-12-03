@@ -32,6 +32,16 @@ export function queueSentBy(source: string | undefined): 'person' | 'agent' | un
   return (PERSON_SEND_SOURCES.has(source) || PERSON_ONLY_SOURCES.has(source)) && !ambientAutomatedClient() ? 'person' : 'agent';
 }
 
+/**
+ * The send's words are a person's own: what a row's sentBy of 'person' means (a browser under
+ * automation is an agent acting). The one test of who leads a line (sessions/person-words-first.ts),
+ * whose turn the agent-ack brake judges (ack-on-person.ts) and, with a person's start sources, a
+ * task's first message (isPersonSource).
+ */
+export function sentByPerson(source: string | undefined): boolean {
+  return queueSentBy(source) === 'person';
+}
+
 /** The source a person's send takes when a browser under automation made it (automated-client.ts). */
 export const AUTOMATED_SEND_SOURCE = 'browser-automation';
 
@@ -66,7 +76,7 @@ export const PERSON_START_SOURCES: ReadonlySet<string> = new Set([
 
 /** True when `source` names a person typing: a send source, a letter answer, or a person's start. */
 export function isPersonSource(source: string | undefined): boolean {
-  return queueSentBy(source) === 'person' || (PERSON_START_SOURCES.has(source ?? '') && !ambientAutomatedClient());
+  return sentByPerson(source) || (PERSON_START_SOURCES.has(source ?? '') && !ambientAutomatedClient());
 }
 
 /** What a route's source reads of its request: its headers and socket (person-caller.ts). */

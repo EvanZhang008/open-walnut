@@ -46,8 +46,8 @@ import { FileLockTimeoutError } from '../utils/file-lock.js';
 import { noteSettledLine, settledLineUuid } from './session-queue-lines.js';
 import { staleTriggerText } from './routines/trigger-stale.js';
 import type { PendingInstructionNotice } from './sessions/instruction-notice.js';
-import { carriesNotice, markNoticeDelivering } from './sessions/instruction-notice-flight.js';
-import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, isPersonSendSource, queueSentBy, sendSourceOf } from './sessions/send-sent-by.js';
+import { carriesNotice, markNoticeDelivering, noticeKeptLast } from './sessions/instruction-notice-flight.js';
+import { AUTOMATED_SEND_SOURCE, PERSON_SEND_SOURCES, isPersonSendSource, queueSentBy, sendSourceOf, sentByPerson } from './sessions/send-sent-by.js';
 import { frameAsWalnut, frameForSource, frameLooseText } from './sessions/send-frame.js';
 import { composeLine, inLineOrder, personRowsFirst } from './sessions/person-words-first.js';
 import { notePersonRow } from './sessions/ack-on-person-rows.js';
@@ -512,9 +512,13 @@ export async function sendMessageToSession(
     // Every word of Walnut's notes sits inside an envelope: loose words in front of the body read as the
     // person's (sessions/send-frame.ts frameLooseText). A note with nothing loose is unchanged.
     const rider = (t: string | null | undefined): string | undefined => (t ? frameLooseText(t) : undefined);
-    // A person's words, and a browser under automation's (an agent's now, still a message to act on).
+    // A person's words, and a browser under automation's (an agent's now, still a message to act on):
+    // never held for later (below).
     const personWords = PERSON_SEND_SOURCES.has(opts?.source ?? '') || opts?.source === AUTOMATED_SEND_SOURCE
       || queueSentBy(opts?.source) === 'person';
+    // His own words lead his line: the row's sentBy 'person' (sentByPerson), the one test the line's
+    // order, the brake and a task's start read. A browser under automation is an agent acting.
+    const hisWords = sentByPerson(opts?.source);
     // Walnut's notices about other things. On a person's message they go AFTER his words, never in
     // front (sessions/person-words-first.ts: 2026-12-03, a status notice in front of his words twice
     // read as the whole line, and the lead answered only the agent-ack line).
@@ -524,13 +528,13 @@ export async function sendMessageToSession(
     // head, so the brief stays hidden from every reader) and the conversation an engine switch carried
     // (history before the message, not a notice).
     const leads = [appState?.briefs, switchContext?.text].map(rider) as (string | undefined)[];
-    const enqueueText = bare ? body : composeLine({ appState: leads[0], notes, switchContext: leads[1], body, personFirst: personWords });
+    const enqueueText = bare ? body : composeLine({ appState: leads[0], notes, switchContext: leads[1], body, personFirst: hisWords });
     /** Mark told each note `carrier` (stored as row `rowId`) holds; App state and held notices it does not are put back. */
     const tellCarried = async (carrier: string, rowId?: string): Promise<void> => {
       // Each note as the row holds it (framed where it had loose words).
       const holds = (t: string): boolean => !!t && carrier.includes(rider(t)!);
       // A place note leads a line that carries no person's words, and follows his words in one that does.
-      if (place?.text && (personWords ? holds(place.text) : carrier.startsWith(rider(place.text)!))) await place.markTold();
+      if (place?.text && (hisWords ? holds(place.text) : carrier.startsWith(rider(place.text)!))) await place.markTold();
       if (digest && holds(digest.text)) await digest.markTold();
       if (restart && holds(restart.text)) await restart.markTold();
       if (folderMoved && holds(folderMoved.text)) await folderMoved.markTold();
@@ -591,7 +595,7 @@ export async function sendMessageToSession(
         ...(opts?.lineUuid ? { lineUuid: opts.lineUuid } : {}),
         ...(opts?.closesPrompt || isPersonSendSource(opts?.source) ? { closesPrompt: true } : {}),
         ...(queueSentBy(opts?.source) ? { sentBy: queueSentBy(opts?.source) } : {}),
-        ...(opts?.dictation && queueSentBy(opts?.source) === 'person' ? { dictation: opts.dictation } : {}),
+        ...(opts?.dictation && hisWords ? { dictation: opts.dictation } : {}),
         ...(heldForMove || heldForTurn ? { heldReason: heldForMove ?? heldForTurn } : {}),
         ...(heldCold ? { heldReason: heldCold, coldSend: { source: opts?.source ?? 'unknown', ...(opts?.endsWait ? { endsWait: true as const } : {}) } } : {}),
         ...(opts?.source ? { source: opts.source } : {}), ...(opts?.taskId ? { taskId: opts.taskId } : {}),
@@ -1032,7 +1036,8 @@ export async function editMessage(
     // (sessions/queue-edit-frame.ts).
     const priorMessage = msg.message;
     if (newText.startsWith('/') && hasAiOnly(msg.message)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
-    msg.message = newText.startsWith('/') ? newText : replaceHintedText(msg.message, keepAiOnly(msg.message, keepWalnutFrame(msg.message, newText)));
+    msg.message = newText.startsWith('/') ? newText
+      : noticeKeptLast(msg.message, replaceHintedText(msg.message, keepAiOnly(msg.message, keepWalnutFrame(msg.message, newText))));
     if (automated) { msg.sentBy = 'agent'; delete msg.closesPrompt; }
     // Its dictations pair with the words that go now: the person's edit is the box text; an agent's
     // words are no one's dictation, and the person's old pairing goes.

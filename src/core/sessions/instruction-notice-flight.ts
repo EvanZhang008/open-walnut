@@ -39,6 +39,21 @@ export function noticeSpan(text: string): { notice: string; start: number; end: 
   return { notice: text.slice(start, end), start, end };
 }
 
+/**
+ * `next` (an edit of the row `prior`) with the notice `prior` carried after its words back at its very
+ * end. An edit puts the words and the notes back before the row's hint blocks, and every reader of a
+ * trailing notice (noticeSpan, the daemon's once-only check) finds it only at the end. Pure.
+ */
+export function noticeKeptLast(prior: string, next: string): string {
+  const was = noticeSpan(prior);
+  if (!was || !prior.slice(0, was.start).trim() || noticeSpan(next)) return next;
+  const at = next.lastIndexOf(`\n\n${was.notice}`);
+  if (at < 0) return next;
+  const before = next.slice(0, at).replace(/\s+$/, '');
+  const after = next.slice(at + 2 + was.notice.length).replace(/^\s+/, '');
+  return `${before}${after ? `\n\n${after}` : ''}\n\n${was.notice}`;
+}
+
 /** The row carries the instruction notice, in front of its words or after them. */
 export function carriesNotice(text: string): boolean {
   return noticeSpan(text) !== null;

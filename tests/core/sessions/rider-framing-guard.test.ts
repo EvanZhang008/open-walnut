@@ -161,6 +161,6 @@ describe('every note the queue puts in a line beside a message passes the net (s
     // One place builds the line around the body (sessions/person-words-first.ts composeLine); a second
     // would skip the net.
     expect(src.match(/composeLine\(/g)).toHaveLength(1)
-    expect(src).toMatch(/composeLine\(\{ appState: leads\[0\], notes, switchContext: leads\[1\], body, personFirst: personWords \}\)/)
+    expect(src).toMatch(/composeLine\(\{ appState: leads\[0\], notes, switchContext: leads\[1\], body, personFirst: hisWords \}\)/)
   })
 })

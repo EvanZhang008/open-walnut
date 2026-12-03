@@ -9,14 +9,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const sent = vi.hoisted(() => [] as Array<{ sid: string; text: string; opts: Record<string, unknown> }>)
 const records = vi.hoisted(() => new Map<string, { pid?: number; lineLifecyclePid?: number }>())
-vi.mock('../../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async (sid: string) => records.get(sid) ?? null }))
+vi.mock('../../../src/core/session-tracker.js', () => ({ getSessionByClaudeIdSync: (sid: string) => records.get(sid) ?? null }))
 vi.mock('../../../src/core/session-message-queue.js', () => ({
   sendMessageToSession: async (sid: string, text: string, opts: Record<string, unknown>) => { sent.push({ sid, text, opts }); return { id: 'qm-x' } },
 }))
 
 import { NO_ACTION_TAG } from '../../../src/lib/turn-end-marker.js'
 import {
-  ACK_ON_PERSON_REASON, ackOnPersonAtStop, isAckOnly, onAckOnPersonEvent, _clearAckOnPersonForTest, _personRowsForTest,
+  ACK_ON_PERSON_REASON, ackOnPersonAtStop, isAckOnly, onAckOnPersonEvent, _clearAckOnPersonForTest, _personRowsForTest, _takenSeenForTest,
 } from '../../../src/core/sessions/ack-on-person.js'
 import { notePersonRow, _clearPersonRowsForTest } from '../../../src/core/sessions/ack-on-person-rows.js'
 import { sessionStreamBuffer } from '../../../src/web/session-stream-buffer.js'
@@ -179,6 +179,18 @@ describe('at the turn end', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('a CLI that never says which lines it took, whose buffer shows it answered him in words, is not woken for a bare last line', async () => {
+    notePersonRow('qm-mobile-9b', 'Hello?')
+    await delivered(['qm-mobile-9b'])
+    sessionStreamBuffer.markStreaming(SID)
+    sessionStreamBuffer.appendUserLine(SID, 'u-9b', ['qm-mobile-9b'])
+    says('Hi, here is the plan.', 'msg_9b')
+    says(NO_ACTION_TAG, 'msg_9c')
+    await result(NO_ACTION_TAG)
+    expect(sent).toHaveLength(0)
+    expect(_personRowsForTest(SID)).toEqual([])
+  })
+
   it('an error, a stopped turn or a late fact asks nothing', async () => {
     notePersonRow('qm-mobile-10', 'Hello?')
     await delivered(['qm-mobile-10'], 3)
@@ -212,6 +224,42 @@ describe('every message of his is judged by the turn that took it', () => {
     expect(sent[0]!.text).toContain('And is it computed before the send?')
     expect(sent[0]!.text).not.toContain('Which account is it?')
     expect(_personRowsForTest(SID)).toEqual([])
+  })
+
+  it('a line taken while the ended turn is still being judged belongs to the next turn', async () => {
+    notePersonRow('qm-mobile-i1', 'Which account is it?')
+    notePersonRow('qm-mobile-i2', 'And the hosted code?')
+    await delivered(['qm-mobile-i1'], 20)
+    await took(['qm-mobile-i1'])
+    await delivered(['qm-mobile-i2'], 20)
+    says('It is the gamma account.', 'msg_i1')
+    // Turn 20's result is handled; before its judging settles, turn 21 takes the second line.
+    const ending = result('It is the gamma account.', { turnGen: 20 })
+    await took(['qm-mobile-i2'])
+    await ending
+    expect(sent).toHaveLength(0)
+    expect(_personRowsForTest(SID)).toEqual(['qm-mobile-i2'])
+    says(NO_ACTION_TAG, 'msg_i2')
+    await result(NO_ACTION_TAG, { turnGen: 21 })
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.text).toContain('And the hosted code?')
+  })
+
+  it('two results for one turn ask him to be answered once', async () => {
+    notePersonRow('qm-mobile-twice', 'Are you there?')
+    await delivered(['qm-mobile-twice'], 30)
+    await took(['qm-mobile-twice'])
+    says(NO_ACTION_TAG, 'msg_t')
+    await Promise.all([result(NO_ACTION_TAG, { turnGen: 30 }), result(NO_ACTION_TAG, { turnGen: 30 })])
+    expect(sent).toHaveLength(1)
+  })
+
+  it('only his rows wait to be reported delivered, and a deleted session\'s go', async () => {
+    notePersonRow('qm-mobile-seen', 'First words')
+    await took(['qm-mobile-seen', 'qm-agent-row'])
+    expect(_takenSeenForTest()).toEqual([`${SID}\nqm-mobile-seen`])
+    await onAckOnPersonEvent(ev('session:deleted', { sessionIds: [SID] }))
+    expect(_takenSeenForTest()).toEqual([])
   })
 
   it('the CLI\'s word that it took a line may come before the line\'s delivery is reported', async () => {
