@@ -540,6 +540,19 @@ describe('session executor: a trigger fire with the automatic takeover on', () =
     expect(result.setAside).toBe(true);
   });
 
+  it('a launch of a fire taken by its id once records the id, so a replay into the launched session queues nothing', async () => {
+    const noted: string[] = []
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), noteTakenOnce: async (id) => { noted.push(id) } })
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true })
+    expect(result.status).toBe('ok')
+    expect(f.calls.started).toHaveLength(1)
+    expect(noted).toEqual(['qm-trigger-fabc'])
+    // With the takeover off a launch records nothing.
+    const off = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), noteTakenOnce: async (id) => { noted.push(id) } })
+    await createSessionExecutor(off).run(job(), REF, FIRE, { messageId: 'qm-trigger-fdef' })
+    expect(noted).toEqual(['qm-trigger-fabc'])
+  });
+
   it('with the takeover off nothing changes: no onceById on the send', async () => {
     const seen: Array<{ onceById?: boolean }> = [];
     const f = fakeDelivery({ sessionsForTask: live, sendToSession: async (_s, _m, _t, opts) => { seen.push({ onceById: opts?.onceById }); opts?.onStored?.(); } });

@@ -34,7 +34,7 @@ import { noteRecentHumanMessage } from './recent-task-touch.js';
 import { log } from '../logging/index.js';
 import { lineUuidFor, noteLineCarries, splitBatchAtUuid } from '../providers/batch-uuid.js';
 import {
-  fateOf, isPhoneMessageId, noteDelivered, setFate, withdrawIn, STOP_PARKED_REASON,
+  fateOf, isPhoneMessageId, isTriggerFireMessageId, noteDelivered, setFate, withdrawIn, STOP_PARKED_REASON,
   type RelayFate, type WithdrawState,
 } from './relay-fates.js';
 import { parkRow } from './queue-held-spans.js';
@@ -199,6 +199,10 @@ export async function enqueueMessage(
     }
     // Taken once already, and no longer queued: it ran (or went), never a second time.
     if (opts?.onceById && opts.id && fateOf(s, opts.id) === 'taken' && !s.queues[sessionId].some((m) => m.id === opts.id)) {
+      return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
+    }
+    // A trigger fire's row a person removed, or Walnut set aside unrun, before it ran: a replay of it is not queued again.
+    if (opts?.onceById && opts.id && isTriggerFireMessageId(opts.id) && fateOf(s, opts.id) === 'removed' && !s.queues[sessionId].some((m) => m.id === opts.id)) {
       return { queueDepth: s.queues[sessionId].length, existing: null, ranAlready: true };
     }
     // A phone message the companion relayed, a row taken once: its fate is written with its row.
@@ -1099,6 +1103,15 @@ export async function deleteMessage(sessionId: string, messageId: string, opts?:
  */
 export async function withdrawRelayedMessage(sessionId: string, messageId: string): Promise<WithdrawState> {
   return mutateStore((s) => withdrawIn(s, sessionId, messageId), true, true);
+}
+
+/**
+ * Record that `id` was taken once without a row (enqueueMessage `onceById`): a trigger fire that went out by a
+ * launch, whose first message carries no queue row (routines/executors/session.ts). A later send of the id into the
+ * launched session queues nothing. Strict and synced, in the queue file (leader data: the standby copy carries it).
+ */
+export async function noteTakenOnce(id: string): Promise<void> {
+  await mutateStore((s) => { setFate(s, id, 'taken'); }, true, true);
 }
 
 /** What became of a relayed phone message here (undefined: never seen, or past the horizon). */

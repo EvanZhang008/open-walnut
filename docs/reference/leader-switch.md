@@ -3072,8 +3072,14 @@ starts no turn. That record lives in the queue file (`session-message-queue.json
 carries it and a restart keeps it): a delivery the old leader made before the copy the new one started from is
 deduped there. Its size has a cap of its own: at most 1000 trigger fire ids (`relay-fates.ts MAX_TRIGGER_FATES`, the
 oldest dropped first, about 55 bytes each, so about 55 KB), each kept 24 hours (`FATE_HORIZON_MS`), apart from the
-phone messages' 2000. Fires in doubt go alone in their try (a fire beside them waits for the next try, under its
-next op id), so the old leader's grouping is met again. What this does not catch: a delivery the old leader made
+phone messages' 2000. The 1000 are shared by every trigger, so a Walnut whose triggers fire more than about 40 times an
+hour keeps each id for less than the 24 hours (20 fires a minute: about 50 minutes), still far longer than a takeover
+takes. A fire that went out by launching a session (no queue row) is recorded the same way once the launch is
+accepted (`noteTakenOnce`), so a replay into the launched session queues nothing; and a trigger fire's row a person
+removed, or Walnut set aside unrun, is not queued again by a replay. Fires in doubt go alone in their try (a fire
+beside them waits for the next try, under its next op id, so it may reach the session after a later fire in doubt),
+so the old leader's grouping is met again. Both machines must run a Walnut with this rule: an old leader from before
+it wrote no record for its fires, and a fire in doubt from it may be delivered twice. What this does not catch: a delivery the old leader made
 after the copy the new one started from (that queue file never reached it; a session the host itself judges still
 takes the id once there, on the host's own data), and a replay grouped otherwise than the old leader's try (a new
 message id, so the fire is delivered once more; with the takeover off a replay grouped otherwise is delivered again

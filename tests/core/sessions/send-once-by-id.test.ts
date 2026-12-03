@@ -15,7 +15,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-send-once
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
-import { getQueue, resetCache, sendMessageToSession, takeLinesForHost } from '../../../src/core/session-message-queue.js'
+import { deleteMessage, getQueue, noteTakenOnce, resetCache, sendMessageToSession, takeLinesForHost } from '../../../src/core/session-message-queue.js'
+import { homePathClass } from '../../../src/core/home-manifest/index.js'
 
 const SID = '50000000-0000-4000-8000-00000000f3f3'
 const ID = 'qm-trigger-f0123456789abcdef0123'
@@ -43,13 +44,39 @@ describe('a send by its id once (onceById)', () => {
     expect((await getQueue(SID)).map((m) => m.id)).toEqual([ID])
     expect(sends).toEqual([SID])
     expect(shown).toEqual([ID])
-    // It ran: its row left the queue.
+    // It ran: its row left the queue. Then a restart: the record is read from the queue file, not this process.
     await takeLinesForHost(SID)
+    resetCache()
     await sendMessageToSession(SID, 'the fire', { source: 'routine-trigger', messageId: ID, onceById: true, onStored: (m) => stored.push(m.id) })
     expect(await getQueue(SID)).toEqual([])
     expect(sends).toEqual([SID])
     expect(shown).toEqual([ID])
     expect(stored).toEqual([ID, ID])
+  })
+
+  it('the record is in the queue file, leader data: a standby copy carries it to the next leader', () => {
+    expect(homePathClass('session-message-queue.json')).toBe('leader-data')
+  })
+
+  it('a fire that went out by a launch (noteTakenOnce) queues nothing when sent again into the launched session', async () => {
+    await noteTakenOnce(ID)
+    resetCache()
+    await sendMessageToSession(SID, 'the fire', { source: 'routine-trigger', messageId: ID, onceById: true })
+    expect(await getQueue(SID)).toEqual([])
+    expect(sends).toEqual([])
+  })
+
+  it('a trigger fire row a person removed before it ran is not queued again by a replay; another id still is', async () => {
+    await sendMessageToSession(SID, 'the fire', { source: 'routine-trigger', messageId: ID, onceById: true })
+    expect(await deleteMessage(SID, ID)).toBe(true)
+    await sendMessageToSession(SID, 'the fire', { source: 'routine-trigger', messageId: ID, onceById: true })
+    expect(await getQueue(SID)).toEqual([])
+    // Not a trigger fire id: the queue's rule for it is as before (only 'taken' is a no-op).
+    const other = 'qm-host-line-1'
+    await sendMessageToSession(SID, 'a line', { source: 'routine-trigger', messageId: other, onceById: true })
+    expect(await deleteMessage(SID, other)).toBe(true)
+    await sendMessageToSession(SID, 'a line', { source: 'routine-trigger', messageId: other, onceById: true })
+    expect((await getQueue(SID)).map((m) => m.id)).toEqual([other])
   })
 
   it('without onceById nothing changes: a row that ran is queued again by the same id', async () => {

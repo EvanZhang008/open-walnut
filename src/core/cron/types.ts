@@ -13,7 +13,7 @@ import type { MachineFaultKind, TriggerFiredEvent } from '../../providers/trigge
  * earlier try met this fire's op that another machine began and left no result for (its id, and that machine), so its
  * later tries, which start past that op, still deliver it as a fire in doubt.
  */
-export type OwedFire = Omit<TriggerFiredEvent, 'host'> & { opTry?: number; opDoubt?: { opId: string; by?: string } };
+export type OwedFire = Omit<TriggerFiredEvent, 'host'> & { opTry?: number; opDoubt?: { opId: string; by?: string; self?: true } };
 
 // ── Schedule: three kinds ──
 

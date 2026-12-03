@@ -685,9 +685,12 @@ export function knownOpOfEarlierRun(err: unknown): boolean {
   return knownOpState(err) === 'unknown' && (err as { opEarlierRun?: unknown }).opEarlierRun === true
 }
 
-/** The machine that registered an op a begin was refused as 'unknown' for, when the witnesses' record names it. */
-export function knownOpBy(err: unknown): string | undefined {
+/**
+ * The machine that registered an op a begin was refused as 'unknown' for, when the witnesses' record names it;
+ * `self`: this very machine (an earlier process of it, before another machine led this data: a switch back).
+ */
+export function knownOpBy(err: unknown): { by: string; self?: true } | undefined {
   if (knownOpState(err) !== 'unknown') return undefined
-  const by = (err as { opBy?: unknown }).opBy
-  return typeof by === 'string' && by ? by : undefined
+  const e = err as { opBy?: unknown; opBySelf?: unknown }
+  return typeof e.opBy === 'string' && e.opBy ? { by: e.opBy, ...(e.opBySelf === true ? { self: true as const } : {}) } : undefined
 }

@@ -924,7 +924,7 @@ interface FireOps {
 }
 
 /** A fire's op another machine began and left no result for (FireOps.inDoubt); kept with its next try (OwedFire.opDoubt). */
-type FireDoubt = { opId: string; by?: string };
+type FireDoubt = { opId: string; by?: string; self?: true };
 
 /** A fire's key among one trigger's fires: its epoch and seq. */
 const fireKey = (e: { epoch?: string; seq: number }) => `${e.epoch ?? ''}:${e.seq}`;
@@ -969,7 +969,7 @@ async function beginFireOps(jobId: string, fires: readonly TriggerFiredEvent[], 
         if (known === 'not-sent' || knownOpOfEarlierRun(err)) continue;
         if (known === 'unknown') {
           const by = knownOpBy(err);
-          doubt ??= { fire, opId, ...(by ? { by } : {}) };
+          doubt ??= { fire, opId, ...(by ? { by: by.by, ...(by.self ? { self: true as const } : {}) } : {}) };
           continue;
         }
         if (known === 'sending') { ops.go.push(fire); ops.begun.push({ fire, opId, attempt, held: true }); if (doubt) ops.inDoubt.push(doubt); break; }
@@ -1012,28 +1012,35 @@ function inDoubtAlone(ops: FireOps): FireOps {
  * may have it twice. The op in doubt stays listed as unresolved in `walnut leader status`.
  */
 async function tellFiresInDoubt(job: CronJob, inDoubt: FireOps['inDoubt'], result: DeliverResult, log: CronServiceState['deps']['log']): Promise<void> {
+  const ids = inDoubt.map((d) => d.opId);
   try {
-    const ids = inDoubt.map((d) => d.opId);
     const machines = [...new Set(inDoubt.map((d) => d.by).filter((b): b is string => !!b))];
-    const from = machines.length ? `the previous machine (${machines.join(', ')})` : 'the previous machine';
+    // A switch back: the op is this machine's own, begun by an earlier process of it before another machine led this data.
+    const self = inDoubt.every((d) => d.self);
+    const from = self
+      ? `An earlier process of this machine${machines.length ? ` (${machines.join(', ')})` : ''}`
+      : `The previous machine${machines.length ? ` (${machines.join(', ')})` : ''}`;
+    const before = self ? 'before another machine led this data' : 'before this machine took over';
+    const who = self ? 'an earlier process of this machine' : 'the previous machine';
     const where = result.delivered?.sessionId ? ` into session ${result.delivered.sessionId}` : '';
     const title = result.setAside
-      ? `Trigger "${job.name}": a fire the previous machine began, with no result, was set aside here`
-      : `Trigger "${job.name}": a fire the previous machine began, with no result, was delivered again here`;
+      ? `Trigger "${job.name}": a fire ${who} began, with no result, was set aside here`
+      : `Trigger "${job.name}": a fire ${who} began, with no result, was delivered again here`;
+    const began = `${from} began delivering trigger ${job.id} (op ${ids.join(', ')}) and left no result ${before}. `;
     const body = result.setAside
-      ? `${clauseOf(from)} began delivering trigger ${job.id} (op ${ids.join(', ')}) and left no result before this machine took over. `
-        + `${clauseOf(result.summary ?? 'Its executor keeps no message id once')}, so Walnut did not deliver it again: check whether it ran.`
-      : `${clauseOf(from)} began delivering trigger ${job.id} (op ${ids.join(', ')}) and left no result before this machine took over. `
-        + `Walnut delivered it again${where} under the same message id, which the session queue takes once; `
-        + 'only a delivery that landed after the standby copy this machine started from can show twice there.';
+      ? `${began}${clauseOf(result.summary ?? 'Its executor keeps no message id once')}, so Walnut did not deliver it again: check whether it ran.`
+      : `${began}Walnut delivered it again${where} under the same message id, which the session queue takes once; `
+        + 'only a delivery that landed after the standby copy this data came from can show twice there.';
     const { raiseHealthItem } = await import('../notifications/health-items.js');
-    await raiseHealthItem({
+    const raised = await raiseHealthItem({
       kind: 'operation-error', severity: 'warning', title, body,
       dedupKey: `leader-fire-again:${ids[0]}`, category: 'Leader switch',
     }, 'leader-switch', { once: true });
+    // False: the Health store could not be written. `walnut leader status` still lists the op as outcome unknown.
+    if (raised === false) log.error('trigger fire in doubt: its Health line was not written', { jobId: job.id, opIds: ids });
     log.warn(result.setAside ? 'trigger fire in doubt set aside' : 'trigger fire in doubt delivered again', { jobId: job.id, opIds: ids, by: machines });
   } catch (err) {
-    log.warn('trigger fire in doubt: its Health line could not be raised', { jobId: job.id, error: err instanceof Error ? err.message : String(err) });
+    log.error('trigger fire in doubt: its Health line could not be raised', { jobId: job.id, opIds: ids, error: err instanceof Error ? err.message : String(err) });
   }
 }
 
@@ -1050,7 +1057,7 @@ function reportBegunNotSent(ops: FireOps): void {
 /** The doubt a try met for `fire` (FireOps.inDoubt), without the fire. */
 function doubtOf(ops: FireOps, fire: TriggerFiredEvent): FireDoubt | undefined {
   const d = ops.inDoubt.find((x) => x.fire === fire);
-  return d ? { opId: d.opId, ...(d.by ? { by: d.by } : {}) } : undefined;
+  return d ? { opId: d.opId, ...(d.by ? { by: d.by } : {}), ...(d.self ? { self: true as const } : {}) } : undefined;
 }
 
 /**
@@ -1133,7 +1140,7 @@ function setAsideFires(state: CronServiceState, target: CronJob, fires: readonly
 /** The kept copies of fires this try began carry their next try (OwedFire.opTry) and its doubt (opDoubt), so a later holder starts there. */
 function stampOwedTries(target: CronJob, next: ReadonlyMap<string, number> | null, inDoubt?: FireOps['inDoubt']): void {
   if (!next?.size || !target.state.owedFires) return;
-  const doubts = new Map((inDoubt ?? []).map((d) => [fireKey(d.fire), { opId: d.opId, ...(d.by ? { by: d.by } : {}) }]));
+  const doubts = new Map((inDoubt ?? []).map((d) => [fireKey(d.fire), { opId: d.opId, ...(d.by ? { by: d.by } : {}), ...(d.self ? { self: true as const } : {}) }]));
   target.state.owedFires = target.state.owedFires.map((o) => {
     const n = next.get(fireKey(o));
     const doubt = doubts.get(fireKey(o));

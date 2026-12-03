@@ -62,7 +62,7 @@ async function until(cond: () => boolean, ms = 10_000): Promise<void> {
 }
 
 /** The permit as the runtime is to the doors: its checker (open), and its ledger, where `known` ops refuse. */
-function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-earlier-run' | 'unknown-by-olddev'> = {}, kinds: Array<'cron-fire' | 'trigger-fire'> = ['cron-fire', 'trigger-fire']): void {
+function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-earlier-run' | 'unknown-by-olddev' | 'unknown-by-self'> = {}, kinds: Array<'cron-fire' | 'trigger-fire'> = ['cron-fire', 'trigger-fire']): void {
   setOutwardDoorChecker((kind, opId) => { asked.push(`${kind} ${opId}`) }, () => true)
   setOutwardSender({
     begin: async (_kind, opId) => {
@@ -71,6 +71,8 @@ function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-ea
       // Registered by an earlier process of this machine, never reported (runtime.ts beginSend, opEarlierRun).
       if (k === 'unknown-earlier-run') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opEarlierRun: true })
       // Registered by another machine (the witnesses' record names it), never reported: it began the try and left no result.
+      // Registered by an earlier process of this machine before another machine led this data (a switch back).
+      if (k === 'unknown-by-self') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opBy: 'clouddev-a', opBySelf: true })
       if (k === 'unknown-by-olddev') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opBy: 'olddev' })
       if (k) throw Object.assign(new Error(`op ${opId} is ${k} already`), { name: 'PermitNotHeld', opKnown: true, opState: k })
       begun.push(opId)
@@ -427,6 +429,19 @@ describe('a fire another machine began and left no result for', () => {
     const j = await stored(s, id)
     expect(j.state.owedFires?.map((o) => [o.seq, o.opTry, o.opDoubt])).toEqual([[1, 5, { opId: `${id}:e1:1`, by: 'olddev' }]])
     expect(health.raised).toEqual([])
+  })
+
+  it('after a switch back the op is this machine\'s own earlier process\'s: the Health line says so, not "the previous machine"', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    permit({ [`${id}:e1:1`]: 'unknown-by-self' })
+    await fires(id, [fire(id, 1)])
+    expect(seen).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: true, inDoubt: true }])
+    await until(() => health.raised.length === 1)
+    expect(health.raised[0].title).toMatch(/a fire an earlier process of this machine began/)
+    expect(health.raised[0].body).toMatch(/before another machine led this data/)
+    expect(health.raised[0].body).not.toMatch(/previous machine/)
   })
 
   it('an executor that launches work (no id kept once) sets the fire in doubt aside: recorded, acked, and named in Health', async () => {

@@ -72,6 +72,11 @@ export interface SessionDelivery {
    */
   startSession(params: { message: string; taskId: string; cwd: string; host?: string; title?: string; jobId?: string }): Promise<{ sessionId?: string; queued?: true } | void>;
   /**
+   * A launch carried a message taken by its id once (ExecutorRunContext.onceById): the queue records the id, so a
+   * replay of it into the launched session queues nothing (session-message-queue.ts noteTakenOnce).
+   */
+  noteTakenOnce?(messageId: string): Promise<void>;
+  /**
    * A problem the run met. A trigger's (a routine with a check) goes to its task, or that task's
    * lead, never to the user; a routine the user made himself (no check) is his to hear about.
    */
@@ -116,6 +121,10 @@ function defaultDelivery(): SessionDelivery {
         ...(opts?.stillWanted ? { stillWanted: opts.stillWanted } : {}),
         ...(opts?.onceById ? { onceById: true as const } : {}),
       });
+    },
+    async noteTakenOnce(messageId) {
+      const { noteTakenOnce } = await import('../../session-message-queue.js');
+      await noteTakenOnce(messageId);
     },
     async getTask(taskId) {
       const { getTask } = await import('../../task-manager.js');
@@ -318,7 +327,7 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       const { isOrgEnabled } = await import('../../org/org-enabled.js');
       if (!(await isOrgEnabled())) {
         log.cron.info('routine skipped: the org is off', { jobId: job.id, taskId });
-        return { status: 'ok', summary: 'Skipped: the org is off (Settings → Org), so Main and the VPs run nothing.' };
+        return { status: 'ok', summary: 'Skipped: the org is off (Settings → Org), so Main and the VPs run nothing.', ...(ctx?.inDoubt ? { setAside: true as const } : {}) };
       }
     }
     const envelope = envelopeFor(job, message, config.prompt);
@@ -412,6 +421,11 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       return { status: 'error', error: refused };
     }
     clearHostGateNotices(job.id);
+    // A launch keeps no row of the message's id: recorded now, so a replay of the fire (a takeover that found the launched
+    // session, a restart) queues nothing into it. A failed record is logged, never a failed run (that would launch again).
+    if (ctx?.onceById && ctx.messageId && delivery.noteTakenOnce) {
+      await delivery.noteTakenOnce(ctx.messageId).catch((err) => log.cron.warn('trigger launch: its message id could not be recorded as taken once', { jobId: job.id, messageId: ctx.messageId, error: err instanceof Error ? err.message : String(err) }));
+    }
     // The launch is accepted (queued or starting): the run's work is out (cron/sent-run.ts).
     void ctx?.markSent?.({
       ...(started && started.sessionId ? { sessionId: started.sessionId } : {}),

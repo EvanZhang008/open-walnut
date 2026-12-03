@@ -535,7 +535,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     const refuse = (reason: string, opState?: string, earlierRun?: boolean, opBy?: string): never => {
       appendMayAct(home, { machine: me, event: 'door', mayAct: false, kind, opId, why: reason })
       const err = new PermitNotHeld(opId, reason)
-      if (opState) Object.assign(err, { opKnown: true, opState }, earlierRun ? { opEarlierRun: true } : {}, opBy ? { opBy } : {})
+      if (opState) Object.assign(err, { opKnown: true, opState }, earlierRun ? { opEarlierRun: true } : {}, opBy ? { opBy, ...(opBy === me ? { opBySelf: true } : {}) } : {})
       throw err
     }
     observe()
