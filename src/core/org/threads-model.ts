@@ -161,8 +161,9 @@ export interface ThreadMessage {
    */
   arrivedAt?: string;
   /**
-   * The thread it came out of when a merge brought it here (mergeThreads; Walnut's merge or a node's).
-   * A split that takes such a message back out is an undo of that merge: the new thread stands alone,
+   * The id of the thread a merge brought it from (mergeThreads; Walnut's merge or a node's). For a split
+   * with merge_into (splitMessageInto) that is the short-lived thread the split made in the same write,
+   * which leaves no record. A split that takes such a message back out is an undo: the new thread stands alone,
    * never under the one it leaves (threads-store.ts splitThread). Taken off at the split. Absent: it
    * was filed here, or merged before 2026-12-03. Optional; an older release keeps it as it is.
    */

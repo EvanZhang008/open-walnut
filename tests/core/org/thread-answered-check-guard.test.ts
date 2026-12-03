@@ -180,6 +180,18 @@ describe('a small model\'s word alone never changes what his card shows', () => 
     expect(merge).toContain("experimentalEnabled((await getConfig()).experimental, 'threads_auto_merge')")
   })
 
+  it('a merge across the tree is called only where someone decided it: a new caller must be listed with why', () => {
+    // Each caller of mergeAcrossTree (thread-tree-merge.ts) and who decides the merge it writes.
+    const CALLERS: Record<string, string> = {
+      'src/core/org/thread-audit-merge.ts': 'Walnut\'s own merge, only after the refusals and the second read (mergePair, guarded below)',
+      'src/core/org/reply-card.ts': 'a node\'s own merge line at its turn end',
+      'src/web/routes/org-threads-v1.ts': 'a node\'s or a person\'s own merge_into on PATCH .../threads/:id',
+    }
+    const calls = (f: string) => read(f).split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).some((l) => /\bmergeAcrossTree\(/.test(l))
+    const found = srcFiles('src').filter((f) => f !== 'src/core/org/thread-tree-merge.ts' && calls(f)).sort()
+    expect(found, 'a new caller of mergeAcrossTree: list it here with who decides its merge').toEqual(Object.keys(CALLERS).sort())
+  })
+
   it('every merge Walnut writes itself goes through the refusals, the cards read again as they are now', () => {
     const merge = read('src/core/org/thread-audit-merge.ts').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
     const writes = /\b(?:store\.mergeThread|mergeAcrossTree)\(/g

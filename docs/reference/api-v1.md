@@ -1860,6 +1860,8 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   `400 same_thread` with the id to write. An older client never sends such an id on purpose and
   reads `was` as an unknown field. Additive, 2026-11-27: a thread a split made carries `splitOut`,
   the time its message was taken out of another thread; an older client reads it as an unknown field.
+  Additive, 2026-12-03: a thread message may carry `mergedFrom`, the id of the thread a merge brought
+  it from (server bookkeeping: a split that takes it back out stands alone); clients ignore it.
 - `PUT /api/v1/tasks/:id/threads/:thread/follow-ups/:messageId` → `200 { task_id, thread_id,
   message_id }` (additive, 2026-11-10): the message the client is about to send into the node's
   chat with this `qm-…` id is the person's Follow up in this thread. The companion forwards it to

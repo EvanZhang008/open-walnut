@@ -9,6 +9,9 @@
  *     told with the second read's reason;
  *   - it says MERGE: the lead's card goes to the task's card (a merge across nodes still happens);
  *   - it gives no answer: nothing merges, held as unread (the judge's SAME alone never merges across);
+ *     the next pass asks it again, and its MERGE then merges;
+ *   - after a merge across, a split of the moved message on the node holding it stands alone there
+ *     (threads_layers on), while a split of that card's own message still hangs under it;
  *   - with threads_auto_merge off: no second read, nothing merges, the lead is told as before.
  * Mocked: constants and the model (the check's read seams); no CLI is started. Invented bakery data.
  */
@@ -115,10 +118,11 @@ describe('Walnut\'s merge across two nodes', () => {
     expect(row).toMatchObject({ verdict: 'same', second: { verdict: 'keep', reason: 'a new request about another part of the card' }, outcome: { how: 'told', code: 'second_keep' } })
   })
 
-  it('the second read\'s MERGE still merges across nodes: the lead\'s card goes into the task\'s', async () => {
+  it('the second read\'s MERGE still merges across nodes: the lead\'s card goes into the task\'s; a split back out there stands alone', async () => {
     await setSwitches(true)
     second = '1 MERGE: one oven card, a follow-up'
     const { lead, task, fresh, older } = await twoNodes()
+    const freshMsg = (await readThreads(lead.id)).threads.find((t) => t.id === fresh)!.messages[0]!.id
     const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
     expect(r.json).toMatchObject({ ran: true, merged: 1 })
     expect(await open(lead.id)).toHaveLength(0)
@@ -129,9 +133,27 @@ describe('Walnut\'s merge across two nodes', () => {
     // The moving card's summary is carried (threads_merge_lossless).
     expect(kept.reply).toContain('show each answer in full')
     expect(kept.reply).toContain('live since Monday')
+    // The undo on the node holding it now: with threads_layers on, the split thread stands alone there.
+    expect((await api('PUT', '/api/config', { experimental: { threads_layers: true } })).status).toBe(200)
+    try {
+      const own = kept.messages.find((m) => m.id !== freshMsg)!.id
+      const undo = await api('POST', `/api/v1/tasks/${task}/threads/${older}/split`, { message: freshMsg, keep_open: true })
+      expect(undo.status).toBe(201)
+      expect(undo.json.thread.branchOf).toBeUndefined()
+      expect((await open(task)).map((t) => t.id).sort()).toEqual([older, undo.json.thread.id].sort())
+      expect(await open(lead.id)).toHaveLength(0)
+      // That card's own message, split out, still hangs under it.
+      await api('POST', `/api/v1/tasks/${task}/threads`, { text: 'and the timer font is small', thread: older })
+      const plain = (await open(task)).find((t) => t.id === older)!.messages.find((m) => m.id !== own)!.id
+      const under = await api('POST', `/api/v1/tasks/${task}/threads/${older}/split`, { message: plain, keep_open: true })
+      expect(under.status).toBe(201)
+      expect(under.json.thread.branchOf).toMatchObject({ id: older, via: 'split' })
+    } finally {
+      expect((await api('PUT', '/api/config', { experimental: { threads_layers: false } })).status).toBe(200)
+    }
   })
 
-  it('with no second read, the judge\'s SAME alone merges nothing across nodes', async () => {
+  it('with no second read, the judge\'s SAME alone merges nothing across nodes; the next pass asks again and its MERGE merges', async () => {
     await setSwitches(true)
     second = ''
     const { lead, task, fresh, older } = await twoNodes()
@@ -141,6 +163,13 @@ describe('Walnut\'s merge across two nodes', () => {
     expect((await open(task)).map((t) => t.id)).toEqual([older])
     const row = (await api('GET', `/api/v1/tasks/${lead.id}/threads/duplicates`)).json.rows[0]
     expect(row.outcome).toMatchObject({ how: 'told', code: 'second_unread' })
+    second = '1 MERGE: one oven card, a follow-up'
+    const before = reads.merge.length
+    const again = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+    expect(again.json).toMatchObject({ ran: true, merged: 1 })
+    expect(reads.merge.length).toBe(before + 1)
+    expect(await open(lead.id)).toHaveLength(0)
+    expect((await open(task))[0]!.was).toContain(fresh)
   })
 
   it('with threads_auto_merge off, nothing is read a second time and nothing merges: the lead is told as before', async () => {

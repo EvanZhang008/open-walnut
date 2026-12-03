@@ -206,6 +206,22 @@ describe('Threads under a parent', () => {
     expect(under.branchOf).toMatchObject({ id: peas.id, via: 'split' })
   })
 
+  it('after two merges in a row, a split of either moved message undoes its merge: it stands alone', async () => {
+    const shed = await ask('Paint the tool shed green')
+    const brush = await ask('Buy a wide paint brush')
+    const ladder = await ask('Borrow the long ladder')
+    const ladderMsg = ladder.messages[0]!.id
+    const brushMsg = brush.messages[0]!.id
+    // The ladder thread into the brush thread, then that one into the shed thread.
+    expect((await patch(ladder.id, { merge_into: brush.id })).status).toBe(200)
+    expect((await patch(brush.id, { merge_into: shed.id })).status).toBe(200)
+    for (const message of [ladderMsg, brushMsg]) {
+      const split = await api('POST', `${threadsPath()}/${shed.id}/split`, { message, keep_open: true })
+      expect(split.status).toBe(201)
+      expect(split.json.thread.branchOf, message).toBeUndefined()
+    }
+  })
+
   it('with the layers off a split hangs under nothing, an undo or not, as before', async () => {
     await setLayers(false)
     try {
