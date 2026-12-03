@@ -267,6 +267,13 @@ export interface ThreadAnswer {
    */
   part?: true;
   /**
+   * Beside `part` only: the part of a line that held the work (working, waiting), not its result.
+   * The thread's next part takes its place, or a write that answers the thread (the answered check's
+   * `replace`, a summary that makes it answered or needs); the chat's whole reply never does. An
+   * older build keeps the field and reads the answer as before.
+   */
+  interim?: true;
+  /**
    * The session whose words these are: the transcript they were read from, or the letter turn's
    * recorded writer. Absent = not recorded (an answer kept before 2026-11-07, or a letter turn with
    * no writer on it): a path in it opens nowhere until the user picks a machine.
@@ -1759,6 +1766,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   else if (patch.answer_off !== undefined) next.state = 'working';
   // A new summary on a thread out of his sight is news: it shows (answered), unless the same write names a state.
   else if (HIDDEN_STATES.has(cur.state) && next.reply !== undefined && next.reply !== cur.reply) next.state = 'answered';
+  // A summary that answers the thread (answered or needs, new words) goes under his messages a holding
+  // part answered (fileAnswer); a line's part is filed by its own turn (reply-part-answers.ts).
+  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(answerHolds)) {
+    const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
+    next.messages = next.messages.map((m) => (answerHolds(m) ? fileAnswer(m, said, { replace: true }) : m));
+  }
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
   if (opts.line && patch.line_done === true) next.doneAt = at;
   else if (next.doneAt && (patch.line_done === false || patch.state !== undefined || patch.answer_off !== undefined || (patch.reply !== undefined && next.reply !== cur.reply) || patch.reopen)) delete next.doneAt;
@@ -2308,8 +2321,7 @@ export function openThread(file: ThreadsFile, input: OpenThreadInput, by: Thread
  * id, wherever the message is now (a merge or split moved it). An answer already kept stays, unless
  * `replace`: the node's later reply that gave the answer to his question takes the place of an
  * interim one ("I am looking into it"; org/thread-answered-check.ts). A letter note's answer is
- * never replaced from the chat. The one rule for a reply's part (ThreadAnswer.part): a part takes
- * the place of a whole reply filed first, and nothing that is not a part takes the place of a part.
+ * never replaced from the chat. The rule for a reply's part is fileAnswer's.
  */
 export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean } = {}): { file: ThreadsFile; changed: string[] } {
   if (!answers.size) return { file, changed: [] };
@@ -2318,17 +2330,9 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     let hit = false;
     const messages = t.messages.map((m) => {
       const a = answers.get(m.id);
-      // A letter note's answer from its letter replaces one an older Walnut took from the chat.
-      // A part goes over the whole reply its turn filed first; the whole reply never over a part.
-      const replaces = (!!opts.replace || !!a?.part) && m.via !== 'letter' && !!m.answer && !m.answer.part && !(m.answer.at === a?.at && m.answer.text === a?.text);
-      if (!a || (m.answer && !replaces && !(a.from === 'letter' && letterAnswerMissing(m)))) return m;
-      // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
-      if (!answerMayAttach(m, a)) return m;
-      hit = true;
-      const clipped = a.text.length > THREAD_ANSWER_MAX;
-      const { answerOff: _ended, ...kept } = m;
-      // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.
-      return { ...kept, answer: { ...withSource(a, false), text: clipped ? `${a.text.slice(0, THREAD_ANSWER_MAX - 1)}…` : a.text, ...(clipped ? { clipped: true } : {}) } };
+      const next = a ? fileAnswer(m, a, opts) : m;
+      if (next !== m) hit = true;
+      return next;
     });
     if (!hit) return t;
     changed.push(t.id);
@@ -2337,6 +2341,33 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     return next;
   });
   return changed.length ? { file: { ...file, threads }, changed } : { file, changed };
+}
+
+/**
+ * The one rule that files an answer under one message (setAnswers, and updateThread for a summary
+ * that answers a holding part): `m` with `a` as its answer, or `m` itself when it keeps its own. An
+ * answer already kept stays, unless `replace` (the answered check). A letter note's answer from its
+ * letter replaces one an older Walnut took from the chat. A reply's part (ThreadAnswer.part, phase 2
+ * of threads_reply_is_card): a part takes the place of a whole reply filed first; a real part is
+ * never replaced; a holding part (`interim`) gives way to the thread's next part or to `replace`,
+ * never to the chat's whole reply. Pure.
+ */
+export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean } = {}): ThreadMessage {
+  const was = m.answer;
+  const over = !was ? false : was.part ? !!was.interim && (!!a.part || !!opts.replace) : !!opts.replace || !!a.part;
+  const replaces = over && m.via !== 'letter' && !(was!.at === a.at && was!.text === a.text);
+  if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
+  // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
+  if (!answerMayAttach(m, a)) return m;
+  const clipped = a.text.length > THREAD_ANSWER_MAX;
+  const { answerOff: _ended, ...kept } = m;
+  // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.
+  return { ...kept, answer: { ...withSource(a, false), text: clipped ? `${a.text.slice(0, THREAD_ANSWER_MAX - 1)}…` : a.text, ...(clipped ? { clipped: true } : {}) } };
+}
+
+/** A message whose answer only held the work (ThreadAnswer.interim): it still waits for its answer. Pure. */
+export function answerHolds(m: Pick<ThreadMessage, 'answer'>): boolean {
+  return !!m.answer?.part && !!m.answer.interim;
 }
 
 /** Walnut woke the node about these threads' overdue stretches (thread-recheck.ts). Moves no clock. */
