@@ -121,16 +121,20 @@ describe.each(SHELLS)('sound guard hook under %s', (shell) => {
   })
 
   it('answers a long command quickly', async () => {
-    const long = 'cat > n.md <<EOF\n' + 'word $(date) say play volume\n'.repeat(3000) + 'EOF\n'
-    // Held beside the same hook on a one-word command, spawned fresh on the same machine now, so a
-    // busy machine slows both alike. 2026-12-02 on the dev host: about 190 ms against 36 ms.
-    const base = await timeBase(() => spawnHook(shell, 'ls'))
-    let t = performance.now()
-    expect((await run(shell, long + 'ls')).stdout).toBe('')
-    expect(performance.now() - t).toBeLessThan(40 * base)
-    t = performance.now()
-    expect((await run(shell, long + 'afplay x.wav')).reason).toMatch(/\(afplay\)/)
-    expect(performance.now() - t).toBeLessThan(40 * base)
+    const lines = (n: number) => 'cat > n.md <<EOF\n' + 'word $(date) say play volume\n'.repeat(n) + 'EOF\n'
+    // 3,000 lines held beside 300, both through the same hook spawned fresh on this machine now: the
+    // spawn costs both alike, and a check linear in its input costs at most ten times as much on ten
+    // times the lines (2026-12-03: about 9x), a rescan per line about a hundred. A one-word command is
+    // no base: a CI runner spawns dash in 2 ms and a busy dev host in 36, against the same awk work.
+    // The sides are timed in turn, best of three, so a busy machine slows both alike.
+    let long = Infinity
+    let short = Infinity
+    for (let round = 0; round < 3; round++) {
+      long = Math.min(long, await timeBase(async () => expect((await run(shell, lines(3000) + 'ls')).stdout).toBe(''), 1))
+      short = Math.min(short, await timeBase(async () => expect((await run(shell, lines(300) + 'ls')).stdout).toBe(''), 1))
+    }
+    expect(long).toBeLessThan(30 * short)
+    expect((await run(shell, lines(3000) + 'afplay x.wav')).reason).toMatch(/\(afplay\)/)
   })
 })
 
