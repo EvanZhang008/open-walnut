@@ -385,8 +385,7 @@ final class SessionStopSteerUITests: XCTestCase {
         let headline = element(app, "session.queue.headline")
         XCTAssertTrue(headline.waitForExistence(timeout: 20))
         let said = NSPredicate(format: "label CONTAINS[c] %@", "not sent")
-        expectation(for: said, evaluatedWith: headline)
-        waitForExpectations(timeout: 20)
+        XCTAssertTrue(waitToMatch(headline, said, timeout: 20), "the queue headline never said the message was not sent")
         attach(app, "7-stopped-with-queue")
         let send = elements(app, beginningWith: "session.queue.send.").firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 10), "a set-aside message offers Send")

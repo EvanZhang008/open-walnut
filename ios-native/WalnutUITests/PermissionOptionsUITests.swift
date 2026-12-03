@@ -71,8 +71,9 @@ final class PermissionOptionsUITests: XCTestCase {
         XCTAssertTrue(always.waitForExistence(timeout: 30))
         // The first tap only arms it: nothing is sent, and the row says what the next tap does.
         always.tap()
-        let armed = expectation(for: NSPredicate(format: "label CONTAINS %@", "Tap again within 5 s to save to .claude/settings.local.json"), evaluatedWith: always)
-        wait(for: [armed], timeout: 5)
+        let armed = waitToMatch(
+            always, NSPredicate(format: "label CONTAINS %@", "Tap again within 5 s to save to .claude/settings.local.json"), timeout: 5)
+        XCTAssertTrue(armed, "the always-allow row did not say what the next tap does")
         XCTAssertFalse(id("perm.harness.answer.perm-claude-bash", in: app).exists)
         shot("permission-always-armed", app)
         always.tap()

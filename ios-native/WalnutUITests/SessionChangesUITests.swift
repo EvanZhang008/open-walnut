@@ -276,9 +276,8 @@ final class SessionChangesUITests: XCTestCase {
         XCTAssertTrue(text(app, containing: "Commit 4f2c9e1").waitForExistence(timeout: 10), "the commit is not the comparison")
         // The pick ends the search: a search left active kept its field and keyboard over
         // the diff, on the selection bar, and Copy below never got its tap.
-        let keyboardGone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
-        XCTAssertEqual(XCTWaiter().wait(for: [keyboardGone], timeout: 5), .completed,
-                       "the picker's search stayed active after the pick")
+        XCTAssertTrue(waitToMatch(app.keyboards.firstMatch, "exists == false", timeout: 5),
+                      "the picker's search stayed active after the pick")
         // Nor does the field stay behind: iOS 26.5 left a popped `.searchable` field at the foot
         // of the next pages, over the selection bar, and Copy's tap landed on it (CI, 2026-11-16).
         XCTAssertTrue(search.waitForNonExistence(timeout: 5), "the picker's search stayed on screen after the pick")

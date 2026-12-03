@@ -234,10 +234,10 @@ final class AgentTextLinksUITests: XCTestCase {
         _ = try openLetter(app, fixture.letters.source, fixture.letters.subjects.source)
         // The letter's sender runs on the primary: its image is the primary's raw file, never the
         // media route (which reads the primary's copy first whichever machine was meant).
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        let loaded = pollUntil(timeout: 30) {
             ((try? self.rawFileReads(of: self.fixture.image, served: true)) ?? 0) > 0
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 30), .completed, "the image was never read from the server")
+        }
+        XCTAssertTrue(loaded, "the image was never read from the server")
         XCTAssertEqual(try mediaRequests(after: seq), 0, "the image went through the media route")
         let failed = app.staticTexts.matching(NSPredicate(format: "label == 'Fixture chart'")).firstMatch
         XCTAssertFalse(failed.waitForExistence(timeout: 3), "the image shows its failure line")
@@ -296,8 +296,7 @@ final class AgentTextLinksUITests: XCTestCase {
         retry.tap()
         try routedRead(turn: nil, after: seq)
         let page = try routedPage(app, marker: Self.inlineMarker, turn: nil)
-        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: failure)
-        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 15), .completed, "the failure line stayed after Retry")
+        XCTAssertTrue(waitToMatch(failure, "exists == false", timeout: 15), "the failure line stayed after Retry")
         try capture(app, "agent-route-retried")
         tapReady(link(in: page, "readme.txt line 2", contains: true), in: element(app, "inbox.letter.document"))
         expectTextViewer(app, showing: Self.lineTwo)
@@ -311,18 +310,18 @@ final class AgentTextLinksUITests: XCTestCase {
         let seq = try lastSeq()
         let app = try openInbox()
         _ = try openLetter(app, fixture.letters.html, fixture.letters.subjects.html)
-        let asked = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        let asked = pollUntil(timeout: 20) {
             ((try? self.reads()) ?? []).contains { $0.seq > seq && $0.fault == "delay" }
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [asked], timeout: 20), .completed, "the document route was never asked")
+        }
+        XCTAssertTrue(asked, "the document route was never asked")
         try capture(app, "agent-route-delayed")
         goBack(app)
         let source = try openLetter(app, fixture.letters.source, fixture.letters.subjects.source)
-        let replaced = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        // The letter must stay for the whole 20 s: the wait ends early only on the bad state.
+        let replaced = pollUntil(timeout: 20) {
             !source.exists || app.webViews.containing(NSPredicate(format: "label CONTAINS %@", Self.inlineMarker)).firstMatch.exists
-        }, object: nil)
-        replaced.isInverted = true
-        XCTAssertEqual(XCTWaiter.wait(for: [replaced], timeout: 20), .completed, "the late HTML document replaced the markdown letter")
+        }
+        XCTAssertFalse(replaced, "the late HTML document replaced the markdown letter")
         let marker = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Source markdown marker'")).firstMatch
         XCTAssertTrue(marker.exists, "the markdown letter's body is gone")
         try capture(app, "agent-route-late-next-letter")
@@ -401,8 +400,7 @@ final class AgentTextLinksUITests: XCTestCase {
         XCTAssertEqual(try mediaRequests(after: seq), 0, "the media route was used")
         try capture(app, "agent-old-turn-image-found")
         tap(app.navigationBars["fixture-chart.png"].buttons["Done"])
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: picture)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "the viewer did not close")
+        XCTAssertTrue(waitToMatch(picture, "exists == false", timeout: 15), "the viewer did not close")
     }
 
     /// The session's own plan, from the real plan route: its file link opens the text viewer, and
@@ -439,8 +437,7 @@ final class AgentTextLinksUITests: XCTestCase {
         XCTAssertEqual(try mediaRequests(after: seq), 0, "the media route was used")
         try capture(app, "agent-plan-picture")
         tap(app.navigationBars["fixture-chart.png"].buttons["Done"])
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: shown)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "the picture viewer did not close")
+        XCTAssertTrue(waitToMatch(shown, "exists == false", timeout: 15), "the picture viewer did not close")
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "Done did not return to the plan")
         XCTAssertTrue(marker.exists && marker.isHittable, "the plan is not in front after Done")
         try capture(app, "agent-plan-after-done")
@@ -607,8 +604,7 @@ final class AgentTextLinksUITests: XCTestCase {
         XCTAssertEqual(try fileReads(), reads, "the task mention read a file")
         try capture(app, "agent-body-task-opened")
         tap(element(app, "task.open.done"))
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: sheet)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "the task sheet did not close")
+        XCTAssertTrue(waitToMatch(sheet, "exists == false", timeout: 15), "the task sheet did not close")
         XCTAssertTrue(source.waitForExistence(timeout: 10) && readerOpen(app), "Done did not return to the letter")
         XCTAssertTrue(mention.isHittable, "Done did not preserve the tapped link's scroll position")
         assertNothingOpens(app, "closing the task sheet")

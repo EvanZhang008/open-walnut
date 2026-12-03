@@ -130,9 +130,7 @@ final class IslandStateUITests: XCTestCase {
     }
 
     private func waitFor(_ element: XCUIElement, label: String, timeout: TimeInterval = 10) -> Bool {
-        let predicate = NSPredicate(format: "label == %@", label)
-        let wait = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        return XCTWaiter().wait(for: [wait], timeout: timeout) == .completed
+        waitToMatch(element, NSPredicate(format: "label == %@", label), timeout: timeout)
     }
 
     private func attach(_ name: String) {

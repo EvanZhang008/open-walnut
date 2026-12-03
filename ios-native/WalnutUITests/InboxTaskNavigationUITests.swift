@@ -50,12 +50,10 @@ final class InboxTaskNavigationUITests: XCTestCase {
         let status = app.buttons["task.statusToggle"]
         status.tap()
         let changed = NSPredicate(format: "value == %@", "To do")
-        let reopened = expectation(for: changed, evaluatedWith: status)
-        await fulfillment(of: [reopened], timeout: 15)
+        XCTAssertTrue(waitToMatch(status, changed, timeout: 15), "the task did not read To do after the tap")
         status.tap()
         let restored = NSPredicate(format: "value == %@", "Done")
-        let completed = expectation(for: restored, evaluatedWith: status)
-        await fulfillment(of: [completed], timeout: 15)
+        XCTAssertTrue(waitToMatch(status, restored, timeout: 15), "the task did not read Done after the second tap")
         let session = app.buttons["task.session.sess-stub-lane"]
         for _ in 0..<4 where !session.isHittable { app.swipeUp() }
         XCTAssertTrue(session.waitForExistence(timeout: 15), "the session outside the list has no link")

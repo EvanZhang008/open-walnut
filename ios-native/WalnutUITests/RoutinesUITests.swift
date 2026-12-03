@@ -186,8 +186,9 @@ final class RoutinesUITests: XCTestCase {
         run.tap()
         let outcome = element(app, "routines.runOutcome.r-router")
         XCTAssertTrue(outcome.waitForExistence(timeout: 5), "Run now said nothing")
-        let failed = expectation(for: NSPredicate(format: "label CONTAINS %@", "It ran and failed: the reason is above."), evaluatedWith: outcome)
-        wait(for: [failed], timeout: 12)
+        let failed = waitToMatch(
+            outcome, NSPredicate(format: "label CONTAINS %@", "It ran and failed: the reason is above."), timeout: 12)
+        XCTAssertTrue(failed, "the run outcome never said the run failed")
         XCTAssertFalse(outcome.label.contains("Started"))
         XCTAssertEqual(store.ran, ["r-router"])
         XCTAssertTrue(app.staticTexts["just now"].waitForExistence(timeout: 5), "Last run did not update after Run now")
@@ -202,15 +203,14 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(openTask.exists, "no Open task on a routine with a task")
         openTask.tap()
         // Its task is asked for and shown over the list.
-        let asked = expectation(for: NSPredicate { _, _ in self.store.taskDetails.contains("t-home-ops") }, evaluatedWith: nil)
-        wait(for: [asked], timeout: 15)
+        XCTAssertTrue(pollUntil(timeout: 15) { self.store.taskDetails.contains("t-home-ops") },
+                      "the routine's task was never asked for")
         settle()
         XCTAssertFalse(openTask.isHittable, "the task sheet did not open over the routine")
         shot("37-open-task")
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
         top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
-        let back = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: openTask)
-        wait(for: [back], timeout: 5)
+        XCTAssertTrue(waitToMatch(openTask, "hittable == true", timeout: 5), "Open task was not back after the sheet closed")
         // Back from its task: the row is still open, where it was.
         XCTAssertTrue(app.buttons["routines.run.r-router"].isHittable, "the row closed or went out of view behind the task")
         settle()
@@ -241,8 +241,7 @@ final class RoutinesUITests: XCTestCase {
         waitStill(backupOutcome, timeout: 3)
         XCTAssertLessThanOrEqual(backupOutcome.frame.maxY, tabTop(app), "\"Ran just now\" is under the tab bar")
         shot("26-ran-just-now")
-        let cleared = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: backupOutcome)
-        wait(for: [cleared], timeout: 10)
+        XCTAssertTrue(waitToMatch(backupOutcome, "exists == false", timeout: 10), "the Ran just now line never cleared")
 
         // The switch pauses, and the row says so in place.
         let toggle = app.switches["routines.toggle.r-backup"]
@@ -250,8 +249,7 @@ final class RoutinesUITests: XCTestCase {
         toggle.tap()
         let paused = NSPredicate(format: "label CONTAINS %@", "Paused")
         XCTAssertTrue(element(app, "routines.row.r-backup").waitForExistence(timeout: 5))
-        let pausedRow = expectation(for: paused, evaluatedWith: element(app, "routines.row.r-backup"))
-        wait(for: [pausedRow], timeout: 5)
+        XCTAssertTrue(waitToMatch(element(app, "routines.row.r-backup"), paused, timeout: 5), "the row never said Paused")
         XCTAssertEqual(store.toggled, ["r-backup"])
         settle()
         shot("04-paused")
@@ -264,8 +262,8 @@ final class RoutinesUITests: XCTestCase {
         settle()
         shot("04a-delete-confirm")
         confirm.tap()
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element(app, "routines.row.r-backup"))
-        wait(for: [gone], timeout: 5)
+        XCTAssertTrue(waitToMatch(element(app, "routines.row.r-backup"), "exists == false", timeout: 5),
+                      "the deleted row stayed")
         XCTAssertEqual(store.deleted, ["r-backup"])
         shot("05-deleted")
     }
@@ -487,8 +485,8 @@ final class RoutinesUITests: XCTestCase {
         shot("16-stopped-trigger-open")
         // Resume switches it on, and the routine is fetched so its next check shows.
         resume.tap()
-        let resumed = expectation(for: NSPredicate(format: "label CONTAINS %@", "· next in"), evaluatedWith: stopped)
-        wait(for: [resumed], timeout: 5)
+        XCTAssertTrue(waitToMatch(stopped, NSPredicate(format: "label CONTAINS %@", "· next in"), timeout: 5),
+                      "the resumed routine never showed its next check")
         XCTAssertEqual(store.toggled, ["r-marina-stopped"])
         XCTAssertTrue(store.fetched.contains("r-marina-stopped"), "Resume did not fetch the routine")
 
@@ -536,8 +534,7 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(failure.waitForExistence(timeout: 5), "a refused switch says nothing")
         XCTAssertTrue(failure.label.contains("Could not pause it: \(RoutineFixtures.writeRefusal)"), failure.label)
         XCTAssertEqual(store.toggled, [id])
-        let back = expectation(for: NSPredicate(format: "value == %@", "1"), evaluatedWith: toggle)
-        wait(for: [back], timeout: 5)
+        XCTAssertTrue(waitToMatch(toggle, NSPredicate(format: "value == %@", "1"), timeout: 5), "the refused switch did not go back on")
         XCTAssertEqual(row.frame.minY, top, accuracy: 1, "the refused row moved")
         XCTAssertGreaterThan(failure.frame.minY, row.frame.minY, "the failure is not under its row")
         settle()
@@ -562,8 +559,7 @@ final class RoutinesUITests: XCTestCase {
         shot("28-delete-refused")
         // Dismissed, it goes.
         element(app, "routines.rowErrorDismiss.\(id)").tap()
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: failure)
-        wait(for: [gone], timeout: 5)
+        XCTAssertTrue(waitToMatch(failure, "exists == false", timeout: 5), "the dismissed failure line stayed")
     }
 
     /// Edit's Task: the routine's task by title and project, said plainly to be complete;
@@ -580,8 +576,9 @@ final class RoutinesUITests: XCTestCase {
         edit.tap()
         let current = element(app, "routines.editor.taskCurrent")
         XCTAssertTrue(current.waitForExistence(timeout: 5), "the Edit sheet has no Task")
-        let complete = expectation(for: NSPredicate(format: "label CONTAINS %@", "complete: change it to an open task"), evaluatedWith: current)
-        wait(for: [complete], timeout: 5)
+        let complete = waitToMatch(
+            current, NSPredicate(format: "label CONTAINS %@", "complete: change it to an open task"), timeout: 5)
+        XCTAssertTrue(complete, "the editor's Task did not say it is complete")
         XCTAssertTrue(current.label.contains("Home Ops watcher"), current.label)
         XCTAssertTrue(current.label.contains("Home Ops"), current.label)
         // The first screen is the current task and one row: the schedule still shows.
@@ -616,8 +613,8 @@ final class RoutinesUITests: XCTestCase {
         shot("30-edit-task-search")
 
         hit.tap()
-        let picked = expectation(for: NSPredicate(format: "label CONTAINS %@", "Router firmware upgrade"), evaluatedWith: current)
-        wait(for: [picked], timeout: 5)
+        let picked = waitToMatch(current, NSPredicate(format: "label CONTAINS %@", "Router firmware upgrade"), timeout: 5)
+        XCTAssertTrue(picked, "the editor's Task did not show the picked task")
         XCTAssertFalse(current.label.contains("complete"), current.label)
         settle()
         shot("31-task-picked")
@@ -764,8 +761,7 @@ final class RoutinesUITests: XCTestCase {
         let keep = app.alerts.buttons["Keep Editing"].firstMatch
         XCTAssertTrue(keep.exists, "the prompt has no Keep Editing")
         keep.tap()
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: discard)
-        wait(for: [gone], timeout: 5)
+        XCTAssertTrue(waitToMatch(discard, "exists == false", timeout: 5), "the discard prompt stayed after Keep Editing")
         XCTAssertTrue(name.waitForExistence(timeout: 3))
         XCTAssertEqual(name.value as? String, "Morning briefing (draft)", "Keep Editing lost the words")
         // Cancel asks too; Discard closes with nothing sent.
@@ -901,10 +897,9 @@ final class RoutinesUITests: XCTestCase {
         let open = header.frame
         // The empty right end of the header folds too.
         header.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-        let folded = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row)
         // A slow CI simulator looks every few seconds: 5 s timed out there, and the tests after
         // it found Acme folded.
-        wait(for: [folded], timeout: 10)
+        XCTAssertTrue(waitToMatch(row, "exists == false", timeout: 10), "the group's rows did not fold")
         let foldedHeader = element(app, "routines.group.project:Acme")
         XCTAssertEqual(foldedHeader.value as? String, "Collapsed")
         settle()

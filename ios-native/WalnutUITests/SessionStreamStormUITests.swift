@@ -385,8 +385,7 @@ final class SessionStreamStormUITests: XCTestCase {
         XCTAssertTrue(scrim.waitForExistence(timeout: 10), "the board drawer did not open")
         let row = element(app, "board.row.task-stub-work")
         XCTAssertTrue(row.waitForExistence(timeout: 45), "the board never showed the work task")
-        let ready = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: row)
-        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 10), .completed, "the task row never became hittable")
+        XCTAssertTrue(waitToMatch(row, "isHittable == true", timeout: 10), "the task row never became hittable")
         row.tap()
         guard waitForComposer else { return }
         XCTAssertTrue(app.buttons["session.menu"].waitForExistence(timeout: 30), "the task did not open its session")

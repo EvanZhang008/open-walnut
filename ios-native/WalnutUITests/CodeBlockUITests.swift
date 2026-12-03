@@ -84,8 +84,7 @@ final class CodeBlockUITests: XCTestCase {
         XCTAssertGreaterThan(json.frame.height, card.height * 1.5, "the wrapped block did not grow into lines")
         attach("ax5-2-wrapped")
         unwrap.tap()
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: unwrap)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "the JSON block did not unwrap")
+        XCTAssertTrue(waitToMatch(unwrap, "exists == false", timeout: 5), "the JSON block did not unwrap")
     }
 
     /// A long block streaming in: framed and labeled as it grows, its header

@@ -240,9 +240,9 @@ final class VoiceDictationUITests: XCTestCase {
         voiceSend.tap()
 
         let send = app.buttons["chat.send"]
-        let waiting = expectation(for: NSPredicate(format: "label == %@", "Waiting for your words, tap to cancel"),
-                                  evaluatedWith: send)
-        XCTAssertEqual(XCTWaiter().wait(for: [waiting], timeout: 10), .completed, "Send does not show it is waiting")
+        let waiting = waitToMatch(
+            send, NSPredicate(format: "label == %@", "Waiting for your words, tap to cancel"), timeout: 10)
+        XCTAssertTrue(waiting, "Send does not show it is waiting")
         shoot(app, "send-waits-2-waiting")
         XCTAssertEqual(bubbles(app, containing: Self.demoSentence).count, 0, "nothing is sent before the words")
 
@@ -268,9 +268,9 @@ final class VoiceDictationUITests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 5), "no Send while the words are on their way")
         XCTAssertTrue(app.descendants(matching: .any)["chat.mic"].exists, "the mic seat shows the transcription")
         send.tap()
-        let waiting = expectation(for: NSPredicate(format: "label == %@", "Waiting for your words, tap to cancel"),
-                                  evaluatedWith: send)
-        XCTAssertEqual(XCTWaiter().wait(for: [waiting], timeout: 10), .completed, "Send does not show it is waiting")
+        let waiting = waitToMatch(
+            send, NSPredicate(format: "label == %@", "Waiting for your words, tap to cancel"), timeout: 10)
+        XCTAssertTrue(waiting, "Send does not show it is waiting")
         let message = "Typed first " + Self.demoSentence
         XCTAssertTrue(bubbles(app, containing: message).firstMatch.waitForExistence(timeout: 60),
                       "the typed text and the words were not sent together")
@@ -286,9 +286,9 @@ final class VoiceDictationUITests: XCTestCase {
         let (composer, voiceSend) = chatRecording(app)
         voiceSend.tap()
         let send = app.buttons["chat.send"]
-        let waiting = expectation(for: NSPredicate(format: "label == %@", "Waiting for your words, tap to cancel"),
-                                  evaluatedWith: send)
-        XCTAssertEqual(XCTWaiter().wait(for: [waiting], timeout: 10), .completed, "Send does not show it is waiting")
+        let waiting = waitToMatch(
+            send, NSPredicate(format: "label == %@", "Waiting for your words, tap to cancel"), timeout: 10)
+        XCTAssertTrue(waiting, "Send does not show it is waiting")
         send.tap()
         XCTAssertTrue(waitUntil(timeout: 60) { self.value(composer).hasPrefix("Typed first " + Self.demoSentence) },
                       "the words did not land in the box: \(value(composer))")

@@ -52,7 +52,7 @@ class ThreadPushUITestCase: XCTestCase {
         // although nothing covers it on screen; the value check below proves the tap opened it.
         head.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let opened = NSPredicate(format: "value == 'Open'")
-        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: opened, object: head)], timeout: 5), .completed, "Working did not open")
+        XCTAssertTrue(waitToMatch(head, opened, timeout: 5), "Working did not open")
     }
 
     func card(_ threadId: String) -> XCUIElement { el("org.thread.\(threadId)") }

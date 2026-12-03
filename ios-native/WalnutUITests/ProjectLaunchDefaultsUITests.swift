@@ -72,8 +72,8 @@ final class ProjectLaunchDefaultsUITests: XCTestCase {
         let plan = app.buttons.matching(NSPredicate(format: "label == %@", "Plan")).firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 10), "no mode menu")
         plan.tap()
-        let picked = expectation(for: NSPredicate(format: "label == %@", "Permission mode: Plan"), evaluatedWith: modePill)
-        XCTAssertEqual(XCTWaiter().wait(for: [picked], timeout: 10), .completed, modePill.label)
+        let picked = waitToMatch(modePill, NSPredicate(format: "label == %@", "Permission mode: Plan"), timeout: 10)
+        XCTAssertTrue(picked, modePill.label)
         XCTAssertTrue(modelPill.label.contains("project default"), modelPill.label)
         sleep(2)
     }

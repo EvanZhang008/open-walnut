@@ -150,8 +150,7 @@ final class IslandStreamUITests: XCTestCase {
     /// Wait until the harness stream holds at its next stage.
     private func waitHeld(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
         let button = app.buttons["harness.islandNext"]
-        let held = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "held"), object: button)
-        guard XCTWaiter.wait(for: [held], timeout: 30) == .completed else {
+        guard waitToMatch(button, NSPredicate(format: "value == %@", "held"), timeout: 30) else {
             XCTFail("the island stream never reached its next hold", file: file, line: line)
             throw Missing(text: "held")
         }

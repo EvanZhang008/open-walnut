@@ -64,8 +64,7 @@ final class MediaFileUITests: XCTestCase {
         }
         XCTAssertTrue(row.waitForExistence(timeout: 25))
         for _ in 0..<3 where !row.isHittable {
-            let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: row)
-            if XCTWaiter.wait(for: [settled], timeout: 3) == .completed { break }
+            if waitToMatch(row, "hittable == true", timeout: 3) { break }
             if board.exists && board.isHittable { board.tap() }
             else if menu.exists && menu.isHittable { menu.tap() }
         }
@@ -93,11 +92,10 @@ final class MediaFileUITests: XCTestCase {
     @MainActor private func hittableDone(_ app: XCUIApplication) -> XCUIElement {
         let buttons = app.buttons.matching(NSPredicate(format: "label == 'Done'"))
         var found: XCUIElement?
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        _ = pollUntil(timeout: 20) {
             found = buttons.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
             return found != nil
-        }, object: nil)
-        _ = XCTWaiter.wait(for: [ready], timeout: 20)
+        }
         return found ?? buttons.firstMatch
     }
 
@@ -120,8 +118,7 @@ final class MediaFileUITests: XCTestCase {
 
     @MainActor private func expectPlayer(_ app: XCUIApplication) {
         XCTAssertTrue(element(app, "session.media.player").waitForExistence(timeout: 30))
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.staticTexts["Preparing media…"])
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 30), .completed)
+        XCTAssertTrue(waitToMatch(app.staticTexts["Preparing media…"], "exists == false", timeout: 30))
         XCTAssertFalse(app.staticTexts["Can't show this file"].exists)
     }
 
@@ -142,8 +139,7 @@ final class MediaFileUITests: XCTestCase {
                 let play = app.buttons["Play/Pause"].firstMatch
                 revealControls(app, play)
                 if play.label == "Play" { play.tap() }
-                let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Pause'"), object: play)
-                XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 10), .completed)
+                XCTAssertTrue(waitToMatch(play, "label == 'Pause'", timeout: 10))
                 try capture(app, "video-playing")
                 revealControls(app, play)
                 if play.label == "Pause" { play.tap() }
@@ -181,38 +177,37 @@ final class MediaFileUITests: XCTestCase {
         let forward = app.buttons["Skip Forward"].firstMatch
         revealControls(app, forward); forward.tap()
         let position = app.sliders["Current position"].firstMatch
-        let advanced = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.elapsedSeconds(position) >= 9
-        }, object: position)
-        XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 15), .completed)
+        XCTAssertTrue(pollUntil(timeout: 15) { self.elapsedSeconds(position) >= 9 })
         let backward = app.buttons["Skip Backward"].firstMatch
         revealControls(app, backward); backward.tap()
-        let rewound = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        let rewound = pollUntil(timeout: 15) {
             let elapsed = self.elapsedSeconds(position)
             return position.exists && elapsed >= 0 && elapsed <= 1
-        }, object: position)
-        XCTAssertEqual(XCTWaiter.wait(for: [rewound], timeout: 15), .completed)
+        }
+        XCTAssertTrue(rewound)
         let play = app.buttons["Play/Pause"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 10)); play.tap()
-        let progressed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            if !position.exists {
+        // The tap that brings the controls back comes at most once a second, as the predicate
+        // expectation this was read about a second apart: a second tap before the controls showed
+        // would hide them again.
+        var lastTap = Date.distantPast
+        let progressed = pollUntil(timeout: 15) {
+            if !position.exists && Date().timeIntervalSince(lastTap) >= 1 {
                 player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+                lastTap = Date()
             }
             return position.exists && self.elapsedSeconds(position) >= 3
-        }, object: position)
-        XCTAssertEqual(XCTWaiter.wait(for: [progressed], timeout: 15), .completed)
+        }
+        XCTAssertTrue(progressed)
         revealControls(app, play)
         if play.label == "Pause" { play.tap() }
-        let paused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Play'"), object: play)
-        XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 10), .completed)
+        XCTAssertTrue(waitToMatch(play, "label == 'Play'", timeout: 10))
         XCTAssertGreaterThan(elapsedSeconds(position), 1)
         XCTAssertLessThan(elapsedSeconds(position), 9)
         let pausedPosition = elapsedSeconds(position)
-        let changedWhilePaused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.elapsedSeconds(position) != pausedPosition
-        }, object: position)
-        changedWhilePaused.isInverted = true
-        XCTAssertEqual(XCTWaiter.wait(for: [changedWhilePaused], timeout: 2), .completed)
+        // The position must hold still for the whole 2 s: the wait ends early only on the bad state.
+        let changedWhilePaused = pollUntil(timeout: 2) { self.elapsedSeconds(position) != pausedPosition }
+        XCTAssertFalse(changedWhilePaused)
         let elapsed = elapsedSeconds(position)
         let caption = accessibilitySize ? element(app, "session.media.time").label : nil
         XCTAssertEqual(try rawReadCount(), before + 1)
@@ -226,8 +221,8 @@ final class MediaFileUITests: XCTestCase {
             if accessibilitySize {
                 let clock = element(app, "session.media.time")
                 XCTAssertTrue(clock.waitForExistence(timeout: 10))
-                let retained = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", try XCTUnwrap(caption)), object: clock)
-                XCTAssertEqual(XCTWaiter.wait(for: [retained], timeout: 3), .completed)
+                let retained = waitToMatch(clock, NSPredicate(format: "label == %@", try XCTUnwrap(caption)), timeout: 3)
+                XCTAssertTrue(retained)
             } else {
                 revealControls(app, position)
                 XCTAssertEqual(elapsedSeconds(position), elapsed)

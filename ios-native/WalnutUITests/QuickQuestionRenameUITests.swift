@@ -230,10 +230,9 @@ final class QuickQuestionRenameUITests: XCTestCase {
     private func assertStableKeyboard(_ app: XCUIApplication, message: String) {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), message)
-        let disappeared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !keyboard.exists }, object: nil)
-        disappeared.isInverted = true
-        XCTAssertEqual(XCTWaiter.wait(for: [disappeared], timeout: 2), .completed,
-                       "the project search keyboard disappeared before typing")
+        // The keyboard must stay for the whole 2 s: the wait ends early only on the bad state.
+        let disappeared = pollUntil(timeout: 2) { !keyboard.exists }
+        XCTAssertFalse(disappeared, "the project search keyboard disappeared before typing")
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {

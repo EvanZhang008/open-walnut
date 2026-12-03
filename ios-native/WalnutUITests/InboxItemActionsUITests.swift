@@ -98,8 +98,7 @@ final class InboxItemActionsUITests: XCTestCase {
     }
     @MainActor private func waitEnabled(_ element: XCUIElement) {
         XCTAssertTrue(element.waitForExistence(timeout: 15))
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed)
+        XCTAssertTrue(waitToMatch(element, "enabled == true", timeout: 15))
     }
     @MainActor func testNativeItemsAndPhoneMailRestriction() throws {
         let app = try Self.launch(); Self.openLetter(app)
@@ -288,16 +287,14 @@ final class InboxItemActionsUITests: XCTestCase {
         let firstReceipt = try await waitForReceipt(fixture, item: "mail-5", action: "ask-first-5", status: "success")
         XCTAssertEqual(firstReceipt["delivery"] as? String, "skipped")
         waitEnabled(second)
-        let lockedFirst = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: first)
-        XCTAssertEqual(XCTWaiter.wait(for: [lockedFirst], timeout: 15), .completed)
+        XCTAssertTrue(waitToMatch(first, "enabled == false", timeout: 15))
         XCTAssertTrue(Self.element(app, "inbox.item.mail-5.find_task").isEnabled)
         XCTAssertTrue(Self.element(app, "inbox.item.mail-5.create_task").isEnabled)
         capture(app, "mail-5-first-ai-settled-second-remains-enabled")
         Self.reveal(app, second); second.tap()
         let secondReceipt = try await waitForReceipt(fixture, item: "mail-5", action: "ask-second-5", status: "success")
         XCTAssertEqual(secondReceipt["delivery"] as? String, "skipped")
-        let lockedSecond = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: second)
-        XCTAssertEqual(XCTWaiter.wait(for: [lockedSecond], timeout: 15), .completed)
+        XCTAssertTrue(waitToMatch(second, "enabled == false", timeout: 15))
         XCTAssertTrue(Self.element(app, "inbox.item.mail-5.find_task").isEnabled)
         XCTAssertTrue(Self.element(app, "inbox.item.mail-5.create_task").isEnabled)
         let receipts = try await executions(fixture, item: "mail-5")

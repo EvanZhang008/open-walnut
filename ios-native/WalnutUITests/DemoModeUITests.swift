@@ -150,8 +150,7 @@ final class DemoModeUITests: XCTestCase {
 
         func assertTabBar(_ moment: String) {
             let settings = app.tab(.settings)
-            let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: settings)
-            XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: 5), .completed, "\(moment): no tab bar")
+            XCTAssertTrue(waitToMatch(settings, "isHittable == true", timeout: 5), "\(moment): no tab bar")
         }
         func reopenDrawer() {
             // The search ends, and Recently opened is left, once the drawer has shut.
@@ -184,9 +183,8 @@ final class DemoModeUITests: XCTestCase {
         element(app, "chat.send").tap()
         XCTAssertTrue(pill.waitForNonExistence(timeout: 30), "the draft stayed up after send")
         let title = app.buttons["session.title"]
-        let started = expectation(
-            for: NSPredicate(format: "label CONTAINS[c] %@", "garden"), evaluatedWith: title)
-        XCTAssertEqual(XCTWaiter().wait(for: [started], timeout: 20), .completed, "the new session is not on the page")
+        let started = waitToMatch(title, NSPredicate(format: "label CONTAINS[c] %@", "garden"), timeout: 20)
+        XCTAssertTrue(started, "the new session is not on the page")
         assertTabBar("a session started from the draft")
 
         // Recently opened, then the drawer again: the board, not the history page.
@@ -235,9 +233,7 @@ final class DemoModeUITests: XCTestCase {
                 XCTAssertFalse(app.buttons[retired].exists, "Pin offers a retired action: \(retired)")
             }
             option.tap()
-            let updated = expectation(
-                for: NSPredicate(format: "label CONTAINS %@", placement), evaluatedWith: pin)
-            XCTAssertEqual(XCTWaiter().wait(for: [updated], timeout: 10), .completed)
+            XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", placement), timeout: 10))
         }
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "task-pin-property"
@@ -262,12 +258,10 @@ final class DemoModeUITests: XCTestCase {
         sessionPin.tap()
         for retired in ["Parked", "Unpin", "Not pinned"] { XCTAssertFalse(app.buttons[retired].exists) }
         app.buttons["Satellite"].firstMatch.tap()
-        let moved = expectation(for: NSPredicate(format: "value == %@", "Satellite"), evaluatedWith: sessionPin)
-        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 10), .completed)
+        XCTAssertTrue(waitToMatch(sessionPin, NSPredicate(format: "value == %@", "Satellite"), timeout: 10))
         sessionPin.tap()
         app.buttons["Satellite"].firstMatch.tap()
-        let cleared = expectation(for: NSPredicate(format: "value == %@", "Not pinned"), evaluatedWith: sessionPin)
-        XCTAssertEqual(XCTWaiter().wait(for: [cleared], timeout: 10), .completed)
+        XCTAssertTrue(waitToMatch(sessionPin, NSPredicate(format: "value == %@", "Not pinned"), timeout: 10))
     }
 
     @MainActor
@@ -350,8 +344,8 @@ final class DemoModeUITests: XCTestCase {
         let satellite = app.buttons["Satellite"].firstMatch
         XCTAssertTrue(satellite.waitForExistence(timeout: 5))
         satellite.tap()
-        let unpinned = expectation(for: NSPredicate(format: "label CONTAINS %@", "Not pinned"), evaluatedWith: pin)
-        await fulfillment(of: [unpinned], timeout: 10)
+        XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", "Not pinned"), timeout: 10),
+                      "the pin did not read Not pinned")
         var afterUnpin = try await storedTask()
         for _ in 0..<20 where afterUnpin["pinned"] as? Bool == true {
             try await Task.sleep(nanoseconds: 200_000_000)
@@ -371,9 +365,8 @@ final class DemoModeUITests: XCTestCase {
         menuShot.lifetime = .keepAlways
         add(menuShot)
         custom.tap()
-        let moved = expectation(
-            for: NSPredicate(format: "label CONTAINS %@", "Virtual Teammate"), evaluatedWith: pin)
-        await fulfillment(of: [moved], timeout: 10)
+        XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", "Virtual Teammate"), timeout: 10),
+                      "the pin did not read Virtual Teammate after the custom group was chosen")
         func waitForStoredPin(_ pinned: Bool, tier: String? = nil) async throws {
             var state = try await storedTask()
             for _ in 0..<30 {
@@ -388,13 +381,13 @@ final class DemoModeUITests: XCTestCase {
         try await waitForStoredPin(true, tier: customId)
         pin.tap()
         custom.tap()
-        let customUnpinned = expectation(for: NSPredicate(format: "label CONTAINS %@", "Not pinned"), evaluatedWith: pin)
-        await fulfillment(of: [customUnpinned], timeout: 10)
+        XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", "Not pinned"), timeout: 10),
+                      "the pin did not read Not pinned after the custom group was unpinned")
         try await waitForStoredPin(false)
         pin.tap()
         custom.tap()
-        let restored = expectation(for: NSPredicate(format: "label CONTAINS %@", "Virtual Teammate"), evaluatedWith: pin)
-        await fulfillment(of: [restored], timeout: 10)
+        XCTAssertTrue(waitToMatch(pin, NSPredicate(format: "label CONTAINS %@", "Virtual Teammate"), timeout: 10),
+                      "the pin did not read Virtual Teammate again")
         try await waitForStoredPin(true, tier: customId)
         sheet.buttons["Done"].tap()
         let customChip = app.buttons["board.chip.\(customId)"]
@@ -464,8 +457,7 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(element(app, "newSessionChat.launching").waitForNonExistence(timeout: 30))
         XCTAssertTrue(app.buttons["session.menu"].exists)
         let settings = app.tab(.settings)
-        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: settings)
-        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: 5), .completed)
+        XCTAssertTrue(waitToMatch(settings, "isHittable == true", timeout: 5))
     }
 
     @MainActor
@@ -500,10 +492,8 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 15))
         let message = String(repeating: "Keep every original detail and retry only once. ", count: 12)
         composer.tap()
-        let empty = expectation(for: NSPredicate(format: "value == '' OR value == 'Describe the first task…'"),
-                                evaluatedWith: composer)
-        XCTAssertEqual(XCTWaiter().wait(for: [empty], timeout: 5), .completed,
-                       "the fixture draft must be empty before entering the test message")
+        XCTAssertTrue(waitToMatch(composer, "value == '' OR value == 'Describe the first task…'", timeout: 5),
+                      "the fixture draft must be empty before entering the test message")
         composer.typeText(message)
         let send = element(app, "chat.send")
         send.tap()

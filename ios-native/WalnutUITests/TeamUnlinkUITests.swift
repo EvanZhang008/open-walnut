@@ -67,8 +67,7 @@ final class TeamUnlinkUITests: XCTestCase {
     }
 
     private func gone(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 10) {
-        let left = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: timeout), .completed, "\(what) is still there")
+        XCTAssertTrue(waitToMatch(element, "exists == false", timeout: timeout), "\(what) is still there")
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {

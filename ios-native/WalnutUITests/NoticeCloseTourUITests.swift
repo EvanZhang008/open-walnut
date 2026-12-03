@@ -146,8 +146,7 @@ final class NoticeCloseTourUITests: XCTestCase {
     }
 
     private func waitGone(_ element: XCUIElement) -> Bool {
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
-        return XCTWaiter().wait(for: [gone], timeout: 5) == .completed
+        waitToMatch(element, "exists == false", timeout: 5)
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {

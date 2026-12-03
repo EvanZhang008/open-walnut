@@ -75,8 +75,7 @@ extension AgentTextLinksUITests {
         guard grabber.exists, (grabber.value as? String) == "Half screen", target.frame.maxY > grabber.frame.maxY else { return }
         let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
         grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: top)
-        let raised = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != 'Half screen'"), object: grabber)
-        XCTAssertEqual(XCTWaiter.wait(for: [raised], timeout: 8), .completed, "the sheet stayed at its half height")
+        XCTAssertTrue(waitToMatch(grabber, "value != 'Half screen'", timeout: 8), "the sheet stayed at its half height")
     }
 
     /// On screen and clear of the tab bar, judged by its frame. For a row that is a Button holding
@@ -370,13 +369,13 @@ extension AgentTextLinksUITests {
 
     @discardableResult func routedRead(turn: Int?, after seq: Int = 0, fault: String? = nil) throws -> AgentTextFixtureRead {
         var found: AgentTextFixtureRead?
-        let served = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        let served = pollUntil(timeout: 60) {
             found = (try? self.reads())?.last {
                 $0.seq > seq && $0.served && (fault == nil || $0.fault == fault) && $0.isDocument(self.fixture.letters.html, turn: turn)
             }
             return found != nil
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [served], timeout: 60), .completed, "the body route never served turn \(String(describing: turn))")
+        }
+        XCTAssertTrue(served, "the body route never served turn \(String(describing: turn))")
         return try XCTUnwrap(found)
     }
 
@@ -398,9 +397,9 @@ extension AgentTextLinksUITests {
 
     @MainActor func assertNothingOpens(_ app: XCUIApplication, _ context: String) {
         XCTAssertFalse(anythingOpen(app), "\(context) opened something")
-        let opens = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.anythingOpen(app) }, object: nil)
-        opens.isInverted = true
-        XCTAssertEqual(XCTWaiter.wait(for: [opens], timeout: 3), .completed, "\(context) opened something")
+        // Nothing may open for the whole 3 s: the wait ends early only on the bad state.
+        let opened = pollUntil(timeout: 3) { self.anythingOpen(app) }
+        XCTAssertFalse(opened, "\(context) opened something")
     }
 
     @MainActor func expectTextViewer(_ app: XCUIApplication, showing line: String) {
@@ -413,8 +412,7 @@ extension AgentTextLinksUITests {
 
     @MainActor func closeTextViewer(_ app: XCUIApplication) {
         tap(app.navigationBars["readme.txt"].buttons["Done"])
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.navigationBars["readme.txt"])
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "the viewer did not close")
+        XCTAssertTrue(waitToMatch(app.navigationBars["readme.txt"], "exists == false", timeout: 15), "the viewer did not close")
     }
 
     @MainActor func subject(_ app: XCUIApplication, _ text: String) -> XCUIElement {
@@ -438,8 +436,7 @@ extension AgentTextLinksUITests {
 
     @MainActor func closeLetterSheet(_ app: XCUIApplication, returningTo back: XCUIElement, placedAt placed: CGRect? = nil) {
         let done = element(app, "inbox.letterSheet.done"); tap(done)
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: done)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed, "the letter sheet did not close")
+        XCTAssertTrue(waitToMatch(done, "exists == false", timeout: 15), "the letter sheet did not close")
         XCTAssertTrue(back.waitForExistence(timeout: 10), "Done did not return to the document the link was in")
         XCTAssertTrue(placed.map { isBack(back, placedAt: $0) } ?? back.isHittable, "Done did not preserve the tapped link's scroll position")
         XCTAssertFalse(subject(app, fixture.letters.subjects.target).exists, "the linked letter is still on screen")
@@ -454,19 +451,17 @@ extension AgentTextLinksUITests {
         let copies = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy'"))
         let copiesBefore = copies.count
         longPress(start, 1.2)
-        let offered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in copies.count > copiesBefore }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [offered], timeout: 15), .completed, "a long press on the code offered no Copy")
+        XCTAssertTrue(pollUntil(timeout: 15) { copies.count > copiesBefore }, "a long press on the code offered no Copy")
         try capture(app, shot + "-selected")
         start.tap() // on the code's first word, never a link around it
-        let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in copies.count <= copiesBefore }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 15), .completed, "the selection menu stayed open")
+        XCTAssertTrue(pollUntil(timeout: 15) { copies.count <= copiesBefore }, "the selection menu stayed open")
         let reference = code.links.firstMatch
         XCTAssertTrue(reference.waitForExistence(timeout: 10), "\(shot): the code has no path to track while scrolling")
         let before = reference.frame.minX
         let from = code.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 260, dy: 8))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -220, dy: 0)))
-        let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in reference.frame.minX < before - 40 }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 15), .completed, "\(shot): the code's path did not scroll sideways from \(before), now \(reference.frame.minX)")
+        let moved = pollUntil(timeout: 15) { reference.frame.minX < before - 40 }
+        XCTAssertTrue(moved, "\(shot): the code's path did not scroll sideways from \(before), now \(reference.frame.minX)")
         try capture(app, shot + "-scrolled")
     }
 

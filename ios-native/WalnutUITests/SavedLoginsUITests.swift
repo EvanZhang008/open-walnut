@@ -113,8 +113,7 @@ final class SavedLoginsUITests: XCTestCase {
     }
 
     private func waitGone(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
-        return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
+        waitToMatch(element, "exists == false", timeout: timeout)
     }
 }
 

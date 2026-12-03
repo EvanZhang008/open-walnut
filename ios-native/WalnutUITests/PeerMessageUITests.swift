@@ -247,7 +247,7 @@ final class PeerMessageUITests: XCTestCase {
             guard let data = try? self.request("state"), let state = try? JSONDecoder().decode(State.self, from: data) else { return false }
             return state.sent.filter { $0.text == "Normal retry message." }.count == 1
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: accepted, object: nil)], timeout: 20), .completed)
+        XCTAssertTrue(waitToMatch(nil, accepted, timeout: 20))
         checkPrivateTextIsAbsent(app)
         try capture(app, "normal-send-retried")
     }
@@ -260,7 +260,7 @@ final class PeerMessageUITests: XCTestCase {
             guard let data = try? self.request("state"), let state = try? JSONDecoder().decode(State.self, from: data) else { return false }
             return state.requests.contains { $0.path == "/api/v1/media" }
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: nil)], timeout: 20), .completed)
+        XCTAssertTrue(waitToMatch(nil, loaded, timeout: 20))
         checkPrivateTextIsAbsent(app)
         try capture(app, "image-caption-regression")
     }
@@ -379,8 +379,8 @@ final class PeerMessageUITests: XCTestCase {
                 && last.frame.maxY <= min(timeline.frame.maxY, composer.frame.minY) + 0.5
         }
         for _ in 0..<16 where !settled.evaluate(with: nil) { timeline.swipeUp() }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 15), .completed,
-                       "Last row \(last.frame) outside timeline \(timeline.frame) above composer \(composer.frame)")
+        XCTAssertTrue(waitToMatch(nil, settled, timeout: 15),
+                      "Last row \(last.frame) outside timeline \(timeline.frame) above composer \(composer.frame)")
         checkPrivateTextIsAbsent(app)
         try capture(app, "dense-accessible-last-row")
     }
@@ -424,7 +424,7 @@ final class PeerMessageUITests: XCTestCase {
             guard let data = try? self.request("state"), let state = try? JSONDecoder().decode(State.self, from: data) else { return false }
             return state.requests.filter { $0.path.hasSuffix("/transcript") }.count > before
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: readOccurred, object: nil)], timeout: 20), .completed)
+        XCTAssertTrue(waitToMatch(nil, readOccurred, timeout: 20))
     }
 
     @MainActor private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {

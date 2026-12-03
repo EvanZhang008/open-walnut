@@ -10,15 +10,31 @@ func waitToMatch(_ element: XCUIElement, _ format: String, timeout: TimeInterval
     waitToMatch(element, NSPredicate(format: format), timeout: timeout)
 }
 
+/// True once `predicate` matches `element`, within `timeout`.
+///
+/// Every predicate wait in the UI tests goes through here, and it polls (`pollUntil`): it reads at
+/// once, then every quarter second, and once more when the time is up. It must not build an
+/// `XCTNSPredicateExpectation` (or `expectation(for:evaluatedWith:)`, which makes one): that reads its
+/// object first about a second after it starts, and each failed read is followed by a capture of the
+/// element's debug description (several accessibility snapshots). On a busy CI runner the capture took
+/// 3 to 4 s, so a 5 s wait read the screen ONCE and timed out though the state arrived a moment
+/// later (2026-12-03, CI run 47072312819: SessionChangesUITests' "the picker's search stayed active
+/// after the pick" and TasksDrawerUITests' "Back did not leave Recently opened").
 func waitToMatch(_ element: XCUIElement, _ predicate: NSPredicate, timeout: TimeInterval = 15) -> Bool {
-    let reads = XCTNSPredicateExpectation(predicate: predicate, object: element)
-    return XCTWaiter().wait(for: [reads], timeout: timeout) == .completed
+    pollUntil(timeout: timeout) { predicate.evaluate(with: element) }
+}
+
+/// True once `predicate` matches `object` (nil for a predicate that reads no object), within
+/// `timeout`: `waitToMatch` for something that is not an element. A condition over no object at all
+/// reads better as `pollUntil(timeout:) { ... }`.
+func waitToMatch(_ object: Any?, _ predicate: NSPredicate, timeout: TimeInterval = 15) -> Bool {
+    pollUntil(timeout: timeout) { predicate.evaluate(with: object) }
 }
 
 /// True once `read` is true, within `timeout`: it reads at once, then every quarter second, and
-/// reads one last time when the time is up.
+/// reads one last time when the time is up. `waitToMatch` is built on it.
 ///
-/// A wait on an element's value must not go through `XCTNSPredicateExpectation` (`waitToMatch`):
+/// A wait on an element's value must not go through `XCTNSPredicateExpectation`:
 /// it first reads one second after it starts, and each read that finds the old value is followed
 /// by a capture of the element's debug description (four accessibility snapshots). On a busy CI
 /// runner the capture took 3 to 4 s of a 5 s wait, so the wait read the box ONCE, while the typed
@@ -31,8 +47,11 @@ func pollUntil(timeout: TimeInterval, _ read: () -> Bool) -> Bool {
     while true {
         if read() { return true }
         if Date() >= end { return false }
-        // A poll between two reads, not a wait for the work: the loop ends on the read.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        // A poll between two reads, not a wait for the work: the loop ends on the read. A run loop
+        // with no source returns at once, so the beat is then slept, never spun.
+        let beat = Date().addingTimeInterval(0.25)
+        if !RunLoop.current.run(mode: .default, before: beat) { Thread.sleep(until: beat) }
+        else if Date() < beat { RunLoop.current.run(until: beat) }
     }
 }
 

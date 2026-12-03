@@ -92,8 +92,7 @@ final class TasksDrawerUITests: XCTestCase {
     }
 
     private func waitGone(_ element: XCUIElement, _ message: String) {
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, message)
+        XCTAssertTrue(waitToMatch(element, "exists == false", timeout: 5), message)
     }
 
     /// A drag from the screen's very left edge, at the height of `y`.
@@ -112,9 +111,8 @@ final class TasksDrawerUITests: XCTestCase {
 
     /// The tab switch is still settling when the rows first exist; a press then is refused.
     private func waitHittable(_ element: XCUIElement) {
-        let ready = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 10), .completed,
-                       "\(element.identifier) never became hittable")
+        XCTAssertTrue(waitToMatch(element, "isHittable == true", timeout: 10),
+                      "\(element.identifier) never became hittable")
     }
 
     /// Open the task's details through the row's long-press menu, then close the sheet.

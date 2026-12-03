@@ -22,7 +22,8 @@ const read = (f: string) => fs.readFileSync(path.join(UI_TESTS, f), 'utf8')
 export function existsOnlyCloses(src: string): number[] {
   const found: number[] = []
   src.split('\n').forEach((line, i) => {
-    if (/\b(?:let|var)\s+\w*[cC]losed\w*\s*=\s*expectation\(for:\s*NSPredicate\(format:\s*"exists == (?:false|0)"/.test(line)) {
+    const namedClosed = /\b(?:let|var)\s+\w*[cC]losed\w*\s*=\s*(?:expectation\(for:\s*NSPredicate\(format:\s*|waitToMatch\([^\n]*?)"exists == (?:false|0)"/
+    if (namedClosed.test(line)) {
       found.push(i + 1)
     }
   })
@@ -35,6 +36,9 @@ describe('iOS UI tests: a sheet closed means it is off the screen', () => {
     expect(existsOnlyCloses('let sheetClosed = expectation(for: NSPredicate(format: "exists == 0"), evaluatedWith: x)')).toEqual([1])
     expect(existsOnlyCloses('XCTAssertTrue(waitOffScreen(name, timeout: 5), "the editor did not close")')).toEqual([])
     expect(existsOnlyCloses('let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row)')).toEqual([])
+    // The polling spelling of the same mistake: a close named or said, read by exists alone.
+    expect(existsOnlyCloses('let closed = waitToMatch(name, "exists == false", timeout: 5)')).toEqual([1])
+    expect(existsOnlyCloses('let gone = waitToMatch(row, "exists == false", timeout: 5)')).toEqual([])
   })
 
   it('no UI test checks a sheet closed by exists alone', () => {

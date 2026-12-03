@@ -87,8 +87,7 @@ final class TalkShortcutUITests: XCTestCase {
         let panel = element(app, "talk.panel")
         XCTAssertTrue(panel.waitForExistence(timeout: 10), "Walnut came forward without the Talk screen")
         let title = element(app, "talk.panel.title")
-        let listening = expectation(for: NSPredicate(format: "label == 'Listening'"), evaluatedWith: title)
-        XCTAssertEqual(XCTWaiter().wait(for: [listening], timeout: 10), .completed, "the Talk screen never listened: \(title.label)")
+        XCTAssertTrue(waitToMatch(title, "label == 'Listening'", timeout: 10), "the Talk screen never listened: \(title.label)")
         XCTAssertFalse(labelled(app, "Couldn't start listening").exists, "the microphone was refused")
         XCTAssertTrue(element(app, "talk.panel.send").exists, "listening without a Send button")
         XCTAssertTrue(element(app, "talk.panel.cancel").exists, "listening without a Cancel button")
@@ -100,8 +99,8 @@ final class TalkShortcutUITests: XCTestCase {
         sleep(6)
         XCTAssertEqual(title.label, "Listening", "the take ended by itself on the pause")
         title.tap()
-        let waiting = expectation(for: NSPredicate(format: "label == 'Waiting to send'"), evaluatedWith: title)
-        XCTAssertEqual(XCTWaiter().wait(for: [waiting], timeout: 40), .completed, "the take did not end as waiting to send: \(title.label)")
+        XCTAssertTrue(waitToMatch(title, "label == 'Waiting to send'", timeout: 40),
+                      "the take did not end as waiting to send: \(title.label)")
         XCTAssertTrue(labelled(app, "by itself the next time").exists, "the panel does not say the take goes out later")
         shot("3-not-sent")
         // It goes out by itself, so the screen goes by itself too: no Close to tap.
@@ -166,8 +165,7 @@ final class TalkShortcutUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Delete did not ask first")
         shot("7a-delete-asks")
         confirm.tap()
-        let fewer = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == %d", before - 1), object: same)
-        XCTAssertEqual(XCTWaiter().wait(for: [fewer], timeout: 8), .completed, "Delete left the row")
+        XCTAssertTrue(waitToMatch(same, NSPredicate(format: "count == %d", before - 1), timeout: 8), "Delete left the row")
         shot("7-after-delete")
     }
 }

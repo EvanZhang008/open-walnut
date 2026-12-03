@@ -20,7 +20,11 @@ const DIR = path.resolve(import.meta.dirname, '../../ios-native/WalnutUITests')
 
 /** A check that the keyboard is gone, in each spelling the UI tests use. */
 const GONE =
-  /keyboards[\w.]*\.(waitForNonExistence\(|count == 0)|evaluatedWith:\s*app\.keyboards|!\s*app\.keyboards[\w.]*\.exists|XCTAssertFalse\(app\.keyboards[\w.]*\.exists/
+  /keyboards[\w.]*\.(waitForNonExistence\(|count == 0)|evaluatedWith:\s*app\.keyboards|waitToMatch\(\s*app\.keyboards[\w.]*,\s*keyboardGonePolled\b|!\s*app\.keyboards[\w.]*\.exists|XCTAssertFalse\(app\.keyboards[\w.]*\.exists/
+/** The polling wait for it (ElementWaits.swift `waitToMatch`): `code()` blanks the predicate's
+ * string, and only `exists == false` says the keyboard went, so that spelling is marked first. */
+const GONE_POLLED = /(waitToMatch\(\s*app\.keyboards[\w.]*,\s*)"exists == (?:false|0)"/g
+const POLLED_MARK = 'keyboardGonePolled'
 const LOOK_BACK = 8
 
 type Drag = { where: string; usesHelper: boolean }
@@ -36,7 +40,7 @@ function startFromHelper(src: string): boolean {
 }
 
 export function keyboardAwayDrags(file: string, raw: string): Drag[] {
-  const src = code(raw)
+  const src = code(raw.replace(GONE_POLLED, `$1${POLLED_MARK}`))
   const lines = src.split('\n')
   const dragFns = [...new Set([...src.matchAll(/func\s+(\w+)\s*\(/g)].map((m) => m[1]))].filter(
     (n) => n !== 'keyboardAwayDragY' && /thenDragTo/.test(body(src, n) ?? ''),
@@ -81,6 +85,9 @@ describe('iOS UI tests: a keyboard-away drag starts off the field being typed in
   it('reads a drag before a keyboard check, direct or through a helper', () => {
     const direct = 'func t() {\n  start.press(forDuration: 0.1, thenDragTo: end)\n  XCTAssertFalse(app.keyboards.element.exists)\n}'
     expect(keyboardAwayDrags('A.swift', direct)).toEqual([{ where: 'A.swift:2', usesHelper: false }])
+    // The polling wait (ElementWaits.swift waitToMatch) is a keyboard check too.
+    const polled = 'func t() {\n  start.press(forDuration: 0.1, thenDragTo: end)\n  XCTAssertTrue(waitToMatch(app.keyboards.firstMatch, "exists == false", timeout: 5))\n}'
+    expect(keyboardAwayDrags('P.swift', polled)).toEqual([{ where: 'P.swift:2', usesHelper: false }])
     const helper =
       'func away(_ app: XCUIApplication) {\n  let y = keyboardAwayDragY(app, in: r, avoiding: f, preferredY: 1)\n  o.withOffset(CGVector(dx: 0, dy: y)).press(forDuration: 0.1, thenDragTo: e)\n}\n' +
       '\n'.repeat(8) +

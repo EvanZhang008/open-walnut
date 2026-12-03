@@ -487,7 +487,7 @@ final class TaskAnchorTapUITests: XCTestCase {
                 && text.frame.maxY + 6 <= web.frame.maxY
                 && web.frame.maxY <= composer.frame.minY + 1
         }
-        _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: fits, object: app)], timeout: 15)
+        _ = waitToMatch(app, fits, timeout: 15)
         let facts = "text \(text.frame) web \(web.frame) composer \(composer.frame)"
         let note = XCTAttachment(string: facts)
         note.name = "pre-sample-frames"
@@ -535,10 +535,8 @@ final class TaskAnchorTapUITests: XCTestCase {
         tapMiddle(label)
         assertNoSheet(app, "the late card's label before the board")
         let server = try XCTUnwrap(fixture)
-        let connected = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in server.taskEventsConnected }, object: app)
-        XCTAssertEqual(XCTWaiter.wait(for: [connected], timeout: 15), .completed,
-                       "the task events feed never connected")
+        XCTAssertTrue(pollUntil(timeout: 15) { server.taskEventsConnected },
+                      "the task events feed never connected")
         XCTAssertTrue(server.revealTasks(), "the task events feed disconnected before publishing")
         tapOpensTask(app, Self.late.title, inWeb: true, shot: "rich-card-late-board")
         XCTAssertFalse(app.webViews.staticTexts.matching(contains(Self.lateLabel)).firstMatch.exists,

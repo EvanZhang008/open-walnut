@@ -39,6 +39,9 @@ final class TaskPageLargeTypeUITests: XCTestCase {
         let eye = app.buttons["task.watchToggle"]
         let status = app.buttons["task.statusToggle"]
         XCTAssertTrue(eye.waitForExistence(timeout: 10), "no Watch button on the task page")
+        // The header is measured where it comes to rest: read as the sheet still rose, Watch's frame
+        // sat 0.7 pt past the right edge at ax5 (lane B, 2026-12-03: maxX 403.2 of 402.5).
+        XCTAssertTrue(waitStill(eye), "the task page's header never came to rest at \(name)")
         for (label, control) in [("Watch", eye), ("Status", status)] {
             let frame = control.frame
             XCTAssertTrue(control.isHittable, "\(label) is not tappable at \(name)")
@@ -62,12 +65,11 @@ final class TaskPageLargeTypeUITests: XCTestCase {
         let before = eye.value as? String
         eye.tap()
         let flipped = NSPredicate(format: "value != %@", before ?? "")
-        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: flipped, evaluatedWith: eye)], timeout: 10), .completed,
-                       "Watch did not change at \(name)")
+        XCTAssertTrue(waitToMatch(eye, flipped, timeout: 10), "Watch did not change at \(name)")
         attach(app, "\(name)-watched")
         eye.tap()
         let restored = NSPredicate(format: "value == %@", before ?? "")
-        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: restored, evaluatedWith: eye)], timeout: 10), .completed)
+        XCTAssertTrue(waitToMatch(eye, restored, timeout: 10))
     }
 
     /// Pixels in `rect` (points) that stand out from the strip's usual color: a glyph's
@@ -116,8 +118,7 @@ final class TaskPageLargeTypeUITests: XCTestCase {
             attach(app, "board-not-ready")
             throw XCTSkip("the demo board has no rows")
         }
-        let ready = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: row)
-        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 10), .completed, "the first row never became hittable")
+        XCTAssertTrue(waitToMatch(row, "isHittable == true", timeout: 10), "the first row never became hittable")
         longPress(row, 1.0)
         let details = app.buttons["Details, dates & priority"]
         XCTAssertTrue(details.waitForExistence(timeout: 5), "no Details item in the row menu")

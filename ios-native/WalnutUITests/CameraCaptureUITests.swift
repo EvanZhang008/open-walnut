@@ -27,9 +27,9 @@ final class CameraCaptureUITests: XCTestCase {
 
     /// Waits for an element's label to read `label`.
     private func waitFor(_ element: XCUIElement, label: String, timeout: TimeInterval) {
-        let reads = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [reads], timeout: timeout), .completed,
-                       "\(element.identifier) read \"\(element.label)\", not \"\(label)\"")
+        let reads = waitToMatch(element, NSPredicate(format: "label == %@", label), timeout: timeout)
+        XCTAssertTrue(reads,
+                      "\(element.identifier) read \"\(element.label)\", not \"\(label)\"")
     }
 
     func testPhotosAndAVideoGoStraightIntoTheMessage() {

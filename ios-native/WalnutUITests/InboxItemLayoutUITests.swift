@@ -67,8 +67,7 @@ final class InboxItemLayoutUITests: XCTestCase {
     }
     @MainActor private func waitForDarkContinue(_ proceed: XCUIElement) {
         XCTAssertTrue(proceed.waitForExistence(timeout: 15))
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: proceed)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 15), .completed)
+        XCTAssertTrue(waitToMatch(proceed, "enabled == true", timeout: 15))
         XCTAssertTrue(proceed.isHittable)
     }
     @MainActor private func assertDarkGoalViewport(_ app: XCUIApplication, goal: XCUIElement) {

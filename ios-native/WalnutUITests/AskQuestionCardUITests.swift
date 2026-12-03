@@ -133,8 +133,8 @@ final class AskQuestionCardUITests: XCTestCase {
         // must still sit wholly inside it, not cut at its bottom edge. Waited
         // for first: the box resizes and scrolls after the keyboard lands.
         // A block predicate reads several snapshots per check: 15 s, as below.
-        let settled = expectation(for: NSPredicate { _, _ in self.onScreen(lastOther, in: app) }, evaluatedWith: nil)
-        wait(for: [settled], timeout: 15)
+        XCTAssertTrue(pollUntil(timeout: 15) { self.onScreen(lastOther, in: app) },
+                      "the focused field did not settle on screen above the keyboard")
         XCTAssertTrue(lastOther.isHittable, "the focused field stays visible above the keyboard")
         XCTAssertLessThanOrEqual(
             lastOther.frame.maxY, try XCTUnwrap(keyboardTop(app), "no keyboard up") + 1,
@@ -203,9 +203,8 @@ final class AskQuestionCardUITests: XCTestCase {
         // itself: a drag that started on the six-line answer moved nothing on CI.
         let before = firstOther.frame
         dragCardsToPutTheKeyboardAway(avoiding: firstOther, in: app)
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
-        let result = XCTWaiter().wait(for: [gone], timeout: 5)
-        XCTAssertEqual(result, .completed, "the drag left the keyboard up; the answer was at \(before), now \(firstOther.frame)")
+        let gone = waitToMatch(app.keyboards.firstMatch, "exists == false", timeout: 5)
+        XCTAssertTrue(gone, "the drag left the keyboard up; the answer was at \(before), now \(firstOther.frame)")
         XCTAssertTrue(id("askq.harness.composer", in: app).isHittable, "the composer is back once the keyboard is away")
     }
 

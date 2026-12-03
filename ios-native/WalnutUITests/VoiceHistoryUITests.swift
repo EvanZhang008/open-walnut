@@ -97,8 +97,7 @@ final class VoiceHistoryUITests: XCTestCase {
         XCTAssertTrue(play.isHittable)
         tap(play, in: app)
         XCTAssertTrue(play.waitForExistence(timeout: 5))
-        let playing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Stop Playback"), object: play)
-        XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 5), .completed)
+        XCTAssertTrue(waitToMatch(play, NSPredicate(format: "label == %@", "Stop Playback"), timeout: 5))
         XCTAssertTrue(element(app, "voiceHistory.exportAudio").exists)
     }
 }

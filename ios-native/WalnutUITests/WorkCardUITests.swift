@@ -176,8 +176,7 @@ final class WorkCardUITests: XCTestCase {
         let conversationDone = app.buttons["task.open.done"]
         if conversationDone.waitForExistence(timeout: 3) { conversationDone.tap() }
         let completedChip = element(app, "workcard.sheet.chip.completed")
-        let moved = expectation(for: NSPredicate(format: "label BEGINSWITH '1 '"), evaluatedWith: completedChip)
-        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 30), .completed, "the finished task is not under Completed")
+        XCTAssertTrue(waitToMatch(completedChip, "label BEGINSWITH '1 '", timeout: 30), "the finished task is not under Completed")
         XCTAssertNotEqual(element(app, "workcard.sheet.chip.working").label, workingBefore, "Working did not go down")
         shot("7b-after-done")
         // ...and it is there, as a row, under Completed.
