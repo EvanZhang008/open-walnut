@@ -50,8 +50,8 @@ const WRITTEN: readonly LineReason[] = ['written']
 const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused']
 /** Written, and told too: a line that moved its card's state with words that do not fit above the node's own picture (toldReason). */
 const WRITTEN_TOLD: readonly LineReason[] = ['picture_lost']
-/** Told by a refusal of its own (refusal.yielded), not as unwritten words: status-threads.ts applyThreadLines, whatever the switch says. */
-const YIELDED: readonly LineReason[] = ['yielded']
+/** Told by a refusal of their own (refusal.yielded, refusal.unwritten answer_in_reply), not as unwritten words: status-threads.ts applyThreadLines, whatever the switch says. */
+const YIELDED: readonly LineReason[] = ['yielded', 'answer_in_reply']
 const QUIET: Readonly<Partial<Record<LineReason, string>>> = {
   same: 'nothing new: the same state and words again',
   asks_him: 'told by the status question that follows, which names the line (status-thread-asked.ts noteLineAsks)',

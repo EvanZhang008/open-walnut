@@ -25,6 +25,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
+import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { cliTakes, filedUnder, flow, followupTurnEnds, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0117'
@@ -82,4 +83,25 @@ describe('a follow-up turn with no result event: its reply is the card', () => {
     expect(t.messages[0].answer?.text).toBe(ANSWER)
     expect(beyondLatest(t)).not.toContain(SHORT)
   }, 60_000)
+
+  it('a status answer that says answered for a question whose holding words an earlier turn gave, no part of this turn answering it: the thread keeps its state, and the session is told the answer goes in its reply', async () => {
+    await say('Which pump suits a pond this size?')
+    const rows = await cliTakes()
+    const pump = filedUnder(rows[0])
+    expect(pump).not.toBe(pond)
+    flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Pond work.'
+    const HOLDING = 'I am comparing three pump sizes against the pond volume and will come back with one.'
+    await questionAfter(await turnEnds(rows, `${HOLDING}\n\n<walnut-card thread="${pump}" state="working"/>`))
+    expect((await thread(pump)).messages[0].answer).toMatchObject({ text: HOLDING, interim: true })
+    // A later turn speaks of the liner only; its status answer then calls every listed thread answered.
+    await new Promise((r) => setTimeout(r, 300))
+    flow.statusAnswer = shortAnswer
+    await questionAfter(await followupTurnEnds(NOTICE, `The liner is ordered.\n\n<walnut-card thread="${pond}" state="answered"/>`, { as: 'snapshot' }))
+    const t = await thread(pump)
+    expect(t.state).toBe('working')
+    expect(beyondLatest(t)).not.toContain(SHORT)
+    expect(t.messages[0].answer).toMatchObject({ text: HOLDING, interim: true })
+    // The session hears it before its next turn, on the line that rides for this thread.
+    await vi.waitFor(() => { expect(ridingLine(SID, `card-line:${pump}:unwritten`)).toContain('his newest message there still waits') }, { timeout: 10_000, interval: 200 })
+  }, 90_000)
 })

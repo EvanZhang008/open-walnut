@@ -31,7 +31,8 @@ import { heldResult, lineWordsCurrentNow, ownResult } from '../org/thread-words-
 import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card.js';
 import { opWroteThisTurn, saysWhatStands, type TurnBound } from '../org/reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
-import { statusLineWords } from '../org/reply-part.js';
+import { endsMatter, statusLineWords } from '../org/reply-part.js';
+import { waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 import type { Described } from '../org/thread-reply-view.js';
 
@@ -78,11 +79,14 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *                  its thread, or a reopen a line does not make); its reason rides on the outcome (withStoreRefusals)
  *   yielded        a status answer's line for a thread the session's own op wrote in the turn the answer is
  *                  about (org/reply-card-op.ts): the op stands, and the session is told (status-threads.ts)
+ *   answer_in_reply a status answer's answered or done line (threads_reply_is_card) for a thread whose newest
+ *                  message of his still waits for its answer, which no part gave (answerInReply): the
+ *                  thread keeps its state, and the session is told its answer goes in its reply (status-threads.ts)
  * Told, but written (toldReason): `kept_result` for a write that kept the card's state and left its
  * words off (`room`), and `picture_lost` for a line that moved the card's state with words that do not
  * fit above the node's own picture: its words went on alone, and that picture is no longer on the card.
  */
-export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused', 'yielded', 'picture_lost'] as const;
+export const LINE_REASONS = ['written', 'same', 'kept_result', 'acked', 'words_dropped', 'asks_him', 'waits_on_him', 'he_wrote_since', 'closed', 'own_question', 'no_thread', 'restated', 'store_refused', 'yielded', 'picture_lost', 'answer_in_reply'] as const;
 export type LineReason = typeof LINE_REASONS[number];
 export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
 /** The reasons a reply's card line is told to its session when it carried new words (with the switch on; reply-card.ts writeCards). */
@@ -331,6 +335,21 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
   return latest.latest && LATEST_ALONE.has(plan.why) ? wrote(latest) : plan;
 }
 
+/**
+ * threads_reply_is_card: a status answer's answered or done line would mark this thread over while
+ * his newest message there still waits for its answer (none, or only holding words): no part of a
+ * reply answered it, so the card would read answered with nothing to read. Its state stays, and the
+ * session is told the answer belongs in its chat reply (answer_in_reply). A part that answered it
+ * leaves his message answered, so this is the whole test (a "this turn's part" bound by time reads a
+ * part the turn before wrote at its end as this turn's). A closed thread, or one that waits on him,
+ * keeps its own reason. Pure.
+ */
+export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'part'>): boolean {
+  if (line.part || !endsMatter(line.state) || t.closed || t.state === 'needs') return false;
+  const newest = [...t.messages].reverse().find((m) => m.via !== 'letter');
+  return !!newest && waitsForAnswer(t, newest);
+}
+
 /** Nothing new: the same state and words again never move its clock or its place in the list. */
 function same(t: OrgThread, state: OrgThread['state'], reply: string | undefined): boolean {
   return t.state === state && (!reply || (descriptionNow(t) ?? '').trim() === reply.trim());
@@ -403,13 +422,14 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   for (const given of lines) {
     const found = file.threads.find((x) => x.id === given.id);
     // threads_reply_is_card: a status answer's words are the latest line, never the description (org/reply-part.ts).
-    const line = replyIsCard && side && found ? statusLineWords(found, given, op) : given;
+    const line = replyIsCard && side && found ? statusLineWords(given) : given;
     const note = (why: LineReason, room?: number, lost?: true) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress), ...(room !== undefined ? { room } : {}), ...(lost ? { lost } : {}) });
     if (!found) { note('no_thread'); continue; }
     if (movedSince(found, line.upTo)) { note('he_wrote_since'); continue; }
     const t = found;
     // One turn writes a thread through one path: the op of the turn this answer is about stands.
     if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
+    if (replyIsCard && side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
     if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
     const words = line.part ? line.progress : lineWords(t, line.progress);

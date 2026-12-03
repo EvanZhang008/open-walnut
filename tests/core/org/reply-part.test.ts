@@ -229,21 +229,19 @@ describe('the status answer after the turn (review round 1, S1)', () => {
     expect(t).toMatchObject({ reply: 'Two metres keeps the deer out.', latest: 'Pricing the posts now' })
   })
 
-  it('an answered line on a thread no part of this turn wrote: its words are the description, as with the switch off, and their cut the latest line', () => {
+  it('an answered line on a thread no part of this turn wrote: its words are the latest line only, the description stays (2026-12-03); off, they are the description', () => {
     setThreadsKept(true); replyIsCard()
     const f = twoThreads()
     const fence = f.threads[0].id
     const words = 'Result: the posts go in on Monday along the north side, the wire on Tuesday, proof in /srv/orchard/fence-plan.md'
     const plan = planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: words }], [], {}, true, { sid: 'lead-session', since: at(3) })
     const t = apply(f, plan, at(7)).threads.find((x) => x.id === fence)!
-    expect(t.reply).toBe(words)
-    expect(t.replyIs).toBeUndefined()
+    expect(t.reply).toBe('Two metres keeps the deer out.')
     expect(widthUnits(t.latest!)).toBeLessThanOrEqual(LATEST_MAX)
     expect(words.startsWith(t.latest!.replace(/\u2026$/, ''))).toBe(true)
-    // The same as the switch off writes for the description: the same words, the same news.
     replyIsCard(false)
     const off = apply(f, planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: words }], [], {}, true, { sid: 'lead-session', since: at(3) }), at(7)).threads.find((x) => x.id === fence)!
-    expect({ reply: off.reply, state: off.state, updatedAt: off.updatedAt }).toEqual({ reply: t.reply, state: t.state, updatedAt: t.updatedAt })
+    expect(off.reply).toBe(words)
   })
 
   it('an answered line on a thread whose description this turn\'s part wrote: the part stays, its words are the latest line', () => {
@@ -254,9 +252,9 @@ describe('the status answer after the turn (review round 1, S1)', () => {
     const plan = planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: 'Result: posts in' }], [], {}, true, { sid: 'lead-session', since: at(3) })
     const t = apply(f, plan, at(7)).threads.find((x) => x.id === fence)!
     expect(t).toMatchObject({ reply: 'The posts are in; the table of heights is above.', replyIs: 'reply', latest: 'Result: posts in' })
-    // A part an earlier turn wrote is no part of this one: the answer's words are the description.
+    // A part an earlier turn wrote stays too: the answer's words are the latest line only.
     const later = planThreadWrites(f, [{ id: fence, title: 'Orchard fence', state: 'answered', progress: 'Result: the wire is up too' }], [], {}, true, { sid: 'lead-session', since: at(6) })
-    expect(apply(f, later, at(9)).threads.find((x) => x.id === fence)!.reply).toBe('Result: the wire is up too')
+    expect(apply(f, later, at(9)).threads.find((x) => x.id === fence)!).toMatchObject({ reply: 'The posts are in; the table of heights is above.', latest: 'Result: the wire is up too' })
   })
 
   it('the question asks for the latest line, never a summary', () => {
@@ -270,14 +268,12 @@ describe('the status answer after the turn (review round 1, S1)', () => {
     expect(threadQuestionBlock(listed, undefined, { org: true, his }).block).toContain('which Walnut writes as its state and the summary on his card')
   })
 
-  it('statusLineWords: answered and done keep their words for the description and take them as the latest line; working and waiting give the latest line only', () => {
+  it('statusLineWords: every state gives the latest line only, never the description (2026-12-03)', () => {
     replyIsCard()
-    const f = twoThreads()
-    const seeds = f.threads[1]
-    expect(statusLineWords(seeds, { id: seeds.id, title: 'Seeds', state: 'answered', progress: 'Larch Seeds, Friday.' })).toEqual({ id: seeds.id, title: 'Seeds', state: 'answered', progress: 'Larch Seeds, Friday.', latest: 'Larch Seeds, Friday.' })
-    expect(statusLineWords(seeds, { id: seeds.id, title: 'Seeds', state: 'done', progress: 'Ordered.' })).toMatchObject({ progress: 'Ordered.', latest: 'Ordered.' })
-    expect(statusLineWords(seeds, { id: seeds.id, title: 'Seeds', state: 'working', progress: 'Comparing two suppliers.' })).toEqual({ id: seeds.id, title: 'Seeds', state: 'working', latest: 'Comparing two suppliers.' })
-    expect(statusLineWords(seeds, { id: seeds.id, title: 'Seeds', state: 'waiting', progress: 'The supplier has it.' })).toEqual({ id: seeds.id, title: 'Seeds', state: 'waiting', latest: 'The supplier has it.' })
+    const seeds = twoThreads().threads[1]
+    for (const state of ['answered', 'done', 'working', 'waiting'] as const) {
+      expect(statusLineWords({ id: seeds.id, title: 'Seeds', state, progress: 'Larch Seeds, Friday.' })).toEqual({ id: seeds.id, title: 'Seeds', state, latest: 'Larch Seeds, Friday.' })
+    }
   })
 })
 

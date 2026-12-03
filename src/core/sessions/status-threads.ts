@@ -453,9 +453,12 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     // A line that yielded to the op of its turn is told whatever the switch says, as a reply's is (org/reply-card-op.ts).
     const yielded = from ? [] : outcomes.filter((o) => o.why === 'yielded').map((o) => o.id);
     if (yielded.length) log.session.info('status question: lines for threads the session\'s own op wrote that turn, not written', { taskId, sessionId: sid, threads: yielded, ...(op?.since ? {} : { bound: 'none known: the op stands' }) });
-    if (!from && sid && (yielded.length || lineWordsCurrentNow())) {
+    // An answered or done line that left his newest message with nothing to read (status-thread-line.ts answerInReply): told whatever the switch says too.
+    const inReply = from ? [] : outcomes.filter((o) => o.why === 'answer_in_reply').map((o) => o.id);
+    if (inReply.length) log.session.info('status question: answered lines for threads whose newest message of his waits, not written', { taskId, sessionId: sid, threads: inReply });
+    if (!from && sid && (yielded.length || inReply.length || lineWordsCurrentNow())) {
       const told = await import('../org/reply-card-told.js');
-      const refusals = [...yielded.map((id) => told.refusal.yielded({ thread: id }, !op?.since)), ...(lineWordsCurrentNow() ? told.unwrittenRefusals(outcomes) : [])];
+      const refusals = [...yielded.map((id) => told.refusal.yielded({ thread: id }, !op?.since)), ...inReply.map((id) => told.refusal.unwritten(id, 'answer_in_reply')), ...(lineWordsCurrentNow() ? told.unwrittenRefusals(outcomes) : [])];
       if (refusals.length || (lineWordsCurrentNow() && written.length)) await told.tellRefusals({ taskId, sessionId: sid, refusals, turnEnd: new Date().toISOString(), ...(lineWordsCurrentNow() ? { written: changed } : {}), via: 'status answer' });
     }
     if (sorted?.same.length) await (await import('../org/thread-one-matter-check.js')).tellSameOpened(taskId, sid, sorted.same, (await readThreads(taskId)).threads.filter((t) => changed.includes(t.id)));

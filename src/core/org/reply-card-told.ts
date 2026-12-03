@@ -133,6 +133,7 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
     case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
     case 'words_dropped': return `${head}: they only point elsewhere or say his own words back. Say where it stands in the summary itself, readable alone by someone who never saw this chat.`;
     case 'waits_on_him': return `${head}: it waits on his decision, and its card changes only with a needs line (its decision, reworded).`;
+    case 'answer_in_reply': return `${thread}: this status line did not mark it answered: his newest message there still waits, and no part of your reply answered it. The answer goes in your chat reply, above this thread's card line.`;
     // A reopen or a needs a line never makes: giving the line again would be dropped the same way.
     case 'store_refused': return store?.code === 'hands_to_user'
       ? `${head}: a card line neither opens a closed thread again nor hands one to him, so its card stands as it was. A closed thread opens again by his own words on it, or by thread_update {"id":"${thread}","reopen":true} where Walnut allows it; a decision for him is a needs line.`

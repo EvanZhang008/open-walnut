@@ -146,7 +146,7 @@ describe('class guard: a line\'s words become a description only through the rep
     expect(card).toMatch(/replyIsCardNow\(\) \? partWords\(c, hisInTurn\(/)
     expect(card).toMatch(/const progress = part \? part\.progress/)
     const plan = body(read(`${SESSIONS}/status-thread-line.ts`), 'planThreadWrites')
-    expect(plan).toMatch(/replyIsCard && side && found \? statusLineWords\(found, given, op\)/)
+    expect(plan).toMatch(/replyIsCard && side && found \? statusLineWords\(given\)/)
     expect(plan.indexOf('statusLineWords(')).toBeLessThan(plan.indexOf('lineOutcome('))
     // The chat reply itself is never judged as a summary nor composed above a result.
     expect(plan).toMatch(/!line\.part && asksHimNow\(line\.progress\)/)

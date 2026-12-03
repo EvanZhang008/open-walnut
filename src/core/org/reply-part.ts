@@ -45,7 +45,7 @@ export function replyPartText(part: string | undefined): string {
 export interface PartWords { progress?: string; part?: true; latest?: string; cut?: number }
 
 /** The line's result is in (answered, done): its part is the description whatever the turn answered. */
-const endsMatter = (state: string | undefined): boolean => state === 'answered' || state === 'done';
+export const endsMatter = (state: string | undefined): boolean => state === 'answered' || state === 'done';
 
 /**
  * What a state line writes with the switch on. `hisTurn`: the turn answered a message of his in this
@@ -95,26 +95,20 @@ export function doneLines<C extends Pick<CardTag, 'part' | 'summary'>>(cards: re
 }
 
 /**
- * A line of the status answer with the switch on (review round 1, S1). A working or waiting line's
- * words are the latest line, never the description. An answered or done line on a thread whose
- * description this very turn's part wrote (partThisTurn) keeps that part, its words the latest line;
- * on any other thread its words are the description, as with the switch off (the same caps and news
- * mark: the line goes on as a status line does), and their cut the latest line. `op`: the turn the
- * answer is about (reply-card-op.ts answerBound; `since`, the end of the turn before). Pure.
+ * A line of the status answer with the switch on: its words are the latest line, never the
+ * description, whatever its state and whoever wrote the description (a reply's part, an op, an
+ * older line), so it never fills or replaces an answer under his message either (threads-model.ts
+ * files a new description there). The card's words are the reply's part or the session's own op; the
+ * status answer says where the thread stands (2026-12-03: half the descriptions not written by an op
+ * in the half hour after the switch went on were a status answer's 7 to 41 characters, an answer of
+ * up to 819 characters under his message beside them; review round 1, S1, had kept an answered
+ * line's words as the description where no part of the turn wrote one). An answered or done line
+ * that would leave his newest message there with nothing to read is not written at all
+ * (status-thread-line.ts answerInReply). Pure.
  */
-export function statusLineWords(t: PartThread, line: StatusThreadLine, op?: { since?: string }): StatusThreadLine {
+export function statusLineWords(line: StatusThreadLine): StatusThreadLine {
   if (!line.progress || line.part) return line;
-  if (endsMatter(line.state) && !partThisTurn(t, op)) return { ...line, latest: line.progress };
   const { progress, ...rest } = line;
   return { ...rest, latest: progress };
 }
 
-type PartThread = Pick<OrgThread, 'replyIs' | 'replyAt' | 'lineReplyAt'>;
-/**
- * The thread's description is a part of the reply a card line wrote in the turn after `op.since`
- * (none known: any part a line wrote counts as this turn's, the conservative side: the part stays). Pure.
- */
-export function partThisTurn(t: PartThread, op?: { since?: string }): boolean {
-  if (t.replyIs !== 'reply' || !t.replyAt || t.lineReplyAt !== t.replyAt) return false;
-  return !op?.since || t.replyAt > op.since;
-}
