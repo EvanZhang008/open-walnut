@@ -55,7 +55,7 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
-import { cardMessages, cardView, exchangesOf, isInterim, messagesOnEntries, forHimInList, listedForHim, orderedForHim, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, snoozedNow, watchedNow, watchingOf, type SummaryLine, type ThreadExchange } from '@open-walnut/thread-view';
+import { cardMessages, cardView, exchangesOf, hasUnreadReply, isInterim, messagesOnEntries, forHimInList, listedForHim, orderedForHim, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, snoozedNow, watchedNow, watchingOf, type SummaryLine, type ThreadExchange } from '@open-walnut/thread-view';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
@@ -274,9 +274,12 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const needs = (oneCard || !!held) && !closed && !asked && t.state === 'needs';
   // He acknowledged it (core/org/thread-known.ts): in Acknowledged the card says the AI is deciding;
   // placed, where it went and why, and what it waits on in place of its summary.
-  const known = knownHere(t);
+  // His Acknowledge covers what was on the card then: a reply written after it is his to read, so the
+  // card draws it with its own Acknowledge and the word of its state, never as held since (S1).
+  const replyAfterAck = knownHere(t) && hasUnreadReply(t, {}, now);
+  const known = knownHere(t) && !replyAfterAck;
   const deciding = known && inAcknowledged(t);
-  const ackSays = !asked && !t.owner ? ackCardLine(t) : null;
+  const ackSays = !asked && !t.owner && !replyAfterAck ? ackCardLine(t) : null;
   const back = backFromKnown(t);
   // Its word and dot are its group's (core/org/thread-groups.ts), the one it is drawn in (thread-badge.ts).
   const badge = threadBadge(t, listed, now, useAtWork(), backingNode(owner));
@@ -302,6 +305,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const ackPatch: OrgThreadPatch | null = holding.length
     ? (entries.some((e) => e.ackId) ? { ack_answers: entries.map(ackSeenOfEntry) } : null)
     : entries.length > 1 ? { ack_answers: entries.map(ackSeenOfEntry) } : { close: 'acked' };
+  // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
+  const cardAck = !needs && !choice && !closed && !letter && !known && showsAcknowledge(t) && !!ackPatch;
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
@@ -398,7 +403,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {replyCard && hisFirst && !asked && !held && !known && <ThreadYouAsked ask={hisFirst} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {replyCard && (drawn || (desc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries, or its description.
-        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
+        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
       ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
@@ -474,7 +479,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
             {/* A question of his still on holding words keeps the card open (review round 3, M3): Acknowledge reads the answers drawn, never closes. */}
-            {!letter && !known && showsAcknowledge(t) && ackPatch && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
+            {cardAck && showsAcknowledge(t) && ackPatch && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
             {onFollowUp && !letter ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
             ) : null}

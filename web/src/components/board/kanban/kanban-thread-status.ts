@@ -27,6 +27,8 @@ function ownRank(s: KanbanStatus): number {
 
 export function threadCardStatus(own: KanbanStatus, thread: TaskThreadState | undefined): KanbanStatus {
   if (!thread || FACT_KINDS.has(own.kind) || THREAD_RANK[thread.state] < ownRank(own)) return own;
-  const text = `${groupLabel(thread.state)}: ${thread.title}`;
-  return { text, tone: TONE[thread.state], kind: thread.state === 'read' ? 'to-read' : 'thread', tooltip: `${text}\nFrom its thread` };
+  // A thread drawn for him for a reply he has not read says where its work stands, as its card does (thread-badge.ts).
+  const word = thread.stands ?? thread.state;
+  const text = `${groupLabel(word)}: ${thread.title}`;
+  return { text, tone: TONE[word], kind: thread.state === 'read' ? 'to-read' : 'thread', tooltip: `${text}\nFrom its thread` };
 }

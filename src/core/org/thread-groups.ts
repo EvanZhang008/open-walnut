@@ -116,7 +116,9 @@ export type WorkReason = keyof typeof WORK_REASONS;
  * and `stands` is the group its state keeps: the word its card reads (Working, Waiting), since the
  * work goes on beside the words for him.
  */
-export interface GroupWhy { group: ThreadGroup; why?: WaitReason | WorkReason | 'unread_reply'; stands?: ThreadGroup }
+export interface GroupWhy { group: ThreadGroup; why?: WaitReason | WorkReason | 'unread_reply'; stands?: StandsGroup }
+/** The word a card drawn for him for an unread reply keeps: where its work stands. */
+export type StandsGroup = 'working' | 'waiting';
 const waits = (why: WaitReason): GroupWhy => ({ group: 'waiting', why });
 const works = (why: WorkReason): GroupWhy => ({ group: 'working', why });
 const only = (group: Exclude<ThreadGroup, 'waiting' | 'working'>): GroupWhy => ({ group });
@@ -135,8 +137,11 @@ export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = 
   // hasUnreadReply): in his view (listed) and not put aside (snoozed) nor asked elsewhere, it is
   // drawn for him and counted, its card still saying where the work stands. Never Needs you.
   const asideOrAsked = by.why === 'snoozed' || by.why === 'asked_in_task';
-  if (listed && !asideOrAsked && (by.group === 'working' || by.group === 'waiting' || by.group === 'known') && hasUnreadReply(t, {}, now)) return { group: 'read', why: 'unread_reply', stands: by.group };
-  return by;
+  if (!listed || asideOrAsked || !(by.group === 'working' || by.group === 'waiting' || by.group === 'known') || !hasUnreadReply(t, {}, now)) return by;
+  // His Acknowledge covered what was on the card then: a reply after it is unread, and the card reads
+  // its state's word (working, waiting), never Acknowledged (review S1).
+  const stands = by.group !== 'known' ? by.group : t.state === 'working' ? 'working' : t.state === 'pending' ? 'waiting' : undefined;
+  return { group: 'read', why: 'unread_reply', ...(stands ? { stands } : {}) };
 }
 
 /** The group its state and its tasks give a thread (threadGroupWhy before an unread reply). */
@@ -202,8 +207,12 @@ export function drawnGroups<T extends { state: string; updatedAt: string }>(grou
   return { ...groups, read: orderedForHim([...groups.read, ...groups.finished]), finished: [] };
 }
 
-/** What a task's own threads say: the group and its newest thread (a Board card's chip reads it). */
-export interface TaskThreadState { state: 'needs' | 'read' | 'working' | 'waiting'; id: string; title: string }
+/**
+ * What a task's own threads say: the group and its newest thread (a Board card's chip reads it).
+ * `stands`: that thread is drawn for him for a reply he has not read, and its card's word is where
+ * its work stands (threadGroupWhy), which the chip says too.
+ */
+export interface TaskThreadState { state: 'needs' | 'read' | 'working' | 'waiting'; id: string; title: string; stands?: StandsGroup }
 
 /**
  * The state a task's own open threads give it, the first group that holds one (needs > read >
@@ -216,7 +225,10 @@ export function threadStateOf<T extends GroupedThread & { id: string; updatedAt:
   // Only open threads say where the task stands: a closed one is history, never its status now.
   for (const g of ['needs', 'read', 'working', 'waiting', 'known'] as const) {
     const t = groups[g][0];
-    if (t) return { state: g === 'known' ? 'waiting' : g, id: t.id, title: t.title };
+    if (!t) continue;
+    // Drawn for him for an unread reply: the word its card reads (the same question as the rail's badge).
+    const stands = g === 'read' ? threadGroupWhy(t, true, now, working, node).stands : undefined;
+    return { state: g === 'known' ? 'waiting' : g, id: t.id, title: t.title, ...(stands ? { stands } : {}) };
   }
   return null;
 }

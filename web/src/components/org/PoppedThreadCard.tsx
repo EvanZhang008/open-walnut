@@ -137,7 +137,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         </>)}
         question={<AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />}
         detail={replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
-          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={owner.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} decision={t.state === 'needs'} tasks={tasks} />
+          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={owner.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={!!t.carries && group === 'read' && !badge.stands} decision={t.state === 'needs'} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
           {until && <SnoozedUntil until={until} now={now} />}
@@ -150,7 +150,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         answer={answersLetter(t) ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task. */}
-          {t.carries && group === 'read' && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
+          {t.carries && group === 'read' && !badge.stands && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
           <ReplyComposer
             placeholder={group === 'needs' ? `Answer ${owner.title}` : `Follow up with ${owner.title}`}
             draftKey={draftKey('thread-follow', t.id)}

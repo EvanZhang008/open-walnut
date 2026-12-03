@@ -1937,11 +1937,14 @@ a newer node never changes an older one's. A chosen one is stored on the task as
 - Additive, 2026-12-03, only while `threads_reply_is_card` is in force (with it off nothing changes): a
   reply to words he typed that he has not read keeps its thread for him whatever its state
   (`thread-view.ts` `hasUnreadReply`): `shown` and `counted` are true on a working or pending thread too,
-  its `group` is `read`, and `stands` names the group its state keeps (`working`, `waiting`, `known`):
-  the word its card reads, as the web draws it. Absent otherwise; a client that does not know `stands`
-  draws the card by `group`. His Acknowledge of holding words that say more than that someone is on it
-  (`ack_answers` naming that message) reads them like an answer: only their read mark is written, the
-  question still waits for its result.
+  its `group` is `read`, and `stands` names the group its state keeps (`working` or `waiting`; none on
+  a card he acknowledged whose state is neither): the word its card reads, as the web draws it. A reply
+  written after his Acknowledge of the card is unread too. Absent otherwise; a client that does not know
+  `stands` draws the card by `group`. `GET /api/v1/thread-states` carries the same `stands` on a task's
+  `read` state, so a Board card's chip says that word. His Acknowledge of holding words that say more
+  than that someone is on it (`ack_answers` naming that message) reads them like an answer: only their
+  read mark is written, as of the time of those words (never the click's), so the result that replaces
+  them is unread again; the question still waits for its result.
 - On the companion, which keeps no Threads, both reads answer `503 primary_only` (the Mac out of reach,
   or its answer too large to carry back), never an empty list. An older companion answered an
   empty list there: a client that sees none while the node's `user_status.threads.shown` counts

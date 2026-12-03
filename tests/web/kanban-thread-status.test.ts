@@ -22,6 +22,11 @@ describe('the chip from the task\'s threads', () => {
     expect(threadCardStatus(idle, thread('waiting'))).toMatchObject({ text: 'Waiting: Pick the seed tray size', tone: 'grey' });
   });
 
+  it('a thread drawn for him for a reply he has not read says where its work stands, as its card does (review r1, S2)', () => {
+    expect(threadCardStatus(idle, { ...thread('read'), stands: 'working' })).toMatchObject({ text: 'Working: Pick the seed tray size', tone: 'green', kind: 'to-read' });
+    expect(threadCardStatus(idle, { ...thread('read'), stands: 'waiting' })).toMatchObject({ text: 'Waiting: Pick the seed tray size', tone: 'grey', kind: 'to-read' });
+  });
+
   it('the card\'s own facts stay, and a thread never outranks its status', () => {
     for (const kind of ['question', 'plan', 'permission', 'error', 'handed-back', 'stuck', 'needs', 'running', 'worker-below', 'done', 'board-signal', 'waiting', 'waiting-until', 'stopped', 'still-open'] as const) {
       const own: KanbanStatus = { text: 'Own', tone: kind === 'running' ? 'green' : 'red', kind, tooltip: '' };
