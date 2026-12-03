@@ -135,6 +135,22 @@ describe('a replica takes the leader\'s order without rewriting its whole store'
     expect(groups).toEqual([{ id: 'g_new', label: 'New folder' }])
   })
 
+  it('the cached store takes the moved rows and the new registry in place: no full rebuild on the next read', async () => {
+    await syncTaskReplica(deps)
+    await tm.listTasks() // the cache is filled
+    const scans = tm._storeStatsForTesting().fullScans
+    leaderEditMovesToEnd('t030', { summary: 'edited on the leader' })
+    leaderEditMovesToEnd('t007', { summary: 'edited too' })
+    registry = { ...registry, task_groups: { g_new: { label: 'New folder', project: 'Acme' } } }
+    await syncTaskReplica(deps)
+    const listed = await tm.listTasks()
+    expect(tm._storeStatsForTesting().fullScans, 'a registry or order round must not drop the whole cache').toBe(scans)
+    // What the cache holds is what the copy holds.
+    expect(listed.map((t) => t.id)).toEqual(copyOrder())
+    expect(listed.find((t) => t.id === 't007')?.summary).toBe('edited too')
+    expect((await tm.taskStoreForReplica()).registry.task_groups).toEqual({ g_new: { label: 'New folder', project: 'Acme' } })
+  })
+
   it('applyTaskReplica calls no whole-store write on any path: rows, removals, an order, a registry', () => {
     // The class guard: a new path of the replica's apply that ends in writeStore is a full rewrite again.
     const src = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../../src/core/task-manager.ts'), 'utf8') as string

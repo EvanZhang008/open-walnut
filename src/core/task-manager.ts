@@ -447,8 +447,12 @@ function invalidateRowShadow(): void {
  * drop when there is nothing current to patch: no snapshot yet, or a foreign
  * connection committed since it was built (`PRAGMA data_version` moved).
  */
-function patchStoreCacheRows(ids: readonly string[]): void {
-  if (ids.length === 0) return;
+function patchStoreCacheRows(
+  ids: readonly string[],
+  /** Rows moved to the end of the store in this order (a replica's copy of its leader's order), and whether the registry tables changed. */
+  also: { moveToEnd?: readonly string[]; registry?: boolean } = {},
+): void {
+  if (ids.length === 0 && !also.moveToEnd?.length && !also.registry) return;
   const db = getDb();
   if (!db || !STORE_CACHE_ENABLED || taskStoreCache === null) {
     invalidateRowShadow();
@@ -501,6 +505,20 @@ function patchStoreCacheRows(ids: readonly string[]): void {
       shadow.order = shadow.order.filter((id) => !removed.has(id));
       for (const id of removed) shadow.fingerprints.delete(id);
     }
+  }
+  if (also.moveToEnd?.length) {
+    const move = new Set(also.moveToEnd);
+    const byId = new Map(taskStoreCache.tasks.map((t) => [t.id, t]));
+    taskStoreCache.tasks = [
+      ...taskStoreCache.tasks.filter((t) => !move.has(t.id)),
+      ...also.moveToEnd.map((id) => byId.get(id)).filter((t): t is Task => t !== undefined),
+    ];
+    if (shadow) shadow.order = [...shadow.order.filter((id) => !move.has(id)), ...also.moveToEnd.filter((id) => shadow.fingerprints.has(id))];
+  }
+  if (also.registry) {
+    const registry = readRegistryTables(db);
+    delete taskStoreCache.projects; delete taskStoreCache.task_groups; delete taskStoreCache.custom_tiers;
+    Object.assign(taskStoreCache, registry);
   }
   taskStoreIndex = null; taskStoreGen += 1;
   // The lock's finally keeps a snapshot its section re-seeded; this counts as one.
@@ -883,29 +901,8 @@ function peekStoreView(): TaskStore | null {
   return taskStoreCache;
 }
 
-/** The canonical store: the cache while it is current, else a fresh scan that re-seeds it. */
-async function loadStore(): Promise<TaskStore> {
-  await ensureInit();
-  if (STORE_CACHE_ENABLED && taskStoreCache !== null) {
-    // Trust the cache only while no OTHER connection has committed since it was
-    // filled (same trust boundary as rowShadowIfCurrent — see the cache decl).
-    const current = readDataVersion(getDb()!);
-    if (current !== null && current === taskStoreCacheDataVersion) {
-      if (cacheUnstoredGen !== unstoredGeneration()) { taskStoreCache = withUnstored(taskStoreCache); taskStoreIndex = null; taskStoreGen += 1; }
-      return taskStoreCache;
-    }
-    log.task.warn('task store cache dropped: another connection wrote the DB, or it was reopened', {
-      cachedDataVersion: taskStoreCacheDataVersion, currentDataVersion: current,
-    });
-    invalidateTaskStoreCache();
-  }
-  const db = getDb()!;
-  storeStats.fullScans += 1;
-  // A fresh read is a new snapshot, cached or not (WALNUT_STORE_CACHE=0 reads every time).
-  taskStoreGen += 1;
-  const taskRows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
-  const tasks = taskRows.map(rowToTask);
-
+/** The registry tables as loadStore holds them: a key only when its table has rows. */
+function readRegistryTables(db: NonNullable<ReturnType<typeof getDb>>): Pick<TaskStore, 'projects' | 'task_groups' | 'custom_tiers'> {
   const projectRows = db
     .prepare('SELECT name, source, order_index, metadata FROM task_projects ORDER BY (order_index IS NULL), order_index ASC, name ASC')
     .all() as { name: string; source: string; order_index: number | null; metadata: string | null }[];
@@ -936,14 +933,38 @@ async function loadStore(): Promise<TaskStore> {
     .prepare('SELECT id, label FROM custom_tiers ORDER BY order_index ASC')
     .all() as { id: string; label: string }[];
   const customTiers: CustomTierRecord[] = tierRows.map((row) => ({ id: row.id, label: row.label }));
-
-  cacheUnstoredIds = new Set();
-  const store: TaskStore = withUnstored({
-    tasks,
+  return {
     ...(Object.keys(projects).length > 0 ? { projects } : {}),
     ...(Object.keys(taskGroups).length > 0 ? { task_groups: taskGroups } : {}),
     ...(customTiers.length > 0 ? { custom_tiers: customTiers } : {}),
-  });
+  };
+}
+
+/** The canonical store: the cache while it is current, else a fresh scan that re-seeds it. */
+async function loadStore(): Promise<TaskStore> {
+  await ensureInit();
+  if (STORE_CACHE_ENABLED && taskStoreCache !== null) {
+    // Trust the cache only while no OTHER connection has committed since it was
+    // filled (same trust boundary as rowShadowIfCurrent — see the cache decl).
+    const current = readDataVersion(getDb()!);
+    if (current !== null && current === taskStoreCacheDataVersion) {
+      if (cacheUnstoredGen !== unstoredGeneration()) { taskStoreCache = withUnstored(taskStoreCache); taskStoreIndex = null; taskStoreGen += 1; }
+      return taskStoreCache;
+    }
+    log.task.warn('task store cache dropped: another connection wrote the DB, or it was reopened', {
+      cachedDataVersion: taskStoreCacheDataVersion, currentDataVersion: current,
+    });
+    invalidateTaskStoreCache();
+  }
+  const db = getDb()!;
+  storeStats.fullScans += 1;
+  // A fresh read is a new snapshot, cached or not (WALNUT_STORE_CACHE=0 reads every time).
+  taskStoreGen += 1;
+  const taskRows = db.prepare('SELECT * FROM tasks').all() as Record<string, any>[];
+  const tasks = taskRows.map(rowToTask);
+
+  cacheUnstoredIds = new Set();
+  const store: TaskStore = withUnstored({ tasks, ...readRegistryTables(db) });
   if (STORE_CACHE_ENABLED) {
     taskStoreCache = store;
     taskStoreCacheDataVersion = readDataVersion(db);
@@ -8355,7 +8376,19 @@ async function applyTaskReplicaNow(change: Parameters<typeof applyTaskReplica>[0
   const removeIds = change.removeIds ?? [];
   return withWriteLock(async () => {
     const out = { written: 0, removed: 0, skipped: [] as string[] };
-    let moved = 0;
+    let moved: string[] = [];
+    // On a host replica the apply connection is another connection than the shared one the cache is
+    // checked on, so its commit moves the shared handle's data_version and would drop the whole cache
+    // (a full rebuild of ~8,500 rows on the next read, on the host service's loop). The copy's one
+    // writer in this process is this connection (replica/copy-guard.ts: the shared handle is
+    // query_only), so when the cache was current while this transaction held the write lock, this
+    // commit is the only change since: the cache takes it and stays. The check runs after this
+    // transaction's first write (a deferred BEGIN takes the lock there): a foreign commit (a session's
+    // stop hook writes the copy from its own process) that landed before it reads as a mismatch, and
+    // the cache drops as before. Left open: a foreign commit in the microseconds between this commit
+    // and the read after it (data_version cannot count commits).
+    const shared = getDb();
+    let ownCommitOnly = false;
     dbTransaction((handle) => {
       writeReplicaRows(handle, rows, removeIds, out);
       // The leader's order: only the rows out of place move (task-replica-order.ts), never the whole store.
@@ -8363,13 +8396,21 @@ async function applyTaskReplicaNow(change: Parameters<typeof applyTaskReplica>[0
         const current = handle.prepare('SELECT id FROM tasks ORDER BY rowid').pluck().all() as string[];
         moved = reappendRows(handle, rowsToReappend(current, change.order));
         // A leader permutation (or a row this side moved first) moves most rows: rare, and worth seeing.
-        if (moved > 100) log.task.info('applyTaskReplica: the order moved many rows', { moved, rows: current.length });
+        if (moved.length > 100) log.task.info('applyTaskReplica: the order moved many rows', { moved: moved.length, rows: current.length });
       }
       if (change.registry) writeRegistryTables(handle, change.registry);
+      const wrote = out.written > 0 || out.removed > 0 || moved.length > 0 || !!change.registry;
+      ownCommitOnly = wrote && inCopyApply() && shared !== null && taskStoreCache !== null
+        && readDataVersion(shared) === taskStoreCacheDataVersion;
     });
-    // A moved row or a new registry changes what the cached snapshot holds beyond these rows' content.
-    if (moved > 0 || change.registry) invalidateRowShadow();
-    else patchStoreCacheRows([...rows.map((r) => r.id), ...removeIds]);
+    // The cached snapshot takes the same change (the rows, their new places, the registry) instead of a
+    // full rebuild on the next read: a registry round alone used to drop all ~8,500 rows of it.
+    if (ownCommitOnly && shared) {
+      const now = readDataVersion(shared);
+      if (rowShadowDataVersion === taskStoreCacheDataVersion) rowShadowDataVersion = now;
+      taskStoreCacheDataVersion = now;
+    }
+    patchStoreCacheRows([...rows.map((r) => r.id), ...removeIds], { moveToEnd: moved, registry: !!change.registry });
     return out;
   });
 }
@@ -8401,19 +8442,19 @@ function writeReplicaRows(
 }
 
 /** Insert the named rows again, in order, so each takes the next highest rowid: the row's stored values, unchanged. */
-function reappendRows(handle: Parameters<Parameters<typeof dbTransaction>[0]>[0], ids: readonly string[]): number {
-  if (ids.length === 0) return 0;
+function reappendRows(handle: Parameters<Parameters<typeof dbTransaction>[0]>[0], ids: readonly string[]): string[] {
+  if (ids.length === 0) return [];
   const cols = (handle.prepare('PRAGMA table_info(tasks)').all() as Array<{ name: string }>).map((c) => c.name);
   const select = handle.prepare(`SELECT ${cols.join(', ')} FROM tasks WHERE id = ?`);
   const del = handle.prepare('DELETE FROM tasks WHERE id = ?');
   const insert = handle.prepare(`INSERT INTO tasks (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`);
-  let moved = 0;
+  const moved: string[] = [];
   for (const id of ids) {
     const row = select.get(id) as Record<string, unknown> | undefined;
     if (!row) continue;
     del.run(id);
     insert.run(row);
-    moved++;
+    moved.push(id);
   }
   return moved;
 }
