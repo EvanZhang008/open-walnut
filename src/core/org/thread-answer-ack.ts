@@ -52,7 +52,10 @@ export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: str
   if (seenAt !== undefined && seenAt !== x.answer.at) return { ok: false, code: 'thread_changed', status: 409, message: `The answer to ${messageId}${where} changed after he saw it (he saw the one of ${seenAt}, it is now the one of ${x.answer.at}): it stays on his card for him to read.` };
   if (x.known) return { ok: false, code: 'already_read', status: 409, message: `The answer to ${messageId}${where} is read already: it is with the earlier messages, and nothing is left to acknowledge on it.` };
   const own = new Set(x.messages.map((m) => m.id));
-  const messages = legacyReadMarks(t).map((m) => (own.has(m.id) && !(m.readAt && m.readAt >= at) ? { ...m, readAt: at } : m));
+  // A read mark covers the words he read, never a later text: holding words are read as of their own
+  // time, so a result filed after his click with an earlier time (the turn's end) is unread again.
+  const readAt = isInterim(x) ? x.answer.at : at;
+  const messages = legacyReadMarks(t).map((m) => (own.has(m.id) && !(m.readAt && m.readAt >= readAt) ? { ...m, readAt } : m));
   const after = cardView({ ...t, messages }, shared, { reply: true });
   // Last only with nothing left for him on it: no entry, and no message of his still on holding words.
   return { ok: true, messages, answer: { text: x.answer.text, at: x.answer.at }, last: !after.entries?.length && !after.waiting.some(isInterim) };

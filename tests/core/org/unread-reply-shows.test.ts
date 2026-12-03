@@ -13,7 +13,7 @@ import { resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { BARE_HOLD_MAX, answerForHim, cardView, hasUnreadReply, listedAbove, listedForHim, shownToHim, unreadReplyAbove } from '../../../src/core/org/thread-view.js'
-import { threadGroupWhy, threadsForHim } from '../../../src/core/org/thread-groups.js'
+import { threadGroupWhy, threadStateOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { ackAnswersOn, ackLeavesOwed, heldCardAck } from '../../../src/core/org/thread-answer-ack.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -140,6 +140,43 @@ describe('read is his Acknowledge on that entry; the question still waits; the r
     const acked = ackAnswersOn(t, [{ id: q, at: t.messages[0].answer!.at }], at(5))
     expect(acked).toMatchObject({ ok: false, code: 'no_answer' })
     expect(heldCardAck(t)).toEqual([])
+  })
+})
+
+describe('review round 1', () => {
+  it('M1: his Acknowledge of holding words between the turn\'s end and the filing of its result leaves the result unread', () => {
+    const { f, id, q } = asked(SUBSTANCE, 'waiting')
+    const t = thread(f, id)
+    // The turn with the result ended at 8; he clicks the held row's Acknowledge at 9, the held words
+    // still on the card; the result is filed after that, with the turn's end (8) as its time.
+    const acked = ackAnswersOn(t, [{ id: q, at: t.messages[0].answer!.at }], at(9))
+    expect(acked.ok).toBe(true)
+    if (!acked.ok) return
+    // The read mark covers the words he read, as of their own time, never the click's.
+    expect(acked.messages[0].readAt).toBe(t.messages[0].answer!.at)
+    let g: ThreadsFile = { ...f, threads: f.threads.map((x) => (x.id === id ? { ...t, messages: acked.messages } : x)) }
+    g = fileParts(g, `${RESULT}\n<walnut-card thread="${id}" state="answered"/>`, { after: at(5), upTo: at(8) })
+    const back = thread(g, id)
+    expect(back.messages[0].answer?.text).toBe(RESULT)
+    expect(hasUnreadReply(back, {}, NOW)).toBe(true)
+  })
+
+  it('S1: a reply after his Acknowledge of the card is unread, and the card reads its state\'s word, never Acknowledged', () => {
+    const { f, id } = asked(SUBSTANCE, 'waiting')
+    // He acknowledged the card at 1:30, before the reply of 2 was filed.
+    const t = { ...thread(f, id), ackedAt: new Date(Date.UTC(2026, 11, 3, 9, 1, 30)).toISOString() }
+    expect(hasUnreadReply(t, {}, NOW)).toBe(true)
+    expect(groupOf(t)).toEqual({ group: 'read', why: 'unread_reply', stands: 'waiting' })
+    const w = asked(SUBSTANCE, 'working')
+    expect(groupOf({ ...thread(w.f, w.id), ackedAt: new Date(Date.UTC(2026, 11, 3, 9, 1, 30)).toISOString() })).toEqual({ group: 'read', why: 'unread_reply', stands: 'working' })
+  })
+
+  it('S2: a task\'s thread state (the Board chip) carries the word its card reads', () => {
+    const { f, id } = asked(SUBSTANCE, 'working')
+    const t = { ...thread(f, id), title: 'Gate parts' }
+    expect(threadStateOf([t], NOW)).toEqual({ state: 'read', id, title: 'Gate parts', stands: 'working' })
+    inForce(false)
+    expect(threadStateOf([t], NOW)).toEqual({ state: 'working', id, title: 'Gate parts' })
   })
 })
 
