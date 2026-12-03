@@ -63,6 +63,13 @@ name: Release
 # dependency install scripts, docs/reference/releasing.md "npm 12") and stopped
 # the 0.6.0 publish, so a new major is taken on purpose.
 
+# A run of main is dispatched with the workflow's token (ci-start.yml) and ends with no
+# `workflow_run` event, so after each one scripts/ci-start.mjs dispatches this as a check
+# (inputs check and ci_run, `releaseDue`): it asks as a finished run of main or the schedule
+# would, with the same gaps, soak and hold. The run name carries that run's id, so one check
+# follows each run.
+run-name: ${{ inputs.ci_run && format('Release check after CI run {0}', inputs.ci_run) || (github.event_name == 'push' && github.ref_name) || github.workflow }}
+
 on:
   push:
     tags: ['v*.*.*']
@@ -98,6 +105,13 @@ on:
         description: 'stable: plan, build and smoke-test the newest nightly now (no 24h soak) and run its files on every system, publish nothing'
         type: boolean
         default: false
+      check:
+        description: 'Ask for both channels as a finished run of main does: only what is due, with the soak and the hold (scripts/ci-start.mjs sends it)'
+        type: boolean
+        default: false
+      ci_run:
+        description: The run of main the check follows (scripts/ci-start.mjs sets it, for the run name)
+        required: false
 
 # One queue per publishing job, not per run: a run checks both channels, and a
 # nightly must never wait behind a stable release (or the reverse). A running
@@ -296,7 +310,7 @@ jobs:
   # 45208086362: 3 h 15 min queued, then cancelled; 13 such jobs queued at once).
   nightly-pick:
     name: Pick the nightly from main
-    if: github.event_name == 'workflow_run' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.channel != 'stable')
+    if: github.event_name == 'workflow_run' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.check || inputs.channel != 'stable'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -321,7 +335,7 @@ jobs:
         run: |
           # A check (CI finished, or the schedule) publishes only when the last nightly
           # is old enough; by hand, now.
-          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$(bun scripts/nightly-version.mjs due)" != "due=true" ]; then
+          if [ "${{ github.event_name == 'workflow_dispatch' && !inputs.check }}" != "true" ] && [ "$(bun scripts/nightly-version.mjs due)" != "due=true" ]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -522,7 +536,7 @@ jobs:
   # could not start.
   promote-plan:
     name: Pick the nightly to promote
-    if: github.event_name == 'workflow_run' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'stable')
+    if: github.event_name == 'workflow_run' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.check || inputs.channel == 'stable'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -546,11 +560,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           # Repository variable, an ISO time: automatic runs release nothing before
           # it (docs/reference/releasing.md). A run by hand is not held.
-          STABLE_HOLD_UNTIL: ${{ github.event_name != 'workflow_dispatch' && vars.STABLE_HOLD_UNTIL || '' }}
+          STABLE_HOLD_UNTIL: ${{ (github.event_name != 'workflow_dispatch' || inputs.check) && vars.STABLE_HOLD_UNTIL || '' }}
         # By hand means now: no one-a-day gap. A dry run takes the newest nightly, soaked
         # or not, so the build, the matrix and the smoke can be tried on demand; it
         # never reaches job `promote`.
-        run: bun scripts/stable-promote.mjs plan --notes "$RUNNER_TEMP/notes.md" ${{ github.event_name == 'workflow_dispatch' && '--min-gap-hours 0' || '' }} ${{ inputs.dry_run && '--soak-hours 0' || '' }} >> "$GITHUB_OUTPUT"
+        run: bun scripts/stable-promote.mjs plan --notes "$RUNNER_TEMP/notes.md" ${{ github.event_name == 'workflow_dispatch' && !inputs.check && '--min-gap-hours 0' || '' }} ${{ inputs.dry_run && '--soak-hours 0' || '' }} >> "$GITHUB_OUTPUT"
       # The updater's --allow-scripts list, from main (the candidate may predate the
       # script), for job promote-smoke, whose machine has only a user's Node and npm.
       - name: The --allow-scripts list the updater passes

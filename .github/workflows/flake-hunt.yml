@@ -16,6 +16,12 @@ name: Flake hunt
 # No concurrency group: a superseded hunt would end "cancelled", and every
 # green commit is worth its own second sample.
 
+# After a green run of main, scripts/ci-start.mjs dispatches this with the run's commit and
+# id (`huntDue`): a run of main is dispatched with the workflow's token, and GitHub starts no
+# `workflow_run` workflow for it, so the trigger below fires for a pull request's run only.
+# The run name carries the CI run's id, so it dispatches one hunt per green run.
+run-name: ${{ inputs.ci_run && format('Flake hunt after CI run {0}', inputs.ci_run) || github.workflow }}
+
 on:
   workflow_run:
     workflows: [CI]
@@ -25,6 +31,9 @@ on:
     inputs:
       sha:
         description: Commit to hunt on (default the branch head)
+        required: false
+      ci_run:
+        description: The green CI run of main this hunts after (scripts/ci-start.mjs sets it)
         required: false
 
 permissions:

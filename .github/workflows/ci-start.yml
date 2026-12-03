@@ -9,17 +9,19 @@ name: CI start
 # when the head has none and none is going. A run judges main's head when it started
 # and covers every commit since the run before it.
 #
-# When it asks: on every push to main (a new head, CI idle: start at once), when a CI
-# run of main ends (the next run starts right away on what landed meanwhile), and on a
-# schedule in case GitHub drops one of those events (it runs few of this repo's
-# scheduled runs, release.yml). tests/scripts/ci-start.test.ts keeps this shape.
+# It is also what happens after a run of main: once one has ended, it dispatches the
+# workflows that follow it (the leak audit of its logs, a flake hunt after a green run)
+# and runs again a leg GitHub never gave a machine, before it starts anything new.
+#
+# When it asks: on every push to main (a new head, CI idle: start at once) and on a
+# schedule. Not when a run of main ends: this dispatches runs of main with the
+# workflow's token, and GitHub starts no `workflow_run` workflow for a run that token
+# started (2026-11-30 to 12-02 this trigger never fired, and neither did the runner
+# retry, the flake hunt or the leak audit of a run of main). tests/scripts/ci-start.test.ts
+# and tests/scripts/ci-followers.test.ts keep this shape.
 
 on:
   push:
-    branches: [main]
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
     branches: [main]
   schedule:
     # Off the hour, which GitHub drops most.
@@ -34,7 +36,7 @@ concurrency:
 
 permissions:
   contents: read
-  # workflow_dispatch of ci.yml
+  # workflow_dispatch of ci.yml and of its followers, and a rerun of a leg that got no runner
   actions: write
 
 jobs:
@@ -50,16 +52,13 @@ jobs:
         with:
           sparse-checkout: |
             scripts/ci-start.mjs
+            scripts/ci-runner-retry.mjs
             scripts/lib/gh-transient.mjs
             scripts/lib/main-runs.mjs
+            scripts/lib/run-jobs.mjs
+            .github/workflows/ci.yml
           sparse-checkout-cone-mode: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
-      # A run of main that failed may be run again by ci-runner-retry.yml (a leg that got no
-      # runner), on the same event: give it time to start, so its rerun reads as going here
-      # and a new run does not start beside it.
-      - name: Let a rerun of the failed run start first
-        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
-        run: sleep 90
       - run: bun scripts/ci-start.mjs
