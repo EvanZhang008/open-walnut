@@ -10,6 +10,10 @@
  *   a node entry        the node's first post or a summary it wrote with no message of his: the same
  *                       box under a quiet head ("<node> opened this", "<node>'s update", and
  *                       "<node> asks" over the question of a decision waiting on him)
+ *   a holding row       his message whose answer is only holding words (a part from a line still at
+ *                       work: thread-view.ts isInterim): his words, the holding words in the box,
+ *                       "<node> · working on it"; no Acknowledge of its own and not counted in
+ *                       "Acknowledge all · N"
  *
  * Each entry has its own quiet Acknowledge while more than one is drawn, or while the card waits on
  * his decision (whose own answer row has no Acknowledge): it reads that one answer (the thread's
@@ -18,7 +22,7 @@
  * node entry has no message to name, so the card's Acknowledge takes it. Mounted by OrgThreads.tsx
  * only with the switch in force; the message row is the conversation's own (ThreadMessageRow).
  */
-import type { CardEntry } from '@open-walnut/thread-view';
+import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { clockTime, fullTime, pointInTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
@@ -71,8 +75,19 @@ function sourceOf(e: CardEntry<OrgThreadMessage>, t: OrgThread) {
   return threadAnswerSource(e.exchange.answer);
 }
 
-export function ThreadReplyEntries({ t, entries, name, now, state, leave, ackEach, decision }: {
+/** One row of the body: an entry, or his message on holding words. */
+type Row = { entry: CardEntry<OrgThreadMessage>; at: string } | { holding: ThreadExchange<OrgThreadMessage>; at: string };
+
+/** Entries and holding rows in one list, oldest first (an entry by its answer, a holding row by its holding words). */
+function rowsOf(entries: readonly CardEntry<OrgThreadMessage>[], holding: readonly ThreadExchange<OrgThreadMessage>[]): Row[] {
+  const rows: Row[] = [...entries.map((entry) => ({ entry, at: entry.at })), ...holding.map((h) => ({ holding: h, at: h.answer?.at ?? h.messages[0]?.at ?? '' }))];
+  return rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r.at && b.r.at && a.r.at !== b.r.at ? a.r.at.localeCompare(b.r.at) : a.i - b.i)).map(({ r }) => r);
+}
+
+export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, decision }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
+  /** His messages whose answer is only holding words (card view `waiting`, thread-view.ts isInterim). */
+  holding?: readonly ThreadExchange<OrgThreadMessage>[];
   /** Each entry with a message to name has its own Acknowledge. */
   ackEach: boolean;
   /** The card waits on his decision: the entry holding its question is answered by its choices, not acknowledged. */
@@ -80,7 +95,20 @@ export function ThreadReplyEntries({ t, entries, name, now, state, leave, ackEac
 }) {
   return (
     <ol className="org-thread-entries" data-testid="org-thread-entries">
-      {entries.map((e) => {
+      {rowsOf(entries, holding).map((row) => {
+        if ('holding' in row) {
+          const h = row.holding;
+          return (
+            <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id}>
+              {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
+              <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
+              <div className="org-thread-entry-meta">
+                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{name} · working on it · {when(h.answer!.at, now)}</span>
+              </div>
+            </li>
+          );
+        }
+        const e = row.entry;
         const ack = ackEach && !!e.ackId && !(decision && e.described);
         return (
           <li key={e.key} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key}>

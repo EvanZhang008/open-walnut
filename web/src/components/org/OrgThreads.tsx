@@ -55,7 +55,7 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
-import { cardMessages, cardView, exchangesOf, messagesOnEntries, forHimInList, listedForHim, orderedForHim, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, snoozedNow, watchedNow, watchingOf, type SummaryLine, type ThreadExchange } from '@open-walnut/thread-view';
+import { cardMessages, cardView, exchangesOf, isInterim, messagesOnEntries, forHimInList, listedForHim, orderedForHim, overdueLine, replyIsCardIn, threadDeadline, sharedAnswers, snoozedNow, watchedNow, watchingOf, type SummaryLine, type ThreadExchange } from '@open-walnut/thread-view';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
@@ -289,8 +289,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const headLatest = replyCard ? openCardLatest(t, desc) : null;
   // Phase 2: the card is its unread entries, oldest first, each answer whole (thread-reply-entries.tsx).
   const entries = useMemo(() => (replyCard && !asked && !held && !known ? card.entries ?? [] : []), [card, replyCard, asked, held, known]);
-  const drawn = entries.length > 0;
-  const onEntries = useMemo(() => messagesOnEntries(entries), [entries]);
+  // His messages on holding words only: drawn among the entries as still waiting, never one to acknowledge.
+  const holding = useMemo(() => (replyCard && !asked && !held && !known ? card.waiting.filter(isInterim) : []), [card, replyCard, asked, held, known]);
+  const drawn = entries.length > 0 || holding.length > 0;
+  const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
@@ -379,7 +381,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {known && !deciding && <KnownBlock t={t} tasks={tasks} name={name} />}
       {replyCard && hisFirst && !asked && !held && !known && <ThreadYouAsked ask={hisFirst} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {replyCard && drawn ? (
-        <ThreadReplyEntries t={t} entries={entries} name={name} now={now} state={state} leave={leave} ackEach={entries.length > 1 || needs} decision={needs} />
+        <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={entries.length > 1 || needs || holding.length > 0} decision={needs} />
       ) : replyCard && desc && !asked && !held && !known ? (<>
         {/* The reply is the card: the newer of the node's reply and its newest answer, whole, in a box of about 12 lines. */}
         <ThreadReplyDescription text={desc.text} earlier={desc.earlier} source={desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t)} />

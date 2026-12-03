@@ -16,7 +16,11 @@ export interface OrgThreadMessage {
    * The node's answer, read by Walnut from its chat (src/core/org/thread-answers.ts). `sid`/`host`:
    * the session it was read from (absent on an answer kept before they were recorded: unknown).
    */
-  answer?: { text: string; at: string; about?: string[]; clipped?: boolean; from?: 'letter'; sid?: string; host?: string; judged?: true };
+  answer?: {
+    text: string; at: string; about?: string[]; clipped?: boolean; from?: 'letter'; sid?: string; host?: string; judged?: true
+    /** A reply's part, this thread's own words; `interim`: holding words of a line still at work (src/core/org/thread-view.ts isInterim). */
+    part?: boolean; interim?: boolean
+  };
   readAt?: string;
   /** Filed as reading nothing before it: a follow-up is no receipt for the answers above it (src/core/org/thread-view.ts readsWhatCameBefore). */
   readsNothing?: true;

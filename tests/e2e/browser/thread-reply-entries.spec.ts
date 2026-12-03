@@ -19,6 +19,10 @@
  *     entries, Acknowledge on a1 leaves a2 and a3; the same exchanges stored before the mark read as
  *     before (only a3). A Follow up typed on a card with the switch on in the server's config is
  *     filed with the mark and writes no receipt on the answer above it (a real send).
+ *  8. A holding part (phase 2b): q1 answered, q2 only on holding words (a part from a line still at
+ *     work, `interim`): one entry with its own Acknowledge, q2 drawn as still waiting with the
+ *     holding words and no Acknowledge, the card's button the plain Acknowledge. Seeded as the
+ *     write side stores it (`answer: { text, at, part: true, interim: true }`).
  *
  * Seeded: the part under each message of his is the write side's shape (a reply's part filed as the
  * answer under the messages it answered), written straight into the node's threads file before its
@@ -42,7 +46,8 @@ const shot = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/re
 const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card']
 const made: string[] = []
 const lead = { task: '', sid: '' }
-const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007' }
+const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008' }
+const HOLD = 'Checking the farm shop\'s stock of latches now; back with it shortly.'
 const R1 = 'The north gate and the barn gate need new hinges.'
 const R2 = 'The farm shop has them; it delivers on Thursdays.'
 const R3 = 'Ordered two hinges and a latch, for Thursday.'
@@ -105,6 +110,14 @@ test.beforeAll(async ({ request }) => {
       messages: [m('tm-00000000e061', 110, 'Which orchard gates need hinges?', [R1, 109]), m('tm-00000000e062', 107, 'Where do we get them?', [R2, 106]), m('tm-00000000e063', 103, 'Then order them, and a latch.', [R3, 102])],
     },
     // One question answered; case 7 types the follow-up on it.
+    // q1 answered by its part, q2 only on holding words: as the write side stores a part from a line at work.
+    {
+      id: T.holding, title: `Latch for the north gate ${STAMP}`, titled: true, state: 'answered', createdAt: at(80), updatedAt: at(76), reply: HOLD, replyAt: at(76), replyIs: 'reply',
+      messages: [
+        { ...m('tm-00000000e081', 80, 'Which gates need a latch?', [R1, 79]), readsNothing: true, answer: { text: R1, at: at(79), part: true } },
+        { ...m('tm-00000000e082', 77, 'Does the shop have one?'), readsNothing: true, answer: { text: HOLD, at: at(76), part: true, interim: true } },
+      ],
+    },
     { id: T.real, title: `Field gate hinges ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(89), reply: R1, replyAt: at(89), replyIs: 'reply', messages: [m('tm-00000000e071', 90, 'Which field gates need hinges?', [R1, 89])] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
@@ -301,6 +314,27 @@ test('ask, read, ask again: every answer stays an entry until he acknowledges it
   expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e052', 'tm-00000000e053'])
   await card.scrollIntoViewIfNeeded()
   await shot(card, 'ask-read-ask-again-after-a1')
+})
+
+test('a holding part is no answer: the entry has its own Acknowledge, the waiting row none, the card reads plain Acknowledge', async ({ page }) => {
+  const rail = await openLead(page)
+  const card = cardIn(rail, T.holding)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(entriesOf(card)).toHaveCount(1)
+  await expect(entriesOf(card).nth(0)).toHaveAttribute('data-entry', 'tm-00000000e081')
+  await expect(entriesOf(card).nth(0).getByTestId('org-thread-entry-ack')).toHaveCount(1)
+  const hold = card.getByTestId('org-thread-entry-holding')
+  await expect(hold).toHaveCount(1)
+  await expect(hold.getByTestId('org-thread-message')).toContainText('Does the shop have one?')
+  await expect(hold.getByTestId('org-thread-reply')).toHaveText(HOLD)
+  await expect(hold).toContainText('working on it')
+  await expect(hold.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await expect(hold.getByRole('button', { name: /Acknowledge/ })).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
+  // Neither is folded under Earlier: both are drawn.
+  await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
+  await card.scrollIntoViewIfNeeded()
+  await shot(card, 'holding-part')
 })
 
 test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {
