@@ -2350,8 +2350,14 @@ tree whose commit is on trunk (the header prints it). A production process of th
 run (`real/snapshot.sh`, every minute) ends the run at once, cleanup first. The cleanup (`real/cleanup.sh`, at every
 end and on SIGINT or SIGTERM) ends the run's processes there by pid only: a process of this account whose cwd or
 program is under the root and that started after the root was made; any other pid is printed and left alone; then
-it removes the root and compares the machine's processes with the snapshot from before. (b) does not use way c: A
-reaches w-b only through its door, as a real deployment does; rehearsal (a) still covers way c. One exception, the
+it removes the root and compares the machine's processes with the snapshot from before. (b) has no way c link of its
+own (rehearsal (a)'s service link to w-b): A reaches w-b by its door, as a real deployment does, and once B has led also
+over its daemon link to B's host replica (the `link` way). Every cut of a witness severs all of them: its door, its service
+link, the witness route of the daemon links to its machine (the daemon link stays up, so the standby copy goes on), and the
+companion's relay with w-k's door; a cut of every link also takes the daemon link to the other box. Each cut is checked:
+from the leader's own status (`permit.renewRtt`, answered renews per witness) no witness cut may answer any permit client
+of a machine that does not keep it, and one that does fails the check naming the way ("the cut left way link to w-b
+open"), as a fault of the rehearsal's cut, not a product result. One exception, the
 setup: a host replica's witness has no setup route on its door (above), so `witnesses init` sets w-b up over a
 setup-only link to its machine (the leader door of a host's service over w-b's root, run by the agent there, the
 stand-in of the leader's daemon link a real deployment sets it up over), which the world closes right after

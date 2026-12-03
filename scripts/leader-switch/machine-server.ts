@@ -57,6 +57,8 @@ if (c.WALNUT_HOME !== path.resolve(process.env.OPEN_WALNUT_HOME!) || c.CLOUD_MOD
 
 const routes = process.env.WALNUT_REHEARSAL_DAEMON_ROUTES
 if (routes) await (await import('./daemon-routes.js')).routeDaemonLinks(JSON.parse(routes))
+// The witness route cut comes first: a reach registered later is never asked for a host it names.
+await (await import('./witness-links.js')).cutRehearsalWitnessRoutes()
 await (await import('./witness-links.js')).linkRehearsalWitnesses()
 // A host's one service where the rehearsal names one (host-services.ts): what the host-server manager would run there.
 await (await import('./host-services.js')).keepRehearsalHostServices()

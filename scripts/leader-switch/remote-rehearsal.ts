@@ -43,6 +43,7 @@ import { oldMachineService, type ServiceKit } from './old-machine-service-rehear
 import { hostsView, type HostsViewKit } from './hosts-view-rehearsal.js'
 import { windowSwitch, type WindowSwitchKit } from './window-switch-rehearsal.js'
 import { standbyRecoveryScenario, type StandbyRecoveryKit } from './standby-recovery-rehearsal.js'
+import { CutWatch, type RenewRow } from './cut-guard.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -71,7 +72,7 @@ export async function recordAt(root: string, walnutId: string, id: string): Prom
 /** Who leads now and who holds its standby copy. */
 export interface Roles { leader: Machine; other: Machine }
 
-/** `notes`: what the run says of itself beside its checks (rehearsal (b): no way c; the data it was cut to). */
+/** `notes`: what the run says of itself beside its checks (rehearsal (b): no way c link of its own; the data it was cut to). */
 export interface RemoteResult { checks: Checks; times: Record<string, string>; inProcessDaemon: string; notes: string[] }
 
 /**
@@ -140,7 +141,7 @@ async function checkHandedOverByHand(c: Checks, w: RemoteWorld, m: Machine, lead
   // The witnesses out of reach: every door, and this machine's own (its state dir moved away).
   const own = m === w.a ? w.witnessRoot['w-a'] : w.witnessRoot['w-b']
   const io = w.io(m)
-  if (offline) { for (const id of ['w-a', 'w-b', 'w-k'] as const) w.witnessDown(id, true); await io.op('rename', own, `${own}.off`) }
+  if (offline) { await Promise.all((['w-a', 'w-b', 'w-k'] as const).map((id) => w.witnessDown(id, true))); await io.op('rename', own, `${own}.off`) }
   const before = await snapshot(m.home)
   const t0 = Date.now()
   try {
@@ -174,7 +175,7 @@ async function checkHandedOverByHand(c: Checks, w: RemoteWorld, m: Machine, lead
       await s.stop()
     }
   } finally {
-    if (offline) { await io.op('rename', `${own}.off`, own); for (const id of ['w-a', 'w-b', 'w-k'] as const) w.witnessDown(id, false) }
+    if (offline) { await io.op('rename', `${own}.off`, own); await Promise.all((['w-a', 'w-b', 'w-k'] as const).map((id) => w.witnessDown(id, false))) }
   }
   const kept = compareKept(before, await snapshot(m.home))
   c.add(`${label}: its home is as before (leader data and machine data, by the manifest's classes)`, kept.ok, describeKept(kept, 8, m.home))
@@ -362,10 +363,10 @@ export async function bootWorld(c: Checks, w: RemoteWorld, o: { fillerGb?: numbe
   log(init2.out)
   const allThree = await waitFor('the three witnesses to hold A', async () => (await Promise.all(w.witnessIds.map((id) => recordAt(w.witnessRoot[id]!, walnutId, id)))).every((r) => r?.holder === w.a.id), 120_000).then(() => true).catch(() => false)
   // A host replica's witness is set up only over a link to its service: in rehearsal (a) way c's, in (b) a
-  // setup-only link, closed now; from here on (b)'s A reaches w-b only through its door (way c is (a)'s). The Mac
+  // setup-only link, closed now; from here on (b)'s A reaches w-b by its door, and once B has led over its daemon link to B's host replica (way c's own link is (a)'s). The Mac
   // shape: w-h's door answered init's reads only and closes now (nobody reaches a dev box's door from the Mac).
   const setupClosed = w.wayC && w.shape !== 'mac' ? true : await w.endSetupLink().catch(() => false)
-  if (!w.wayC && setupClosed) notes.push(`${w.kind === 'two-machines' ? '(b)' : 'this run'} did not use way c: after the one-time setup of w-b (over a setup-only link to its machine, closed right after init), A reached w-b only through its door (w-b's host replica on ${w.label})`)
+  if (!w.wayC && setupClosed) notes.push(`${w.kind === 'two-machines' ? '(b)' : 'this run'} has no way c link of its own: after the one-time setup of w-b (over a setup-only link to its machine, closed right after init), A reaches w-b by its door (w-b's host replica on ${w.label}) and, once B has led, also over its daemon link to B's host replica (the 'link' way); every cut of w-b severs both (world.witnessDown, cutAllWays), and each cut is checked to leave no way open`)
   if (!c.add(`${boot}: init sets up w-a and w-k from nothing, A leads, init again adds ${third} ${w.shape === 'mac' ? 'over A\'s link to H\'s service (way c), and w-h\'s door closes for good' : w.wayC ? 'over A\'s link to B\'s service' : 'over a setup-only link to its machine, closed after it (no way c from here on)'}; all three hold A`, leads === true && init2.code === 0 && allThree && setupClosed,
     `init 1 exit ${init1.code}, A leads ${leads === true}, init 2 exit ${init2.code}, setup link closed ${setupClosed}: ${last(init2.out, 4)}${init2.code === 0 ? '' : ` (init 1: ${last(init1.out, 4)})`}`)) return null
   if (fillerGb) await writeFiller(w.a.home, fillerGb, log, o.filler)
@@ -874,16 +875,24 @@ async function splitBeforeRole(x: Ctx): Promise<void> {
       const st = await deadTarget(w, from, 300_000)
       if (!st) return
       // Every link of the new leader's machine, and so every door (a door is one proxy for every machine): no majority anywhere.
-      w.cutMachine(keyOf(w, to), 'drop-hold')
-      for (const p of doors) p.setMode('drop-hold')
-      window.from = Date.now()
-      const lost = await waitFor(`${to.id} to stop acting`, async () => (await status(w, to))?.mayAct === false, params.validMs + 30_000, 250).then(() => true).catch(() => false)
-      window.mayActFalseAfterMs = lost ? Date.now() - window.from : NaN
-      // A while with nobody holding a majority: neither acts.
-      for (let i = 0; i < 10; i++) { const sf = await status(w, from); const st2 = await status(w, to); if (sf?.mayAct || st2?.mayAct) window.leaderSeen += `${sf?.mayAct ? from.id : ''}${st2?.mayAct ? to.id : ''};`; await sleep(1_000) }
-      window.to = Date.now()
-      w.cutMachine(keyOf(w, to), 'pass')
-      for (const p of doors) p.setMode('pass')
+      let guardSplit: { end(): Promise<void> } | null = null
+      try {
+        w.cutMachine(keyOf(w, to), 'drop-hold')
+        await w.cutAllWays(keyOf(w, to), true)
+        for (const p of doors) p.setMode('drop-hold')
+        guardSplit = guardCut(x, 'split between the majority and the role swap', w.witnessIds.filter((id) => w.keeps(id) !== to))
+        window.from = Date.now()
+        const lost = await waitFor(`${to.id} to stop acting`, async () => (await status(w, to))?.mayAct === false, params.validMs + 30_000, 250).then(() => true).catch(() => false)
+        window.mayActFalseAfterMs = lost ? Date.now() - window.from : NaN
+        // A while with nobody holding a majority: neither acts.
+        for (let i = 0; i < 10; i++) { const sf = await status(w, from); const st2 = await status(w, to); if (sf?.mayAct || st2?.mayAct) window.leaderSeen += `${sf?.mayAct ? from.id : ''}${st2?.mayAct ? to.id : ''};`; await sleep(1_000) }
+        window.to = Date.now()
+      } finally {
+        await (guardSplit as { end(): Promise<void> } | null)?.end()
+        await w.cutAllWays(keyOf(w, to), false)
+        w.cutMachine(keyOf(w, to), 'pass')
+        for (const p of doors) p.setMode('pass')
+      }
       await resumeTargetOn(w, to, st)
     },
   })
@@ -907,32 +916,99 @@ export async function readPermitParams(m: Machine): Promise<PermitParams> {
   return parseCfg(cfg.leader_switch)?.params ?? DEFAULT_PERMIT_PARAMS
 }
 
+/**
+ * How long a cut is given to take hold before the guard looks (a request already in flight when the cut came may still be
+ * answered; after this it cannot).
+ */
+const CUT_SETTLE_MS = 5_000
+
+/** A machine's permit client's answered renews, per witness, as its leader status says: undefined when unreadable, null when it has no client (or the address is another machine's console). */
+async function renewRows(w: RemoteWorld, m: Machine): Promise<RenewRow[] | null | undefined> {
+  const r = await w.api(m, 'GET', '/api/leader/status').catch(() => null)
+  const j = r?.status === 200 ? (r.json as { machine?: string | null; permit?: { renewRtt?: RenewRow[] } } | null) : null
+  if (!j) return undefined
+  if (j.machine && j.machine !== m.id) return null
+  return j.permit?.renewRtt ?? []
+}
+
+/**
+ * The guard of a cut (cut-guard.ts): from the moment the cut holds until `end()` (call it BEFORE mending), a machine's
+ * permit client must get no renew answered by any of the witnesses `ids` it does not keep itself, by any way. One that
+ * does fails the check naming the way: the cut left it open, a fault of this rehearsal's cut, not a product result.
+ */
+function guardCut(x: { c: Checks; w: RemoteWorld; log: (s: string) => void }, label: string, ids: readonly string[], o: { mustLook?: boolean } = {}): { end(): Promise<void> } {
+  const { c, w } = x
+  const watch = new CutWatch(ids, (id) => w.keeps(id)?.id ?? null)
+  const startedAt = Date.now()
+  let looked = 0
+  let baselined = false
+  let done = false
+  let wake = () => {}
+  const stopped = new Promise<void>((r) => { wake = r })
+  const sample = async (baseline: boolean) => {
+    for (const m of [w.a, w.b]) {
+      const rows = await renewRows(w, m)
+      if (rows && rows.length) looked++
+      watch.see(m.id, rows, baseline)
+    }
+  }
+  const loop = (async () => {
+    await Promise.race([sleep(CUT_SETTLE_MS), stopped])
+    if (done) return
+    await sample(true)
+    baselined = true
+    while (!done) {
+      await Promise.race([sleep(1_000), stopped])
+      if (!done) await sample(false)
+    }
+  })().catch((err: unknown) => x.log(`cut guard (${label}): ${err instanceof Error ? err.message : String(err)}`))
+  return {
+    async end() {
+      if (done) return
+      done = true
+      wake()
+      await loop
+      if (baselined) await sample(false).catch(() => {})
+      const held = ((Date.now() - startedAt) / 1000).toFixed(0)
+      const name = `${label}: no way to ${ids.join(', ')} answered a renew while it was cut (a way left open is a fault of this rehearsal's cut, not a product result)`
+      if (!baselined) c.add(name, !o.mustLook, `the cut held ${held} s, less than the ${CUT_SETTLE_MS / 1000} s it needs to take hold: nothing was judged`)
+      // A leader that keeps renewing must show renews to look at: none seen means the guard saw nothing, not that the cut held.
+      else c.add(name, watch.open().length === 0 && (!o.mustLook || looked > 0), `${watch.describe()}; held ${held} s, ${looked} look(s) at a permit client with answered renews${o.mustLook && looked === 0 ? ' (none: the guard saw no permit client to judge)' : ''}`)
+    },
+  }
+}
+
 /** One witness down before the switch (the old leader's own door: the candidate reaches its own and the companion), and one during it (the companion). */
 async function witnessDown(x: Ctx): Promise<void> {
   const { c, w, roles } = x
   await writeAndBatch(x, 'witness-before')
   const before = ownWitness(w, roles.leader)
-  w.witnessDown(before, true)
+  let guardBefore: { end(): Promise<void> } | null = null
   try {
+    await w.witnessDown(before, true)
+    guardBefore = guardCut(x, 'one witness down before the switch', [before])
     const r = await runSwitch(x, 'one witness down before the switch')
     c.add(`one witness down before the switch (${before}): the switch completes on the other two`, r.state?.step === 'done' && r.target?.step === 'done', `source ${r.state?.step}; target ${r.target?.step}; ${last(r.out, 2)}`)
   } finally {
-    w.witnessDown(before, false)
+    await (guardBefore as { end(): Promise<void> } | null)?.end()
+    await w.witnessDown(before, false)
   }
   await oneLeader(x, `one witness down before the switch (${before})`, roles.leader)
   await checkCarried(c, w, roles.leader, roles.other, x.carried, 'one witness down before the switch')
   await writeAndBatch(x, 'witness-during')
   let downAt = ''
+  let guardDuring: { end(): Promise<void> } | null = null
   try {
     const r = await runSwitch(x, 'one witness down during the switch', {
       during: async (from) => {
         const st = await waitFor('the handover', async () => { const s = await switchState(from.home); return s && s.step !== 'preflight' && s.step !== 'handover' ? s : null }, 120_000, 50).catch(() => null)
-        if (st) { w.witnessDown('w-k', true); downAt = st.step }
+        if (st) { await w.witnessDown('w-k', true); guardDuring = guardCut(x, 'one witness down during the switch', ['w-k']); downAt = st.step }
       },
     })
     c.add('one witness down during the switch (w-k, the companion, after the handover): the switch completes on the other two', r.state?.step === 'done' && r.target?.step === 'done', `down at ${downAt || 'never'}; source ${r.state?.step}; target ${r.target?.step} ${r.target?.rollbackWhy ?? ''}`)
   } finally {
-    w.witnessDown('w-k', false)
+    await (guardDuring as { end(): Promise<void> } | null)?.end()
+    await w.witnessDown('w-k', false)
   }
   await oneLeader(x, 'one witness down during the switch', roles.leader)
   await checkCarried(c, w, roles.leader, roles.other, x.carried, 'one witness down during the switch')
@@ -959,11 +1035,13 @@ async function twoDown(x: Ctx): Promise<void> {
   const snap = async () => Promise.all(homes.map((m) => snapshot(m.home)))
   const paths = (a: HomeSnapshot, b: HomeSnapshot) => new Set(compareKept(a, b).changed.map((ch) => ch.path))
   const s0 = await snap()
-  for (const id of down) w.witnessDown(id, true)
+  let guardTwo: { end(): Promise<void> } | null = null
   let sw: Awaited<ReturnType<typeof switchCmd>> | null = null
   let control: Set<string>[] = []
   let changed: Set<string>[] = []
   try {
+    await Promise.all(down.map((id) => w.witnessDown(id, true)))
+    guardTwo = guardCut(x, `two witnesses down (${down.join(', ')})`, down, { mustLook: true })
     // The control interval first, over more than a routine's minute (its slot writes the cron state, the Main
     // task's message queue and a notification).
     await sleep(75_000)
@@ -973,7 +1051,8 @@ async function twoDown(x: Ctx): Promise<void> {
     const s2 = await snap()
     changed = s1.map((a, i) => paths(a, s2[i]!))
   } finally {
-    for (const id of down) w.witnessDown(id, false)
+    await (guardTwo as { end(): Promise<void> } | null)?.end()
+    await Promise.all(down.map((id) => w.witnessDown(id, false)))
   }
   c.add(`two witnesses down (${down.join(', ')}): the preflight refuses, naming what it lacks`, sw?.code === 1 && /witnesses answered|majority/.test(sw.out), last(sw?.out ?? '', 2))
   // What a running server writes by itself whether or not a switch was asked (the same list as the no-link e2e's).
@@ -994,16 +1073,22 @@ async function cutAfterCommit(x: Ctx): Promise<void> {
   const { c, w, roles } = x
   const N = roles.leader
   const params = await readCfgParams(N)
-  const cuts = N === w.a ? [w.links.doorB, ...(w.links.aToBService ? [w.links.aToBService] : []), w.links.doorK] : [w.links.doorA, w.links.doorK]
-  const t0 = Date.now()
-  for (const p of cuts) p.setMode('drop-hold')
+  // Every way N has to the other witnesses: its daemon links (with the witness route on each), every door, the companion's.
+  const cutIds = w.witnessIds.filter((id) => w.keeps(id) !== N)
+  let t0 = Date.now()
+  let guardCommit: { end(): Promise<void> } | null = null
   let falseAfter = NaN
   let trueAfter = NaN
   try {
+    await w.cutAllWays(keyOf(w, N), true)
+    // From the cut's effect (the write to the other machine is part of the cut).
+    t0 = Date.now()
+    guardCommit = guardCut(x, `cut after the commit (${N.id})`, cutIds, { mustLook: true })
     falseAfter = await waitFor('the leader to stop acting', async () => ((await status(w, N))?.mayAct === false ? Date.now() - t0 : null), params.validMs + 30_000, 200).catch(() => NaN)
     await sleep(10_000)
   } finally {
-    for (const p of cuts) p.setMode('pass')
+    await (guardCommit as { end(): Promise<void> } | null)?.end()
+    await w.cutAllWays(keyOf(w, N), false)
   }
   const t1 = Date.now()
   // What the permit says meanwhile (its state and why, each change), the evidence when it does not come back.

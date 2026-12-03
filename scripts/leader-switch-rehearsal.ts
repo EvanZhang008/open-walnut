@@ -165,7 +165,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   // The other machine's own evidence (its preflight, process snapshots, the agent's log, the cleanup's output): a
   // folder that outlives the dev container (`--real-evidence`), else beside the run.
   const evidence = path.resolve(flag('--real-evidence') ?? path.join(work, 'real'), path.basename(work))
-  console.log(`REAL  B on ${transport.label}, its root ${bRoot}; commit ${commit}${host ? ' (on trunk)' : ' (the driver\'s own test: any commit)'}; way c off: after w-b's one-time setup over a setup-only link, A is to reach w-b only through its door (the boot check holds it); evidence ${evidence}`)
+  console.log(`REAL  B on ${transport.label}, its root ${bRoot}; commit ${commit}${host ? ' (on trunk)' : ' (the driver\'s own test: any commit)'}; no way c link of its own: after w-b's one-time setup over a setup-only link, A reaches w-b by its door and, once B has led, over its daemon link to B's host replica (every cut severs both and is checked); evidence ${evidence}`)
   // `--real-confined`: the time before anything of B starts, and A's own places (each a folder of its own).
   const confined = has('--real-confined')
   const marker = path.join(work, 'confined-since')

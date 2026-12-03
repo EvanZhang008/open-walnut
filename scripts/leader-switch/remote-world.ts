@@ -163,8 +163,22 @@ export interface RemoteWorld {
   reverse(port: number): Promise<void>
   /** Every daemon link one machine's server dials (to the other machines' daemons, and A's to B's host service), cut or back. A door is one proxy for every machine: witnessDown. */
   cutMachine(m: 'a' | 'b', mode: 'drop-hold' | 'severed' | 'pass'): void
-  /** One witness out of reach (its door, and in (a) its way c link), and back. */
-  witnessDown(id: 'w-a' | 'w-b' | 'w-h' | 'w-k', down: boolean): void
+  /**
+   * One witness out of reach by every way a machine has to it, and back: its door, its service link (way c in (a)), the
+   * witness route of the daemon link to its machine (the 'link' way: the daemon link itself stays up, so the standby copy
+   * goes on), and the relay through the companion (w-k's door is the relay's, so w-k down takes it; no cut here takes
+   * w-h's relay alone, and w-h is refused). A door is one proxy for every machine, so it is out of reach for all of them.
+   */
+  witnessDown(id: 'w-a' | 'w-b' | 'w-h' | 'w-k', down: boolean): Promise<void>
+  /**
+   * Every way machine `m` has to the other witnesses cut, and back: its daemon link to the other dev box (the copy link, with
+   * its service links), every door but its own, the witness route of every daemon link (also to H's), the companion (its relay
+   * with it). The machine's own witness stays (way a). Each door is one proxy for every machine, so the other machine loses it
+   * too while the cut holds.
+   */
+  cutAllWays(m: 'a' | 'b', down: boolean): Promise<void>
+  /** The machine that keeps a witness (answers for it by way a), or null: the companion's. */
+  keeps(id: string): Machine | null
   /**
    * The experiment `switchable_leader` in the config copy of the service that serves w-b over way c (its leader door,
    * replica/leader-door.ts, on B's witness root), on or off. False, and nothing changes, in a world with no way c to w-b
@@ -176,7 +190,7 @@ export interface RemoteWorld {
   /**
    * Rehearsal (b): A's link to w-b's machine for the one-time setup only (a host replica's witness has no setup
    * route on its door: in a real deployment its setup comes over the leader's daemon link to that service). Closed
-   * here, after `witnesses init`: from then on A reaches w-b only through its door. Shape 'mac': w-h's door, which
+   * here, after `witnesses init`: from then on A reaches w-b by its door, and once B has led over its daemon link to B's host replica. Shape 'mac': w-h's door, which
    * answers only that setup's reads; from then on nobody reaches it (A over way c, B through the relay). False when
    * the world has none.
    */
@@ -430,6 +444,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     const routeFromA = (m: Machine, p: SilentLinkProxy) => ({ port: p.port, home: m === b ? place.routeHomeOfB : m.dir, path: `${daemons[keyOf(m)].bin}${path.delimiter}${process.env.PATH ?? ''}` })
     // On one computer the probe takes that host's own bin (as before (b)); on B, B's, the only one there.
     const routeFromB = (m: Machine, p: SilentLinkProxy) => ({ port: p.port, home: place.routeHomeOnB(m.id), path: `${place.kind === 'one-box' ? daemons[keyOf(m)].bin : daemons.b.bin}${path.delimiter}${place.basePath}` })
+    const routeCutFile = (m: Machine) => path.join(m.dir, 'witness-route-cut')
     const machineEnv = (m: Machine, k: 'a' | 'b', routes: Record<string, { port: number; home: string; path: string }>, extra: Record<string, string> = {}): Record<string, string> => ({
       ...m.env,
       PATH: `${daemons[k].bin}${path.delimiter}${k === 'b' ? place.basePath : process.env.PATH ?? ''}`,
@@ -438,6 +453,8 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       WALNUT_CAPABILITIES: 'witness-door', WALNUT_LEADER_SWITCH_TEST_KNOBS: '1', NODE_EXTRA_CA_CERTS: k === 'b' ? certB : cert.certFile,
       WALNUT_DISABLE_SEARCH: '1', WALNUT_DISABLE_BACKGROUND_AI: '1', WALNUT_LOCAL_CLAUDE_PROBE: '0', WALNUT_NO_AUTO_UPDATE: '1',
       WALNUT_REHEARSAL_DAEMON_ROUTES: JSON.stringify(routes),
+      // A witness route cut (witnessDown, cutAllWays): the hosts whose witness this server must not reach over its daemon link.
+      WALNUT_REHEARSAL_WITNESS_ROUTE_CUT: routeCutFile(m),
       // The config decides (below), never an inherited per-process override.
       WALNUT_IN_PROCESS_DAEMON: '',
       // In process, the runtime keeps its sessions at a stop as the production dir's does (a deploy, a switch
@@ -550,6 +567,17 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         })()),
       }
     }
+    // The hosts whose witness route is cut now, kept in a file on each dev box (WALNUT_REHEARSAL_WITNESS_ROUTE_CUT): changes go one at a time.
+    const routeCut = new Set<string>()
+    let routeQueue: Promise<unknown> = Promise.resolve()
+    const setRouteCut = (hosts: string[], down: boolean): Promise<void> => {
+      const next = routeQueue.catch(() => {}).then(async () => {
+        for (const host of hosts) { if (down) routeCut.add(host); else routeCut.delete(host) }
+        await Promise.all([a, b].map((m) => (routeCut.size ? ioOf(m).op('write', routeCutFile(m), JSON.stringify([...routeCut])) : ioOf(m).op('rm', routeCutFile(m)))))
+      })
+      routeQueue = next
+      return next
+    }
     const doorHost: DoorHost | null = doorWorld ? doorOf(h, 'h') : null
     const doorHostB: DoorHost | null = fromNothing ? doorOf(b, 'b') : null
     const world: RemoteWorld = {
@@ -586,12 +614,22 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         wmB.enabled = on
         return true
       },
-      witnessDown(id, down) {
+      keeps: (id) => (id === 'w-a' ? a : id === 'w-b' && !mac ? b : id === 'w-h' && mac ? h : null),
+      async witnessDown(id, down) {
         const mode = down ? 'drop-hold' : 'pass'
+        if (id === 'w-h') throw new Error('witnessDown(w-h): its relay rides w-k\'s door, which no cut takes without w-k; take w-k down instead')
         if (id === 'w-a') links.doorA.setMode(mode)
         if (id === 'w-b') { links.doorB.setMode(mode); links.aToBService?.setMode(mode) }
         if (id === 'w-k') links.doorK.setMode(mode)
-        if (id === 'w-h') { links.doorH?.setMode(mode); links.aToHService?.setMode(mode) }
+        const keeper = world.keeps(id)
+        if (keeper) await setRouteCut([keeper.id], down)
+      },
+      async cutAllWays(k, down) {
+        const mode = down ? 'drop-hold' : 'pass'
+        // The link to the other dev box (A's: the copy link, with its service links; B's: its link to A) and every door but its own. Not the links to H (no witness there in the dev shape; H's witness route is cut below).
+        const ways = k === 'a' ? [links.copy, links.aToBService, links.aToHService, links.doorB, links.doorH, links.doorK] : [links.bToA, links.doorA, links.doorH, links.doorK]
+        for (const p of ways) p?.setMode(mode)
+        await setRouteCut([a.id, b.id, h.id], down)
       },
       async startWitnessServices(walnutId) {
         world.walnutId = walnutId
