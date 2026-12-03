@@ -38,10 +38,42 @@ export interface SessionState {
   /** The turn's last main-lane line so far is the engine's own error reply (its `cliError` mark). */
   endedOnError?: boolean;
   /**
-   * A settle handed this turn's words to its turn-end hooks, and nothing of the session came since:
-   * a result heard after it is the same turn's end heard again and carries no words (turnEndHeard).
+   * The words this turn's last end was read with (their length and hash: wordsKey) and whether a
+   * settle that read what had streamed read them (`seen`: a snapshot's, a reconcile's), until the
+   * next turn starts: the same words heard again (a result after the settle that handed them, a
+   * follow-up end said twice) carry none, and the same end's own other words (the result's fuller
+   * final text after such a settle read an older message) are read again, in the place of the first
+   * (review round 1, S2). A follow-up end is an end of its own: its other words are a new end's.
    */
-  wordsHanded?: boolean;
+  handed?: { key: string; seen: boolean };
+}
+
+/** The words a turn end is read with (org/reply-card.ts turnEndWords): its own text, else its last message. */
+function endWords(result: string, replies: readonly string[]): string {
+  return result.trim() ? result : replies.at(-1) ?? '';
+}
+
+/** A short key of words (length and a 32-bit FNV-1a hash): equal words, equal keys. Pure. */
+function wordsKey(words: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words.charCodeAt(i), 0x01000193);
+  return `${words.length}:${(h >>> 0).toString(16)}`;
+}
+
+/**
+ * This end's words against what the turn's last end was read with: `heard`, the same words again
+ * (read none); `again`, the same end's own other words after a settle that read what had streamed
+ * (read them, in the place of the first); and the record moved on. `end`: how this end was said: a
+ * result, a follow-up's own end (an end of its own: never the same end as one read before), or a
+ * settle that read what had streamed. A turn end with no words leaves it as it was.
+ */
+function heardBefore(state: SessionState, words: string, end: 'result' | 'followup' | 'seen'): { heard?: true; again?: true } {
+  if (!words.trim()) return {};
+  const key = wordsKey(words);
+  const was = state.handed;
+  state.handed = { key, seen: end === 'seen' };
+  if (was?.key === key) return { heard: true };
+  return was?.seen && end !== 'followup' ? { again: true } : {};
 }
 
 /** How much of a turn's visible text is kept for its turn-end hooks. */
@@ -137,7 +169,7 @@ export function deriveSessionHookPoints(
     case EventNames.SESSION_SEND: {
       const state = getOrCreateSessionState(states, sessionId);
       state.awaitingFirstResponse = true;
-      state.wordsHanded = undefined;
+      state.handed = undefined;
       // Skip onMessageSend for automated sources (triage session_send, subagent-runner,
       // peer-session gateway sends, a program's own message into its run). User-initiated sources
       // (web-ui, cli, web-api) fire hooks normally.
@@ -164,8 +196,8 @@ export function deriveSessionHookPoints(
       const state = getOrCreateSessionState(states, sessionId);
       state.lastActivityAt = Date.now();
       if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data);
-      // The turn went on after an error line: it no longer ends on it. Nor are its words the ones a settle handed.
-      if (!data.parentToolUseId && data.replayed !== true) { state.endedOnError = false; state.wordsHanded = undefined; }
+      // The turn went on after an error line: it no longer ends on it.
+      if (!data.parentToolUseId && data.replayed !== true) state.endedOnError = false;
 
       // Derived: onTurnStart fires on first response after send
       if (state.awaitingFirstResponse && isQuietTurn(sessionId)) state.awaitingFirstResponse = false;
@@ -258,16 +290,19 @@ export function deriveSessionHookPoints(
       // woke it: its runner sends no result, providers/claude-code-session.ts), or the sweep after a
       // restart. Same hook point as a real result, with the words this server holds of the turn: its
       // messages as they streamed, and the follow-up's own result text when it carries one. The
-      // words are handed once (takeReplies), so a result of the same turn heard after this settle
-      // carries none (wordsHanded). Every builtin on this point tolerates a repeat (the triage
+      // messages are handed once (takeReplies), and the words once (heardBefore): the same words
+      // heard again read none. Every builtin on this point tolerates a repeat (the triage
       // debounce collapses a later real result into the same run, the title hook is
       // placeholder-guarded, the cwd check is idempotent), so a rare double fire is fine.
+      // `withheld`: a follow-up end while its runner still holds work open (a helper, a detached
+      // command, a team): its card lines only (the dispatcher runs only the hooks that read them,
+      // types.ts firesWithheld); the turn's own end comes when that work is over (review round 1, S1).
       const state = getOrCreateSessionState(states, sessionId);
       const replies = takeReplies(state);
       const result = settledResult(data);
       const endedOnError = state.endedOnError === true;
       state.endedOnError = undefined;
-      if (replies.length || result.trim()) state.wordsHanded = true;
+      const seen = endedOnError ? {} : heardBefore(state, endWords(result, replies), data.source === 'followup-result' ? 'followup' : 'seen');
       results.push({
         hookPoint: 'onTurnComplete',
         extraPayload: {
@@ -277,6 +312,9 @@ export function deriveSessionHookPoints(
           isPlanSession: state.lastMode === 'plan',
           ...(endedOnError ? { endedOnError: true as const } : {}),
           ...(typeof data.source === 'string' ? { settledBy: data.source } : {}),
+          ...(seen.heard ? { wordsHeard: true as const } : {}),
+          ...(seen.again ? { reread: true as const } : {}),
+          ...(data.withheld === true ? { withheld: true as const } : {}),
         } satisfies Partial<OnTurnCompletePayload>,
       });
       break;
@@ -318,9 +356,8 @@ export function deriveSessionHookPoints(
       const state = getOrCreateSessionState(states, sessionId);
 
       const replies = takeReplies(state);
-      // A settle already handed this turn's words, and nothing came since: this is its end heard again.
-      const wordsHeard = state.wordsHanded === true;
-      state.wordsHanded = undefined;
+      // The same words an earlier end of this turn was read with: this is that end heard again.
+      const seen = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result');
       if (isError) {
         results.push({
           hookPoint: 'onTurnError',
@@ -340,7 +377,8 @@ export function deriveSessionHookPoints(
             turnIndex: state.turnIndex,
             isPlanSession: state.lastMode === 'plan',
             ...(endedOnError ? { endedOnError: true as const } : {}),
-            ...(wordsHeard ? { wordsHeard: true as const } : {}),
+            ...(seen.heard ? { wordsHeard: true as const } : {}),
+            ...(seen.again ? { reread: true as const } : {}),
           } satisfies Partial<OnTurnCompletePayload>,
         });
       }

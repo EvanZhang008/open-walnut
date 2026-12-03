@@ -1307,6 +1307,8 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
   priority: 50,
   source: 'builtin',
   enabled: true,
+  // A follow-up end while its runner still holds work open: its card lines, and nothing else (below).
+  firesWithheld: true,
   handler: async (payload) => {
     const p = payload as OnTurnCompletePayload;
     // No real task → no triage. Catches both a taskless session (taskId === '',
@@ -1320,6 +1322,14 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
 
     // Skip triage for embedded subagent sessions (provider='embedded').
     if (p.session?.provider === 'embedded') return;
+    // A follow-up end while the runner still holds work open (a helper, a detached command, a team):
+    // its card lines are read, and nothing else runs (no turn-end record, status question, report,
+    // settle or notice): the turn's own end, with all of them, comes when that work is over (review round 1, S1).
+    if (p.withheld) {
+      const { turnEndedWith } = await import('../org/reply-card.js');
+      await turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), settledBy: p.settledBy ?? 'settle', withheld: true, ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.session ? { record: p.session } : {}) });
+      return;
+    }
     // The session's turn before this one ended then: an op it called since was this turn's (org/reply-card-op.ts).
     // A turn end heard late (`late`) is dated when it happened, so an early op of the next turn is no older than it.
     const endedAt = (p.late && Date.parse(p.timestamp)) || Date.now();
@@ -1335,7 +1345,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
     // turnEndedWith, experiment threads_reply_tag). Nothing is done for a task that keeps no Threads.
     // Its promise is the turn as its end saw it, handed to the question for the answered check (never looked up by time).
-    const ended = await import('../org/reply-card.js').then((m) => ({ turn: m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), ...(settled ? { settledBy: p.settledBy ?? 'settle' } : {}), ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), ...(p.late ? { endedAt: p.timestamp } : {}), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.session ? { record: p.session } : {}) }) })).catch(() => undefined);
+    const ended = await import('../org/reply-card.js').then((m) => ({ turn: m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), ...(settled ? { settledBy: p.settledBy ?? 'settle' } : {}), ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), ...(p.late ? { endedAt: p.timestamp } : {}), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.session ? { record: p.session } : {}) }) })).catch(() => undefined);
     // Then its threads with nothing left for him close, once those lines are written (org/thread-settle-run.ts).
     // The turn's own end time (`timestamp`), so a message he sends while this runs belongs to the next turn.
     void import('../org/thread-settle-run.js').then((m) => m.settleAtTurnEnd(p.task!, p.sessionId, p.timestamp)).catch(() => {});

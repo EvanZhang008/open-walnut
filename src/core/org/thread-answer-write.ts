@@ -107,8 +107,9 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * holding answer is mayFillHeld's, asked here for every message (review round 2, M1). Every answer
  * first goes through handOffHold: one its turn handed the thread on is holding words (thread-handed-on.ts).
  * `upTo`: the end of the turn the answers are from, on the server's clock (a hand-off after it is a later turn's).
+ * `again`: those are the same turn's other words, and that turn's earlier read filed its parts then (fileAnswer).
  */
-export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string } = {}): { file: ThreadsFile; changed: string[] } {
+export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string } = {}): { file: ThreadsFile; changed: string[] } {
   if (!answers.size) return { file, changed: [] };
   const changed: string[] = [];
   const threads = file.threads.map((t) => {
@@ -118,7 +119,7 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
       const given = answers.get(m.id);
       // A reply whose turn handed this thread on is holding words, not his answer (thread-handed-on.ts).
       const a = given ? handOffHold(t, m, given, opts.upTo) : undefined;
-      const next = a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && mayFillHeld(t, m) }) : m;
+      const next = a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && mayFillHeld(t, m), ...(opts.again ? { again: opts.again } : {}) }) : m;
       if (next !== m) hit = true;
       return next;
     });
@@ -137,14 +138,17 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
  * answer already kept stays, unless `replace` (the answered check). A letter note's answer from its
  * letter replaces one an older Walnut took from the chat. A reply's part (ThreadAnswer.part, phase 2
  * of threads_reply_is_card): a part takes the place of a whole reply filed first; a real part is
- * never replaced; a holding part (`interim`) gives way only to words that may fill it (`fillsHeld`,
- * thread-answer-facts.ts mayFillHeld) that are a part or a `replace`, never to the chat's whole
- * reply. Pure.
+ * never replaced, but by the same turn's own other words (`again`: the time an earlier end of that
+ * turn filed it, org/reply-turn-read.ts turnAgain); a holding part (`interim`) gives way only to
+ * words that may fill it (`fillsHeld`, thread-answer-facts.ts mayFillHeld) that are a part or a
+ * `replace`, never to the chat's whole reply. Pure.
  */
-export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean } = {}): ThreadMessage {
+export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean; again?: string } = {}): ThreadMessage {
   const was = m.answer;
   // Holding words (a holding part, or a whole reply that handed the request on) give way only to words that may fill them.
-  const over = !was ? false : was.interim ? !!opts.fillsHeld && (!!a.part || !!opts.replace) : was.part ? false : !!opts.replace || !!a.part;
+  // A real part gives way only to its own turn's other words (`again`, review round 1, S2).
+  const sameTurn = !!was?.part && !!a.part && !!opts.again && was.at === opts.again;
+  const over = !was ? false : sameTurn || (was.interim ? !!opts.fillsHeld && (!!a.part || !!opts.replace) : was.part ? false : !!opts.replace || !!a.part);
   const replaces = over && m.via !== 'letter' && !(was!.at === a.at && was!.text === a.text);
   if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
   // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.

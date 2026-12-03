@@ -78,12 +78,14 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
  * The parts of this turn's lines as answers. `saw`: the reply saw that message of his (reply-card.ts
  * sawMessage); `turn`: the turn that ends (thread-question.ts ReplyTurn); `at`: when it ended. A
  * thread spoken for by two lines takes the first line's words. `blocks`: the lines of each message
- * of the turn, oldest first (see the header). Pure.
+ * of the turn, oldest first (see the header). `again`: this read is other words of a turn an earlier
+ * end read, which filed its parts at that time: a message holding one is this turn's too (the caller
+ * files these in their place). Pure.
  */
 export function partAnswers(
   file: ThreadsFile, cards: readonly PartLine[],
   saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string } | undefined, at: string,
-  blocks?: readonly (readonly CardTag[])[],
+  blocks?: readonly (readonly CardTag[])[], again?: string,
 ): PartAnswer[] {
   const out: PartAnswer[] = [];
   const done = new Set<string>();
@@ -96,6 +98,7 @@ export function partAnswers(
     // (mayFillHeld: never while a newer message of his there still waits, whatever this turn's window held): one exchange.
     const his = turnMessages(t, turn, (m) => saw(t, m));
     const now = new Set(his.filter((m) => !isInterim(m)).map((m) => m.id));
+    if (again) for (const m of t.messages) if (m.answer?.part && m.answer.at === again) now.add(m.id);
     const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m))).map((m) => m.id);
     if (!messages.length) continue;
     done.add(t.id);

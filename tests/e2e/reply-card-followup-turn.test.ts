@@ -94,7 +94,6 @@ describe('a follow-up turn with no result event: its reply is the card', () => {
     await questionAfter(await turnEnds(rows, `${HOLDING}\n\n<walnut-card thread="${pump}" state="working"/>`))
     expect((await thread(pump)).messages[0].answer).toMatchObject({ text: HOLDING, interim: true })
     // A later turn speaks of the liner only; its status answer then calls every listed thread answered.
-    await new Promise((r) => setTimeout(r, 300))
     flow.statusAnswer = shortAnswer
     await questionAfter(await followupTurnEnds(NOTICE, `The liner is ordered.\n\n<walnut-card thread="${pond}" state="answered"/>`, { as: 'snapshot' }))
     const t = await thread(pump)

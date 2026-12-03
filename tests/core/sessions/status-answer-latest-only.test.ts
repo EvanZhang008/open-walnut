@@ -129,6 +129,38 @@ describe('3c: answered or done, his newest message still waiting, no part of the
   })
 })
 
+describe('3c after his plain reaction (review round 1, M2): a bare thanks waits for no answer', () => {
+  /** His question answered by a reply's part, then a word of his on the thread at minute 5. */
+  const after = (text: string) => {
+    const f = answeredByPart()
+    return fileMessage(f, { text, via: 'chat', threadId: f.threads[0].id, at: at(5) }).file
+  }
+
+  it('after "thanks, looks good", status answers of done with his reaction seen close the thread', () => {
+    setThreadsKept(true); replyIsCard()
+    const f = after('thanks, looks good')
+    const id = f.threads[0].id
+    const done = (file: ThreadsFile) => planThreadWrites(file, [{ id, title: 'Pond liner', state: 'done', progress: SHORT }], [], { seen: [{ id }] }, true, OP)
+    // His reaction moved the card to working: the first done line brings it back to answered...
+    const first = done(f)
+    expect(first.outcomes.map((o) => o.why)).toEqual(['written'])
+    const back = apply(f, first, at(7))
+    expect(back.threads[0]).toMatchObject({ state: 'answered', latest: SHORT })
+    expect(back.threads[0].messages[0].answer).toMatchObject({ text: PART, part: true })
+    // ...and the next one closes it (before the fix both were refused as answer_in_reply: never closed).
+    expect(apply(back, done(back), at(8)).threads[0].closed).toBeTruthy()
+  })
+
+  it('a real question of his after the answer still waits: the done line is not written, and the session is told', () => {
+    setThreadsKept(true); replyIsCard()
+    const f = after('and how wide should the shelf be?')
+    const id = f.threads[0].id
+    const plan = planThreadWrites(f, [{ id, title: 'Pond liner', state: 'done', progress: SHORT }], [], { seen: [{ id }] }, true, OP)
+    expect(plan.outcomes).toEqual([{ id, why: 'answer_in_reply', news: true }])
+    expect(apply(f, plan, at(7)).threads[0].closed).toBeFalsy()
+  })
+})
+
 describe('3d: the switch off', () => {
   it('a status answer writes as before: its words the summary, no answer_in_reply', () => {
     setThreadsKept(true)

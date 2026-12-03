@@ -176,8 +176,12 @@ export interface OnTurnCompletePayload extends SessionHookContext {
   endedOnError?: true;
   /** A settle announced this end (session:turn-settled): its `source` (sessions/turn-end-announcers.ts). */
   settledBy?: string;
-  /** A settle already handed this turn's words: this result is the same end heard again (derive/session.ts wordsHanded). */
+  /** An end of this turn was read with these very words already: this is that end heard again (derive/session.ts heardBefore). */
   wordsHeard?: true;
+  /** An end of this turn was read with other words: these are read in the place of those (derive/session.ts heardBefore). */
+  reread?: true;
+  /** A follow-up end while its runner still holds work open: only hooks that read its card lines run (firesWithheld). */
+  withheld?: true;
 }
 
 /** onTurnError payload */
@@ -271,6 +275,10 @@ export interface SessionHookDefinition {
    *  session hook (one that adds text to a session, asks it, titles or summarizes it) is for what
    *  happens now and never fires for a late fact. Task-domain hooks fire on task events, never late. */
   firesLate?: true;
+  /** Also fires for a follow-up end while its runner still holds work open (OnTurnCompletePayload.withheld):
+   *  only the hook that reads a turn's card lines sets it, and for such an end reads them and nothing else;
+   *  the turn's own end, with every other hook, comes when that work is over. */
+  firesWithheld?: true;
 }
 
 /** Alias for the unified system — same shape, domain-agnostic naming. */

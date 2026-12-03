@@ -159,18 +159,24 @@ export async function noticeTurnEnds(notice: string, reply: string): Promise<num
  * settle. `as`: 'snapshot', the settle a snapshot makes when it sees the idle (no text of its own,
  * the streamed messages only); 'followup', the settle the runner says with the follow-up's result
  * text (a host's session whose streamed messages never reached this leader: `streamed` false).
- * Answers when it ended.
+ * `withheld`: the runner still held work open when the follow-up ended (a helper still ran): its
+ * card lines only, the turn's own end comes later (resultEnds). Answers when it ended.
  */
-export async function followupTurnEnds(notice: string, reply: string, opts: { as: 'snapshot' | 'followup'; streamed?: boolean }): Promise<number> {
+export async function followupTurnEnds(notice: string, reply: string, opts: { as: 'snapshot' | 'followup'; streamed?: boolean; withheld?: true }): Promise<number> {
   await writeChat([{ type: 'user', text: notice }, { type: 'assistant', text: reply }])
   if (opts.streamed !== false) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta: reply, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
   const at = Date.now()
   if (opts.as === 'followup') {
-    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'followup-result', result: reply }, ['*'], { source: 'session-runner' })
-  } else {
-    await updateSessionRecord(flow.sid, { process_status: 'idle' })
-    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'daemon-push', v: seq }, ['*'], { source: 'snapshot:daemon-push' })
-  }
+    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'followup-result', result: reply, ...(opts.withheld ? { withheld: true } : {}) }, ['*'], { source: 'session-runner' })
+  } else await snapshotSettles()
+  return at
+}
+
+/** A snapshot sees the session idle while no live runner said so: a settle with no text of its own. Answers when it was heard. */
+export async function snapshotSettles(): Promise<number> {
+  await updateSessionRecord(flow.sid, { process_status: 'idle' })
+  const at = Date.now()
+  bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'daemon-push', v: seq }, ['*'], { source: 'snapshot:daemon-push' })
   return at
 }
 

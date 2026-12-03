@@ -839,6 +839,8 @@ export interface SessionTurnSettledEvent {
   v?: number;
   /** The turn's own result text, when the announcer has it (a follow-up turn's result). */
   result?: string;
+  /** A follow-up end while its runner still holds work open: its card lines are read, the turn's own end comes later. */
+  withheld?: true;
 }
 
 /**

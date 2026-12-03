@@ -12,6 +12,8 @@
  *    (review round 3, M1 and S1): never while a newer message of his there still waits for its own
  *    answer, except one held by the very same words (one part held them together, so one result fills
  *    them together). A plain reaction ("ok, thanks") is no question that waits.
+ *  - asksAnswer: a message of his that asks for an answer at all: not a letter's, not a plain reaction
+ *    (the fill rule above and the status answer's answered check, status-thread-line.ts answerInReply).
  *  - answerShareable: a whole reply may be "one reply to this and another thread"; a part never.
  *  - answerForHim: the answer has words for him to read: written as a reply's part (with the switch
  *    on, so older answers never count), not a hand-off row, and not bare holding words.
@@ -62,7 +64,7 @@ function heldTogether(a: HisMessage, b: HisMessage): boolean {
  * two questions held in different turns only the newer is filled by the next result. Pure.
  */
 export function mayFillHeld(t: { state?: string; messages: ReadonlyArray<HisMessage> }, held: HisMessage): boolean {
-  return !t.messages.some((m) => m.at > held.at && m.via !== 'letter' && waitsForAnswer(t, m) && !heldTogether(m, held) && !(m.text !== undefined && readsAsPlainReaction(m.text)));
+  return !t.messages.some((m) => m.at > held.at && asksAnswer(m) && waitsForAnswer(t, m) && !heldTogether(m, held));
 }
 
 /**
@@ -117,6 +119,11 @@ export function personsReply(m: { delivery?: { by?: string } }): boolean {
  */
 export function unreadReplyOf(x: { messages: ReadonlyArray<{ via?: string; delivery?: { by?: string } }>; answer?: AnswerWords; known: boolean }): boolean {
   return !x.known && answerForHim(x.answer) && x.messages.some((m) => m.via !== 'letter' && personsReply(m));
+}
+
+/** A message of his that asks for an answer at all: not a letter's, not a plain reaction ("thanks, looks good"). Pure. */
+export function asksAnswer(m: Pick<HisMessage, 'via' | 'text'>): boolean {
+  return m.via !== 'letter' && !(m.text !== undefined && readsAsPlainReaction(m.text));
 }
 
 /**

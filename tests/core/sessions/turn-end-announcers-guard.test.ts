@@ -29,11 +29,17 @@ function sourceFiles(dir: string): string[] {
 }
 const FILES = sourceFiles(SRC).map((f) => ({ rel: path.relative(ROOT, f).split(path.sep).join('/'), text: fs.readFileSync(f, 'utf8') }))
 
-/** Each `bus.emit(EventNames.SESSION_TURN_SETTLED, {...})` call: its file and the literal `source` it names, if any. */
-function settleEmits(): Array<{ file: string; source: string | null }> {
+/**
+ * An emit of the settle, in either spelling: the name's constant (`EventNames.SESSION_TURN_SETTLED`)
+ * or its string (`'session:turn-settled'`, any quote; review round 1, S3: the string passed unseen).
+ */
+const SETTLE_EMIT = /\.emit\(\s*(?:EventNames\.SESSION_TURN_SETTLED|(['"`])session:turn-settled\1)\s*,/g
+
+/** Each emit of the settle in `files`: its file and the literal `source` it names, if any. */
+function settleEmits(files = FILES): Array<{ file: string; source: string | null }> {
   const out: Array<{ file: string; source: string | null }> = []
-  for (const f of FILES) {
-    const re = /\.emit\(\s*EventNames\.SESSION_TURN_SETTLED\s*,/g
+  for (const f of files) {
+    const re = new RegExp(SETTLE_EMIT.source, 'g')
     let m: RegExpExecArray | null
     while ((m = re.exec(f.text))) {
       const call = f.text.slice(m.index, m.index + 600)
@@ -63,6 +69,15 @@ describe('every announcer of a turn end is named, with where its words come from
     }
   })
 
+  it('the pattern finds an emit in either spelling', () => {
+    const probe = [
+      { rel: 'a.ts', text: "bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId, source: 'zz-a' }, ['*'])" },
+      { rel: 'b.ts', text: "bus.emit('session:turn-settled', { sessionId, source: 'zz-b' }, ['*'])" },
+      { rel: 'c.ts', text: 'bus.emit("session:turn-settled", { sessionId }, [\'*\'])' },
+    ]
+    expect(settleEmits(probe)).toEqual([{ file: 'a.ts', source: 'zz-a' }, { file: 'b.ts', source: 'zz-b' }, { file: 'c.ts', source: null }])
+  })
+
   it('the hook derivation turns exactly the result and the settle into onTurnComplete', () => {
     const text = FILES.find((f) => f.rel === 'src/core/session-hooks/derive/session.ts')!.text
     const cases = text.split(/\n\s*case EventNames\./).slice(1).map((c) => ({ name: c.slice(0, c.indexOf(':')), body: c }))
@@ -70,6 +85,13 @@ describe('every announcer of a turn end is named, with where its words come from
     expect(firing.sort()).toEqual(['SESSION_RESULT', 'SESSION_TURN_SETTLED'])
     const events = new Set(Object.values(TURN_END_ANNOUNCERS).map((a) => a.event))
     expect([...events].sort()).toEqual([EventNames.SESSION_RESULT, EventNames.SESSION_TURN_SETTLED].sort())
+  })
+
+  it('only the hook that reads a turn\'s card lines runs for a follow-up end while work is still held open', () => {
+    const text = FILES.find((f) => f.rel === 'src/core/session-hooks/builtins.ts')!.text
+    const withheld = text.split(/\nexport const /).filter((def) => /\bfiresWithheld: true\b/.test(def)).map((def) => def.match(/\bid: '([^']+)'/)?.[1])
+    expect(withheld).toEqual(['turn-complete-triage'])
+    expect(FILES.filter((f) => /\bfiresWithheld: true\b/.test(f.text)).map((f) => f.rel)).toEqual(['src/core/session-hooks/builtins.ts'])
   })
 
   it('only the turn-end hook reads a turn\'s lines and arms its status question', () => {

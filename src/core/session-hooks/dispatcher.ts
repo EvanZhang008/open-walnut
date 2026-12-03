@@ -272,7 +272,8 @@ export class HookDispatcher {
     // turn-end kind fires (firesLate), marked late with the time it happened (types.ts firesLate).
     const late = event.late === true;
     for (const { hookPoint, extraPayload } of hookPoints) {
-      const matching = this.hooks.filter(h => h.hooks.includes(hookPoint) && (!late || h.firesLate === true));
+      const withheld = (extraPayload as { withheld?: unknown } | undefined)?.withheld === true;
+      const matching = this.hooks.filter(h => h.hooks.includes(hookPoint) && (!late || h.firesLate === true) && (!withheld || h.firesWithheld === true));
       if (matching.length === 0) continue;
 
       // Build context (cached per session)

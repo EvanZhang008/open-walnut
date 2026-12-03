@@ -113,7 +113,7 @@ import { registerEchoClaims, revokeEchoClaims } from '../core/echo-claims.js'
 import { matchesRetryExhaustion } from '../core/session-auto-continue.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
 import { readAttachEvidence, judgedReplayFloor, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
-import { lineInSaidWindow, openSaidWindow, readingLine, saidLineOf, type SaidWindow } from '../core/session-channel/host-judged-lines.js'
+import { lineBeingRead, lineInSaidWindow, openSaidWindow, readingLine, saidLineOf, type SaidWindow } from '../core/session-channel/host-judged-lines.js'
 // Image transfer for remote sessions: RemoteSessionManager.prepareOutbound() uploads
 // local images via daemon and rewrites paths inside start() and writeMessage().
 import type { SshTarget } from './session-io.js'
@@ -960,7 +960,7 @@ export function startProvedNothingStarted(err: unknown, startSent: boolean): boo
 }
 
 /** The runner's read positions in its stream file (ClaudeCodeSession._forgetStreamPositionsPast). */
-interface StreamPositions { readOffset: number; lineStart: number; heldFrom: number | undefined; saidUpTo: number | undefined }
+interface StreamPositions { readOffset: number; lineStart: number; heldFrom: number | undefined; saidUpTo: number | undefined; followupSaidV: number }
 
 export class ClaudeCodeSession {
   private readonly _ccsId: number = ++__ccsIdCounter
@@ -1179,6 +1179,8 @@ export class ClaudeCodeSession {
   private _consumedOffset = -1
   /** The furthest stream line (its daemon `v`) this instance has handled, -1 before the first. */
   private _readOffset = -1
+  /** The line (its daemon `v`) of the last follow-up end this instance said (announceFollowupEnd), -1 before the first. */
+  private _followupSaidV = -1
   /**
    * An attach's read of lines an earlier read already said (host-judged-lines.ts readingLine):
    * below `upTo` (fact-log.ts saidLine), each line after `last`. Ends at the first line that is not
@@ -2120,15 +2122,29 @@ export class ClaudeCodeSession {
    * say its end with those words (session:turn-settled, source 'followup-result'), for the turn-end
    * hooks here or, for a session a host runs, on its leader (a fact). Not for a follow-up that ended
    * while a line written between turns waits for its own turn (that turn's result follows), and not
-   * for one with no words. Its lifecycle is untouched: no status, phase or watermark moves here.
+   * for one with no words. Its lifecycle is untouched: no status or phase moves here.
+   *
+   * `withheld`: the runner still holds work open (the turn withheld for a helper, a detached command,
+   * an armed wakeup, a team): the hooks read this end's card lines only, and the turn's own end comes
+   * later (session-hooks/derive/session.ts). Said once per follow-up result, however often the stream
+   * is read again (review round 1, M1): a follow-up end with no withheld turn open moves the consumed
+   * watermark (the caller), so a read from before it is a replay the result path drops; one inside a
+   * withheld turn, which a read again must go through, is not said again for a line an earlier read
+   * said (host-judged-lines.ts lineBeingRead) or at or below the last one this runner said.
    */
-  private announceFollowupEnd(text: string): void {
+  private announceFollowupEnd(text: string, withheld: boolean): void {
     const sid = this.claudeSessionId
     if (!sid || !text.trim() || this.writeAwaitsItsTurn()) return
-    log.session.info('followup result: its turn end said with its words', { sessionId: sid, taskId: this.taskId, chars: text.length })
+    const v = this._currentEventV
+    if (v !== undefined && (v <= this._followupSaidV || lineBeingRead(sid)?.said === true)) {
+      log.session.info('followup result: its turn end was said already (a read of the stream again)', { sessionId: sid, taskId: this.taskId, v })
+      return
+    }
+    if (v !== undefined && v < Number.MAX_SAFE_INTEGER) this._followupSaidV = v
+    log.session.info('followup result: its turn end said with its words', { sessionId: sid, taskId: this.taskId, chars: text.length, ...(withheld ? { withheld: true } : {}) })
     bus.emit(EventNames.SESSION_TURN_SETTLED, {
       sessionId: sid, ...(this.taskId ? { taskId: this.taskId } : {}), source: 'followup-result', result: text,
-      ...(this._currentEventV !== undefined ? { v: this._currentEventV } : {}),
+      ...(v !== undefined ? { v } : {}), ...(withheld ? { withheld: true as const } : {}),
     }, ['*'], { source: 'session-runner' })
   }
 
@@ -2847,6 +2863,7 @@ export class ClaudeCodeSession {
     const stale = (k: keyof StreamPositions, at: number | undefined): boolean =>
       at !== undefined && at > size && (!unchangedSince || unchangedSince[k] === before[k])
     if (stale('readOffset', this._readOffset)) this._readOffset = -1
+    if (stale('followupSaidV', this._followupSaidV)) this._followupSaidV = -1
     if (stale('lineStart', this._lineStart)) this._lineStart = -1
     if (stale('heldFrom', this._heldFrom)) this._heldFrom = this._deferredOutcome ? -1 : undefined
     if (stale('saidUpTo', this._saidWindow?.upTo)) this._saidWindow = undefined
@@ -2858,7 +2875,7 @@ export class ClaudeCodeSession {
   }
 
   private _streamPositions(): StreamPositions {
-    return { readOffset: this._readOffset, lineStart: this._lineStart, heldFrom: this._heldFrom, saidUpTo: this._saidWindow?.upTo }
+    return { readOffset: this._readOffset, lineStart: this._lineStart, heldFrom: this._heldFrom, saidUpTo: this._saidWindow?.upTo, followupSaidV: this._followupSaidV }
   }
 
   /**
@@ -9267,7 +9284,14 @@ export class ClaudeCodeSession {
           // turn completed just below sends one, with this text): its end goes to the turn-end hooks
           // with its words, so its card lines are read like any reply's (sessions/turn-end-announcers.ts).
           // 2026-12-03: three such replies with card lines were never read.
-          if (!completesWithheld && !result.is_error && typeof result.result === 'string') this.announceFollowupEnd(result.result)
+          // Work still held open (the withheld turn, a helper, a detached command, an armed wakeup, a
+          // team): this end's card lines are read, and the turn's own end comes when that work is over.
+          const holding = !completesWithheld && (!!this._deferredOutcome || this._runningBgCount() > 0
+            || this._detachedBgCount() > 0 || this._wakeupArmed() || this._teamActive)
+          if (!completesWithheld && !result.is_error && typeof result.result === 'string') this.announceFollowupEnd(result.result, holding)
+          // No withheld turn open: this follow-up end is handled, and a read of the stream again from
+          // before it is a replay the result path drops (the consumed watermark, as a result's own).
+          if (!completesWithheld && !this._deferredOutcome) this._advanceConsumedOffset()
           if (completesWithheld) {
             log.session.info('followup result with all background work drained — completing withheld turn', {
               sessionId: this.claudeSessionId, taskId: this.taskId,

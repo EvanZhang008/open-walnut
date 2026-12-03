@@ -113,3 +113,50 @@ describe('a result reads its own text, else the last message it streamed', () =>
     expect(turnEndWords({ reply: '', replies: [] })).toEqual({ reply: '', replies: [] })
   })
 })
+
+describe('once means these words once (review round 1, S2)', () => {
+  const FULLER = `The north bed is dug, the compost is in, and the edging boards are cut to length.\n\n${LINE}`
+
+  it('a settle read an older message of the turn: the result\'s fuller text is read after it, in its place', () => {
+    const s = session()
+    s.words(REPLY, 'm1')
+    expect(read(s.settle(), EventNames.SESSION_TURN_SETTLED).reply).toBe(REPLY)
+    const after = s.result(FULLER)
+    expect(after?.wordsHeard).toBeUndefined()
+    expect(after?.reread).toBe(true)
+    expect(read(after, EventNames.SESSION_RESULT).reply).toBe(FULLER)
+  })
+
+  it('the same words heard again after the turn went on (a tool call, a word streamed) still read none', () => {
+    const s = session()
+    s.settle({ source: 'followup-result', result: REPLY })
+    // A later follow-up with only a tool call completes the withheld turn: its result carries the earlier text.
+    s.run(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 'tu-2' })
+    const done = s.result(REPLY)
+    expect(done?.wordsHeard).toBe(true)
+    expect(read(done, EventNames.SESSION_RESULT)).toMatchObject({ reply: undefined, settledOnly: true })
+  })
+
+  it('the same follow-up end said twice: the second reads none', () => {
+    const s = session()
+    expect(read(s.settle({ source: 'followup-result', result: REPLY }), EventNames.SESSION_TURN_SETTLED).reply).toBe(REPLY)
+    const twice = s.settle({ source: 'followup-result', result: REPLY })
+    expect(twice?.wordsHeard).toBe(true)
+    expect(read(twice, EventNames.SESSION_TURN_SETTLED)).toMatchObject({ reply: undefined, settledOnly: true })
+  })
+
+  it('a new turn starts a new record: the same words in it are read', () => {
+    const s = session()
+    s.settle({ source: 'followup-result', result: REPLY })
+    s.run(EventNames.SESSION_SEND, { message: 'Again, please.' })
+    expect(read(s.result(REPLY), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+  })
+})
+
+describe('a follow-up end while work is still held open (review round 1, S1)', () => {
+  it('its settle\'s mark goes on the payload, so only the hooks that read its card lines run', () => {
+    const p = session().settle({ source: 'followup-result', result: REPLY, withheld: true })
+    expect(p).toMatchObject({ result: REPLY, withheld: true })
+    expect(session().settle({ source: 'followup-result', result: REPLY })?.withheld).toBeUndefined()
+  })
+})

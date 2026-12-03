@@ -223,6 +223,19 @@ describe('a holding part is not the answer (phase 2c)', () => {
     expect(setAnswers(answered, new Map([[q, { text: WHOLE, at: at(30), judged: true }]]), { replace: true }).changed).toEqual([])
   })
 
+  it('a real part gives way only to its own turn\'s other words: a part, filed again with the time the earlier read filed it (review round 1, S2)', () => {
+    const { f, id } = held()
+    const answered = fileParts(f, `${RESULT}\n<walnut-card thread="${id}" state="answered"/>`, T2)
+    const q = msgs(answered, id)[0]
+    const filedAt = q.answer!.at
+    const fuller = { text: `${RESULT} And a fuller word.`, at: at(30), part: true }
+    expect(setAnswers(answered, new Map([[q.id, fuller]]), { again: at(29) }).changed).toEqual([])
+    expect(setAnswers(answered, new Map([[q.id, { text: WHOLE, at: at(30) }]]), { again: filedAt }).changed).toEqual([])
+    const next = setAnswers(answered, new Map([[q.id, fuller]]), { again: filedAt })
+    expect(next.changed).toEqual([id])
+    expect(msgs(next.file, id)[0].answer).toMatchObject({ text: fuller.text, part: true })
+  })
+
   it('the chat\'s whole reply (another thread\'s turn) never replaces a holding part', () => {
     const { f, id } = held()
     const q = msgs(f, id)[0].id

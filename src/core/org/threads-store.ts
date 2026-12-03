@@ -917,8 +917,8 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
   emit({ taskId, kind: 'updated', ...(marks.size === 1 ? { threadId: [...marks.keys()][0] } : {}) });
 }
 
-/** Answers Walnut read from the node's chat (thread-answers.ts), each onto its message. Returns how many landed. `upTo`: setAnswers'. */
-export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string } = {}): Promise<number> {
+/** Answers Walnut read from the node's chat (thread-answers.ts), each onto its message. Returns how many landed. `upTo`, `again`: setAnswers'. */
+export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string } = {}): Promise<number> {
   if (!answers.size || isFollower()) return 0;
   let joined: OneReplyMerge[] = [];
   const changed = await mutateThreads(taskId, (cur) => {

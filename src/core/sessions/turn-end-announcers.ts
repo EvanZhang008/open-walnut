@@ -47,7 +47,7 @@ export const TURN_END_ANNOUNCERS: Readonly<Record<string, TurnEndAnnouncer>> = {
   },
   'followup-result': {
     file: 'src/providers/claude-code-session.ts', event: 'session:turn-settled', words: 'result', datedAtIdle: false,
-    why: 'the CLI\'s own follow-up turn (a background task\'s notification woke it) ended: no result event is sent for it, so its end is said with its result text',
+    why: 'the CLI\'s own follow-up turn (a background task\'s notification woke it) ended: no result event is sent for it, so its end is said with its result text, once per result (a follow-up with no withheld turn open moves the consumed watermark); while its runner still holds work open it is `withheld`: its card lines only',
   },
   snapshot: {
     file: 'src/core/session-snapshot-apply.ts', event: 'session:turn-settled', words: 'streamed', datedAtIdle: true,

@@ -65,7 +65,7 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-question.ts': 'ownQuestionRefusal and mergedState: his question with only holding words still waits',
   'src/core/org/thread-answered-check.ts': 'answerOne: holding words the reply may fill are still waiting',
   'src/ops/org-answer-shapes.ts': 'thread_get says `interim` while the answer is still owed (whatever the state)',
-  'src/core/sessions/status-thread-line.ts': 'answerInReply: a status answer does not mark answered a thread whose newest message of his still waits',
+  'src/core/sessions/status-thread-line.ts': 'answerInReply: a status answer does not mark answered a thread whose newest message of his that asks (asksAnswer) still waits',
 }
 
 /** The readers of the verdict, each with the call that takes it from the rule. */

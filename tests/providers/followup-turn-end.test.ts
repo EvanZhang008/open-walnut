@@ -41,6 +41,8 @@ function running(): ClaudeCodeSession {
   return s
 }
 const feed = (s: ClaudeCodeSession, lines: string[]) => { for (const l of lines) (s as unknown as { handleStreamLine(line: string): void }).handleStreamLine(l) }
+/** Lines with their stream positions (the daemon's `v`, each line's end offset), as a read of the stream file gives them. */
+const feedAt = (s: ClaudeCodeSession, lines: Array<[number, string]>) => { for (const [v, l] of lines) (s as unknown as { handleStreamLine(line: string, v?: number): void }).handleStreamLine(l, v) }
 
 let ends: Array<{ name: string; data: Record<string, unknown> }> = []
 beforeEach(async () => {
@@ -102,4 +104,59 @@ describe('a follow-up turn of the CLI\'s own ends with its words', () => {
     feed(s, [state('running'), followup('')])
     expect(settles()).toEqual([])
   })
+
+  it('a follow-up end with work still held open says so (withheld); one that closes the cycle does not', () => {
+    const d = running()
+    feed(d, [init(), started('agent-a', false), started('agent-b', false), said('Two helpers are on it.'), result('Two helpers are on it.')])
+    feed(d, [finished('agent-a'), said(FOLLOWUP), followup(FOLLOWUP)])
+    expect(settles().at(-1)?.data).toMatchObject({ source: 'followup-result', withheld: true })
+    ends = []
+    const b = running()
+    feed(b, [init(), started('bg-cmd', true), said('Started the soak.'), result('Started the soak.')])
+    feed(b, [state('running'), said(FOLLOWUP), followup(FOLLOWUP)])
+    expect(settles().at(-1)?.data).toMatchObject({ source: 'followup-result', withheld: true })
+    ends = []
+    const c = running()
+    feed(c, [init(), said('On it.'), result('On it.')])
+    feed(c, [state('running'), said(FOLLOWUP), followup(FOLLOWUP)])
+    expect(settles().at(-1)?.data.withheld).toBeUndefined()
+  })
 })
+
+describe('a follow-up end is said once, however often the stream is read again (review round 1, M1)', () => {
+  const turn: Array<[number, string]> = [[10, init()], [20, said('I asked a helper to run the soil test.')], [30, result('I asked a helper to run the soil test.')]]
+  const follow: Array<[number, string]> = [[50, state('running')], [60, said(FOLLOWUP)], [70, followup(FOLLOWUP)], [80, state('idle')]]
+
+  it('no withheld turn open: the follow-up end moves the consumed watermark, and a new read from it says nothing new', () => {
+    const s = running()
+    feedAt(s, [...turn, ...follow])
+    expect(settles()).toHaveLength(1)
+    expect(s.consumedOffset).toBe(70)
+    // A new runner after a restart, its watermark seeded from the record, reads the lines again.
+    const again = running()
+    ;(again as unknown as { _consumedOffset: number })._consumedOffset = s.consumedOffset
+    feedAt(again, follow)
+    expect(settles()).toHaveLength(1)
+  })
+
+  it('the same runner reads the lines of a follow-up inside a withheld turn again (a re-stream): said once', () => {
+    const s = running()
+    const held: Array<[number, string]> = [[10, init()], [12, started('agent-a', false)], [14, started('agent-b', false)], [20, said('Two helpers are on it.')], [30, result('Two helpers are on it.')]]
+    const back: Array<[number, string]> = [[40, finished('agent-a')], [50, said(FOLLOWUP)], [60, followup(FOLLOWUP)]]
+    feedAt(s, [...held, ...back])
+    expect(settles()).toHaveLength(1)
+    // The withheld turn is still open: its watermark does not move past it.
+    expect(s.consumedOffset).toBeLessThan(30)
+    feedAt(s, back)
+    expect(settles()).toHaveLength(1)
+  })
+
+  it('a new runner reading a withheld turn again says no follow-up end an earlier read said (the attach\'s said window)', () => {
+    const lines: Array<[number, string]> = [[10, init()], [12, started('agent-a', false)], [14, started('agent-b', false)], [20, said('Two helpers are on it.')], [30, result('Two helpers are on it.')], [40, finished('agent-a')], [50, said(FOLLOWUP)], [60, followup(FOLLOWUP)]]
+    const again = running()
+    ;(again as unknown as { _saidWindow: { upTo: number; last: number } })._saidWindow = { upTo: 61, last: 5 }
+    feedAt(again, lines)
+    expect(settles()).toEqual([])
+  })
+})
+

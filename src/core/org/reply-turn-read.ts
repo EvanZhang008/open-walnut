@@ -89,4 +89,28 @@ export async function keepReadMark(sessionId: string, at: string | undefined): P
 /** Tests only (and reply-card.ts resetHeldCards): forget every mark in memory, as a restart does. */
 export function resetReadMarks(): void {
   readUpTo.clear();
+  turnsRead.clear();
+}
+
+/** The turn each session's last end with words read (its start, '' for none, and its end, when its parts were filed). */
+const turnsRead = new Map<string, { after: string; upTo: string }>();
+
+/** A turn end with words read `turn` (org/reply-card.ts turnEndedWith). */
+export function noteTurnRead(sessionId: string, turn: ReplyTurn): void {
+  turnsRead.delete(sessionId);
+  turnsRead.set(sessionId, { after: turn.after ?? '', upTo: turn.upTo });
+  if (turnsRead.size > READ_MAX) turnsRead.delete(turnsRead.keys().next().value!);
+}
+
+/**
+ * Other words of a turn an earlier end read (a fuller final text after a settle that read an older
+ * message: session-hooks/derive/session.ts heardBefore) read that very turn again: from where it
+ * started, up to this end (`fresh`'s upTo), and `filedAt`, when that read filed its parts (each one
+ * this read takes the place of: reply-part-answers.ts; review round 1, S2). `fresh` when none was read.
+ */
+export function turnAgain(sessionId: string, fresh: ReplyTurn): { turn: ReplyTurn; filedAt?: string } {
+  const was = turnsRead.get(sessionId);
+  if (!was) return { turn: fresh };
+  const { after: _later, ...rest } = fresh;
+  return { turn: was.after ? { ...rest, after: was.after } : rest, filedAt: was.upTo };
 }

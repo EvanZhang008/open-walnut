@@ -172,8 +172,10 @@ describe('every answer filed under a message goes through the rule that keeps a 
     for (const c of calls) expect(`${c.f}: ${c.args}`).toMatch(/: \w+, \w+$/)
   })
 
-  it('the rule: a part goes over a whole reply, a real part is never replaced, a holding one gives way to a part or a replace only; the read cut keeps the marks', () => {
-    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = !was \? false : was\.interim \? !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : was\.part \? false : !!opts\.replace \|\| !!a\.part;/)
+  it('the rule: a part goes over a whole reply, a real part is never replaced but by its own turn\'s other words, a holding one gives way to a part or a replace only; the read cut keeps the marks', () => {
+    // The one exception for a real part: a part of the same turn, filed when an earlier end of it read it (`again`, its time).
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const sameTurn = !!was\?\.part && !!a\.part && !!opts\.again && was\.at === opts\.again;/)
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = !was \? false : sameTurn \|\| \(was\.interim \? !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : was\.part \? false : !!opts\.replace \|\| !!a\.part\);/)
     // A summary that answers the thread goes under the holding answers only, through the rule.
     expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(isInterim\(m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: mayFillHeld\(/)
     // The answered check reads a holding answer as still waiting, and never goes over a real part.

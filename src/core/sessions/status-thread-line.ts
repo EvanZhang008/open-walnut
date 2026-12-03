@@ -32,7 +32,7 @@ import { cardHolds, keepsCardWords, withoutRestated } from './status-thread-card
 import { opWroteThisTurn, saysWhatStands, type TurnBound } from '../org/reply-card-op.js';
 import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
 import { endsMatter, statusLineWords } from '../org/reply-part.js';
-import { waitsForAnswer } from '../org/thread-answer-facts.js';
+import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 import type { Described } from '../org/thread-reply-view.js';
 
@@ -337,16 +337,17 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
 
 /**
  * threads_reply_is_card: a status answer's answered or done line would mark this thread over while
- * his newest message there still waits for its answer (none, or only holding words): no part of a
- * reply answered it, so the card would read answered with nothing to read. Its state stays, and the
- * session is told the answer belongs in its chat reply (answer_in_reply). A part that answered it
- * leaves his message answered, so this is the whole test (a "this turn's part" bound by time reads a
- * part the turn before wrote at its end as this turn's). A closed thread, or one that waits on him,
- * keeps its own reason. Pure.
+ * his newest message there that asks for an answer (org/thread-answer-facts.ts asksAnswer: not a
+ * letter's, not a plain reaction) still waits for it (waitsForAnswer: none, or only holding words):
+ * no part of a reply answered it, so the card would read answered with nothing to read. Its state
+ * stays, and the session is told the answer belongs in its chat reply (answer_in_reply). A part that
+ * answered it leaves his message answered, so this is the whole test (a "this turn's part" bound by
+ * time reads a part the turn before wrote at its end as this turn's). A closed thread, or one that
+ * waits on him, keeps its own reason (review round 1, M2: a thread he thanked closes again). Pure.
  */
 export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'part'>): boolean {
   if (line.part || !endsMatter(line.state) || t.closed || t.state === 'needs') return false;
-  const newest = [...t.messages].reverse().find((m) => m.via !== 'letter');
+  const newest = [...t.messages].reverse().find(asksAnswer);
   return !!newest && waitsForAnswer(t, newest);
 }
 
