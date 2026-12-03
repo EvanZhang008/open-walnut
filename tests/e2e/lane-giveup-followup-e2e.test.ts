@@ -46,6 +46,7 @@ vi.mock('../../src/core/sessions/lane-turn.js', async (importOriginal) => {
 
 import { WALNUT_HOME, CONFIG_FILE, conversationFile } from '../../src/constants.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { _closedLaneGatesForTesting } from '../../src/core/sessions/lane-turn-gate.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import type { ChatHistoryStore } from '../../src/core/types.js'
@@ -192,11 +193,17 @@ describe('a follow-up sent while the earlier turn of its conversation is stalled
       await waitFor(() => phoneA.events.find((e) => e.event === 'queued' && e.data.turnId === tB), 30_000, "B's queued")
 
       // C, another conversation of the same agent, starts at once (N2). Held
-      // behind B it would start only at the give-up, about 6 s from now.
-      const cSentAt = Date.now()
+      // behind B it would start only once B's wait ends: when A's lane gate opens,
+      // after the give-up, about 6 s from now. So the gate is still closed when
+      // C starts (read as its start arrives).
       const tC = await send(convC, 'a question on another conversation')
-      const cStart = await waitFor(() => phoneC.events.find((e) => e.event === 'message-start' && e.data.turnId === tC), 30_000, "C's start")
-      expect(cStart.at - cSentAt).toBeLessThan(2_500)
+      let gatedAtCStart: string[] | null = null
+      await waitFor(() => {
+        const e = phoneC.events.find((x) => x.event === 'message-start' && x.data.turnId === tC)
+        if (e && !gatedAtCStart) gatedAtCStart = _closedLaneGatesForTesting()
+        return e
+      }, 30_000, "C's start")
+      expect(gatedAtCStart, "A's lane still gated, B still waiting, when C started").not.toEqual([])
       const cEnd = await waitFor(() => phoneC.events.find((e) => e.event === 'message-end' && e.data.turnId === tC), 60_000, "C's answer")
       expect(String(cEnd.data.fullText)).toContain('a question on another conversation')
 

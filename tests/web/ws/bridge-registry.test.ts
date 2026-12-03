@@ -330,7 +330,9 @@ describe('outbound host status and revocation', () => {
       // The peer never answers its ping: only a deadline ends the wait. The route's own is 5 s: its
       // timer is the one that ran out (one it forgot, or any longer one, arms another delay, so no
       // 5 s timer would run out before the answer), and the lower bound says it was not shorter.
-      const deadline = watchTimers(5_000)
+      // Only a bridge request's own timeout counts (its callback names it): the server shares this
+      // process, and any other 5 s timer of it running out would say nothing of this route.
+      const deadline = watchTimers(5_000, (fn) => String(fn).includes('bridge request timed out'))
       const started = performance.now()
       const res = await fetch(apiUrl(`/api/hosts/${host}/status`), { headers: headers() }).finally(() => deadline.stop())
       expect(performance.now() - started).toBeGreaterThanOrEqual(4_900)

@@ -40,7 +40,7 @@ import { startPermitRuntime } from '../../../../src/core/leader/switch/runtime.j
 import { createRelayHub, PARKED_PER_HOST, PARKED_PER_WITNESS, keyedWitnesses, startWitnessRelayParker, parseRelayHello, relayHub, startHostWitnessRelay, _resetRelayHub, type RelayParker } from '../../../../src/core/leader/switch/witness-relay.js'
 import { parseSwitchSettings, type LeaderSwitchSettings, type RemoteWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { runTargetJob } from '../../../../src/core/leader/switch/target-job.js'
-import { keptTakeoverReader, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
+import { keptTakeoverReader, readForTakeover, TAKEOVER_READ_WAIT_MS } from '../../../../src/core/leader/switch/takeover.js'
 import type { SwitchSide } from '../../../../src/core/leader/switch/side.js'
 import type { CheckReport } from '../../../../src/core/leader/switch/ticket.js'
 import { hmacProof, proofSecret } from '../../../../src/utils/hmac-proof.js'
@@ -644,6 +644,10 @@ describe('a Mac-shaped standby\'s takeover read (takeover.ts: the watch, the tak
       expect(held.length).toBeGreaterThan(0)
       expect(doorTimeouts.armed()).toBeGreaterThan(0)
       expect(doorTimedOut, 'the read ended before the door\'s request timeout ran out').toBe(0)
+      // w-a never answers, so the read ran to its own wait, and that wait is the takeover's read wait: not a longer
+      // one, and one the door's request timeout outlasts (so no read waits a holding door out).
+      expect(r.ended).toEqual({ by: 'deadline', waitMs: TAKEOVER_READ_WAIT_MS })
+      expect(TAKEOVER_READ_WAIT_MS).toBeLessThan(WITNESS_REQUEST_TIMEOUT_MS)
     } finally {
       for (const sock of held) sock.destroy()
       await new Promise<void>((r) => hole.close(() => r()))
@@ -672,6 +676,8 @@ describe('a Mac-shaped standby\'s takeover read (takeover.ts: the watch, the tak
       // Each read ends once the two it can reach answered (readStanding), so both answered in each.
       expect(first.answered).toBe(2)
       expect(second.answered).toBe(2)
+      expect(first.ended).toEqual({ by: 'answers', waitMs: TAKEOVER_READ_WAIT_MS })
+      expect(second.ended).toEqual({ by: 'answers', waitMs: TAKEOVER_READ_WAIT_MS })
       // The first asks w-b's dead door once, then its relay a read wait later (one ask again, not a door's
       // timeout: no request timed out in either read); the second asks the relay at once, never the door again.
       expect(knockedFirst).toBe(1)

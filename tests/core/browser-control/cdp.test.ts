@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CdpError, EVAL_MAX, cdpClick, cdpDialog, cdpDrag, cdpEvaluate, cdpHover, cdpPress, cdpType, cdpSetFiles, cdpWheel, dragPath, parseCombo, withDebugger,
 } from '../../../packages/browser-extension/src/cdp'
+import { watchTimers } from '../../helpers/wall-clock-cures'
 
 function fakeDebugger(answers: Record<string, unknown | ((p: Record<string, unknown>) => unknown)> = {}, opts: { attachFails?: string } = {}) {
   const log: Array<[string, Record<string, unknown>?]> = []
@@ -197,11 +198,16 @@ describe('the command sequences', () => {
   it('type slowly: the same keys, with the delay between them and none before the first', async () => {
     const f = fakeDebugger()
     const at: number[] = []
-    const send = async (m: string, p?: Record<string, unknown>) => { if (p?.type === 'keyDown') at.push(Date.now()); return f.dbg.sendCommand({ tabId: 1 }, m, p) }
-    const t0 = Date.now()
-    await cdpType(send, 'abc', 40)
+    // How many 40 ms waits were armed before each key: none before the first, one more before each after.
+    const waits = watchTimers(40)
+    const waitsBefore: number[] = []
+    const send = async (m: string, p?: Record<string, unknown>) => {
+      if (p?.type === 'keyDown') { at.push(Date.now()); waitsBefore.push(waits.armed()) }
+      return f.dbg.sendCommand({ tabId: 1 }, m, p)
+    }
+    try { await cdpType(send, 'abc', 40) } finally { waits.stop() }
     expect(f.methods()).toEqual(Array(6).fill('Input.dispatchKeyEvent'))
-    expect(at[0] - t0).toBeLessThan(30)
+    expect(waitsBefore).toEqual([0, 1, 2])
     expect(at[1] - at[0]).toBeGreaterThanOrEqual(35)
     expect(at[2] - at[1]).toBeGreaterThanOrEqual(35)
   })

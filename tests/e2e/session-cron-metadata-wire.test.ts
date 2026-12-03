@@ -22,6 +22,7 @@ import { once } from 'node:events'
 import { WebSocket } from 'ws'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 
 const previousRuntime = vi.hoisted(() => process.env.WALNUT_DAEMON_DIR)
 vi.mock('../../src/constants.js', () => {
@@ -373,7 +374,9 @@ it('carries cron job metadata from the CLI stream to both REST carriers and the 
   await expect.poll(async () => (await readStatusCron())?.jobs?.length, { timeout: 20_000, interval: 100 }).toBe(2)
   const p1 = await agreedValue()
   const p1Until = Date.now()
-  expect(p1Until - p1From).toBeLessThan(20_000)
+  // It came by the push the stream's rows make: the WS feed carried that very value (a browser asks
+  // for nothing on it), so the phase's rows reached the server as they were written.
+  await eventually('the P1 value on the WS feed', () => frames.some((value) => JSON.stringify(value) === JSON.stringify(p1)), () => frames.at(-1))
   expect(p1).toMatchObject({ presence: 'active', source: 'cron', known: true, stale: false })
   // The durable job is tracked but never active: a directory-shared row is not
   // this session's to claim.

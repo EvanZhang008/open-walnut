@@ -23,7 +23,7 @@ import { mayAskForTakeover, oldPermissionRanOut } from '../permit/takeover-rule.
 import { witnessHoldMs } from '../permit/rules.js'
 import type { PermitRecord, PermitReply } from '../permit/types.js'
 import { instanceIdAt } from '../../device-store.js'
-import { openPermitClient, READ_WAIT_MS, readStanding, thisMachine } from './permit-ops.js'
+import { openPermitClient, READ_WAIT_MS, readStanding, thisMachine, type ReadEnd } from './permit-ops.js'
 import { permitWays, waysOf } from './witness-transport.js'
 import { isRemoteWitness, machineById, type HomeSwitchConfig, type LeaderSwitchSettings, type MachinePlace } from './settings.js'
 import type { ProgressStamp } from './progress.js'
@@ -61,6 +61,8 @@ export interface TakeoverReading {
   config: { list: string[]; joint: string[] | null; cfg: string }
   answered: number
   of: number
+  /** How the read ended, and the wait it held (readStanding): a reading that says nothing of it is a test's own. */
+  ended?: ReadEnd
 }
 
 /** How a takeover reads the witnesses (readForTakeover; tests pass their own). */
@@ -109,7 +111,7 @@ export function keptTakeoverReader(): { readForTakeover: TakeoverRead; close(): 
     try {
       const r = await readStanding(mine.h, TAKEOVER_READ_WAIT_MS, mine.expected)
       const c = mine.h.client.config()
-      return { standing: r.standing, replies: r.replies, config: { list: c.list, joint: c.joint, cfg: c.cfg }, answered: r.answered, of: mine.h.places.length }
+      return { standing: r.standing, replies: r.replies, config: { list: c.list, joint: c.joint, cfg: c.cfg }, answered: r.answered, of: mine.h.places.length, ended: r.ended }
     } finally {
       if (closed && kept === mine) drop()
     }

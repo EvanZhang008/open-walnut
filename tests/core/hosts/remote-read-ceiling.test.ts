@@ -114,10 +114,17 @@ describe('a host read answers by its request ceiling', () => {
   })
 
   it('requestReadWait is what is left of the polled wait since the request arrived', () => {
-    const now = Date.now()
-    expect(requestReadWait(now).answerByMs).toBeGreaterThan(POLLED_HOST_READ_MS - 50)
-    expect(requestReadWait(now).answerByMs).toBeLessThanOrEqual(POLLED_HOST_READ_MS)
-    expect(requestReadWait(now - 1_000).answerByMs).toBeLessThanOrEqual(POLLED_HOST_READ_MS - 1_000)
-    expect(requestReadWait(now - 60_000).answerByMs).toBe(0)
+    // The clock held still, so what is left is exact: no time passes between the reads and the asks.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const now = Date.now()
+      expect(requestReadWait(now).answerByMs).toBe(POLLED_HOST_READ_MS)
+      expect(requestReadWait(now - 1_000).answerByMs).toBe(POLLED_HOST_READ_MS - 1_000)
+      expect(requestReadWait(now - 60_000).answerByMs).toBe(0)
+      vi.setSystemTime(now + 400) // and it counts down with the clock
+      expect(requestReadWait(now).answerByMs).toBe(POLLED_HOST_READ_MS - 400)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

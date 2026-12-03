@@ -23,6 +23,7 @@ import type { WitnessReading } from '../../../../src/core/leader/switch/witness-
 import { DEFAULT_PERMIT_PARAMS } from '../../../../src/core/leader/permit/types.js'
 import { witnessHoldMs } from '../../../../src/core/leader/permit/rules.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { eventually } from '../../../helpers/wall-clock-cures.js'
 
 let root = ''
 let settings: LeaderSwitchSettings & { witnesses: LocalWitnessPlace[] }
@@ -48,13 +49,8 @@ afterEach(async () => {
   await removeTree(root)
 })
 
-const until = async (what: string, fn: () => boolean | Promise<boolean>, ms = 15_000) => {
-  const end = Date.now() + ms
-  while (!(await fn())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 50))
-  }
-}
+/** Each wait is for an event that must come; a hang fails on the test's own timeout, never on a span a busy machine outlasts. */
+const until = (what: string, fn: () => boolean | Promise<boolean>) => eventually(what, fn)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 describe('a witness behind the leader', () => {
@@ -65,21 +61,32 @@ describe('a witness behind the leader', () => {
     const a = openPermitClient('machine-b', settings.witnesses, params)
     expect((await proposeAndWait(a, (c) => c.requestGrant()))?.outcome).toBe('chosen')
     a.client.stop('stopped')
-    // Shortly before that record runs out, w3 restarts: it holds it a whole hold from now (w1 and w2 do not).
+    // Shortly before that record runs out, w3 restarts: it holds it a whole hold from its restart (w1 and w2 do not).
+    // It restarts again and again until machine-b has read the witnesses, the last time just before that read, so it
+    // still holds the older record there however long a busy machine takes to start machine-b (one restart left a
+    // 2.6 s window that a loaded start outlasted). It frees no sooner than a hold after its last restart.
     await sleep(params.validMs - 400)
-    forgetLocalWitnesses([settings.witnesses[2]!.dir])
-    const w3Free = Date.now() + witnessHoldMs(params)
-    const b = await startPermitRuntime({ home: settings.machines[1]!.home, holderId: 'machine-b', settings, trial: false })
-    runtimes.push(b)
-    await until('machine-b to lead', () => b.mayAct())
-    // The permission stands on w1 and w2; w3 answers, holding the earlier process's record still.
-    expect(Date.now()).toBeLessThan(w3Free - 300)
-    const now = await b.readWitnesses()
+    let w3Free = 0
+    const restartW3 = () => { forgetLocalWitnesses([settings.witnesses[2]!.dir]); w3Free = Date.now() + witnessHoldMs(params) }
+    restartW3()
+    const restarts = setInterval(restartW3, 250)
+    let b: PermitRuntime
+    let now: Awaited<ReturnType<PermitRuntime['readWitnesses']>>
+    try {
+      b = await startPermitRuntime({ home: settings.machines[1]!.home, holderId: 'machine-b', settings, trial: false })
+      runtimes.push(b)
+      await until('machine-b to lead', () => b.mayAct())
+      restartW3()
+      // The permission stands on w1 and w2; w3 answers, holding the earlier process's record still.
+      now = await b.readWitnesses()
+    } finally {
+      clearInterval(restarts)
+    }
     expect(now.answered).toBe(3)
     expect(now.leading).toBe(true)
     expect(now.behind).toEqual(['w3'])
     // Once that record ran out at w3, the leader's next renewal round (a grant to the witness behind) catches it up.
-    await until('w3 to hold machine-b\'s record', async () => (await b.readWitnesses()).behind?.length === 0, witnessHoldMs(params) + 4 * params.renewEveryMs + 2_000)
+    await until('w3 to hold machine-b\'s record', async () => (await b.readWitnesses()).behind?.length === 0)
     expect(Date.now()).toBeGreaterThanOrEqual(w3Free - 100)
   }, 30_000)
 

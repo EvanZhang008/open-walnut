@@ -1191,7 +1191,7 @@ test('Tasks opened before it was ever shown: its loading line at once, never a b
   // No lists of last time: the extension's kept drawing of Tasks is gone. The shared panel goes
   // first (its Tasks view, opened by an earlier test, keeps the drawing current as tasks change on
   // the shared server); the last test closes it anyway.
-  await panel.close().catch(() => undefined)
+  await panel?.close().catch(() => undefined)
   await sw(lab).evaluate(async () => {
     const all = ((await chrome.storage.local.get('panelSnaps')).panelSnaps ?? {}) as Record<string, unknown>
     delete all.tasks
@@ -1211,25 +1211,36 @@ test('Tasks opened before it was ever shown: its loading line at once, never a b
       }
       tick()
     })
-    // The full Tasks view is what the approvals' "more" asks for (the drawer's Tasks row is the
-    // first page now): asked the way the frame asks.
-    const clicked = Date.now()
-    const f = p.frames().find((x) => x.url().includes('view=ext-panel'))!
-    await f.evaluate(() => window.parent.postMessage({ walnut: 'ext-panel', type: 'open-view', view: 'tasks' }, '*'))
-    await expect(p.getByTestId('panel-view-tasks')).toBeVisible({ timeout: 15_000 })
+    // Walnut's page for the frame is held at the door until the loading line is up: the line waits
+    // on nothing of that page (it is drawn from one storage read), where a body left blank until the
+    // frame drew never shows it, and the test fails on its own timeout.
+    const isTasksPage = (u: URL) => u.pathname === '/popout' && u.searchParams.get('view') === 'ext-tasks'
+    let letPageIn!: () => void
+    const pageHeld = new Promise<void>((resolve) => { letPageIn = resolve })
+    let pageAsked = 0
+    await lab.ctx.route(isTasksPage, async (route) => { pageAsked += 1; await pageHeld; await route.continue() })
+    try {
+      // The full Tasks view is what the approvals' "more" asks for (the drawer's Tasks row is the
+      // first page now): asked the way the frame asks.
+      const f = p.frames().find((x) => x.url().includes('view=ext-panel'))!
+      await f.evaluate(() => window.parent.postMessage({ walnut: 'ext-panel', type: 'open-view', view: 'tasks' }, '*'))
+      await expect(p.getByTestId('panel-view-tasks')).toBeVisible({ timeout: 15_000 })
+      await expect(p.getByTestId('panel-view-tasks').locator('[data-testid="panel-snap"][data-snap="loading"]')).toBeVisible({ timeout: 0 })
+      expect(pageAsked, 'the frame asked for its page, still held').toBe(1)
+      await expect(tasksView(p).getByTestId('ext-tasks')).toHaveCount(0)
+    } finally {
+      letPageIn()
+      await lab.ctx.unroute(isTasksPage)
+    }
     // What the body showed before this drawing: Walnut's own page in the frame, once it is up.
     await expect(tasksView(p).getByTestId('ext-tasks')).toBeVisible({ timeout: 30_000 })
-    const ownAt = Date.now() - clicked
     await expect(p.getByTestId('panel-view-tasks').getByTestId('panel-snap')).toHaveCount(0, { timeout: 20_000 })
     const frames = await p.evaluate(() => (window as unknown as { __tasks: Array<{ at: number; snap: string | null }> }).__tasks)
     expect(frames.length).toBeGreaterThan(0)
-    // Its loading line is drawn within a frame or two of the view showing (one storage read), long
-    // before Walnut's page in the frame can draw; it goes once the view says its lists are up.
-    const first = frames[0].at
-    const drawn = frames.find((f) => f.snap === 'loading')
-    expect(drawn, JSON.stringify(frames.slice(0, 8))).toBeTruthy()
-    expect(drawn!.at - first).toBeLessThan(200)
-    console.log(`[r4-8] Tasks view on screen at ${Math.round(first)} ms after it was asked for, its loading line at ${Math.round(drawn!.at)} ms; the frame's own content about ${ownAt} ms after the click (the body was blank until then before this drawing); the drawing gone at ${Math.round(frames.find((f) => f.at > drawn!.at && !f.snap)?.at ?? -1)} ms`)
+    // The frames on screen saw the loading line; it went once the view said its lists are up.
+    const drawn = frames.findIndex((f) => f.snap === 'loading')
+    expect(drawn, JSON.stringify(frames.slice(0, 8))).toBeGreaterThanOrEqual(0)
+    console.log(`[r4-8] Tasks view on screen at ${Math.round(frames[0].at)} ms after it was asked for, its loading line at ${Math.round(frames[drawn].at)} ms (frame ${drawn}), drawn while Walnut's page was held; the drawing gone at ${Math.round(frames.find((x, i) => i > drawn && !x.snap)?.at ?? -1)} ms`)
   } finally {
     await p.close()
   }

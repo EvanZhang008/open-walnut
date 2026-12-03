@@ -8,6 +8,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { timersArmed } from '../../helpers/wall-clock-cures'
 
 const ev = () => ({ addListener() {}, removeListener() {} })
 type Detach = (source: { tabId?: number }, reason: string) => void
@@ -24,6 +25,8 @@ const fake = {
   attaches: [] as number[],
   detaches: [] as number[],
   sent: [] as Array<{ tab: number; m: string; p?: Record<string, unknown> }>,
+  /** When each Page.captureScreenshot was sent (performance.now). */
+  shotAt: [] as number[],
   onDetach: [] as Detach[],
   created: [] as Array<Record<string, unknown>>,
   tabUpdates: [] as Array<{ id: number; o: Record<string, unknown> }>,
@@ -95,6 +98,7 @@ const tab = (id = 7) => ({ id, windowId: 3, active: id === 7 ? fake.active : !fa
     sendCommand: async (t: { tabId: number }, m: string, p?: Record<string, unknown>) => {
       if (!fake.attached.has(t.tabId)) throw new Error('Debugger is not attached to the tab')
       fake.sent.push({ tab: t.tabId, m, p })
+      if (m === 'Page.captureScreenshot') fake.shotAt.push(performance.now())
       if (m === 'Page.captureScreenshot' && fake.hang) return new Promise(() => undefined)
       return m === 'Page.captureScreenshot' ? { data: 'LIVE' } : {}
     },
@@ -133,20 +137,19 @@ async function watch(n: number, onPost?: (b: Record<string, unknown>, i: number)
 }
 
 /**
- * What `work` gives, and the waits it armed once its first picture came through the debugger: how
- * the stream was paced from then on. The deadlines of races that never run out here (a shot's, an
- * attach's, a window capture's) are left out: they bound a step, they do not pace it. A wait says
- * which pace the stream kept, where a span of wall clock under load says neither.
+ * What `work` gives, the waits it armed once its first picture came through the debugger (how the
+ * stream was paced from then on), and how far apart its pictures were sent. The deadlines of races
+ * that never run out here (a shot's, an attach's, a window capture's) are left out: they bound a
+ * step, they do not pace it. A wait says which pace the stream kept, where a span of wall clock
+ * under load says neither; the gaps between pictures (a busy machine only widens them) say that it
+ * was paced at all.
  */
-async function pacedBy<T>(work: () => Promise<T>): Promise<{ result: T; waits: number[] }> {
-  const original = globalThis.setTimeout
-  const waits: number[] = []
+async function pacedBy<T>(work: () => Promise<T>): Promise<{ result: T; waits: number[]; gaps: number[] }> {
   const shots = () => fake.sent.filter((s) => s.m === 'Page.captureScreenshot').length
-  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...a: unknown[]) => {
-    if (shots() > 0 && ![SHOT_MS, ATTACH_MS, CAPTURE_MS].includes(Number(ms ?? 0))) waits.push(Number(ms ?? 0))
-    return original(fn, ms, ...a)
-  }) as typeof setTimeout)
-  try { return { result: await work(), waits } } finally { spy.mockRestore() }
+  const { outcome, delays } = await timersArmed(work, { from: () => shots() > 0 })
+  if (outcome.status === 'rejected') throw outcome.reason
+  const gaps = fake.shotAt.slice(1).map((at, i) => at - fake.shotAt[i]!)
+  return { result: outcome.value, waits: delays.filter((ms) => ![SHOT_MS, ATTACH_MS, CAPTURE_MS].includes(ms)), gaps }
 }
 
 beforeEach(() => {
@@ -163,6 +166,7 @@ beforeEach(() => {
   fake.attaches = []
   fake.detaches = []
   fake.sent = []
+  fake.shotAt = []
   fake.created = []
   fake.tabUpdates = []
   fake.windowUpdates = []
@@ -184,7 +188,7 @@ beforeEach(() => {
 describe('a covered agent window, watched', () => {
   it('pictures come through Page.captureScreenshot: one attach for the whole stream, detached when nobody watches', async () => {
     fake.captureError = COVERED
-    const { result: posts, waits } = await pacedBy(() => watch(4))
+    const { result: posts, waits, gaps } = await pacedBy(() => watch(4))
     expect(posts.map((p) => p.shown)).toEqual([true, true, true, true])
     expect(posts[0]).toMatchObject({ tab: 7, shown: true, image: 'data:image/jpeg;base64,LIVE' })
     // The same picture again goes without its bytes, as a visible window's does.
@@ -204,6 +208,9 @@ describe('a covered agent window, watched', () => {
     expect(fake.captures).toBe(1)
     expect(waits.filter((ms) => ms > LIVE_GAP_MS)).toEqual([])
     expect(LIVE_GAP_MS).toBeLessThanOrEqual(550)
+    // And paced at all: every picture at least LIVE_GAP_MS after the one before (2 ms for the clocks' rounding).
+    expect(gaps).toHaveLength(3)
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(LIVE_GAP_MS - 2)
     // Never a window raised or focused, never a tab switched.
     expect(fake.windowUpdates).toEqual([])
     expect(fake.tabUpdates).toEqual([])
@@ -588,7 +595,7 @@ describe('pictures always while watched: every case captureVisibleTab cannot ser
     const sendCommand = dbg.sendCommand
     dbg.sendCommand = async (t: { tabId: number }, m: string, p?: Record<string, unknown>) => (m === 'Page.captureScreenshot' ? (await sendCommand(t, m, p), { data: `LIVE${++n}` }) : sendCommand(t, m, p))
     try {
-      const { result: posts, waits } = await pacedBy(() => watch(6))
+      const { result: posts, waits, gaps } = await pacedBy(() => watch(6))
       expect(posts.every((p) => p.shown === true && typeof p.image === 'string')).toBe(true)
       // Six different pictures paced by LIVE_GAP_MS, well above captureVisibleTab's two a second:
       // only the first frame went through the window's capture gate, the rest through the debugger,
@@ -597,6 +604,9 @@ describe('pictures always while watched: every case captureVisibleTab cannot ser
       expect(fake.captures).toBe(1)
       expect(waits.filter((ms) => ms > LIVE_GAP_MS)).toEqual([])
       expect(fake.sent.filter((s) => s.m === 'Page.captureScreenshot')).toHaveLength(6)
+      // And paced at all: every picture at least LIVE_GAP_MS after the one before (2 ms for the clocks' rounding).
+      expect(gaps).toHaveLength(5)
+      for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(LIVE_GAP_MS - 2)
     } finally {
       dbg.sendCommand = sendCommand
     }

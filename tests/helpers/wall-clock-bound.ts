@@ -42,7 +42,7 @@ const CLOCK_DELTA = new RegExp(String.raw`${CLOCK_READ}\s*-\s*[\w.[\]]+`)
 const STAMP = String.raw`[\w.[\]]*(?:[a-z]At|[a-z]AtMs|\bt\d|\bstarted|\bsince|\bend|\bended|\bstart)\]?`
 const STAMP_DELTA = new RegExp(String.raw`(?:^|[\s(])${STAMP}\s*-\s*${STAMP}\b`)
 /** A name the code under test or the test gives a measured span. */
-const SPAN_FIELD = /^(?:ms|elapsed|elapsedMs|took|tookMs|duration|durationMs|waited|waitedMs|wallMs|latencyMs|dt|holdMs|maxLateMs|lateMs|openMs|maxGap|gapMs|ageMs|lagMs|roundTripMs|worstPingMs)$/
+const SPAN_FIELD = /^(?:ms|silentFor|elapsed|elapsedMs|took|tookMs|duration|durationMs|waited|waitedMs|wallMs|latencyMs|dt|holdMs|maxLateMs|lateMs|openMs|maxGap|gapMs|ageMs|lagMs|roundTripMs|worstPingMs)$/
 /** `const took = Date.now() - t0`, `took = Math.round(performance.now() - t0)`. */
 const MEASURED_ASSIGN = new RegExp(String.raw`(?:\b(?:const|let|var)\s+|^\s*)(\w+)\s*=\s*[^;=]*?${CLOCK_READ}\s*-\s*[\w.[\]]+`)
 /** `const base = await timeBase(...)`: a pass timed on this machine, which a bound may name. */

@@ -31,6 +31,17 @@ import {
   BINARY, BUN, JOB, QUIET_MS, cleanupFollowerTwins, cmd, companionLeads, rig, startCompanion, startGatewayCall, writeJobChild, type Companion,
 } from '../helpers/follower-job-rig.js'
 
+/**
+ * The daemon's log lines since `since` that say a call waited (for a leader, for this host's server
+ * to see the leader away, for the Mac) or went to another leader: a call answered at once has none.
+ */
+function waitedOrRelayed(dir: string, since: number): string[] {
+  return fs.readdirSync(dir).filter((n) => /^daemon-.*\.log$/.test(n)).sort()
+    .flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').split('\n'))
+    .flatMap((l) => { try { const j = JSON.parse(l) as { msg?: unknown; ts?: unknown }; return typeof j.msg === 'string' && Date.parse(String(j.ts ?? '')) >= since ? [j.msg] : [] } catch { return [] } })
+    .filter((m) => /^gateway: /.test(m) && /wait|held|again|asked of the cloud companion|handed the call back/.test(m))
+}
+
 let base = ''
 const started: number[] = []
 let companion: Companion | null = null
@@ -77,13 +88,14 @@ describe.skipIf(!BUN && !BINARY)("standalone daemon: a plugin job's call while t
     const r = await rig({ base, started, name: 'clb', backup: true, takeoverMs: QUIET_MS, follower: refuse })
     try {
       await companionLeads(r, companion!, 'clb-box')
+      const t0 = Date.now()
       for (const op of ['task_create', 'task_update']) {
-        const t0 = Date.now()
-        const { at, reply } = await startGatewayCall(r.d.sock, r.jobSid, op).done
+        const { reply } = await startGatewayCall(r.d.sock, r.jobSid, op).done
         expect(reply, JSON.stringify(reply)).toMatchObject({ ok: false, error: { code: 'needs_leader', message: `${op} needs your Mac` } })
-        // At once: nothing waits for the Mac or for another leader to take it.
-        expect(at - t0).toBeLessThan(5_000)
       }
+      // At once: nothing waited for the Mac or for another leader to take it. A call that waited would
+      // say so in the daemon's log before its answer, and be handed to the follower again.
+      expect(waitedOrRelayed(r.d.dir, t0)).toEqual([])
       expect(r.followerAsked.map((m) => m.payload?.name)).toEqual(['task_create', 'task_update'])
       expect(r.followerAsked.every((m) => m.callerSid === 'external' && JSON.stringify(m.caller) === JSON.stringify(JOB))).toBe(true)
       // No gateway-request reached the companion's bridge for either call.

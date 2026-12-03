@@ -20,20 +20,28 @@ describe('the machine clocks through libc', () => {
   it.runIf(onBunLinux)('reads CLOCK_BOOTTIME on Linux: it matches /proc/uptime and never trails CLOCK_MONOTONIC', () => {
     const c = loadSystemClocks()
     expect(c?.kind).toBe('boottime')
-    // /proc/uptime is the kernel's boot time (sleep included), to 10 ms.
+    // /proc/uptime is the kernel's boot time (sleep included), cut to 10 ms. Read between two boot
+    // reads, so it lies between them however long the thread was held off in between.
+    const before = c!.boot()
     const uptime = parseFloat(fs.readFileSync('/proc/uptime', 'utf8')) * 1_000
-    expect(Math.abs(c!.boot() - uptime)).toBeLessThan(50)
+    const after = c!.boot()
+    expect(uptime).toBeGreaterThanOrEqual(before - 10)
+    expect(uptime).toBeLessThanOrEqual(after + 1)
     const m = c!.mono()
     expect(c!.boot()).toBeGreaterThanOrEqual(m - 1)
   })
 
   it.runIf(onBunLinux)('advances with real time and costs well under a microsecond a read (no event loop stall)', async () => {
     const c = loadSystemClocks()!
-    const b0 = c.boot(), p0 = performance.now()
-    // Real time passing is what is under test here: spin 60 ms of it.
+    // Real time passing is what is under test here: spin 60 ms of it. Each boot read sits between two
+    // reads of the runtime's clock, so the boot clock's advance lies between the inner and the outer
+    // span of those, however long the thread was held off between any two reads (1 ms for rounding).
+    const outer0 = performance.now(), b0 = c.boot(), inner0 = performance.now()
     for (const end = performance.now() + 60; performance.now() < end;) { /* spin */ }
-    const db = c.boot() - b0, dp = performance.now() - p0
-    expect(Math.abs(db - dp)).toBeLessThan(15)
+    const inner1 = performance.now(), b1 = c.boot(), outer1 = performance.now()
+    expect(b1 - b0).toBeGreaterThanOrEqual(inner1 - inner0 - 1)
+    expect(b1 - b0).toBeLessThanOrEqual(outer1 - outer0 + 1)
+    expect(inner1 - inner0).toBeGreaterThanOrEqual(60) // it did advance with real time
     // About what a native clock call of the runtime costs (process.hrtime), both timed per call on
     // this machine so a busy machine slows both alike: a read that stalls (a syscall that blocks, a
     // process spawned) is thousands of times more.

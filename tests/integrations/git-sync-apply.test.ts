@@ -16,6 +16,7 @@ import {
 } from '../../src/integrations/git-sync-apply.js';
 import { closeWrites, enterWrite, openWrites, renameGateState, setWriteGateOverdueListener } from '../../src/utils/write-gate.js';
 import { writeTextFile } from '../../src/utils/fs.js';
+import { eventually } from '../helpers/wall-clock-cures.js';
 import { execGitArgsRaw, execGitArgsStatus } from '../../src/integrations/git-sync.js';
 
 let repo: string;
@@ -370,15 +371,21 @@ describe('something untracked in the way is settled before anything is written',
 describe('the index lock', () => {
   it('stays fresh through a long single step, and the in-process latch is up while it is held', async () => {
     const target = targetCommit(() => put('keep.txt', 'keep v2\n'));
-    let during: { ageMs: number; inFlight: boolean } | null = null;
+    let during: { touched: boolean; inFlight: boolean } | null = null;
     const slow = hooked(async (args) => {
       if (args[0] !== 'hash-object') return;
-      await new Promise((r) => setTimeout(r, 2_500));
-      during = { ageMs: Date.now() - fs.statSync(at('.git/index.lock')).mtimeMs, inFlight: applyInFlight() };
+      // The step makes the lock look an hour old, as a sweep would judge it, and goes on only once the
+      // lock's own timer has touched it again: a lock left to go stale would hold this step forever
+      // (the test fails on its own timeout), where a wait of a fixed span says nothing under load.
+      const lock = at('.git/index.lock');
+      const hourAgo = new Date(Date.now() - 3_600_000);
+      fs.utimesSync(lock, hourAgo, hourAgo);
+      await eventually('the lock touched during the step', () => fs.statSync(lock).mtimeMs > hourAgo.getTime() + 1_000);
+      during = { touched: true, inFlight: applyInFlight() };
     });
 
     expect(await apply(target, undefined, slow)).toMatchObject({ status: 'applied' });
-    expect(during!.ageMs).toBeLessThan(1_500);
+    expect(during!.touched).toBe(true);
     expect(during!.inFlight).toBe(true);
     expect(applyInFlight()).toBe(false);
     expect(fs.existsSync(at('.git/index.lock'))).toBe(false);

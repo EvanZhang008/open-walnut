@@ -3,7 +3,8 @@
  * dir with N live fake CLIs that take 1.5 s to exit after SIGINT (as the real CLI's cleanup and
  * SessionEnd hooks do). stopInProcessDaemon must wait for them (their exit, never cut short) without
  * holding this process's event loop (the reap's waits are timers: A3b, 2026-11-21). Prints one JSON
- * line: the stop's wall time, the longest lateness of a 5 ms interval while it ran, the CLIs left.
+ * line: the stop's wall time, how many rounds of a 5 ms interval ran while a CLI that had its SIGINT
+ * was still exiting (a reap that held the loop lets none run then), the CLIs left.
  * MACHINE SAFETY: a temp root only; only the runtime signals, and only the groups it started.
  */
 import fs from 'node:fs'
@@ -26,7 +27,7 @@ while [ $# -gt 0 ]; do
 done
 echo "{\\"type\\":\\"system\\",\\"subtype\\":\\"init\\",\\"session_id\\":\\"$sid\\",\\"model\\":\\"fake\\",\\"tools\\":[]}"
 bg=
-on_int() { kill $bg 2>/dev/null; sleep 1.5; exit 0; }
+on_int() { kill $bg 2>/dev/null; : > "${path.join(ROOT, 'int-')}$$"; sleep 1.5; exit 0; }
 trap on_int INT
 while :; do sleep 1 & bg=$!; wait $bg; done
 `, { mode: 0o755 })
@@ -49,12 +50,16 @@ for (let i = 0; i < N; i++) {
 disconnectAllDaemons()
 await new Promise((r) => setTimeout(r, 500))
 
-let last = performance.now()
-let maxLate = 0
-const tick = setInterval(() => { const now = performance.now(); maxLate = Math.max(maxLate, now - last - 5); last = now }, 5)
+// A round counts when some CLI has had its SIGINT (its marker is there) and still runs: the loop was
+// free in the middle of the reap's wait. A sync reap holds the loop from the signal to the last exit.
+let roundsInWait = 0
+const tick = setInterval(() => {
+  const signalled = fs.readdirSync(ROOT).filter((n) => n.startsWith('int-')).map((n) => Number(n.slice(4)))
+  if (signalled.some(alive)) roundsInWait++
+}, 5)
 const a = performance.now()
 const code = await stopInProcessDaemon('test')
 const stopMs = Math.round(performance.now() - a)
 await new Promise((r) => setTimeout(r, 30))
 clearInterval(tick)
-console.log(JSON.stringify({ code, stopMs, maxLateMs: Math.round(maxLate), started: pids.length, aliveAfter: pids.filter(alive).length }))
+console.log(JSON.stringify({ code, stopMs, roundsInWait, started: pids.length, aliveAfter: pids.filter(alive).length }))

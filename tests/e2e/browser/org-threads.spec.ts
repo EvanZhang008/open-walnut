@@ -771,14 +771,17 @@ test('Snooze puts a thread aside in its Snoozed section until its time; it comes
   const picked = Date.now()
   await menu.getByRole('button', { name: '2h', exact: true }).click()
   await expect(menu).toHaveCount(0)
+  // The menu is gone, so the pick was handled: its time (the click's own Date.now() + 2h) lies
+  // between these two readings of the same clock, however long the click took on a busy machine.
+  const handled = Date.now()
   await expect(c1).toHaveCount(0)
   const toggle = page.getByTestId('org-threads-snoozed')
   await expect(toggle).toHaveText(/^1 snoozed/)
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect.poll(async () => (await stored('th-00000000c001'))?.snoozed?.by, { timeout: 15_000 }).toBe('human')
   const until = Date.parse((await stored('th-00000000c001'))!.snoozed!.until)
-  expect(until - picked).toBeGreaterThan(2 * 3_600_000 - 60_000)
-  expect(until - picked).toBeLessThan(2 * 3_600_000 + 60_000)
+  expect(until).toBeGreaterThanOrEqual(picked + 2 * 3_600_000)
+  expect(until).toBeLessThanOrEqual(handled + 2 * 3_600_000)
 
   // The section opens, collapsed by default, and says when it comes back.
   await toggle.click()

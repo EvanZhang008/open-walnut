@@ -4,8 +4,8 @@
  *
  * On a server that keeps answers under his messages (org/thread-answers.ts reads the session's
  * transcript a moment after each turn), the write of the reply's card lines once came after that
- * read. Here the read is slow: every transcript read hangs for thirty seconds, as a busy host's
- * does. The turn ends with the event the runner emits; the status question the turn-complete hook
+ * read. Here the read is slow: every transcript read hangs past the test's end (released then), as
+ * a busy host's does. The turn ends with the event the runner emits; the status question the turn-complete hook
  * arms five seconds later must find the line written (the thread titled and answered) and leave the
  * thread out, while the answers read is still on its way and the reply is not under his message yet.
  * The isolated server, which has no answers job at all: tests/e2e/reply-card-real-flow.test.ts.
@@ -15,6 +15,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { eventually } from '../helpers/wall-clock-cures.js'
 
 /** How long every transcript read hangs (0: not at all), how many reads waited, and the way to let them go (the test's end). */
 const slow = vi.hoisted(() => ({ ms: 0, waited: 0, release: [] as Array<() => void> }))
@@ -53,7 +54,8 @@ import { settleStatusQuestion, STATUS_SETTLE_MS } from '../../src/core/sessions/
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000510aa'
-const READ_HANGS_MS = 30_000
+/** Past the test's own timeout: only a question that did not wait for the read can come (afterAll lets the reads go). */
+const READ_HANGS_MS = 600_000
 let base = ''
 let taskId = ''
 const asked: Array<{ prompt: string; at: number; threads: OrgThread[]; readsWaiting: number }> = []
@@ -94,7 +96,7 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('an answers read that takes thirty seconds: the line is written and noted before the turn\'s status question', () => {
+describe('an answers read that hangs: the line is written and noted before the turn\'s status question', () => {
   it('the thread is titled and answered from the line, and left out of the question, while the read still runs', async () => {
     // This server keeps answers: the job that reads the transcript after each turn is running.
     expect(IS_EPHEMERAL).toBe(false)
@@ -119,11 +121,12 @@ describe('an answers read that takes thirty seconds: the line is written and not
     const endedAt = Date.now()
     bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, taskId, turnGen: 1, result: reply, isError: false, totalCost: 0.01, costDelta: 0.01, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
 
-    await vi.waitFor(() => { expect(asked).toHaveLength(1) }, { timeout: 15_000, interval: 100 })
+    // No deadline of its own: a question held by the read never comes, and the test's timeout says so.
+    await eventually('the status question', () => asked.length === 1)
     const q = asked[0]
-    // The question the hook armed, at its usual time: the slow read did not hold it.
+    // The question the hook armed, at its usual time: it came while the read still hangs, so the
+    // slow read did not hold it.
     expect(q.at - endedAt).toBeGreaterThanOrEqual(STATUS_SETTLE_MS - 250)
-    expect(q.at - endedAt).toBeLessThan(STATUS_SETTLE_MS + 4_000)
     // The answers read started and still hangs: the reply is not under his message.
     expect(q.readsWaiting).toBeGreaterThan(0)
     const t = q.threads.find((x) => x.id === thread)!

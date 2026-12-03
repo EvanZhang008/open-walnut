@@ -39,6 +39,12 @@ const IDS = ['mrpl0000-0001', 'mrpl0000-0002', 'mrpl0000-0003', 'mrpl0000-0004']
 const [, , T_DIES, T_HANGS] = IDS
 
 const BUN: string | undefined = testBun()
+/**
+ * The wait for a check the daemon's own clock must make: as long as the test runs, its own timeout
+ * catching one that never comes. How soon each comes is read off the schedule the daemon reports
+ * (`nextRunAtMs`), which load does not move, never off a span of wall clock a busy machine outlasts.
+ */
+const UNTIL_IT_COMES = Infinity
 
 type Ev = Record<string, any> & { at: number }
 interface Daemon { proc: ChildProcess; dir: string; port: number; pid: number; readyAt: number }
@@ -157,14 +163,16 @@ describe.skipIf(!BUN)('latest trigger check replayed on the real standalone daem
     setMode(T_DIES, 'die')
     d = await spawnDaemon(d.dir)
   }
-  /** One replayed checked event per trigger, each within 2 s of the reply: not the next scheduled run. */
-  async function replays(server: FakeServer, ids: string[], repliedAt: number): Promise<Map<string, Ev>> {
+  /**
+   * One replayed checked event per trigger, sent with the reply that asked for it, not at the next
+   * scheduled run: a hello behind the reply orders everything the daemon sent before it, and the
+   * replays are all there by its answer.
+   */
+  async function replays(server: FakeServer, ids: string[]): Promise<Map<string, Ev>> {
+    await server.cmd({ cmd: 'hello' })
     const out = new Map<string, Ev>()
-    await waitFor(() => {
-      for (const id of ids) { const r = server.checks(id, (e) => e.replay === true).at(-1); if (r) out.set(id, r) }
-      return out.size === ids.length
-    }, 2_000, `replayed checks of ${ids.join(', ')}`)
-    for (const r of out.values()) expect(r.at - repliedAt).toBeLessThan(2_000)
+    for (const id of ids) { const r = server.checks(id, (e) => e.replay === true).at(-1); if (r) out.set(id, r) }
+    expect([...out.keys()], `replayed checks of ${ids.join(', ')}`).toEqual(ids)
     return out
   }
 
@@ -196,14 +204,14 @@ describe.skipIf(!BUN)('latest trigger check replayed on the real standalone daem
 
   it('checks keep running through a long absence, and only the probe that asks gets the latest of each, at once', async () => {
     // The first scheduled run of each, while the server listens.
-    await waitFor(() => IDS.every((id) => s.checks(id, (e) => e.outcome === 'quiet' && e.replay !== true).length > 0), 20_000, 'a first check of each')
+    await waitFor(() => IDS.every((id) => s.checks(id, (e) => e.outcome === 'quiet' && e.replay !== true).length > 0), UNTIL_IT_COMES, 'a first check of each')
     await s.close()
     const goneAt = Date.now()
     const before = new Map(IDS.map((id) => [id, runsOf(id)]))
     // Nobody listens for two full cycles: each check still runs on the daemon's own clock.
-    await waitFor(() => IDS.every((id) => runsOf(id) > before.get(id)! + 1), 2 * EVERY_MS + TICK_MS + 10_000, 'two checks of each while the server is away')
+    await waitFor(() => IDS.every((id) => runsOf(id) > before.get(id)! + 1), UNTIL_IT_COMES, 'two checks of each while the server is away')
     // The second one ended at least one interval after the server left, and is kept as the latest.
-    await waitFor(() => IDS.every((id) => (stateNow(id).lastCheck?.atMs ?? 0) > goneAt + EVERY_MS), 5_000, 'the latest check of each kept in its state')
+    await waitFor(() => IDS.every((id) => (stateNow(id).lastCheck?.atMs ?? 0) > goneAt + EVERY_MS), UNTIL_IT_COMES, 'the latest check of each kept in its state')
     const replayed = (srv: FakeServer) => srv.events.filter((e) => e.ev === 'trigger.checked' && e.replay === true)
 
     // An older server of this Walnut comes back first: its probe asks for no replay and gets
@@ -218,7 +226,7 @@ describe.skipIf(!BUN)('latest trigger check replayed on the real standalone daem
     await s.cmd({ cmd: 'hello' })
     const reply = await s.cmd({ cmd: 'triggers.configure', probe: true, hash: 'ph-1', home: HOME, replayChecks: true })
     expect(reply).toMatchObject({ ok: true, applied: true, held: true, count: 4 })
-    const got = await replays(s, IDS, Date.now())
+    const got = await replays(s, IDS)
     for (const id of IDS) {
       const r = got.get(id)!
       expect(r, id).toMatchObject({ outcome: 'quiet', reason: 'fire-false', consecutiveErrors: 0, durationMs: expect.any(Number) })
@@ -242,7 +250,7 @@ describe.skipIf(!BUN)('latest trigger check replayed on the real standalone daem
     d = await spawnDaemon(d.dir)
     s = await FakeServer.connect(d.port)
     expect(await s.cmd(push())).toMatchObject({ ok: true, applied: true, count: 4 })
-    const got = await replays(s, IDS, Date.now())
+    const got = await replays(s, IDS)
     for (const id of IDS) {
       const r = got.get(id)!
       expect(r, id).toMatchObject({ outcome: 'quiet', consecutiveErrors: 0 })
@@ -252,33 +260,42 @@ describe.skipIf(!BUN)('latest trigger check replayed on the real standalone daem
       expect(r.nextRunAtMs).toBeLessThanOrEqual(d.readyAt + EVERY_MS)
     }
     // No triggers.run: the restarted daemon's own clock checks each again within one interval.
-    await waitFor(() => IDS.every((id) => s.checks(id, (e) => e.replay !== true && e.atMs >= d.readyAt).length > 0), EVERY_MS + 10_000, 'a check of each after the restart')
+    await waitFor(() => IDS.every((id) => s.checks(id, (e) => e.replay !== true && e.atMs >= d.readyAt).length > 0), UNTIL_IT_COMES, 'a check of each after the restart')
     for (const id of IDS) {
       const first = s.checks(id, (e) => e.replay !== true && e.atMs >= d.readyAt)[0]
       expect(first, id).toMatchObject({ outcome: 'quiet' })
-      expect(first.at - d.readyAt, `${id}: first check after the restart`).toBeLessThanOrEqual(EVERY_MS + 2_000)
+      // The run this daemon scheduled at its boot (within one interval of it, above), not a later one.
+      expect(first.atMs, `${id}: first check after the restart`).toBeGreaterThanOrEqual(got.get(id)!.nextRunAtMs)
+      expect(first.nextRunAtMs - first.atMs, `${id}: then the normal interval`).toBe(EVERY_MS)
     }
   }, 60_000)
 
   it('a check that dies mid-run is kept as the latest error, and the next scheduled run succeeds', async () => {
     const from = s.events.length
     setMode(T_DIES, 'die')
-    const failed = await waitFor(() => s.events.slice(from).find((e) => e.ev === 'trigger.checked' && e.id === T_DIES && e.outcome === 'error'), EVERY_MS + TICK_MS + 10_000, 'the failed check')
+    const failed = await waitFor(() => s.events.slice(from).find((e) => e.ev === 'trigger.checked' && e.id === T_DIES && e.outcome === 'error'), UNTIL_IT_COMES, 'the failed check')
     expect(failed.consecutiveErrors).toBeGreaterThanOrEqual(1)
     expect(stateOf(T_DIES).lastCheck, 'the failure is the latest check').toMatchObject({ type: 'trigger.checked', id: T_DIES, outcome: 'error', error: expect.any(String), atMs: failed.atMs })
     setMode(T_DIES, null)
-    const healed = await waitFor(() => s.checks(T_DIES, (e) => e.replay !== true && e.atMs > failed.atMs).find((e) => e.outcome === 'quiet'), EVERY_MS + TICK_MS + 10_000, 'the next check')
+    const healed = await waitFor(() => s.checks(T_DIES, (e) => e.replay !== true && e.atMs > failed.atMs).find((e) => e.outcome === 'quiet'), UNTIL_IT_COMES, 'the next check')
     expect(healed.consecutiveErrors).toBe(0)
-    expect(healed.at - failed.at, 'not wedged: the very next scheduled run').toBeLessThanOrEqual(EVERY_MS + TICK_MS + 2_000)
+    // Not wedged: the very next scheduled run. The failure scheduled it one interval on (no backoff
+    // after one failure), and no run of it came between.
+    expect(failed.nextRunAtMs - failed.atMs, 'the failure keeps the normal interval').toBe(EVERY_MS)
+    expect(healed.atMs).toBeGreaterThanOrEqual(failed.nextRunAtMs)
+    expect(s.checks(T_DIES, (e) => e.replay !== true && e.atMs > failed.atMs && e.atMs < healed.atMs), 'no run between').toEqual([])
     // The other watches never stopped meanwhile.
-    await waitFor(() => IDS.filter((x) => x !== T_DIES).every((id) => s.checks(id, (e) => e.replay !== true && e.atMs > failed.atMs).length > 0), EVERY_MS + TICK_MS + 5_000, 'the other watches checking on')
+    await waitFor(() => IDS.filter((x) => x !== T_DIES).every((id) => s.checks(id, (e) => e.replay !== true && e.atMs > failed.atMs).length > 0), UNTIL_IT_COMES, 'the other watches checking on')
     // The quiet run replaced the error as the latest, and a probe replays that.
     expect(stateOf(T_DIES).lastCheck).toMatchObject({ outcome: 'quiet', atMs: healed.atMs, consecutiveErrors: 0 })
     const mark = s.events.length
     expect(await s.cmd({ cmd: 'triggers.configure', probe: true, hash: 'ph-1', home: HOME, replayChecks: true })).toMatchObject({ ok: true, held: true })
     // Reports no server is known to have read yet go first, oldest first (trigger-unsent-checks.ts); the latest comes last.
     const replayed = () => s.events.slice(mark).filter((e) => e.ev === 'trigger.checked' && e.id === T_DIES && e.replay === true)
-    const r = await waitFor(() => replayed().find((e) => e.atMs >= healed.atMs), 2_000, 'the replayed check')
+    // Sent with the reply (a hello behind it orders what came before), not at the next scheduled run.
+    await s.cmd({ cmd: 'hello' })
+    const r = replayed().find((e) => e.atMs >= healed.atMs)!
+    expect(r, 'the replayed check').toBeDefined()
     expect(replayed().at(-1)!.atMs, 'the latest goes last').toBe(r.atMs)
     expect(r.outcome).toBe('quiet')
   }, 90_000)
@@ -288,28 +305,30 @@ describe.skipIf(!BUN)('latest trigger check replayed on the real standalone daem
     const hangLog = path.join(d.dir, `hang-${T_HANGS}.log`)
     fs.rmSync(hangLog, { force: true })
     setMode(T_HANGS, 'hang')
-    await waitFor(() => fs.existsSync(hangLog), EVERY_MS + TICK_MS + 10_000, 'the long check to start')
+    await waitFor(() => fs.existsSync(hangLog), UNTIL_IT_COMES, 'the long check to start')
     await s.close()
     await stopDaemon(d)
     setMode(T_HANGS, null)
     d = await spawnDaemon(d.dir)
     s = await FakeServer.connect(d.port)
     expect(await s.cmd({ cmd: 'triggers.configure', probe: true, hash: 'ph-1', home: HOME, replayChecks: true })).toMatchObject({ ok: true, held: true, count: 4 })
-    const got = await replays(s, [T_HANGS], Date.now())
+    const got = await replays(s, [T_HANGS])
     const r = got.get(T_HANGS)!
     // A finished check (the one before the cut, or the cut one if the stop let it end), never a half one.
     expect(r).toMatchObject({ outcome: 'quiet', reason: 'fire-false', consecutiveErrors: 0 })
     expect(r.atMs).toBeGreaterThanOrEqual(latest.atMs ?? 0)
     // The restarted daemon's own clock checks it again, within one interval.
-    const next = await waitFor(() => s.checks(T_HANGS, (e) => e.replay !== true && e.atMs >= d.readyAt)[0], EVERY_MS + 10_000, 'the check after the restart')
+    // Scheduled by this boot within one interval of it, and the run that came is that one.
+    expect(r.nextRunAtMs).toBeLessThanOrEqual(d.readyAt + EVERY_MS)
+    const next = await waitFor(() => s.checks(T_HANGS, (e) => e.replay !== true && e.atMs >= d.readyAt)[0], UNTIL_IT_COMES, 'the check after the restart')
     expect(next).toMatchObject({ outcome: 'quiet', consecutiveErrors: 0 })
-    expect(next.at - d.readyAt).toBeLessThanOrEqual(EVERY_MS + 2_000)
+    expect(next.atMs).toBeGreaterThanOrEqual(r.nextRunAtMs)
   }, 90_000)
 
   it('failures in a row while the server is away put a check on the long backoff; a reconnect that asks runs it again within one interval', async () => {
     // Five failures counted already; the boot keeps the count, and its own run fails once more.
     await restartFailing(MAX_ERRORS)
-    await waitFor(() => stateNow(T_DIES).consecutiveErrors === MAX_ERRORS + 1, 2 * EVERY_MS + TICK_MS + 5_000, 'the failed check after the boot')
+    await waitFor(() => stateNow(T_DIES).consecutiveErrors === MAX_ERRORS + 1, UNTIL_IT_COMES, 'the failed check after the boot')
     const failed = stateOf(T_DIES).lastCheck
     expect(failed, 'kept as the latest check').toMatchObject({ type: 'trigger.checked', id: T_DIES, outcome: 'error', consecutiveErrors: MAX_ERRORS + 1 })
     expect(failed.nextRunAtMs - failed.atMs, 'on the long backoff').toBeGreaterThanOrEqual(BACKOFF_MS - 1_000)
@@ -318,14 +337,16 @@ describe.skipIf(!BUN)('latest trigger check replayed on the real standalone daem
     s = await FakeServer.connect(d.port)
     expect(await s.cmd(push())).toMatchObject({ ok: true, applied: true, count: 4 })
     const repliedAt = Date.now()
-    const r = (await replays(s, [T_DIES], repliedAt)).get(T_DIES)!
+    const r = (await replays(s, [T_DIES])).get(T_DIES)!
     expect(r).toMatchObject({ outcome: 'error', consecutiveErrors: MAX_ERRORS + 1, atMs: failed.atMs })
     // Not the backoff's run in 5 minutes: the next run is pulled into this interval.
     expect(r.nextRunAtMs).toBeLessThanOrEqual(repliedAt + EVERY_MS)
     // No triggers.run: the daemon's own clock runs it, and it succeeds.
-    const healed = await waitFor(() => s.checks(T_DIES, (e) => e.replay !== true && e.atMs > failed.atMs)[0], EVERY_MS + 10_000, 'the check after the reconnect')
+    const healed = await waitFor(() => s.checks(T_DIES, (e) => e.replay !== true && e.atMs > failed.atMs)[0], UNTIL_IT_COMES, 'the check after the reconnect')
     expect(healed).toMatchObject({ outcome: 'quiet', consecutiveErrors: 0 })
-    expect(healed.at - repliedAt, 'within one interval of the reconnect').toBeLessThanOrEqual(EVERY_MS + 2_000)
+    // Within one interval of the reconnect: the run the reconnect pulled in (its schedule, above), not
+    // the backoff's, which would come only past the test's own timeout.
+    expect(healed.atMs, 'the pulled-in run').toBeGreaterThanOrEqual(r.nextRunAtMs)
   }, 90_000)
 
   it('a pause and resume (a set without it, then with it) gives a failing check a fresh count; a boot does not', async () => {
@@ -333,16 +354,17 @@ describe.skipIf(!BUN)('latest trigger check replayed on the real standalone daem
     s = await FakeServer.connect(d.port)
     expect(await s.cmd(push())).toMatchObject({ ok: true, applied: true, count: 4 })
     // The boot kept the five: the first run here counts on from them.
-    const kept = await waitFor(() => s.checks(T_DIES, (e) => e.replay !== true && e.outcome === 'error')[0], 2 * EVERY_MS + TICK_MS + 5_000, 'the failed check after the boot')
+    const kept = await waitFor(() => s.checks(T_DIES, (e) => e.replay !== true && e.outcome === 'error')[0], UNTIL_IT_COMES, 'the failed check after the boot')
     expect(kept.consecutiveErrors).toBeGreaterThan(MAX_ERRORS)
     // Paused: the server's set leaves it out. Resumed: the set carries it again.
     const paused = { ...set(), triggers: set().triggers.filter((t) => t.id !== T_DIES) }
     expect(await s.cmd({ cmd: 'triggers.configure', config: paused, home: HOME, pushHash: 'ph-paused', replayChecks: true })).toMatchObject({ ok: true, count: 3 })
     const resumedAt = Date.now()
     expect(await s.cmd(push())).toMatchObject({ ok: true, applied: true, count: 4 })
-    const first = await waitFor(() => s.checks(T_DIES, (e) => e.replay !== true && e.atMs > resumedAt)[0], EVERY_MS + 10_000, 'the first check after the resume')
+    const first = await waitFor(() => s.checks(T_DIES, (e) => e.replay !== true && e.atMs > resumedAt)[0], UNTIL_IT_COMES, 'the first check after the resume')
     expect(first, 'a fresh count, not the old one plus one').toMatchObject({ outcome: 'error', consecutiveErrors: 1 })
-    expect(first.nextRunAtMs - first.atMs, 'so the normal interval, not the backoff').toBeLessThanOrEqual(EVERY_MS + 1_000)
+    // Both from one reading of the daemon's clock (atMs, then atMs plus its cadence): no wall clock between.
+    expect(first.nextRunAtMs - first.atMs, 'so the normal interval, not the backoff').toBe(EVERY_MS)
     setMode(T_DIES, null)
   }, 90_000)
 })

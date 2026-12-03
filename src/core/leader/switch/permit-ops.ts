@@ -95,21 +95,25 @@ export const PROPOSE_WAIT_MS = 3_000
  * whose current way does not answer (a link that opens only once this server leads, a relay with nothing parked)
  * is still heard on another within the same wait.
  */
-export async function readStanding(h: PermitHandle, waitMs = READ_WAIT_MS, expected = h.places.length): Promise<{ standing: PermitRecord | null | undefined; answered: number; replies: PermitReply[]; absent: string[] }> {
+export async function readStanding(h: PermitHandle, waitMs = READ_WAIT_MS, expected = h.places.length): Promise<{ standing: PermitRecord | null | undefined; answered: number; replies: PermitReply[]; absent: string[]; ended: ReadEnd }> {
   const t0 = Date.now()
   h.client.read()
   // `absent`: reached, and no witness there (it never answers this read); every other one that did not answer was not reached.
   const absent = (): string[] => { const got = new Set(h.client.readBack().map((r) => r.witness)); return h.absentSince(t0).filter((w) => !got.has(w)) }
   const deadline = Date.now() + waitMs
   let askAt = waitMs > READ_WAIT_MS ? t0 + READ_WAIT_MS : Infinity
+  let by: ReadEnd['by'] = 'deadline'
   while (Date.now() < deadline) {
     await tick(20)
-    if (h.client.readBack().length + absent().length >= expected) break
+    if (h.client.readBack().length + absent().length >= expected) { by = 'answers'; break }
     if (Date.now() >= askAt && deadline - Date.now() > 200) { h.client.askWitnessesAgain(absent()); askAt = Date.now() + READ_WAIT_MS }
   }
   const replies = h.client.readBack()
-  return { standing: h.client.standing(), answered: replies.length, replies, absent: absent() }
+  return { standing: h.client.standing(), answered: replies.length, replies, absent: absent(), ended: { by, waitMs } }
 }
+
+/** How a read ended: every witness it waited for answered, or its wait (`waitMs`, the one it held) ran out first. */
+export interface ReadEnd { by: 'answers' | 'deadline'; waitMs: number }
 
 export type ProposeResult =
   | { outcome: 'chosen'; record: PermitRecord }

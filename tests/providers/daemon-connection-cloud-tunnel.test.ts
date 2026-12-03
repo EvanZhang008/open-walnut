@@ -439,13 +439,26 @@ describe('the liveness probe (a read that went quiet asks the link)', () => {
       dproxy.setMode('slow', { delayMs: 20, bytesPerSec: 96 * 1024 })
       const read = direct.send('fs.read', { path: file })
       await new Promise((r) => setTimeout(r, 300))
-      // The reply's bytes answer the probe; its pong comes after the reply.
-      const probedAt = Date.now()
-      expect(await direct.probeLiveness(300)).toBe(true)
-      expect((await read).ok).toBe(true)
-      await new Promise((r) => setTimeout(r, 500))
-      expect(Date.now() - probedAt).toBeGreaterThan(1_500) // the pong did wait (else this pins nothing)
-      expect(direct.roundTripMs).toBeLessThan(1_000)
+      // Every pong timed while the reply streams, and every round trip taken from one.
+      const timing = direct as unknown as { noteRoundTrip(ms: number, queued: boolean): void; recordRoundTrip(ms: number): void }
+      const notes = vi.spyOn(timing, 'noteRoundTrip')
+      const kept = vi.spyOn(timing, 'recordRoundTrip')
+      try {
+        // The reply's bytes answer the probe; its pong comes after the reply.
+        const probedAt = Date.now()
+        expect(await direct.probeLiveness(300)).toBe(true)
+        expect((await read).ok).toBe(true)
+        await new Promise((r) => setTimeout(r, 500))
+        expect(Date.now() - probedAt).toBeGreaterThan(1_500) // the pong did wait (else this pins nothing)
+        // That pong came with the reply's bytes heard since its ping: timed as queued, and its wait
+        // was never kept as the link's round trip (which a probe's deadline scales with).
+        const queued = notes.mock.calls.filter(([, q]) => q).map(([ms]) => ms)
+        expect(queued.length, 'a pong timed behind the reply').toBeGreaterThan(0)
+        expect(kept.mock.calls.map(([ms]) => ms).filter((ms) => queued.includes(ms))).toEqual([])
+      } finally {
+        notes.mockRestore()
+        kept.mockRestore()
+      }
       expect(direct.probeDeadlineMs(3_000)).toBe(3_000)
       // With the link idle, a late pong is the link's own and is still measured.
       dproxy.setMode('slow', { delayMs: 800, bytesPerSec: 1e9 })

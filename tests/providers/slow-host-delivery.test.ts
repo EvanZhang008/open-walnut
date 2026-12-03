@@ -15,6 +15,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import { watchTimers } from '../helpers/wall-clock-cures.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-slow-host'));
 
@@ -37,14 +38,24 @@ let events: BusEvent[] = [];
 const access = () => runner as unknown as Access;
 const START_TIMEOUT = 'daemon command timeout: start (30000ms) [traceId=d324a031]';
 
+/** Waits for an event that must come, with no deadline of its own (the test's timeout catches a hang). */
 async function until<T>(read: () => T | undefined, what: string): Promise<T> {
-  const deadline = Date.now() + 5_000;
+  void what;
   for (;;) {
     const v = read();
     if (v !== undefined) return v;
-    if (Date.now() > deadline) throw new Error(`${what} never happened`);
     await new Promise((r) => setTimeout(r, 10));
   }
+}
+
+/** The settle's clock: its timer's delay (which load never changes) and the next try it named. */
+async function armedClock(sid: string, delayMs: number, settle: () => Promise<void>): Promise<{ armed: number; at?: number }> {
+  const clock = watchTimers(delayMs);
+  try {
+    await settle();
+    await until(() => access().slowHostRetries.get(sid)?.timer, 'the clock');
+    return { armed: clock.armed(), at: access().slowHostRetries.get(sid)?.at };
+  } finally { clock.stop(); }
 }
 const named = (name: string) => events.filter((e) => e.name === name);
 
@@ -70,7 +81,8 @@ describe('a session start the host did not answer in time', () => {
     const sid = 'slow-start-sid';
     const row = await enqueueMessage(sid, 'why is Slack empty?');
     const before = Date.now();
-    access().settleResumeFailure(sid, await markProcessing(sid), new Error(START_TIMEOUT));
+    const msgs = await markProcessing(sid);
+    const clock = await armedClock(sid, 15_000, async () => { access().settleResumeFailure(sid, msgs, new Error(START_TIMEOUT)); });
 
     const held = await until(() => named(EventNames.SESSION_DELIVERY_HELD)[0], 'delivery-held');
     const d = held.data as { messageIds: string[]; reason: string; retryAt?: string };
@@ -79,7 +91,9 @@ describe('a session start the host did not answer in time', () => {
     expect(d.reason).not.toMatch(/daemon|timeout|traceId/i);
     const at = Date.parse(d.retryAt ?? '');
     expect(at - before).toBeGreaterThanOrEqual(14_000);
-    expect(at - before).toBeLessThan(20_000);
+    // The next try it names is the one its clock was armed for: a 15 s timer, the first step.
+    expect(clock.armed).toBe(1);
+    expect(at).toBe(clock.at);
 
     // Never a bare "Send failed" while the row still waits.
     expect(named(EventNames.SESSION_BATCH_FAILED)).toHaveLength(0);
@@ -106,11 +120,15 @@ describe('a session start the host did not answer in time', () => {
 
     // The next try times out too: the clock doubles.
     vi.useRealTimers();
-    access().settleResumeFailure(sid, await markProcessing(sid), new Error(START_TIMEOUT));
+    const msgs = await markProcessing(sid);
+    const before = Date.now();
+    const clock = await armedClock(sid, 30_000, async () => { access().settleResumeFailure(sid, msgs, new Error(START_TIMEOUT)); });
     const second = await until(() => named(EventNames.SESSION_DELIVERY_HELD)[1], 'second delivery-held');
-    const wait = Date.parse((second.data as { retryAt: string }).retryAt) - Date.now();
-    expect(wait).toBeGreaterThan(25_000);
-    expect(wait).toBeLessThanOrEqual(30_000);
+    const at = Date.parse((second.data as { retryAt: string }).retryAt);
+    expect(at - before).toBeGreaterThanOrEqual(30_000);
+    // Doubled: its clock was armed for 30 s, and the next try it names is that clock's.
+    expect(clock.armed).toBe(1);
+    expect(at).toBe(clock.at);
   });
 
   it('a message that goes in settles the clock', async () => {

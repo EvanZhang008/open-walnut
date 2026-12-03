@@ -105,16 +105,17 @@ describe.skipIf(!RUN)('a host-judged session\'s turns across a restart of its ho
     await h.c.restartReplica().catch(fail)
     await waitFor(async () => (await h.host('/judging')).live, 180_000, 'the Mac back on the restarted host\'s channel').catch(fail)
     await sleep(LINK_SETTLE_MS)
+    // Before the boot attach (held back BOOT_ATTACH_DELAY_MS): only the attach before the write can
+    // take the session. The runner attaching before the line (below) says it went first: once the
+    // boot attach holds the session, the attach before a write leaves it alone and says nothing.
     const from = Date.now()
-    // Well before the boot attach: only the attach before the write can take the session.
-    expect(from - restartAt, 'the send goes before the boot attach').toBeLessThan(BOOT_ATTACH_DELAY_MS)
     const sent = await gatewayCall(h.c, caller.sid, 'task_send', { to: target.task, text: LOCAL, expect_reply: false })
     expect(sent.ok, JSON.stringify(sent)).toBe(true)
     expect(logSince(h.c, from).some((l) => l.msg === HANDED && l.op === 'task_send' && l.callerSid === caller.sid), 'the daemon handed the same-host send to the host\'s server').toBe(true)
     // ...which wrote it into the CLI itself (not handed back to the Mac, whose send goes by the host's runner),
     // after its runner attached. (The log is written a moment after the answer.)
     await waitFor(() => hostServerLog(target.sid, from).some((l) => l.includes(DELIVERED_HERE)), 15_000, 'the host\'s server to say it delivered the send on this host').catch(fail)
-    await waitFor(() => hostServerLog(target.sid, from).some((l) => l.includes(WAITED) && l.includes('"attached":true')), 15_000, 'the runner to have attached before the line').catch(fail)
+    await waitFor(() => hostServerLog(target.sid, from).some((l) => l.includes(WAITED) && l.includes('"attached":true')), 15_000, 'the runner to have attached before the line (the send went before the boot attach)').catch(fail)
     await waitFor(async () => named(await channelEvents(target.sid), 'session:result', LOCAL).length > 0, 75_000, 'the turn end of the same-host send on the Mac').catch(fail)
     await untilFactsStill(h).catch(fail)
     expect(turnsWith(h.c, target.sid, LOCAL), 'turns on the host').toBe(1)

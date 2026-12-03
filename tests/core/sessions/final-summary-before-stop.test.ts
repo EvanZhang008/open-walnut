@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { eventually } from '../../helpers/wall-clock-cures.js'
 
 const { ownerStops } = vi.hoisted(() => ({
   ownerStops: [] as Array<{ sid: string; at: number }>,
@@ -226,10 +227,12 @@ describe('the last turn of a session that completed its own task', () => {
     await completeTask(task.id, { actorSid: sid })
     await vi.waitFor(() => expect(_pendingSelfCompleteStopsForTest()).toEqual([sid]))
 
-    const endedAt = Date.now()
+    // The start limit is ten minutes now: a stop that waited for a summary to start never comes, so
+    // only a stop that waited for none ends the wait (a hang fails on the test's own timeout).
+    __setFinalSummaryLimits({ startMs: 600_000, finishMs: 600_000 })
     await turnEnds(sid)
-    await vi.waitFor(() => expect(ownerStops.map((s) => s.sid)).toEqual([sid]))
-    expect(ownerStops[0].at - endedAt).toBeLessThan(250)
+    await eventually('the owner stop', () => ownerStops.length > 0, () => ownerStops)
+    expect(ownerStops.map((s) => s.sid)).toEqual([sid])
     expect(cli.asked).toEqual([])
   })
 

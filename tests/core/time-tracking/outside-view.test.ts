@@ -229,7 +229,9 @@ describe('foldOutsideTimeline', () => {
     const fold = foldOutsideTimeline([at(0), at(0)], LOCAL_ONLY);
     const block = fold.apps[0]!.blocks[0]!;
     const span = Date.parse(block.endTs) - Date.parse(block.startTs);
-    expect(block.ms).toBeLessThanOrEqual(span);
+    // Fixed records, no clock read: the span is the one 5 s record, and the block holds exactly that.
+    expect(span).toBe(5000);
+    expect(block.ms).toBe(span);
     expect(fold.apps[0]!.ms).toBe(10_000); // the TOTAL still counts both
   });
 

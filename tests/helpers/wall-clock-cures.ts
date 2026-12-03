@@ -9,6 +9,42 @@ import { existsSync, readFileSync } from 'node:fs'
 /** The real timer, taken as this module loads: a poll here still runs while a test fakes setTimeout or spies on it. */
 const realSetTimeout = globalThis.setTimeout
 
+/** Vitest's hooks, loaded only under vitest (never under Playwright, see above) and lazily, so a sync helper can use them. */
+type TestHooks = { onTestFinished: (fn: () => void) => void }
+let testHooks: TestHooks | null = null
+const loadTestHooks = (): Promise<TestHooks | null> => (process.env.VITEST ? import('vitest').then((m) => (testHooks = m), () => null) : Promise.resolve(null))
+void loadTestHooks()
+
+/**
+ * Runs `undo` when the running test ends, also when the test fails or hangs before its own `finally`
+ * (the patch would stay for the rest of the file). Outside vitest, or outside a test (a hook), it does
+ * nothing: the caller's own stop then is the only undo. `undo` must be safe to run twice.
+ */
+function atTestEnd(undo: () => void): void {
+  const register = (h: TestHooks | null) => { try { h?.onTestFinished(undo) } catch { /* not inside a test */ } }
+  if (testHooks) register(testHooks)
+  else void loadTestHooks().then(register)
+}
+
+/**
+ * Puts `wrapper` on globalThis.setTimeout in place of what is there; the returned undo puts that back,
+ * once, also at the test's end (atTestEnd). An undo whose wrapper is no longer on top (another patch went
+ * on after it) only turns it into a pass-through, so the later patch stays as it is.
+ */
+function patchSetTimeout(make: (original: typeof setTimeout, on: () => boolean) => typeof setTimeout): () => void {
+  const original = globalThis.setTimeout
+  let on = true
+  const wrapper = make(original, () => on)
+  globalThis.setTimeout = wrapper
+  const undo = () => {
+    if (!on) return
+    on = false
+    if (globalThis.setTimeout === wrapper) globalThis.setTimeout = original
+  }
+  atTestEnd(undo)
+  return undo
+}
+
 /** A promise that never settles: the wrong path waits on it, so a hang outlasts the test's own timeout. */
 export function never<T = never>(): Promise<T> {
   return new Promise<T>(() => { /* never settles */ })
@@ -119,36 +155,41 @@ export async function timePerCall(fn: () => unknown, runs = 3, spanMs = 20): Pro
  * gives arms its timer for that deadline; one that ignored it would arm its own default. The delay
  * says which, where a span of wall clock under load says neither
  * (`expect(delays).toContain(150)`, or `expect(Math.max(...delays)).toBeLessThanOrEqual(50)`).
+ * `from`: count only the timers armed once it holds (a stream's pace from its first picture on).
  */
-export async function timersArmed<T>(work: () => Promise<T>): Promise<{ outcome: PromiseSettledResult<T>; delays: number[] }> {
-  const { vi } = await import('vitest')
-  const spy = vi.spyOn(globalThis, 'setTimeout')
+export async function timersArmed<T>(work: () => Promise<T>, o: { from?: () => boolean } = {}): Promise<{ outcome: PromiseSettledResult<T>; delays: number[] }> {
+  const delays: number[] = []
+  const undo = patchSetTimeout((original, on) => ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (on() && (!o.from || o.from())) delays.push(Number(ms ?? 0))
+    return original(fn, ms, ...args)
+  }) as typeof setTimeout)
   try {
     const [outcome] = await Promise.allSettled([work()])
-    return { outcome, delays: spy.mock.calls.map(([, ms]) => Number(ms ?? 0)) }
+    return { outcome, delays: [...delays] }
   } finally {
-    spy.mockRestore()
+    undo()
   }
 }
 
 /**
- * Watches the timers armed with one delay (a deadline some path waits on) until `stop()`: how many
- * were armed, how many ran out, and how many were armed only after one had run out. Which path a
- * step took reads off them: answered before its deadline ran out (`fired() === 0`), or asks made one
- * after the other, each waiting its own deadline (`armedLate() > 0`).
+ * Watches the timers armed with one delay (a deadline some path waits on) until `stop()` (or the test's
+ * end): how many were armed, how many ran out, and how many were armed only after one had run out.
+ * Which path a step took reads off them: answered before its deadline ran out (`fired() === 0`), or
+ * asks made one after the other, each waiting its own deadline (`armedLate() > 0`).
+ * `match`: count only the timers it accepts (by their callback, say), where another part of the
+ * process arms timers of the same delay.
  */
-export function watchTimers(delayMs: number): { armed: () => number; fired: () => number; armedLate: () => number; stop: () => void } {
+export function watchTimers(delayMs: number, match?: (fn: (...a: unknown[]) => void) => boolean): { armed: () => number; fired: () => number; armedLate: () => number; stop: () => void } {
   let armed = 0
   let fired = 0
   let armedLate = 0
-  const original = globalThis.setTimeout
-  globalThis.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
-    if (ms !== delayMs) return original(fn, ms, ...args)
+  const stop = patchSetTimeout((original, on) => ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (!on() || ms !== delayMs || (match && !match(fn))) return original(fn, ms, ...args)
     armed++
     if (fired > 0) armedLate++
     return original((...a: unknown[]) => { fired++; fn(...a) }, ms, ...args)
-  }) as typeof setTimeout
-  return { armed: () => armed, fired: () => fired, armedLate: () => armedLate, stop: () => { globalThis.setTimeout = original } }
+  }) as typeof setTimeout)
+  return { armed: () => armed, fired: () => fired, armedLate: () => armedLate, stop }
 }
 
 /**
@@ -161,16 +202,13 @@ export function watchTimers(delayMs: number): { armed: () => number; fired: () =
  */
 export async function timersRanOut<T>(work: () => Promise<T>): Promise<{ outcome: PromiseSettledResult<T>; ranOut: number[] }> {
   const ranOut: number[] = []
-  const original = globalThis.setTimeout
-  let on = true
-  globalThis.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) =>
-    original((...a: unknown[]) => { if (on) ranOut.push(Number(ms ?? 0)); fn(...a) }, ms, ...args)) as typeof setTimeout
+  const undo = patchSetTimeout((original, on) => ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+    original((...a: unknown[]) => { if (on()) ranOut.push(Number(ms ?? 0)); fn(...a) }, ms, ...args)) as typeof setTimeout)
   try {
     const [outcome] = await Promise.allSettled([work()])
     return { outcome, ranOut: [...ranOut] }
   } finally {
-    on = false
-    globalThis.setTimeout = original
+    undo()
   }
 }
 
@@ -195,7 +233,8 @@ export type DaemonLogLine = Record<string, unknown> & { msg: string }
  * A session daemon's log lines (`daemon-*.log` in its dir) logged at or after `since` (its clock is
  * this machine's), parsed, in order, until the first one `until` matches; that line itself excluded.
  * Waits for it as long as the test runs (a line that never comes fails on the test's own timeout,
- * not on a span of wall clock), or up to `timeoutMs` when given. Needs real timers. The daemon writes its log in order, so once that line is there every
+ * not on a span of wall clock), or up to `timeoutMs` when given. It polls on the real timer, so it works
+ * while the test fakes setTimeout (a `timeoutMs` reads Date, which a fake clock may hold still). The daemon writes its log in order, so once that line is there every
  * line before it is too: a call that took the slow path (relayed, waited) logged it before its answer
  * (`expect(before.filter((l) => /waiting for/.test(l.msg))).toEqual([])`).
  */
@@ -216,7 +255,7 @@ export async function daemonLogUntil(dir: string, since: number, until: (l: Daem
     const at = seen.findIndex(until)
     if (at >= 0) return seen.slice(0, at)
     if (Date.now() > by) throw new Error(`daemonLogUntil: no matching line in ${dir} since ${new Date(since).toISOString()}; last: ${seen.slice(-5).map((l) => l.msg).join(' | ')}`)
-    await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => realSetTimeout(r, 50))
   }
 }
 
@@ -241,27 +280,63 @@ interface BrowserTarget { evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A)
  * timer on it (a push, a click's own render); a path that waited on a poll, a debounce or a fallback
  * check outlasts the test, which fails on its own timeout. The delays it changes are the ones the code
  * hands its timers, which load never changes, where a span of wall clock under load says nothing.
- * Timers armed before stay as they were; a reload drops it.
+ * The undo arms the timers stretched meanwhile again at their own delays (a timeout with what was left
+ * of it, an interval at its period), so the page runs on as it would have; the page's clearTimeout and
+ * clearInterval still reach them by their first ids. Timers armed before stay as they were; a reload drops it.
  */
 export async function stretchTimersOver(target: BrowserTarget, overMs: number): Promise<() => Promise<void>> {
   await target.evaluate((over: number) => {
-    type Stretch = { over: number }
+    type Fn = (...a: unknown[]) => void
+    type Stretched = { interval: boolean; fn: Fn; d: number; args: unknown[]; at: number }
+    type Stretch = { over: number; stretched: Map<number, Stretched>; alias: Map<number, number> }
     const w = window as unknown as { __wallClockStretch?: Stretch }
     if (!w.__wallClockStretch) {
-      const s: Stretch = { over: Infinity }
+      const s: Stretch = { over: Infinity, stretched: new Map(), alias: new Map() }
       w.__wallClockStretch = s
       const st = window.setTimeout.bind(window)
       const si = window.setInterval.bind(window)
-      const ms = (d: unknown) => (typeof d === 'number' && d > s.over ? 600_000 : d) as number | undefined
-      window.setTimeout = ((fn: TimerHandler, d?: number, ...a: unknown[]) => st(fn, ms(d), ...a)) as typeof window.setTimeout
-      window.setInterval = ((fn: TimerHandler, d?: number, ...a: unknown[]) => si(fn, ms(d), ...a)) as typeof window.setInterval
+      const ct = window.clearTimeout.bind(window)
+      const long = (d: unknown): d is number => typeof d === 'number' && d > s.over
+      window.setTimeout = ((fn: TimerHandler, d?: number, ...a: unknown[]) => {
+        if (!long(d)) return st(fn, d, ...a)
+        if (typeof fn !== 'function') return st(fn, 600_000, ...a)
+        const id: number = st(() => { s.stretched.delete(id); (fn as Fn)(...a) }, 600_000)
+        s.stretched.set(id, { interval: false, fn: fn as Fn, d, args: a, at: Date.now() })
+        return id
+      }) as typeof window.setTimeout
+      window.setInterval = ((fn: TimerHandler, d?: number, ...a: unknown[]) => {
+        if (!long(d)) return si(fn, d, ...a)
+        const id: number = si(fn, 600_000, ...a)
+        if (typeof fn === 'function') s.stretched.set(id, { interval: true, fn: fn as Fn, d, args: a, at: Date.now() })
+        return id
+      }) as typeof window.setInterval
+      const clear = (id?: number) => {
+        if (id === undefined) return ct(id)
+        s.stretched.delete(id)
+        const real = s.alias.get(id)
+        s.alias.delete(id)
+        ct(real ?? id)
+      }
+      window.clearTimeout = clear as typeof window.clearTimeout
+      window.clearInterval = clear as typeof window.clearInterval
     }
     w.__wallClockStretch.over = over
   }, overMs)
   return async () => {
     await target.evaluate(() => {
-      const s = (window as unknown as { __wallClockStretch?: { over: number } }).__wallClockStretch
-      if (s) s.over = Infinity
+      type Fn = (...a: unknown[]) => void
+      const s = (window as unknown as { __wallClockStretch?: { over: number; stretched: Map<number, { interval: boolean; fn: Fn; d: number; args: unknown[]; at: number }>; alias: Map<number, number> } }).__wallClockStretch
+      if (!s) return
+      s.over = Infinity
+      // The wrappers above pass these delays through now (over is Infinity), so these are the real timers.
+      for (const [id, t] of s.stretched) {
+        window.clearTimeout(id)
+        const real = t.interval
+          ? window.setInterval(t.fn, t.d, ...t.args)
+          : window.setTimeout(() => { s.alias.delete(id); t.fn(...t.args) }, Math.max(0, t.d - (Date.now() - t.at)))
+        s.alias.set(id, real)
+      }
+      s.stretched.clear()
     }, null).catch(() => undefined)
   }
 }

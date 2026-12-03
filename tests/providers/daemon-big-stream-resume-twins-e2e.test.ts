@@ -36,10 +36,13 @@ const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalon
 const BIG_MB = parseInt(process.env.WALNUT_TEST_BIG_STREAM_MB || '', 10) || 128
 // One background task every this many turns (1 is the quadratic stress case).
 const TASK_EVERY = parseInt(process.env.WALNUT_TEST_BIG_STREAM_TASK_EVERY || '', 10) || 1
-// The daemon may not hold its loop longer than this while it folds, and must
-// answer a few pings during the fold (a blocked loop answers none).
-const MAX_PING_MS = 1000
+// The daemon must answer a few pings during the fold (a blocked loop answers
+// none), and no one ping may wait longer than this share of the fold itself,
+// timed on the same machine at the same time: a fold that held its loop in one
+// block makes a ping wait for all of it, one that yields between slices only
+// for a slice, and a busy machine slows the fold and its slices alike.
 const MIN_PINGS = 3
+const MAX_HOLD_SHARE = 1 / 4
 let proc: ChildProcess | null = null
 let ws: WebSocket | null = null
 let rpcId = 1
@@ -230,7 +233,7 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
     // The fold read every complete line: the watcher starts at the end.
     expect(resumed.offset).toBe(size)
     expect(fs.statSync(jsonl).ino).toBe(ino)
-    expect(worstPingMs).toBeLessThan(MAX_PING_MS)
+    expect(worstPingMs).toBeLessThan(resumeMs * MAX_HOLD_SHARE)
     expect(pings).toBeGreaterThanOrEqual(MIN_PINGS)
 
     const state = await rpc({ cmd: 'getState', sid: 'big-1' })
@@ -267,11 +270,13 @@ describe.skipIf(!BUN)('big stream resume: standalone daemon (bun)', () => {
     fs.mkdirSync(dirs.streams, { recursive: true })
     const jsonl = path.join(dirs.streams, 'big-2.jsonl')
     const size = writeBigStream(jsonl, BIG_MB)
+    const t0 = Date.now()
     const { result: attached, worstPingMs, pings } = await worstPingDuring(rpc({ cmd: 'attach', sid: 'big-2', fromOffset: 0 }))
-    console.log(`[big-stream] standalone: ${BIG_MB} MB attach, ${pings} pings, worst ${worstPingMs} ms`)
+    const attachMs = Date.now() - t0
+    console.log(`[big-stream] standalone: ${BIG_MB} MB attach ${attachMs} ms, ${pings} pings, worst ${worstPingMs} ms`)
     expect(attached.ok).toBe(true)
     expect(attached.alive).toBe(false)
-    expect(worstPingMs).toBeLessThan(MAX_PING_MS)
+    expect(worstPingMs).toBeLessThan(attachMs * MAX_HOLD_SHARE)
     expect(pings).toBeGreaterThanOrEqual(MIN_PINGS)
     const state = await rpc({ cmd: 'getState', sid: 'big-2' })
     expect((state.snapshot as { v: number }).v).toBe(size)

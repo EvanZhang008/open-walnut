@@ -222,11 +222,12 @@ describe('the deploy queue', () => {
     expect(r.code, r.stderr).toBe(0)
     expect(deploys(f).find((d) => d.kind === 'start')!.at).toBeGreaterThanOrEqual(last + 3)
     await runnerGone(f)
-    // No restart for a long time: the build and the stop go at once, with no hold.
+    // No restart for a long time: the build and the stop go at once, with no hold. The gap is ten
+    // minutes, longer than the test may run, so a stop held for any of it would never come here; and a
+    // hold says so in the log before it waits.
     const g = fixture()
-    expect((await call(g, prebuild(6, 4)).done).code).toBe(0)
-    const [start, stop] = ['start', 'stop'].map((k) => deploys(g).find((d) => d.kind === k)!)
-    expect(stop.at - start.at).toBeLessThanOrEqual(3)
+    expect((await call(g, prebuild(600, 4)).done).code).toBe(0)
+    expect(deploys(g).map((d) => d.kind)).toEqual(expect.arrayContaining(['start', 'stop']))
     expect(logText(g)).not.toContain('the build is ready')
     await runnerGone(g)
   }, 90_000)

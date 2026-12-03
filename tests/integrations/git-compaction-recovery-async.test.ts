@@ -50,26 +50,46 @@ function crashAfterSwap(): { original: string } {
 }
 
 /**
- * Ticks of a 10ms timer while `work` runs, and the largest gap between them. A
- * fully synchronous `work` lets the timer fire zero times, however loaded the
- * machine is; that is the load-proof half of the check.
+ * Ticks of a 10ms timer while `work` runs. A fully synchronous `work` lets the timer fire zero
+ * times, however loaded the machine is.
  */
-async function loopDuring(work: () => Promise<void>): Promise<{ ticks: number; maxGap: number }> {
-  let last = Date.now();
-  let maxGap = 0;
+async function loopDuring(work: () => Promise<void>): Promise<{ ticks: number }> {
   let ticks = 0;
-  const timer = setInterval(() => {
-    const now = Date.now();
-    maxGap = Math.max(maxGap, now - last);
-    last = now;
-    ticks++;
-  }, 10);
+  const timer = setInterval(() => { ticks++; }, 10);
   try {
     await work();
   } finally {
     clearInterval(timer);
   }
-  return { ticks, maxGap: Math.max(maxGap, Date.now() - last) };
+  return { ticks };
+}
+
+/**
+ * A `git` that waits, before each call, until this process's event loop answers it: it leaves
+ * `wait.<pid>` in binDir and goes on once `go.<pid>` is there, and only a timer in this process
+ * writes that. A synchronous git call holds the loop while git waits, so it is never answered
+ * and recovery never finishes (the test fails on its own timeout), however fast or slow the
+ * machine; one that keeps the loop free is answered within a tick.
+ */
+function installLoopAnsweredGit(): { answered: () => number; stop: () => void } {
+  fs.writeFileSync(path.join(binDir, 'git'), [
+    '#!/bin/sh',
+    `touch "${binDir}/wait.$$"`,
+    `while [ ! -e "${binDir}/go.$$" ]; do sleep 0.02; done`,
+    `exec "${REAL_GIT}" "$@"`,
+    '',
+  ].join('\n'), { mode: 0o755 });
+  process.env.PATH = `${binDir}${path.delimiter}${savedPath ?? ''}`;
+  let answered = 0;
+  const timer = setInterval(() => {
+    for (const name of fs.readdirSync(binDir)) {
+      const pid = /^wait\.(\d+)$/.exec(name)?.[1];
+      if (!pid || fs.existsSync(path.join(binDir, `go.${pid}`))) continue;
+      fs.writeFileSync(path.join(binDir, `go.${pid}`), '');
+      answered++;
+    }
+  }, 10);
+  return { answered: () => answered, stop: () => clearInterval(timer) };
 }
 
 beforeEach(() => {
@@ -93,17 +113,20 @@ afterEach(() => {
 describe('compaction crash recovery stays off the event loop', () => {
   it('keeps the loop ticking while a slow git runs, and still puts main back', async () => {
     const { original } = crashAfterSwap();
-    installSlowGit(1);
+    // Each git step goes on only once the loop answers it: a synchronous step would wait forever.
+    const git = installLoopAnsweredGit();
 
     let flagSeenDuringRecovery = false;
     const probe = setInterval(() => { if (compactionInProgress) flagSeenDuringRecovery = true; }, 20);
-    const loop = await loopDuring(() => recoverFromCrashedCompaction(repoDir));
-    clearInterval(probe);
+    try {
+      await recoverFromCrashedCompaction(repoDir);
+    } finally {
+      clearInterval(probe);
+      git.stop();
+    }
 
-    // Each of the 7 git steps sleeps 1s. Synchronous, the timer never fires in
-    // those 7s and the gap is all of them; async, it keeps firing.
-    expect(loop.ticks).toBeGreaterThanOrEqual(5);
-    expect(loop.maxGap).toBeLessThan(3_000);
+    // Every one of its git steps (7) ran while the loop was free to answer it.
+    expect(git.answered()).toBeGreaterThanOrEqual(5);
     process.env.PATH = savedPath;
     expect(sh('git rev-parse main')).toBe(original);
     expect(fs.existsSync(path.join(repoDir, '.git', 'compaction-state.json'))).toBe(false);

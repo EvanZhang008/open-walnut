@@ -70,6 +70,14 @@ function states(c: ReplicaCluster, id: string): Record<string, any> | null {
   return null
 }
 
+/**
+ * How the daemon took a clock fire: its own slot's run (not a run asked for now), that no server
+ * claimed (the Mac sleeps), started on this host on the first pass after the claim window (no
+ * failed try, which waits a minute for the next: trigger-check-core.ts fireDueOnHost).
+ */
+const onFirstTry = (fire: any) => ({ claimed: fire.claimedAt !== undefined, triedBefore: fire.hostTriedAt !== undefined, arbitrated: fire.arbitrated === true })
+const FIRST_TRY = { claimed: false, triedBefore: false, arbitrated: true }
+
 function results(c: ReplicaCluster, sid: string, prompt = PROMPT, daemon = 'hd'): Record<string, any>[] {
   try {
     return fs.readFileSync(path.join(c.base, daemon, 'streams', `${sid}.jsonl`), 'utf8').split('\n')
@@ -112,7 +120,7 @@ describe.each(TWINS)('a portable routine keeps time while its primary sleeps (%s
     expect(fire.host.atMs).toBeGreaterThanOrEqual(due)
     // Started while the Mac was stopped, by the daemon alone.
     expect(fire.host.atMs).toBeGreaterThanOrEqual(slept.after)
-    expect(fire.host.atMs - due).toBeLessThan(90_000)
+    expect(onFirstTry(fire), JSON.stringify(fire)).toEqual(FIRST_TRY)
     sid = fire.host.sessionId
     taskId = fire.host.taskId
     await waitFor(() => results(c, sid).length === 1, 60_000, 'the mock CLI to do the scheduled work')
@@ -178,7 +186,7 @@ describe.each(TWINS)('a portable routine keeps time while its primary sleeps (%s
       const fire = await waitFor(() => states(c, rid)?.pendingFires?.find((f: any) => f.host?.started), slot - Date.now() + 150_000, 'the detached reflection start')
       expect(fire.clock.slotMs).toBe(slot)
       expect(fire.host.atMs).toBeGreaterThanOrEqual(slept.after)
-      expect(fire.host.atMs - slot).toBeLessThan(90_000)
+      expect(onFirstTry(fire), JSON.stringify(fire)).toEqual(FIRST_TRY)
       expect(fire.host.taskId).not.toBe(owner)
       expect(fire.host.taskId).not.toBe(mainId)
       await waitFor(() => results(c, fire.host.sessionId, prompt).length === 1, 60_000, 'the original reflection instructions to run')

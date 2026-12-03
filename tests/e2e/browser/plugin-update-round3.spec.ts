@@ -23,6 +23,10 @@ test.setTimeout(240_000)
 test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => {
+  // The fixture builds its plugins and boots a server: past the 60 s hook default on a busy host,
+  // and not what these tests prove. Its own boot deadline (120 s, plugin-update-fixture.ts) names a
+  // start that never comes before this one does.
+  test.setTimeout(180_000)
   await fs.mkdir(SHOT_DIR, { recursive: true })
   fixture = await startPluginFixture()
 })
@@ -126,6 +130,16 @@ test('(N3-2)(N3-18) a row the server is still checking spins, never reads Not ch
     await route.fulfill({ response, json: body })
   })
   const started: Array<{ path: string; at: number }> = []
+  // The status GET must not wait for the registry's answer: the first registry GET is held at the
+  // door until a status GET has gone out. A page that asked for the status only after the registry
+  // answered (the 1.7 s gap) waits forever, and the test fails on its own timeout.
+  let statusAsked!: () => void
+  const statusOut = new Promise<void>((resolve) => { statusAsked = resolve })
+  let registryHeld = 0
+  await page.route('**/api/plugin-runtime/registry', async (route) => {
+    if (route.request().method() === 'GET' && registryHeld++ === 0) await statusOut
+    await route.continue()
+  })
   // When each `plugin:linked-changed` frame arrived: the server's word that the linked listing
   // it answered without (a cold server waits 100 ms for its first scan, then answers "not
   // scanned") has landed, which the page answers with one more registry read (f7a70a356).
@@ -137,6 +151,7 @@ test('(N3-2)(N3-18) a row the server is still checking spins, never reads Not ch
   page.on('request', (req) => {
     const p = new URL(req.url()).pathname
     if (req.method() === 'GET' && (p === '/api/plugin-runtime/registry' || p === '/api/plugin-updates')) started.push({ path: p, at: Date.now() })
+    if (req.method() === 'GET' && p === '/api/plugin-updates') statusAsked()
   })
   await page.addInitScript(CHIP_KIND_RECORDER)
   await page.goto(`http://127.0.0.1:${fixture.port}/`)
@@ -164,8 +179,11 @@ test('(N3-2)(N3-18) a row the server is still checking spins, never reads Not ch
     expect(kinds).toContain('checking')
   }
   await page.unroute('**/api/plugin-updates**')
+  await page.unroute('**/api/plugin-runtime/registry')
 
-  // The status GET was issued alongside the registry GET, not 1.7 s after its answer, and
+  // The status GET was issued alongside the registry GET, not 1.7 s after its answer (the held
+  // registry GET above proves it: the page got this far only because a status GET went out while
+  // the registry had not answered), and
   // the registry was read ONCE on mount (StrictMode used to fire it twice in the same ms).
   // Opening a plugin's page and coming back reads it no more: every later read is one the
   // server asked for with `plugin:linked-changed` since the read before it.
@@ -179,7 +197,7 @@ test('(N3-2)(N3-18) a row the server is still checking spins, never reads Not ch
   }
   expect(registry.length, trace).toBeLessThanOrEqual(1 + linkedChanged.length)
   expect(updates.length).toBeGreaterThanOrEqual(1)
-  expect(Math.abs(updates[0].at - registry[0].at), `updates GET vs registry GET: ${JSON.stringify(started)}`).toBeLessThan(600)
+  expect(registryHeld, `the first registry GET went through the hold: ${trace}`).toBeGreaterThanOrEqual(1)
 })
 
 test('(N3-7)(N3-9)(N3-17) pills share one height, the header link is text-safe, one Remove per source', async ({ page }) => {

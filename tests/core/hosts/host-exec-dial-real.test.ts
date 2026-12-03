@@ -411,7 +411,10 @@ describe('after a wake or network signal, and with the main socket dead', () => 
     await waitFor(() => conn.bulkChannelActive, 'the bulk socket')
     ;(conn as unknown as { closeBulkChannel: () => void }).closeBulkChannel()
     await wireQuiet(conn)
-    expect(conn.roundTripMs).toBeLessThan(500) // only the fast path's round trip is known
+    // Only the old fast path's round trips are known: set them, so a loaded run's own slow pongs (kept
+    // 8 deep) cannot stretch the check's deadline. It stays the 3 s asked for, short of the new 3.5 s.
+    for (let i = 0; i < 8; i++) conn.recordRoundTrip(50)
+    expect(conn.probeDeadlineMs(3_000)).toBe(3_000)
     proxy!.setMode('slow', { delayMs: 1_750, bytesPerSec: 50 * 1024 * 1024 }) // the new path
     let signalGen = Infinity
     const pongs = watchPongs(conn, () => signalGen)

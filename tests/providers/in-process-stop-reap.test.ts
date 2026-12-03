@@ -38,7 +38,8 @@ describe.skipIf(!BUN || process.platform !== 'linux')('the in-process stop of an
     // The CLIs had their 1.5 s to exit (SIGINT honoured, never cut short), and none is left.
     expect(out.stopMs).toBeGreaterThanOrEqual(1400)
     expect(out.aliveAfter).toBe(0)
-    // The loop stayed free: the old ladder held it for the whole wait (1.5 s and more).
-    expect(out.maxLateMs).toBeLessThan(400)
+    // The loop stayed free: timers ran while a signalled CLI was still exiting. The old ladder held
+    // the loop for the whole wait (1.5 s and more), so no round ran between the signal and the exit.
+    expect(out.roundsInWait).toBeGreaterThan(0)
   }, 90_000)
 })

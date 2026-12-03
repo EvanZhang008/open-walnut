@@ -62,7 +62,7 @@ interface Watch {
   holdSecond: boolean; heldCount: number; heldCancelled: number;
   /** The hook's 1.5 s waits: when each started, fired or was cleared, and the reader's distance
    *  from the bottom when it fired. */
-  timers: { at: number; firedAt?: number; clearedAt?: number; fbAtFire?: number }[];
+  timers: { at: number; firedAt?: number; returnedAt?: number; clearedAt?: number; fbAtFire?: number }[];
 }
 
 /** In the page, before the app: watch every mark and unmark of `data-layer-release`. */
@@ -137,7 +137,7 @@ function installReleaseWatch() {
       rec.firedAt = performance.now();
       const box = document.querySelector('.session-history');
       if (box) rec.fbAtFire = box.scrollHeight - box.scrollTop - box.clientHeight;
-      (fn as (...a: unknown[]) => void)(...args);
+      try { (fn as (...a: unknown[]) => void)(...args); } finally { rec.returnedAt = performance.now(); }
     };
     const id = origSetTimeout(fire, ms);
     ours.set(id, rec);
@@ -276,16 +276,13 @@ async function streamAndSettle(s: Session, n: number, opts: { beforeEnd?: () => 
   return endedAt;
 }
 
-/** The pass that ran after `endedAt`, once it is put back (or null when none ran in `ms`). */
-// Long enough for the 1.5 s wait and the two frames after it on a loaded host, where another
-// worker's page shares the machine and a timer can fire seconds late.
-async function releaseAfter(page: Page, endedAt: number, ms = 10_000): Promise<Release | null> {
-  const deadline = Date.now() + ms;
+/** The pass that ran after `endedAt`, once it is put back. A pass must come: no deadline of its
+ *  own (a loaded host fires a timer seconds late), the test's timeout catches one that never runs. */
+async function releaseAfter(page: Page, endedAt: number): Promise<Release> {
   for (;;) {
     const w = await readWatch(page);
     const rel = w.releases.find((r) => r.at > endedAt);
     if (rel && rel.removedAt !== undefined && rel.fbNextFrame !== undefined) return rel;
-    if (Date.now() > deadline) return rel ?? null;
     await page.waitForTimeout(100);
   }
 }
@@ -306,17 +303,17 @@ test.describe('WebKit drops the layers of rows that left the view', () => {
       const rel = await releaseAfter(page, endedAt);
       const msg = `reply ${n}: ${JSON.stringify(rel)}`;
       expect(rel, `reply ${n}: no row was released`).not.toBeNull();
-      // The hook's wait starts once the end is rendered, and the rows are marked 1.5 s later.
-      // The end to the mark: within 2.5 s on an idle machine; the render of the end on a loaded
-      // host adds to it, so that sum is only bounded loosely and logged.
-      const timer = (await readWatch(page)).timers.find((t) => t.at > endedAt);
-      expect(timer, `reply ${n}: the hook's 1.5 s wait started`).toBeTruthy();
-      const wait = rel!.at - timer!.at;
+      // The hook's wait starts once the end is rendered, and the rows are marked 1.5 s later, by
+      // that wait itself: the first mark is made inside the callback of a 1.5 s wait armed after the
+      // end, never early, and not by anything later (how late a loaded host fires the timer is only
+      // logged; on clouddev it has been up to 3 s).
+      const timers = (await readWatch(page)).timers;
+      expect(timers.find((t) => t.at > endedAt), `reply ${n}: the hook's 1.5 s wait started`).toBeTruthy();
+      const timer = timers.find((t) => t.at > endedAt && t.firedAt !== undefined && t.firedAt <= rel.at && rel.at <= (t.returnedAt ?? -1));
+      expect(timer, `reply ${n}: the rows were marked inside a 1.5 s wait armed after the end: ${JSON.stringify(timers)} ${msg}`).toBeTruthy();
+      const wait = rel.at - timer!.at;
       expect(wait, msg).toBeGreaterThanOrEqual(1490);
-      // Never early; late only by what a loaded host does to a timer (seen up to 3 s on clouddev).
-      expect(wait, msg).toBeLessThanOrEqual(5000);
-      expect(rel!.at - endedAt, msg).toBeLessThanOrEqual(5000);
-      console.log(`[layer-release] reply ${n}: end to wait start ${Math.round(timer!.at - endedAt)} ms, wait ${Math.round(wait)} ms, end to mark ${Math.round(rel!.at - endedAt)} ms`);
+      console.log(`[layer-release] reply ${n}: end to wait start ${Math.round(timer!.at - endedAt)} ms, wait ${Math.round(wait)} ms, end to mark ${Math.round(rel.at - endedAt)} ms`);
       expect(rel!.marked, msg).toBeGreaterThan(0);
       expect(rel!.minAbove, msg).toBeGreaterThan(200);
       // Every mark put back, within a few frames.

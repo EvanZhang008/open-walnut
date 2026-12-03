@@ -268,13 +268,17 @@ describe.skipIf(!BUN)('bridge silence watchdog: standalone daemon (bun)', () => 
     await sleep(6 * PING)
     expect(cloud.hellos.length).toBe(1)
 
-    const t0 = Date.now()
     proxy.blackhole()
     await sleep(200)
     proxy.pass()
-    // Silence (3 pings, 0.9 to 1 s) + the first redial (about 1 s) + slack.
-    await waitFor(() => cloud.hellos.length >= 2, 10_000, 'a redial after the silence teardown')
-    expect(cloud.hellos[1] - t0).toBeLessThan(8_000)
+    // Silence (3 pings) then a redial. No deadline of its own: a daemon that waited for the dead
+    // flow's close (which never comes) never redials, and the test's own timeout says so.
+    await waitFor(() => cloud.hellos.length >= 2, Infinity, 'a redial after the silence teardown')
+    // Torn down by the watchdog at the limit of the ping interval this test runs (not the production
+    // interval's 45 s, nor a close): the daemon says which limit it tore down at.
+    const bound = bridgeSilenceTeardownMs({ ...BRIDGE_WATCHDOG, pingIntervalMs: PING })
+    const teardowns = daemonLog(/"msg":"bridge: inbound silence/).map((l) => JSON.parse(l) as { limitMs?: number })
+    expect(teardowns.map((l) => l.limitMs)).toEqual([bound.minMs])
     // The old flow is still dead and was never closed by the proxy: the daemon
     // redialed on its own instead of waiting for that close.
     expect(proxy.pairs[0].dead).toBe(true)
@@ -300,7 +304,8 @@ describe.skipIf(!BUN)('bridge silence watchdog: standalone daemon (bun)', () => 
     expect(cloud.pings.filter((t) => t > lastAnswer)).toHaveLength(2)
     const silentFor = cloud.closes[0] - lastAnswer
     expect(silentFor).toBeGreaterThanOrEqual(3 * PING - 50)
-    expect(silentFor).toBeLessThan(3 * PING + PING / 3 + 1_000)
+    // Not later than the third ping was due: a watchdog that went on waiting would have sent that
+    // third ping (two unanswered pings, counted above), so the count, not a span of wall clock, says it.
     // The daemon logs the least silence it tears down at, which the bridge
     // monitor reads (bridgeSilenceTeardownMs, what the monitor is checked against).
     const bound = bridgeSilenceTeardownMs({ ...BRIDGE_WATCHDOG, pingIntervalMs: PING })

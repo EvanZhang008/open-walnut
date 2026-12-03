@@ -13,7 +13,7 @@
  *                CLI line of that session
  *   S2 send      a message sent on the Mac reaches the host; its answer comes back as a fact
  *   S3 live      each fact of a linked live turn is on the Mac's bus while the turn still runs
- *                (held on the host until the Mac has them all)
+ *                (held on the host until the Mac has them all), sent live on one link that stayed up
  *   S4 away      the Mac stopped past its quiet window: a send made on the host completes there;
  *                after the wake its facts arrive once, in order, late when older than lateMs
  *   S5 restart   the host's service restarted in the middle of a turn: the Mac resumes from its
@@ -74,6 +74,17 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     expect(f.started.map((e) => e.source), JSON.stringify(f.started)).toHaveLength(1)
     return f
   }
+  /** The Mac server's own log messages (its JSON log, in its daemon dir) logged at or after `from`. */
+  const macSaid = (from: number): string[] => {
+    const dir = path.join(h.c.base, 'md')
+    let names: string[] = []
+    try { names = fs.readdirSync(dir).filter((n) => /^open-walnut-.*\.log$/.test(n)).sort() } catch { /* none yet */ }
+    return names.flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').split('\n')).flatMap((l) => {
+      try { const j = JSON.parse(l) as { time?: unknown; message?: unknown }; return typeof j.message === 'string' && Date.parse(String(j.time ?? '')) >= from ? [j.message] : [] } catch { return [] }
+    })
+  }
+  /** The Mac's channel link to the host went down or was replaced: what it hears next is read back on a new link. */
+  const RELINK = /^session channel: (the link to the host closed|the host dialed in; the link before it is replaced)/
   /** The host's log still for a second, and the Mac's cursor at its head: both ends hold the same records. */
   async function quiet(): Promise<void> {
     let last = -1
@@ -160,6 +171,7 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     // the Mac holds every fact so far: a fact that waited for the turn's end, or for a later
     // reconnect, would never reach the Mac and the wait below would fail on its own timeout.
     const gate = path.join(h.c.base, 'gate-s3')
+    const linkedFrom = Date.now()
     const before = (await hostFacts(0)).head
     const sent = await h.c.mac('POST', `/api/v1/sessions/${sid}/messages`, { text: `please stream 4 lines at 20 per second then hold until ${gate}` })
     expect(sent.status, JSON.stringify(sent.json)).toBeLessThan(300)
@@ -169,8 +181,11 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     // Still held: the turn has not ended, so these facts came while it ran.
     expect(fs.existsSync(gate)).toBe(false)
     expect(pairs.filter(({ r }) => r.name === 'session:result')).toEqual([])
-    // And as live frames: the Mac judged none of them read back late (a fact that waited in the log
-    // for a reconnect, or past the channel's lateMs, is marked late).
+    // And as live frames. The host sends a record to a caught-up leader as it appends it (channel.ts
+    // live(), no timer on that path); it reads records back only to a link that resumes. The one link
+    // stayed up from before the send to now (S5 proves this log names a relink when there is one),
+    // so every fact came live, never read back later: the Mac judged none late either.
+    expect(macSaid(linkedFrom).filter((m) => RELINK.test(m)), 'the channel link stayed up through the turn').toEqual([])
     expect(pairs.filter(({ e }) => e.late).map(({ r }) => r.name)).toEqual([])
     const gaps = pairs.map(({ r, e }) => ({ name: r.name, ms: e.seenAt - r.at }))
     process.stdout.write(`host-judged S3 gaps (ms): ${JSON.stringify(gaps)}\n`)
@@ -206,13 +221,21 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     const marks = away.map(({ r, e }) => ({ name: r.name, ageMs: e.seenAt - r.at, late: e.late, keptTime: e.at }))
     process.stdout.write(`host-judged S4 marks: ${JSON.stringify(marks)}\n`)
     for (const m of marks) expect(m.late, `${m.name} applied ${m.ageMs} ms after it happened`).toBe(m.ageMs > LATE_MS)
-    // A late fact keeps when it happened as its event's time (one machine here: the same clock, give or take the link).
-    for (const { r, e } of away) if (e.late) expect(Math.abs(e.at - r.at), r.name).toBeLessThan(5_000)
+    // A late fact keeps when it happened as its event's time, never when it was applied: one machine
+    // here, so the host's time moved by the link's offset (the smallest leader-now minus host-send
+    // the link has seen, never below zero on one clock) is at or after it happened, and before the
+    // wake, which every apply of these facts came after.
+    for (const { r, e } of away) {
+      if (!e.late) continue
+      expect(e.at, r.name).toBeGreaterThanOrEqual(r.at)
+      expect(e.at, r.name).toBeLessThan(woke)
+    }
     expect((await h.mac(`/parses?sid=${sid}`)).parses).toBe(0)
   }, 400_000)
 
   it('S5: the host\'s service restarted in the middle of a turn: the Mac resumes from its cursor, nothing lost and nothing twice', async () => {
     const gate = path.join(h.c.base, 'gate-s5')
+    const restartFrom = Date.now()
     const before = (await hostFacts(0)).head
     const sent = await h.c.mac('POST', `/api/v1/sessions/${sid}/messages`, { text: `please hold until ${gate}` })
     expect(sent.status, JSON.stringify(sent.json)).toBeLessThan(300)
@@ -226,6 +249,8 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     await waitFor(async () => resultOn(await channelEvents(sid), `echo: released ${gate}`), 180_000, 'the held turn\'s answer on the Mac').catch((err) => { throw new Error(say(String(err))) })
     const pairs = await factsAfter(sid, before)
     expect(pairs.some(({ r }) => r.name === 'session:result' && String(r.data?.result ?? '').includes('released'))).toBe(true)
+    // The Mac's log names the relink a restart makes (what S3 reads to say its link stayed up).
+    expect(macSaid(restartFrom).filter((m) => RELINK.test(m)).length, 'the relink in the Mac\'s log').toBeGreaterThan(0)
   }, 600_000)
 
   it('S5b: a message lined up on the Mac for after the running turn waits on the host and goes out when the host\'s turn ends, the Mac stopped', async () => {

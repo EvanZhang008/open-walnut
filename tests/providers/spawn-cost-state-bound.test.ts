@@ -11,9 +11,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { eventually, watchTimers } from '../helpers/wall-clock-cures.js'
 
 const rec = vi.hoisted(() => ({
-  starts: [] as Array<{ at: number; args: string[] }>,
+  starts: [] as Array<{ at: number; args: string[]; seen?: number }>,
+  /** Read at the start, into the start's `seen` (the timers that had run out by then). */
+  seeAtStart: null as (() => number) | null,
   costCalls: [] as Array<{ sid: string; cwd?: string; timeoutMs?: number; at: number }>,
   costAnswer: null as Promise<{ totalCostUsd: number } | null> | null,
   logs: [] as unknown[][],
@@ -35,7 +38,7 @@ vi.mock('../../src/providers/session-manager.js', async (orig) => ({
     isRemote: false, hasPipe: false, processName: 'claude', pid: null, outputFile: null, host: null,
     renameForSession: () => {},
     // Recorded, never resolved: nothing is spawned.
-    start: (opts: { args: string[] }) => { rec.starts.push({ at: Date.now(), args: [...opts.args] }); return new Promise(() => {}) },
+    start: (opts: { args: string[] }) => { rec.starts.push({ at: Date.now(), args: [...opts.args], seen: rec.seeAtStart?.() }); return new Promise(() => {}) },
   }),
   registerSessionManager: () => {},
   unregisterSessionManager: () => {},
@@ -83,6 +86,7 @@ beforeEach(() => {
   rec.starts.length = 0
   rec.costCalls.length = 0
   rec.costAnswer = null
+  rec.seeAtStart = null
   rec.logs.length = 0
 })
 afterEach(() => { vi.restoreAllMocks() })
@@ -91,7 +95,7 @@ describe('the restored cost read on a cold resume', () => {
   it('seeds before the start when it answers in time, and logs every pre-spawn step', async () => {
     rec.costAnswer = Promise.resolve({ totalCostUsd: 5 })
     const s = resume()
-    await vi.waitFor(() => expect(rec.starts).toHaveLength(1), { timeout: 5000 })
+    await eventually('the start', () => rec.starts.length === 1)
     expect(rec.costCalls).toHaveLength(1)
     expect(rec.costCalls[0]).toMatchObject({ sid: SID, cwd: '/tmp' })
     // A bounded read of its own; the spawn waits for it far less than that (SPAWN_COST_STATE_WAIT_MS).
@@ -110,17 +114,25 @@ describe('the restored cost read on a cold resume', () => {
   it('a read slower than the bound does not hold the start, and seeds when it lands before any result', async () => {
     const answer = deferred<{ totalCostUsd: number } | null>()
     rec.costAnswer = answer.promise
-    const sent = Date.now()
-    const s = resume()
-    await vi.waitFor(() => expect(rec.starts).toHaveLength(1), { timeout: SPAWN_COST_STATE_WAIT_MS + 3000 })
+    // The read is unanswered until after the start, and its own 30 s deadline is the stub's to keep
+    // (it keeps none), so only the spawn's own SPAWN_COST_STATE_WAIT_MS timer can let the start go:
+    // it had run out by the start. A spawn that waited for the read would never start (the test's
+    // own timeout).
+    const bound = watchTimers(SPAWN_COST_STATE_WAIT_MS)
+    let s!: ReturnType<typeof resume>
+    try {
+      rec.seeAtStart = bound.fired
+      s = resume()
+      await eventually('the start', () => rec.starts.length === 1)
+    } finally { bound.stop() }
     // The read was started before the start and is still unanswered.
     expect(rec.costCalls[0]!.at).toBeLessThanOrEqual(rec.starts[0]!.at)
-    expect(rec.starts[0]!.at - sent).toBeLessThan(SPAWN_COST_STATE_WAIT_MS + 2000)
+    expect(rec.starts[0]!.seen).toBeGreaterThanOrEqual(1)
     expect(s._costBaselineKnown).toBe(false)
     expect(preSpawnLog()).toMatchObject({ costStateInTime: false })
 
     answer.resolve({ totalCostUsd: 690 })
-    await vi.waitFor(() => expect(s._costBaselineKnown).toBe(true), { timeout: 2000 })
+    await eventually('the late seed', () => s._costBaselineKnown)
     expect(s.billableCostDelta(690.25)).toBeCloseTo(0.25, 6)
   })
 
@@ -128,7 +140,7 @@ describe('the restored cost read on a cold resume', () => {
     const answer = deferred<{ totalCostUsd: number } | null>()
     rec.costAnswer = answer.promise
     const s = resume()
-    await vi.waitFor(() => expect(rec.starts).toHaveLength(1), { timeout: SPAWN_COST_STATE_WAIT_MS + 3000 })
+    await eventually('the start', () => rec.starts.length === 1)
     // The first result arrives first: it seeds the baseline and bills nothing.
     expect(s.billableCostDelta(690.02)).toBe(0)
     expect(s._costBaselineKnown).toBe(true)
