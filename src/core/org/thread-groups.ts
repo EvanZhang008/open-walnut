@@ -13,7 +13,7 @@ import { changedForHimAt, listedForHim, orderedForHim, snoozedNow, threadAskText
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
-import { atWork, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
+import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.
@@ -22,7 +22,7 @@ export { ACK_DECIDING_LINE, ackCardLine, backFromKnown, inAcknowledged, isKnown,
 // The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
 export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
 // A thread whose task is working is drawn in Working (experiment threads_working_by_task, thread-at-work.ts).
-export { atWork, setWorkingByTaskRead, threadTaskIds, workingByTaskOn, workingTaskIds, type WorkingTasks } from './thread-at-work.js';
+export { atWork, nodeWorks, setWorkingByTaskRead, threadTaskIds, withTasks, workingByTaskOn, workingTaskIds, type WorkingTasks } from './thread-at-work.js';
 // Threads under a parent (experiment threads_layers): the one rule of the line a card carries and of the menu's places (thread-layers-view.ts).
 export { branchesDrawn, moveTargets, parentLines, threadParents, type BranchVia, type LayerParent, type ParentLine, type ThreadBranchOf } from './thread-layers-view.js';
 
@@ -80,9 +80,9 @@ export function archivedNow(t: { closed?: { at?: string } }, now: number): boole
 export type GroupedThread = ViewThread & { state: string; closed?: { at?: string }; tasks?: readonly string[] };
 
 /**
- * Why a thread is in Waiting: every `return` into the group goes through `waits`, which names one
- * of these (tests/core/org/thread-wait-reasons-guard.test.ts reads the source for it), so a new
- * reason cannot put a thread there without saying what it waits on.
+ * Why a thread is in Waiting: every way into the group goes through `waits`, which names one of
+ * these (tests/core/org/thread-wait-reasons-guard.test.ts reads the source for it), so a new reason
+ * cannot put a thread there without saying what it waits on.
  */
 export const WAIT_REASONS = {
   below_not_listed: 'a thread of a task below that is not his to answer: nothing of it is at work now',
@@ -93,19 +93,40 @@ export const WAIT_REASONS = {
   placed_waiting: 'the node placed it in Waiting after his Acknowledge and said what it waits on',
   placed_closed: 'the node placed it out of Acknowledged to close it, nothing at work now',
   pending: 'the node handed it to a team or something outside, and none of its tasks is working now',
+  no_one_working: 'it says working, but neither its node nor any of its tasks is working now',
 } as const;
 export type WaitReason = keyof typeof WAIT_REASONS;
-const waits = (_why: WaitReason): ThreadGroup => 'waiting';
 
 /**
- * `working`: the tasks he reads as Working now (workingTaskIds). With threads_working_by_task on, a
- * thread that one of them is with is Working where it would wait on that task (pending, a result of
- * a task below, an acknowledged one the node did not place in Waiting). Left out, or the switch off,
- * every thread reads as before.
+ * Why a thread is in Working, the same way: every way into the group goes through `works`, which
+ * names what stands behind it, so a thread never reads Working with nothing behind it (the same
+ * guard reads the source for it).
  */
-export function threadGroupOf(t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks): ThreadGroup {
-  if (archivedNow(t, now)) return 'archived';
-  if (t.closed) return 'done';
+export const WORK_REASONS = {
+  task_working: 'one of the tasks it is with is working now',
+  node_working: 'its node is working now and the thread says working',
+  placed_working: 'the node placed it in Working after his Acknowledge',
+  own_word: 'the node says working and has no task to check it against (or no task lookup was given)',
+} as const;
+export type WorkReason = keyof typeof WORK_REASONS;
+
+/** A thread's group, and what put it in Waiting or Working (the other groups need no reason). */
+export interface GroupWhy { group: ThreadGroup; why?: WaitReason | WorkReason }
+const waits = (why: WaitReason): GroupWhy => ({ group: 'waiting', why });
+const works = (why: WorkReason): GroupWhy => ({ group: 'working', why });
+const only = (group: Exclude<ThreadGroup, 'waiting' | 'working'>): GroupWhy => ({ group });
+
+/**
+ * The group of a thread and the reason behind Waiting or Working. `working`: the tasks he reads as
+ * Working now (workingTaskIds) and `node`: the task whose Threads these are. With threads_working_by_task
+ * on and `working` given, a thread is Working while a task it is with works (pending, a result of a
+ * task below, an acknowledged one the node did not place in Waiting), and a thread with tasks that
+ * says new or working is Working only while one of them, or its node, works. Left out, or the switch
+ * off, every thread reads as before. Pure but for the switch.
+ */
+export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string): GroupWhy {
+  if (archivedNow(t, now)) return only('archived');
+  if (t.closed) return only('done');
   // The switch is on and the caller knows its tasks: a thread of a task below, or a pending one,
   // goes by its own state and by whether its task is working.
   const byTask = !!working && workingByTaskOn();
@@ -118,34 +139,40 @@ export function threadGroupOf(t: GroupedThread, listed: boolean, now: number = D
   // Its decision is asked in a task: he answers it there, so it waits here (thread-task-ask.ts).
   if (t.askedIn && !t.askedIn.answered) return waits('asked_in_task');
   if (t.owner && !listed) {
-    // Not his: the thread's own state says (2026-12-03, the user: a thread being worked on is Working).
-    // A new or working state is the task's own word that it is at work, so it reads Working whatever
-    // the task's status is now (a parked or finished task's stale cards are closed by the sweep, never regrouped here).
-    if (t.state === 'new' || t.state === 'working') return 'working';
+    // Not his: the thread's own state says, while something backs it (2026-12-03, the user: a thread
+    // being worked on is Working, and one that only says so is not). Its task is the only backer.
+    if (t.state === 'new' || t.state === 'working') return live ? works('task_working') : waits('no_one_working');
     if (t.state === 'needs') return waits('below_needs');
     if (isKnown(t) && placedSinceAck(t)?.to === 'waiting') return waits('placed_waiting');
-    if (isKnown(t) && placedSinceAck(t)?.to === 'working') return 'working';
-    return live ? 'working' : waits('below_not_listed');
+    if (isKnown(t) && placedSinceAck(t)?.to === 'working') return works('placed_working');
+    return live ? works('task_working') : waits('below_not_listed');
   }
-  if (t.state === 'needs') return 'needs';
+  if (t.state === 'needs') return only('needs');
   // The finished kind waits on nothing of his (thread-done-kind.ts): never counted.
-  if (t.state === 'answered') return !listed ? (live ? 'working' : waits('result_read')) : doneKindCounts() && doneKind(t) ? 'finished' : 'read';
-  if (inAcknowledged(t)) return 'known';
+  if (t.state === 'answered') return !listed ? (live ? works('task_working') : waits('result_read')) : only(doneKindCounts() && doneKind(t) ? 'finished' : 'read');
+  if (inAcknowledged(t)) return only('known');
   if (isKnown(t)) {
     const to = placedSinceAck(t)?.to;
-    if (to === 'working') return 'working';
+    if (to === 'working') return works('placed_working');
     if (to === 'waiting') return waits('placed_waiting');
-    return live ? 'working' : waits('placed_closed');
+    return live ? works('task_working') : waits('placed_closed');
   }
-  if (t.state === 'pending') return live ? 'working' : waits('pending');
-  return 'working';
+  if (t.state === 'pending') return live ? works('task_working') : waits('pending');
+  // new or working: the node's own word. With tasks to check it against, it holds only while a task
+  // or the node works; the word goes stale when the node hands the thread on and never says waiting.
+  if (byTask && withTasks(t)) return live ? works('task_working') : nodeWorks(t, working, node) ? works('node_working') : waits('no_one_working');
+  return works('own_word');
 }
 
+/** The group a thread is drawn in (threadGroupWhy). */
+export const threadGroupOf = (t: GroupedThread, listed: boolean, now: number = Date.now(), working?: WorkingTasks, node?: string): ThreadGroup =>
+  threadGroupWhy(t, listed, now, working, node).group;
+
 /** Every thread in its group, each group in his Threads' order (newest change first). A watched thread is in its group as well as in Watching (thread-view.ts watchingOf). Pure. */
-export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks): Record<ThreadGroup, T[]> {
+export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks, node?: string): Record<ThreadGroup, T[]> {
   const listed = new Set(listedForHim(threads, now));
   const out: Record<ThreadGroup, T[]> = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] };
-  for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now, working)].push(t);
+  for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now, working, node)].push(t);
   return out;
 }
 
@@ -165,11 +192,11 @@ export interface TaskThreadState { state: 'needs' | 'read' | 'working' | 'waitin
 /**
  * The state a task's own open threads give it, the first group that holds one (needs > read >
  * working > waiting, Acknowledged read as waiting: nothing there is his), with that group's newest
- * thread; null with none open. A pointer a moved
+ * thread; null with none open. `node`: the task whose threads these are. A pointer a moved
  * thread left behind is the other node's, never this one's. Pure.
  */
-export function threadStateOf<T extends GroupedThread & { id: string; updatedAt: string; title: string; movedTo?: unknown }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks): TaskThreadState | null {
-  const groups = groupThreads(threads.filter((t) => !t.movedTo && !t.owner), now, working);
+export function threadStateOf<T extends GroupedThread & { id: string; updatedAt: string; title: string; movedTo?: unknown }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks, node?: string): TaskThreadState | null {
+  const groups = groupThreads(threads.filter((t) => !t.movedTo && !t.owner), now, working, node);
   // Only open threads say where the task stands: a closed one is history, never its status now.
   for (const g of ['needs', 'read', 'working', 'waiting', 'known'] as const) {
     const t = groups[g][0];

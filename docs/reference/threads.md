@@ -637,7 +637,9 @@ its tasks (`owner.task_id`, `tasks`) is in that set:
 | Thread | Before | With the switch on |
 |---|---|---|
 | a thread handed to a task, pending | Waiting | Working while a task of it works; Waiting once it parks, finishes, or it has none |
-| a thread of a task below, not listed for him, `new` or `working` | Waiting | Working, whatever its task's status is now: the thread's own state is the task's word that it is at work, and a finished task's old cards are closed by the sweep |
+| a thread of a task below, not listed for him, `new` or `working` | Waiting | Working while its task works; else Waiting (`no_one_working`): the word goes stale when a node hands a thread on and never says waiting |
+| a node's own thread, `new` or `working`, with tasks | Working | Working while one of its tasks, or the node itself, works; else Waiting (`no_one_working`) |
+| a node's own thread, `new` or `working`, with no task and no owner | Working | Working: the node's own word (the overdue rule reminds a node whose thread sits in working with nothing new) |
 | the same, `pending` or `answered` | Waiting | Working while its task works, else Waiting |
 | the same, `needs` and not listed (his reply is on its way) | Waiting | Waiting |
 | an answered thread he already read (not listed) | Waiting | Working while its task works, else Waiting |
@@ -647,8 +649,12 @@ its tasks (`owner.task_id`, `tasks`) is in that set:
 | his snooze, a decision asked in a task | Waiting | Waiting, whatever its task does |
 | Needs you, Done / To review, Closed, Archived | as they are | as they are |
 
-Every way into Waiting names what it waits on (`WAIT_REASONS`, one `waits(reason)` call each;
-`tests/core/org/thread-wait-reasons-guard.test.ts` reads the source). The lookup is a parameter, never
+Every way into Waiting names what it waits on (`WAIT_REASONS`, one `waits(reason)` call each) and every
+way into Working names what stands behind it (`WORK_REASONS`, `works(reason)`): a thread never reads
+Working with nothing behind it (`threadGroupWhy` returns the group and the reason;
+`tests/core/org/thread-wait-reasons-guard.test.ts` reads the source for both). The node whose thread it
+is (`node`, the task whose Threads these are) is passed beside the lookup; for a thread of a task below
+it is that task, so the listing node never backs it. The lookup is a parameter, never
 read inside the rule: a caller that gives none (an older client, the counts) gets today's groups, and
 the switch is read the way `thread-done-kind.ts` reads its own (`setWorkingByTaskRead`: the server's
 config cache in `thread-at-work-switch.ts`, the web's experiment flag in `at-work-switch.ts`). The
@@ -657,8 +663,9 @@ between Working and Waiting, and neither counts for him. The callers that pass i
 `GET /api/v1/thread-states` route (a Board card's chip), `groupThreads` in the Threads list, the card
 badge (`thread-badge.ts`, through `useAtWork`), and the chat top's "N working" (`workingThreads`). The
 web rebuilds the lookup from the live tasks (`at-work-hooks.ts`), so a card moves between Waiting and
-Working when its task's status changes, with no reload. The page header's "N working, M waiting"
-counts the node's tasks (`headerPills`) and is unchanged. The phone's port (`OrgThreadModel.group`)
+Working when its node's or a task's status changes, with no reload. The page header's pills count the
+node's tasks and say so ("2 tasks working", "1 task waiting", `headerPillWords`); the groups beside them count
+threads. The phone's port (`OrgThreadModel.group`)
 does not hold tasks' status: it needs the same lookup (its task list) or an additive per-thread field
 from the list route. Off: every group as before. Tests: `tests/core/org/thread-groups-working.test.ts`,
 `tests/e2e/browser/thread-working-by-task.spec.ts`.

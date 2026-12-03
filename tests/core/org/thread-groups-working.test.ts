@@ -5,9 +5,9 @@
  * Invented data throughout.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { THREAD_STATES, type OrgThread } from '../../../src/core/org/threads-model.js'
 import {
-  ARCHIVE_AFTER_MS, FOR_HIM_GROUPS, THREAD_GROUPS, groupThreads, setWorkingByTaskRead, threadCounts, threadGroupOf, threadStateOf, threadsForHim, workingTaskIds,
+  ARCHIVE_AFTER_MS, FOR_HIM_GROUPS, THREAD_GROUPS, WAIT_REASONS, WORK_REASONS, groupThreads, setWorkingByTaskRead, threadCounts, threadGroupOf, threadGroupWhy, threadStateOf, threadsForHim, workingTaskIds,
 } from '../../../src/core/org/thread-groups.js'
 import { listedForHim } from '../../../src/core/org/thread-view.js'
 import { NOW, ago, threadShapes } from './thread-shapes'
@@ -67,8 +67,8 @@ describe('a thread handed to a task (switch on)', () => {
 describe('a thread of a task below, not listed for him (switch on)', () => {
   it('goes by its own state, and a pending one by its task', () => {
     on(true)
-    expect(threadGroupOf(below({ state: 'working' }), false, NOW, NONE)).toBe('working')
-    expect(threadGroupOf(below({ state: 'new' }), false, NOW, NONE)).toBe('working')
+    expect(threadGroupOf(below({ state: 'working' }), false, NOW, WORKING)).toBe('working')
+    expect(threadGroupOf(below({ state: 'new' }), false, NOW, WORKING)).toBe('working')
     expect(threadGroupOf(below({ state: 'pending' }), false, NOW, WORKING)).toBe('working')
     expect(threadGroupOf(below({ state: 'pending' }), false, NOW, NONE)).toBe('waiting')
     expect(threadGroupOf(below({ state: 'answered' }), false, NOW, WORKING)).toBe('working')
@@ -163,13 +163,85 @@ describe('the task a thread lists, read by its Board chip', () => {
   })
 })
 
-describe('a thread of a task below that reads new or working (switch on)', () => {
-  it('is Working whatever its task does: the thread\'s own state is the task\'s word that it is at work', () => {
+describe('a thread with tasks that says new or working (switch on)', () => {
+  const lead = 'lead-1'
+  const handed2 = (state = 'working') => th({ state, tasks: ['t-1', 't-2'] })
+  it('a thread of a task below is Working only while its task works, and Waiting (no_one_working) otherwise', () => {
     on(true)
     for (const state of ['new', 'working']) {
-      expect(threadGroupOf(below({ state }), false, NOW, WORKING), `${state}, task working`).toBe('working')
-      expect(threadGroupOf(below({ state }), false, NOW, workingTaskIds([task('t-1', 'waiting')])), `${state}, task parked`).toBe('working')
-      expect(threadGroupOf(below({ state }), false, NOW, workingTaskIds([task('t-1', 'working', 'COMPLETE')])), `${state}, task finished`).toBe('working')
+      expect(threadGroupWhy(below({ state }), false, NOW, WORKING), `${state}, task working`).toEqual({ group: 'working', why: 'task_working' })
+      expect(threadGroupWhy(below({ state }), false, NOW, workingTaskIds([task('t-1', 'waiting')])), `${state}, task parked`).toEqual({ group: 'waiting', why: 'no_one_working' })
+      expect(threadGroupWhy(below({ state }), false, NOW, workingTaskIds([task('t-1', 'working', 'COMPLETE')])), `${state}, task finished`).toEqual({ group: 'waiting', why: 'no_one_working' })
+    }
+  })
+
+  it('the listing node never backs a thread of a task below', () => {
+    on(true)
+    expect(threadGroupOf(below({ state: 'working' }), false, NOW, new Set([lead]), lead)).toBe('waiting')
+  })
+
+  it('a node\'s thread handed to two tasks: Waiting while both are parked, Working when one starts, Waiting when it parks again', () => {
+    on(true)
+    const parked = new Set<string>()
+    expect(threadGroupWhy(handed2(), false, NOW, parked, lead)).toEqual({ group: 'waiting', why: 'no_one_working' })
+    expect(threadGroupWhy(handed2(), false, NOW, new Set(['t-2']), lead)).toEqual({ group: 'working', why: 'task_working' })
+    expect(threadGroupWhy(handed2(), false, NOW, parked, lead)).toEqual({ group: 'waiting', why: 'no_one_working' })
+  })
+
+  it('the node itself working backs it, with its tasks parked', () => {
+    on(true)
+    expect(threadGroupWhy(handed2(), false, NOW, new Set([lead]), lead)).toEqual({ group: 'working', why: 'node_working' })
+    expect(threadGroupOf(handed2(), false, NOW, new Set([lead]))).toBe('waiting')
+  })
+
+  it('a thread with no tasks and no owner keeps the node\'s own word, whatever the node does', () => {
+    on(true)
+    for (const working of [new Set<string>(), new Set([lead])]) {
+      expect(threadGroupWhy(th({ state: 'working', tasks: [] }), false, NOW, working, lead)).toEqual({ group: 'working', why: 'own_word' })
+      expect(threadGroupWhy(th({ state: 'new', tasks: undefined }), false, NOW, working, lead)).toEqual({ group: 'working', why: 'own_word' })
+    }
+  })
+
+  it('a pending thread with a working task is Working, as before this rule', () => {
+    on(true)
+    expect(threadGroupWhy(th(), false, NOW, WORKING)).toEqual({ group: 'working', why: 'task_working' })
+    expect(threadGroupWhy(th(), false, NOW, new Set(['lead-1']), lead)).toEqual({ group: 'waiting', why: 'pending' })
+  })
+
+  it('with the switch off, or no lookup, the word stands as before', () => {
+    on(false)
+    expect(threadGroupOf(handed2(), false, NOW, NONE, lead)).toBe('working')
+    expect(threadGroupOf(below({ state: 'working' }), false, NOW, NONE, lead)).toBe('waiting')
+    on(true)
+    expect(threadGroupOf(handed2(), false, NOW)).toBe('working')
+  })
+
+  it('every state x tasks x task-working x node-working: Working always has a named backer, and the counts never move', () => {
+    on(true)
+    for (const state of THREAD_STATES) {
+      for (const shape of ['own', 'tasks', 'below'] as const) {
+        for (const taskWorks of [false, true]) {
+          for (const nodeWorksNow of [false, true]) {
+            for (const listed of [false, true]) {
+              const t = shape === 'own' ? th({ state, tasks: [] }) : shape === 'tasks' ? th({ state }) : below({ state })
+              const working = new Set([...(taskWorks ? ['t-1'] : []), ...(nodeWorksNow ? [lead] : [])])
+              const got = threadGroupWhy(t, listed, NOW, working, lead)
+              const name = `${state} ${shape} task=${taskWorks} node=${nodeWorksNow} listed=${listed}`
+              if (got.group === 'working') {
+                expect(Object.keys(WORK_REASONS), name).toContain(got.why)
+                if (got.why === 'task_working') expect(taskWorks, name).toBe(true)
+                if (got.why === 'node_working') expect([nodeWorksNow, shape], name).toEqual([true, 'tasks'])
+                // A thread with tasks that says new or working never reads Working on the word alone.
+                if (shape !== 'own' && (state === 'new' || state === 'working') && !listed) expect(got.why, name).not.toBe('own_word')
+              }
+              if (got.group === 'waiting') expect(Object.keys(WAIT_REASONS), name).toContain(got.why)
+              // The groups that wait on him are the same with and without the lookup.
+              const plain = threadGroupOf(t, listed, NOW)
+              if (FOR_HIM_GROUPS.includes(plain) || FOR_HIM_GROUPS.includes(got.group)) expect(got.group, name).toBe(plain)
+            }
+          }
+        }
+      }
     }
   })
 })

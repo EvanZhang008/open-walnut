@@ -38,3 +38,15 @@ export function threadTaskIds(t: { owner?: { task_id: string }; tasks?: readonly
 export function atWork(t: { owner?: { task_id: string }; tasks?: readonly string[] }, working: WorkingTasks | undefined): boolean {
   return !!working && workingByTaskOn() && threadTaskIds(t).some((id) => working.has(id));
 }
+
+/** The thread is with tasks: a task below owns it, or its node handed it to at least one. */
+export const withTasks = (t: { owner?: unknown; tasks?: readonly string[] }): boolean => !!t.owner || !!t.tasks?.length;
+
+/**
+ * The node whose thread this is works now (`node`: the task whose Threads these are). A thread of a
+ * task below is that task's own, never the listing node's, so the node never backs it. False with
+ * the switch off or with no lookup. Pure but for the switch.
+ */
+export function nodeWorks(t: { owner?: unknown }, working: WorkingTasks | undefined, node: string | undefined): boolean {
+  return !t.owner && !!node && !!working && workingByTaskOn() && working.has(node);
+}
