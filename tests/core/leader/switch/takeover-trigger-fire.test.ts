@@ -351,6 +351,19 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     expect(acks['machine-a']).toEqual([1])
   }, 90_000)
 
+  it('a server that cannot note in its data that it leads it begins no op: the fire waits, unacked', async () => {
+    const id = await triggerOnAWithCopyOnB()
+    // The note's file cannot be written (a directory stands in its place).
+    fs.mkdirSync(path.join(home('machine-a'), 'cache', 'leader-op-runs.json'), { recursive: true })
+    await lead('machine-a')
+    fireOn('machine-a', id, 1)
+    await until('A\'s lane to end', () => !fireLaneBusy(id), 30_000)
+    expect(delivered['machine-a']).toEqual([])
+    expect(acks['machine-a']).toEqual([])
+    const lines = triggerLines(readMayAct(home('machine-a')))
+    expect(lines.some((l) => l.opId === opIdOf(id, 1) && !l.mayAct && /could not note/.test(l.why ?? ''))).toBe(true)
+  }, 90_000)
+
   it('with the takeover off nothing registers: the fire asks the door as before, and B delivers the replay of its copy', async () => {
     const id = await triggerOnAWithCopyOnB()
     const a = await lead('machine-a', {}, [])

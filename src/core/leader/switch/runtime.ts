@@ -498,7 +498,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   }
   const noteLeading = () => {
     if (ledRunNoted || !h.client.mayAct()) return
-    try { noteLedRun(home, me, h.client.incarnation()); ledRunNoted = true } catch (err) { log('warn', 'leader permit: could not note this process as leading its data', { error: (err as Error).message }) }
+    try { noteLedRun(home, me, h.client.incarnation()); ledRunNoted = true } catch (err) { log('warn', 'leader permit: could not note this process as leading its data; no send begins until it can', { error: (err as Error).message }) }
   }
   const note = (event: 'lease' | 'lost' | 'boot', extra: { why?: string; record?: number } = {}) => {
     const held = h.client.readBack().find((r) => r.held)?.held
@@ -541,7 +541,10 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     observe()
     if (closing) refuse('a handover or a stop is under way: no new send begins')
     try { h.client.assertMayAct(opId) } catch (err) { refuse((err as Error).message) }
+    // Fail closed: an op begun before this process noted that it leads this data could pass, after a switch back, as
+    // an earlier run of the machine that led it before (earlierRunOfThisData).
     noteLeading()
+    if (!ledRunNoted) refuse('this server could not note in its data that it leads it (cache/leader-op-runs.json): no send begins until it can')
     // Ops of the solo ledger not yet in the record go in first (a step that waits for no one), then the ledger's word on this one.
     await solo!.step()
     const soloSays = solo!.refusal(opId, { counted: !!meta?.host })
@@ -812,8 +815,9 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   /** The machine the witnesses named when this server lost the permission (a later read, or the boot's), for the page. */
   const lostLeader = (): string | undefined => state !== 'lost' ? undefined : lostTo?.leader ?? (decision.kind === 'refuse' && decision.leader && decision.leader !== me ? decision.leader : undefined)
 
-  /** The renews a handover makes at most to carry its outcomes first: 5 records, up to 1000 outcomes. */
+  /** The renews a handover makes at most to carry its outcomes first: 5 records (up to 1000 outcomes), none begun after 6 s. */
   const HANDOVER_OUTCOME_ROUNDS = 5
+  const HANDOVER_OUTCOME_MS = 6_000
   const handover = (to: string) => serial(async (): Promise<{ ok: boolean; record?: PermitRecord; why?: string }> => {
     if (handoverRecord && handoverRecord.to === to) return { ok: true, record: handoverRecord }
     if (state !== 'leading' || !h.client.mayAct()) return { ok: false, why: `this server does not lead now (${state}${why ? `: ${why}` : ''})` }
@@ -827,9 +831,10 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     // One renew first: it carries the outcomes of sends that ended since the last one (a
     // frozen holder renews no more, so they would stay unknown at the new leader). A record carries
     // at most MAX_OPS_PER_RECORD of them (permit ops.ts changes): a few more renews take a backlog over it.
+    const carryUntil = Date.now() + HANDOVER_OUTCOME_MS
     for (let round = 0; round < HANDOVER_OUTCOME_ROUNDS; round++) {
       const carried = await proposeAndWait(h, stamped(() => keeper, (c, p) => c.renew(p, { carryOutcomes: true })), 3_000)
-      if (carried?.outcome !== 'chosen' || !h.client.opsWaiting()) break
+      if (carried?.outcome !== 'chosen' || !h.client.opsWaiting() || Date.now() >= carryUntil) break
     }
     const r = await proposeAndWait(h, (c) => c.handover(to), 8_000)
     if (r?.outcome === 'chosen') {
