@@ -8,9 +8,12 @@
  * composer now asks the store (drafts.ts refusedRowHolds: the session send bound the words to its
  * user line), never its caller, and every other box gets them back.
  *
- * Read off the source: every mount of the composer and every useDraft user in web/src, each with how
- * a refused write keeps its words. A new one fails until it is listed (or, for useDraft, clears its
- * draft only once its write was accepted).
+ * Read off the source by what each thing is: every element that mounts the composer (`<ChatInput`)
+ * and every component that keeps a box's words with `useDraft` / `useDraftValue`, in web/src, each
+ * with how a refused write keeps its words. A new one fails until it is listed (or, for useDraft,
+ * clears its draft only once its write was accepted). The early-clear check reads the lines around
+ * each `<handle>.clear(` call, so it can be fooled by an unusual shape; the behaviour of a refusal
+ * itself is tested in sent-draft-every-box and refused-words-stored.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -89,11 +92,11 @@ const CANCELS = /[Cc]ancel|Escape|onClose\(|close\(|discard/;
 describe('a refused send is decided by the store, never by the caller', () => {
   it('the composer asks refusedRowHolds, and offers no prop to change it', () => {
     const chat = read('components/chat/ChatInput.tsx');
-    expect(chat).toMatch(/const ownRow = !!origin && kind === 'send' && refusedRowHolds\(origin\)/);
-    expect(chat).toMatch(/if \(here && ownRow && composeRefs\(valueRef\.current, tableRef\.current\)\.trim\(\)\) return;/);
+    // What a refusal does in each box is the behaviour of sent-draft-every-box and refused-words-stored;
+    // here only that the store decides it.
+    expect(chat).toMatch(/\brefusedRowHolds\(origin\)/);
     const props = chat.slice(chat.indexOf('interface ChatInputProps'), chat.indexOf('\n}\n', chat.indexOf('interface ChatInputProps')));
     expect(props, 'no composer prop decides whether refused words come back').not.toMatch(/refused/i);
-    expect(read('utils/drafts.ts')).toMatch(/export function refusedRowHolds\(origin: DraftOrigin\): boolean \{\s*return bound\.has\(origin\);/);
   });
 
   it('every mount of the composer is listed, and a row mount passes the draft origin to its send', () => {
@@ -111,8 +114,15 @@ describe('a refused send is decided by the store, never by the caller', () => {
     for (const { rel, src } of FILES) {
       if (rel === 'hooks/useDraft.ts' || !/\buseDraft(?:Value)?\(/.test(src)) continue;
       const lines = src.split('\n');
-      const handles = [...src.matchAll(/const (\w+) = useDraft(?:Value)?\(/g)].map((m) => m[1]!);
-      const early = lines.some((l, i) => handles.some((h) => new RegExp(`\\b${h}\\.clear\\(`).test(l))
+      // The handle's clear, whatever it is named: `draft.clear(`, or a destructured `clear(` (renamed too).
+      const clears = [
+        ...[...src.matchAll(/const (\w+) = useDraft(?:Value)?\(/g)].map((m) => new RegExp(`\\b${m[1]!}\\.clear\\(`)),
+        ...[...src.matchAll(/const \{([^}]*)\} = useDraft(?:Value)?\(/g)].flatMap((m) => {
+          const c = /\bclear(?:\s*:\s*(\w+))?\b/.exec(m[1]!);
+          return c ? [new RegExp(`(?<![.\\w])${c[1] ?? 'clear'}\\(`)] : [];
+        }),
+      ];
+      const early = lines.some((l, i) => clears.some((re) => re.test(l))
         && !CANCELS.test(l) && !AFTER_WRITE.test(lines.slice(Math.max(0, i - 8), i + 1).join('\n')));
       if (early && !USE_DRAFT_EARLY_CLEARS[rel]) unlisted.push(rel);
     }
