@@ -597,12 +597,15 @@ export class CodexDirectConnection {
     // Codex may start the next goal turn before the pause lands: it is this turn's, and is interrupted.
     for (const id of turn.continueAs([])) this.retireTurnId(id)
     turn.stopping = true
+    // Said while the turn is surely open: a goal turn Codex started before the pause landed may
+    // end the Walnut turn while the pause is on its way (a slow app-server), and the person must
+    // still read why the goal stopped.
+    this.emit({ sessionUpdate: 'agent_message_chunk', messageId: `codex-goal-paused:${turn.continuations}`, content: { type: 'text', text: `\n\n${REPEAT_PAUSED_TEXT}\n\n` } })
     if (threadId) {
       await this.rpc.request('thread/goal/set', { threadId, status: 'paused' }, INTERRUPT_TIMEOUT_MS)
         .then((resp) => this.goal.adopt(resp), () => {})
     }
     if (turn.settled || this.turn !== turn) return
-    this.emit({ sessionUpdate: 'agent_message_chunk', messageId: `codex-goal-paused:${turn.continuations}`, content: { type: 'text', text: `\n\n${REPEAT_PAUSED_TEXT}\n\n` } })
     const next = turn.id ?? await withTimeout(turn.started, NEXT_TURN_GRACE_MS)
     if (turn.settled || this.turn !== turn) return
     if (next && threadId) {

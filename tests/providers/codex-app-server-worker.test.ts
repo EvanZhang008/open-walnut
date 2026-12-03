@@ -899,6 +899,17 @@ describe('direct Codex: plan mode and commands', () => {
     expect(errorRows()).toHaveLength(0)
   })
 
+  it('a repeating goal says it is paused even when Codex\'s next goal turn ends before the pause is answered', async () => {
+    // Codex starts the next goal turn before the pause lands, and a slow app-server answers the
+    // pause only after that turn ended (and with it the Walnut turn): the reason is said anyway.
+    const { w } = await startSession({ MOCK_GOAL_STUCK: '1', MOCK_GOAL_PAUSE_ANSWER_MS: '500' })
+    await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: '/goal COUNT 5' })
+    await waitTurn('c1')
+    expect(requests('thread/goal/set').at(-1)!.params).toMatchObject({ status: 'paused' })
+    expect(agentText()).toContain('answered the same way 3 turns in a row')
+    expect(errorRows()).toHaveLength(0)
+  })
+
   it('a goal turn Codex starts with no Walnut turn open is paused and interrupted, never run unseen', async () => {
     await startSession({ MOCK_UNSEEN_GOAL: '1', MOCK_GOAL_TURN_MS: '300' })
     await waitFor(() => requests('turn/interrupt'), (r) => r.length > 0, 'the unseen turn interrupted')

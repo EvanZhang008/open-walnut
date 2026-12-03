@@ -524,9 +524,15 @@ async function handle(msg) {
         goal = { objective: String(params.objective), status: params.status ?? 'active', n, step: 0, createdAt: 1795073268 }
       } else if (goal) goal.status = params.status
       else return fail(id, 'no goal to update')
-      send({ id, result: { goal: goalView() } })
-      notify('thread/goal/updated', { threadId, turnId: null, goal: goalView() })
-      if (!process.env.MOCK_GOAL_NO_START) setImmediate(goalTurn)
+      const answer = () => {
+        send({ id, result: { goal: goalView() } })
+        notify('thread/goal/updated', { threadId, turnId: null, goal: goalView() })
+        if (!process.env.MOCK_GOAL_NO_START) setImmediate(goalTurn)
+      }
+      // MOCK_GOAL_PAUSE_ANSWER_MS: a pause takes effect at once but is answered that much later (a
+      // slow app-server), so a goal turn started before it lands ends first.
+      if (params.status === 'paused' && process.env.MOCK_GOAL_PAUSE_ANSWER_MS) setTimeout(answer, Number(process.env.MOCK_GOAL_PAUSE_ANSWER_MS))
+      else answer()
       return
     }
     case 'thread/goal/get': return send({ id, result: { goal: goalView() } })
