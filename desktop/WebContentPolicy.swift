@@ -182,10 +182,16 @@ struct WebContentPolicy {
         }
         // A page loaded again in its process spikes while it boots, like a new process.
         if state.pageAge(sample.processAge, now: now) < minProcessAge { return .suppressed(reason, why: "process_too_young") }
-        // A page that already had its memory reload goes through this same gate to a new process
-        // (replacesProcess), which also loads the newest bundle: no hold of its own, and no
-        // stale-bundle case inside it (2026-12-03: such a hold only moved the problem to the next
-        // crossing).
+        // A page that already had its memory reload gets a new process (replacesProcess), but under
+        // forceBytes only with the window off screen: a swap with the page on screen left its
+        // graphics on kernel_task until the app quits (2026-12-03 04:13Z: +2081 MB, still held ten
+        // minutes later; 11-23: +1.3 to 2.3 GB each). Meanwhile nothing reloads it again (a reload
+        // stopped freeing graphics) and no notice shows (MemoryNoticeState): its Reload Page would
+        // not help either. A newer bundle still loads in place at the stale bundle's own break.
+        if reason == .footprint && state.memoryReloaded && !hidden {
+            if sample.bundleStale && sample.userIdle >= idleForStaleBundle { return .recycle(.staleBundle) }
+            return .suppressed(reason, why: "swap_waits_hidden")
+        }
         if !gateOpen { return .suppressed(reason, why: "user_active") }
         // The hourly budget is for process swaps; a reload in place is cheap.
         if replacesProcess(reason, state: state) && state.recyclesWithin(3600, of: now) >= maxRecyclesPerHour {

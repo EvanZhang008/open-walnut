@@ -231,8 +231,13 @@ struct WebContentHoldsTests {
                                     // Critical, under forceBytes: a clean page goes at a pause (its swap budget spent,
                                     // it waits for the person); otherwise the notice, once per process (2026-11-29,
                                     // "this keep showing": a notice already spent stays off). No page is kept as it
-                                    // is after its reload (2026-12-03).
-                                    if gateOpen && answer == .clean && !reloaded { precondition(out == Outcome(recycledAt: 0, noticeAt: nil), "\(label) -> \(out)") }
+                                    // is after its reload (2026-12-03), except on screen: it waits for the window to go
+                                    // off screen, with no notice (a swap on screen left +2081 MB on kernel_task, 04:13Z).
+                                    if reloaded && visible {
+                                        precondition(out == Outcome(recycledAt: nil, noticeAt: nil),
+                                                     "after its one reload a page on screen waits for the window, with no notice: \(label) -> \(out)")
+                                    }
+                                    else if gateOpen && answer == .clean && !reloaded { precondition(out == Outcome(recycledAt: 0, noticeAt: nil), "\(label) -> \(out)") }
                                     // A spent budget's swap still goes, at a pause, once the hour frees it.
                                     else if out.recycledAt != nil && !(reloaded && gateOpen && answer == .clean) {
                                         preconditionFailure("swapped with neither a pause nor a clean page: \(label) -> \(out)")

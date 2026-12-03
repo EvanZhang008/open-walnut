@@ -165,6 +165,10 @@ struct MemoryNoticeState {
         // A page still booting after a reload or swap is not waiting for anything: its size says
         // nothing yet, and its first grown-up sample starts the wait.
         if case .suppressed(_, "process_too_young") = verdict { criticalSince = nil; return false }
+        // Its Reload Page would not help: the page had its memory reload, and its new process waits
+        // for the window to go off screen (WebContentPolicy.verdict). The wait starts over, so a page
+        // that later passes forceBytes gets its full quiet window.
+        if case .suppressed(_, "swap_waits_hidden") = verdict { criticalSince = nil; return false }
         if let spentTier, tier <= spentTier { return false }
         if criticalSince == nil { criticalSince = now }
         var waitsOnPerson = false
