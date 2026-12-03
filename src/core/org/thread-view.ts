@@ -19,7 +19,10 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, earlierNoteOf, replyDescription } from './thread-reply-view.js';
+import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } from './thread-reply-view.js';
+import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
+// The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
+export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn } from './thread-reply-view.js';
 
@@ -310,6 +313,13 @@ export interface CardView<M extends ViewMessage = ViewMessage> {
   summary: SummaryLine<M>;
   unread: ThreadExchange<M>[];
   waiting: ThreadExchange<M>[];
+  /**
+   * With the `reply` option only: the card's body, every exchange and node word he has not reacted
+   * to, oldest first, each answer whole, the description inside the entry it is
+   * (thread-card-entries.ts). Beside the three above, which keep their meaning for the folded row,
+   * the counts and every other reader.
+   */
+  entries?: CardEntry<M>[];
 }
 
 /**
@@ -381,7 +391,15 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
     // definitely haven't answered ... you don't need to put it in this thread").
     else summary = { text: 'No answer yet', by: 'walnut', from: 'none' };
   }
-  return { summary, unread, waiting };
+  if (!opts.reply) return { summary, unread, waiting };
+  const unreadNow = summaryUnread(t);
+  const note = unreadNow ? earlierNoteOf(t) : undefined;
+  const describedAt = summaryAt(t);
+  const entries = cardEntriesOf({
+    exchanges, shared, description: descriptionOf(t)?.trim() ?? '', ...(describedAt ? { describedAt } : {}),
+    isReply: t.replyIs === 'reply', descriptionUnread: unreadNow, ...(note ? { earlier: note } : {}),
+  });
+  return { summary, unread, waiting, entries };
 }
 
 /** The node's words he has not reacted to that no summary superseded (the stand-in line not counted). */
