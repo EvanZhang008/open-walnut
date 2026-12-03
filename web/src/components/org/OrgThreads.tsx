@@ -529,6 +529,8 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   const doneKinds = useDoneKindSwitches();
   // The tasks he reads as Working now: a thread of one of them is drawn In progress, not Waiting (threads_working_by_task).
   const working = useWorkingTasksOf(tasks);
+  // The node that may back its own threads: not an org lead, which only its tasks back (thread-at-work.ts backingNode).
+  const backing = backingNode(owner);
   const visitFolds = folds.node === foldNode ? folds.opened : NO_FOLDS;
   const memo = foldMemory?.opened;
   const shownFolds = useMemo<ReadonlySet<ThreadGroup>>(() => (memo?.size ? new Set([...visitFolds, ...FOLDED_GROUPS.filter((g) => memo.has(g))]) : visitFolds), [visitFolds, memo]);
@@ -607,7 +609,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // it is brought into view and marked a moment.
   const rootRef = useRef<HTMLDivElement>(null);
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
-  const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backingNode(owner))) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, owner?.id, owner?.org_role]);
+  const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // A card that leaves fades as a grey box and the cards below glide up (threads_close_motion):
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.
