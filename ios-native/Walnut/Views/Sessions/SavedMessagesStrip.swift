@@ -29,6 +29,7 @@ struct SavedMessagesStrip: View {
     @State private var sendGate = DictationSendGate()
 
     private var editing: Bool { editBase != nil }
+    private var editChanged: Bool { editBase.map { $0.text != draft } ?? false }
     /// Room for the list: less with the keyboard up or at the accessibility sizes.
     private var listCap: CGFloat {
         if keyboardUp { return dynamicTypeSize.isAccessibilitySize ? 110 : 170 }
@@ -49,6 +50,8 @@ struct SavedMessagesStrip: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("saved-strip")
             .dictationSendGate(sendGate)
+            // A push closes every sheet and page: an edit changed from what is saved holds it.
+            .holdsNavigation(editChanged || sendGate.isWaiting)
             .onChange(of: model.hasItems) { _, has in
                 if !has { expanded = false; endEdit() }
             }
