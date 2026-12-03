@@ -92,6 +92,7 @@ check merge a pair it read as one matter twice (below, under threads_audit). One
 alone the same way: `threads_done_has_result` (a Done card holds something for him; below),
 `threads_close_settled` (a thread with nothing left for him closes by itself; below), and
 `threads_done_group` (finished threads in their own folded group; below, under threads_close_settled).
+`threads_working_by_task` (2026-12-03: a thread whose task is working is In progress, not Waiting; below).
 `threads_one_matter` (2026-11-30, its own switch too): the reply that answers his message joins it
 to the thread of its subject (below). Two more, each its own switch for the same reason:
 `threads_card_check` (a card a node opens is checked against the cards of its matter as it is made)
@@ -622,6 +623,45 @@ sends a finished thread `shown: false` (`counted` false too), so the phone's hea
 list agree: the thread is in its folded Waiting section there, never counted. Tests:
 `tests/core/org/thread-done-kind.test.ts`, `tests/e2e/thread-done-kind.test.ts`,
 `tests/e2e/browser/thread-done-group.spec.ts`.
+
+### threads_working_by_task
+
+A thread whose task is working is In progress (2026-12-03, the user, paraphrased: a lead's Threads
+showed no In progress group while its header said four were working, because every thread a lead
+handed to a task went to Waiting; those are being worked on, and Waiting is for what waits on
+something outside, on a time or on him). With the switch on, `threadGroupOf` (`thread-groups.ts`)
+takes the tasks he reads as Working now (`workingTaskIds` in `thread-at-work.ts`, from `userStateOf`,
+the reading the node's header, counts and Brief sections use) and draws a thread in Working when one of
+its tasks (`owner.task_id`, `tasks`) is in that set:
+
+| Thread | Before | With the switch on |
+|---|---|---|
+| a thread handed to a task, pending | Waiting | Working while a task of it works; Waiting once it parks, finishes, or it has none |
+| a thread of a task below, not listed for him, `new` or `working` | Waiting | Working |
+| the same, `pending` or `answered` | Waiting | Working while its task works, else Waiting |
+| the same, `needs` and not listed (his reply is on its way) | Waiting | Waiting |
+| an answered thread he already read (not listed) | Waiting | Working while its task works, else Waiting |
+| acknowledged, not placed | Acknowledged | Acknowledged |
+| acknowledged, placed in Working / Waiting | Working / Waiting | the same |
+| acknowledged, placed to close and not closed yet | Waiting | Working while its task works, else Waiting |
+| his snooze, a decision asked in a task | Waiting | Waiting, whatever its task does |
+| Needs you, Done / To review, Closed, Archived | as they are | as they are |
+
+Every way into Waiting names what it waits on (`WAIT_REASONS`, one `waits(reason)` call each;
+`tests/core/org/thread-wait-reasons-guard.test.ts` reads the source). The lookup is a parameter, never
+read inside the rule: a caller that gives none (an older client, the counts) gets today's groups, and
+the switch is read the way `thread-done-kind.ts` reads its own (`setWorkingByTaskRead`: the server's
+config cache in `thread-at-work-switch.ts`, the web's experiment flag in `at-work-switch.ts`). The
+counts (`threadsForHim`, `threadCounts`) never take it: a task being at work moves a thread only
+between Working and Waiting, and neither counts for him. The callers that pass it: the
+`GET /api/v1/thread-states` route (a Board card's chip), `groupThreads` in the Threads list, the card
+badge (`thread-badge.ts`, through `useAtWork`), and the chat top's "N working" (`workingThreads`). The
+web rebuilds the lookup from the live tasks (`at-work-hooks.ts`), so a card moves between Waiting and
+Working when its task's status changes, with no reload. The page header's "N working, M waiting"
+counts the node's tasks (`headerPills`) and is unchanged. The phone's port (`OrgThreadModel.group`)
+does not hold tasks' status: it needs the same lookup (its task list) or an additive per-thread field
+from the list route. Off: every group as before. Tests: `tests/core/org/thread-groups-working.test.ts`,
+`tests/e2e/browser/thread-working-by-task.spec.ts`.
 
 ### threads_done_has_result
 
