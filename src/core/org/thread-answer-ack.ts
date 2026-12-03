@@ -90,7 +90,7 @@ export function parseAckAnswers(v: unknown): Array<Required<AckSeen>> | null {
 export const ackAtValid = (v: unknown): v is string => ISO(v);
 
 export type AnswersAck<M extends ViewMessage> =
-  | { ok: true; messages: M[]; answers: Array<{ text: string; at: string }>; last: boolean; skipped: Array<{ id: string; code: AckRefusal }> }
+  | { ok: true; messages: M[]; answers: Array<{ text: string; at: string }>; last: boolean; owed?: boolean; skipped: Array<{ id: string; code: AckRefusal }> }
   | Extract<AnswerAck<M>, { ok: false }>;
 
 /**
@@ -115,9 +115,11 @@ export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: st
   }
   const after = cardView(cur, shared, { reply: true });
   const left = after.entries ?? [];
-  const last = !after.waiting.some(isInterim) && left.every((e) => nodeSeen.some((s) => s.id === e.kind && s.at === e.at));
+  const readAll = left.every((e) => nodeSeen.some((s) => s.id === e.kind && s.at === e.at));
+  const held = after.waiting.some(isInterim);
+  const last = !held && readAll;
   if (!answers.length && !(nodeSeen.length && last)) return first ?? { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no answer he can read now: list his messages whose answers he read (tm-...).' };
-  return { ok: true, messages: cur.messages, answers, last, skipped };
+  return { ok: true, messages: cur.messages, answers, last, ...(readAll && held ? { owed: true } : {}), skipped };
 }
 
 /**
@@ -127,6 +129,16 @@ export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: st
  */
 export function ackClosesCard(t: { state?: string; closed?: unknown }, acked: AnswersAck<ViewMessage>): boolean {
   return acked.ok && acked.last && !acked.skipped.some((s) => s.code === 'thread_changed') && t.state === 'answered' && !t.closed;
+}
+
+/**
+ * The acknowledge read everything left on `t`, an answered card, but a question of his there still
+ * holds only holding words (`owed`): the node owes him, so the card goes back to `working` in the
+ * same write (threads-store.ts ackLastIsClose; the web draws it so at once), and its group, badge
+ * and reminder follow from that state. Pure.
+ */
+export function ackLeavesOwed(t: { state?: string; closed?: unknown }, acked: AnswersAck<ViewMessage>): boolean {
+  return acked.ok && !!acked.owed && !acked.skipped.some((s) => s.code === 'thread_changed') && t.state === 'answered' && !t.closed;
 }
 
 /** `seen` read now would close `t` (ackClosesCard). Pure. */

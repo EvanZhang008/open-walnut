@@ -42,6 +42,15 @@ export function doneKind(t: DoneShape): boolean {
   return !t.messages.some((m) => m.at > at || isInterim(m)) && !(t.replyAt && t.replyAt > at);
 }
 
+/**
+ * The card still owes him an answer: a question of his there holds only holding words
+ * (threads_reply_is_card, which alone writes them). Such a card never reads finished: its Done word
+ * is the to-review kind's (thread-badge.ts threadBadge). Pure.
+ */
+export function owesAnswer(t: { messages: ReadonlyArray<{ answer?: { interim?: boolean } }> }): boolean {
+  return t.messages.some(isInterim);
+}
+
 /** Its newest answer: an answer under his message, its summary, or the done line itself. Pure. */
 export function newestAnswerOf(t: DoneShape): string {
   return [t.doneAt, t.replyAt, ...t.messages.map((m) => m.answer?.at)].filter((x): x is string => !!x).sort().pop() ?? '';

@@ -370,7 +370,7 @@ test('ask, read, ask again: every answer stays an entry until he acknowledges it
   await shot(card, 'ask-read-ask-again-after-a1')
 })
 
-test('a holding part is no answer: its question still waits on a card at work and on an answered card, whose Acknowledge leaves it open', async ({ page }) => {
+test('a holding part is no answer: its question still waits on a card at work and on an answered card, whose Acknowledge puts it back to work', async ({ page }) => {
   const rail = await openLead(page)
   const card = cardIn(rail, T.holding)
   await expect(card).toBeVisible({ timeout: 30_000 })
@@ -390,7 +390,8 @@ test('a holding part is no answer: its question still waits on a card at work an
   await shot2(card, 'holding-part-working')
 
   // The node calls it answered (review round 3, M3): the held question still waits beside the
-  // answered one, the card is no finished one, and its Acknowledge reads the answer and leaves it open.
+  // answered one, the card is no finished one (its word is To review, never Done), and its
+  // Acknowledge reads the answer and puts it back to working: the node owes him.
   const done = cardIn(rail, T.heldDone)
   await expect(done).toBeVisible()
   await expect(entriesOf(done)).toHaveCount(1)
@@ -400,6 +401,8 @@ test('a holding part is no answer: its question still waits on a card at work an
   await expect(held.getByTestId('org-thread-message')).toContainText('How long are the hinge pins?')
   await expect(held.getByTestId('org-thread-reply')).toHaveText(HOLD)
   await expect(done.getByTestId('org-thread-state')).toHaveAttribute('data-group', 'read')
+  await expect(done.getByTestId('org-thread-state')).toContainText('To review')
+  await expect(done.getByTestId('org-thread-state')).not.toContainText('Done')
   await expect(done.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
   await done.scrollIntoViewIfNeeded()
   await shot2(done, 'holding-part-answered')
@@ -407,9 +410,10 @@ test('a holding part is no answer: its question still waits on a card at work an
   await expect(entriesOf(done)).toHaveCount(0, { timeout: 15_000 })
   await expect(done).toBeVisible()
   await expect(done.getByTestId('org-thread-entry-holding')).toHaveCount(1)
-  // Nothing left to acknowledge but the held question: no Acknowledge, the card stays.
+  // Nothing left to acknowledge but the held question: no Acknowledge, the card stays, worked on again.
   await expect(done.getByTestId('org-thread-ack')).toHaveCount(0)
-  await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; closed?: unknown }>).find((x) => x.id === T.heldDone)?.closed ?? null, { timeout: 15_000 }).toBeNull()
+  await expect(done.getByTestId('org-thread-state')).toHaveAttribute('data-group', 'working')
+  await expect.poll(async () => { const x = ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; state: string; closed?: unknown }>).find((y) => y.id === T.heldDone); return x ? { state: x.state, closed: x.closed ?? null } : null }, { timeout: 15_000 }).toEqual({ state: 'working', closed: null })
   await done.scrollIntoViewIfNeeded()
   await shot2(done, 'holding-part-answered-acknowledged')
 })

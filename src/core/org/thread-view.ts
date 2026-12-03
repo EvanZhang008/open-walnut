@@ -688,12 +688,16 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
   const why = t.state === 'new' || t.state === 'working' || joinedWaits || heldWaits ? 'reply' : t.state === 'needs' ? 'needs' : null;
   // A thread waiting on him for a decision letter: the letter's own 4-hour check asks its task (sessions/letter-recheck.ts).
   if (!why || (why === 'needs' && t.letter && !t.letter.done && !t.letter.off)) return null;
-  let last = t.opener?.at ?? '';
-  for (const m of t.messages) {
-    if (m.at > last) last = m.at;
-    if (m.answer && m.answer.at > last) last = m.answer.at;
+  // The node owes a held question from the time he asked it (the oldest held), whatever came since.
+  const heldSince = heldWaits ? t.messages.filter((m) => heldOpen(t, m)).map((m) => m.at).sort()[0] : undefined;
+  let last = heldSince ?? t.opener?.at ?? '';
+  if (!heldSince) {
+    for (const m of t.messages) {
+      if (m.at > last) last = m.at;
+      if (m.answer && m.answer.at > last) last = m.answer.at;
+    }
+    if (t.by && t.by !== 'human' && t.updatedAt && t.updatedAt > last) last = t.updatedAt;
   }
-  if (t.by && t.by !== 'human' && t.updatedAt && t.updatedAt > last) last = t.updatedAt;
   if (!last) return null;
   const at = Date.parse(last);
   const deadlineMs = Date.parse(deadline ?? '');

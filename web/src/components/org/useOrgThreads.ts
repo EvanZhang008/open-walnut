@@ -16,7 +16,7 @@ import { afterPaint } from '@/utils/after-paint';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { leftByHimAt } from './leave-motion-parts';
 import { withRecord } from './thread-row-merge';
-import { ackAnswerOn, ackAnswersOn, ackClosesCard } from '../../../../src/core/org/thread-answer-ack';
+import { ackAnswerOn, ackAnswersOn, ackClosesCard, ackLeavesOwed } from '../../../../src/core/org/thread-answer-ack';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 
 export interface OrgThreadsState {
@@ -88,7 +88,9 @@ function optimistic(t: OrgThread, patch: OrgThreadPatch): OrgThread {
     const acked = ackAnswersOn(t, patch.ack_answers, at);
     if (!acked.ok) return t;
     // Every entry left read on an answered card: it closes as his Acknowledge does (the server's ackClosesCard).
-    return ackClosesCard(t, acked) ? { ...t, messages: acked.messages, closed: { how: 'acked', at, by: 'human' }, updatedAt: at } : { ...t, messages: acked.messages };
+    if (ackClosesCard(t, acked)) return { ...t, messages: acked.messages, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
+    // Only a question of his on holding words left: worked on again, as the server writes it (ackLeavesOwed).
+    return ackLeavesOwed(t, acked) ? { ...t, messages: acked.messages, state: 'working', updatedAt: at } : { ...t, messages: acked.messages };
   }
   // A move under a parent or out (threads_layers): drawn at once, the server's own record follows on the read.
   if (patch.branch_of !== undefined) {

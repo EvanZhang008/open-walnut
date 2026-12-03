@@ -1884,15 +1884,16 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   `"tm-..."` string or an item with no `at` answers `400 bad_request`. Exactly those are read; when
   nothing else is left on an `answered` card it closes as acknowledged, as `close: "acked"` does,
   unless a message of his there holds only holding words: then the card stays open with that
-  question still waiting. An answer filed in place of the one drawn is refused (`409
+  question still waiting, and its `state` goes back to `working` in the same write (the node owes
+  him). An answer filed in place of the one drawn is refused (`409
   thread_changed`; in `ack_answers` it is skipped and stays on the card, the rest are read), as are
   a message with no answer or only holding words (`409 no_answer`), one already read (`409
   already_read`) and an id not on the thread (`404 no_message`); `ack_answers` is refused only when
   none could be read. An older server ignores `ack_answer_at`, and answers `ack_answers` sent alone
   with `400 bad_request` (nothing to change): a client falls back to `close: "acked"` there.
   His `close: "acked"` on a card with a question on holding words (the switch on) reads the answers
-  the card draws and leaves it open, the question still waiting (`409 no_answer` when it draws no
-  answer to read); he closes it himself with `close: "dropped"`.
+  the card draws and leaves it open, the question still waiting and its `state` back to `working`
+  (`409 no_answer` when it draws no answer to read); he closes it himself with `close: "dropped"`.
 - `GET /api/v1/tasks/:id/threads/:thread` → `200 { task_id, thread }`: one thread whole (a
   Conversation opened after a cut read); `404 no_thread`.
   Additive, 2026-11-27: a thread carries `was`, the ids of the threads merged into it (newest

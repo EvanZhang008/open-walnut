@@ -25,7 +25,7 @@ import {
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
-import { ackAnswersOn, ackClosesCard, ackSeenOf, heldCardAck } from './thread-answer-ack.js';
+import { ackAnswersOn, ackClosesCard, ackLeavesOwed, ackSeenOf, heldCardAck } from './thread-answer-ack.js';
 import { sharedAnswers } from './thread-view.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
@@ -533,6 +533,9 @@ async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at:
   if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
   if (ackClosesCard(cur, acked) && !rest.close) {
     delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; rest.close = 'acked';
+  } else if (replyIsCardNow() && ackLeavesOwed(cur, acked) && !rest.close && rest.state === undefined) {
+    // Only a question of his on holding words is left: the node owes him, so the card is worked on again.
+    rest.state = 'working';
   }
 }
 
