@@ -6,6 +6,8 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.41] - 2026-12-03
+
 ### Fixed
 
 - A turn that starts without the Walnut tools the turn before it had (Claude Code gave up on Walnut's tool list just before, as at a wake from sleep) is counted when it starts, and Walnut's MCP server is restarted so the running turn gets the tools back; a host's Walnut MCP server started from an older build than its machine runs now is restarted between turns
