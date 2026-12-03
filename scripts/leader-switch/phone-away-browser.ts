@@ -24,6 +24,12 @@ export interface PhoneAwayWalk {
   faulted: Promise<void>
   /** B leads (the walk's last step waits for the line to move on, at most until then and a while after). */
   bLeads: Promise<void>
+  /**
+   * Whether the companion carries the page's read to the leader (remote-takeover.ts companionCarries): then the line is
+   * the leader's own while it answers, and B's once it leads; else the companion answers it from the watch's notes
+   * throughout (Not reached while A answers, the watch's last word once B leads).
+   */
+  carries: boolean
 }
 
 const lineText = async (k: Walk) => (await k.page.getByTestId('rh-leader-hosts').innerText({ timeout: 5_000 }).catch(() => '')).replace(/\n/g, ' | ')
@@ -34,13 +40,13 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
   const p = () => k.page
   try {
     await k.open()
-    await k.step('Settings > Remote Hosts opens by taps through the companion while A answers: A\'s own Hosts line, no key', async () => {
+    await k.step(`Settings > Remote Hosts opens by taps through the companion while A answers: ${w.carries ? 'A\'s own Hosts line' : 'Not reached, from B\'s watch (this companion carries no read)'}, no key`, async () => {
       await k.toRemoteHosts(false)
       await k.closeNotices()
       await p().getByTestId('rh-leader-hosts-state').waitFor({ state: 'visible', timeout: 60_000 })
       await k.shot('01-a-answers')
       const text = await lineText(k)
-      if (/Check again|Can't verify/.test(text)) throw new Error(`the away line while A answers: ${text}`)
+      if (w.carries ? /Check again|Can't verify/.test(text) : !/^(Not reached|Can't verify the leader)\b/.test(text)) throw new Error(`the line while A answers: ${text}`)
       return text
     })
     await w.faulted
@@ -83,13 +89,22 @@ export async function phoneAwayBrowser(w: PhoneAwayWalk): Promise<string | null>
       await k.shot('03-checked-again')
       return await lineText(k)
     })
-    await k.step('once B takes over, the line moves on (Switching, then B\'s own page through the companion)', async () => {
+    await k.step(`once B takes over, the line ${w.carries ? 'moves on to B\'s own page through the companion' : 'keeps the watch\'s last word (Switching), never No leader again'}`, async () => {
       const first = await lineText(k)
       await Promise.race([w.bLeads, new Promise((r) => setTimeout(r, 300_000))])
-      await p().waitForFunction((was) => (document.querySelector('[data-testid="rh-leader-hosts"]')?.textContent ?? '') !== was, first.replace(/ \| /g, ''), { timeout: 120_000, polling: 1_000 }).catch(() => {})
-      await p().waitForTimeout(3_000)
+      if (w.carries) {
+        await p().waitForFunction(() => !/^(Not reached|No leader|Switching|Can't verify the leader)/.test(document.querySelector('[data-testid="rh-leader-hosts"]')?.textContent ?? ''), null, { timeout: 120_000, polling: 1_000 }).catch(() => {})
+      } else {
+        // The watch ended with B's lead; its last note stays the companion's answer until it is stale (13 min).
+        await p().waitForTimeout(20_000)
+        const again = p().getByTestId('rh-leader-check-again')
+        if (await again.isVisible().catch(() => false)) await again.tap().catch(() => {})
+        await p().waitForTimeout(3_000)
+      }
       await k.shot('04-after')
-      return `${first} -> ${await lineText(k)}`
+      const last = await lineText(k)
+      if (w.carries ? /^(Not reached|No leader|Switching|Can't verify the leader)/.test(last) : !/^Switching\b/.test(last)) throw new Error(`${first} -> ${last}`)
+      return `${first} -> ${last}`
     })
     // A read the companion forwarded to A as it died may fail (the page says it shows what it last heard): told, not judged.
     w.c.add(`${w.label} phone away: ${engine.name()} (phone): no page error`, k.errors.length === 0,

@@ -265,6 +265,13 @@ describe('what the companion does not keep (4f)', () => {
     }
   })
 
+  it('the Hosts page\'s read of the main Walnut is carried; its checks, switches and setups are not', () => {
+    expect(parseConsoleCopyCall('GET', '/api/leader-hosts')?.pathname).toBe('/api/leader-hosts')
+    for (const [m, u] of [['POST', '/api/leader-hosts'], ['GET', '/api/leader-hosts/check'], ['POST', '/api/leader-hosts/check'], ['POST', '/api/leader-hosts/switch/start'], ['POST', '/api/leader-hosts/setup'], ['GET', '/api/leader-hostsx']]) {
+      expect([m, u, parseConsoleCopyCall(m, u)]).toEqual([m, u, null])
+    }
+  })
+
   it('writes are carried only by their exact method, with no query', () => {
     expect(parseConsoleCopyCall('PUT', '/api/notes-v2/content/Acme/plan')?.rel).toBe('/notes-v2/content/Acme/plan')
     expect(parseConsoleCopyCall('PUT', '/api/memory/global')?.rel).toBe('/memory/global')

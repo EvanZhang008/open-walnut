@@ -164,6 +164,18 @@ async function takenOverOnB(c: Checks, label: string, w: RemoteWorld): Promise<v
     JSON.stringify({ page: r?.takenOver ?? null, leads: r?.here?.leads, recorded: rec ? { id: rec.id, takenAt: rec.takenAt } : null }))
 }
 
+/**
+ * Whether the companion carries a console read to the leader at all: its forward knows the leader only through its
+ * backup leader (v1-forward/proxy.ts `primary`, the capability `backup-leader`, on by default on a companion). This
+ * world's companion runs without it (remote-world.ts: bridge-door and witness-door only, so it never stands in for A),
+ * so here it answers every such read itself, and the reads say so (`no-leader`).
+ */
+async function companionCarries(w: RemoteWorld): Promise<boolean> {
+  const r = await fetch(`http://127.0.0.1:${w.companion.port}/api/leader`, { headers: { authorization: `Bearer ${w.companion.tokens.mac}` }, signal: AbortSignal.timeout(10_000) })
+    .then((x) => x.json()).catch(() => null) as Record<string, unknown> | null
+  return !!r && 'primaryHeard' in r
+}
+
 /** One answer of the companion to a phone's read of the Hosts page (GET /api/leader-hosts), as it came. */
 interface PhoneRead { t: number; status: number; on?: boolean; canAct?: boolean; away: boolean; state?: string; leader?: string; gone?: boolean; stale?: boolean; keeps?: boolean }
 
@@ -204,15 +216,21 @@ function watchStates(text: string): string[] {
   return text.split('\n').map((l) => /^\S+\s+(off|watching|gone|waiting-for-person|started|given-up)\b/.exec(l)?.[1]).filter((x): x is string => !!x)
 }
 
-function phoneChecks(c: Checks, label: string, fault: TakeoverFault, w: RemoteWorld, reads: PhoneRead[], watchText: string, faultAt: number, forward: string): void {
+function phoneChecks(c: Checks, label: string, fault: TakeoverFault, w: RemoteWorld, reads: PhoneRead[], watchText: string, faultAt: number, forward: string, carries: boolean): void {
   const said = watchStates(watchText)
   const away = reads.filter((r) => r.away)
   const before = reads.filter((r) => r.t < faultAt)
   const shown = [...new Set(away.filter((r) => !r.stale).map((r) => `${r.state} ${r.leader ?? '-'} ${r.gone ?? '-'}`))]
   const summary = `${reads.length} reads (${before.length} before the fault), ${away.length} answered by the companion from the watch's notes; fresh ones: [${shown.join('; ')}]; the watch said: [${[...new Set(said)].join(', ')}]; statuses ${[...new Set(reads.map((r) => r.status))].join(', ')}`
-  // While A answered, the companion carried each read to A: its own facts, as a caller off it (no key).
-  c.add(`${label}: while A answers, a phone's read of the Hosts page through the companion is A's own page, read only`,
-    before.length > 0 && before.every((r) => r.status === 200 && r.on === true && !r.away && r.canAct === false), `${summary}; the companion's forward: ${forward}`)
+  if (carries) {
+    // While A answered, the companion carried each read to A: its own facts, as a caller off it (no key).
+    c.add(`${label}: while A answers, a phone's read of the Hosts page through the companion is A's own page, read only`,
+      before.length > 0 && before.every((r) => r.status === 200 && r.on === true && !r.away && r.canAct === false), `${summary}; the companion's forward: ${forward}`)
+  } else {
+    // A companion that carries nothing (companionCarries) answers from the watch's notes even while A answers: never No leader.
+    c.add(`${label}: while A answers, the companion (no backup leader in this world, so it carries no read) answers a phone's read itself from B's watch's notes, read only, never a fresh gone`,
+      before.length > 0 && before.every((r) => r.status === 200 && r.on === true && r.away && r.canAct === false && !(r.stale === false && r.gone === true)), `${summary}; the companion's forward: ${forward}`)
+  }
   // Each fresh reading the phone got is a state B's watch said, with A as the leader it names.
   const unknown = away.filter((r) => !r.stale && (!r.state || !said.includes(r.state) || (r.leader !== undefined && r.leader !== w.a.id)))
   if (fault !== 'kill') {
@@ -270,18 +288,19 @@ export async function rehearseRemoteTakeover(root: string, c: Checks, fault: Tak
     let faultAt = Infinity
     let bLeads = () => {}
     let walk: Promise<string | null> | null = null
+    let carries = false
     const startWalk = async () => {
       const out = process.env.LEADER_HOSTS_BROWSER
       if (!out || fault !== 'kill') return
       const { phoneAwayBrowser } = await import('./phone-away-browser.js')
       walk = phoneAwayBrowser({
-        c, url: `http://127.0.0.1:${w.companion.port}/`, token: w.companion.tokens.phone, out, label, log: opts.log,
+        c, url: `http://127.0.0.1:${w.companion.port}/`, token: w.companion.tokens.phone, out, label, log: opts.log, carries,
         faulted: new Promise((r) => { faulted = r }), bLeads: new Promise((r) => { bLeads = r }),
       })
     }
     const stage: TakeoverStage = {
       a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l, t) => w.byHand(m, l, t),
-      watchB: async () => { watchOnB = await watch.watch(); phone = phoneAway(w); await startWalk(); return watchOnB },
+      watchB: async () => { watchOnB = await watch.watch(); carries = await companionCarries(w); phone = phoneAway(w); await startWalk(); return watchOnB },
       beforeFault: session.before,
       afterFault: () => { faultAt = Date.now(); faulted() },
       whileGone: async (f) => {
@@ -289,7 +308,7 @@ export async function rehearseRemoteTakeover(root: string, c: Checks, fault: Tak
         if (walk) await walk
         const p = phone as ReturnType<typeof phoneAway> | null
         const reads = p ? await p.stop() : []
-        phoneChecks(c, label, f, w, reads, watchOnB ? await watchOnB.text() : '', faultAt, p ? await p.forward() : '')
+        phoneChecks(c, label, f, w, reads, watchOnB ? await watchOnB.text() : '', faultAt, p ? await p.forward() : '', carries)
         await takenOverOnB(c, label, w)
         await whoAnsweredB(c, w, f, validMs)
         await watch.ended()

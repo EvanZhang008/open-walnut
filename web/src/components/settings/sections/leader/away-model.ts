@@ -78,7 +78,8 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
   const head = `No leader confirmed ${source}: ${leaderOwn} permission ran out`;
   if (w.state === 'off') return { word: 'No leader', tone: 'error', action: 'check-again', help: null, text: `${head}; the automatic takeover is off.` };
   if (w.state === 'gone') {
-    const since = w.goneForMs !== undefined ? ` ${ago(w.goneForMs / 1000)} ago` : '';
+    // The watch's first gone round counts 0 s: no age until it has counted a second ("ran out 0 s ago" says nothing).
+    const since = w.goneForMs !== undefined && w.goneForMs >= 1000 ? ` ${ago(w.goneForMs / 1000)} ago` : '';
     return { word: 'No leader', tone: 'error', action: 'check-again', text: `${head}${since}.`, help: 'The standby takes over once the leader has been gone long enough, if its copy is close enough.' };
   }
   return {

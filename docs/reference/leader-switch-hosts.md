@@ -276,7 +276,9 @@ answers as before (`{ on: false }`).
   out, said as the watch's reading with its time ("No leader confirmed as of 10:02 AM, from cloud-box's standby watch:
   home-mac's permission ran out; the automatic takeover is off."). "Not reached" when the witnesses still name a live
   leader ("This page cannot read it directly right now": the leader is away from this server, or this server did not
-  carry the read, e.g. `cloud_bridge.backup_leader: false` on the Mac), "Switching" once the takeover started, else
+  carry the read: its forward knows the Mac only through its backup leader, so not with `cloud_bridge.backup_leader:
+  false` on the Mac or a companion started without the `backup-leader` capability), "Switching" once the takeover
+  started, else
   "Can't verify the leader" with the time of the last reading. A
   machine id (32 hex, what a setup from this page writes) names no one: the line says "the standby" and "your main
   Walnut". The one key is Check again ("No newer reading yet" when the same reading comes back, "Could not read again"

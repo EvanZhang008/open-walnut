@@ -28,6 +28,8 @@ describe('awayLine', () => {
     const gone = line(away(watch({ goneForMs: 90_000 })))
     expect(gone.text).toBe(`No leader confirmed as of ${clock(AT)}, from cloud-box's standby watch: home-mac's permission ran out 2 min ago.`)
     expect(gone.help).toBe('The standby takes over once the leader has been gone long enough, if its copy is close enough.')
+    // The watch's first gone round: no age yet.
+    expect(line(away(watch({ goneForMs: 0 }))).text).toBe(`No leader confirmed as of ${clock(AT)}, from cloud-box's standby watch: home-mac's permission ran out.`)
     const gaveUp = line(away(watch({ state: 'given-up', why: 'not tried again on this record; a person decides' })))
     expect(gaveUp.text).toMatch(/permission ran out and cloud-box did not take over\.$/)
     expect(gaveUp.help).toBe('Automatic takeover did not start: not tried again on this record; a person decides.')
