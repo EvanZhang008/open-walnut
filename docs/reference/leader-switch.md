@@ -3084,10 +3084,23 @@ after the copy the new one started from (that queue file never reached it; a ses
 takes the id once there, on the host's own data), a copy cut between a launch's session record and its record of the
 id (the new leader finds the session and not the id), and a replay grouped otherwise than the old leader's try (a new
 message id, so the fire is delivered once more; with the takeover off a replay grouped otherwise is delivered again
-the same way). An executor that launches work instead of queueing into a session (`claude-code`, `walnut-agent`,
-`watcher`, a `main-agent` fire for the agent's next turn, a `session` fire whose task has no session) keeps no id once:
-a fire in doubt is set aside there, recorded and acked, and the Health line says it was set aside, for the person to
-check whether it ran. The op in doubt stays listed as outcome unknown in `walnut leader status`. A
+the same way). Every executor keeps the id once, and a fire in doubt is delivered again with each, never set aside:
+
+| Executor | How a fire is kept once by its message id |
+|---|---|
+| `session`, into a session | the session queue's record of the id (above) |
+| `session`, a task with no session | the launch takes the fire's own session id (`routine-run-ids.ts triggerRunSessionId`, derived from the message id alone, the same on every machine), whose record is written before the spawn and rides the copy; that session here means it ran. An engine that issues its own ids (ACP) takes none: the queue's record of the id, written once the launch is accepted |
+| `main-agent` | into the Main task's queue by the id, in both wake modes (with the takeover off, a next-cycle fire is queued for the agent as before); no second notification for a fire in doubt |
+| `claude-code`, `walnut-agent` | the run launches under the fire's own session id (`run-start.ts RoutineRunInput.sessionId`): a session or task under that id here is that run, nothing launches again; and the id's record, written once the run went out |
+| `watcher`, `router`, any other | the id's record (`trigger-events.ts fireDelivery`): checked before the run, written once it went out |
+
+The id's record is written after the work went out, so a run cut between the two (the machine killed in that moment)
+can go once more. A `watcher` run is a model turn whose outcomes (tasks, notes, messages) keep no id of their own: a
+run the old leader had not finished when the copy was taken may repeat what it did, and the Health line says so. A
+fire found run already raises a line that says it had run (nothing sent twice). What `walnut leader status` lists
+follows what happened: an op delivered again here (`cache/leader-op-redelivered.json`, leader data, at most 1000)
+is under `redeliveredOps`, with the op it went on under and whether it was delivered again, found run already or set
+aside (its target took nothing, as Main with the org off), never under `unresolvedOps` (never sent again). A
 try that failed before its work was out is reported not sent, and the next try takes the fire's next op id (`#2`,
 `#3`, ...; a kept fire's copy names its next one, `opTry`), so a failing delivery is still retried, here or on the new
 leader. A try whose work may be out (its 2 minute deadline passed, its message still being stored) reports nothing:

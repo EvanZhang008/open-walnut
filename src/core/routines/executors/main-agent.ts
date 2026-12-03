@@ -15,8 +15,8 @@ import type { ExecutorDefinition } from '../types.js';
 
 export type MainAgentExecutorDeps = {
   broadcastCronNotification: (text: string, jobName: string, opts?: { agentWillRespond?: boolean }) => Promise<void>;
-  /** `{ setAside: true }`: a fire in doubt the session executor did not deliver (ExecutorRunResult.setAside). */
-  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: import('../../cron/types.js').CronJob, ctx?: import('../../cron/types.js').ExecutorRunContext) => Promise<void | { setAside?: true }>;
+  /** `setAside` / `ranAlready`: what the session executor said of a trigger fire (ExecutorRunResult). */
+  runMainAgentWithPrompt: (prompt: string, jobName: string, job?: import('../../cron/types.js').CronJob, ctx?: import('../../cron/types.js').ExecutorRunContext) => Promise<void | { setAside?: true; ranAlready?: true }>;
   queueCronNotificationForAgent?: (text: string, jobName: string) => void;
 };
 
@@ -45,13 +45,12 @@ export function createMainAgentExecutor(deps: MainAgentExecutorDeps): ExecutorDe
       return { ok: true, config: { instructions: c.instructions.trim() } };
     },
     async run(job, _executor, message, ctx) {
-      // A trigger fire another machine may have delivered already (ctx.inDoubt) goes only into the Main task's queue,
-      // which takes its id once: no second notification, and a fire meant for the agent's next turn is set aside.
-      if (ctx?.inDoubt && job.wakeMode !== 'now') {
-        return { status: 'ok', setAside: true, summary: 'set aside: another machine may have delivered it already, and a notification keeps no id once' };
-      }
+      // A fire another machine may have delivered already (ctx.inDoubt) tells no second notification: the Main task's
+      // queue, which takes its id once, is the only way it goes again.
       if (!ctx?.inDoubt) await deps.broadcastCronNotification(message, job.name, { agentWillRespond: false });
-      if (job.wakeMode === 'now') {
+      // With the leader switch's takeover on (ctx.onceById) a fire for the agent's next cycle goes the same way as one for
+      // now: into the Main task's queue by its message id, which the queue takes once. Off, it is queued as before.
+      if (job.wakeMode === 'now' || ctx?.onceById) {
         // Delivered through the session executor, which marks the run sent when the row is stored (ctx.markSent).
         // A trigger fire's gate and message id ride along (cron/trigger-apply.ts): one its deadline calls timed out
         // stores nothing, and a replay of a fire that may have landed is the same row, never a second one.
@@ -59,7 +58,8 @@ export function createMainAgentExecutor(deps: MainAgentExecutorDeps): ExecutorDe
           slotMs: ctx.slotMs, messageId: ctx.messageId, markSent: ctx.markSent, stillWanted: ctx.stillWanted,
           ...(ctx.onceById ? { onceById: true as const } : {}), ...(ctx.inDoubt ? { inDoubt: true as const } : {}),
         });
-        if (res?.setAside) return { status: 'ok', setAside: true, summary: 'set aside: another machine may have delivered it already, and the Main task has no session that takes it by its id' };
+        if (res?.setAside) return { status: 'ok', setAside: true, summary: 'set aside: the Main task took nothing (the org is off)' };
+        if (res?.ranAlready) return { status: 'ok', ranAlready: true, summary: 'This fire ran already in the Main task: nothing was sent again' };
       } else {
         deps.queueCronNotificationForAgent?.(message, job.name);
       }

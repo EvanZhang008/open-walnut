@@ -23,7 +23,7 @@ import { WALNUT_HOME } from '../../../constants.js';
 import { log } from '../../../logging/index.js';
 import type { ExecutorDefinition, ExecutorRunResult } from '../types.js';
 import type { CronJob, ExecutorRunContext } from '../../cron/types.js';
-import { routineRunIdsOf } from '../routine-run-ids.js';
+import { routineRunIdsOf, triggerRunSessionId } from '../routine-run-ids.js';
 import { parseWalnutMessage, sessionHandle } from '../../peers/walnut-message-tag.js';
 import { buildScheduledSessionMessage } from '../trigger-envelope.js';
 import {
@@ -70,7 +70,11 @@ export interface SessionDelivery {
    * for the launch, whose record exists before this returns). An engine that
    * issues its own ids reports nothing, and the executor waits for the record.
    */
-  startSession(params: { message: string; taskId: string; cwd: string; host?: string; title?: string; jobId?: string }): Promise<{ sessionId?: string; queued?: true } | void>;
+  startSession(params: { message: string; taskId: string; cwd: string; host?: string; title?: string; jobId?: string; sessionId?: string }): Promise<{ sessionId?: string; queued?: true } | void>;
+  /** Whether a session record of this id exists (a trigger fire's own session, routine-run-ids.ts triggerRunSessionId). */
+  hasSession?(sessionId: string): Promise<boolean>;
+  /** Whether the session queue took this message id once already (session-message-queue.ts takenOnce). */
+  takenOnce?(messageId: string): Promise<boolean>;
   /**
    * A launch carried a message taken by its id once (ExecutorRunContext.onceById): the queue records the id, so a
    * replay of it into the launched session queues nothing (session-message-queue.ts noteTakenOnce).
@@ -122,6 +126,14 @@ function defaultDelivery(): SessionDelivery {
         ...(opts?.onceById ? { onceById: true as const } : {}),
       });
     },
+    async hasSession(sessionId) {
+      const { getSessionByClaudeId } = await import('../../session-tracker.js');
+      return !!(await getSessionByClaudeId(sessionId));
+    },
+    async takenOnce(messageId) {
+      const { takenOnce } = await import('../../session-message-queue.js');
+      return await takenOnce(messageId);
+    },
     async noteTakenOnce(messageId) {
       const { noteTakenOnce } = await import('../../session-message-queue.js');
       await noteTakenOnce(messageId);
@@ -146,7 +158,8 @@ function defaultDelivery(): SessionDelivery {
       // engine that accepts one. The minted id is what lets the NEXT delivery see
       // this session: its record is written before the launch returns.
       const engine = normalizeEngine(resolveDefaultEngine(await getConfig(), { host }));
-      const sessionId = isAcpEngine(engine) ? undefined : randomUUID();
+      // A trigger fire's own id when it has one (the takeover on): the same on every machine and try.
+      const sessionId = isAcpEngine(engine) ? undefined : params.sessionId ?? randomUUID();
       const { task, queued } = await defaultRunStartDeps().launch({
         message: params.message, cwd: params.cwd, ...(params.jobId ? { jobId: params.jobId } : {}),
         ...(params.cwd === WALNUT_HOME ? { walnutAgent: true } : {}),
@@ -332,6 +345,16 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
     }
     const envelope = envelopeFor(job, message, config.prompt);
 
+    // A trigger fire taken once by its id (the leader switch's takeover on) launches under its own session id
+    // (routine-run-ids.ts triggerRunSessionId). That session here means the fire went out already, by this machine or
+    // the one before (session records ride the standby copy): nothing is sent or launched again.
+    const onceSid = ctx?.onceById && ctx.messageId ? triggerRunSessionId(ctx.messageId) : undefined;
+    if (onceSid && await delivery.hasSession?.(onceSid)) {
+      void ctx?.markSent?.({ sessionId: onceSid, summary: 'ran already' });
+      log.cron.info('trigger fire ran already: its own session is here', { jobId: job.id, taskId, sessionId: onceSid });
+      return { status: 'ok', ranAlready: true, summary: `This fire ran already: session ${onceSid} was started for it`, delivered: { sessionId: onceSid } };
+    }
+
     const sessions = await delivery.sessionsForTask(taskId);
     // A fire comes from its check host's daemon (or the host holding a clock
     // routine's clock), so that host is reachable now.
@@ -379,11 +402,11 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
       return { status: 'error', error };
     }
 
-    // A fire another machine may have delivered already (its op has no outcome at the witnesses): a launch has no id
-    // a receiver keeps once (a second launch is a second session), so it is set aside, never launched again.
-    if (ctx?.inDoubt) {
-      log.cron.warn('trigger fire in doubt set aside: its task has no session to send it into by its id', { jobId: job.id, taskId });
-      return { status: 'ok', setAside: true, summary: `set aside: another machine may have delivered it already, and task ${taskId} has no session that takes it by its id` };
+    // A launch an engine gave its own id (no derived session to find): the id's record in the queue says it ran.
+    if (onceSid && ctx?.messageId && await delivery.takenOnce?.(ctx.messageId)) {
+      void ctx?.markSent?.({ summary: 'ran already' });
+      log.cron.info('trigger fire ran already: the queue took its id once', { jobId: job.id, taskId, messageId: ctx.messageId });
+      return { status: 'ok', ranAlready: true, summary: 'This fire ran already (its message id was taken once): nothing was started again' };
     }
 
     // No resumable session but the task is open: start a new conversation on
@@ -408,6 +431,7 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
         title: `Trigger: ${job.name}`,
         jobId: job.id,
         ...(host ? { host } : {}),
+        ...(onceSid ? { sessionId: onceSid } : {}),
       });
     } catch (err) {
       // The host gate refused: a terminal error RESULT (a throw is replayed, and

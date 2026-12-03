@@ -31,7 +31,8 @@ import { setTriggerDaemonLookupForTest } from '../../../src/core/routines/trigge
 import { fireMessageId, type TriggerFiredEvent } from '../../../src/providers/trigger-check-core.js'
 import { setOutwardDoorChecker, setOutwardSender, setRegisteredOpKinds, type KnownOpState } from '../../../src/core/leader/switch/doors.js'
 import { FIRE_OPS_PER_TRY, triggerFireOpId } from '../../../src/core/cron/trigger-apply.js'
-import { enqueueMessage, getQueue, takeLinesForHost } from '../../../src/core/session-message-queue.js'
+import { enqueueMessage, getQueue, noteTakenOnce, takeLinesForHost, takenOnce } from '../../../src/core/session-message-queue.js'
+import { leaderOpsView, readRedeliveredOps, writeUnresolvedOps } from '../../../src/core/leader/switch/records.js'
 
 let counter = 0
 let delivered: string[]
@@ -444,22 +445,80 @@ describe('a fire another machine began and left no result for', () => {
     expect(health.raised[0].body).not.toMatch(/previous machine/)
   })
 
-  it('an executor that launches work (no id kept once) sets the fire in doubt aside: recorded, acked, and named in Health', async () => {
+  /** A routine whose executor launches work (no session queue): its run is kept once by the fire's message id. */
+  const launchRoutine = async (s: CronService, type = 'claude-code') => (await s.add({
+    name: 'Run the report', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: 300_000 },
+    check: { run: './check.sh', host: 'clouddev' },
+    executor: { type, config: { instructions: 'Write the report.', cwd: '/tmp' } },
+  } as never)).id
+  /** The launch executor's stand-in: it runs, and keeps no queue row. */
+  const launches = () => {
+    const ran: Array<{ messageId?: string; onceById?: true; inDoubt?: true }> = []
+    cron.run = async (_job: unknown, _executor: unknown, _message: unknown, ctx: { messageId?: string; onceById?: true; inDoubt?: true } = {}) => {
+      ran.push({ messageId: ctx.messageId, onceById: ctx.onceById, inDoubt: ctx.inDoubt })
+      return { status: 'ok', summary: 'started' }
+    }
+    return ran
+  }
+
+  it('an executor that launches work delivers a fire in doubt again, by its id once, and names it in Health: never set aside', async () => {
+    for (const type of ['claude-code', 'walnut-agent', 'watcher', 'router']) {
+      const s = service()
+      cron.service = s
+      const id = await launchRoutine(s, type)
+      health.raised = []; acks = []
+      const ran = launches()
+      permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+      await fires(id, [fire(id, 1)])
+      expect(ran, type).toEqual([{ messageId: fireMessageId(id, 'e1', [1]), onceById: true, inDoubt: true }])
+      expect(acks, type).toEqual([1])
+      await until(() => health.raised.length === 1)
+      expect(health.raised[0].title, type).toMatch(/was delivered again here/)
+      expect(health.raised[0].body, type).toContain(`${id}:e1:1`)
+    }
+  })
+
+  it('a launch the previous machine made, whose id reached this data, runs nothing again: it ran', async () => {
+    for (const type of ['claude-code', 'watcher']) {
+      const s = service()
+      cron.service = s
+      const id = await launchRoutine(s, type)
+      health.raised = []; acks = []
+      const ran = launches()
+      // The previous machine ran it and recorded its id; the copy brought that here.
+      await noteTakenOnce(fireMessageId(id, 'e1', [1]))
+      permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+      await fires(id, [fire(id, 1)])
+      expect(ran, type).toEqual([])
+      expect(acks, type).toEqual([1])
+      await until(() => health.raised.length === 1)
+      expect(health.raised[0].title, type).toMatch(/had run already/)
+    }
+  })
+
+  it('a launch here records its id once it ran, so a replay of the same fires runs nothing', async () => {
     const s = service()
     cron.service = s
-    const job = await s.add({
-      name: 'Run the report', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: 300_000 },
-      check: { run: './check.sh', host: 'clouddev' },
-      executor: { type: 'claude-code', config: { instructions: 'Write the report.', cwd: '/tmp' } },
-    } as never)
-    permit({ [`${job.id}:e1:1`]: 'unknown-by-olddev' })
-    await fires(job.id, [fire(job.id, 1)])
-    expect(seen).toEqual([])
-    expect(acks).toEqual([1])
-    expect((await stored(s, job.id)).state.lastFireSeq).toBe(1)
-    await until(() => health.raised.length === 1)
-    expect(health.raised[0].title).toMatch(/was set aside here/)
-    expect(health.raised[0].body).toContain(`${job.id}:e1:1`)
+    const id = await launchRoutine(s, 'watcher')
+    const ran = launches()
+    permit()
+    await fires(id, [fire(id, 1)])
+    expect(await takenOnce(fireMessageId(id, 'e1', [1]))).toBe(true)
+    expect(ran).toHaveLength(1)
+  })
+
+  it('walnut leader status lists a fire delivered again as such, never as outcome unknown, never sent again', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+    await fires(id, [fire(id, 1)])
+    await until(() => readRedeliveredOps(WALNUT_HOME).some((r) => r.id === `${id}:e1:1`))
+    // The witnesses still hold the first op with no outcome: the runtime lists it so (unresolved-ops.json).
+    writeUnresolvedOps(WALNUT_HOME, [{ id: `${id}:e1:1`, state: 'registered', by: 'olddev', nonce: 'n1' }, { id: 'mail:other', state: 'registered', by: 'olddev', nonce: 'n1' }])
+    const view = leaderOpsView(WALNUT_HOME)
+    expect(view.unresolvedOps.map((o) => o.id)).toEqual(['mail:other'])
+    expect(view.redeliveredOps).toEqual([expect.objectContaining({ id: `${id}:e1:1`, as: `${id}:e1:1#2`, trigger: id, by: 'olddev' })])
   })
 
   it('a fire with a free op raises no Health line and is sent by its id once', async () => {

@@ -449,8 +449,11 @@ export async function sweepOwedFires(nowMs = Date.now()): Promise<string[]> {
   return tried;
 }
 
-/** Executors whose delivery goes into a session's queue, which takes a message id once (ExecutorRunContext.onceById). */
-const TAKES_ID_ONCE: ReadonlySet<string> = new Set(['session', 'main-agent']);
+/**
+ * Executors that keep a trigger fire's message id once themselves (ExecutorRunContext.onceById): into a session's queue
+ * by the id, or a launch under its derived session id with the id recorded after it (executors/session.ts).
+ */
+const QUEUE_EXECUTORS: ReadonlySet<string> = new Set(['session', 'main-agent']);
 
 /** How one trigger's fires reach their routine: the delivery applyTriggerFired runs outside its lock. */
 function fireDelivery(host: string, head: TriggerFiredEvent) {
@@ -478,25 +481,37 @@ function fireDelivery(host: string, head: TriggerFiredEvent) {
         };
       }
     }
-    // A fire another machine may have delivered already (cron/trigger-apply.ts DeliverAt.inDoubt) goes again only
-    // where its message id is taken once: a session's queue (the session and main-agent executors). Any other
-    // executor launches work that keeps no id, so the fire is set aside there (Walnut Health says which).
-    if (at.inDoubt && !TAKES_ID_ONCE.has(job.executor.type)) {
-      log.cron.warn('trigger fire in doubt set aside: its executor launches work that keeps no message id', { host, jobId: job.id, executor: job.executor.type, seqs: fresh.map((e) => e.seq) });
-      return { status: 'ok' as const, setAside: true as const, summary: `set aside: another machine may have delivered it already, and the ${job.executor.type} executor keeps no message id once` };
-    }
     const { runExecutor } = await import('./registry.js');
+    const messageId = fireMessageId(job.id, head.epoch, fresh.map((e) => e.seq));
     // The same fires get the same id on every try: delivered before a restart lost the mark, the session keeps one.
-    // With the leader switch's automatic takeover on (at.onceById), the queue takes that id once, ever (its fate is in
-    // the queue file, which the standby copy carries): a replay after a restart or a takeover queues nothing.
+    // With the leader switch's automatic takeover on (at.onceById), every executor keeps that id once, ever, so a fire
+    // delivered again (a restart, a takeover, one another machine began and left no result for: at.inDoubt) never runs
+    // twice when its first run reached this data: the session and main-agent executors by the session queue's record
+    // of the id, a launch also by its session's derived id (routine-run-ids.ts triggerRunSessionId), and any executor
+    // by the id's record below. The record lives in the queue file, which the standby copy carries.
     // The delivery's gate rides along (cron/trigger-apply.ts): a fire its deadline calls timed out stores nothing.
-    return await runExecutor(job, job.executor, message, {
-      messageId: fireMessageId(job.id, head.epoch, fresh.map((e) => e.seq)),
+    const ctx = {
+      messageId,
       ...(at.stillWanted ? { stillWanted: at.stillWanted } : {}),
       ...(at.markSent ? { markSent: at.markSent } : {}),
       ...(at.onceById ? { onceById: true as const } : {}),
       ...(at.inDoubt ? { inDoubt: true as const } : {}),
-    });
+    };
+    if (!at.onceById || QUEUE_EXECUTORS.has(job.executor.type)) return await runExecutor(job, job.executor, message, ctx);
+    // An executor whose work keeps no queue row (a launch, a watcher's turn, a router wake): its run is the id's.
+    const queue = await import('../session-message-queue.js');
+    if (await queue.takenOnce(messageId)) {
+      void at.markSent?.({ summary: 'ran already' });
+      log.cron.info('trigger fire ran already: its message id was taken once', { host, jobId: job.id, executor: job.executor.type, messageId });
+      return { status: 'ok' as const, ranAlready: true as const, summary: 'This fire ran already (its message id was taken once): nothing was run again' };
+    }
+    const result = await runExecutor(job, job.executor, message, ctx);
+    if (result.status === 'ok' && !result.ranAlready) {
+      await queue.noteTakenOnce(messageId).catch((err) => log.cron.error('trigger fire: its message id could not be recorded as taken once, so a replay may run it again', {
+        host, jobId: job.id, messageId, error: err instanceof Error ? err.message : String(err),
+      }));
+    }
+    return result;
   };
 }
 

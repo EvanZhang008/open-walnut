@@ -140,6 +140,13 @@ export interface RoutineRunInput {
    * run's work is out, whatever its start watch decides later (cron/sent-run.ts markSent).
    */
   onLaunched?: (info: SentInfo) => unknown;
+  /**
+   * A trigger fire's run with the leader switch's automatic takeover on: the session id it launches under
+   * (routine-run-ids.ts triggerRunSessionId, derived from the fire's message id), when its engine takes one. A run
+   * already made under it (its session record, or a task that names it while it waits for a slot) is that run: nothing
+   * launches again (`ranAlready`). Its record is written before the spawn, and both ride the standby copy.
+   */
+  sessionId?: string;
 }
 
 export interface RoutineRunStarted {
@@ -150,6 +157,8 @@ export interface RoutineRunStarted {
   queued?: true;
   /** The actual launch, including a capacity-safe fallback host and directory. */
   launch?: RoutineLaunch;
+  /** The run was made already under its session id (RoutineRunInput.sessionId): nothing was launched now. */
+  ranAlready?: true;
 }
 
 interface ErrorTap { text?: string; stop: () => void }
@@ -189,6 +198,14 @@ export class RoutineRunStarter {
   }
 
   private async startOnce(input: RoutineRunInput): Promise<RoutineRunStarted> {
+    if (input.sessionId) {
+      const ran = await this.ranUnder(input.sessionId);
+      if (ran) {
+        launched(input, ran.task.id, ran.queued ? undefined : input.sessionId);
+        log.cron.info('routine run: a run under this fire\'s session id was made already; nothing is launched again', { jobId: input.job.id, taskId: ran.task.id, sessionId: input.sessionId });
+        return ran;
+      }
+    }
     const prior = await this.deps.findRun?.(input.job.id, new Date(input.runAtMs).toISOString());
     if (prior?.routine_start?.state === 'failed') throw new Error(prior.routine_start.error || 'This dispatched run did not start');
     if (prior?.routine_start) launched(input, prior.id, prior.routine_start.session_id);
@@ -197,7 +214,9 @@ export class RoutineRunStarter {
       ...(prior.start_queue?.routine ? { queued: true as const } : {}),
       ...(prior.routine_start.session_id && !prior.start_queue ? { sessionId: prior.routine_start.session_id } : {}),
     };
-    const sid = await this.deps.mintSessionId(input.launch.host, input.launch.model, input.launch.walnutAgent ? undefined : input.launch.project, input.launch);
+    const minted = await this.deps.mintSessionId(input.launch.host, input.launch.model, input.launch.walnutAgent ? undefined : input.launch.project, input.launch);
+    // An engine that takes an id gets the fire's own (RoutineRunInput.sessionId); one that issues its own gets none.
+    const sid = minted && input.sessionId ? input.sessionId : minted;
     const attemptAt = this.deps.now();
     // Listening before the launch: a spawn can fail before the launch returns.
     const tap = this.tap(sid);
@@ -236,6 +255,24 @@ export class RoutineRunStarter {
     }
     this.follow(task.id, record, tap);
     return { task, ...(sid ? { sessionId: sid } : {}), confirmed: false, launch: record.launch };
+  }
+
+  /**
+   * The run made already under `sid` (RoutineRunInput.sessionId): a task that names it (waiting for a slot, or its
+   * start record), else the task of its session record. Null: no run under it here.
+   */
+  private async ranUnder(sid: string): Promise<RoutineRunStarted | null> {
+    const named = await this.deps.findRunBySession?.(sid) ?? null;
+    const rec = await this.deps.getSession(sid);
+    const task = named ?? (rec?.taskId ? await this.deps.getTask(rec.taskId) : null);
+    if (!task) return null;
+    const queued = !!task.start_queue;
+    const confirmed = rec ? startVerdictOf(rec).kind === 'started' : task.routine_start?.state === 'started';
+    return {
+      task, confirmed, ranAlready: true,
+      launch: task.start_queue?.routine ?? task.routine_start?.launch ?? undefined,
+      ...(queued ? { queued: true as const } : { sessionId: sid }),
+    };
   }
 
   /** A queued launch failed for a reason other than capacity. */

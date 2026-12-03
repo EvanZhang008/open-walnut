@@ -26,3 +26,16 @@ export async function hostStartedRunOf(jobId: string, slotMs: number): Promise<s
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   return (await getSessionByClaudeId(sid)) ? sid : null;
 }
+
+/**
+ * The session id a trigger fire's launch takes with the leader switch's automatic takeover on (ExecutorRunContext.onceById):
+ * derived from the fire's message id alone (providers/trigger-check-core.ts fireMessageId: the trigger, the epoch and the
+ * fires' seqs), so it is the same on every machine and every try. The launch writes the session's record before its spawn
+ * (sessions/quick-start.ts), and the session records ride the standby copy: a fire delivered again, here or after a
+ * takeover, finds that record and launches nothing a second time (run-start.ts, executors/session.ts).
+ */
+export function triggerRunSessionId(messageId: string): string {
+  const h = crypto.createHash('sha256').update(`walnut-trigger-run\u0000${messageId}`).digest('hex');
+  const variant = '89ab'.charAt(parseInt(h.charAt(16), 16) & 3);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}

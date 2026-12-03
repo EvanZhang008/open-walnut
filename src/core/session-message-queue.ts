@@ -1118,6 +1118,14 @@ export async function noteTakenOnce(id: string): Promise<void> {
   await mutateStore((s) => { setFate(s, id, 'taken'); }, true, true);
 }
 
+/**
+ * Whether this queue took `id` once already (its 'taken' record, within the fates' horizon): a trigger fire whose work went
+ * out by a launch or a run that keeps no queue row (noteTakenOnce), or by a row that ran. Read from the queue file.
+ */
+export async function takenOnce(id: string): Promise<boolean> {
+  return fateOf(await getStore(), id) === 'taken';
+}
+
 /** What became of a relayed phone message here (undefined: never seen, or past the horizon). */
 export async function relayFateOf(messageId: string): Promise<RelayFate | undefined> {
   return fateOf(await getStore(), messageId);

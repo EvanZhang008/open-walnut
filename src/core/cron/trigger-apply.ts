@@ -16,6 +16,7 @@ import type { MachineFaultKind, TriggerCheckedEvent, TriggerFiredEvent } from '.
 import type { CronEvent, CronJob, CronServiceState, OwedFire, SentInfo } from './types.js';
 import { recordCheckBatched, type CheckRecord } from './trigger-check-batch.js';
 import { sendWithin } from '../../lib/send-deadline.js';
+import { WALNUT_HOME } from '../../constants.js';
 import { diskStampOf, ensureLoaded, persist } from './store.js';
 import { isHostReplicaProgram } from '../server-role.js';
 import { applyJobResult, emit, locked } from './timer.js';
@@ -532,6 +533,8 @@ export type DeliverResult = {
   deliveredAtMs?: number;
   /** Fires in doubt the executor did not deliver (ExecutorRunResult.setAside): recorded as processed all the same. */
   setAside?: true;
+  /** Fires whose work the executor found done already by their message id (ExecutorRunResult.ranAlready). */
+  ranAlready?: true;
 };
 
 /**
@@ -716,7 +719,7 @@ export async function applyTriggerFired(
   }
   const nextTries = ops && !asideOnly ? reportFireOps(ops, result, mayBeOut) : null;
   // A fire another machine began and left no result for went again (or was set aside): a line for the person, never silent.
-  if (ops && !asideOnly && ops.inDoubt.length && result.status === 'ok') void tellFiresInDoubt(job, ops.inDoubt, result, state.deps.log);
+  if (ops && !asideOnly && ops.inDoubt.length && result.status === 'ok') void tellFiresInDoubt(job, ops, result, state.deps.log);
 
   const endedAt = state.deps.nowMs();
   return await locked(state, async () => {
@@ -1011,10 +1014,22 @@ function inDoubtAlone(ops: FireOps): FireOps {
  * checks the target once: if the other machine's delivery landed after the copy this server started from, the target
  * may have it twice. The op in doubt stays listed as unresolved in `walnut leader status`.
  */
-async function tellFiresInDoubt(job: CronJob, inDoubt: FireOps['inDoubt'], result: DeliverResult, log: CronServiceState['deps']['log']): Promise<void> {
+async function tellFiresInDoubt(job: CronJob, ops: FireOps, result: DeliverResult, log: CronServiceState['deps']['log']): Promise<void> {
+  const inDoubt = ops.inDoubt;
   const ids = inDoubt.map((d) => d.opId);
   try {
     const machines = [...new Set(inDoubt.map((d) => d.by).filter((b): b is string => !!b))];
+    // What a person reads of these ops (`walnut leader status`): delivered again, never "never sent again".
+    const outcome = result.setAside ? 'set-aside' as const : result.ranAlready ? 'ran-already' as const : 'delivered-again' as const;
+    const at = new Date().toISOString();
+    try {
+      const { noteRedeliveredOps } = await import('../leader/switch/records.js');
+      noteRedeliveredOps(WALNUT_HOME, inDoubt.map((d) => ({
+        id: d.opId, as: ops.begun.find((b) => b.fire === d.fire)?.opId ?? d.opId, trigger: job.id, ...(d.by ? { by: d.by } : {}), at, outcome,
+      })));
+    } catch (err) {
+      log.error('trigger fire in doubt: its record for walnut leader status could not be written', { jobId: job.id, opIds: ids, error: err instanceof Error ? err.message : String(err) });
+    }
     // A switch back: the op is this machine's own, begun by an earlier process of it before another machine led this data.
     const self = inDoubt.every((d) => d.self);
     const from = self
@@ -1025,20 +1040,28 @@ async function tellFiresInDoubt(job: CronJob, inDoubt: FireOps['inDoubt'], resul
     const where = result.delivered?.sessionId ? ` into session ${result.delivered.sessionId}` : '';
     const title = result.setAside
       ? `Trigger "${job.name}": a fire ${who} began, with no result, was set aside here`
-      : `Trigger "${job.name}": a fire ${who} began, with no result, was delivered again here`;
+      : result.ranAlready
+        ? `Trigger "${job.name}": a fire ${who} began, with no result, had run already: not run twice`
+        : `Trigger "${job.name}": a fire ${who} began, with no result, was delivered again here`;
     const began = `${from} began delivering trigger ${job.id} (op ${ids.join(', ')}) and left no result ${before}. `;
+    // A watcher's run is a model turn: one in flight on the other machine may have done some of its outcomes already.
+    const turn = job.executor?.type === 'watcher'
+      ? ' A watcher run the other machine had not finished when the copy was taken may repeat what it did (its tasks, notes or messages): its outcomes keep no id of their own.'
+      : '';
     const body = result.setAside
-      ? `${began}${clauseOf(result.summary ?? 'Its executor keeps no message id once')}, so Walnut did not deliver it again: check whether it ran.`
-      : `${began}Walnut delivered it again${where} under the same message id, which the session queue takes once; `
-        + 'only a delivery that landed after the standby copy this data came from can show twice there.';
+      ? `${began}${clauseOf(result.summary ?? 'Its target took nothing')}, so Walnut did not deliver it again: check whether it ran.`
+      : result.ranAlready
+        ? `${began}Its message id shows it ran already, so nothing was sent again${result.summary ? ` (${result.summary.replace(/[.\s]+$/, '')})` : ''}.`
+        : `${began}Walnut delivered it again${where} under the same message id, which this data takes once; `
+          + `only a delivery that landed after the standby copy this data came from can show twice.${turn}`;
     const { raiseHealthItem } = await import('../notifications/health-items.js');
     const raised = await raiseHealthItem({
       kind: 'operation-error', severity: 'warning', title, body,
       dedupKey: `leader-fire-again:${ids[0]}`, category: 'Leader switch',
     }, 'leader-switch', { once: true });
-    // False: the Health store could not be written. `walnut leader status` still lists the op as outcome unknown.
+    // False: the Health store could not be written. `walnut leader status` still lists the op, as delivered again.
     if (raised === false) log.error('trigger fire in doubt: its Health line was not written', { jobId: job.id, opIds: ids });
-    log.warn(result.setAside ? 'trigger fire in doubt set aside' : 'trigger fire in doubt delivered again', { jobId: job.id, opIds: ids, by: machines });
+    log.warn(`trigger fire in doubt: ${outcome}`, { jobId: job.id, opIds: ids, by: machines });
   } catch (err) {
     log.error('trigger fire in doubt: its Health line could not be raised', { jobId: job.id, opIds: ids, error: err instanceof Error ? err.message : String(err) });
   }

@@ -407,3 +407,44 @@ export function readUnresolvedOps(home: string): OpEntry[] {
   const r = readJson<{ ops?: OpEntry[] }>(unresolvedOpsFile(home))
   return Array.isArray(r?.ops) ? r!.ops : []
 }
+
+/**
+ * Ops of an earlier holder with no outcome that a sender here went on with under a new op of its own (cache/
+ * leader-op-redelivered.json, leader data, so a copy carries it): a trigger fire the previous machine began and left no
+ * result for, delivered again by its message id (cron/trigger-apply.ts). The witnesses still hold the first op with no
+ * outcome; what a person reads (leaderOpsView) lists it as delivered again, never as "never sent again".
+ * `outcome`: 'delivered-again' (sent again by its id), 'ran-already' (its id showed it ran: nothing sent),
+ * 'set-aside' (its target took nothing, as the org being off). At most REDELIVERED_KEPT, the oldest dropped first.
+ */
+export interface RedeliveredOp { id: string; as: string; trigger: string; by?: string; at: string; outcome: 'delivered-again' | 'ran-already' | 'set-aside' }
+
+export const REDELIVERED_KEPT = 1_000
+
+export function redeliveredOpsFile(home: string): string {
+  return path.join(home, 'cache', 'leader-op-redelivered.json')
+}
+
+export function readRedeliveredOps(home: string): RedeliveredOp[] {
+  const r = readJson<{ ops?: RedeliveredOp[] }>(redeliveredOpsFile(home))
+  return Array.isArray(r?.ops) ? r!.ops.filter((o) => typeof o?.id === 'string' && typeof o.as === 'string') : []
+}
+
+export function noteRedeliveredOps(home: string, ops: RedeliveredOp[]): void {
+  if (!ops.length) return
+  const ids = new Set(ops.map((o) => o.id))
+  const kept = [...readRedeliveredOps(home).filter((o) => !ids.has(o.id)), ...ops].slice(-REDELIVERED_KEPT)
+  writeDurableJson(redeliveredOpsFile(home), { v: 1, ops: kept })
+}
+
+/**
+ * Outward ops as a person reads them (`walnut leader status`, the switch's last lines): those with no outcome that
+ * nothing went on with (never sent again, check by hand), and those a sender here delivered again under a new op.
+ */
+export function leaderOpsView(home: string): { unresolvedOps: OpEntry[]; redeliveredOps: RedeliveredOp[] } {
+  const again = new Map(readRedeliveredOps(home).map((o) => [o.id, o]))
+  const unresolved = readUnresolvedOps(home)
+  return {
+    unresolvedOps: unresolved.filter((o) => !again.has(o.id)),
+    redeliveredOps: unresolved.flatMap((o) => (again.has(o.id) ? [again.get(o.id)!] : [])),
+  }
+}

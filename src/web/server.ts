@@ -2630,9 +2630,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         throw new Error(res.error ?? 'delivery to the Main task failed')
       }
       log.cron.info('cron delivered to the Main task', { jobName, taskId: res.taskId, summary: res.summary })
-      return res.setAside ? { setAside: true as const } : undefined
+      return res.setAside ? { setAside: true as const } : res.ranAlready ? { ranAlready: true as const } : undefined
     },
-    runIsolatedAgentJob: async ({ job, message, markSent }) => {
+    runIsolatedAgentJob: async ({ job, message, markSent, sessionId }) => {
       // An isolated job runs as its own Personal AI session (the same launch path
       // as Ask Walnut and the claude-code executor), so the work is watchable and
       // resumable in the SessionPanel instead of living inside the server process.
@@ -2660,7 +2660,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           },
           // The session is launched: the run's work is out (core/cron/sent-run.ts).
           ...(markSent ? { onLaunched: markSent } : {}),
+          // A trigger fire's own session id under the leader switch's takeover (run-start.ts RoutineRunInput.sessionId).
+          ...(sessionId ? { sessionId } : {}),
         })
+        if (started.ranAlready) return { status: 'ok', ranAlready: true, summary: `This fire ran already: task ${started.task.id} was started for it (${job.name}); nothing was started again` }
         return {
           status: 'ok',
           summary: started.confirmed
