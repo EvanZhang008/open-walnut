@@ -86,7 +86,7 @@ exposeRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     const providers = listExposeProviders(cfg.command)
     const providerId = cfg.provider ?? providers[0]?.id ?? null
     const def = providerId ? getExposeProvider(providerId, cfg.command) : null
-    const placed = exposePlacement(cfg.run_on, def, config.hosts)
+    const placed = exposePlacement(cfg.run_on, def, config.hosts, config.net)
     const placedOn = placed.where === 'host' ? placed.hostKey : RUN_ON_HERE
     res.json({
       status: getExposeRuntime()?.status() ?? offStatus(),

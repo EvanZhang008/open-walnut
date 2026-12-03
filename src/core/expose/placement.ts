@@ -23,7 +23,7 @@
 import crypto from 'node:crypto'
 import { COMMAND_PROVIDER_ID, type ExposeProviderDefinition, type ExposeRunsOn, type ExposeStatus } from './types.js'
 import { foundHostWaits } from '../hosts/found-hosts.js'
-import { joinedTwins } from '../hosts/joined-twins.js'
+import { joinedAliasOf, joinedTwins } from '../hosts/joined-twins.js'
 import { inHostTerms } from '../hosts/host-display-name.js'
 import { hostRevokedNow } from '../session-channel/revoked-hosts.js'
 
@@ -81,20 +81,36 @@ function alwaysOnPattern(def: ExposeProviderDefinition | null): RegExp | null {
   try { return new RegExp(def.alwaysOnHostPattern, 'i') } catch { return null }
 }
 
-/** The hosts the provider names as always on, by key. */
-export function alwaysOnHosts(def: ExposeProviderDefinition | null, hosts: Hosts): string[] {
+/**
+ * The key the tunnel runs under for `key`: the alias the person uses for its machine (joined-twins.ts),
+ * so a found row of a machine that joined the host network (`newdev` of `clouddev`) carries nothing
+ * itself. 2026-12-03: the pattern matched only the found row's hostname, the tunnel was placed there,
+ * and the host server, set up under the machine's own name only, never took it: it stayed here.
+ */
+export function machineKeyOf(hosts: Hosts, net: unknown): (key: string) => string {
+  return hosts ? joinedAliasOf(hosts as Parameters<typeof joinedAliasOf>[0], net) : (key) => key
+}
+
+/** The hosts the provider names as always on, by key: each machine once, under the alias the person uses for it. */
+export function alwaysOnHosts(def: ExposeProviderDefinition | null, hosts: Hosts, net: unknown): string[] {
   const pattern = alwaysOnPattern(def)
   if (!pattern || def?.id === COMMAND_PROVIDER_ID) return []
-  return Object.keys(hosts ?? {}).sort().filter((key) => {
+  const machineOf = machineKeyOf(hosts, net)
+  // A row that cannot carry it (hidden, or found and waiting for the person's yes) places nothing, on its machine either.
+  const matched = Object.keys(hosts ?? {}).sort().filter((key) => {
     const host = hostAt(hosts, key)
     return usable(host) && typeof host.hostname === 'string' && pattern.test(host.hostname.trim())
   })
+  // In the order the rows matched (by key): a pair recorded later never moves the tunnel to another machine.
+  return [...new Set(matched.map(machineOf))].filter((key) => usable(hostAt(hosts, key)))
 }
 
-export function exposePlacement(runOn: unknown, def: ExposeProviderDefinition | null, hosts: Hosts): ExposePlacement {
+export function exposePlacement(runOn: unknown, def: ExposeProviderDefinition | null, hosts: Hosts, net: unknown): ExposePlacement {
   if (def?.id === COMMAND_PROVIDER_ID) return { where: 'here', auto: false }
-  const chosen = typeof runOn === 'string' ? runOn.trim() : ''
-  if (chosen === RUN_ON_HERE) return { where: 'here', auto: false }
+  const picked = typeof runOn === 'string' ? runOn.trim() : ''
+  if (picked === RUN_ON_HERE) return { where: 'here', auto: false }
+  // A pick of another name of a machine is that machine.
+  const chosen = picked && hostAt(hosts, picked) ? machineKeyOf(hosts, net)(picked) : picked
   if (chosen) {
     const host = hostAt(hosts, chosen)
     // A host removed since it was picked: back here, where the person can see it.
@@ -102,7 +118,7 @@ export function exposePlacement(runOn: unknown, def: ExposeProviderDefinition | 
     if (usable(host) && !hostRevokedNow(chosen)) return { where: 'host', hostKey: chosen, label: hostLabel(chosen, host), auto: false }
     return { where: 'here', auto: false }
   }
-  for (const key of alwaysOnHosts(def, hosts)) {
+  for (const key of alwaysOnHosts(def, hosts, net)) {
     const host = hostAt(hosts, key)!
     // Turned off by hand: the person said no server there.
     if (host.server?.enabled === false || hostRevokedNow(key)) continue
@@ -125,17 +141,18 @@ export function waitingAlwaysOnHosts(def: ExposeProviderDefinition | null, hosts
  * The places Settings offers: the always-on hosts, the one picked (if another), here,
  * and last the always-on hosts that wait for the person's yes (`needsConnect`).
  */
-export function exposePlaces(runOn: unknown, def: ExposeProviderDefinition | null, hosts: Hosts, net?: unknown): ExposePlace[] {
+export function exposePlaces(runOn: unknown, def: ExposeProviderDefinition | null, hosts: Hosts, net: unknown): ExposePlace[] {
   if (def?.id === COMMAND_PROVIDER_ID) return []
-  const keys = alwaysOnHosts(def, hosts)
-  const placed = exposePlacement(runOn, def, hosts)
+  const keys = alwaysOnHosts(def, hosts, net)
+  const always = new Set(keys)
+  const placed = exposePlacement(runOn, def, hosts, net)
   if (placed.where === 'host' && !keys.includes(placed.hostKey)) keys.push(placed.hostKey)
   // A found row of a machine that joined the host network is that machine, listed once (joined-twins.ts).
   const twins = new Set(hosts ? joinedTwins(hosts as Parameters<typeof joinedTwins>[0], net).map((t) => t.alias) : [])
   const waiting = waitingAlwaysOnHosts(def, hosts).filter((key) => !twins.has(key))
   if (keys.length === 0 && waiting.length === 0) return []
   return [
-    ...keys.map((key) => ({ id: key, label: hostLabel(key, hostAt(hosts, key)!), alwaysOn: alwaysOnHosts(def, hosts).includes(key) })),
+    ...keys.map((key) => ({ id: key, label: hostLabel(key, hostAt(hosts, key)!), alwaysOn: always.has(key) })),
     { id: RUN_ON_HERE, label: 'This computer', alwaysOn: false },
     ...waiting.map((key) => ({ id: key, label: hostLabel(key, hostAt(hosts, key)!), alwaysOn: true, needsConnect: true as const })),
   ]

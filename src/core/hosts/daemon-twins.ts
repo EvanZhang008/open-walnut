@@ -115,6 +115,11 @@ let lastNet: NetSwitch = null
 let first: Promise<void> | null = null
 let running: Promise<void> | null = null
 let again = false
+/** A wait for the first read ran out once: later readers do not wait for it again (daemonTwinsReadyWithin). */
+let waitedOut = false
+/** A read of a real config.yaml finished (a fallback config at startup counts as no read: daemonTwinsReady). */
+let readOnce = false
+const listeners = new Set<() => void>()
 
 /**
  * Read the pairs again from the host profiles, checked against config.yaml's rows. One at a
@@ -123,6 +128,8 @@ let again = false
 export function refreshDaemonTwins(config?: Config): Promise<void> {
   if (running) { again = true; return running }
   running = (async () => {
+    // A read in this run found other pairs than the one before it (onDaemonTwinsChange).
+    let changed = false
     do {
       again = false
       try {
@@ -130,7 +137,8 @@ export function refreshDaemonTwins(config?: Config): Promise<void> {
         if (!cfg) {
           const { getConfig, isFallbackConfig } = await import('../config-manager.js')
           cfg = await getConfig()
-          if (isFallbackConfig(cfg)) return
+          // An unreadable config keeps what was read before (and a change an earlier pass found is still told).
+          if (isFallbackConfig(cfg)) continue
         }
         const rows = (cfg.hosts ?? {}) as TwinRows
         const next: Array<Map<string, string>> = []
@@ -145,20 +153,57 @@ export function refreshDaemonTwins(config?: Config): Promise<void> {
           for (const m of members) placed.add(m)
           next.push(new Map(members.map((m) => [m, reachOf(rows[m])])))
         }
+        const before = groupsKey(groups)
         groups = next
+        readOnce = true
+        if (groupsKey(next) !== before) changed = true
         lastRows = rows
         lastNet = (cfg.net ?? null) as NetSwitch
       } catch { /* a profile or config that cannot be read keeps what was read before */ }
       config = undefined
     } while (again)
-  })().finally(() => { running = null })
+    return changed
+  })().then((changed) => {
+    running = null
+    // Told once this read is over: a reader that reads again starts a new one.
+    if (changed) for (const fn of [...listeners]) { try { fn() } catch { /* one reader never stops the others */ } }
+  }, () => { running = null })
   return running
+}
+
+/** Each group's aliases, sorted: what a change of the pairs is judged by. */
+function groupsKey(gs: Array<Map<string, string>>): string {
+  return JSON.stringify(gs.map((g) => [...g.keys()].sort()).sort())
+}
+
+/**
+ * Call `fn` after a read whose pairs differ from the last (a pair recorded or dropped): what is placed
+ * by machine (this Walnut's tunnel, the host servers) is placed again. Returns the unsubscribe.
+ */
+export function onDaemonTwinsChange(fn: () => void): () => void {
+  listeners.add(fn)
+  return () => { listeners.delete(fn) }
 }
 
 /** The first read of the pairs (started now when nothing started it yet): what a reader that must not miss a twin awaits. */
 export function daemonTwinsReady(): Promise<void> {
-  if (!first) first = refreshDaemonTwins()
+  // A first read that found no real config.yaml (a fallback at startup) is not the first read: the next asks again.
+  if (!first) first = refreshDaemonTwins().then(() => { if (!readOnce) first = null })
   return first
+}
+
+/** How long a reader that places by machine waits for the first read of the pairs. */
+export const TWINS_WAIT_MS = 10_000
+
+/**
+ * daemonTwinsReady, waited at most `ms`: a reader that places by machine (the tunnel, a host server) waits for the
+ * first read of the pairs, so a start never places on another name of a machine first, yet never hangs on it.
+ */
+export function daemonTwinsReadyWithin(ms = TWINS_WAIT_MS): Promise<void> {
+  if (waitedOut) return Promise.resolve()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>((resolve) => { timer = setTimeout(() => { waitedOut = true; resolve() }, ms); timer.unref?.() })
+  return Promise.race([daemonTwinsReady().catch(() => {}), late]).finally(() => clearTimeout(timer))
 }
 
 /** Whether the snapshot already holds `host` with each of `others` in one group (a pair confirmed again needs no read). */
@@ -224,6 +269,8 @@ export function twinMachineLabelOf(alias: string, row: TwinRow): string | undefi
 export function __setDaemonTwinsForTest(next: Array<{ aliases: string[]; rows: TwinRows }> | null, net: NetSwitch = { enabled: true }): void {
   groups = (next ?? []).map((g) => new Map(g.aliases.map((a) => [a, reachOf(g.rows[a])])))
   first = next ? Promise.resolve() : null
+  waitedOut = false
+  readOnce = !!next
   lastRows = next ? Object.assign({}, ...next.map((g) => g.rows)) : {}
   lastNet = net
 }

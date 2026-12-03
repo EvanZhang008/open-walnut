@@ -48,6 +48,7 @@ import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import { getConfig } from '../core/config-manager.js'
 import { knownHost } from '../core/hosts/known-host.js'
+import { daemonTwinsReadyWithin, onDaemonTwinsChange } from '../core/hosts/daemon-twins.js'
 import { ExposeSupervisor, PROBE_TIMEOUT_MS, nodeSpawn, resolveRun, type SupervisorDeps } from '../core/expose/supervisor.js'
 import { answerTunnelProbe, httpProbe, probeAnswer } from '../core/expose/probe.js'
 import { getExposeProvider, onExposeProvidersChanged } from '../core/expose/registry.js'
@@ -95,6 +96,8 @@ export interface ExposeRuntime {
 let current: ExposeRuntime | null = null
 /** Each runtime's own bus subscriber name: one stopping never removes another's. */
 let runtimeSeq = 0
+/** A change of which aliases are one machine is looked at once it settled: a pair that flaps moves nothing. */
+const TWINS_SETTLE_MS = 2_000
 
 export function getExposeRuntime(): ExposeRuntime | null {
   return current
@@ -310,10 +313,16 @@ export function startExposeRuntime(opts: ExposeRuntimeOptions): ExposeRuntime {
       return status()
     }
     providerTitle = def.title
-    const placed = exposePlacement(cfg.run_on, def, config?.hosts)
+    // Placed by machine (expose/placement.ts machineKeyOf): when it can land on a host, the first read of which
+    // aliases are one machine comes first.
+    if (cfg.run_on !== 'here' && (def.alwaysOnHostPattern || cfg.run_on)) {
+      await daemonTwinsReadyWithin()
+      // Stopped while it waited (a restart soon after the start): start nothing a stopped runtime would leave behind.
+      if (stopped) return status()
+    }
+    const placed = exposePlacement(cfg.run_on, def, config?.hosts, config?.net)
     if (placed.where === 'host') {
-      // Named as the person knows the machine: the tunnel's host is picked by hostname, so it can be
-      // a found alias of a machine they named under another row (core/hosts/known-host.ts).
+      // Named as the person knows the machine (core/hosts/known-host.ts).
       const label = config ? (await knownHost(placed.hostKey, config).catch(() => null))?.label ?? placed.label : placed.label
       const runsOn = { hostKey: placed.hostKey, label, auto: placed.auto }
       const key = tunnelKey(def, cfg.options ?? {})
@@ -400,6 +409,13 @@ export function startExposeRuntime(opts: ExposeRuntimeOptions): ExposeRuntime {
   }
 
   const offProviders = onExposeProvidersChanged(() => { void reconcile() })
+  // Two aliases found to be one machine (or no longer): the tunnel goes to the name the machine goes by.
+  let twinsTimer: ReturnType<typeof setTimeout> | null = null
+  const offTwins = onDaemonTwinsChange(() => {
+    if (twinsTimer) clearTimeout(twinsTimer)
+    twinsTimer = setTimeout(() => { twinsTimer = null; void reconcile() }, TWINS_SETTLE_MS)
+    twinsTimer.unref?.()
+  })
   // Where it runs follows the hosts too (a host added, renamed, its server turned off).
   const busName = `expose-runtime-config-${++runtimeSeq}`
   let offConfig: (() => void) | null = null
@@ -408,7 +424,7 @@ export function startExposeRuntime(opts: ExposeRuntimeOptions): ExposeRuntime {
     bus.subscribe(busName, () => { void reconcile() }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
     offConfig = () => bus.unsubscribe(busName)
   })
-  const unsubscribe = () => { offProviders(); offConfig?.() }
+  const unsubscribe = () => { offProviders(); offTwins(); if (twinsTimer) clearTimeout(twinsTimer); offConfig?.() }
   const runtime: ExposeRuntime = {
     reconcile,
     status,

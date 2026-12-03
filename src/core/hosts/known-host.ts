@@ -3,9 +3,10 @@
  * (GET /api/expose) and the Walnut servers this Mac keeps (GET /api/host-servers).
  *
  * One machine can sit in config.yaml under two aliases that reach one daemon: a row found in
- * ~/.ssh/config and the row the machine joined the host network as, which the person named. The
- * tunnel's always-on host is picked by hostname, so it can be the found row, and Settings said
- * "runs on <found alias>", a name the person never picked. credentialHost (credential-host.ts)
+ * ~/.ssh/config and the row the machine joined the host network as, which the person named. A host
+ * picked by hostname could be the found row (Settings said "runs on <found alias>", a name the person
+ * never picked); the tunnel is placed on the machine's own name now (expose/placement.ts machineKeyOf),
+ * and this still names any other alias as the person knows it. credentialHost (credential-host.ts)
  * already answers "which alias and which name" from the daemon's own word, for the certificate
  * letters; this keeps its answer a minute, since each lookup reads host profiles and can run
  * `ssh -G`, and these routes are polled.

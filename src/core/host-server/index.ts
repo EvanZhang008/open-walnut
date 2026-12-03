@@ -16,7 +16,8 @@ import { createHostFileSource, type HostFileSource } from './host-file.js'
 import { resolveDaemonSourceVersion } from '../../providers/daemon-version-resolve.js'
 import { DEFAULT_UPDATE_MAX_BEHIND_MS, DEFAULT_UPDATE_QUIET_MS, minutesFromEnv } from './update-hold.js'
 import { getExposeProvider, onExposeProvidersChanged, type CommandProviderConfig } from '../expose/registry.js'
-import { exposePlacement, tunnelKey, type PlacementHost } from '../expose/placement.js'
+import { exposePlacement, machineKeyOf, tunnelKey, type PlacementHost } from '../expose/placement.js'
+import { daemonTwinsReadyWithin, onDaemonTwinsChange } from '../hosts/daemon-twins.js'
 import { COMMAND_PROVIDER_ID, type ExposeProviderDefinition } from '../expose/types.js'
 import { followerOnByDefault } from './follower-default.js'
 import type { Config } from '../types.js'
@@ -120,6 +121,8 @@ export function hostServerSettingsFrom(raw: unknown, program?: unknown, onByDefa
 interface TunnelConfig {
   expose?: { enabled?: boolean; provider?: string; options?: Record<string, string>; run_on?: string; command?: CommandProviderConfig }
   hosts?: Record<string, PlacementHost>
+  /** The host-network switch: which alias of a machine carries it (expose/placement.ts machineKeyOf). */
+  net?: unknown
 }
 
 /**
@@ -128,10 +131,13 @@ interface TunnelConfig {
  * host it could be (not hidden, its server not turned off by hand). The built-in command
  * provider always runs here.
  */
-function mayCarryUnknownTunnel(hostKey: string, e: NonNullable<TunnelConfig['expose']>, hosts: TunnelConfig['hosts']): boolean {
+function mayCarryUnknownTunnel(hostKey: string, e: NonNullable<TunnelConfig['expose']>, hosts: TunnelConfig['hosts'], net: unknown): boolean {
   if (e.provider === COMMAND_PROVIDER_ID) return false
   const chosen = typeof e.run_on === 'string' ? e.run_on.trim() : ''
-  if (chosen) return chosen === hostKey
+  const machineOf = machineKeyOf(hosts, net)
+  if (chosen) return machineOf(chosen) === hostKey
+  // Another name of a machine carries nothing itself: the machine's own name does.
+  if (machineOf(hostKey) !== hostKey) return false
   const host = hosts && Object.hasOwn(hosts, hostKey) ? hosts[hostKey] : undefined
   return !!host && !host.cloud_box && host.enabled !== false && host.server?.enabled !== false
 }
@@ -156,9 +162,9 @@ export function withThisWalnutTunnel(
   if (!def) {
     // Not registered now (a plugin still loading, or one that failed): where it runs is not
     // known, so a host that may carry it is left as it was, its tunnel with it.
-    return mayCarryUnknownTunnel(hostKey, e, config.hosts) ? { ...settings, keepAsConfigured: `the tunnel provider "${e.provider}" is not registered` } : settings
+    return mayCarryUnknownTunnel(hostKey, e, config.hosts, config.net) ? { ...settings, keepAsConfigured: `the tunnel provider "${e.provider}" is not registered` } : settings
   }
-  const placed = exposePlacement(e.run_on, def, config.hosts)
+  const placed = exposePlacement(e.run_on, def, config.hosts, config.net)
   if (placed.where === 'host' && placed.hostKey === hostKey) {
     // The tunnel puts it there, not the default: no gate keeps it off (manager.ts firstOnByDefault).
     const { byDefault: _byDefault, ...own } = settings
@@ -179,7 +185,7 @@ export function withThisWalnutTunnel(
  */
 export function hostServerSettingsOf(
   hostKey: string,
-  config: Pick<Config, 'hosts' | 'expose'>,
+  config: Pick<Config, 'hosts' | 'expose' | 'net'>,
   lookup: (id: string, command?: CommandProviderConfig) => ExposeProviderDefinition | null = getExposeProvider,
 ): HostServerSettings | null {
   const host = config.hosts && Object.hasOwn(config.hosts, hostKey) ? config.hosts[hostKey] : undefined
@@ -260,6 +266,8 @@ export function getHostServerManager(): HostServerManager | null {
       const { registry } = await import('../integration-registry.js')
       await registry.waitForPlugins(60_000)
       const { getConfig } = await import('../config-manager.js')
+      // The tunnel is placed by machine (expose/placement.ts machineKeyOf): the first read of the pairs comes first.
+      await daemonTwinsReadyWithin()
       const config = await getConfig()
       const settings = hostServerSettingsOf(hostKey, config)
       if (!settings) return null
@@ -373,6 +381,10 @@ export function getHostServerManager(): HostServerManager | null {
   // change sends the new word, once for a burst of plugin loads.
   const keeping = settledCall(() => { void quietly(reconcileAllHostServers(), 'reconciling the hosts') }, KEEPING_RECONCILE_MS, KEEPING_RECONCILE_MAX_MS)
   const offKeeping = onPluginsKeepingTasksChanged(() => keeping.kick())
+  // Two aliases found to be one machine (or no longer): the tunnel and each server go by the machine's name.
+  // Settled like `keeping`: a pair that splits and joins again in a moment moves nothing.
+  const twinsMoved = settledCall(() => { void quietly(reconcileAllHostServers(), 'reconciling the hosts') }, KEEPING_RECONCILE_MS, KEEPING_RECONCILE_MAX_MS)
+  const offTwins = onDaemonTwinsChange(() => twinsMoved.kick())
   const name = 'host-server-settings'
   let offBus: (() => void) | null = null
   let stopped = false
@@ -381,7 +393,7 @@ export function getHostServerManager(): HostServerManager | null {
     bus.subscribe(name, () => { void quietly(reconcileAllHostServers(), 'reconciling the hosts') }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
     offBus = () => bus.unsubscribe(name)
   }), 'watching the config')
-  unsubscribe = () => { stopped = true; offProviders(); offKeeping(); keeping.cancel(); offBus?.() }
+  unsubscribe = () => { stopped = true; offProviders(); offKeeping(); offTwins(); twinsMoved.cancel(); keeping.cancel(); offBus?.() }
   return manager
 }
 
