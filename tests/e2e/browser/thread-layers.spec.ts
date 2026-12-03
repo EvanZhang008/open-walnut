@@ -503,7 +503,8 @@ for (const width of [1440, 1100, 800]) {
     const btn = (await page.locator(`[data-testid="org-thread"][data-thread-id="${MANY[0]}"]`).first().getByTestId('org-thread-layer-menu-btn').boundingBox())!
     expect(Math.min(Math.abs(box.y - (btn.y + btn.height)), Math.abs(btn.y - (box.y + box.height)))).toBeLessThanOrEqual(16)
     await expect(list.getByRole('option')).toHaveCount(29)
-    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    // polled: under load the list's own height settles a frame after its rows
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
     await expect(list.getByRole('textbox')).toBeVisible()
     // The newest first, its full title readable (it wraps, never cut), and the last one reached by scrolling.
     await expect(list.getByRole('option').first()).toHaveText(manyTitle(29))
