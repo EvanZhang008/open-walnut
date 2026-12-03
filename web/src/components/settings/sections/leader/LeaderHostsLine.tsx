@@ -45,14 +45,15 @@ export function LeaderHostsLine() {
     try { ok = await ctx.refresh(); } finally { setChecking(false); }
     setAgain({ before, ok });
   };
-  // What the last Check again found: the read failed, the same check came back, or still none. A read this server
-  // answered without reading the standby's check is said by the line itself ("could not read the standby's ...").
+  // What the last Check again found, until a newer check comes (a later read of the page's own may bring one): the
+  // read failed, or it brought no newer check. The line already says the check's time. A read this server answered
+  // without reading the standby's check is said by the line itself ("could not read the standby's ...").
   const unread = !!f.away?.unread;
-  const againWords = checking || !again ? null
-    : !again.ok ? `Could not read again${readAt !== null ? `: this is still the check from ${clock(readAt)}` : ''}.`
+  const againWords = checking || !again || again.before !== readAt ? null
+    : !again.ok ? 'Could not read again.'
       : unread ? null
-        : again.before !== null && again.before === readAt ? `No newer check yet: this is still the one from ${clock(again.before)}.` // empty-state-ok: a key's answer, not an empty list
-          : again.before === null && readAt === null ? 'No check yet.' : null; // empty-state-ok: a key's answer, not an empty list
+        : readAt !== null ? 'No newer check yet.' // empty-state-ok: a key's answer, not an empty list
+          : 'No check yet.'; // empty-state-ok: a key's answer, not an empty list
   return (
     <span className="rh-leader-hosts-lines">
       {line && (

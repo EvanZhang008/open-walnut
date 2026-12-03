@@ -22,6 +22,14 @@ export function MainWalnutGroup() {
   const [details, setDetails] = usePageView('remote-hosts', 'main.witnessDetails', false, isBoolean);
   if (!ctx?.facts?.on) return null;
   const { facts, names } = ctx;
+  // The away answer carries the standby's last check only: these settings are the main Walnut's, read on it.
+  if (facts.away) {
+    return (
+      <SettingsGroup heading="Main Walnut" data-testid="rh-main-walnut">
+        <SettingsRow label="Not read" data-testid="rh-main-away" help="These settings are your main Walnut's; this page cannot read them while it is away." />
+      </SettingsGroup>
+    );
+  }
   const w = mainWitnesses(facts, names);
   const t = takeoverRow(facts, names);
   const shown = details && w.details.length > 0;

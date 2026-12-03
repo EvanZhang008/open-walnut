@@ -88,18 +88,18 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
   test('a phone reads what the standby watch read, read only, and Check again says what it found', async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(String(e)))
-    const stub = new LeaderStub(away({ state: 'watching', gone: false }))
+    // Opened while the main Walnut answers (the fixture's way in is the desktop rail, and it checks the leader's own
+    // groups); read at a phone's width once it goes away (the rehearsal's phone walk opens it by taps on a phone).
+    const stub = new LeaderStub(leading(Date.now()))
     await stub.install(page)
-    // The fixture's way in is the desktop rail; the pane is then read at a phone's width (the rehearsal's phone walk
-    // opens it by taps on a phone).
     await openFixturePane(page, request)
     await page.setViewportSize({ width: 390, height: 844 })
-    // The phone layout's own transition settles before the first look.
-    await page.waitForTimeout(1_000)
+    stub.facts = away({ state: 'watching', gone: false })
 
-    // The watch still reads the leader: Not reached, with its source and time.
-    await expect(word(page)).toContainText('Not reached', { timeout: 20_000 })
-    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby found your main Walnut still running\\. This page cannot reach it right now\\.`))
+    // The watch still reads the leader: Not reached, with its source and time (the page's next read, every 15 s).
+    await expect(word(page)).toContainText('Not reached', { timeout: 30_000 })
+    await expect(page.getByTestId('replica-removals-host')).toHaveCount(0)
+    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby's check still named your main Walnut as the leader\\. This page cannot reach it right now\\.`))
     await shot(page, '01-not-reached')
     // Read only: no row key or actions column, no Overview key (Connect, Set up), no Add host.
     await expect(page.getByTestId('rh-row-more')).toHaveCount(0)
@@ -112,11 +112,11 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
 
     // The same reading comes back: it says so, with the reading's time.
     await checkAgain(page)
-    await expect(page.getByTestId('rh-leader-check-same')).toHaveText(new RegExp(`^No newer check yet: this is still the one from ${T}\\.$`))
+    await expect(page.getByTestId('rh-leader-check-same')).toHaveText('No newer check yet.')
     // The read fails: it says so, and the line stays on the last reading.
     stub.failing = true
     await checkAgain(page)
-    await expect(page.getByTestId('rh-leader-check-same')).toHaveText(new RegExp(`^Could not read again: this is still the check from ${T}\\.$`))
+    await expect(page.getByTestId('rh-leader-check-same')).toHaveText('Could not read again.')
     await expect(word(page)).toContainText('Not reached')
     await shot(page, '02-could-not-read-again')
     stub.failing = false
@@ -140,7 +140,7 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
     stub.facts = away({ state: 'started', gone: true }, 5_000)
     await checkAgain(page)
     await expect(word(page)).toContainText('Takeover started')
-    await expect(line(page)).toContainText(new RegExp(`As of ${T}, the standby had started taking over from your main Walnut\\.`))
+    await expect(line(page)).toContainText(new RegExp(`The standby was taking over from your main Walnut at its last check, ${T}\\.`))
     await shot(page, '04-switching')
 
     // No newer reading for a long while: Can't verify the leader, with the time of the last one.
@@ -173,6 +173,9 @@ test.describe('Settings > Remote Hosts with the main Walnut away, and after a ta
     await expect(page.getByTestId('secret-add')).toHaveCount(0)
     await expect(page.locator('[data-secret-edit], [data-secret-delete]')).toHaveCount(0)
     await expect(page.getByTestId('remote-hosts-more')).toContainText('Read only while your main Walnut is away.')
+    // Main Walnut's own settings are not in the away answer: said, never guessed.
+    await expect(page.getByTestId('rh-main-away')).toContainText('this page cannot read them while it is away')
+    await expect(page.getByTestId('rh-main-witnesses')).toHaveCount(0)
     for (const radio of await page.locator('input[name="host-network-relay"]').all()) await expect(radio).toBeDisabled()
     // It answers again: the keys come back (nothing reopens by itself).
     stub.facts = leading(Date.now())

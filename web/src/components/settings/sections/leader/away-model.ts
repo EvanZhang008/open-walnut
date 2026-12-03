@@ -40,14 +40,23 @@ function who(n: Names, w: AwayWatch) {
   return { standby, leader, leaderOwn: leader ? `${leader}'s` : 'your main Walnut\'s' };
 }
 
+const possessive = (who: string) => `${who}'s`;
+
 /** "2 min ago", as a sentence says it (time-words.ts timeAgo, long), `ms` before `at`. */
 const before = (at: number, ms: number) => timeAgo(at - Math.max(0, ms), { long: true, now: at });
+
+/** Why this server could not read the standby's check, in plain words (watch-view.ts `unread`). */
+function unreadWords(u: string): string {
+  if (/Walnuts/.test(u)) return u;
+  if (/within \d+ s/.test(u)) return 'it took too long';
+  return 'its records here could not be opened';
+}
 
 function cantVerify(a: AwayFacts, n: Names, now: number): AwayLine {
   const line = (text: string): AwayLine => ({ word: 'Can\'t verify the leader', tone: 'warn', block: true, action: 'check-again', text, help: null });
   const w = a.watch;
   if (!w) {
-    if (a.unread) return line(`This server could not read the standby's last check: ${a.unread}.`);
+    if (a.unread) return line(`This server could not read the standby's last check: ${unreadWords(a.unread)}.`);
     return line(a.keeps
       ? 'No check from the standby has reached this server yet.'
       : 'This server is not one of your Walnut\'s witnesses, so the standby\'s checks do not reach it.');
@@ -70,14 +79,15 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
     // A takeover (or a switch to it) under way names no leader when the watch found it already running. A dated
     // report, so a still dot (the live one is the window's own switch).
     const from = w.leader ? ` from ${leader ?? 'your main Walnut'}` : '';
-    return { word: 'Takeover started', tone: 'muted', action: 'check-again', help: null, text: `${asOf} had started taking over${from}.` };
+    return { word: 'Takeover started', tone: 'muted', action: 'check-again', help: null, text: `${cap(standby)} was taking over${from} at its last check, ${clock(w.at)}.` };
   }
   if (short(w) || !w.leader) return cantVerify(a, n, now);
   if (!w.gone) {
     // The witnesses still name a live leader: only this page cannot read it (it is away from this server, or this
     // server did not carry the read to it: routes/leader-hosts.ts).
-    const runs = leader ? `your main Walnut running on ${leader}` : 'your main Walnut still running';
-    return { word: 'Not reached', tone: 'muted', action: 'check-again', help: null, text: `${asOf} found ${runs}. This page cannot reach it right now.` };
+    // What the check established: the witnesses still hold the leader's permission (no probe of the machine itself).
+    const named = leader ? `${leader} as your main Walnut` : 'your main Walnut as the leader';
+    return { word: 'Not reached', tone: 'muted', action: 'check-again', help: null, text: `As of ${clock(w.at)}, ${possessive(standby)} check still named ${named}. This page cannot reach it right now.` };
   }
   const head = `${asOf} found that ${leaderOwn} permission to lead ran out`;
   if (w.state === 'off') return { word: 'No leader', tone: 'error', action: 'check-again', help: null, text: `${head}; automatic takeover is off.` };
@@ -85,11 +95,12 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
     const since = w.goneForMs !== undefined ? ` ${before(w.at, w.goneForMs)}` : '';
     return { word: 'No leader', tone: 'error', action: 'check-again', text: `${head}${since}.`, help: 'The standby takes over once the leader has been gone long enough, if its copy is recent enough.' };
   }
-  // The watch's own reason is for the machine it runs on (it may name a command): the phone says where to look.
+  // Given up before a start or after a roll back: the watch's own reason is for the machine it runs on (it may name a
+  // command), so the phone says where to look.
   const there = standby === 'the standby' ? 'it' : standby;
   return {
     word: 'No leader', tone: 'error', action: 'check-again', text: `${head}, and ${there} did not take over.`,
-    help: `Automatic takeover did not start. Walnut on ${standby === 'the standby' ? 'the standby machine' : standby} says why.`,
+    help: `Walnut on ${standby === 'the standby' ? 'the standby machine' : standby} says why.`,
   };
 }
 

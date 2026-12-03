@@ -15,7 +15,7 @@
  * SSH host" goes to the open draft's first empty field, and opening one way closes an untouched
  * draft of the other.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Config } from '@open-walnut/core';
 import { SectionCard } from '../inputs/SectionCard';
 import { SettingsRow } from '../SettingsSection';
@@ -56,9 +56,12 @@ interface Props {
   onSave: (partial: Partial<Config>) => Promise<void>;
 }
 
-/** Add host, except while the main Walnut is away (the page then reads only: useLeaderAway). */
-function AddHostUnlessAway(props: Parameters<typeof AddHostButton>[0]) {
-  return useLeaderAway() ? null : <AddHostButton {...props} />;
+/**
+ * What only the main Walnut does (Add host, a join link it made, the removal of a copy it asked for): not drawn while
+ * it is away, when the page reads only (useLeaderAway).
+ */
+function UnlessAway({ children }: { children: ReactNode }) {
+  return useLeaderAway() ? null : <>{children}</>;
 }
 
 /** No row to show. While the main Walnut is away there is no Add host, and its list is what this page cannot read. */
@@ -287,14 +290,14 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
           <span className="rh-header-actions">
             <HostNeedsLook look={look} onLook={setLook} onShow={land.showLook} />
             {/* The picker is the Mac's (the dialog that opens it renders nothing on the companion). */}
-            <AddHostUnlessAway onJoin={joinWithLink} onSsh={addSshHost} onPick={replica ? undefined : openFirstRunHosts} />
+            <UnlessAway><AddHostButton onJoin={joinWithLink} onSsh={addSshHost} onPick={replica ? undefined : openFirstRunHosts} /></UnlessAway>
           </span>
         }
       >
         <div ref={root} className="rh-page" data-testid="remote-hosts-page">
           <HostFleetOverview fleet={fleet} onPickRow={land.showHostRow} />
           <LeaderHostsGroup>
-            {join}
+            <UnlessAway>{join}</UnlessAway>
             {drafts.map(sshRow)}
             {local && <FleetHostRow card={local} now={fleet.now} {...detailsOf(`fleet:${local.host}`, local.host)} boot={fleet.boot[local.host]} onBootStart={() => fleet.bootStart(local.host)} />}
             {savedRows.map(sshRow)}
@@ -319,7 +322,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
             {network.loadError && !network.net && <SettingsRow state="warning" label="Could not read the machines that joined with a link" help={network.loadError} />}
             {network.net?.error && <SettingsRow state="warning" data-testid="host-network-sync-error" label="Machines that joined with a link" help={network.net.error} />}
           </LeaderHostsGroup>
-          <ReplicaRemovalGroup only="host" labels={Object.fromEntries(Object.entries(hostLabels).map(([key, label]) => [`host:${key}`, label]))} />
+          <UnlessAway><ReplicaRemovalGroup only="host" labels={Object.fromEntries(Object.entries(hostLabels).map(([key, label]) => [`host:${key}`, label]))} /></UnlessAway>
           <RemoteHostsMore hostLabels={hostLabels} net={network.net} onNetChanged={() => void network.load()} />
         </div>
       </SectionCard>

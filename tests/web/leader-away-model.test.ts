@@ -33,15 +33,15 @@ describe('awayLine', () => {
     const gaveUp = line(away(watch({ state: 'given-up', why: 'not tried again on this record; a person decides' })))
     expect(gaveUp.text).toMatch(/permission to lead ran out, and cloud-box did not take over\.$/)
     // The watch's own reason (it may name a command) stays on the standby: the phone says where to look.
-    expect(gaveUp.help).toBe('Automatic takeover did not start. Walnut on cloud-box says why.')
+    expect(gaveUp.help).toBe('Walnut on cloud-box says why.')
   })
 
   it('a leader the witnesses still name reads Not reached; a takeover under way reads Takeover started, a dated report, with or without its leader', () => {
-    expect(line(away(watch({ state: 'watching', gone: false })))).toMatchObject({ word: 'Not reached', tone: 'muted', text: `As of ${clock(AT)}, cloud-box found your main Walnut running on home-mac. This page cannot reach it right now.` })
-    expect(line(away(watch({ state: 'started' }))).text).toBe(`As of ${clock(AT)}, cloud-box had started taking over from home-mac.`)
+    expect(line(away(watch({ state: 'watching', gone: false })))).toMatchObject({ word: 'Not reached', tone: 'muted', text: `As of ${clock(AT)}, cloud-box's check still named home-mac as your main Walnut. This page cannot reach it right now.` })
+    expect(line(away(watch({ state: 'started' }))).text).toBe(`Cloud-box was taking over from home-mac at its last check, ${clock(AT)}.`)
     const bare: AwayWatch = { machine: 'cloud-box', state: 'started', at: AT }
     // A dated report: a still dot, never the live one of a switch this window runs.
-    expect(line(away(bare))).toMatchObject({ word: 'Takeover started', tone: 'muted', text: `As of ${clock(AT)}, cloud-box had started taking over.` })
+    expect(line(away(bare))).toMatchObject({ word: 'Takeover started', tone: 'muted', text: `Cloud-box was taking over at its last check, ${clock(AT)}.` })
   })
 
   it('Can\'t verify the leader, with the time of the last reading: stale, short of a majority, no leader named, nothing read', () => {
@@ -55,14 +55,17 @@ describe('awayLine', () => {
     expect(line(away(null)).text).toBe('No check from the standby has reached this server yet.')
     expect(line(away(null, { keeps: false, stale: true })).text).toBe('This server is not one of your Walnut\'s witnesses, so the standby\'s checks do not reach it.')
     expect(line(away(null, { keeps: false, stale: true, unread: 'the witness notes here did not read within 2 s' })).text)
-      .toBe('This server could not read the standby\'s last check: the witness notes here did not read within 2 s.')
+      .toBe('This server could not read the standby\'s last check: it took too long.')
+    // A raw error never reaches the phone; the case of several Walnuts says itself.
+    expect(line(away(null, { keeps: false, stale: true, unread: 'EACCES: permission denied' })).text).toBe('This server could not read the standby\'s last check: its records here could not be opened.')
+    expect(line(away(null, { stale: true, unread: 'it keeps witnesses of 2 Walnuts and cannot tell which one is yours' })).text).toMatch(/: it keeps witnesses of 2 Walnuts and cannot tell which one is yours\.$/)
   })
 
   it('a machine id names no one on a phone: the line says the role', () => {
     const ids = { machine: 'a'.repeat(32), leader: 'b'.repeat(32) }
     expect(line(away(watch({ ...ids, state: 'off' }))).text).toBe(`As of ${clock(AT)}, the standby found that your main Walnut's permission to lead ran out; automatic takeover is off.`)
-    expect(line(away(watch({ ...ids, state: 'watching', gone: false }))).text).toMatch(/^As of .+, the standby found your main Walnut still running\./)
-    expect(line(away(watch({ ...ids, state: 'started' }))).text).toMatch(/^As of .+, the standby had started taking over from your main Walnut\.$/)
+    expect(line(away(watch({ ...ids, state: 'watching', gone: false }))).text).toMatch(/^As of .+, the standby's check still named your main Walnut as the leader\./)
+    expect(line(away(watch({ ...ids, state: 'started' }))).text).toMatch(/^The standby was taking over from your main Walnut at its last check, .+\.$/)
     expect(line(away(watch({ ...ids, state: 'given-up' }))).text).toMatch(/ran out, and it did not take over\.$/)
     expect(line(away(watch({ ...ids }), { stale: true })).text).toMatch(/^The standby last checked at /)
   })

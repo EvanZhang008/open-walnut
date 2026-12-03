@@ -274,8 +274,8 @@ answers as before (`{ on: false }`).
   Its other routes stay `needs-leader`.
 - **The line** (`away-model.ts`): "No leader" only from a fresh check of a majority whose leader's permission ran
   out, said as the standby's check with its time ("As of 10:02 AM, cloud-box found that home-mac's permission to lead
-  ran out; automatic takeover is off."). "Not reached" when the witnesses still name a live leader ("This page cannot
-  reach it right now": the leader is away from this server, or this server did not carry the read: its forward knows
+  ran out; automatic takeover is off."). "Not reached" when the witnesses still name a live leader ("As of 10:02 AM,
+  cloud-box's check still named home-mac as your main Walnut. This page cannot reach it right now.": the leader is away from this server, or this server did not carry the read: its forward knows
   the Mac only through its backup leader, so not with `cloud_bridge.backup_leader: false` on the Mac or a companion
   started without the `backup-leader` capability), "Takeover started" once the takeover started (a still dot and a past
   tense: it is a dated report, and the companion never learns how it ended; a given-up watch's own reason stays on
@@ -283,9 +283,11 @@ answers as before (`{ on: false }`).
   page writes) names no one: the line says "the standby" and "your main Walnut". Ages are said as a sentence says them
   (`time-words.ts timeAgo`, long). The one key is Check again ("Checking..." while it reads; "No newer check yet" when
   the same check comes back, "No check yet" when there was none before or after, "Could not read again" when the read
-  failed). Read only: no row key, no Overview key (Refresh, Connect, Set up), no Add host; an empty list says the main
+  failed; each only until a newer check comes). A read error is said in plain words, never raw. Read only: no row key, no Overview key (Refresh, Connect, Set up), no Add host; an empty list says the main
   Walnut keeps it. A panel open as the away answer comes (a host's Details, a Remove confirm, the check, the setup)
-  closes, and More settings reads only too (no secret Add, Edit or Delete, the relay pick shown, not changed). A page opened before its first read of these facts still draws the keys until that read (about a
+  closes, and More settings reads only too (no secret Add, Edit or Delete, the relay pick shown, not changed; Main
+  Walnut says its settings cannot be read, since the away answer does not carry them). A join link the main Walnut
+  made and the removal of a copy it asked for are not drawn. A page opened before its first read of these facts still draws the keys until that read (about a
   second). Tests: `tests/e2e/browser/remote-hosts-leader-away.spec.ts` (each word, by clicks).
 - **Taken over** (`hosts-view.ts takenOverOf`): on the new leader's own page, after an automatic takeover made it lead
   and while that is the last change of leader (a week at most), a second line under the page's own (which still says
