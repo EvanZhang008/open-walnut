@@ -616,6 +616,18 @@ async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> 
   return (await withKnownAwaits(await withTaskAsks(taskId, [thread])))[0] ?? thread
 }
 
+/**
+ * The node's own write that gave the thread's work away (a task added or named, or the thread set
+ * pending): a reply of this turn filed under his message waiting there is holding words, not his
+ * answer (core/org/thread-handed-on.ts). Only the node itself: his writes, Walnut's and a letter's never.
+ */
+async function noteNodeHandOff(node: string, by: ThreadWriter, was: OrgThread | undefined, patch: ThreadPatch, after: OrgThread): Promise<void> {
+  if (by !== `task:${node}`) return
+  const { handedByWrite, noteHandedOn } = await import('../../core/org/thread-handed-on.js')
+  const tasks = handedByWrite(was, patch, after)
+  if (tasks) noteHandedOn(after, tasks)
+}
+
 orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) => {
   const task = await nodeTask(req)
   const id = await threadNowOf(req, task.id)
@@ -677,13 +689,17 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   }
   if (there) {
     thread = await patchThread(there.node, id, patch, by, source, { author: true })
+    await noteNodeHandOff(task.id, by, was, patch, thread)
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeView(task.id, (await readThreads(task.id)).threads)).carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...await cardRead(there.node, thread) })
     return
   }
-  if (Object.keys(patch).length) thread = await patchThread(task.id, id, patch, by, source, { author: true })
+  if (Object.keys(patch).length) {
+    thread = await patchThread(task.id, id, patch, by, source, { author: true })
+    await noteNodeHandOff(task.id, by, was, patch, thread)
+  }
   let mergedOn: { task: string; title: string } | undefined
   if (mergeInto) {
     if (!THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `Not a thread id: ${mergeInto}`)

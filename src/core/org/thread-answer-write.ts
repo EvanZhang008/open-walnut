@@ -106,8 +106,9 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * never replaced from the chat. The rule for a reply's part is fileAnswer's; whether words may fill a
  * holding answer is mayFillHeld's, asked here for every message (review round 2, M1). Every answer
  * first goes through handOffHold: one its turn handed the thread on is holding words (thread-handed-on.ts).
+ * `upTo`: the end of the turn the answers are from, on the server's clock (a hand-off after it is a later turn's).
  */
-export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean } = {}): { file: ThreadsFile; changed: string[] } {
+export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string } = {}): { file: ThreadsFile; changed: string[] } {
   if (!answers.size) return { file, changed: [] };
   const changed: string[] = [];
   const threads = file.threads.map((t) => {
@@ -116,8 +117,8 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     const messages = t.messages.map((m) => {
       const given = answers.get(m.id);
       // A reply whose turn handed this thread on is holding words, not his answer (thread-handed-on.ts).
-      const a = given ? handOffHold(file.taskId, t, m, given) : undefined;
-      const next = a ? fileAnswer(m, a, { ...opts, fillsHeld: isInterim(m) && mayFillHeld(t, m) }) : m;
+      const a = given ? handOffHold(t, m, given, opts.upTo) : undefined;
+      const next = a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && mayFillHeld(t, m) }) : m;
       if (next !== m) hit = true;
       return next;
     });
@@ -148,8 +149,10 @@ export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: 
   if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
   // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
   if (!answerMayAttach(m, a)) return m;
-  const clipped = a.text.length > THREAD_ANSWER_MAX;
+  // Holding words that take a hand-off's place keep with whom the request is (review round 1, S4).
+  const put = a.interim && !a.handedTo && was?.handedTo && replaces ? { ...a, handedTo: was.handedTo } : a;
+  const clipped = put.text.length > THREAD_ANSWER_MAX;
   const { answerOff: _ended, ...kept } = m;
   // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.
-  return { ...kept, answer: { ...withSource(a, false), text: clipped ? `${a.text.slice(0, THREAD_ANSWER_MAX - 1)}…` : a.text, ...(clipped ? { clipped: true } : {}) } };
+  return { ...kept, answer: { ...withSource(put, false), text: clipped ? `${put.text.slice(0, THREAD_ANSWER_MAX - 1)}…` : put.text, ...(clipped ? { clipped: true } : {}) } };
 }

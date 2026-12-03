@@ -645,8 +645,6 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const closeAsked = seenCheck && unseen?.has(id) && (rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
   const branched: string[] = [];
-  // Tasks a node's write gave the thread (added, or named again by add_tasks): its work went to them now (thread-handed-on.ts).
-  let grew: string[] = [];
   const thread = await mutateThreads(taskId, (cur) => {
     branched.length = 0;
     const before = cur.threads.find((t) => t.id === id);
@@ -658,7 +656,6 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const r = held.reading ? ack!.ackKnown(cur, id, at)
       : Object.keys(rest).length || !before ? updateThread(cur, id, rest, by, at, source, unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : undefined) : { file: cur, thread: before };
     let next = r.thread;
-    grew = by === 'human' ? [] : (next.tasks ?? []).filter((x) => !(before?.tasks ?? []).includes(x) || !!rest.add_tasks?.includes(x));
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     stillWhole(taskId, next, judged);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
@@ -687,7 +684,6 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   });
-  if (grew.length) (await import('./thread-handed-on.js')).noteHandedOn(taskId, id, grew, at);
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
@@ -920,12 +916,12 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
   emit({ taskId, kind: 'updated', ...(marks.size === 1 ? { threadId: [...marks.keys()][0] } : {}) });
 }
 
-/** Answers Walnut read from the node's chat (thread-answers.ts), each onto its message. Returns how many landed. */
-export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>): Promise<number> {
+/** Answers Walnut read from the node's chat (thread-answers.ts), each onto its message. Returns how many landed. `upTo`: setAnswers'. */
+export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string } = {}): Promise<number> {
   if (!answers.size || isFollower()) return 0;
   let joined: OneReplyMerge[] = [];
   const changed = await mutateThreads(taskId, (cur) => {
-    const r = setAnswers(cur, answers);
+    const r = setAnswers(cur, answers, opts);
     // Cards that now say one reply are one thread (thread-one-reply.ts).
     const one = mergeOneReply(r.file, new Date().toISOString(), cur);
     joined = one.merged;

@@ -201,7 +201,8 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
     for (const m of messages) if ((!m.answer || letterAnswerMissing(m)) && !found.has(m.id)) tries.set(m.id, (tries.get(m.id) ?? 0) + 1);
   }
   if (!found.size) return 0;
-  const kept = await store.setThreadAnswers(taskId, found);
+  // A hand-off after this turn's end is a later turn's (thread-handed-on.ts): the end bounds it, on the server's clock.
+  const kept = await store.setThreadAnswers(taskId, found, { upTo: endedAt ?? new Date().toISOString() });
   if (kept) log.task.info('org threads: answers kept', { taskId, kept });
   return kept;
 }

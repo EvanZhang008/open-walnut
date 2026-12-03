@@ -6,64 +6,124 @@
  * asks (ThreadAnswer.interim, thread-answer-facts.ts): his message keeps its waiting row, is owed, is
  * reminded about, and the next result fills it (mayFillHeld). `handedTo` says with whom it is.
  *
- * Known by what the turn DID, never by reading its words:
- *  - the thread is `pending` when the answer is filed (the node set it handed off), or
- *  - the node gave the thread's work to a task after his message and no later than the answer
- *    (`noteHandedOn`: task_create, task_send or task_start naming the thread, or listing it by
- *    itself, thread-follow.ts handOffThread; or a node's write that added a task to the thread,
- *    threads-store.ts patchThread), and the thread is in no result state (answered, needs) that the
- *    node set itself: a result state a line wrote (`lineState`, the status answer's or a card line's
- *    state) after a hand-off is that line's reading of the hand-off, not a result (2026-12-03: the
- *    status answer of the hand-off's turn called it answered; the chat's read may come after it).
- * A reply's part from a line in answered, done or needs is the node's real answer and is never
- * touched (a node may answer and hand a follow-up on: that text-only case is the answered check's,
- * thread-answered-check.ts). A letter's answer neither: nothing fills a letter note's answer.
+ * Known by what the turn DID, never by reading its words. A hand-off is noted only where the node
+ * itself gave the work away on purpose (review round 1, S2):
+ *  - a task op naming the thread (task_create, task_send or task_start with `thread`, or `hands_on`
+ *    for the threads that list the task: thread-follow.ts handOffThread), never the guessed link
+ *    of a send that named none (linkAwaiting), which keeps its chip and notes nothing;
+ *  - the node's own thread_update (by `task:<node>`, routes/org-threads-v1.ts) that adds or names a
+ *    task, or that puts the thread in pending (S1: his Acknowledge, a snooze, Walnut's own park or a
+ *    letter's tasks never count).
+ * The note is kept under each message of his that waited on the thread then (no answer yet, or only
+ * holding words), by its id (M1): an id goes with the message through every merge, split, move and
+ * the answered check's group merge, so no chain of `mergedFrom` is walked, and the note needs no
+ * window opening at his message (it was made while the message waited, so after it).
  *
- * The record of hand-offs is in memory, bounded: after a restart only the `pending` state holds an
- * answer, which only files it as before. With the switch off nothing here runs.
- * Guard: tests/core/org/reply-part-answers-guard.test.ts (every answer setAnswers files goes through handOffHold).
+ * A whole reply (the chat's read, the answered check's judged one) filed under a noted message is
+ * held, unless the node itself set a result state (answered, needs) on the thread: a result state a
+ * line wrote (`lineState`) after a hand-off is that line's reading of the hand-off. The upper end is
+ * the turn's end on the server's clock, which the filing door knows (`upTo`, S3: never the
+ * transcript's time against the server's). A reply's part is the line's word and is never held or
+ * labelled here (review round 1, R4: a full answer with a follow-up handed on reads as the line said);
+ * a holding part that takes a hand-off's place keeps its `handedTo` (thread-answer-write.ts fileAnswer).
+ *
+ * The record is in memory, bounded: after a restart nothing holds an answer, which only files it as
+ * before. With the switch off nothing here changes an answer.
+ * Guard: tests/core/org/reply-part-answers-guard.test.ts (every answer setAnswers files goes through
+ * handOffHold; the notes are made only at the doors above; every write of a thread's task list is listed).
  */
-import type { OrgThread, ThreadAnswer, ThreadMessage } from './threads-model.js';
+import type { OrgThread, ThreadAnswer, ThreadMessage, ThreadPatch } from './threads-model.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
+import { isInterim } from './thread-answer-facts.js';
 
-const NODES_MAX = 2000;
-const NOTES_MAX = 32;
+/** Messages remembered, at most (the oldest go first). */
+const MESSAGES_MAX = 5000;
+/** Hand-offs kept per message. */
+const NOTES_MAX = 8;
 /** A hand-off older than this is no turn the answers still being read belong to. */
 const KEEP_MS = 24 * 3600_000;
 /** The tasks an answer names, at most. */
 export const HANDED_TO_MAX = 6;
 
-/** Per node: `${threadId}` -> hand-offs, oldest first. */
-const notes = new Map<string, Map<string, Array<{ at: string; tasks: string[] }>>>();
+interface HandOff { at: string; tasks: string[] }
+/** His message's id -> the hand-offs made while it waited, oldest first. */
+const notes = new Map<string, HandOff[]>();
 
-/** Node `taskId` gave the work of thread `threadId` to these tasks now (`at`, ISO). */
-export function noteHandedOn(taskId: string, threadId: string, tasks: readonly string[], at: string = new Date().toISOString()): void {
-  if (!taskId || !threadId) return;
-  const mine = notes.get(taskId) ?? new Map<string, Array<{ at: string; tasks: string[] }>>();
-  const cut = new Date(Date.parse(at) - KEEP_MS).toISOString();
-  const list = [...(mine.get(threadId) ?? []).filter((n) => n.at >= cut), { at, tasks: [...new Set(tasks.filter(Boolean))] }].slice(-NOTES_MAX);
-  mine.set(threadId, list);
-  notes.delete(taskId);
-  notes.set(taskId, mine);
-  while (notes.size > NODES_MAX) notes.delete(notes.keys().next().value!);
+/** The messages of his on `t` a hand-off now covers: each still waits for its answer (none, or holding words). Pure. */
+export function waitingMessageIds(t: Pick<OrgThread, 'messages'>): string[] {
+  return t.messages.filter((m) => m.via !== 'letter' && (!m.answer || isInterim(m))).map((m) => m.id);
 }
 
-/** The tasks node `taskId` gave thread `threadId`'s work to after `after` and no later than `upTo`; undefined for none. */
-export function handedOnIn(taskId: string, threadId: string, after: string, upTo: string): string[] | undefined {
-  const hits = (notes.get(taskId)?.get(threadId) ?? []).filter((n) => n.at > after && n.at <= upTo);
+/** The node gave the work of thread `t` to `tasks` now (`at`, the server's clock): noted under each message of his waiting there. */
+export function noteHandedOn(t: Pick<OrgThread, 'messages'>, tasks: readonly string[], at: string = new Date().toISOString()): void {
+  const ids = waitingMessageIds(t);
+  if (!ids.length) return;
+  const cut = new Date(Date.parse(at) - KEEP_MS).toISOString();
+  const named = [...new Set(tasks.filter(Boolean))];
+  for (const id of ids) {
+    const list = [...(notes.get(id) ?? []).filter((n) => n.at >= cut), { at, tasks: named }].slice(-NOTES_MAX);
+    notes.delete(id);
+    notes.set(id, list);
+  }
+  while (notes.size > MESSAGES_MAX) notes.delete(notes.keys().next().value!);
+}
+
+/**
+ * What the node's own thread_update gave the thread's work to (S1, S2): the tasks it added or named
+ * anew, else the thread's own tasks when it put the thread in pending; null when it gave nothing
+ * away. `was`: the thread before the write, `after`: as written. Pure.
+ */
+export function handedByWrite(was: Pick<OrgThread, 'tasks'> | undefined, patch: Pick<ThreadPatch, 'tasks' | 'add_tasks' | 'state'>, after: Pick<OrgThread, 'tasks'>): string[] | null {
+  const added = [...(patch.add_tasks ?? []), ...(patch.tasks ?? []).filter((x) => !(was?.tasks ?? []).includes(x))];
+  if (added.length) return added;
+  return patch.state === 'pending' ? [...(after.tasks ?? [])] : null;
+}
+
+/** The tasks his message `id` was handed to, by hand-offs no later than `upTo` (the server's clock; none = any); undefined for none. */
+export function handedOnFor(id: string, upTo?: string): string[] | undefined {
+  const hits = (notes.get(id) ?? []).filter((n) => !upTo || n.at <= upTo);
   return hits.length ? [...new Set(hits.flatMap((n) => n.tasks))] : undefined;
 }
 
 /**
- * When thread `threadId`'s work was last given away after his message `m`, on the server's clock:
- * the newest hand-off noted, else his message's own time (a restart forgot the record, or the node
- * only set it pending). A status answer about a turn that began after it may fill the hand-off's
- * holding words (threads-model.ts updateThread); one about the hand-off's own turn may not. Never
- * the answer's `at`: that is the transcript's clock, which may run ahead of the server's.
+ * When his message `id` was last handed on, on the server's clock; undefined when no hand-off is
+ * remembered (a restart forgot the record). A status answer about a turn that began after it may
+ * fill the hand-off's holding words once a handed task has its result in (sessions/status-threads.ts).
  */
-export function handedOnAt(taskId: string, threadId: string, m: Pick<ThreadMessage, 'at'>): string {
-  const hits = (notes.get(taskId)?.get(threadId) ?? []).filter((n) => n.at > m.at);
-  return hits.length ? hits[hits.length - 1].at : m.at;
+export function handedOnAt(id: string): string | undefined {
+  const list = notes.get(id);
+  return list?.length ? list[list.length - 1].at : undefined;
+}
+
+/**
+ * His messages on `t` handed on whose holding words a status line of a turn that began at `since`
+ * (the server's clock) may fill (review round 1, S4): the turn began after the hand-off, and a task
+ * it was handed to has its result in since then (`resultIn`: finished, or handed its result back,
+ * thread-at-work.ts resultSince). A worker's progress ("60% done") wakes the node while the worker
+ * still works, so the line of that turn fills nothing. After a restart forgot the hand-off's time,
+ * the answer's own time stands in for it (the transcript's clock: the one place it is compared). Pure
+ * but for the record.
+ */
+export function lineFills(t: Pick<OrgThread, 'messages'>, since: string, resultIn: (task: string, after: string) => boolean): string[] {
+  return t.messages.filter((m) => {
+    const to = m.answer?.handedTo;
+    if (!to?.length || !isInterim(m)) return false;
+    const at = handedOnAt(m.id) ?? m.answer!.at;
+    return since > at && to.some((x) => resultIn(x, at));
+  }).map((m) => m.id);
+}
+
+/**
+ * The `resultIn` lineFills takes, for node `taskId`'s threads: read from the tasks its held
+ * questions were handed to, as they stand now. Null when none of its questions is handed on.
+ */
+export async function handedResults(taskId: string): Promise<((task: string, after: string) => boolean) | null> {
+  const { readThreads } = await import('./threads-store.js');
+  const ids = [...new Set((await readThreads(taskId)).threads.flatMap((t) => t.messages.flatMap((m) => (isInterim(m) ? m.answer?.handedTo ?? [] : []))))];
+  if (!ids.length) return null;
+  const [{ listTasksByIds }, { resultSince }] = await Promise.all([import('../task-manager.js'), import('./thread-at-work.js')]);
+  const byId = new Map((await listTasksByIds(ids)).map((t) => [t.id, t]));
+  return (task, after) => { const t = byId.get(task); return !!t && resultSince(t, after); };
 }
 
 /** Tests only. */
@@ -76,26 +136,27 @@ const RESULT_STATES: ReadonlySet<string> = new Set(['answered', 'needs']);
 
 /**
  * Whether `a`, filed under his message `m` on `t`, is a reply that handed the request on: the rule
- * above, with `handed` the tasks this turn gave the thread's work to (handedOnIn), if any. Pure.
+ * above, with `handed` the tasks a hand-off noted under `m` gave the work to (handedOnFor), if any. Pure.
  */
-export function holdsHandOff(t: Pick<OrgThread, 'state' | 'lineState'>, m: Pick<ThreadMessage, 'via'>, a: Pick<ThreadAnswer, 'part' | 'interim' | 'from'>, handed: readonly string[] | undefined): boolean {
+export function holdsHandOff(t: Pick<OrgThread, 'state' | 'lineState'>, m: Pick<ThreadMessage, 'via'>, a: Pick<ThreadAnswer, 'part' | 'from'>, handed: readonly string[] | undefined): boolean {
   if (m.via === 'letter' || a.from === 'letter') return false;
-  // A line's real answer (answered, done, needs) is the node's word: never read as a hand-off.
-  if (a.part && !a.interim) return false;
-  return t.state === 'pending' || (!!handed && !(RESULT_STATES.has(t.state) && !t.lineState));
+  // A line's part is the line's word, held or not by its own state (R4).
+  if (a.part) return false;
+  return !!handed && !(RESULT_STATES.has(t.state) && !t.lineState);
 }
 
 /**
  * The one place that decides whether an answer filed under a message of his is holding words
  * because its turn handed the thread on (thread-answer-write.ts setAnswers asks it for every
- * answer it files): `a` as given, or `a` marked `interim` with `handedTo` (the tasks the turn gave
- * the work to, else the thread's own). Switch off: `a` as given. Pure but for the switch and the record.
+ * answer it files): `a` as given, or `a` marked `interim` with `handedTo` (the tasks the hand-off
+ * gave the work to, else the thread's own). `upTo`: the end of the turn the answer is from, on the
+ * server's clock. Switch off: `a` as given. Pure but for the switch and the record.
  */
-export function handOffHold(taskId: string, t: Pick<OrgThread, 'id' | 'state' | 'tasks' | 'lineState'>, m: Pick<ThreadMessage, 'via' | 'at'>, a: ThreadAnswer): ThreadAnswer {
+export function handOffHold(t: Pick<OrgThread, 'state' | 'tasks' | 'lineState'>, m: Pick<ThreadMessage, 'id' | 'via'>, a: ThreadAnswer, upTo?: string): ThreadAnswer {
   if (!replyIsCardNow()) return a;
-  const handed = handedOnIn(taskId, t.id, m.at, a.at);
+  const handed = handedOnFor(m.id, upTo);
   if (!holdsHandOff(t, m, a, handed)) return a;
-  const to = [...new Set([...(handed ?? []), ...(t.tasks ?? [])])].slice(0, HANDED_TO_MAX);
-  // `handedTo` marks a hand-off's holding words, empty when no task is known (a thread set pending with none listed).
+  const to = [...new Set(handed!.length ? handed! : t.tasks ?? [])].slice(0, HANDED_TO_MAX);
+  // `handedTo` marks a hand-off's holding words, empty when no task is known (a thread the node set pending with none listed).
   return { ...a, interim: true, handedTo: to };
 }

@@ -26,6 +26,7 @@ import { cutEnd } from '../text-cut.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
+import { handedWorkOf } from './thread-at-work.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
@@ -93,13 +94,15 @@ export function quietWorking(d: DueThread, shared: ReadonlySet<string>): boolean
  * background job whose end was never seen, a trigger that will not fire) cannot silence one for good. Pure.
  */
 export function threadsDueRecheck(
-  threads: readonly OrgThread[], nowMs: number, tasks: readonly Pick<Task, 'id' | 'due_date' | 'phase'>[] = [],
+  threads: readonly OrgThread[], nowMs: number, tasks: readonly (Pick<Task, 'id' | 'due_date' | 'phase'> & Partial<Pick<Task, 'user_status' | 'updated_at' | 'completed_at'>>)[] = [],
   opts: { carriesOn?: boolean } = {},
 ): DueThread[] {
   const out: DueThread[] = [];
   const shared = sharedAnswers(threads);
+  // A question handed on to a task that works keeps no clock (thread-view.ts threadOverdue `work`).
+  const work = handedWorkOf(tasks);
   for (const t of threads) {
-    const o = threadOverdue(t, nowMs, threadDeadline(t, tasks, nowMs));
+    const o = threadOverdue(t, nowMs, threadDeadline(t, tasks, nowMs), work);
     const r = t.recheck;
     if (!o || (r?.pending && nowMs - Date.parse(r.at) < RETRY_MS)
       || (!o.deadline && r?.since === o.since && !r.pending)) continue;

@@ -338,7 +338,7 @@ export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[
   // Never one reply under two threads (thread-view.ts sharedAnswers reads that as misfiled and hides both).
   const carried = next.threads.some((t) => t.id !== into.thread.id && t.messages.some((m) => answerShareable(m.answer) && m.answer!.at === answer.at && m.answer!.text === answer.text));
   if (carried) return { file, out: { ...none, left: named.map((c) => c.thread.id) } };
-  const done = answerOne(next, into.thread.id, new Set([into, ...merged].map((c) => c.question.id)), answer, at);
+  const done = answerOne(next, into.thread.id, new Set([into, ...merged].map((c) => c.question.id)), answer, at, turn?.upTo);
   return done ? { file: titledForAll(done, [into.thread, ...merged.map((c) => c.thread)]), out: { marked: into.thread.id, merged: merged.map((c) => c.thread.id), left } } : { file, out: none };
 }
 
@@ -355,7 +355,7 @@ export function markAnswered(file: ThreadsFile, threadId: string, answer: Thread
  * The thread reads answered, its summary cleared, so the card's line is the answer's own. Null when
  * nothing would be written or the thread refuses. Pure.
  */
-function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<string>, answer: ThreadAnswer, at: string): ThreadsFile | null {
+function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<string>, answer: ThreadAnswer, at: string, upTo?: string): ThreadsFile | null {
   const t = file.threads.find((x) => x.id === threadId);
   const first = t?.messages.find((m) => questions.has(m.id));
   if (!t || !first) return null;
@@ -366,7 +366,7 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || (heldOpen(t, m) && mayFillHeld(t, m)) || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
   if (!ids.length) return null;
   const judged: ThreadAnswer = { ...answer, judged: true };
-  const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true }).file;
+  const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true, ...(upTo ? { upTo } : {}) }).file;
   // A reply of a turn that handed the thread on is holding words (thread-handed-on.ts): no answer to mark.
   const filed = answered.threads.find((x) => x.id === threadId)?.messages.filter((m) => ids.some((i) => i.id === m.id)) ?? [];
   if (filed.length && filed.every((m) => m.answer?.handedTo !== undefined)) return null;

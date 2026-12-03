@@ -396,7 +396,7 @@ async function filePartAnswers(taskId: string, sessionId: string, file: ThreadsF
   const parts = partAnswers(file, cards, (t, m) => sawMessage(t, m, saw), turn, turn.upTo);
   if (!parts.length) return;
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
-  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(parts, source));
+  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(parts, source), { upTo: turn.upTo });
   log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: parts.map((p) => p.thread), kept });
 }
 

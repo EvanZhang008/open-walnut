@@ -59,3 +59,32 @@ export const backingNode = (task: { id: string; org_role?: string } | null | und
 export function nodeWorks(t: { owner?: unknown }, working: WorkingTasks | undefined, node: string | undefined): boolean {
   return !t.owner && !!node && !!working && workingByTaskOn() && working.has(node);
 }
+
+/** A task as the hand-off's clock reads it: its status, and when it last changed. */
+export type StampedTask = Pick<OrgTaskLike, 'id' | 'phase' | 'user_status'> & { updated_at?: string; completed_at?: string; user_status?: { at?: string } };
+
+/** When a task last changed: the newest of its completion, its last write and its status words. Pure. */
+const stampOf = (t: StampedTask): string => [t.completed_at, t.updated_at, t.user_status?.at].filter((x): x is string => typeof x === 'string').sort().pop() ?? '';
+
+/**
+ * A task his request was handed to has its result in since `after` (ISO): it finished, or it handed
+ * its result back to read (his status Done or To read), and changed after then. Pure.
+ */
+export function resultSince(t: StampedTask, after: string): boolean {
+  const s = userStateOf(t);
+  return (s === 'done' || s === 'read') && stampOf(t) > after;
+}
+
+/** What the reply clock of a hand-off reads of a task (thread-view.ts threadOverdue): working now, and when it last changed. */
+export interface HandedWork { working: boolean; at?: string }
+export type HandedWorkOf = (taskId: string) => HandedWork | undefined;
+
+/**
+ * The lookup the reply clock takes for the tasks a request was handed to, from the list of tasks as
+ * it stands: working by the one rule above (userStateOf, as workingTaskIds). Pure.
+ */
+export function handedWorkOf(tasks: Iterable<StampedTask>): HandedWorkOf {
+  const by = new Map<string, HandedWork>();
+  for (const t of tasks) { const at = stampOf(t); by.set(t.id, { working: userStateOf(t) === 'working', ...(at ? { at } : {}) }); }
+  return (id) => by.get(id);
+}

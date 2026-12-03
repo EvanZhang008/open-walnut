@@ -392,6 +392,11 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     const writer: ThreadWriter = `task:${from.id}`;
     const out: HandOffResult = { moved: [], linked: [] };
     const oneId = !!input.threadId && await oneIdOn();
+    // A thread named, or listing the task a request was handed on to, was given away on purpose: a
+    // reply of this turn filed under his message waiting there is holding words, not his answer
+    // (thread-handed-on.ts). Never the guessed link below (linkAwaiting): that keeps its chip only.
+    const { noteHandedOn } = await import('./thread-handed-on.js');
+    for (const t of picked) noteHandedOn(t, [target.id]);
     for (const t of picked) {
       const why = `${orgDisplayTitle(from as Task)} handed it to ${q(target.title)}`;
       // threads_one_id: a thread named for a task of the caller's own team that keeps Threads goes to that task, same id.
@@ -415,12 +420,6 @@ export async function handOffThread(input: { callerSid?: string; target: string;
       if (moved) out.moved.push({ id: t.id, title: t.title, to: end(to) });
     }
     if (!input.threadId && input.asks) await linkAwaiting({ from, target, p, mine, writer, out });
-    // Each thread that stays here lists the task its work went to now, listed before or not: a reply of
-    // this turn filed under his message there is holding words, not his answer (thread-handed-on.ts).
-    if (out.linked.length) {
-      const { noteHandedOn } = await import('./thread-handed-on.js');
-      for (const l of out.linked) noteHandedOn(from.id, l.id, [target.id]);
-    }
     return out.moved.length || out.linked.length || out.unnamed ? out : null;
   } catch (err) {
     log.task.warn('org threads: hand-off failed', { target: input.target, threadId: input.threadId, error: err instanceof Error ? err.message : String(err) });
