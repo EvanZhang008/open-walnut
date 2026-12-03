@@ -38,9 +38,14 @@ export function StandbyRemoveConfirm({ host, name, note: hostNote, busy, onCance
   const kept = (f?.witnessPlaces ?? []).filter((w) => w.host === host).map((w) => w.id);
   const of = f?.witnessPlaces?.length ?? 0;
   const keeps = kept.length ? `your standby copy and ${listWords(kept.map(witnessWords))}` : 'your standby copy';
+  // Stopped by this confirm or by Stop... (the server's last stop names this host): the copy here stopped. Else the
+  // copy is kept elsewhere by now (another window moved it): this host goes as any host, and nothing says it stopped.
+  const stoppedHere = s.stopped || (!!f?.standbyStop?.stopped && f.standbyStop.host === host);
   const note = holds
     ? `It holds ${keeps}. Remove unlocks once the copy is stopped: Stop the copy turns the automatic takeover off, checks that none will start, then stops copying.`
-    : 'The standby copy stopped: no takeover will start from it. The copy stays there until you delete it.';
+    : stoppedHere
+      ? 'The standby copy stopped: no takeover will start from it. The copy stays there until you delete it.'
+      : 'It no longer holds your standby copy: it is kept elsewhere now.';
   return (
     <SettingsRow
       indent
@@ -54,7 +59,7 @@ export function StandbyRemoveConfirm({ host, name, note: hostNote, busy, onCance
           {kept.length > 0 && of > 0 && <span data-testid="rh-standby-remove-witness">{`Then ${of - kept.length} of ${of} witnesses are left: losing one more can cost Walnut its permission to write.`}</span>}
         </span>
       }
-      error={s.refused && holds ? <span data-testid="rh-standby-remove-refused">{refusalLine(s.refused)}</span> : null}
+      error={s.refused && holds ? <span data-testid="rh-standby-remove-refused">{refusalLine(s.refused, name)}</span> : null}
       onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
       control={
         <>

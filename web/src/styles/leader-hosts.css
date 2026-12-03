@@ -49,8 +49,11 @@
   margin-top: 4px;
 }
 
-/* The standby entry takes the focus after a stop: scrolled to, it stays clear of the bar and the Details' sticky head. */
-.rh-standby-entry { scroll-margin-top: calc(var(--rh-sticky-top, 44px) + 48px); }
+/* "Stopped at ..." takes the focus after a stop (its words, as a Details part head does): scrolled to, it stays clear
+   of the bar and the Details' sticky head. */
+/* A box of its own, so the landed ring goes round the words as one shape, not line by line. */
+.rh-standby-stopped { display: inline-block; scroll-margin-top: calc(var(--rh-sticky-top, 44px) + 48px); }
+.rh-standby-stopped[data-landed='true'] { border-radius: var(--radius-xs); }
 
 /* The lines of the standby host's Remove confirm, one under another. */
 .rh-leader-lines {

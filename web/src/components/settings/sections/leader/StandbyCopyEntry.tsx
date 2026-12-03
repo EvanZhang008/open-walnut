@@ -14,14 +14,16 @@ import { RemoveConfirmRow } from '../RemoveConfirmRow';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { takeoverRow } from './main-walnut-model';
 import { standbyEntry } from './setup-model';
-import { holdsHere, keptLine, refusalLine, STOP_HELP, STOPPING_LOSES, STOPPING_LOSES_LABEL, stoppedLine } from './standby-part-model';
+import { clock } from './leader-hosts-model';
+import { holdsHere, keptLine, refusalLine, STOP_HELP, STOPPING_LOSES, STOPPING_LOSES_LABEL, stoppedLine, takeoverOffUnconfirmed } from './standby-part-model';
 import { useStandbyStop } from './useStandbyStop';
 
 export function StandbyCopyEntry({ alias }: { alias: string }) {
   const ctx = useLeaderHosts();
-  const stop = useStandbyStop(ctx?.names.host(alias) ?? alias, alias);
+  const name = ctx?.names.host(alias) ?? alias;
+  const stop = useStandbyStop(name, alias);
   const [asking, setAsking] = useState(false);
-  const entryId = `rh-standby-entry-${useId().replace(/:/g, '')}`;
+  const stoppedId = `rh-standby-stopped-${useId().replace(/:/g, '')}`;
   if (!ctx?.facts) return null;
   const f = ctx.facts;
   const e = standbyEntry(f, alias, ctx.names);
@@ -29,14 +31,18 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
   if (!e && !stopped) return null;
   const here = holdsHere(f, alias);
   const t = here ? takeoverRow(f, ctx.names) : null;
+  const unconfirmed = here ? takeoverOffUnconfirmed(f, alias, name, stop.refused) : null;
+  // Kept here: how far behind and where, and when it was set up from this page (the setup record).
+  const rec = f.setup?.record;
+  const kept = here ? `${keptLine(f)}${rec ? ` Set up from this page ${clock(rec.savedAt)}.` : ''}` : null;
   return (
     <>
       <SettingsRow
-        id={entryId}
-        className="rh-standby-entry"
         data-testid={`rh-standby-entry-${alias}`}
         label="Standby copy of your Walnut"
-        help={<span className="rh-leader-line">{stopped ?? (here ? keptLine(f) : e?.help)}</span>}
+        help={stopped
+          ? <span className="rh-leader-line rh-standby-stopped" id={stoppedId} data-testid={`rh-standby-stopped-${alias}`}>{stopped}</span>
+          : <span className="rh-leader-line">{kept ?? e?.help}</span>}
         control={!stopped && e?.button && (
           <SettingsButton data-testid={`rh-standby-setup-${alias}`} onClick={() => ctx.openSetup(alias, { fromDetails: true })}>
             {e.button}
@@ -46,7 +52,7 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
       {here && t && (
         <>
           {/* Its help starts with On or Off: no word beside it says it again. */}
-          <SettingsRow data-testid={`rh-standby-takeover-${alias}`} label="It can take over by itself" help={t.help} />
+          <SettingsRow data-testid={`rh-standby-takeover-${alias}`} label="It can take over by itself" help={unconfirmed ?? t.help} />
           <SettingsRow
             data-testid={`rh-standby-stop-row-${alias}`}
             label="Stop the standby copy"
@@ -60,7 +66,7 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
               testId={`rh-standby-stop-confirm-${alias}`}
               question={`Stop the standby copy on ${ctx.names.host(alias)}?`}
               note={STOPPING_LOSES}
-              error={stop.refused ? refusalLine(stop.refused) : null}
+              error={stop.refused ? refusalLine(stop.refused, name) : null}
               action="Stop the copy"
               busyLabel="Stopping..."
               busy={stop.busy}
@@ -69,9 +75,10 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
                 void stop.stop().then((ok) => {
                   if (!ok) return;
                   setAsking(false);
-                  // The confirm and its rows go: the focus lands on what it did ("Stopped at ..."), in sight under the sticky head.
+                  // The confirm and its rows go: the focus lands on what it did (the "Stopped at ..." words, not the
+                  // whole row), in sight under the sticky head.
                   requestAnimationFrame(() => {
-                    const el = document.getElementById(entryId);
+                    const el = document.getElementById(stoppedId);
                     if (focusLanded(el)) el?.scrollIntoView({ block: 'nearest' });
                   });
                 });

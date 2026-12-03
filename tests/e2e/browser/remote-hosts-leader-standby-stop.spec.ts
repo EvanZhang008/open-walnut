@@ -21,7 +21,8 @@ type Json = Record<string, unknown>
 /** The server's sentence names the host by its alias; the page says it by its code, in the row's name. */
 const WHY = "none of the witnesses that answered has a check from devbox's watch (it may not be running there)"
 const PAGE_WHY = "none of the witnesses that answered has a check from Alpha box's watch (it may not be running there)"
-const STILL = 'Your main Walnut turned the automatic takeover off; the standby has not confirmed it yet. The copy still runs.'
+/** The red line of the refused stop: what did not happen, the read back's detail, what this server did, what still runs. */
+const REFUSED = `Not stopped: Alpha box has not confirmed it won't take over (${PAGE_WHY}). Your main Walnut turned the automatic takeover off for it. The copy still runs.`
 
 class LeaderStub {
   stopped = false
@@ -121,7 +122,9 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     await page.getByTestId('rh-standby-stop-confirm-devbox-remove').click()
     // The read back could not show it safe: the row's error line says why and what still runs; the same key tries again.
     // The row's shared error line, drawn under the confirm row (SettingsRow `error`, role alert).
-    await expect(page.getByTestId('rh-standby-stop-confirm-devbox-error')).toHaveText(`Can't confirm it is safe to stop the standby copy: ${PAGE_WHY}. ${STILL}`)
+    await expect(page.getByTestId('rh-standby-stop-confirm-devbox-error')).toHaveText(REFUSED)
+    // The takeover row says the same: off here, not confirmed there.
+    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText('Turned off here for the stop. Not confirmed by Alpha box yet.')
     await expect(page.getByTestId('rh-standby-stop-confirm-devbox-remove')).toHaveText('Stop the copy')
     // While the confirm asks, it says what stopping loses: the row below that says it too waits.
     await expect(page.getByTestId('rh-standby-loses-devbox')).toHaveCount(0)
@@ -129,11 +132,11 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     await page.getByTestId('rh-standby-stop-confirm-devbox-remove').click()
     // It went through: the confirm closes, the entry says when, the part is gone, Turn off is back.
     await expect(confirm).toHaveCount(0)
-    await expect(page.getByTestId('rh-standby-entry-devbox')).toContainText(/Stopped at \d{1,2}:\d{2}\s?[AP]M: no takeover will start from it\. The copy stays here until you delete it; a new copy is set up in config\.yaml for now\./)
+    await expect(page.getByTestId('rh-standby-entry-devbox')).toContainText(/Stopped at \d{1,2}:\d{2}\s?[AP]M: no takeover will start from it\. The copy stays here until you delete it\. To keep a copy again, set standby in config\.yaml\./)
     await expect(page.getByTestId('rh-standby-stop-row-devbox')).toHaveCount(0)
-    // The focus lands on what the stop did, in sight.
-    await expect(page.getByTestId('rh-standby-entry-devbox')).toBeFocused()
-    await expect(page.getByTestId('rh-standby-entry-devbox')).toBeInViewport()
+    // The focus lands on what the stop did (its words, not the whole row), in sight.
+    await expect(page.getByTestId('rh-standby-stopped-devbox')).toBeFocused()
+    await expect(page.getByTestId('rh-standby-stopped-devbox')).toBeInViewport()
     await shot(page, '03-stopped')
     await openMenu(page)
     await expect(item(page, 'Turn off')).toBeEnabled()
@@ -142,7 +145,7 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     expect(errors).toEqual([])
   })
 
-  test('Remove of the standby copy\'s host: locked until its Stop the copy went through, then unlocked', async ({ page, request }) => {
+  test('Remove of the standby copy\'s host: locked until its Stop the copy went through, then unlocked, then removed', async ({ page, request }) => {
     const stub = new LeaderStub()
     await stub.install(page)
     await openFixturePane(page, request)
@@ -155,7 +158,7 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     await expect(page.getByTestId('rh-standby-remove-remove')).toBeDisabled()
     await expect(page.getByTestId('rh-standby-remove-stop')).toHaveText('Stop the copy')
     await page.getByTestId('rh-standby-remove-stop').click()
-    await expect(page.getByTestId('rh-standby-remove-refused')).toHaveText(`Can't confirm it is safe to stop the standby copy: ${PAGE_WHY}. ${STILL}`)
+    await expect(page.getByTestId('rh-standby-remove-refused')).toHaveText(REFUSED)
     await expect(page.getByTestId('rh-standby-remove-stop')).toHaveText('Stop the copy')
     await expect(page.getByTestId('rh-standby-remove-remove')).toBeDisabled()
     await shot(page, '04-remove-locked', confirm, page.getByTestId('rh-standby-remove-refused'))
@@ -168,9 +171,25 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     expect(stub.stopHosts).toEqual(['devbox', 'devbox'])
     await expect(confirm).toContainText('The standby copy stopped: no takeover will start from it.')
     await shot(page, '05-remove-unlocked', confirm)
-    // Cancel: nothing removed (the fixture keeps its host).
+    // Cancel: nothing removed.
     await page.getByTestId('rh-standby-remove-cancel').click()
     await expect(confirm).toHaveCount(0)
     await expect(row(page)).toBeVisible()
+    // Asked again once the copy stopped: any host's confirm (it holds no copy now), and Remove goes through (afterAll
+    // puts the fixture's host back).
+    await openMenu(page)
+    await item(page, 'Remove').click()
+    await expect(confirm).toHaveCount(0)
+    const plain = page.getByTestId('rh-row-confirm')
+    await expect(plain).toContainText('Remove Alpha box?')
+    // The removal is the hosts section saved without it (the fixture's fleet still lists the machine, so its row stays).
+    const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/api/config'
+      && !Object.prototype.hasOwnProperty.call((r.request().postDataJSON() as { hosts?: Record<string, unknown> } | null)?.hosts ?? { devbox: 1 }, 'devbox'))
+    await page.getByTestId('rh-row-confirm-remove').click()
+    expect((await saved).status()).toBe(200)
+    await expect(plain).toHaveCount(0)
+    // The page reads its config again after the save: the fixture's routes end quietly with the page.
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    expect(stub.stopHosts).toEqual(['devbox', 'devbox'])
   })
 })

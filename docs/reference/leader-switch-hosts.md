@@ -176,10 +176,13 @@ answers 409 `standby_moved` and nothing is done; an older page sends no host and
 3. only then `standby` removed from config.yaml: the runner stops at once. The witnesses and `leader_switch` stay.
 
 A read back that cannot show it safe answers 409 `standby_unconfirmed` with why and `takeoverTurnedOff`, stops no copy,
-and the confirm says it in the row's shared error line with what still runs ("Your main Walnut turned the automatic
-takeover off; the standby has not confirmed it yet. The copy still runs."): off here is not yet off there. The same
-Stop the copy tries again; once it went through, the focus lands on "Stopped at ..." (in the Remove confirm, on
-Cancel, never the red Remove it unlocked). No answer at all (the network) says it is not known whether
+and the confirm says it in the row's shared error line, the outcome first ("Not stopped: Alpha box has not confirmed it
+won't take over (...). Your main Walnut turned the automatic takeover off for it. The copy still runs."): off here is
+not yet off there, and the takeover row says so too ("Turned off here for the stop. Not confirmed by Alpha box yet.",
+from the page's own refusal or the server's last stop). The same Stop the copy tries again; once it went through, the
+focus lands on the "Stopped at ..." words (in the Remove confirm, on Cancel, never the red Remove it unlocked). The
+Remove confirm unlocks only for a stop of that host's copy; a copy kept elsewhere by then reads "It no longer holds
+your standby copy: it is kept elsewhere now." No answer at all (the network) says it is not known whether
 the stop went through. The standby's watch is what leaves the note: its daemon runs it (`daemon-standby-watch.ts`, while
 `walnut` is on its PATH), or a handed-over home's standby. A standby host that runs none can never be read back, and
 its copy cannot be stopped from the page. A copy kept in a folder on this machine has no watch elsewhere and stops at once; a switch
@@ -196,8 +199,9 @@ the switch to ... to end: ..."). The menu disables Turn off with why, "Walnut on
 with why, and Remove opens its own confirm (`StandbyRemoveConfirm.tsx`): "It holds your standby copy and witness 2.
 Remove unlocks once the copy is stopped", the host's own removal note, the witnesses left once it goes, Stop the copy
 (the same stop, grey: Remove is the red key), and Remove enabled only once the copy stopped. GET /api/leader-hosts says
-the last stop of this process (`standbyStop`, in memory), and the host's Details say when it stopped and that a new copy
-is set up in config.yaml for now (`standby`): the page's setup starts only from nothing.
+the last stop of this process (`standbyStop`, in memory), and the host's Details say when it stopped and that a copy is
+kept again by setting `standby` in config.yaml: the page's setup starts only from nothing. While the copy runs, its entry
+says how far behind, where, and when it was set up from this page.
 
 ## Switch from the window
 
