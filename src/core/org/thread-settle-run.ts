@@ -51,7 +51,9 @@ export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch
     // A sweep never reads a message of his that a running turn still has to answer (thread-settle.ts beforeHisOpenWord).
     if (why !== 'turn') upTo ??= beforeHisOpenWord(read, Date.now());
     let extras: ReadonlyMap<string, ThreadExtras> = new Map();
-    const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: Date.now(), tasks: known.byId, extras, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
+    const { replyIsCardNow } = await import('./reply-is-card-switch.js');
+    const replyIsCard = replyIsCardNow();
+    const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: Date.now(), tasks: known.byId, extras, replyIsCard, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
     if (!settleFile(read, opts()).closed.length) return [];
     extras = await extrasOf(taskId, read.threads, known);
     if (!settleFile(read, opts()).closed.length) return [];

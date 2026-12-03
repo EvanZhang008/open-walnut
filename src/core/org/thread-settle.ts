@@ -31,6 +31,7 @@
  * updateThread lets a node's own close of such a thread through: thread-reaction-ratchet.test.ts).
  */
 import { experimentCache } from '../experimental-cache.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { awayAfterMs } from './away-after.js';
 import { heldWhy, type EndedTask } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
@@ -78,16 +79,27 @@ export interface SettleOpts {
    * after it belongs to the next turn, which settles at its own end, after its reply joined it.
    */
   upTo?: string;
+  /**
+   * threads_reply_is_card in force (reply-is-card-switch.ts replyIsCardNow, read by the caller): only
+   * words typed in the chat's own composer count as typed in that chat (typedInChat).
+   */
+  replyIsCard?: boolean;
 }
 
-/** A message he typed into the node's chat (or its Follow up there): sent to a node session, never a card reply above or a letter's note. */
-function typedInChat(m: ThreadMessage): boolean {
-  return (m.via === 'chat' || m.via === 'follow-up') && !!m.sid && !m.delivery;
+/**
+ * A message he typed into the node's chat (or its Follow up there): sent to a node session, never a
+ * card reply above or a letter's note. With threads_reply_is_card in force (`composerOnly`), only the
+ * chat's own composer (`via: 'chat'`): a card's Follow up proves he saw that card, not the chat, so
+ * the answers he asked from cards wait for his Acknowledge (2026-12-03: every follow-up's answer is
+ * read, and the next Follow up to the same session closed the card with all of them marked known).
+ */
+function typedInChat(m: ThreadMessage, composerOnly = false): boolean {
+  return (m.via === 'chat' || (!composerOnly && m.via === 'follow-up')) && !!m.sid && !m.delivery;
 }
 
 /** Every message he typed into this node's chat, any thread, oldest first. */
-function hisChatMessages(file: ThreadsFile, upTo?: string): ThreadMessage[] {
-  return file.threads.flatMap((t) => t.messages.filter((m) => typedInChat(m) && (!upTo || m.at <= upTo))).sort((a, b) => a.at.localeCompare(b.at));
+function hisChatMessages(file: ThreadsFile, upTo?: string, composerOnly = false): ThreadMessage[] {
+  return file.threads.flatMap((t) => t.messages.filter((m) => typedInChat(m, composerOnly) && (!upTo || m.at <= upTo))).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** How recent a message of his with no answer yet must be to count as a turn still running. */
@@ -196,7 +208,8 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   const newest = [...t.messages].reverse().find((m) => m.answer)?.answer;
   if (asksHimNow(t.reply) || (newest && (asksHimNow(newest.text) || endsAsking(newest.text)))) return stay('asks');
   // 3. He saw every answer not known yet.
-  const his = hisChatMessages(file, opts.upTo);
+  const composerOnly = !!opts.replyIsCard;
+  const his = hisChatMessages(file, opts.upTo, composerOnly);
   const awayMs = opts.awayMs ?? awayAfterMs();
   let seenAt = '';
   const turns: Array<{ asked: string; answered: string; sid: string }> = [];
@@ -204,7 +217,7 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
     if (!x.answer) continue;
     const m = x.messages[x.messages.length - 1];
     const a = m.answer!;
-    const why: SettleStay | null = !typedInChat(m) || a.from === 'letter' || (a.sid && a.sid !== m.sid) || a.at < m.at ? 'not_chat'
+    const why: SettleStay | null = !typedInChat(m, composerOnly) || a.from === 'letter' || (a.sid && a.sid !== m.sid) || a.at < m.at ? 'not_chat'
       : a.judged ? 'judged' : !presentAt(his, a.at, awayMs) ? 'away' : null;
     const after = why ? null : wroteAfter(his, m.sid!, a);
     // A known one (he reacted to it) needs nothing more; it still dates the turn a summary was written in.
@@ -275,7 +288,7 @@ export function settleFile(file: ThreadsFile, opts: SettleOpts & { except?: Read
  * the thread settles by this rule, with the switch on. Pure but for the switch.
  */
 export function closeSettles(file: ThreadsFile, t: OrgThread, at: string): boolean {
-  return settleNow() && settleVerdict(t, file, { now: Date.parse(at) }).closes;
+  return settleNow() && settleVerdict(t, file, { now: Date.parse(at), replyIsCard: replyIsCardNow() }).closes;
 }
 
 /** Closed by Walnut as settled (this rule, or the day clock of a done thread): his words may open it again. Pure. */
