@@ -1259,8 +1259,6 @@ export interface ThreadPatch {
   answer_off?: string;
   /** A status line's done on his own request (sessions/status-threads.ts): true stores `doneAt`, false ends it; only with `line` (never an op's). */
   line_done?: boolean;
-  /** His messages (tm-...) handed on whose holding words this status line may fill: its turn began after the hand-off and a handed task has its result in (sessions/status-threads.ts, thread-handed-on.ts lineFills); only with `line`, never stored. */
-  line_fills?: string[];
   /** A status line's words written above a result he has not read: that result, stored as `wordsOver` (thread-words-over.ts); only with `line` (never an op's). */
   words_over?: string;
   /** The thread (th-...) or named parent (tp-...) it branched from, "" takes it out: stored as `branchOf` by threads-store.ts (thread-layers.ts), never by updateThread. */
@@ -1683,10 +1681,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(isInterim)) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
     const t0 = next;
-    // A reply that handed his request on (handedTo) is filled by a status line only once its result is
-    // in (`line_fills`, review round 1, S4): before that the line speaks of the hand-off or of progress,
-    // never its result; only the node's own word (a line's part, its own thread_update) fills it.
-    const lineMayFill = (m: ThreadMessage) => !(opts.line && m.answer?.handedTo && !patch.line_fills?.includes(m.id));
+    // A reply that handed his request on (handedTo) is filled only by the node's own word: a reply's
+    // part (words above a card line) or its own thread_update. A line (a status answer, a bare card
+    // line) leaves the row and its handedTo as they are, whatever its state (2026-12-03: a status
+    // answer's line writes the state and the latest line only, never an answer under his message).
+    const lineMayFill = (m: ThreadMessage) => !(opts.line && m.answer?.handedTo);
     next.messages = next.messages.map((m) => (isInterim(m) ? fileAnswer(m, said, { replace: true, fillsHeld: mayFillHeld(t0, m) && lineMayFill(m) }) : m));
   }
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.

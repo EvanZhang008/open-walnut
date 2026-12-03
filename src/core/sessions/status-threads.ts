@@ -35,7 +35,6 @@ import { linesNow, reactedSince } from '../org/threads-model.js';
 import { oneCardNow } from '../org/one-card.js';
 import { linesAreCards, threadsKeptNow } from '../org/threads-kept.js';
 import { replyIsCardNow } from '../org/reply-is-card-switch.js';
-import { handedResults, lineFills } from '../org/thread-handed-on.js';
 import { markerRe } from './status-marker.js';
 import { JOINS_ASKED_MAX, readSplitLines, splitQuestionPart, type JoinedMessage } from './status-thread-split.js';
 import { MERGE_UNTITLED_LINE, MERGES_ASKED_MAX, mergeQuestionPart, readMergeLines, type HeldTitle } from './status-thread-title.js';
@@ -418,18 +417,13 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     // The writes the store did not make (threads-store.ts writeOwnThreads): their lines say so.
     const stored: { refused: OwnWriteRefused[] } = { refused: [] };
     let before: ThreadsFile | null = null;
-    // threads_reply_is_card: a status line fills a hand-off's holding words only once a handed task has its result in (org/thread-handed-on.ts lineFills).
-    const results = !from && op?.since && replyIsCardNow() ? await handedResults(taskId) : null;
     const changed = await writeOwnThreads(taskId, (cur) => {
       before = cur;
       const said = steps.after(lines, marks);
       // Each line and mark as it names a thread now: a merge since the answer's list put its thread under another.
       const now = <T extends { id: string }>(of: readonly T[]) => linesNow(cur, of, (l) => l.id, (l, id) => ({ ...l, id })).lines;
       const a = { lines: now(said.lines), marks: { ...(said.marks.titles ? { titles: now(said.marks.titles) } : {}), ...(said.marks.seen ? { seen: now(said.marks.seen) } : {}) } };
-      const planned = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op);
-      // His messages handed on that this line may fill: the hand-off was before this turn, and its result is in (threads-model.ts updateThread).
-      const fills = (id: string) => { const t = cur.threads.find((x) => x.id === id); const ids = t && results && op?.since ? lineFills(t, op.since, results) : []; return ids.length ? { line_fills: ids } : null; };
-      const p = results ? { ...planned, writes: planned.writes.map((w) => { const f = fills(w.id); return f ? { ...w, patch: { ...w.patch, ...f }, ...(w.fallback ? { fallback: { ...w.fallback, ...f } } : {}) } : w; }) } : planned;
+      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op);
       held = p.held;
       asked = p.asked;
       restated = p.restated;

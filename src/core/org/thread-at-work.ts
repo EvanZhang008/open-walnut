@@ -71,15 +71,6 @@ export type StampedTask = Pick<OrgTaskLike, 'id' | 'phase' | 'user_status'> & { 
  */
 const stampOf = (t: StampedTask): string => [t.completed_at, t.user_status?.at].filter((x): x is string => typeof x === 'string').sort().pop() ?? '';
 
-/**
- * A task his request was handed to has its result in since `after` (ISO): it finished, or it handed
- * its result back to read (his status Done or To read), and changed after then. Pure.
- */
-export function resultSince(t: StampedTask, after: string): boolean {
-  const s = userStateOf(t);
-  return (s === 'done' || s === 'read') && stampOf(t) > after;
-}
-
 // What the reply clock reads of a task, and its registered reader, live in a leaf module, so
 // thread-view.ts never pulls this file's imports in (handed-work-read.ts).
 export { handedWorkNow, setHandedWorkRead, type HandedWork, type HandedWorkOf } from './handed-work-read.js';

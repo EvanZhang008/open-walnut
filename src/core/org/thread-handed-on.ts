@@ -85,47 +85,6 @@ export function handedOnFor(id: string, upTo?: string): string[] | undefined {
   return hits.length ? [...new Set(hits.flatMap((n) => n.tasks))] : undefined;
 }
 
-/**
- * When his message `id` was last handed on, on the server's clock; undefined when no hand-off is
- * remembered (a restart forgot the record). A status answer about a turn that began after it may
- * fill the hand-off's holding words once a handed task has its result in (sessions/status-threads.ts).
- */
-export function handedOnAt(id: string): string | undefined {
-  const list = notes.get(id);
-  return list?.length ? list[list.length - 1].at : undefined;
-}
-
-/**
- * His messages on `t` handed on whose holding words a status line of a turn that began at `since`
- * (the server's clock) may fill (review round 1, S4): the turn began after the hand-off, and a task
- * it was handed to has its result in since then (`resultIn`: finished, or handed its result back,
- * thread-at-work.ts resultSince). A worker's progress ("60% done") wakes the node while the worker
- * still works, so the line of that turn fills nothing. After a restart forgot the hand-off's time,
- * the answer's own time stands in for it (the transcript's clock: the one place it is compared). Pure
- * but for the record.
- */
-export function lineFills(t: Pick<OrgThread, 'messages'>, since: string, resultIn: (task: string, after: string) => boolean): string[] {
-  return t.messages.filter((m) => {
-    const to = m.answer?.handedTo;
-    if (!to?.length || !isInterim(m)) return false;
-    const at = handedOnAt(m.id) ?? m.answer!.at;
-    return since > at && to.some((x) => resultIn(x, at));
-  }).map((m) => m.id);
-}
-
-/**
- * The `resultIn` lineFills takes, for node `taskId`'s threads: read from the tasks its held
- * questions were handed to, as they stand now. Null when none of its questions is handed on.
- */
-export async function handedResults(taskId: string): Promise<((task: string, after: string) => boolean) | null> {
-  const { readThreads } = await import('./threads-store.js');
-  const ids = [...new Set((await readThreads(taskId)).threads.flatMap((t) => t.messages.flatMap((m) => (isInterim(m) ? m.answer?.handedTo ?? [] : []))))];
-  if (!ids.length) return null;
-  const [{ listTasksByIds }, { resultSince }] = await Promise.all([import('../task-manager.js'), import('./thread-at-work.js')]);
-  const byId = new Map((await listTasksByIds(ids)).map((t) => [t.id, t]));
-  return (task, after) => { const t = byId.get(task); return !!t && resultSince(t, after); };
-}
-
 /** Tests only. */
 export function resetHandedOn(): void {
   notes.clear();
