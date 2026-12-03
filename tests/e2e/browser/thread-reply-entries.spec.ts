@@ -56,6 +56,8 @@ const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid=
 test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  // A project with open work has a lead to contact.
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Hinges ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
   const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
@@ -219,11 +221,13 @@ test('Acknowledge on the middle entry: it goes under Earlier, the others stay, n
   const card = cardIn(rail, T.three)
   await expect(entriesOf(card)).toHaveCount(3, { timeout: 30_000 })
   await card.scrollIntoViewIfNeeded()
-  const firstAt = Math.round((await entriesOf(card).nth(0).boundingBox())!.y)
+  // In the card: the rail itself may scroll back when the card at its end grows shorter.
+  const inCard = async () => Math.round((await entriesOf(card).nth(0).boundingBox())!.y - (await card.boundingBox())!.y)
+  const firstAt = await inCard()
   await entriesOf(card).nth(1).getByTestId('org-thread-entry-ack').click()
   await expect(entriesOf(card)).toHaveCount(2)
   expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e011', 'tm-00000000e013'])
-  expect(Math.round((await entriesOf(card).nth(0).boundingBox())!.y)).toBe(firstAt)
+  expect(await inCard()).toBe(firstAt)
   await expect(card).toHaveAttribute('data-state', 'answered')
   await expect(card.getByTestId('org-thread-history')).toHaveText(/^Earlier · 1 message$/)
   await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 2')
