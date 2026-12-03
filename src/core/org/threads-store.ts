@@ -42,6 +42,7 @@ import { liveLetter } from './letter-thread-model.js';
 import { cardNotWholeRefusal, cardWholeOn, threadFace, wholeSig, wholeUnderLock } from './card-whole.js';
 import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow } from './thread-one-matter.js';
 import { refusedJoinOf } from './thread-join-later.js';
+import { mergeFullTold } from './card-full-told.js';
 import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from './thread-join-due.js';
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
@@ -328,7 +329,8 @@ export async function markNeedsBuzzed(taskId: string, threadId: string, at: stri
 /** The card-full tellings its node got (card-full-told.ts). Quiet: nothing he sees changed. */
 export async function markFullTold(taskId: string, threadId: string, mark: NonNullable<OrgThread['fullTold']>): Promise<void> {
   if (isFollower()) return;
-  await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, fullTold: mark } : t)) }, out: undefined }));
+  // Under the lock, merged with what the card holds: a telling that lands late never lowers the count.
+  await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, fullTold: mergeFullTold(t.fullTold, mark) } : t)) }, out: undefined }));
 }
 
 /** Where a thread lives now: follows a moved thread's movedTo (a few hops at most) from `taskId`. */

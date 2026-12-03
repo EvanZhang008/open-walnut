@@ -19,7 +19,7 @@
  * No store import here: the model and the stores import this.
  */
 import { experimentCache } from '../experimental-cache.js';
-import { EARLIER_HEADS, EARLIER_NOTE, earlierHeadFor } from './thread-reply-view.js';
+import { EARLIER_HEADS, EARLIER_NOTE, earlierHeadFor, flat } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
@@ -131,8 +131,6 @@ export function takesNewCard(
 export const EARLIER_MAX = 400;
 // The note an earlier write left at the summary's end (the next one replaces it: a card is no log of
 // its thread), and its heads: one pattern, in thread-reply-view.ts.
-const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
-
 
 /**
  * All of a summary as one block: its earlier note's words kept as paragraphs under it, the note's
@@ -148,12 +146,9 @@ export function withoutEarlier(summary: string): string {
   return summary.replace(EARLIER_NOTE, '').trim();
 }
 
-/** A summary's own words and its earlier note's words (heads taken off), apart. Pure. */
-export function splitEarlier(summary: string): { main: string; earlier?: string } {
-  const m = EARLIER_NOTE.exec(summary);
-  if (!m) return { main: summary.trim() };
-  const earlier = earlierInline(m[0]);
-  return { main: summary.slice(0, m.index).trim(), ...(earlier ? { earlier } : {}) };
+/** The words a card holds that a write's earlier note may copy: its summary with its own note, and a result a status line held. Pure. */
+export function cardWordsOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOver'>): string {
+  return [earlierInline(t.reply ?? ''), heldResult(t) ?? ''].join('\n\n');
 }
 
 /**

@@ -24,8 +24,9 @@ import { log } from '../../logging/index.js';
 import { cardFullOn } from './card-full-switch.js';
 import { cardKey, judgeCardWhole, WHOLE_RULE_LINES, type CardFace, type WholeJudgement } from './card-whole.js';
 import { cardView } from './thread-view.js';
-import { splitEarlier } from './thread-one-matter.js';
-import { keepFullTold } from './card-full-told.js';
+import { cardWordsOf } from './thread-one-matter.js';
+import { splitEarlier } from './thread-reply-view.js';
+import { keepFullTold, TOLD_WINDOW_MS } from './card-full-told.js';
 import { THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from './threads-model.js';
 
 /** The experiment threads_card_full (card-full-switch.ts holds it, light enough for the ops). */
@@ -168,12 +169,13 @@ export async function tellLineCuts(input: { taskId: string; sessionId: string; c
  * cardView): its title, its summary (the node's, or Walnut's line from its newest answer) and the
  * answers he has not reacted to that the summary does not cover. The earlier note a write left under
  * the summary is its own part, read as older words (2026-12-02: every gap read in three tellings stood in
- * that note, under a complete new line). Pure.
+ * that note, under a complete new line). `before`: the card before the write (null: it is new), so only
+ * a note of words it held is read apart (splitEarlier); a head a node typed itself stays its summary. Pure.
  */
-export function answeredFace(t: OrgThread): CardFace {
+export function answeredFace(t: OrgThread, before?: OrgThread | null): CardFace {
   const card = cardView(t);
   const under = card.unread.map((x) => (x.answer?.text ?? x.opener?.text ?? '').trim()).filter((s) => s && s !== card.summary.text);
-  const { main, earlier } = splitEarlier(card.summary.text);
+  const { head: main, note: earlier } = splitEarlier(card.summary.text, before === undefined ? undefined : before ? cardWordsOf(before) : '');
   const older = [earlier, card.summary.earlier?.trim()].filter(Boolean).join('\n\n');
   return { title: t.title, summary: [main, ...under].join('\n\n'), ...(older ? { earlier: older } : {}) };
 }
@@ -186,7 +188,7 @@ export function putsInSight(before: OrgThread | undefined, after: OrgThread): bo
 
 /** How many tellings one card gets before it goes quiet, whatever its words. */
 export const TELL_MAX = 2;
-const TELL_MS = 24 * 3_600_000;
+const TELL_MS = TOLD_WINDOW_MS;
 const TOLD_MAX = 500;
 type Told = { count: number; sigs: string[]; at: number };
 /**
@@ -237,7 +239,7 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
       log.task.info('card full: quiet after tellings', { taskId, threadId: after.id, door, tellings: told.count });
       return { note: null, verdict: 'skipped' };
     }
-    const j = await judgeCardWhole(answeredFace(after), taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS });
+    const j = await judgeCardWhole(answeredFace(after, input.before ?? null), taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS });
     log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
     if (j.verdict !== 'missing' || told.sigs.includes(j.sig)) return { note: null, verdict: j.verdict };
     // Counted only once it reached the session (noteTold), never here.

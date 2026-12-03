@@ -41,19 +41,26 @@ export const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export const EARLIER_LABEL = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a**' } as const;
 /** The label in the card's own language. Pure. */
 export const earlierHeadFor = (main: string, before: string): string => (/[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_LABEL.zh : EARLIER_LABEL.en);
+const escaped = (s: string): string => s.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
+/** An earlier note's head as the writer puts it (EARLIER_LABEL), the blank line above it included: built from the label, so the readers cannot drift from the writer. */
+const EARLIER_HEAD = `\\n\\n(?:${Object.values(EARLIER_LABEL).map(escaped).join('|')}) `;
 /** The note an earlier write left at a summary's end, either language, to the end (the one pattern: thread-one-matter.ts reads it too). */
-export const EARLIER_NOTE = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* [\s\S]*$/;
+export const EARLIER_NOTE = new RegExp(`${EARLIER_HEAD}[\\s\\S]*$`);
 /** Every earlier note's head in a summary (a note may hold an older one). */
-export const EARLIER_HEADS = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* /g;
+export const EARLIER_HEADS = new RegExp(EARLIER_HEAD, 'g');
 /**
  * A summary as its own words and the earlier note written into its end (a card written by the
  * older writers keeps the note inside `reply`): `note` its words, the heads taken off; none when it
- * holds no note. Pure.
+ * holds no note. `was`: the words the card held before a write (thread-one-matter.ts cardWordsOf).
+ * Walnut writes the note only from those words (withEarlier cuts them, withEarlierWhole and a status
+ * line keep them whole), so a note whose words were not on the card is a node's own text under a head
+ * it typed, and stays in `head` (the card-full read, card-full.ts answeredFace). Pure.
  */
-export function splitEarlier(summary: string): { head: string; note?: string } {
+export function splitEarlier(summary: string, was?: string): { head: string; note?: string } {
   const m = EARLIER_NOTE.exec(summary);
   if (!m) return { head: summary.trim() };
   const note = m[0].replace(EARLIER_HEADS, '\n\n').trim();
+  if (was !== undefined && note && !flat(was).includes(flat(note).replace(/\u2026$/, '').trimEnd())) return { head: summary.trim() };
   return { head: summary.slice(0, m.index).trim(), ...(note ? { note } : {}) };
 }
 

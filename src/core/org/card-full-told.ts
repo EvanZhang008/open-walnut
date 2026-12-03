@@ -12,6 +12,8 @@ export interface ThreadFullTold {
   at: string;
 }
 
+/** A card's tellings count for this long after the last one (the window slides with each telling). */
+export const TOLD_WINDOW_MS = 24 * 3_600_000;
 /** At most this many signatures are kept (TELL_MAX in card-full.ts is the reason a list is kept at all). */
 const SIGS_KEPT = 4;
 const SIG_MAX = 64;
@@ -24,6 +26,45 @@ export function normalizeFullTold(v: unknown): ThreadFullTold | null {
   if (!(typeof r.at === 'string' && Number.isFinite(Date.parse(r.at)))) return null;
   const sigs = Array.isArray(r.sigs) ? r.sigs.filter((s): s is string => typeof s === 'string' && s.length <= SIG_MAX).slice(-SIGS_KEPT) : [];
   return { count: r.count, sigs, at: r.at };
+}
+
+/**
+ * The record a write keeps: `mark`, unless the card's stored record is within the window of it and
+ * counts more. Two tellings close together are two writes whose order is not kept; the later one to
+ * land never lowers the count (2026-12-03 review: count 1 landing after count 2, then a restart, gave
+ * a third telling). The later `at`, the signatures of both. Pure.
+ */
+export function mergeFullTold(stored: ThreadFullTold | undefined, mark: ThreadFullTold): ThreadFullTold {
+  if (!stored) return mark;
+  const a = Date.parse(stored.at);
+  const b = Date.parse(mark.at);
+  if (!Number.isFinite(a) || Math.abs(b - a) > TOLD_WINDOW_MS) return b >= a || !Number.isFinite(a) ? mark : stored;
+  const [older, newer] = a <= b ? [stored, mark] : [mark, stored];
+  return { count: Math.max(stored.count, mark.count), sigs: [...new Set([...older.sigs, ...newer.sigs])].slice(-SIGS_KEPT), at: newer.at };
+}
+
+/**
+ * `body` without any card's `fullTold`: Walnut's own bookkeeping, never part of a read (the /api/v1
+ * thread reads and the agents' thread_get and thread_list, which read through them). Copies only
+ * what holds one; never changes `body` (readers share one parse of a node). Pure.
+ */
+export function withoutFullTold<T>(body: T): T {
+  return strip(body) as T;
+}
+function strip(v: unknown): unknown {
+  if (Array.isArray(v)) {
+    let changed = false;
+    const out = v.map((x) => { const y = strip(x); if (y !== x) changed = true; return y; });
+    return changed ? out : v;
+  }
+  if (!v || typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return v;
+  let out: Record<string, unknown> | null = null;
+  for (const [k, x] of Object.entries(v)) {
+    if (k === 'fullTold') { out ??= { ...(v as Record<string, unknown>) }; delete out[k]; continue; }
+    const y = strip(x);
+    if (y !== x) { out ??= { ...(v as Record<string, unknown>) }; out[k] = y; }
+  }
+  return out ?? v;
 }
 
 /** Keep `told` on the card `threadId` of `taskId`. Never throws; a server that keeps no threads keeps none. */

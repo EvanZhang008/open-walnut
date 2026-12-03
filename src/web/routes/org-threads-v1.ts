@@ -82,6 +82,7 @@ import { fileRefusal } from '../../core/org/thread-one-matter.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
 import { ACK_ANSWERS_MAX, ackAtValid, parseAckAnswers } from '../../core/org/thread-answer-ack.js'
+import { withoutFullTold } from '../../core/org/card-full-told.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -92,6 +93,10 @@ export const orgThreadsV1Router = Router()
  */
 export function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
+    // A card's `fullTold` (card-full-told.ts) is Walnut's own bookkeeping: no read carries it, the
+    // phone's, the web's and an agent's thread_get and thread_list alike.
+    const json = res.json.bind(res)
+    res.json = (body: unknown) => json(withoutFullTold(body))
     withCallerAnswerBy(req.headers, () => fn(req, res)).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
       if (err instanceof ThreadError) return sendError(res, err.status, err.code, err.message)
