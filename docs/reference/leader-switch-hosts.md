@@ -162,10 +162,12 @@ It starts only from nothing: with either section in config.yaml (typed by hand o
 ## Stopping the standby copy
 
 The standby copy's host shows its own part in Details > This host (`leader/StandbyCopyEntry.tsx`,
-`standby-part-model.ts`): the copy, whether it can take over by itself (Main Walnut's takeover row), "Stop the standby
-copy" with Stop..., and what stopping loses ("No machine can take over and no switch is possible until a new first copy
-is whole. The copy here stays until you delete it."). Stop... asks first, then `POST /api/leader-hosts/setup/stop`
-(`src/core/leader/switch/standby-stop.ts`; the person at this computer, as the undo) runs, one at a time:
+`standby-part-model.ts`): the copy, whether it can take over by itself (Main Walnut's takeover row, its On or Off said
+once, in its help), "Stop the standby copy" with Stop..., and "If you stop it" ("No machine can take over and no switch
+is possible until a new first copy is whole. The copy here stays until you delete it."). Stop... asks first, then `POST
+/api/leader-hosts/setup/stop` with the host it was confirmed for (`{ host }`; `src/core/leader/switch/standby-stop.ts`;
+the person at this computer, as the undo) runs, one at a time. A copy kept elsewhere by then (another window moved it)
+answers 409 `standby_moved` and nothing is done; an older page sends no host and is not checked. Then:
 
 1. the automatic takeover off in config.yaml (`leader_switch.takeover.enabled: false`) when it was on, and when;
 2. a read back of the standby's watch at the witnesses this machine reaches with no link (its newest note,
@@ -173,8 +175,12 @@ is whole. The copy here stays until you delete it."). Stop... asks first, then `
    `WATCH_NOTE_STALE_MS`), not dated ahead, and newer than step 1;
 3. only then `standby` removed from config.yaml: the runner stops at once. The witnesses and `leader_switch` stay.
 
-A read back that cannot show it safe answers 409 `standby_unconfirmed` with why, stops nothing, and the confirm says it
-in red with Read back again. A copy kept in a folder on this machine has no watch elsewhere and stops at once; a switch
+A read back that cannot show it safe answers 409 `standby_unconfirmed` with why and `takeoverTurnedOff`, stops no copy,
+and the confirm says it in the row's shared error line with what still runs ("The copy still runs; the automatic
+takeover is off now."); the same Stop the copy tries again. No answer at all (the network) says it is not known whether
+the stop went through. The standby's watch is what leaves the note: its daemon runs it (`daemon-standby-watch.ts`, while
+`walnut` is on its PATH), or a handed-over home's standby. A standby host that runs none can never be read back, and
+its copy cannot be stopped from the page. A copy kept in a folder on this machine has no watch elsewhere and stops at once; a switch
 running refuses (`switch_under_way`). The order matters: the watch judges a takeover from the config in its copy, so
 copies stopped while that config still had the takeover on would leave a watch that could take over later.
 
@@ -182,10 +188,10 @@ While `standby.host` names a host, it holds the copy (`routes/switch-host-guard.
 write that drops or turns it off, `PUT /api/host-servers/:host` with `enabled: false` and `DELETE
 /api/hosts/net/machines/:host` wait for the stop. The menu disables Turn off with why, "Walnut on this host" stays on
 with why, and Remove opens its own confirm (`StandbyRemoveConfirm.tsx`): "It holds your standby copy and witness 2.
-Remove unlocks after a read back", the witnesses left once it goes, Read back (the same stop), and Remove enabled only
-once the copy stopped. GET /api/leader-hosts says the last stop of this process (`standbyStop`, in memory), and the
-host's Details say when it stopped. After a stop a new standby copy is set in config.yaml (`standby`): the page's
-setup starts only from nothing.
+Remove unlocks once the copy is stopped", the host's own removal note, the witnesses left once it goes, Stop the copy
+(the same stop, grey: Remove is the red key), and Remove enabled only once the copy stopped. GET /api/leader-hosts says
+the last stop of this process (`standbyStop`, in memory), and the host's Details say when it stopped and that a new copy
+is set up in config.yaml for now (`standby`): the page's setup starts only from nothing.
 
 ## Switch from the window
 
@@ -424,12 +430,13 @@ numbers come later; with the way back there the row says so.
   --only switch-hold`): a switch stopped after its handover, the target's row edit refused on the real leader, the
   cancel, then the same edit through.
 - The standby copy's stop: `tests/core/leader/switch/standby-stop.test.ts` (each reading of the watch, the order, one at
-  a time), `tests/web/routes/leader-hosts-standby-stop.test.ts` (the door, 409 with nothing stopped, the takeover off
-  first, the section removed), `tests/web/routes/switch-host-guard.test.ts` (the standby host held),
+  a time, a stop confirmed for another place), `tests/web/routes/leader-hosts-standby-stop.test.ts` (the door, 409
+  with the copy kept, the takeover off first, `standby_moved`, the section removed), `tests/web/routes/switch-host-guard.test.ts` (the standby host held),
   `tests/web/leader-standby-part-model.test.ts`, `tests/e2e/browser/remote-hosts-leader-standby-stop.spec.ts` (Details,
-  Stop..., Read back again, the guarded Remove, by clicks), and the rehearsal's `standby-stop`
-  (`scripts/leader-switch/standby-stop-rehearsal.ts`, `--remote --only standby-stop`, last of all): the row held, the
-  stop through the other machine's real watch notes, the section gone.
+  Stop..., a refused stop and the same key again, the guarded Remove, by clicks), and the rehearsal's `standby-stop`
+  (`scripts/leader-switch/standby-stop-rehearsal.ts`, `--remote --only standby-stop`, last of all): the row held, a
+  stop for another host refused, no stop with no watch on the other machine, then the stop through its real watch's
+  notes (`walnut leader watch` started there as a service runs it), the section gone.
 - The standby's view (`tests/core/leader/switch/standby-switch.test.ts`: each stop's words and keys, the verdict's
   rules, the gates, the command's env and the home byte for byte around a key) and `scripts/leader-switch/
   standby-recovery-rehearsal.ts` (`--remote --only standby-recovery`): a switch stopped before its commit (kill points

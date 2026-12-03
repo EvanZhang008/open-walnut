@@ -13,12 +13,12 @@ import { RemoveConfirmRow } from '../RemoveConfirmRow';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { takeoverRow } from './main-walnut-model';
 import { standbyEntry } from './setup-model';
-import { holdsHere, keptLine, STOP_HELP, stopConfirmNote, STOPPING_LOSES, stoppedLine } from './standby-part-model';
+import { holdsHere, keptLine, refusalLine, STOP_HELP, STOPPING_LOSES, STOPPING_LOSES_LABEL, stoppedLine } from './standby-part-model';
 import { useStandbyStop } from './useStandbyStop';
 
 export function StandbyCopyEntry({ alias }: { alias: string }) {
   const ctx = useLeaderHosts();
-  const stop = useStandbyStop(ctx?.names.host(alias) ?? alias);
+  const stop = useStandbyStop(ctx?.names.host(alias) ?? alias, alias);
   const [asking, setAsking] = useState(false);
   if (!ctx?.facts) return null;
   const f = ctx.facts;
@@ -41,12 +41,8 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
       />
       {here && t && (
         <>
-          <SettingsRow
-            data-testid={`rh-standby-takeover-${alias}`}
-            label="It can take over by itself"
-            help={t.help}
-            control={<span className="settings-addons-muted">{t.on ? 'On' : 'Off'}</span>}
-          />
+          {/* Its help starts with On or Off: no word beside it says it again. */}
+          <SettingsRow data-testid={`rh-standby-takeover-${alias}`} label="It can take over by itself" help={t.help} />
           <SettingsRow
             data-testid={`rh-standby-stop-row-${alias}`}
             label="Stop the standby copy"
@@ -59,15 +55,17 @@ export function StandbyCopyEntry({ alias }: { alias: string }) {
             <RemoveConfirmRow
               testId={`rh-standby-stop-confirm-${alias}`}
               question={`Stop the standby copy on ${ctx.names.host(alias)}?`}
-              note={<span className={stop.refused ? 'rh-leader-refused' : undefined} role={stop.refused ? 'alert' : undefined}>{stopConfirmNote(stop.refused)}</span>}
-              action={stop.refused ? 'Read back again' : 'Stop the copy'}
-              busyLabel="Reading back..."
+              note={STOPPING_LOSES}
+              error={stop.refused ? refusalLine(stop.refused, 'stop the standby copy') : null}
+              action="Stop the copy"
+              busyLabel="Stopping..."
               busy={stop.busy}
               onCancel={() => { if (!stop.busy) setAsking(false); }}
               onConfirm={() => { void stop.stop().then((ok) => { if (ok) setAsking(false); }); }}
             />
           )}
-          <SettingsRow data-testid={`rh-standby-loses-${alias}`} label="Stopping loses" help={STOPPING_LOSES} />
+          {/* The confirm says what stopping loses while it asks: not twice on screen. */}
+          {!asking && <SettingsRow data-testid={`rh-standby-loses-${alias}`} label={STOPPING_LOSES_LABEL} help={STOPPING_LOSES} />}
         </>
       )}
     </>

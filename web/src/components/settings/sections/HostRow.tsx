@@ -266,6 +266,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
         <StandbyRemoveConfirm
           host={alias ?? ''}
           name={name}
+          note={removeNote}
           busy={removing}
           onCancel={() => { if (removing) return; setConfirming(false); requestAnimationFrame(() => focusLanded(moreRef.current)); }}
           onConfirm={() => void remove()}

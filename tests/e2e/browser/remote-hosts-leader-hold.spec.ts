@@ -14,7 +14,8 @@ import { resetServerHostFixture } from './host-problems-fixture-helpers'
 import { openFixturePane } from './remote-hosts-every-button-helpers'
 
 test.setTimeout(180_000)
-test.use({ viewport: { width: 1512, height: 920 }, video: 'on' })
+// LEADER_VIDEO_SLOWMO=<ms> slows each action, for a proof video a person can follow.
+test.use({ viewport: { width: 1512, height: 920 }, video: 'on', launchOptions: { slowMo: Number(process.env.LEADER_VIDEO_SLOWMO) || 0 } })
 
 type Json = Record<string, unknown>
 

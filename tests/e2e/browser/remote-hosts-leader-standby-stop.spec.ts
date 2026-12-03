@@ -1,8 +1,9 @@
 /**
  * The standby copy's own part in its host's Details, its Stop..., and the guarded Remove of that host, by real clicks at
  * the Mac app's window size (leader/StandbyCopyEntry.tsx, StandbyRemoveConfirm.tsx, row-locks.ts): while Alpha box
- * (devbox) keeps the copy, Turn off and its Walnut wait for a stop, and its Remove unlocks only after a read back; a read
- * back that cannot show it safe stops nothing, says why in red, and offers Read back again. The server's answers are
+ * (devbox) keeps the copy, Turn off and its Walnut wait for a stop, and its Remove unlocks only once its "Stop the copy"
+ * went through; one that does not stops no copy, says why in the row's error line and what still runs, and the same
+ * key tries again. Every stop names the host it was confirmed for (`host`). The server's answers are
  * stand-ins routed in the page (GET /api/leader-hosts, POST /api/leader-hosts/setup/stop); the stop itself (the takeover
  * off, the read back of the watch's notes, `standby` removed) is the route test's and the rehearsal's. The fleet is the
  * sweep's fixture. LEADER_STOP_SHOTS=<dir> keeps a screenshot of each state. WebKit: `PW_WEBKIT=1 ... --project=webkit`.
@@ -13,7 +14,8 @@ import { resetServerHostFixture } from './host-problems-fixture-helpers'
 import { openFixturePane } from './remote-hosts-every-button-helpers'
 
 test.setTimeout(180_000)
-test.use({ viewport: { width: 1512, height: 920 }, video: 'on' })
+// LEADER_VIDEO_SLOWMO=<ms> slows each action, for a proof video a person can follow.
+test.use({ viewport: { width: 1512, height: 920 }, video: 'on', launchOptions: { slowMo: Number(process.env.LEADER_VIDEO_SLOWMO) || 0 } })
 
 type Json = Record<string, unknown>
 /** The server's sentence names the host by its alias; the page says it by its code, in the row's name. */
@@ -23,6 +25,8 @@ const PAGE_WHY = "no witness this server reaches holds a check of Alpha box's wa
 class LeaderStub {
   stopped = false
   stops = 0
+  /** The host each stop named (the server refuses one kept elsewhere by now). */
+  stopHosts: unknown[] = []
   /** How many stops answer 409 before one goes through. */
   refuse = 1
   facts(): Json {
@@ -47,8 +51,9 @@ class LeaderStub {
       if (req.method() === 'GET' && p === '/api/leader-hosts') return route.fulfill(json(200, this.facts()))
       if (req.method() === 'POST' && p === '/api/leader-hosts/setup/stop') {
         this.stops++
+        this.stopHosts.push((req.postDataJSON() as { host?: unknown } | null)?.host)
         if (this.stops <= this.refuse) {
-          return route.fulfill(json(409, { stopped: false, host: 'devbox', at: Date.now(), code: 'standby_unconfirmed', readBack: 'no-note', why: WHY, takeoverTurnedOff: false, error: `Can't confirm it is safe to stop the standby copy: ${WHY}. Nothing was stopped.` }))
+          return route.fulfill(json(409, { stopped: false, host: 'devbox', at: Date.now(), code: 'standby_unconfirmed', readBack: 'no-note', why: WHY, takeoverTurnedOff: true, error: `Can't confirm it is safe to stop the standby copy: ${WHY}. The copy still runs; the automatic takeover is off now.` }))
         }
         this.stopped = true
         return route.fulfill(json(200, { stopped: true, host: 'devbox', at: Date.now(), readBack: new Date().toISOString() }))
@@ -60,11 +65,15 @@ class LeaderStub {
 
 const row = (page: Page) => page.locator('[data-host-alias="devbox"]').first()
 const item = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
-async function shot(page: Page, name: string, target?: ReturnType<Page['locator']>) {
+/** The page, or the box around `targets` (a confirm row and the error line drawn under it). */
+async function shot(page: Page, name: string, ...targets: Array<ReturnType<Page['locator']>>) {
   const dir = process.env.LEADER_STOP_SHOTS
   if (!dir) return
-  if (target) await target.screenshot({ path: path.join(dir, `${name}.png`) })
-  else await page.screenshot({ path: path.join(dir, `${name}.png`) })
+  const boxes = (await Promise.all(targets.map((t) => t.boundingBox()))).filter((b) => b !== null)
+  if (!boxes.length) { await page.screenshot({ path: path.join(dir, `${name}.png`) }); return }
+  const x = Math.min(...boxes.map((b) => b.x)); const y = Math.min(...boxes.map((b) => b.y))
+  const clip = { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) - x, height: Math.max(...boxes.map((b) => b.y + b.height)) - y }
+  await page.screenshot({ path: path.join(dir, `${name}.png`), clip })
 }
 async function openMenu(page: Page) {
   await row(page).getByTestId('rh-row-more').click()
@@ -75,7 +84,7 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
   test.describe.configure({ mode: 'serial' })
   test.afterAll(async ({ request }) => { await resetServerHostFixture(request) })
 
-  test('its Details: the copy\'s part, Stop..., a read back that cannot show it safe, Read back again, stopped', async ({ page, request }) => {
+  test('its Details: the copy\'s part, Stop..., a stop that cannot show it safe, the same key again, stopped', async ({ page, request }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(String(e)))
     const stub = new LeaderStub()
@@ -90,8 +99,10 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     const details = page.locator('[data-testid="rh-details"][data-host="devbox"]')
     await details.getByRole('button', { name: /^This host/ }).click()
     await expect(page.getByTestId('rh-standby-entry-devbox')).toContainText('Kept here: 12 s behind, in /srv/standby.')
-    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText('It can take over by itself')
-    await expect(page.getByTestId('rh-standby-stop-row-devbox')).toContainText('Turns off any takeover, then waits for a read back: none will start, run or wait. Then copies stop.')
+    // The takeover row says Off once, in its help: no word beside it.
+    await expect(page.getByTestId('rh-standby-takeover-devbox')).toContainText('It can take over by itselfOff. Not available: Alpha box would take over for good')
+    await expect(page.getByTestId('rh-standby-stop-row-devbox')).toContainText('Turns the automatic takeover off, checks that none will start from the copy, then stops copying.')
+    await expect(page.getByTestId('rh-standby-loses-devbox')).toContainText('If you stop it')
     await expect(page.getByTestId('rh-standby-loses-devbox')).toContainText('No machine can take over and no switch is possible until a new first copy is whole.')
     const toggle = page.getByTestId('host-server-enabled-devbox')
     if (await toggle.isChecked()) {
@@ -107,24 +118,27 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     await expect(confirm).toContainText('Stop the standby copy on Alpha box?')
     await expect(confirm).toContainText('No machine can take over')
     await page.getByTestId('rh-standby-stop-confirm-devbox-remove').click()
-    // The read back could not show it safe: red, why, nothing stopped, and Read back again.
-    await expect(confirm).toContainText(`Can't confirm it is safe to stop the standby copy: ${PAGE_WHY}. Nothing was stopped.`)
-    await expect(page.getByTestId('rh-standby-stop-confirm-devbox-remove')).toHaveText('Read back again')
+    // The read back could not show it safe: the row's error line says why and what still runs; the same key tries again.
+    // The row's shared error line, drawn under the confirm row (SettingsRow `error`, role alert).
+    await expect(page.getByTestId('rh-standby-stop-confirm-devbox-error')).toHaveText(`Can't confirm it is safe to stop the standby copy: ${PAGE_WHY}. The copy still runs; the automatic takeover is off now.`)
+    await expect(page.getByTestId('rh-standby-stop-confirm-devbox-remove')).toHaveText('Stop the copy')
+    // While the confirm asks, it says what stopping loses: the row below that says it too waits.
+    await expect(page.getByTestId('rh-standby-loses-devbox')).toHaveCount(0)
     await shot(page, '02-stop-unconfirmed')
     await page.getByTestId('rh-standby-stop-confirm-devbox-remove').click()
     // It went through: the confirm closes, the entry says when, the part is gone, Turn off is back.
     await expect(confirm).toHaveCount(0)
-    await expect(page.getByTestId('rh-standby-entry-devbox')).toContainText(/Stopped at \d{1,2}:\d{2}\s?[AP]M: no takeover will start from it\. The copy stays here until you delete it\./)
+    await expect(page.getByTestId('rh-standby-entry-devbox')).toContainText(/Stopped at \d{1,2}:\d{2}\s?[AP]M: no takeover will start from it\. The copy stays here until you delete it; a new copy is set up in config\.yaml for now\./)
     await expect(page.getByTestId('rh-standby-stop-row-devbox')).toHaveCount(0)
     await shot(page, '03-stopped')
     await openMenu(page)
     await expect(item(page, 'Turn off')).toBeEnabled()
     await page.keyboard.press('Escape')
-    expect(stub.stops).toBe(2)
+    expect(stub.stopHosts).toEqual(['devbox', 'devbox'])
     expect(errors).toEqual([])
   })
 
-  test('Remove of the standby copy\'s host: locked until a read back stops the copy, then unlocked', async ({ page, request }) => {
+  test('Remove of the standby copy\'s host: locked until its Stop the copy went through, then unlocked', async ({ page, request }) => {
     const stub = new LeaderStub()
     await stub.install(page)
     await openFixturePane(page, request)
@@ -132,18 +146,20 @@ test.describe('Settings > Remote Hosts: stopping the standby copy', () => {
     await item(page, 'Remove').click()
     const confirm = page.getByTestId('rh-standby-remove')
     await expect(confirm).toContainText('Remove Alpha box?')
-    await expect(confirm).toContainText('It holds your standby copy and witness 2. Remove unlocks after a read back: no takeover will start, run or wait.')
+    await expect(confirm).toContainText('It holds your standby copy and witness 2. Remove unlocks once the copy is stopped: Stop the copy turns the automatic takeover off, checks that none will start, then stops copying.')
     await expect(page.getByTestId('rh-standby-remove-witness')).toHaveText('Then 2 of 3 witnesses are left: losing one more can cost Walnut its permission to write.')
     await expect(page.getByTestId('rh-standby-remove-remove')).toBeDisabled()
-    await page.getByTestId('rh-standby-remove-read-back').click()
-    await expect(page.getByTestId('rh-standby-remove-refused')).toHaveText(`Can't confirm it is safe to remove Alpha box: ${PAGE_WHY}. Nothing was stopped.`)
-    await expect(page.getByTestId('rh-standby-remove-read-back')).toHaveText('Read back again')
+    await expect(page.getByTestId('rh-standby-remove-stop')).toHaveText('Stop the copy')
+    await page.getByTestId('rh-standby-remove-stop').click()
+    await expect(page.getByTestId('rh-standby-remove-refused')).toHaveText(`Can't confirm it is safe to remove Alpha box: ${PAGE_WHY}. The copy still runs; the automatic takeover is off now.`)
+    await expect(page.getByTestId('rh-standby-remove-stop')).toHaveText('Stop the copy')
     await expect(page.getByTestId('rh-standby-remove-remove')).toBeDisabled()
-    await shot(page, '04-remove-locked', confirm)
-    await page.getByTestId('rh-standby-remove-read-back').click()
-    // The copy stopped: Remove unlocks, the read back key goes, the witness line stays.
+    await shot(page, '04-remove-locked', confirm, page.getByTestId('rh-standby-remove-refused'))
+    await page.getByTestId('rh-standby-remove-stop').click()
+    // The copy stopped: Remove unlocks, the stop key goes, the witness line stays.
     await expect(page.getByTestId('rh-standby-remove-remove')).toBeEnabled()
-    await expect(page.getByTestId('rh-standby-remove-read-back')).toHaveCount(0)
+    await expect(page.getByTestId('rh-standby-remove-stop')).toHaveCount(0)
+    expect(stub.stopHosts).toEqual(['devbox', 'devbox'])
     await expect(confirm).toContainText('The standby copy stopped: no takeover will start from it.')
     await shot(page, '05-remove-unlocked', confirm)
     // Cancel: nothing removed (the fixture keeps its host).

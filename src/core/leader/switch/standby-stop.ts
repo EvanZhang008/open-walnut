@@ -72,7 +72,7 @@ export type StandbyStopResult =
   | { stopped: false; host: string | null; at: number; code: Exclude<ReadBack, { ok: true }>['code']; why: string; step?: string; takeoverTurnedOff: boolean }
 
 export class StandbyStopRefused extends Error {
-  constructor(public readonly code: 'no_standby' | 'stop_running' | 'switch_under_way', message: string, public readonly status = 409) { super(message) }
+  constructor(public readonly code: 'no_standby' | 'stop_running' | 'switch_under_way' | 'standby_moved', message: string, public readonly status = 409) { super(message) }
 }
 
 /** When this process turned the takeover off for a stop (in memory: after a restart the next read back takes any `off`). */
@@ -95,17 +95,20 @@ export function resetStandbyStopForTests(): void {
 /**
  * The stop, one at a time: the takeover off (when on), the read back, then the copies stop only if it showed no
  * takeover. A refused read back leaves the copies running and the takeover off; pressing again reads back again.
+ * `expect`: the host the person confirmed the stop for (null: a folder on this machine); when the copy is kept
+ * elsewhere now (another window moved it), nothing is done.
  */
-export async function stopStandbyCopy(d: StandbyStopDeps): Promise<StandbyStopResult> {
-  const r = await stopOnce(d)
+export async function stopStandbyCopy(d: StandbyStopDeps, expect?: { host: string | null }): Promise<StandbyStopResult> {
+  const r = await stopOnce(d, expect)
   lastStop = r
   return r
 }
 
-async function stopOnce(d: StandbyStopDeps): Promise<StandbyStopResult> {
+async function stopOnce(d: StandbyStopDeps, expect?: { host: string | null }): Promise<StandbyStopResult> {
   if (running) throw new StandbyStopRefused('stop_running', 'A stop of the standby copy is running now: wait for it to end.')
   const s = d.standby()
   if (!s) throw new StandbyStopRefused('no_standby', 'No standby copy is set up here.')
+  if (expect && expect.host !== s.host) throw new StandbyStopRefused('standby_moved', `The standby copy is kept on ${d.name(s.host)} now, not ${d.name(expect.host)}: nothing was done. Read the page again.`)
   const sw = d.switchUnderWay()
   if (sw) throw new StandbyStopRefused('switch_under_way', `A switch needs the standby copy now: ${sw}.`)
   running = true

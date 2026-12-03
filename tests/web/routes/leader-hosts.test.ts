@@ -15,6 +15,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-leader-ho
 // The check's parts wait on `gate` so a second ask meets the first still running.
 let gate: Promise<void> = Promise.resolve();
 vi.mock('../../../src/core/leader/switch/readiness-deps.js', () => ({
+  // No switch runs from this home: the page's switchNeeds is null (switch-host-needs.ts).
+  switchUnderWayAt: () => null,
   productionReadinessDeps: () => ({
     permit: () => ({ machine: 'machine-a', state: 'leading', mayAct: true }),
     readWitnesses: async () => { await gate; return { answered: 3, of: 3, need: 2, naming: 3, standingHolder: 'machine-a' }; },

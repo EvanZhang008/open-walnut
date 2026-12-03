@@ -39,7 +39,7 @@ function app() {
 }
 const PHONE = { 'x-walnut-origin': 'remote-http' }
 const SESSION = { 'x-walnut-caller-sid': 'sess-1' }
-const stop = (headers: Record<string, string> = {}) => request(app()).post('/api/leader-hosts/setup/stop').set(headers).send({})
+const stop = (headers: Record<string, string> = {}, body: Record<string, unknown> = {}) => request(app()).post('/api/leader-hosts/setup/stop').set(headers).send(body)
 const stored = () => YAML.parse(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')) as Record<string, any>
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 
@@ -81,8 +81,21 @@ describe('POST /api/leader-hosts/setup/stop', () => {
     h.notes = [{ step: 'watching', at: ago(10_000) }]
     const r = await stop()
     expect([r.status, r.body.code, r.body.readBack, r.body.stopped]).toEqual([409, 'standby_unconfirmed', 'active', false])
-    expect(r.body.error).toBe("Can't confirm it is safe to stop the standby copy: at its last check, cloud-box's watch still watches to take over. Nothing was stopped.")
+    expect(r.body.error).toBe("Can't confirm it is safe to stop the standby copy: at its last check, cloud-box's watch still watches to take over. The copy still runs.")
     expect(stored().standby?.host).toBe('cloud-box')
+  })
+
+  it('a stop confirmed for another host than the one keeping the copy: 409 standby_moved, nothing read or written', async () => {
+    await updateConfig({ leader_switch: { ...stored().leader_switch, takeover: { enabled: true, after_s: 600, max_behind_s: 300 } } } as never)
+    const r = await stop({}, { host: 'spare-box' })
+    expect([r.status, r.body.code]).toEqual([409, 'standby_moved'])
+    expect(r.body.error).toBe('The standby copy is kept on cloud-box now, not spare-box: nothing was done. Read the page again.')
+    expect(h.reads).toBe(0)
+    expect([stored().standby?.host, stored().leader_switch.takeover.enabled]).toEqual(['cloud-box', true])
+    // The host it was confirmed for: the stop goes on (here to the read back, the takeover turned off first).
+    const named = await stop({}, { host: 'cloud-box' })
+    expect([named.status, named.body.readBack, named.body.takeoverTurnedOff]).toEqual([409, 'not-yet', true])
+    expect(named.body.error).toMatch(/The copy still runs; the automatic takeover is off now\.$/)
   })
 
   it('the takeover on: turned off first; the older off note stops nothing; a newer one stops the copies', async () => {

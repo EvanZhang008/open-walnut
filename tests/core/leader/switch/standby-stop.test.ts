@@ -57,6 +57,16 @@ describe('stopStandbyCopy', () => {
   })
   beforeEach(() => { resetStandbyStopForTests(); log = []; takeover = false; clock = NOW; watch = notes(note('off', 60_000)) })
 
+  it('a stop confirmed for another place than the one keeping the copy does nothing (standby_moved)', async () => {
+    takeover = true
+    await expect(stopStandbyCopy(deps(), { host: 'spare-box' })).rejects.toMatchObject({ code: 'standby_moved' })
+    await expect(stopStandbyCopy(deps(), { host: null })).rejects.toMatchObject({ code: 'standby_moved', message: 'The standby copy is kept on cloud-box now, not this machine: nothing was done. Read the page again.' })
+    expect([log, takeover]).toEqual([[], true])
+    // The place it was confirmed for: the stop goes on (the takeover off first, so the older note is not yet enough).
+    expect(await stopStandbyCopy(deps(), { host: 'cloud-box' })).toMatchObject({ stopped: false, code: 'not-yet', takeoverTurnedOff: true })
+    expect(log).toEqual(['takeover off', 'read back'])
+  })
+
   it('the takeover already off and an off note: the copies stop after the read back', async () => {
     const r = await stopStandbyCopy(deps())
     expect(r).toMatchObject({ stopped: true, host: 'cloud-box' })

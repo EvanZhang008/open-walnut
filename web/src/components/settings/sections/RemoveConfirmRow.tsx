@@ -12,11 +12,13 @@ import { SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { focusLanded } from '@/utils/focus-landed';
 
-export function RemoveConfirmRow({ question, note, action = 'Remove', busyLabel, busy, onCancel, onConfirm, testId = 'rh-row-confirm', indent = true }: {
+export function RemoveConfirmRow({ question, note, error, action = 'Remove', busyLabel, busy, onCancel, onConfirm, testId = 'rh-row-confirm', indent = true }: {
   /** "Remove Alpha box?" */
   question: string;
   /** What happens, in one line. */
   note?: ReactNode;
+  /** Why the last try did not go through (the row's shared error line), or null. */
+  error?: ReactNode;
   /** The red button's word (Remove, Delete). */
   action?: string;
   /** The removal runs: the action says so and keeps the focus. */
@@ -41,6 +43,7 @@ export function RemoveConfirmRow({ question, note, action = 'Remove', busyLabel,
       data-testid={testId}
       label={<span id={questionId}>{question}</span>}
       help={note}
+      error={error ? <span data-testid={`${testId}-error`}>{error}</span> : null}
       onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
       control={
         <>

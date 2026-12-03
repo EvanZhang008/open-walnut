@@ -7,8 +7,25 @@ import type { LeaderHostsFacts } from '@/api/leader-hosts';
 import { clockTime } from '@/utils/time';
 import { ago } from './leader-hosts-model';
 
-export const STOP_HELP = 'Turns off any takeover, then waits for a read back: none will start, run or wait. Then copies stop.';
+export const STOP_HELP = 'Turns the automatic takeover off, checks that none will start from the copy, then stops copying.';
+export const STOPPING_LOSES_LABEL = 'If you stop it';
 export const STOPPING_LOSES = 'No machine can take over and no switch is possible until a new first copy is whole. The copy here stays until you delete it.';
+
+/** Why a stop did not go through (useStandbyStop.ts): its read back, another refusal, or no answer at all. */
+export type StopRefusal =
+  | { kind: 'read-back'; why: string; takeoverOff: boolean }
+  | { kind: 'refused'; why: string }
+  | { kind: 'unknown'; why: string };
+
+/**
+ * The red line of a stop that did not go through, `what` the act asked ("stop the standby copy", "remove Alpha box"):
+ * what still runs, and whether the takeover is off by now; with no answer, that it is not known.
+ */
+export function refusalLine(r: StopRefusal, what: string): string {
+  if (r.kind === 'unknown') return `Can't tell whether the stop went through: ${r.why}. Stop the copy again to find out.`;
+  if (r.kind === 'refused') return r.why;
+  return `Can't confirm it is safe to ${what}: ${r.why}. The copy still runs${r.takeoverOff ? '; the automatic takeover is off now' : ''}.`;
+}
 
 /** This main Walnut keeps its standby copy on host `alias`, and this window may act on it. */
 export function holdsHere(f: LeaderHostsFacts | null | undefined, alias: string): boolean {
@@ -19,12 +36,7 @@ export function holdsHere(f: LeaderHostsFacts | null | undefined, alias: string)
 export function stoppedLine(f: LeaderHostsFacts | null | undefined, alias: string): string | null {
   const s = f?.on ? f.standbyStop : null;
   if (!s?.stopped || s.host !== alias || f?.standby?.host === alias) return null;
-  return `Stopped at ${clockTime(s.at)}: no takeover will start from it. The copy stays here until you delete it.`;
-}
-
-/** The stop's question, and what it says when the last read back could not show it safe. */
-export function stopConfirmNote(refused: string | null): string {
-  return refused ? `Can't confirm it is safe to stop the standby copy: ${refused}. Nothing was stopped.` : STOPPING_LOSES;
+  return `Stopped at ${clockTime(s.at)}: no takeover will start from it. The copy stays here until you delete it; a new copy is set up in config.yaml for now.`;
 }
 
 /** "Kept here: 12 s behind, in /srv/standby." on the host that keeps the copy. */

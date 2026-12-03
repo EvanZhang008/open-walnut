@@ -49,11 +49,6 @@
   margin-top: 4px;
 }
 
-/* A read back that could not show a stop or a removal safe (StandbyCopyEntry, StandbyRemoveConfirm): said in red. */
-.rh-leader-refused {
-  color: var(--error);
-}
-
 /* The lines of the standby host's Remove confirm, one under another. */
 .rh-leader-lines {
   display: flex;

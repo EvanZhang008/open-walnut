@@ -160,14 +160,17 @@ leaderHostsSetupRouter.post('/stop', async (req, res, next) => {
     if (!await gate(req, res)) return
     // It ends what lets another machine take over: the person's, as the undo.
     if (!personAtThisMachine(req, res)) return
-    const [{ stopStandbyCopy, productionStandbyStopDeps, StandbyStopRefused }, { WALNUT_HOME }, { log }] = await Promise.all([
-      import('../../core/leader/switch/standby-stop.js'), import('../../constants.js'), import('../../logging/index.js'),
+    const [{ stopStandbyCopy, productionStandbyStopDeps, StandbyStopRefused }, { WALNUT_HOME }, { log }, { clause }] = await Promise.all([
+      import('../../core/leader/switch/standby-stop.js'), import('../../constants.js'), import('../../logging/index.js'), import('../../utils/format.js'),
     ])
     try {
-      const r = await stopStandbyCopy(await productionStandbyStopDeps(WALNUT_HOME, process.env))
+      // The host the person confirmed the stop for (null: a folder on this machine); an older page sends none.
+      const host = (req.body as { host?: unknown } | undefined)?.host
+      const expect = typeof host === 'string' || host === null ? { host } : undefined
+      const r = await stopStandbyCopy(await productionStandbyStopDeps(WALNUT_HOME, process.env), expect)
       log.web.info('standby copy: stop from Settings', r.stopped ? { host: r.host, stopped: true, readBack: r.readBack } : { host: r.host, stopped: false, code: r.code, why: r.why })
       if (r.stopped) { res.json(r); return }
-      res.status(409).json({ ...r, error: `Can't confirm it is safe to stop the standby copy: ${r.why}. Nothing was stopped.`, code: 'standby_unconfirmed', readBack: r.code })
+      res.status(409).json({ ...r, error: `Can't confirm it is safe to stop the standby copy: ${clause(r.why)}. The copy still runs${r.takeoverTurnedOff ? '; the automatic takeover is off now' : ''}.`, code: 'standby_unconfirmed', readBack: r.code })
     } catch (err) {
       if (!(err instanceof StandbyStopRefused)) throw err
       res.status(err.status).json({ error: err.message, code: err.code })

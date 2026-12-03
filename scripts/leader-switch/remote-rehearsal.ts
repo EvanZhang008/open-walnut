@@ -44,7 +44,7 @@ import { hostsView, type HostsViewKit } from './hosts-view-rehearsal.js'
 import { windowSwitch, type WindowSwitchKit } from './window-switch-rehearsal.js'
 import { standbyRecoveryScenario, type StandbyRecoveryKit } from './standby-recovery-rehearsal.js'
 import { switchHoldScenario } from './switch-hold-rehearsal.js'
-import { standbyStopScenario } from './standby-stop-rehearsal.js'
+import { standbyStopScenario, type StandbyStopKit } from './standby-stop-rehearsal.js'
 import { CutWatch, type RenewRow } from './cut-guard.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -2027,6 +2027,19 @@ function hostsViewKit(x: Ctx, leader = x.roles.leader, other = x.roles.other): H
   return { c: x.c, api: (m, method, urlPath, body, opId, headers) => x.w.api(m, method, urlPath, body, opId, headers), leader, other, otherHost: other.id, marker, switchState, waitFor, log: x.log, caughtUp: (label) => writeAndBatch(x, label) }
 }
 
+/** The standby stop (standby-stop-rehearsal.ts): the other machine's watch is the rehearsal's (machine-ops.ts startWatch), as a service runs it. */
+function standbyStopKit(x: Ctx): StandbyStopKit {
+  return {
+    ...hostsViewKit(x),
+    startWatch: async () => {
+      const O = x.roles.other
+      const io = x.w.io(O)
+      const w = await io.op('startWatch', { dir: O.dir, standbyDir: O.standbyDir, env: O.env ?? {} })
+      return { text: async () => (await io.op('text', w.log)) ?? '', end: async () => { await io.op('stopKept', w.handle).catch(() => {}) } }
+    },
+  }
+}
+
 /** A switch from Settings > Remote Hosts (window-switch-rehearsal.ts): the leader of the moment's page, its routes, its job. */
 function windowSwitchKit(x: Ctx): WindowSwitchKit {
   return {
@@ -2089,5 +2102,5 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   // Then: it turns the host-runs-sessions switch on for the leader's own row while it runs.
   ['old-machine-service', (x) => oldMachineService(serviceKit(x))],
   // After every other: it stops the standby copy they need.
-  ['standby-stop', (x) => standbyStopScenario(hostsViewKit(x), 'standby-stop')],
+  ['standby-stop', (x) => standbyStopScenario(standbyStopKit(x), 'standby-stop')],
 ]

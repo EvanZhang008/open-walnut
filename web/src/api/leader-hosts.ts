@@ -261,12 +261,16 @@ export function undoSetup(): Promise<{ undone: boolean; restart: 'now' | 'needed
   return apiPost<{ undone: boolean; restart: 'now' | 'needed' | 'none'; why?: string }>('/api/leader-hosts/setup/undo', {});
 }
 
-/** Start the switch to a host row's machine: only on a ready readiness check of it from the last 10 minutes (else 409 with its code). */
-/** Stop the standby copy (POST /setup/stop): the takeover off, a read back of its watch, then the copies stop. A read back that cannot show it safe answers 409 with the result. */
-export function stopStandbyCopy(): Promise<StandbyStopResult> {
-  return apiPost<StandbyStopResult>('/api/leader-hosts/setup/stop', {});
+/**
+ * Stop the standby copy (POST /setup/stop) kept on `host` (null: a folder on this machine): the takeover off, a read
+ * back of its watch, then the copies stop. A read back that cannot show it safe answers 409 with the result; a copy
+ * kept elsewhere by now answers 409 standby_moved and nothing is done.
+ */
+export function stopStandbyCopy(host: string | null): Promise<StandbyStopResult> {
+  return apiPost<StandbyStopResult>('/api/leader-hosts/setup/stop', { host });
 }
 
+/** Start the switch to a host row's machine: only on a ready readiness check of it from the last 10 minutes (else 409 with its code). */
 export function startLeaderSwitch(host: string): Promise<{ switchId: string }> {
   return apiPost<{ switchId: string }>('/api/leader-hosts/switch', { host }, { timeoutMs: 30_000 });
 }

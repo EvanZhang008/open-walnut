@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { LeaderHostsFacts } from '@/api/leader-hosts'
-import { holdsHere, keptLine, readBackWords, STOPPING_LOSES, stopConfirmNote, stoppedLine } from '@/components/settings/sections/leader/standby-part-model'
+import { holdsHere, keptLine, readBackWords, refusalLine, STOP_HELP, stoppedLine } from '@/components/settings/sections/leader/standby-part-model'
 
 const at = new Date(2026, 11, 3, 21, 52).getTime()
 const facts = (over: Partial<LeaderHostsFacts> = {}): LeaderHostsFacts => ({
@@ -26,15 +26,22 @@ describe('the standby copy\'s part', () => {
 
   it('after a stop: when, on that host only, and only while it keeps no copy', () => {
     const stopped = facts({ standby: null, standbyStop: { stopped: true, host: 'devbox', at, readBack: null } })
-    expect(stoppedLine(stopped, 'devbox')).toBe('Stopped at 9:52 PM: no takeover will start from it. The copy stays here until you delete it.')
+    expect(stoppedLine(stopped, 'devbox')).toBe('Stopped at 9:52 PM: no takeover will start from it. The copy stays here until you delete it; a new copy is set up in config.yaml for now.')
     expect(stoppedLine(stopped, 'spare-box')).toBeNull()
     expect(stoppedLine(facts({ standbyStop: { stopped: true, host: 'devbox', at, readBack: null } }), 'devbox')).toBeNull()
     expect(stoppedLine(facts({ standby: null, standbyStop: { stopped: false, host: 'devbox', at, code: 'active', why: 'x', takeoverTurnedOff: false } }), 'devbox')).toBeNull()
   })
 
-  it('the confirm: what stopping loses, or why nothing was stopped', () => {
-    expect(stopConfirmNote(null)).toBe(STOPPING_LOSES)
-    expect(stopConfirmNote("no witness answered the read back of Alpha box's watch")).toBe("Can't confirm it is safe to stop the standby copy: no witness answered the read back of Alpha box's watch. Nothing was stopped.")
+  it('a stop that did not go through: what still runs, the takeover off by now, a refusal as it is, no answer as not known', () => {
+    const why = "no witness answered the read back of Alpha box's watch"
+    expect(refusalLine({ kind: 'read-back', why, takeoverOff: false }, 'stop the standby copy')).toBe(`Can't confirm it is safe to stop the standby copy: ${why}. The copy still runs.`)
+    expect(refusalLine({ kind: 'read-back', why, takeoverOff: true }, 'remove Alpha box')).toBe(`Can't confirm it is safe to remove Alpha box: ${why}. The copy still runs; the automatic takeover is off now.`)
+    expect(refusalLine({ kind: 'refused', why: 'A stop of the standby copy is running now: wait for it to end.' }, 'remove Alpha box')).toBe('A stop of the standby copy is running now: wait for it to end.')
+    expect(refusalLine({ kind: 'unknown', why: 'Failed to fetch' }, 'stop the standby copy')).toBe("Can't tell whether the stop went through: Failed to fetch. Stop the copy again to find out.")
+  })
+
+  it('the stop row\'s help fits a help line (ui-words HELP_MAX, 120)', () => {
+    expect(STOP_HELP.length).toBeLessThanOrEqual(120)
   })
 
   it('the copy kept here: how far behind, and where', () => {
