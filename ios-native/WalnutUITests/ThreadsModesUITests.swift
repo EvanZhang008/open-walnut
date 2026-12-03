@@ -37,8 +37,30 @@ final class ThreadsModesUITests: XCTestCase {
         private var newThread: [String: Any]?
         private(set) var patches: [[String: String]] = []
         private(set) var sends: [[String: String]] = []
-        /// A thread write (PATCH) and a Follow up's send wait this long, and the write then fails.
-        var slowWrites: Double = 0
+        /// A thread write (PATCH) and a Follow up's send are held unanswered until the test lets
+        /// them go (`releaseWrites`), so "the card left before the write answered" is an order of
+        /// events, never a wall-clock bound that a slow runner's own XCUITest time breaks (CI run
+        /// 47130483839: 3.17 s of snapshot time against a 2.5 s write).
+        var holdWrites: Bool {
+            get { lock.lock(); defer { lock.unlock() }; return holding }
+            set { lock.lock(); holding = newValue; lock.unlock() }
+        }
+        private var holding = false
+        private let gate = DispatchSemaphore(value: 0)
+        private var waiting = 0
+        private var answered = 0
+        /// Writes answered so far.
+        var answeredWrites: Int { lock.lock(); defer { lock.unlock() }; return answered }
+        func holdIfAsked() {
+            lock.lock(); let hold = holding; if hold { waiting += 1 }; lock.unlock()
+            if hold { _ = gate.wait(timeout: .now() + 30) }
+            lock.lock(); answered += 1; lock.unlock()
+        }
+        /// Lets every write held now answer (one permit each, none left over for a later hold).
+        func releaseWrites() {
+            lock.lock(); let n = waiting; waiting = 0; lock.unlock()
+            for _ in 0..<n { gate.signal() }
+        }
         /// Seconds Walnut takes to file a new subject into its thread (the pending card's time on screen).
         var fileDelay: Double = 0
         private var newThreadAt = Date.distantPast
@@ -223,13 +245,13 @@ final class ThreadsModesUITests: XCTestCase {
                 return (200, ["threads": [Self.light], "closed_count": 0, "shown_count": 0])
             case ("PATCH", _) where path.hasPrefix("\(task)/threads/"):
                 state.threadPatch(String(path.dropFirst("\(task)/threads/".count)), json)
-                if state.slowWrites > 0 { Thread.sleep(forTimeInterval: state.slowWrites) }
+                state.holdIfAsked()
                 if state.failWrites { return (500, ["error": ["code": "internal", "message": "write failed"]]) }
                 return (200, ["ok": true])
             case ("PUT", _) where path.hasPrefix("\(task)/threads/"):
                 return (200, ["ok": true])
             case ("POST", "/api/v1/sessions/\(Self.sessionID)/messages"):
-                if json["threadId"] != nil, state.slowWrites > 0 { Thread.sleep(forTimeInterval: state.slowWrites) }
+                if json["threadId"] != nil { state.holdIfAsked() }
                 state.send(json)
                 return (202, ["messageId": json["messageId"] as? String ?? "msg-fixture"])
             default:
@@ -457,21 +479,21 @@ final class ThreadsModesUITests: XCTestCase {
     /// ack etc gone immediately no delay").
     func testACardHeActsOnLeavesAtOnceAndAFailedWriteBringsItBack() throws {
         try startFixture(on: true, only: true)
-        state.slowWrites = 2.5
         state.failWrites = true
         let app = try launchPaired(["-walnut.debugThreadPush", "\(Self.taskID) \(Self.lightID)"])
         let light = element(app, "org.thread.\(Self.lightID)")
         XCTAssertTrue(light.waitForExistence(timeout: 45), "no answered card")
         let ack = light.buttons["org.thread.ack"]
         XCTAssertTrue(ack.waitForExistence(timeout: 10), "an answered card has no Acknowledge")
-        let tapped = Date()
+        state.holdWrites = true
+        let held = state.answeredWrites
         ack.tap()
-        // The first look after the tap: gone already, long before the 2.5 s write answers. (A wall-clock
-        // bound under a second measures XCUITest's own snapshot time, 1.2 s here; the screen recording
-        // shows the card gone in the next frame.)
+        // The first look after the tap: gone already while the write is still held unanswered.
         XCTAssertFalse(light.exists, "the acknowledged card stayed while the write was out")
-        XCTAssertLessThan(Date().timeIntervalSince(tapped), state.slowWrites, "the card left only when the write answered")
+        XCTAssertEqual(state.answeredWrites, held, "the card left only when the write answered")
         shot(app, "10-ack-left-at-once")
+        state.holdWrites = false
+        state.releaseWrites()
         // The write fails: the card is back, and the page says why.
         XCTAssertTrue(light.waitForExistence(timeout: 10), "the card did not come back after the write failed")
         // The reason on the card itself, so he reads it wherever the list is scrolled.
@@ -485,11 +507,14 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertTrue(bringIntoSight(app, input), "no Follow up box in sight")
         input.tap()
         input.typeText("Which lamp should I buy?")
-        let sent = Date()
+        state.holdWrites = true
+        let before = state.answeredWrites
         element(app, ThreadFollowUpID.of(Self.lightID, "send")).tap()
         XCTAssertFalse(light.exists, "the card stayed after his Follow up")
-        XCTAssertLessThan(Date().timeIntervalSince(sent), state.slowWrites, "the card left only when the send answered")
+        XCTAssertEqual(state.answeredWrites, before, "the card left only when the send answered")
         shot(app, "12-follow-up-left-at-once")
+        state.holdWrites = false
+        state.releaseWrites()
     }
 
     /// Threads with parents (2026-12-03, the user: "we jsut need to show the thread each one as

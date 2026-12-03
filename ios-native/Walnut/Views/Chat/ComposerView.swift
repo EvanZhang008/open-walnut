@@ -265,6 +265,8 @@ struct ComposerBar: View {
     /// The `+` popover. A popover rather than a `Menu` because a context menu over the
     /// keyboard dropped the tapped row's action outright (see `plusButton`).
     @State private var showAttachmentMenu = false
+    /// The `+` popover's choice row he opened (`plusMenuChoiceRow`): its values listed under it.
+    @State private var openChoiceRow: String?
     /// Camera access is already DENIED, so the tap gets a sentence instead of a
     /// black viewfinder. Its own notice (not `imageNotice`) so an unrelated
     /// "images were skipped" line cannot clobber the one row that tells the user
@@ -1428,6 +1430,7 @@ struct ComposerBar: View {
     /// can't take one", and a camera shot is the same attachment from the other source.
     private var plusButton: some View {
         Button {
+            openChoiceRow = nil
             showAttachmentMenu = true
             // An experiment switched in Settings shows in this menu without a relaunch.
             Task { await ServerClientSettings.shared.refreshIfStale() }
@@ -1538,57 +1541,79 @@ struct ComposerBar: View {
         }
     }
 
-    /// A `+` menu row that picks one of a few values (`ComposerPlusAction.choice`): its name, the
-    /// value now, and a menu of the values, each with its one line, the picked one checked. A pick
-    /// closes the `+` menu, so he sees the page change under it.
+    /// A `+` menu row that picks one of a few values (`ComposerPlusAction.choice`): its name and the
+    /// value now; a tap lists the values under it in the popover itself, each with its one line, the
+    /// picked one checked. Never a nested `Menu`: over the keyboard a context menu drops the tapped
+    /// item's action (ComposerCameraTests). A pick closes the `+` menu, so he sees the page change.
+    @ViewBuilder
     private func plusMenuChoiceRow(_ action: ComposerPlusAction, choice: ComposerPlusAction.Choice) -> some View {
-        Menu {
-            ForEach(choice.options) { option in
-                Button {
-                    showAttachmentMenu = false
-                    if !option.picked { choice.pick(option.id) }
-                } label: {
-                    if option.picked {
-                        Label {
-                            Text(option.title)
-                            Text(option.hint)
-                        } icon: {
-                            Image(systemName: "checkmark")
-                        }
-                    } else {
-                        Text(option.title)
-                        Text(option.hint)
+        let open = openChoiceRow == action.id
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { openChoiceRow = open ? nil : action.id }
+            } label: {
+                HStack(spacing: 8) {
+                    Label {
+                        Text(action.title)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: action.systemImage)
                     }
+                    Spacer(minLength: 8)
+                    Text(choice.value)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
-                .accessibilityIdentifier("\(action.id).\(option.id)")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: 8) {
-                Label {
-                    Text(action.title)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: action.systemImage)
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.primary)
+            .accessibilityLabel(action.title)
+            .accessibilityValue(choice.value)
+            .accessibilityHint(open ? "Hides the choices" : "Shows the choices")
+            .accessibilityIdentifier(action.id)
+            if open {
+                ForEach(choice.options) { option in
+                    Button {
+                        showAttachmentMenu = false
+                        openChoiceRow = nil
+                        if !option.picked { choice.pick(option.id) }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "checkmark")
+                                .font(.footnote.weight(.semibold))
+                                .opacity(option.picked ? 1 : 0)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.title)
+                                Text(option.hint)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 28)
+                        .padding(.trailing, 16)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.primary)
+                    .accessibilityLabel(option.title)
+                    .accessibilityHint(option.hint)
+                    .accessibilityAddTraits(option.picked ? .isSelected : [])
+                    .accessibilityIdentifier("\(action.id).\(option.id)")
                 }
-                Spacer(minLength: 8)
-                Text(choice.value)
-                    .foregroundStyle(.secondary)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.primary)
-        .accessibilityLabel(action.title)
-        .accessibilityValue(choice.value)
-        .accessibilityIdentifier(action.id)
     }
 
     /// A `+` menu row: an image source, or one of the owner's actions.

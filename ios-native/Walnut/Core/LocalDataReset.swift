@@ -172,6 +172,11 @@ enum LocalDataReset {
         guard let generation = defaults.string(forKey: uiTestGenerationArgument), !generation.isEmpty,
               defaults.string(forKey: uiTestGenerationSeenKey) != generation else { return nil }
         let removed = sweep((explicit ?? defaultLocations).caches, keep: keepsCacheEntry)
+        // Nor on the session an earlier test pushed over the chat (`ChatPlace`): kept views are
+        // forgotten (ViewMemory), and this place is the Chat tab's, kept apart from them. CI run
+        // 47130483839: a Threads test opened a session by push, and the next test's Chat tab
+        // launched into it, with no chat menu where it looked.
+        ChatPlace.saveOpenSession(nil, defaults: (explicit ?? defaultLocations).defaults)
         defaults.set(generation, forKey: uiTestGenerationSeenKey)
         return removed
     }

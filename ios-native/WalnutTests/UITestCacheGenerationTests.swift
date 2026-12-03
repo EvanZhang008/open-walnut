@@ -63,6 +63,18 @@ final class UITestCacheGenerationTests: XCTestCase {
         XCTAssertEqual(LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations), ["WalnutCache"])
     }
 
+    func testANewTestForgetsTheSessionAnEarlierTestLeftOverTheChat() throws {
+        let (locations, defaults) = try scratch()
+        locations.defaults.set(Data("{}".utf8), forKey: ChatPlace.openSessionKey)
+        defaults.set("test-1", forKey: LocalDataReset.uiTestGenerationArgument)
+        _ = LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations)
+        XCTAssertNil(locations.defaults.data(forKey: ChatPlace.openSessionKey), "a new test opened on the session an earlier test pushed")
+        // A relaunch inside the test keeps the place it set.
+        locations.defaults.set(Data("{}".utf8), forKey: ChatPlace.openSessionKey)
+        _ = LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations)
+        XCTAssertNotNil(locations.defaults.data(forKey: ChatPlace.openSessionKey), "a relaunch in the same test lost its chat place")
+    }
+
     func testALaunchOutsideAUITestErasesNothing() throws {
         let (locations, defaults) = try scratch()
         XCTAssertNil(LocalDataReset.eraseCachesForNewUITest(defaults: defaults, locations: locations))
