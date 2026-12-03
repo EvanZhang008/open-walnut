@@ -30,7 +30,8 @@ vi.mock('../../src/core/hosts/same-daemon-record.js', () => ({
 vi.mock('../../src/core/offline-handover.js', () => ({ runOfflineHandover: async () => {} }))
 
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
-import { HOST_SLICE_MAX_GAP_MS, hostSliceWaitMs } from '../../src/providers/host-slice-pace.js'
+import { HOST_SLICE_BUILD_GAP_MS, HOST_SLICE_MAX_GAP_MS, changeRoundWaitMs, hostSliceWaitMs } from '../../src/providers/host-slice-pace.js'
+import { readFileSync } from 'node:fs'
 
 let version = 0
 /** A copy of about `bytes` naming `sids`; every call is a changed copy (new hash). */
@@ -218,4 +219,99 @@ describe('host copy pacing', () => {
     expect(hostSliceWaitMs({ lastSentAt: 1_000, lastBytes: 9_000_000, now: 1_000, namesNewSession: false })).toBe(HOST_SLICE_MAX_GAP_MS)
     expect(hostSliceWaitMs({ lastSentAt: 1_000, lastBytes: 9_000_000, now: 1_000, namesNewSession: true })).toBe(0)
   })
+
+  // 2026-12-03, the Mac: every 3 s round of task churn built every connected host's copy (eight
+  // links) and the pace then held all but this machine's: builds thrown away, a 0.5 to 0.9 MB text
+  // each, in every memory burst's CPU profile. Churn now builds a remote copy only when it could go.
+  describe('task churn builds a remote copy only when it could go (pushHostSliceOnChange)', () => {
+    function counting(bytes: number) {
+      let builds = 0
+      slices.next = () => { builds++; return copyOf(bytes) }
+      return { builds: () => builds }
+    }
+
+    it('a large copy: churn inside the pace builds nothing, and the pace timer builds the latest once', async () => {
+      const { conn, send } = connected('devbox')
+      const n = counting(1_500_000)
+      conn.pushHostSlice()
+      await settle()
+      expect(n.builds()).toBe(1)
+      for (let i = 0; i < 20; i++) {
+        await vi.advanceTimersByTimeAsync(3_000)
+        conn.pushHostSliceOnChange()
+        await settle()
+      }
+      expect(n.builds()).toBe(1)
+      expect(slicePushes(send)).toBe(1)
+      await vi.advanceTimersByTimeAsync(HOST_SLICE_MAX_GAP_MS)
+      await settle()
+      expect(n.builds()).toBe(2)
+      expect(slicePushes(send)).toBe(2)
+    })
+
+    it('a small copy: churn builds it at most once a HOST_SLICE_BUILD_GAP_MS, the last change included', async () => {
+      const { conn, send } = connected('devbox')
+      const n = counting(15_000)
+      conn.pushHostSlice()
+      await settle()
+      for (let i = 0; i < 9; i++) {
+        await vi.advanceTimersByTimeAsync(3_000)
+        conn.pushHostSliceOnChange()
+        await settle()
+      }
+      expect(n.builds()).toBe(1)
+      await vi.advanceTimersByTimeAsync(HOST_SLICE_BUILD_GAP_MS)
+      await settle()
+      expect(n.builds()).toBe(2)
+      expect(slicePushes(send)).toBe(2)
+    })
+
+    it("this machine's own copy is built on every round", async () => {
+      const { conn } = connected('__local__')
+      const n = counting(1_500_000)
+      conn.pushHostSlice()
+      await settle()
+      for (let i = 0; i < 3; i++) {
+        await vi.advanceTimersByTimeAsync(3_000)
+        conn.pushHostSliceOnChange()
+        await settle()
+      }
+      expect(n.builds()).toBe(4)
+    })
+
+    it('a link with no copy yet, or a journal to drain, builds at once', async () => {
+      const { conn } = connected('devbox')
+      const n = counting(1_500_000)
+      conn.pushHostSliceOnChange()
+      await settle()
+      expect(n.builds()).toBe(1)
+      ;(conn as unknown as { drainJournalSoon(): void }).drainJournalSoon()
+      await settle()
+      expect(n.builds()).toBe(2)
+    })
+
+    it('the wait before a churn build', () => {
+      const base = { local: false, holdsCopy: true, roundDue: false, lastSentAt: 1_000, lastBytes: 15_000, lastBuiltAt: 1_000, now: 4_000 }
+      expect(changeRoundWaitMs(base)).toBe(HOST_SLICE_BUILD_GAP_MS - 3_000)
+      expect(changeRoundWaitMs({ ...base, lastBytes: 9_000_000 })).toBe(HOST_SLICE_MAX_GAP_MS - 3_000)
+      expect(changeRoundWaitMs({ ...base, local: true })).toBe(0)
+      expect(changeRoundWaitMs({ ...base, holdsCopy: false })).toBe(0)
+      expect(changeRoundWaitMs({ ...base, roundDue: true })).toBe(0)
+      expect(changeRoundWaitMs({ ...base, now: 1_000 + HOST_SLICE_BUILD_GAP_MS })).toBe(0)
+    })
+
+    // The class: every churn caller goes through the paced entry, never the build-now one.
+    it('the churn round asks each link through pushHostSliceOnChange', () => {
+      const src = readFileSync(new URL('../../src/providers/daemon-connection.ts', import.meta.url), 'utf8')
+      const start = src.indexOf('export function pushHostSliceOnChangeToAllHosts')
+      const body = src.slice(start, src.indexOf('\n}', start))
+      expect(body).toContain('conn.pushHostSliceOnChange()')
+      expect(body).not.toContain('conn.pushHostSlice()')
+      // And the debounce of task churn calls that round, never the push-now one.
+      const sync = readFileSync(new URL('../../src/core/host-slice.ts', import.meta.url), 'utf8')
+      expect(sync).toContain('pushHostSliceOnChangeToAllHosts()')
+      expect(sync).not.toMatch(/pushHostSliceToAllHosts\(\)/)
+    })
+  })
+
 })

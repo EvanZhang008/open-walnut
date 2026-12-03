@@ -64,3 +64,37 @@ export function freshLinkWaitMs(linkUpAt: number, now: number, settleMs = HOST_S
   if (linkUpAt <= 0) return 0
   return Math.max(0, Math.ceil(linkUpAt + settleMs - now))
 }
+
+/**
+ * A remote host's copy is not even built more often than this on task churn. 2026-12-03, the Mac:
+ * every 3 s round of task churn built the copy for every connected host (eight links), and the
+ * pace above then held all but this machine's for up to three minutes: a build per link per round
+ * thrown away, each a 0.5 to 0.9 MB text and the rows it was made from. buildHostSlice was in
+ * every memory burst's CPU profile (the server's footprint climbing from 2 to 5.2 GB in ten
+ * minutes). A copy naming a new session never rides this (a session start pushes its host at once).
+ */
+export const HOST_SLICE_BUILD_GAP_MS = 30_000
+
+export interface ChangeRoundInput extends Omit<HostSlicePaceInput, 'namesNewSession'> {
+  /** This machine's own daemon: its copy keeps the debounce's pace. */
+  local: boolean
+  /** The daemon holds a copy of ours from this link (none yet: the first goes at once). */
+  holdsCopy: boolean
+  /** Work the round does besides the copy: the journal drain, describing the Walnut. */
+  roundDue: boolean
+  /** When the last copy on this link was built (0: none yet). */
+  lastBuiltAt: number
+}
+
+/**
+ * How long a task-churn round waits before it even builds this link's copy (0: build now). The
+ * size pace still decides when a built copy goes; this keeps the build from running while that
+ * pace would hold what it made, and from running more than once a HOST_SLICE_BUILD_GAP_MS.
+ */
+export function changeRoundWaitMs(p: ChangeRoundInput, buildGapMs = HOST_SLICE_BUILD_GAP_MS): number {
+  if (p.local || !p.holdsCopy || p.roundDue) return 0
+  const send = hostSliceWaitMs({ lastSentAt: p.lastSentAt, lastBytes: p.lastBytes, now: p.now, namesNewSession: false })
+  // Never more than the gap itself, whatever the clock did since the last build.
+  const build = p.lastBuiltAt > 0 ? Math.min(buildGapMs, Math.ceil(p.lastBuiltAt + buildGapMs - p.now)) : 0
+  return Math.max(0, send, build)
+}

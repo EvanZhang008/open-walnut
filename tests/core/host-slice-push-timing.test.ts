@@ -18,7 +18,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants());
 
 const conn = vi.hoisted(() => ({
-  pushHostSliceToAllHosts: vi.fn(),
+  pushHostSliceOnChangeToAllHosts: vi.fn(),
   pushHostSliceToHost: vi.fn(),
   hostSliceNamesSession: vi.fn((_sid: string) => false),
 }));
@@ -52,7 +52,7 @@ describe('host copy push timing', () => {
   beforeEach(async () => {
     // Drain any debounce a previous case left armed, then start clean.
     await vi.advanceTimersByTimeAsync(3_000);
-    conn.pushHostSliceToAllHosts.mockClear();
+    conn.pushHostSliceOnChangeToAllHosts.mockClear();
     conn.pushHostSliceToHost.mockClear();
     conn.hostSliceNamesSession.mockReset().mockImplementation(() => false);
   });
@@ -62,12 +62,12 @@ describe('host copy push timing', () => {
     bus.emit('session:started', { taskId: 'task-a', project: 'Acme', host: 'devbox' }, ['main-ai'], { source: 'session-runner' });
     await settle();
     expect(conn.pushHostSliceToHost.mock.calls).toEqual([['devbox']]);
-    expect(conn.pushHostSliceToAllHosts).not.toHaveBeenCalled();
+    expect(conn.pushHostSliceOnChangeToAllHosts).not.toHaveBeenCalled();
     bus.emit('task:updated', { task: { id: 'task-a', session_id: 'sid-a' } }, ['web-ui'], { source: 'session-link' });
     await vi.advanceTimersByTimeAsync(2_999);
-    expect(conn.pushHostSliceToAllHosts).not.toHaveBeenCalled();
+    expect(conn.pushHostSliceOnChangeToAllHosts).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(conn.pushHostSliceToAllHosts).toHaveBeenCalledTimes(1);
+    expect(conn.pushHostSliceOnChangeToAllHosts).toHaveBeenCalledTimes(1);
     expect(conn.pushHostSliceToHost).toHaveBeenCalledTimes(1);
   });
 
@@ -90,13 +90,13 @@ describe('host copy push timing', () => {
       await vi.advanceTimersByTimeAsync(400);
     }
     await settle();
-    expect(conn.pushHostSliceToAllHosts).not.toHaveBeenCalled();
+    expect(conn.pushHostSliceOnChangeToAllHosts).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(conn.pushHostSliceToAllHosts).toHaveBeenCalledTimes(1);
+    expect(conn.pushHostSliceOnChangeToAllHosts).toHaveBeenCalledTimes(1);
     expect(conn.pushHostSliceToHost).not.toHaveBeenCalled();
     // Quiet afterwards: nothing more.
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(conn.pushHostSliceToAllHosts).toHaveBeenCalledTimes(1);
+    expect(conn.pushHostSliceOnChangeToAllHosts).toHaveBeenCalledTimes(1);
   });
 
   it('a status change of a session no copy names pushes its host at once, and only once', async () => {
@@ -122,6 +122,26 @@ describe('host copy push timing', () => {
     await settle();
     expect(conn.pushHostSliceToHost).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(3_000);
-    expect(conn.pushHostSliceToAllHosts).toHaveBeenCalledTimes(1);
+    expect(conn.pushHostSliceOnChangeToAllHosts).toHaveBeenCalledTimes(1);
+  });
+  // Task churn no longer builds a remote copy every round (host-slice-pace.ts changeRoundWaitMs),
+  // so a session too old for a copy when first looked at, and resumed later, is brought in by this look.
+  it('a session looked at too old for a copy is looked at again a minute later: resumed, it pushes its host', async () => {
+    const old = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
+    record('resumed-j', { lastActiveAt: old, startedAt: old });
+    const status = () => bus.emit('session:status-changed', { sessionId: 'resumed-j', process_status: 'idle' }, ['*'], { source: 'session-runner' });
+    status();
+    await settle();
+    expect(conn.pushHostSliceToHost).not.toHaveBeenCalled();
+    record('resumed-j', { lastActiveAt: new Date().toISOString(), startedAt: old });
+    status();
+    await settle();
+    expect(conn.pushHostSliceToHost).not.toHaveBeenCalled();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61_000);
+    try {
+      status();
+      await settle();
+      expect(conn.pushHostSliceToHost.mock.calls).toEqual([['devbox']]);
+    } finally { spy.mockRestore(); }
   });
 });

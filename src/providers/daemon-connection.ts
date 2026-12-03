@@ -147,7 +147,7 @@ import { demoIsolationInput } from './demo-remote-host.js'
 import { isRuntimeStartFailure, type RemoteRuntime, type SeenRuntime } from './remote-runtime.js'
 import { runRemoteFoldPrewarm } from './remote-fold-prewarm.js'
 import { BootStartKeeper, type BootStartView } from './remote-boot-start-keeper.js'
-import { freshLinkWaitMs, hostSliceWaitMs } from './host-slice-pace.js'
+import { changeRoundWaitMs, freshLinkWaitMs, hostSliceWaitMs } from './host-slice-pace.js'
 import { AWAKE_TICK_MS, AwakeDownClock } from './awake-down-clock.js'
 import { assertFrameFits, DAEMON_FRAME_MAX_BYTES, DaemonFrameTooLargeError, neverFitsGatewayReply, tooLargeGatewayReply, tooSlowGatewayReply } from './daemon-frame-cap.js'
 import { encodeWritePartFrame, WRITE_PART_RAW_CAPABILITY } from './write-part-frame.js'
@@ -1054,6 +1054,8 @@ export class DaemonConnection {
   /** When and how big the last copy on this connection was: the next waits in proportion (host-slice-pace.ts). */
   private hostSliceSentAt = 0
   private hostSliceSentBytes = 0
+  /** When this link's copy was last built: task churn builds a remote host's at most once a HOST_SLICE_BUILD_GAP_MS. */
+  private hostSliceBuiltAt = 0
   /** The push a changed copy waits for behind the last one. */
   private hostSlicePaceTimer: ReturnType<typeof setTimeout> | null = null
   /** The Walnut was described to this daemon (leader.configure) on this connection. */
@@ -2378,7 +2380,7 @@ export class DaemonConnection {
       this.lastHostSlicePushHash = null; this.hostSliceSids = new Set(); this.offlineDrainDue = true; this.leaderConfigured = false; this.replicaPushed = false
       this.heldCopies.clear()
       // A new link's first copy is probed first; back at a daemon process that held ours, one it lacks waits out the link's first seconds.
-      this.hostSliceSentAt = 0; this.hostSliceSentBytes = 0
+      this.hostSliceSentAt = 0; this.hostSliceSentBytes = 0; this.hostSliceBuiltAt = 0
       if (this.hostSlicePaceTimer) { clearTimeout(this.hostSlicePaceTimer); this.hostSlicePaceTimer = null }
       if (this.hostReplicaTimer) { clearTimeout(this.hostReplicaTimer); this.hostReplicaTimer = null }
     }
@@ -2912,6 +2914,28 @@ export class DaemonConnection {
    * pendingHandover on the push reply). Every task change re-pushes, so a drain
    * per push was a round trip per change to every host.
    */
+  /**
+   * The push task churn asks for (pushHostSliceToAllHosts): a remote host whose copy the size pace
+   * would hold anyway, or that had one built within HOST_SLICE_BUILD_GAP_MS, gets the round later,
+   * from the pace timer, instead of a copy built now and thrown away (host-slice-pace.ts
+   * changeRoundWaitMs). Every other push (a session start, a connect, a drain) goes at once.
+   */
+  pushHostSliceOnChange(): void {
+    const wait = changeRoundWaitMs({
+      local: this.hostKey === '__local__',
+      holdsCopy: this.lastHostSlicePushHash !== null,
+      roundDue: this.offlineDrainDue || !this.replicaPushed || (!this.leaderConfigured && !this.ownSessionsOnly && this.hasCapability('leader-epoch-v1')),
+      lastSentAt: this.hostSliceSentAt, lastBytes: this.hostSliceSentBytes, lastBuiltAt: this.hostSliceBuiltAt, now: Date.now(),
+    })
+    if (wait <= 0) { this.pushHostSlice(); return }
+    if (this.hostSlicePaceTimer || this._destroyed) return
+    this.hostSlicePaceTimer = setTimeout(() => {
+      this.hostSlicePaceTimer = null
+      if (this._connected && !this._destroyed) this.pushHostSlice()
+    }, wait)
+    this.hostSlicePaceTimer.unref?.()
+  }
+
   pushHostSlice(): void {
     // A revoked host is given none of this Walnut's data (revoked-reach.ts `copy:pushHostSlice`).
     if (this.revokedReach('copy:pushHostSlice')) return
@@ -2943,6 +2967,7 @@ export class DaemonConnection {
           }
           const { keeper, aliases } = await this.daemonNames()
           const slice = await buildHostSlice([keeper, ...aliases.filter((a) => a !== keeper)])
+          this.hostSliceBuiltAt = Date.now()
           if (slice.hash === this.lastHostSlicePushHash) continue
           // A fresh link to a daemon that still holds this very copy (the link dropped,
           // the daemon did not): name it instead of sending it (host-slice-probe-v1).
@@ -11361,10 +11386,17 @@ export async function pushBridgeConfigToHost(hostKey: string): Promise<string[]>
   return pushed.map((p) => p.host)
 }
 
-/** Re-push every connected host's read copy (host-slice.ts debounces the callers). */
+/** Re-push every connected host's read copy now (a record made without a bus event). */
 export function pushHostSliceToAllHosts(): void {
   for (const conn of connectionPool.values()) {
     if (conn.connected) conn.pushHostSlice()
+  }
+}
+
+/** Task churn's round (host-slice.ts debounces it): each link builds its copy only when it could go (pushHostSliceOnChange). */
+export function pushHostSliceOnChangeToAllHosts(): void {
+  for (const conn of connectionPool.values()) {
+    if (conn.connected) conn.pushHostSliceOnChange()
   }
 }
 

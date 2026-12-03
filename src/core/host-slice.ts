@@ -26,6 +26,7 @@ import { engineCaps } from './agents/engine-registry.js';
 import { hostNoticeActive, instructionNoticeForHost } from './sessions/instruction-notice.js';
 import { noticeDelivering, noticeInFlight } from './sessions/instruction-notice-flight.js';
 import { hostReplyTail } from './hints/hint-send.js';
+import { registerBurstContext } from './observability/memory-ledger.js';
 
 /** Newest sessions kept per host; the daemon intersects with what it runs. */
 const MAX_SESSIONS = 200;
@@ -188,12 +189,25 @@ export function inHostCopy(s: SessionRecord, now: number): boolean {
     && now - Date.parse(s.lastActiveAt || s.startedAt || '') < SESSION_RECENCY_MS;
 }
 
+/** Copies built since the start, their time and size: the `memory burst` line says how much of the churn they are. */
+const buildStats = { builds: 0, ms: 0, mb: 0 };
+registerBurstContext('hostSlices', () => ({ builds: buildStats.builds, ms: Math.round(buildStats.ms), mb: Math.round(buildStats.mb) }));
+
 /**
  * `hostKey`: one alias, or every alias of one daemon (daemon-twins.ts), the name it goes by first.
  * The daemon keeps one copy per Walnut, so the copy of a daemon reached by several aliases holds
  * all of their sessions, and every link to it sends the same one.
  */
 export async function buildHostSlice(hostKey: string | readonly string[], now = Date.now()): Promise<HostSlice> {
+  const started = performance.now();
+  const slice = await buildHostSliceNow(hostKey, now);
+  buildStats.builds += 1;
+  buildStats.ms += performance.now() - started;
+  buildStats.mb += hostSliceJson(slice).length / 1_048_576;
+  return slice;
+}
+
+async function buildHostSliceNow(hostKey: string | readonly string[], now: number): Promise<HostSlice> {
   const list = (typeof hostKey === 'string' ? [hostKey] : hostKey).map(normalizeHostKey);
   const keys = new Set(list);
   const [{ sessionRowsForReplica, isListableSession, withPromptFields }, { taskStoreSnapshot }, { tasksByIdOf, tasksByParentOf }, requests] = await Promise.all([
@@ -374,7 +388,13 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 /** Coalesce a burst (a task_update fires several events) into one push per host. */
 const PUSH_DEBOUNCE_MS = 3_000;
 /** Sessions a status change already checked, so one no copy lists (past its cap, say) costs one look, not one per change. */
-const checkedForStatus = new Set<string>();
+const checkedForStatus = new Map<string, number>();
+/**
+ * A session looked at is looked at again after this: one too old for a copy then may be resumed
+ * later, and task churn no longer builds a remote copy every round to bring it in (host-slice-pace.ts
+ * changeRoundWaitMs), so this look is what pushes its host.
+ */
+const STATUS_RECHECK_MS = 60_000;
 
 /**
  * A session's host learns about it at once, not after the debounce: the host answers
@@ -391,7 +411,7 @@ async function pushStartingSession(event: { name: string; data: unknown }): Prom
   const d = (event.data ?? {}) as { sessionId?: string; claudeSessionId?: string; host?: string };
   const sid = d.claudeSessionId || d.sessionId;
   const started = event.name === 'session:started';
-  if (!started && (!sid || checkedForStatus.has(sid))) return;
+  if (!started && (!sid || Date.now() - (checkedForStatus.get(sid) ?? -Infinity) < STATUS_RECHECK_MS)) return;
   const [{ getSessionByClaudeId }, { pushHostSliceToHost, hostSliceNamesSession }] = await Promise.all([
     import('./session-tracker.js'),
     import('../providers/daemon-connection.js'),
@@ -404,7 +424,7 @@ async function pushStartingSession(event: { name: string; data: unknown }): Prom
   }
   if (!sid || hostSliceNamesSession(sid)) return;
   if (checkedForStatus.size >= 2_000) checkedForStatus.clear();
-  checkedForStatus.add(sid);
+  checkedForStatus.set(sid, Date.now());
   const record = await getSessionByClaudeId(sid);
   if (record && inHostCopy(record, Date.now())) pushHostSliceToHost(normalizeHostKey(record.host));
 }
@@ -422,7 +442,7 @@ export function ensureHostSliceSync(): void {
       timer = setTimeout(() => {
         timer = null;
         void import('../providers/daemon-connection.js')
-          .then(({ pushHostSliceToAllHosts }) => pushHostSliceToAllHosts())
+          .then(({ pushHostSliceOnChangeToAllHosts }) => pushHostSliceOnChangeToAllHosts())
           .catch((err) => log.session.warn('host slice: re-push failed', { error: err instanceof Error ? err.message : String(err) }));
       }, PUSH_DEBOUNCE_MS);
       timer.unref?.();
