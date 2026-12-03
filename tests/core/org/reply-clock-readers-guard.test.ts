@@ -6,6 +6,7 @@
  *    lookup it builds from the tasks it holds, passed as the call's fourth argument, or the
  *    registered reader threadOverdue falls back to (handedWorkNow);
  *  - every file that does its own sums with the reply clock's interval (REPLY_DUE_MS) is listed;
+ *  - the registered reader lives in a module with no imports, which the clock reads directly;
  *  - the registered reader is handed in only by the server's feed (started by every server at boot)
  *    and the web's (mounted by the task store's provider).
  * A new reader fails here until it is listed and takes the handed work.
@@ -75,6 +76,14 @@ describe('every reader of the reply clock takes the handed work', () => {
     // The card passes the lookup of the tasks it holds; the reminder the lookup of its whole list.
     expect(code('web/src/components/org/OrgThreads.tsx')).toMatch(/handedWorkOf\(tasks\)/)
     expect(code('src/core/org/thread-recheck.ts')).toMatch(/handedWorkOf\(tasks\)/)
+  })
+
+  // thread-view.ts is bundled by the web: reading the reader through thread-at-work.ts pulled org-tree.ts and,
+  // through it, the server's switches in, whose reader then stood in for the web's (a web test caught it).
+  it('the clock reads the registered reader from a leaf module, never through thread-at-work.ts', () => {
+    expect(code('src/core/org/handed-work-read.ts')).not.toMatch(/^\s*import\b/m)
+    expect(code('src/core/org/thread-view.ts')).toMatch(/import \{ handedWorkNow, type HandedWorkOf \} from '\.\/handed-work-read\.js'/)
+    expect(code('src/core/org/thread-view.ts')).not.toMatch(/from '\.\/(thread-at-work|org-tree)\.js'/)
   })
 
   it('only the server\'s feed and the web\'s hand in the registered reader, each from its live tasks', () => {

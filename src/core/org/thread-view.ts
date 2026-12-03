@@ -22,7 +22,7 @@ import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-
 import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { heldOpen, isInterim } from './thread-answer-facts.js';
-import { handedWorkNow, type HandedWorkOf } from './thread-at-work.js';
+import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { readsNothing } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';

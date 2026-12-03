@@ -7,6 +7,7 @@
  * thread-done-kind.ts does, so the rule itself stays pure.
  */
 import { isOrgNode, userStateOf, type OrgTaskLike } from './org-tree.js';
+import type { HandedWork, HandedWorkOf } from './handed-work-read.js';
 
 /** The ids of the tasks whose status he reads as Working now: the lookup the groups take (`working`). */
 export type WorkingTasks = ReadonlySet<string>;
@@ -79,9 +80,9 @@ export function resultSince(t: StampedTask, after: string): boolean {
   return (s === 'done' || s === 'read') && stampOf(t) > after;
 }
 
-/** What the reply clock of a hand-off reads of a task (thread-view.ts threadOverdue): working now, and when it last changed. */
-export interface HandedWork { working: boolean; at?: string }
-export type HandedWorkOf = (taskId: string) => HandedWork | undefined;
+// What the reply clock reads of a task, and its registered reader, live in a leaf module, so
+// thread-view.ts never pulls this file's imports in (handed-work-read.ts).
+export { handedWorkNow, setHandedWorkRead, type HandedWork, type HandedWorkOf } from './handed-work-read.js';
 
 /**
  * The lookup the reply clock takes for the tasks a request was handed to, from the list of tasks as
@@ -92,16 +93,3 @@ export function handedWorkOf(tasks: Iterable<StampedTask>): HandedWorkOf {
   for (const t of tasks) { const at = stampOf(t); by.set(t.id, { working: userStateOf(t) === 'working', ...(at ? { at } : {}) }); }
   return (id) => by.get(id);
 }
-
-let readHandedWork: () => HandedWorkOf | undefined = () => undefined;
-
-/**
- * Where every reader of the reply clock that holds no list of tasks reads the handed work (review
- * round 2, F1): the server (org/handed-work-feed.ts, its live task list) and the web (its task store,
- * components/org/handed-work-feed.ts) each hand theirs in, as the switch above is. The one rule is
- * handedWorkOf; a reader with the list at hand passes its own.
- */
-export function setHandedWorkRead(fn: () => HandedWorkOf | undefined): void { readHandedWork = fn; }
-
-/** The handed work as the registered reader has it now; undefined when none is registered (a test, a tool). */
-export const handedWorkNow = (): HandedWorkOf | undefined => readHandedWork();
