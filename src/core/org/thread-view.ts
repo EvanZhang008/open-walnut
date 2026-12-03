@@ -62,7 +62,11 @@ export interface ViewMessage {
   id: string;
   at: string;
   text: string;
-  answer?: { text: string; at: string; about?: string[] };
+  /**
+   * `part`: a reply's part filed as the answer (threads_reply_is_card): this thread's own words, never
+   * one reply shared with another thread (sharedAnswers), even when two threads got the same words.
+   */
+  answer?: { text: string; at: string; about?: string[]; part?: boolean };
   /** Answers through this time were visible when the user reacted; travels with the message. */
   readAt?: string;
   /** Filed here only for coming right after his last message, not yet checked by the node (threads-model.ts ThreadMessage.joined). */
@@ -512,7 +516,8 @@ export function sharedAnswers(threads: ReadonlyArray<{ id: string; messages: rea
   const byReply = new Map<string, { threads: Set<string>; messages: string[] }>();
   for (const t of threads) {
     for (const m of t.messages) {
-      if (!m.answer) continue;
+      // A reply's part is this thread's own words, whoever got the same ones.
+      if (!m.answer || m.answer.part) continue;
       const key = `${m.answer.at}\n${m.answer.text}`;
       let g = byReply.get(key);
       if (!g) byReply.set(key, (g = { threads: new Set(), messages: [] }));
