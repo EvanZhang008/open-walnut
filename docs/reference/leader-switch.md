@@ -3100,8 +3100,9 @@ run the old leader had not finished when the copy was taken may repeat what it d
 fire found run already raises a line that says it had run (nothing sent twice), and one whose run is still starting
 says it is followed. What `walnut leader status` lists follows what happened: an op delivered again here
 (`cache/leader-op-redelivered.json`, leader data, at most 1000) is under `redeliveredOps`, with the op it went on
-under and whether it was delivered again, found run already, followed or set aside (its target took nothing, as
-Main with the org off); a trigger fire's op not delivered again yet (a routine of this home's, by its op id) is
+under and whether it was delivered again, found run already, followed, set aside (its target took nothing, as
+Main with the org off) or refused (a final error such as a run its host did not confirm stopped: it will not come
+back, and Health says so); a trigger fire's op not delivered again yet (a routine of this home's, by its op id) is
 under `triggerFiresToGoAgain` (it goes again by its message id when its daemon replays it or its kept copy is
 tried); only the other ops are under `unresolvedOps` (never sent again, check by hand). A
 try that failed before its work was out is reported not sent, and the next try takes the fire's next op id (`#2`,

@@ -721,7 +721,8 @@ export async function applyTriggerFired(
   }
   const nextTries = ops && !asideOnly ? reportFireOps(ops, result, mayBeOut) : null;
   // A fire another machine began and left no result for went again (or was set aside): a line for the person, never silent.
-  if (ops && !asideOnly && ops.inDoubt.length && result.status === 'ok') void tellFiresInDoubt(job, ops, result, state.deps.log);
+  // A final error (the fire's run not launched again, run-start.ts OnceRefusedError) is told too: the fire will not come back.
+  if (ops && !asideOnly && ops.inDoubt.length && (result.status === 'ok' || !result.retryable)) void tellFiresInDoubt(job, ops, result, state.deps.log);
 
   const endedAt = state.deps.nowMs();
   return await locked(state, async () => {
@@ -1022,7 +1023,8 @@ async function tellFiresInDoubt(job: CronJob, ops: FireOps, result: DeliverResul
   try {
     const machines = [...new Set(inDoubt.map((d) => d.by).filter((b): b is string => !!b))];
     // What a person reads of these ops (`walnut leader status`): delivered again, never "never sent again".
-    const outcome = result.setAside ? 'set-aside' as const : result.ranAlready ? 'ran-already' as const : result.followed ? 'followed' as const : 'delivered-again' as const;
+    const outcome = result.status !== 'ok' ? 'refused' as const
+      : result.setAside ? 'set-aside' as const : result.ranAlready ? 'ran-already' as const : result.followed ? 'followed' as const : 'delivered-again' as const;
     const at = new Date().toISOString();
     try {
       const { noteRedeliveredOps } = await import('../leader/switch/records.js');
@@ -1040,7 +1042,9 @@ async function tellFiresInDoubt(job: CronJob, ops: FireOps, result: DeliverResul
     const before = self ? 'before another machine led this data' : 'before this machine took over';
     const who = self ? 'an earlier process of this machine' : 'the previous machine';
     const where = result.delivered?.sessionId ? ` into session ${result.delivered.sessionId}` : '';
-    const title = result.setAside
+    const title = result.status !== 'ok'
+      ? `Trigger "${job.name}": a fire ${who} began, with no result, was not delivered again here`
+      : result.setAside
       ? `Trigger "${job.name}": a fire ${who} began, with no result, was set aside here`
       : result.ranAlready
         ? `Trigger "${job.name}": a fire ${who} began, with no result, had run already: not run twice`
@@ -1052,7 +1056,9 @@ async function tellFiresInDoubt(job: CronJob, ops: FireOps, result: DeliverResul
     const turn = job.executor?.type === 'watcher'
       ? ' A watcher run the other machine had not finished when the copy was taken may repeat what it did (its tasks, notes or messages): its outcomes keep no id of their own.'
       : '';
-    const body = result.setAside
+    const body = result.status !== 'ok'
+      ? `${began}${clauseOf(result.error ?? 'Its delivery failed for good')}. Check whether it ran, and run it by hand if not.`
+      : result.setAside
       ? `${began}${clauseOf(result.summary ?? 'Its target took nothing')}, so Walnut did not deliver it again: check whether it ran.`
       : result.ranAlready
         ? `${began}Its message id shows it ran already, so nothing was sent again${result.summary ? ` (${result.summary.replace(/[.\s]+$/, '')})` : ''}.`

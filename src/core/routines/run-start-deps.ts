@@ -37,7 +37,8 @@ export interface RunStartDeps {
    * (the daemon now refuses that start for good), 'alive' (it is running), or
    * 'unknown' (the host is not connected, too old, or did not answer).
    */
-  cancelStart(sessionId: string): Promise<'cancelled' | 'alive' | 'unknown'>;
+  /** `host`: the run's host, asked when the session has no record here. */
+  cancelStart(sessionId: string, host?: string): Promise<'cancelled' | 'alive' | 'unknown'>;
   /** Calls back with each SESSION_ERROR text for the session; returns the unsubscribe. */
   onSessionError(sessionId: string, cb: (text: string) => void): () => void;
   recordFailure(start: RoutineStart, taskId: string, error: string): Promise<void>;
@@ -254,15 +255,16 @@ export function defaultRunStartDeps(): RunStartDeps {
       const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js');
       return !!getConnectedDaemonConnection(host && host !== LOCAL ? host : LOCAL);
     },
-    async cancelStart(sessionId) {
+    async cancelStart(sessionId, host) {
       const { getSessionByClaudeId } = await import('../session-tracker.js');
       const rec = await getSessionByClaudeId(sessionId).catch(() => null);
+      const askHost = rec ? cliHostOf(rec) : host && host !== LOCAL ? host : cliHostOf(rec);
       // The same cancel a task start uses to retry an unconfirmed start (sessions/cancel-pending-start.ts).
       const { cancelPendingStartOf } = await import('../sessions/cancel-pending-start.js');
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const res = await Promise.race([
-          cancelPendingStartOf({ sid: sessionId, sessionId, host: cliHostOf(rec) }),
+          cancelPendingStartOf({ sid: sessionId, sessionId, host: askHost }),
           new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('no answer')), 8_000); }),
         ]);
         if (res.alive) return 'alive';

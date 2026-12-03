@@ -417,7 +417,7 @@ export function readUnresolvedOps(home: string): OpEntry[] {
  * (its run was begun and is still starting: its start is followed, nothing new launched), 'set-aside' (its target took
  * nothing, as the org being off). At most REDELIVERED_KEPT, the oldest dropped first.
  */
-export interface RedeliveredOp { id: string; as: string; trigger: string; by?: string; at: string; outcome: 'delivered-again' | 'ran-already' | 'followed' | 'set-aside' }
+export interface RedeliveredOp { id: string; as: string; trigger: string; by?: string; at: string; outcome: 'delivered-again' | 'ran-already' | 'followed' | 'set-aside' | 'refused' }
 
 export const REDELIVERED_KEPT = 1_000
 
@@ -472,6 +472,7 @@ export function redeliveredWords(ops: readonly RedeliveredOp[]): string[] {
     'ran-already': 'Trigger fires an earlier leader began and left no result for, found run already by their message id (nothing sent again)',
     followed: 'Trigger fires an earlier leader began and left no result for, whose run is still starting (followed here, nothing new started)',
     'set-aside': 'Trigger fires an earlier leader began and left no result for, set aside here (their target took nothing)',
+    refused: 'Trigger fires an earlier leader began and left no result for, not delivered again here (a final error, such as a run its host did not confirm stopped: check by hand)',
   }
   return (Object.keys(words) as RedeliveredOp['outcome'][]).flatMap((k) => {
     const of = ops.filter((o) => o.outcome === k)

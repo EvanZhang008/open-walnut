@@ -504,6 +504,18 @@ describe('a trigger fire\'s run under the takeover: one run per fire', () => {
     expect(w.launches).toHaveLength(0)
   })
 
+  it('a run whose last try ran under another id is given up only when that try is confirmed stopped too, asked on the run\'s host', async () => {
+    const w = new World()
+    const asked: Array<{ sid: string; host?: string }> = []
+    const deps = w.deps()
+    deps.cancelStart = async (sid, host) => { asked.push({ sid, ...(host ? { host } : {}) }); return sid === 'sid-retry' ? 'unknown' : 'cancelled' }
+    w.tasks.set('task-f', { id: 'task-f', title: 'failed', phase: 'NEED_ACTION', routine_start: { job_id: JOB.id, job_name: JOB.name, run_at: new Date(T0).toISOString(), attempt: 2, attempt_at: new Date(T0).toISOString(), session_id: 'sid-retry', state: 'failed', launch: { ...LAUNCH, host: 'olddev' } } } as Task)
+    w.sessions.set(IDS[0], { claudeSessionId: IDS[0], taskId: 'task-f', process_status: 'error', status_reason: 'api_error' } as SessionRecord)
+    await expect(start(w, T0 + 1, deps)).rejects.toBeInstanceOf(OnceRefusedError)
+    expect(asked).toEqual([{ sid: IDS[0], host: 'olddev' }, { sid: 'sid-retry', host: 'olddev' }])
+    expect(w.launches).toHaveLength(0)
+  })
+
   it('a run recorded failed whose host says it is alive ran: nothing launched', async () => {
     const w = new World()
     w.tasks.set('task-f', { id: 'task-f', title: 'failed', phase: 'NEED_ACTION', routine_start: { job_id: JOB.id, job_name: JOB.name, run_at: new Date(T0).toISOString(), attempt: 1, attempt_at: new Date(T0).toISOString(), session_id: IDS[0], state: 'failed' } } as Task)

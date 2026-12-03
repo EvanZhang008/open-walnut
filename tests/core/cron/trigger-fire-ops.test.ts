@@ -508,6 +508,21 @@ describe('a fire another machine began and left no result for', () => {
     expect(ran).toHaveLength(1)
   })
 
+  it('a fire in doubt whose run is refused for good (not launched again) is told so in Health and status, never promised again', async () => {
+    const s = service()
+    cron.service = s
+    const id = await launchRoutine(s, 'claude-code')
+    health.raised = []; acks = []
+    cron.run = async () => ({ status: 'error', error: 'this fire\'s run did not start and its host did not confirm it stopped: it is not launched again' })
+    permit({ [`${id}:e1:1`]: 'unknown-by-olddev' })
+    await fires(id, [fire(id, 1)])
+    await until(() => health.raised.length === 1)
+    expect(health.raised[0].title).toMatch(/was not delivered again here/)
+    expect(health.raised[0].body).toMatch(/not launched again/)
+    expect(readRedeliveredOps(WALNUT_HOME).filter((r) => r.trigger === id)).toEqual([expect.objectContaining({ id: `${id}:e1:1`, outcome: 'refused' })])
+    expect(await takenOnce(fireMessageId(id, 'e1', [1]))).toBe(false)
+  })
+
   it('a run that did nothing (a watcher skipped with background AI off) records no id: a later delivery still runs it', async () => {
     const s = service()
     cron.service = s

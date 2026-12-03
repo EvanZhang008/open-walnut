@@ -138,7 +138,7 @@ export type OnceSessionState = 'started' | 'pending' | 'failed' | 'unsure';
 export async function judgeOnceSession(
   sid: string, rec: SessionRecord | null,
   deps: Pick<RunStartDeps, 'now' | 'cancelStart' | 'failSession'>,
-  opts: { startFailed?: boolean; deadlineMs?: number } = {},
+  opts: { startFailed?: boolean; deadlineMs?: number; host?: string } = {},
 ): Promise<OnceSessionState> {
   const verdict = startVerdictOf(rec);
   if (verdict.kind === 'started') return 'started';
@@ -147,7 +147,7 @@ export async function judgeOnceSession(
     const since = Date.parse(rec?.last_status_change ?? rec?.startedAt ?? '');
     if (Number.isFinite(since) && deps.now() - since < (opts.deadlineMs ?? DEFAULT_RUN_START_TIMINGS.attemptDeadlineMs)) return 'pending';
   }
-  const fate = await deps.cancelStart(sid);
+  const fate = await deps.cancelStart(sid, opts.host);
   if (fate === 'alive') return 'started';
   if (fate === 'cancelled') {
     if (rec && verdict.kind === 'pending') await deps.failSession(sid, 'its start never came: the trigger fire went on under its next own session id');
@@ -329,7 +329,13 @@ export class RoutineRunStarter {
       const ranHere = { run: { ...base, confirmed: true, sessionId: sid, ranAlready: true as const } };
       if (rs?.state === 'failed' || startVerdictOf(rec).kind !== 'pending') {
         // Started, or failed: a failed one gives its id up only once its host confirms nothing runs it.
-        const state = await judgeOnceSession(sid, rec, this.deps, { startFailed: rs?.state === 'failed' });
+        const failed = rs?.state === 'failed';
+        const host = rs?.launch?.host ?? input.launch.host;
+        let state = await judgeOnceSession(sid, rec, this.deps, { startFailed: failed, ...(host ? { host } : {}) });
+        // Its last try ran under another id (the start's own retry): that one must be confirmed stopped too.
+        if (state === 'failed' && failed && rs?.session_id && rs.session_id !== sid) {
+          state = await judgeOnceSession(rs.session_id, await this.deps.getSession(rs.session_id), this.deps, { startFailed: true, ...(host ? { host } : {}) });
+        }
         if (state === 'started') return ranHere;
         if (state === 'failed') continue;
         throw new OnceRefusedError(`This trigger fire's run under session ${sid} failed and its host did not confirm it stopped: it is not launched again (a second start could run it twice)`);
