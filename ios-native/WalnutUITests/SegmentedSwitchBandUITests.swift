@@ -119,6 +119,23 @@ class SegmentedSwitchBandUITests: XCTestCase {
                       "\(picker.identifier) does not name \(name) after picking it", file: file, line: line)
     }
 
+    /// Scroll the new task page until `target` sits clear of the composer, with room for a tap 4 pt
+    /// past it: at the largest text sizes the places list is under the fold (the page scrolls, the
+    /// composer stays put); at the default size it already is, and nothing moves.
+    private func revealAboveComposer(_ target: XCUIElement, in app: XCUIApplication,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        let composer = element(app, "chat.composer")
+        XCTAssertTrue(composer.waitForExistence(timeout: 15), "no composer on the new task page", file: file, line: line)
+        let page = app.scrollViews.containing(.any, identifier: "newTask.tiles").firstMatch
+        var swipes = 0
+        while !(target.isHittable && target.frame.maxY + 8 <= composer.frame.minY) && swipes < 10 {
+            page.swipeUp(velocity: .slow)
+            swipes += 1
+        }
+        XCTAssertLessThanOrEqual(target.frame.maxY + 8, composer.frame.minY,
+                                 "\(target.identifier) stays under the composer", file: file, line: line)
+    }
+
     /// Tap `by` pt above (or below) the drawn switch, over segment `name`; that segment must be picked,
     /// and still be 1.5 s later.
     private func tapPast(_ picker: XCUIElement, _ name: String, above: Bool, by: CGFloat = 4, in app: XCUIApplication,
@@ -232,11 +249,13 @@ class SegmentedSwitchBandUITests: XCTestCase {
         new.tap()
         let order = element(app, "newTask.placeOrder")
         XCTAssertTrue(order.waitForExistence(timeout: 20), "no Recent | Most used on the new task page")
+        revealAboveComposer(order, in: app)
         pick(order, "Most used", above: false, in: app)
         keepScreenshot("band-new-task-order-below")
 
         let browse = element(app, "newTask.browseFolders")
         XCTAssertTrue(browse.waitForExistence(timeout: 10), "no Browse folders on the new task page")
+        revealAboveComposer(browse, in: app)
         browse.tap()
         XCTAssertTrue(element(app, "where.sheet").waitForExistence(timeout: 15), "the Where sheet did not open")
         let sheetOrder = element(app, "where.placeOrder")
@@ -312,13 +331,4 @@ class SegmentedSwitchBandUITests: XCTestCase {
 final class SegmentedSwitchLargeTypeUITests: SegmentedSwitchBandUITests {
     override var typeArguments: [String] { ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
     override var sizeName: String { "largest" }
-
-    /// At the largest sizes the new task sheet's composer (its Where block, the box and the pills)
-    /// fills the screen and covers the places list, its Recent | Most used and Browse folders with
-    /// it: nothing there can be reached to pick (a layout finding of its own, sent to the UI audit
-    /// on 2026-12-02). The switch's words are checked whole at this size by
-    /// WalnutSegmentedPickerFitTests.
-    override func testTheNewTaskPagesPlaceOrderTakesATapPastItsDrawing() throws {
-        throw XCTSkip("the new task sheet's composer covers its places list at the largest text sizes")
-    }
 }
