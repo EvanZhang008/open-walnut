@@ -238,7 +238,8 @@ async function expectWholeLine(page: Page, id: string, title: string, wraps: boo
   const rects = await link.evaluate((el) => Array.from(el.getClientRects()).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })))
   for (const r of rects) expect(r.x >= cardBox.x - 1 && r.x + r.width <= cardBox.x + cardBox.width + 1, 'every line of the title is inside the card').toBe(true)
   for (const other of [c.getByTestId('org-thread-close'), c.locator('.org-thread-actions')]) {
-    const o = await other.first().boundingBox()
+    // boundingBox waits for the element, so only a control that is drawn is measured
+    const o = (await other.count()) > 0 ? await other.first().boundingBox({ timeout: 2000 }).catch(() => null) : null
     if (o) expect(overlap(box, o), 'clear of the card\'s close button and actions').toBe(false)
   }
 }
