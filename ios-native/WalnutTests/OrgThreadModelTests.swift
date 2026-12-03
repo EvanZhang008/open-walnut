@@ -437,6 +437,13 @@ final class OrgThreadModelTests: XCTestCase {
         for (th, want) in cases {
             XCTAssertEqual(OrgThreadModel.group(th, inView: false, now: Self.now), want, th.id)
         }
+        // A finished result is drawn inside Done; his own move drops the server's word at once.
+        let finished = try t("i", state: "answered", extra: #","shown":false,"group":"finished""#)
+        XCTAssertTrue(OrgThreadModel.inView(finished, shared: [], now: Self.now))
+        XCTAssertFalse(OrgThreadModel.inView(OrgThreadModel.afterHisFollowUp(finished), shared: [], now: Self.now))
+        let waitingWord = try t("j", state: "pending", extra: g("working"))
+        XCTAssertNil(OrgThreadModel.optimistic(waitingWord, .edit(.snooze("2026-11-05T09:00:00Z")), now: Self.now).group)
+        XCTAssertEqual(OrgThreadModel.optimistic(waitingWord, .edit(.watch(true)), now: Self.now).group, "working")
     }
 
     /// A read of a real node's threads (saved outside the repo, never committed: it is the user's
@@ -450,6 +457,14 @@ final class OrgThreadModelTests: XCTestCase {
         let now = Date()
         let s = OrgThreadModel.sections(reply.threads, now: now)
         var checked = 0
+        // His open cards: Needs you, and Done (where the web draws a finished one too).
+        for t in s.open {
+            guard let server = t.group else { continue }
+            checked += 1
+            let phone = OrgThreadModel.group(t, inView: true, now: now)
+            XCTAssertEqual(phone == .needs ? "needs" : "read", server == "finished" ? "read" : server,
+                           "\(t.id) (\(t.state)) the phone draws it open as \(phone), the server drew \(server)")
+        }
         for (list, want) in [(s.working, "working"), (s.waiting, "waiting"), (s.known, "known")] {
             for t in list {
                 guard let server = t.group else { continue }

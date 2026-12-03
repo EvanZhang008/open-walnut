@@ -26,6 +26,13 @@ extension OrgThreadModel {
     static func optimistic(_ thread: OrgThread, _ change: OrgThreadChange, now: Date) -> OrgThread {
         var t = thread
         let at = stamp(now)
+        // The server's `group` was drawn before his move: a move that changes where the card goes
+        // reads the phone's own rule until the next read brings the server's word again. A watch,
+        // its place, or a parent moves no card, so those keep it.
+        switch change {
+        case .edit(.watch), .edit(.watchAt), .edit(.branchOf): break
+        default: t.group = nil
+        }
         switch change {
         case .followUp:
             return afterHisFollowUp(t)

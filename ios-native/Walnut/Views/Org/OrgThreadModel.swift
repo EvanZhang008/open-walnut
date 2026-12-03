@@ -174,6 +174,8 @@ enum OrgThreadModel {
         if t.closed != nil { return t }
         if ["answered", "needs", "pending"].contains(t.state) { t.state = "working" }
         t.shown = false
+        // The server's group was drawn before his message: the phone's own rule reads it until the next read.
+        t.group = nil
         // The node's move now: never counted (server thread-groups.ts threadsForHim).
         t.counted = false
         return t
@@ -183,6 +185,9 @@ enum OrgThreadModel {
     /// the node, the rule the header counts by), else this phone's port of that rule.
     static func inView(_ t: OrgThread, shared: Set<String>, now: Date) -> Bool {
         if t.closed != nil { return false }
+        // A result its agent marked done (server thread-done-kind.ts): listed under Done though it
+        // counts for nothing, so `shown` is false; the web draws it inside Done (drawnGroups).
+        if t.group == "finished" { return true }
         // A snooze that ran out since the read: the server judged it while it was put aside.
         if let s = t.snoozed, let until = WalnutTask.parseISO(s.until), until <= now {
             return shownToHim(t, shared: shared, now: now)
