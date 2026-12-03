@@ -10,10 +10,11 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { ThreadReplyEntries } from './thread-reply-entries';
-import { ThreadReplyDescription } from './thread-reply-card';
+import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
+import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { threadAnswerSource, threadSummarySource } from './thread-text-source';
 
-export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, decision }: {
+export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, decision, compact }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; holding: readonly ThreadExchange<OrgThreadMessage>[];
   /** The card view's summary when it is the description, whole (cardView with the reply option). */
   desc: SummaryLine<OrgThreadMessage> | null;
@@ -22,14 +23,20 @@ export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, l
   ackEach: boolean;
   /** The card waits on his decision. */
   decision: boolean;
+  /** Drawn compact (the card above a chat): the newest entry alone (thread-reply-entries.tsx). */
+  compact?: { onShowAll: () => void };
 }) {
   if (entries.length > 0 || holding.length > 0) {
-    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={ackEach} decision={decision} />;
+    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={ackEach} decision={decision} {...(compact ? { compact } : {})} />;
   }
   if (!desc) return null;
+  // A note the older writers left inside the description is its earlier note, folded under it (U3).
+  const { head, note } = splitEarlier(desc.text);
+  const source = desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t);
   return (<>
     {/* The reply is the card: the newer of the node's reply and its newest answer, whole, in a box of about 12 lines. */}
-    <ThreadReplyDescription text={desc.text} earlier={desc.earlier} source={desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t)} />
+    <ThreadReplyDescription text={head} source={source} />
     {desc.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
+    <PreviousSummary main={head} earlier={desc.earlier ?? note} source={source} now={now} />
   </>);
 }

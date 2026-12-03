@@ -52,13 +52,14 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Gate entries ${STAMP}`
 const shot = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/phase2`)
 const shot2 = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/round2`)
+const shotUi = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/ui-fixes`)
 const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card']
 /** The switches the server reads for the marks and the Acknowledge, held on for the spec. */
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
 let releaseServer: RestoreServerFlags | undefined
 const made: string[] = []
 const lead = { task: '', sid: '' }
-const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009' }
+const T = { five: 'th-00000000e010', work: 'th-00000000e011', pre: 'th-00000000e012', note: 'th-00000000e013', three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009' }
 const HOLD = 'Checking the farm shop\'s stock of latches now; back with it shortly.'
 const R1 = 'The north gate and the barn gate need new hinges.'
 const R2 = 'The farm shop has them; it delivers on Thursdays.'
@@ -71,6 +72,12 @@ const A3 = ['**Ordered:** ten heavy hinges and one latch, for Thursday.', '', 'E
 const GATES = 'Gates: the hinges are ordered for Thursday.'
 const PAINT = 'Paint: both green tins came this morning, and the shop kept the receipt.'
 const EARLY = 'The south field gates were found open on Monday; the hinges looked worn.'
+/** UI fixes after the proof: five answers, a card at work with two answers and a held question, a card from before the switch, an earlier note. */
+const FIVE = ['Two gates need new hinges.', 'The farm shop has them.', 'They deliver on Thursdays.', 'Ten hinges cost forty dollars.', 'Ordered for Thursday, with a latch.']
+const OLD_SUMMARY = 'Looked at the gates; the order comes next.'
+const NEWER = 'The hinges are ordered; the shop delivers Thursday morning.'
+const EARLIER_NOTE = 'The barn gate was rehung on Monday.'
+const HOLD2 = 'Asking the timber yard for a price now; back with it shortly.'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -139,6 +146,25 @@ test.beforeAll(async ({ request }) => {
         { ...m('tm-00000000e092', 66, 'Where do we get them?'), readsNothing: true, answer: { text: R2, at: at(64), part: true } },
       ],
     },
+    // Five questions, each with its own unread answer (U2: the card above the chat shows the newest first).
+    {
+      id: T.five, title: `Gate hardware ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: at(50), reply: FIVE[4], replyAt: at(50), replyIs: 'reply',
+      messages: FIVE.map((a, i) => ({ ...m(`tm-00000000e1${i}0`, 60 - i * 2, `Gate question ${i + 1}?`), readsNothing: true, answer: { text: a, at: at(59 - i * 2), part: true } })),
+    },
+    // A card at work: two answers he has not read and a third question on holding words (U1).
+    {
+      id: T.work, title: `Fence work ${STAMP}`, titled: true, state: 'working', createdAt: at(48), updatedAt: at(41), reply: HOLD2, replyAt: at(41), replyIs: 'reply',
+      messages: [
+        { ...m('tm-00000000e201', 48, 'Which posts for the fence?'), readsNothing: true, answer: { text: R1, at: at(47), part: true } },
+        { ...m('tm-00000000e202', 46, 'How far apart?'), readsNothing: true, answer: { text: R2, at: at(45), part: true } },
+        { ...m('tm-00000000e203', 42, 'Where do we buy them?'), readsNothing: true, answer: { text: HOLD2, at: at(41), part: true, interim: true } },
+      ],
+    },
+    // Written before the switch: his question, a stored description written after it (unread), then
+    // the whole answer, newer than the description (U3 a).
+    { id: T.pre, title: `Gate order before ${STAMP}`, titled: true, state: 'answered', createdAt: at(40), updatedAt: at(34), reply: OLD_SUMMARY, replyAt: at(37), messages: [m('tm-00000000e301', 38, 'Is the order in?', [NEWER, 34])] },
+    // A reply with its earlier note written into its end (U3 b).
+    { id: T.note, title: `Gate order note ${STAMP}`, titled: true, state: 'answered', createdAt: at(32), updatedAt: at(30), reply: `${NEWER}\n\n**Earlier on this card:** ${EARLIER_NOTE}`, replyAt: at(30), messages: [m('tm-00000000e401', 31, 'And the barn gate?', [NEWER, 30])] },
     { id: T.real, title: `Field gate hinges ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(89), reply: R1, replyAt: at(89), replyIs: 'reply', messages: [m('tm-00000000e071', 90, 'Which field gates need hinges?', [R1, 89])] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
@@ -267,10 +293,18 @@ test('the card above the chat draws the same entries', async ({ page }) => {
   if (await chip.isVisible().catch(() => false) && (await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
   const top = panel.getByTestId('top-thread')
   await expect(top).toHaveAttribute('data-thread-id', /th-/, { timeout: 30_000 })
-  for (let i = 0; i < 10 && (await top.getAttribute('data-thread-id')) !== T.three; i++) await top.getByTestId('top-thread-next').click()
-  await expect(top).toHaveAttribute('data-thread-id', T.three)
+  for (let i = 0; i < 14 && (await top.getAttribute('data-thread-id')) !== T.five; i++) await top.getByTestId('top-thread-next').click()
+  await expect(top).toHaveAttribute('data-thread-id', T.five)
   const card = top.getByTestId('org-thread')
-  await expect(entriesOf(card)).toHaveCount(3)
+  // U2: compact, the newest unread entry alone, under one quiet line for the four others.
+  await expect(entriesOf(card)).toHaveCount(1)
+  await expect(entriesOf(card).nth(0)).toHaveAttribute('data-entry', 'tm-00000000e140')
+  await expect(entriesOf(card).nth(0).getByTestId('org-thread-reply')).toHaveText(FIVE[4])
+  const others = card.getByTestId('org-thread-earlier-answers')
+  await expect(others).toHaveText('4 earlier answers')
+  expect((await others.boundingBox())!.y).toBeLessThan((await entriesOf(card).nth(0).boundingBox())!.y)
+  await card.scrollIntoViewIfNeeded()
+  await shotUi(top, 'compact-top-five')
   // The list gives way inside the top, scrolling itself; the chat's room is kept.
   const fit = await top.evaluate((el) => ({ runsOver: el.scrollHeight > el.clientHeight + 1, list: getComputedStyle(el.querySelector('[data-testid="org-thread-entries"]')!).overflowY }))
   expect(fit.runsOver).toBe(false)
@@ -280,7 +314,7 @@ test('the card above the chat draws the same entries', async ({ page }) => {
   // fades there and the bar offers Show all.
   for (const width of [1440, 1100, 800]) {
     await page.setViewportSize({ width, height: 900 })
-    await expect(entriesOf(card)).toHaveCount(3)
+    await expect(entriesOf(card)).toHaveCount(1)
     await expect.poll(() => top.evaluate((el) => {
       const cut: string[] = []
       for (const b of el.querySelectorAll<HTMLElement>('button')) {
@@ -308,12 +342,19 @@ test('the card above the chat draws the same entries', async ({ page }) => {
     await shot2(top, `chat-top-entries-${width}`)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
+  // The line opens the card whole, its five entries in asking order.
+  await others.click()
+  const whole = page.locator(`[data-testid="org-thread"][data-thread-id="${T.five}"]:not([data-copy])`).filter({ hasNot: page.getByTestId('org-thread-earlier-answers') })
+  await expect(whole.first()).toBeVisible({ timeout: 15_000 })
+  await expect.poll(() => entriesOf(whole.first()).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(FIVE.map((_, i) => `tm-00000000e1${i}0`))
 })
 
 test('Acknowledge on the middle entry: it goes under Earlier, the others stay, nothing above moves; then Acknowledge all', async ({ page, request }) => {
   const rail = await openLead(page)
   const card = cardIn(rail, T.three)
   await expect(entriesOf(card)).toHaveCount(3, { timeout: 30_000 })
+  // Measured once the card's head is whole (its latest line drawn), not while it still settles.
+  await expect(card.getByTestId('org-thread-latest')).toBeVisible()
   await card.scrollIntoViewIfNeeded()
   // In the card: the rail itself may scroll back when the card at its end grows shorter.
   const inCard = async () => Math.round((await entriesOf(card).nth(0).boundingBox())!.y - (await card.boundingBox())!.y)
@@ -381,8 +422,11 @@ test('a holding part is no answer: its question still waits on a card at work an
   await expect(hold.getByTestId('org-thread-message')).toContainText('Does the shop have one?')
   await expect(hold.getByTestId('org-thread-reply')).toHaveText(HOLD)
   await expect(hold).toContainText('working on it')
-  // A card still at work has Follow up alone: no Acknowledge on it, its overdue line says what waits.
-  await expect(card.getByRole('button', { name: /Acknowledge/ })).toHaveCount(0)
+  // A card still at work: no Acknowledge of the card; the answer he has not read has its own (U1),
+  // and the held question's row says it still waits.
+  await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
+  await expect(entriesOf(card).nth(0).getByTestId('org-thread-entry-ack')).toHaveCount(1)
+  await expect(hold.getByTestId('org-thread-entry-waits')).toHaveText('Still waiting for its answer')
   await expect(card.getByTestId('org-thread-overdue')).toContainText('still waits')
   // Neither is folded under Earlier: both are drawn.
   await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
@@ -416,6 +460,68 @@ test('a holding part is no answer: its question still waits on a card at work an
   await expect.poll(async () => { const x = ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; state: string; closed?: unknown }>).find((y) => y.id === T.heldDone); return x ? { state: x.state, closed: x.closed ?? null } : null }, { timeout: 15_000 }).toEqual({ state: 'working', closed: null })
   await done.scrollIntoViewIfNeeded()
   await shot2(done, 'holding-part-answered-acknowledged')
+})
+
+test('after the proof: every unread answer reads on its own, the node is named once, what came before folds under the answer', async ({ page }) => {
+  const rail = await openLead(page)
+  // U1: a card at work with two unread answers and a held question.
+  const work = cardIn(rail, T.work)
+  // A card at work sits in its own folded line until opened ("N in progress, nothing for you").
+  await expect(rail.getByRole('button', { name: /in progress/ })).toBeVisible({ timeout: 30_000 })
+  if (!(await work.isVisible())) await rail.getByRole('button', { name: /in progress/ }).click()
+  await expect(work).toBeVisible({ timeout: 30_000 })
+  await expect(entriesOf(work)).toHaveCount(2)
+  await expect(work.getByTestId('org-thread-entry-ack')).toHaveCount(2)
+  await expect(work.getByTestId('org-thread-ack')).toHaveCount(0)
+  await expect(work.getByTestId('org-thread-entry-holding').getByTestId('org-thread-entry-waits')).toHaveText('Still waiting for its answer')
+  // U4: no entry footer names the node; the card says who it is from.
+  for (const f of await work.locator('.org-thread-entry-by').allTextContents()) expect(f).not.toContain(PROJECT)
+  await work.scrollIntoViewIfNeeded()
+  await shotUi(work, 'working-two-unread-held')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
+  await shotUi(work, 'working-two-unread-held-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // U4: the entries' Acknowledge line up on one edge at each width.
+  for (const width of [1440, 1100, 800]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(async () => new Set(await work.getByTestId('org-thread-entry-ack').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)))).size, { message: `${width} wide` }).toBe(1)
+    await work.scrollIntoViewIfNeeded()
+    if (width !== 1440) await shotUi(work, `working-two-unread-held-${width}`)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  // His Acknowledge of one answer reads it and changes nothing else.
+  await entriesOf(work).nth(0).getByTestId('org-thread-entry-ack').click()
+  await expect(entriesOf(work)).toHaveCount(1)
+  await expect.poll(async () => {
+    const x = ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; state: string; closed?: unknown; messages: Array<{ readAt?: string; answer?: { interim?: boolean } }> }>).find((y) => y.id === T.work)
+    return x ? { state: x.state, closed: x.closed ?? null, read: x.messages.map((m) => !!m.readAt), held: !!x.messages[2]?.answer?.interim } : null
+  }, { timeout: 15_000 }).toEqual({ state: 'working', closed: null, read: [true, false, false], held: true })
+
+  // U3 a: a card written before the switch, its stored description older than the answer.
+  const pre = cardIn(rail, T.pre)
+  await expect(entriesOf(pre)).toHaveCount(1)
+  await expect(entriesOf(pre).nth(0).getByTestId('org-thread-reply')).toHaveText(NEWER)
+  const toggle = pre.getByTestId('org-thread-previous-toggle')
+  await expect(toggle).toHaveText('Previous summary')
+  await expect(pre.getByTestId('org-thread-previous-text')).toHaveCount(0)
+  expect((await toggle.boundingBox())!.y).toBeGreaterThan((await pre.locator('.org-thread-entry-meta').first().boundingBox())!.y)
+  await pre.scrollIntoViewIfNeeded()
+  await shotUi(pre, 'before-switch-previous-folded')
+  await toggle.click()
+  await expect(pre.getByTestId('org-thread-previous-text')).toContainText(OLD_SUMMARY)
+  await shotUi(pre, 'before-switch-previous-opened')
+
+  // U3 b: a reply with its earlier note: folded under the answer's footer, never running on from it.
+  const note = cardIn(rail, T.note)
+  await expect(entriesOf(note)).toHaveCount(1)
+  await expect(entriesOf(note).nth(0).getByTestId('org-thread-reply')).toHaveText(NEWER)
+  await expect(note.getByTestId('org-thread-earlier')).toHaveCount(0)
+  await note.scrollIntoViewIfNeeded()
+  await shotUi(note, 'earlier-note-folded')
+  await note.getByTestId('org-thread-previous-toggle').click()
+  await expect(note.getByTestId('org-thread-earlier')).toHaveText(`Earlier on this card: ${EARLIER_NOTE}`)
+  await shotUi(note, 'earlier-note-opened')
 })
 
 test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {

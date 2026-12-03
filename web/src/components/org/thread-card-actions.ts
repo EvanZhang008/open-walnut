@@ -15,6 +15,11 @@
  *   Needs you                     its answer row: options or box, Snooze (one card off: Acknowledge, Follow up)
  *   To review / Done (answered)   Acknowledge, Follow up
  *   Closed                        Reopen
+ *
+ * threads_reply_is_card (UI fixes after the proof, U1): an unread answer drawn as its own entry
+ * reads on its own in every open state (entryAcks), its key beside that answer. The card's own
+ * Acknowledge (and "Acknowledge all · N") stays only on a card whose result is in, as the user set
+ * it: a card still at work keeps Follow up alone among the card's keys.
  */
 export interface CardKeysInput { closed?: unknown; state: string }
 
@@ -25,4 +30,13 @@ export interface CardKeysInput { closed?: unknown; state: string }
  */
 export function showsAcknowledge(t: CardKeysInput): boolean {
   return !t.closed && (t.state === 'answered' || t.state === 'needs');
+}
+
+/**
+ * Each entry of an open card has its own Acknowledge (threads_reply_is_card, U1) unless the card's
+ * own key reads it alone: several entries, a decision waiting on him, a question on holding words
+ * beside it, or a card still at work (no Acknowledge of its own). Pure.
+ */
+export function entryAcks(t: CardKeysInput, x: { entries: number; holding: number; needs: boolean }): boolean {
+  return !t.closed && (x.entries > 1 || x.needs || x.holding > 0 || !showsAcknowledge(t));
 }

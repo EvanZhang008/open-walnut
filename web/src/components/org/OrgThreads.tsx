@@ -80,7 +80,7 @@ import { ThreadState } from './ThreadState';
 import { ThreadIdMark } from './ThreadIdMark';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { inPendingTriage, noteInTriage, triageMergeEnds, wasInTriage } from './thread-triage';
-import { showsAcknowledge } from './thread-card-actions';
+import { entryAcks, showsAcknowledge } from './thread-card-actions';
 import { ThreadTriageGroup } from './ThreadTriageGroup';
 import { TopicThreadBadge } from '@/components/topics/TopicThreadBadge';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
@@ -215,7 +215,7 @@ function Exchange({ x, t, name, state, now, shared, description }: { x: ThreadEx
 /** A held ask drawn outside the Threads view (ThreadAskCard): its answer predicted on the click, and the list's own tools left of its Snooze. */
 export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode }
 
-function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot }: {
+function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, compact }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined;
   state: OrgThreadsState; onFollowUp: Props['onFollowUp']; name: string; now: number;
@@ -232,6 +232,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   /** Its × folds it to one line in this list (thread-fold.tsx); off where its room folds as a whole (the top of a chat). */
   foldable: boolean;
   askSlot?: HeldAskSlot;
+  /** Drawn compact above a chat: the newest entry alone (thread-reply-entries.tsx). */
+  compact?: { onShowAll: () => void };
 }) {
   /** The whole conversation shown, in place of what the card keeps. */
   const [open, setOpen] = useState(false);
@@ -390,7 +392,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {replyCard && hisFirst && !asked && !held && !known && <ThreadYouAsked ask={hisFirst} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {replyCard && (drawn || (desc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries, or its description.
-        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entries.length > 1 || needs || holding.length > 0} decision={needs} />
+        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} decision={needs} {...(compact ? { compact } : {})} />
       ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
@@ -480,7 +482,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
 /** One thread of his list as every surface draws it: a thread of a task below is the ask card
  *  (PoppedThreadCard), the node's own the thread card. The Threads view and the top of the chat
  *  (TopThread) both draw through this, so one thread reads the same in both. */
-export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot }: {
+export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot, compact }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined; state: OrgThreadsState; onFollowUp: Props['onFollowUp']; name: string; now: number; snoozed: boolean;
   /** A chat message's thread line just opened it (thread-focus.ts). */
@@ -495,6 +497,8 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   foldable?: boolean;
   /** Drawn as a task's held ask outside its Threads (ThreadAskCard). */
   askSlot?: HeldAskSlot;
+  /** Drawn compact above a chat (TopThread): the newest entry alone, and a line that opens the card whole. */
+  compact?: { onShowAll: () => void };
 }) {
   // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
   const cardId = useId();
@@ -505,7 +509,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
     <ThreadCardId.Provider value={cardId}>
       {t.owner && owner
         ? <PoppedThreadCard node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
-        : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} />}
+        : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} />}
     </ThreadCardId.Provider>
   );
 }

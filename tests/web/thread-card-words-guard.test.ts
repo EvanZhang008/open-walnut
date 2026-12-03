@@ -242,30 +242,32 @@ describe('thread card words', () => {
     expect(entries).not.toMatch(/state\.update\(|patchOrgThread\(/)
   })
 
-  it('the earlier note sits under the reply box, outside it, at every mount, never cut', () => {
+  it('what the card said before an answer (the earlier note, an older description) folds under the answer\'s footer, at every mount, never cut (U3)', () => {
     const box = read(path.join(ORG, 'thread-reply-card.tsx'))
-    const fn = box.slice(box.indexOf('export function ThreadReplyDescription'), box.indexOf('\n}\n', box.indexOf('export function ThreadReplyDescription')))
-    // Drawn by the box's own component, after the box closes (its own block, not a child of it).
-    const opens = fn.indexOf('className={`org-thread-desc')
-    const note = fn.indexOf('className="org-thread-earlier"')
-    expect(opens).toBeGreaterThan(0)
-    expect(note, 'ThreadReplyDescription draws the earlier note').toBeGreaterThan(opens)
-    let depth = 0
-    let closed = -1
-    for (const m of fn.slice(opens).matchAll(/<div\b|<\/div>/g)) {
-      depth += m[0] === '</div>' ? -1 : 1
-      if (depth === 0) { closed = opens + m.index! ; break }
-    }
-    expect(closed, 'the box closes before the note opens').toBeGreaterThan(opens)
-    expect(note, 'the note is outside the box').toBeGreaterThan(closed)
+    const fnOf = (name: string) => { const at = box.indexOf(`export function ${name}`); return box.slice(at, box.indexOf('\n}\n', at)) }
+    // The reply box draws no note: never between an answer and its footer.
+    expect(fnOf('ThreadReplyDescription')).not.toMatch(/org-thread-earlier/)
+    // One fold draws both, closed by default, under its own named line.
+    const fold = fnOf('PreviousSummary')
+    expect(fold).toMatch(/useState\(false\)/)
+    expect(fold).toMatch(/>Previous summary<\/DisclosureButton>/)
+    expect(fold).toMatch(/open && note &&[\s\S]*className="org-thread-earlier"/)
     // Its head is the server's own label (thread-reply-view.ts EARLIER_LABEL), never words of its own.
     expect(read(path.join(ORG, 'thread-reply-card-model.ts'))).toMatch(/earlierHeadFor\(/)
     expect(box).not.toMatch(/Earlier on this card/)
-    // Every mount hands it the note.
+    // An entry draws it after its footer (the meta line), never before.
+    const entries = read(path.join(ORG, 'thread-reply-entries.tsx'))
+    const meta = entries.lastIndexOf('className="org-thread-entry-meta"')
+    const prev = entries.indexOf('<PreviousSummary', meta)
+    expect(meta).toBeGreaterThan(0)
+    expect(prev, 'an entry draws its previous summary after its footer').toBeGreaterThan(meta)
+    expect(entries).toMatch(/previous: e\.previous/)
+    expect(entries).toMatch(/earlier: e\.earlier/)
+    // Every file that mounts the reply box for an answer or a description mounts the fold too.
     for (const file of walkTsx(WEB)) {
-      for (const t of tags(read(file), 'ThreadReplyDescription')) {
-        expect(t.text, `${path.relative(WEB, file)}:${t.line} mounts the reply box without its earlier note`).toMatch(/\bearlier=\{/)
-      }
+      const src = read(file)
+      if (file.endsWith('thread-reply-card.tsx') || !tags(src, 'ThreadReplyDescription').length) continue
+      expect(src, `${path.relative(WEB, file)} mounts the reply box without the previous summary`).toMatch(/<PreviousSummary\b/)
     }
     // No stylesheet cuts it.
     for (const f of fs.readdirSync(path.join(WEB, 'styles')).filter((x) => x.endsWith('.css'))) {

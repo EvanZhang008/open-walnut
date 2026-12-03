@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { showsAcknowledge } from '../../web/src/components/org/thread-card-actions.js'
+import { entryAcks, showsAcknowledge } from '../../web/src/components/org/thread-card-actions.js'
 
 const STATES = ['new', 'working', 'pending', 'needs', 'answered'] as const
 
@@ -22,6 +22,25 @@ describe('Acknowledge is only on a card whose result is in', () => {
   })
   it('a state Walnut adds later is not acknowledgeable until it says so here', () => {
     expect(showsAcknowledge({ state: 'some-new-state' })).toBe(false)
+  })
+})
+
+describe('an unread answer drawn as its own entry reads on its own in every open state (threads_reply_is_card, U1)', () => {
+  const one = { entries: 1, holding: 0, needs: false }
+  it.each(STATES)('an open card in state %s', (state) => {
+    // One entry on a card whose result is in: the card's own Acknowledge reads it; anywhere else its own key.
+    expect(entryAcks({ state }, one)).toBe(!(state === 'answered' || state === 'needs'))
+    expect(entryAcks({ state }, { ...one, entries: 2 })).toBe(true)
+    expect(entryAcks({ state }, { ...one, holding: 1 })).toBe(true)
+  })
+  it('a closed card has none', () => {
+    for (const state of STATES) expect(entryAcks({ state, closed: { how: 'acked' } }, { entries: 3, holding: 1, needs: false })).toBe(false)
+  })
+  it('every mount of the entries takes the rule', () => {
+    const org = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/OrgThreads.tsx'), 'utf8')
+    expect(org).toMatch(/ackEach=\{entryAcks\(t, /)
+    const popped = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/PoppedThreadCard.tsx'), 'utf8')
+    expect(popped).toMatch(/ackEach=\{false\}/)
   })
 })
 
@@ -41,6 +60,8 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (!/>Acknowledge<\/button>/.test(line)) return
         // The gate is on the same line (the JSX condition in front of the button).
         if (/showsAcknowledge\(t\)/.test(line) || /group === 'read'/.test(line)) return
+        // An entry's own key (threads_reply_is_card, U1): gated by entryAcks, its caller's ackEach.
+        if (file.endsWith('thread-reply-entries.tsx') && /\{entryAck && <button/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1}`)
       })
     }

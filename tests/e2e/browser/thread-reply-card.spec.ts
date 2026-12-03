@@ -182,7 +182,11 @@ test('the card with the reply as its description: two titles, You asked, the cla
   expect(n).toBe(Math.ceil((cut.sh - cut.ch) / cut.line))
   // The answer that is the description is not listed again.
   await expect(card.getByTestId('org-thread-unread-toggle')).toHaveCount(0)
-  // The earlier note: once, under the box and outside it, in sight while the box is cut.
+  // The earlier note: under its own folded line after the answer (UI fixes U3), closed; opened, once,
+  // outside the box, in sight while the box is cut.
+  await expect(card.getByTestId('org-thread-earlier')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-previous-toggle')).toHaveText('Previous summary')
+  await card.getByTestId('org-thread-previous-toggle').click()
   const note = card.getByTestId('org-thread-earlier')
   await expect(note).toHaveCount(1)
   await expect(note).toHaveText(`Earlier on this card: ${EARLIER}`)
@@ -349,6 +353,7 @@ test('Threads only shows the same card', async ({ page, request }) => {
     await expect(card.getByTestId('org-thread-latest')).toHaveText(LATEST)
     await expect(card.getByTestId('org-thread-asked')).toContainText('You asked')
     await expect(card.getByTestId('org-thread-desc')).toHaveClass(/is-folded/)
+    await card.getByTestId('org-thread-previous-toggle').click()
     await expect(card.getByTestId('org-thread-earlier')).toHaveText(`Earlier on this card: ${EARLIER}`)
     await card.getByTestId('org-thread-desc-more').scrollIntoViewIfNeeded()
     const before = await actionsAt(card)
@@ -417,10 +422,12 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   expect(before.box).toBeGreaterThan(40)
   // The earlier note under the box, never behind Show all: with the card's entries (phase 2) the
   // top's room scrolls the entries' list, and the note is in it, under the cut box.
+  await card.getByTestId('org-thread-previous-toggle').click()
   const note = card.getByTestId('org-thread-earlier')
   await expect(note).toHaveText(`Earlier on this card: ${EARLIER}`)
   await note.scrollIntoViewIfNeeded()
-  await expect(note).toBeInViewport({ ratio: 1 })
+  // Opened, it is in the list's own scroll under the answer (the top's room may hold less than all of it).
+  await expect(note).toBeInViewport()
   const underBox = async () => Math.round((await note.boundingBox())!.y - (await desc.boundingBox())!.y)
   const noteAt = await underBox()
   await shot(panel.getByTestId('top-thread'), 'chat-top-clamped')

@@ -218,7 +218,8 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
       </div>
       <ul className="org-thread-list top-thread-list" data-testid="top-thread-list">
         <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
-          name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} {...(readWhole ? { onReadWhole: readWhole } : {})} />
+          name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} {...(readWhole ? { onReadWhole: readWhole } : {})}
+          compact={{ onShowAll: readWhole ?? (() => openThread(task.id, t.id)) }} />
       </ul>
     </div>
   );

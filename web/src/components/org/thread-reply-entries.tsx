@@ -6,29 +6,35 @@
  *
  *   an exchange entry   his words as the conversation draws them (number, the Follow up mark, Split
  *                       out), then the answer in the reply box (thread-reply-card.tsx: about 12
- *                       lines, Show all), then one quiet line: who and when, and its own Acknowledge
+ *                       lines, Show all), then one quiet line: when, and its own Acknowledge (the
+ *                       node is named once, by the card, never in each entry: U4), then what the
+ *                       card said before it folded under "Previous summary" (U3)
  *   a node entry        the node's first post or a summary it wrote with no message of his: the same
  *                       box under a quiet head ("<node> opened this", "<node>'s update", and
  *                       "<node> asks" over the question of a decision waiting on him)
  *   a holding row       his message whose answer is only holding words (a part from a line still at
  *                       work: thread-view.ts isInterim): his words, the holding words in the box,
- *                       "<node> · working on it"; no Acknowledge of its own and not counted in
- *                       "Acknowledge all · N"
+ *                       "Still waiting for its answer · working on it"; no Acknowledge of its own
+ *                       and not counted in "Acknowledge all · N"
  *
- * Each entry has its own quiet Acknowledge while more than one is drawn, or while the card waits on
- * his decision (whose own answer row has no Acknowledge): it reads that one answer (the thread's
+ * Each entry has its own quiet Acknowledge whenever the card is open and the card's own key does not
+ * already read it alone (`ackEach`, thread-card-actions.ts entryAcks): with more than one drawn,
+ * while the card waits on his decision, beside a question on holding words, and on a card still
+ * at work, whose card has no Acknowledge (U1). It reads that one answer (the thread's
  * `ack_answer`) through the card's one leave path (useLeaveCard.ts), and the entry goes to the
  * conversation's Earlier fold in place; the card's own Acknowledge reads "Acknowledge all" then. A
  * node entry has no message to name, so the card's Acknowledge takes it. Mounted by OrgThreads.tsx
  * only with the switch in force; the message row is the conversation's own (ThreadMessageRow).
+ *
+ * Compact (the card above a chat, `compact`): only the newest entry, under one quiet line for the
+ * others ("N earlier answers") that opens the card whole, where they are in asking order (U2).
  */
 import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { clockTime, fullTime, pointInTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
-import { ThreadReplyDescription } from './thread-reply-card';
-import { showsAcknowledge } from './thread-card-actions';
+import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
 import { Words } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import '@/styles/thread-reply-entries.css';
@@ -91,7 +97,7 @@ function rowsOf(entries: readonly CardEntry<OrgThreadMessage>[], holding: readon
   return rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r.at && b.r.at && a.r.at !== b.r.at ? a.r.at.localeCompare(b.r.at) : a.i - b.i)).map(({ r }) => r);
 }
 
-export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, decision }: {
+export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, decision, compact }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   /** His messages whose answer is only holding words (card view `waiting`, thread-view.ts isInterim). */
   holding?: readonly ThreadExchange<OrgThreadMessage>[];
@@ -99,39 +105,51 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   ackEach: boolean;
   /** The card waits on his decision: the entry holding its question is answered by its choices, not acknowledged. */
   decision: boolean;
+  /** Drawn compact (the card above a chat): the newest entry alone, and a line that opens the card whole. */
+  compact?: { onShowAll: () => void };
 }) {
-  return (
+  const newestOnly = !!compact && entries.length > 1;
+  const rows = newestOnly ? rowsOf(entries.slice(-1), []) : rowsOf(entries, holding);
+  const others = entries.length - 1;
+  return (<>
+    {newestOnly && (
+      <button type="button" className="btn btn-link btn-sm org-thread-earlier-answers" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" onClick={compact!.onShowAll}>
+        {others} earlier {others === 1 ? 'answer' : 'answers'}
+      </button>
+    )}
     <ol className="org-thread-entries" data-testid="org-thread-entries">
-      {rowsOf(entries, holding).map((row) => {
+      {rows.map((row) => {
         if ('holding' in row) {
           const h = row.holding;
           return (
             <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
-              {/* Holding words replace no result he read: no earlier note goes with them (the card's goes with an entry). */}
-              <ThreadReplyDescription text={h.answer!.text.trim()} earlier={undefined} source={threadAnswerSource(h.answer!)} />
+              {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
+              <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
               <div className="org-thread-entry-meta">
-                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{name} · working on it · {when(h.answer!.at, now)}</span>
+                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span> · working on it · {when(h.answer!.at, now)}</span>
               </div>
             </li>
           );
         }
         const e = row.entry;
-        const ack = ackEach && !!e.ackId && !(decision && e.described);
+        const entryAck = ackEach && !!e.ackId && !(decision && e.described) && !t.closed;
         return (
           <li key={e.key} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key}>
             {e.kind === 'exchange'
               ? e.exchange!.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={e.exchange!.n + i} t={t} state={state} />)
               : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{headOf(e, t, name, decision)}</div>}
-            <ThreadReplyDescription text={e.text} earlier={e.earlier} source={sourceOf(e, t)} />
+            <ThreadReplyDescription text={e.text} source={sourceOf(e, t)} />
             <div className="org-thread-entry-meta">
-              <span className="org-thread-entry-by" title={e.at ? fullTime(e.at) : undefined}>{name}{e.at ? ` · ${when(e.at, now)}` : ''}</span>
-              {/* Only on a card whose result is in (thread-card-actions.ts): a card still at work has Follow up alone. */}
-              {ack && showsAcknowledge(t) && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ackSeenOfEntry(e)] })}>Acknowledge</button>}
+              {e.at && <span className="org-thread-entry-by" title={fullTime(e.at)}>{when(e.at, now)}</span>}
+              {/* An unread answer reads on its own whatever the card's state (U1): its Acknowledge reads it and changes nothing else. */}
+              {entryAck && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ackSeenOfEntry(e)] })}>Acknowledge</button>}
             </div>
+            {/* What the card said before this answer: after its footer, folded (U3). */}
+            <PreviousSummary main={e.text} {...(e.previous ? { previous: e.previous } : {})} {...(e.earlier ? { earlier: e.earlier } : {})} source={sourceOf(e, t)} now={now} />
           </li>
         );
       })}
     </ol>
-  );
+  </>);
 }

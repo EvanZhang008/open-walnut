@@ -12,7 +12,13 @@
  *    messages) the entry is that exchange, with the description's words: never a block of its own;
  *  - the node's first post (the opener), while unread;
  *  - the stored description, while unread, when it is no exchange's answer (a summary a
- *    thread_update wrote): a node entry at the time it was written.
+ *    thread_update wrote) and is newer than every answer drawn: a node entry at the time it was
+ *    written, the node's news. One OLDER than the newest answer drawn is what the card said before
+ *    that answer: it goes with the newest answer as its previous summary (`previous`), folded under
+ *    the answer's footer, never a second current reply (UI fixes after the proof, U3).
+ * The earlier note a description keeps (`replyEarlier`, or written into its end by the older
+ * writers: thread-reply-view.ts splitEarlier) goes with its entry as `earlier`, drawn folded under
+ * the entry's footer too, never between an answer and its footer.
  * No entry hides another: no summary supersedes an earlier unread answer. A whole reply that spoke for
  * this and another thread (`shared`) stays off the card, as before, unless the description is its part.
  * His messages still waiting for an answer are the card view's `waiting`, as before, and so is one
@@ -23,7 +29,7 @@
  * summary, unread and waiting, whose meaning is unchanged.
  */
 import type { ThreadExchange, ViewMessage } from './thread-view.js';
-import { answerIsDescription, flat } from './thread-reply-view.js';
+import { answerIsDescription, flat, splitEarlier } from './thread-reply-view.js';
 import { isInterim } from './thread-answer-facts.js';
 
 export interface CardEntry<M extends ViewMessage = ViewMessage> {
@@ -40,6 +46,8 @@ export interface CardEntry<M extends ViewMessage = ViewMessage> {
   described?: true;
   /** The result the description replaced while he had not seen it (thread-reply-view.ts earlierNoteOf), when no entry holds it. */
   earlier?: string;
+  /** The stored description older than this answer, the newest drawn: what the card said before it (U3). */
+  previous?: { text: string; at: string };
   /** The message to acknowledge this entry by (the thread's `ack_answer`); none on a node entry. */
   ackId?: string;
 }
@@ -71,7 +79,9 @@ export { heldOpen, isInterim } from './thread-answer-facts.js';
 
 /** The card's unread entries, oldest first. Pure. */
 export function cardEntriesOf<M extends ViewMessage>(x: EntriesInput<M>): CardEntry<M>[] {
-  const { exchanges, shared, description, isReply } = x;
+  const { exchanges, shared, isReply } = x;
+  // A note the older writers left inside the description is its earlier note, never its words.
+  const { head: description, note: inlineNote } = splitEarlier(x.description);
   // The exchange whose answer the description is: the newest one.
   const host = description ? [...exchanges].reverse().find((e) => !!e.answer && answerIsDescription(e.answer.text, description, isReply)) : undefined;
   const out: CardEntry<M>[] = [];
@@ -91,14 +101,17 @@ export function cardEntriesOf<M extends ViewMessage>(x: EntriesInput<M>): CardEn
       ...(part ? { described: true as const } : {}), ...(ackId ? { ackId } : {}),
     });
   }
-  // A description no exchange answered (a thread_update's summary): its own entry, while unread.
+  // A description no exchange answered (a thread_update's summary), while unread: its own entry when
+  // it is newer than every answer drawn; older, the newest answer's previous summary.
   if (description && !host && x.descriptionUnread) {
-    out.push({ key: 'description', kind: 'description', text: description, at: x.describedAt ?? '', described: true });
+    const newest = out.filter((e) => e.kind === 'exchange').reduce<CardEntry<M> | undefined>((a, e) => (!a || e.at > a.at ? e : a), undefined);
+    if (newest && x.describedAt && x.describedAt < newest.at) newest.previous = { text: description, at: x.describedAt };
+    else out.push({ key: 'description', kind: 'description', text: description, at: x.describedAt ?? '', described: true });
   }
   // The earlier note goes with the description's entry, unless an entry already says it.
-  const earlier = x.earlier?.trim();
+  const earlier = (x.earlier ?? inlineNote)?.trim();
   if (earlier && !out.some((e) => answerIsDescription(e.text, earlier, true))) {
-    const owner = out.find((e) => e.kind === 'description' || (e.exchange && e.exchange === host));
+    const owner = out.find((e) => e.kind === 'description' || (e.exchange && e.exchange === host)) ?? out.find((e) => e.previous);
     if (owner) owner.earlier = earlier;
   }
   // Oldest first; an entry with no time keeps its place.

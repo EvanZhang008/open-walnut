@@ -41,6 +41,21 @@ export const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 export const EARLIER_LABEL = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a**' } as const;
 /** The label in the card's own language. Pure. */
 export const earlierHeadFor = (main: string, before: string): string => (/[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_LABEL.zh : EARLIER_LABEL.en);
+/** The note an earlier write left at a summary's end, either language, to the end (the one pattern: thread-one-matter.ts reads it too). */
+export const EARLIER_NOTE = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* [\s\S]*$/;
+/** Every earlier note's head in a summary (a note may hold an older one). */
+export const EARLIER_HEADS = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* /g;
+/**
+ * A summary as its own words and the earlier note written into its end (a card written by the
+ * older writers keeps the note inside `reply`): `note` its words, the heads taken off; none when it
+ * holds no note. Pure.
+ */
+export function splitEarlier(summary: string): { head: string; note?: string } {
+  const m = EARLIER_NOTE.exec(summary);
+  if (!m) return { head: summary.trim() };
+  const note = m[0].replace(EARLIER_HEADS, '\n\n').trim();
+  return { head: summary.slice(0, m.index).trim(), ...(note ? { note } : {}) };
+}
 
 /**
  * A short digest of `reply` (FNV-1a over its UTF-16 units, 8 hex digits). The whole and the earlier

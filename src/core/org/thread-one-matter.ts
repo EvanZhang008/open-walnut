@@ -19,7 +19,7 @@
  * No store import here: the model and the stores import this.
  */
 import { experimentCache } from '../experimental-cache.js';
-import { earlierHeadFor } from './thread-reply-view.js';
+import { EARLIER_HEADS, EARLIER_NOTE, earlierHeadFor } from './thread-reply-view.js';
 import { liveHeld } from './held-thread-model.js';
 import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
@@ -129,12 +129,10 @@ export function takesNewCard(
 
 /** How much of an earlier result rides under a new summary. */
 export const EARLIER_MAX = 400;
-/** The note an earlier write left at the summary's end: the next one replaces it (a card is no log of its thread). */
-const EARLIER_NOTE = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* [\s\S]*$/;
+// The note an earlier write left at the summary's end (the next one replaces it: a card is no log of
+// its thread), and its heads: one pattern, in thread-reply-view.ts.
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
-/** Every earlier note's head in a summary (the note runs from the first one to the end). */
-const EARLIER_HEADS = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* /g;
 
 /**
  * All of a summary as one block: its earlier note's words kept as paragraphs under it, the note's
