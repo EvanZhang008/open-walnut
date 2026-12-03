@@ -8,6 +8,9 @@
  *     the page header still counts the team's tasks.
  *  3. The working task parks (a real write): its card moves to Waiting with no reload.
  *  4. The parked task starts working again: its card moves back with no reload.
+ *  5. A thread that says working and is with two tasks sits under Waiting while both are parked, moves
+ *     to Working when one starts and back when it parks (a node's word goes stale), no reload; the header
+ *     pills say they count tasks.
  * Pictured at 1440x900. The fixture server is shared with specs running in other workers: this file makes
  * its own project and tasks, and pins its three switches on its own pages (page-flags.ts), because they
  * only choose what the page draws. Written to the server, brief_off and threads_one_card took the flat
@@ -24,7 +27,7 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `At work ${STAMP}`
 const made: string[] = []
-const ids = { lead: '', busy: '', parked: '' }
+const ids = { lead: '', busy: '', parked: '', first: '', second: '' }
 const SHOTS = process.env.WORKING_BY_TASK_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/proof/working-by-task`
 
 test.describe.configure({ mode: 'serial' })
@@ -112,6 +115,14 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
+/** The lead's threads file, replaced: the threads the next test draws. */
+function writeThreads(home: string, threads: unknown[]): void {
+  const dir = `${home}/org/threads`
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(`${dir}/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads }))
+}
+let walnutHome = ''
+
 test.beforeAll(async ({ request }) => {
   test.setTimeout(150_000)
   for (const [key, title] of [['busy', `Water the beds ${STAMP}`], ['parked', `Order the compost ${STAMP}`]] as const) {
@@ -122,13 +133,11 @@ test.beforeAll(async ({ request }) => {
   made.push(ids.lead)
   const fixture = await discoverBrowserFixture(TEST_PORT)
   fixtureRoot = fixture.fixtureRoot
-  const { walnutHome } = fixture
-  const dir = `${walnutHome}/org/threads`
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(`${dir}/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [
+  walnutHome = fixture.walnutHome
+  writeThreads(walnutHome, [
     handed(1, 'Water the front beds', ids.busy),
     handed(2, 'Order the compost', ids.parked),
-  ] }))
+  ])
   await setTask(request, ids.busy, 'working')
   await setTask(request, ids.parked, 'waiting')
 })
@@ -164,8 +173,8 @@ test('switch on: the thread of the working task is Working, the parked one stays
   await expect(cardOf(page, 1).getByTestId('org-thread-state')).toHaveText('Working')
   await expect(cardOf(page, 2).getByTestId('org-thread-state')).toHaveText('Waiting')
   // The header counts the team's tasks, not threads, and is unchanged.
-  await expect(page.getByTestId('org-detail-counts')).toContainText('1 working')
-  await expect(page.getByTestId('org-detail-counts')).toContainText('1 waiting')
+  await expect(page.getByTestId('org-detail-counts')).toContainText('1 task working')
+  await expect(page.getByTestId('org-detail-counts')).toContainText('1 task waiting')
   await shot(page, '2-switch-on')
 })
 
@@ -182,7 +191,7 @@ test('a task that parks or starts moves its card with no reload', async ({ page,
   await setTask(request, ids.busy, 'waiting')
   await expect(group(page, 'waiting').locator(`[data-thread-id="${th(1)}"]`)).toHaveCount(1, { timeout: 30_000 })
   await expect(group(page, 'working')).toHaveCount(0)
-  await expect(page.getByTestId('org-detail-counts')).toContainText('2 waiting')
+  await expect(page.getByTestId('org-detail-counts')).toContainText('2 tasks waiting')
   await shot(page, '3-task-parked')
 
   await setTask(request, ids.parked, 'working')
@@ -190,4 +199,60 @@ test('a task that parks or starts moves its card with no reload', async ({ page,
   await expect(group(page, 'waiting').locator(`[data-thread-id="${th(1)}"]`)).toHaveCount(1)
   await shot(page, '4-other-task-started')
   expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true)
+})
+
+// Its own describe. Its switches are pinned on its own page (page-flags.ts), never written to the shared server.
+test.describe('a thread that says working', () => {
+  test('a thread that says working holds only while its node or a task works, and the header counts tasks', async ({ page, request }) => {
+    await pinPageFlags(page, { brief_off: true, threads_one_card: true, threads_working_by_task: true })
+    // The earlier tests' tasks rest, so the header counts below are the ones this test makes.
+    await setTask(request, ids.parked, 'waiting')
+    for (const key of ['first', 'second'] as const) {
+      ids[key] = (await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the roses ${key} ${STAMP}`, project: PROJECT, source: 'local' })).task.id
+      made.push(ids[key])
+      await call(request, 'patch', `/api/tasks/${ids[key]}`, { phase: 'WAITING' })
+    }
+    // The node's word, working, with two tasks behind it.
+    writeThreads(walnutHome, [{ ...handed(3, 'Prune the roses', ids.first), state: 'working', tasks: [ids.first, ids.second] }])
+    await isolateUiPrefs(page)
+    await loadHome(page)
+    await openLead(page)
+    await open(page, 'waiting')
+    await expect(group(page, 'waiting').locator(`[data-thread-id="${th(3)}"]`)).toHaveCount(1)
+    await expect(group(page, 'working')).toHaveCount(0)
+    await expect(cardOf(page, 3).getByTestId('org-thread-state')).toHaveText('Waiting')
+    await expect(page.getByTestId('org-detail-counts')).toContainText('4 tasks waiting')
+    await expect(page.getByTestId('org-pill-working')).toHaveCount(0)
+    await shot(page, '5-says-working-both-parked')
+
+    await page.evaluate(() => { (window as unknown as { __noReload: boolean }).__noReload = true })
+    await setTask(request, ids.first, 'working')
+    await expect(group(page, 'working').getByTestId('org-thread-group-count')).toHaveText('1', { timeout: 30_000 })
+    await open(page, 'working')
+    await expect(group(page, 'working').locator(`[data-thread-id="${th(3)}"]`)).toHaveCount(1)
+    await expect(page.getByTestId('org-pill-working')).toHaveText('1 task working')
+    await expect(page.getByTestId('org-pill-waiting')).toHaveText('3 tasks waiting')
+    await shot(page, '6-one-task-started')
+    // The header at three widths: the pills still fit (they may wrap), none is cut or leaves the window.
+    for (const width of [1440, 1100, 800]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.waitForTimeout(500)
+      const box = await page.getByTestId('org-detail-counts').boundingBox()
+      expect(box && box.x >= 0 && box.x + box.width <= width, `pills fit at ${width}: ${JSON.stringify(box)}`).toBe(true)
+      for (const pill of ['org-pill-threads', 'org-pill-working', 'org-pill-waiting']) {
+        const b = await page.getByTestId(pill).boundingBox()
+        expect(b && b.x >= 0 && b.x + b.width <= width && b.width > 40, `${pill} at ${width}: ${JSON.stringify(b)}`).toBe(true)
+      }
+      fs.mkdirSync(SHOTS, { recursive: true })
+      await page.screenshot({ path: `${SHOTS}/header-${width}.png`, clip: { x: 0, y: 0, width, height: 140 } })
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    await setTask(request, ids.first, 'waiting')
+    await expect(group(page, 'working')).toHaveCount(0, { timeout: 30_000 })
+    await open(page, 'waiting')
+    await expect(group(page, 'waiting').locator(`[data-thread-id="${th(3)}"]`)).toHaveCount(1)
+    await shot(page, '7-parked-again')
+    expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true)
+  })
 })
