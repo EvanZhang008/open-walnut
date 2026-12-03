@@ -119,6 +119,8 @@ export type WorkReason = keyof typeof WORK_REASONS;
 export interface GroupWhy { group: ThreadGroup; why?: WaitReason | WorkReason | 'unread_reply'; stands?: StandsGroup }
 /** The word a card drawn for him for an unread reply keeps: where its work stands. */
 export type StandsGroup = 'working' | 'waiting';
+/** The word an unread reply on a card he acknowledged keeps, by the thread's state (threadGroupWhy). */
+const STANDS_OF_STATE: Readonly<Partial<Record<string, StandsGroup>>> = { working: 'working', pending: 'waiting' };
 const waits = (why: WaitReason): GroupWhy => ({ group: 'waiting', why });
 const works = (why: WorkReason): GroupWhy => ({ group: 'working', why });
 const only = (group: Exclude<ThreadGroup, 'waiting' | 'working'>): GroupWhy => ({ group });
@@ -140,7 +142,7 @@ export function threadGroupWhy(t: GroupedThread, listed: boolean, now: number = 
   if (!listed || asideOrAsked || !(by.group === 'working' || by.group === 'waiting' || by.group === 'known') || !hasUnreadReply(t, {}, now)) return by;
   // His Acknowledge covered what was on the card then: a reply after it is unread, and the card reads
   // its state's word (working, waiting), never Acknowledged (review S1).
-  const stands = by.group !== 'known' ? by.group : t.state === 'working' ? 'working' : t.state === 'pending' ? 'waiting' : undefined;
+  const stands = by.group !== 'known' ? (by.group as StandsGroup) : STANDS_OF_STATE[t.state];
   return { group: 'read', why: 'unread_reply', ...(stands ? { stands } : {}) };
 }
 

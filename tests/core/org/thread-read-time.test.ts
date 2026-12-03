@@ -122,8 +122,11 @@ describe('reading time', () => {
     // thread-answer-ack.ts: his own Acknowledge of one answer (threads_reply_is_card), a pure rule the
     // store and the web's drawing share: his act needs no time (as his Acknowledge of the card), and a
     // known mark from before read times is copied to the answers it covered, as preserveReaction does.
+    // Holding words he acknowledged are read as of their own time, never the click's, so a result
+    // filed after the click with the turn's earlier end is unread again (unread-reply review r1, M1).
     const ack = fs.readFileSync('src/core/org/thread-answer-ack.ts', 'utf8');
-    expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: at', 'readAt: t.known!.at ?? m.answer.at']);
+    expect(ack.match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: markAt', 'readAt: t.known!.at ?? m.answer.at']);
+    expect(ack).toMatch(/const markAt = isInterim\(x\) \? x\.answer\.at : at;/);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && f !== 'threads-model.ts' && f !== 'thread-answer-ack.ts')) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);
