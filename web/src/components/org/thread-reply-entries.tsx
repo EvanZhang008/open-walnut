@@ -158,9 +158,8 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
               <div className="org-thread-entry-meta">
-                {handed
-                  ? <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}><HandedTo ids={handed} tasks={tasks} /> · {when(h.answer!.at, now)}</span>
-                  : <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span> · working on it · {when(h.answer!.at, now)}</span>}
+                {/* Handed on: who has it, in place of the generic waiting words, never both. */}
+                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{handed ? <HandedTo ids={handed} tasks={tasks} /> : <><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span> · working on it</>} · {when(h.answer!.at, now)}</span>
               </div>
             </li>
           );
