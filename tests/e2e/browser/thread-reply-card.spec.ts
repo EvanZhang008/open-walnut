@@ -415,11 +415,14 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   expect(before.hidden).toEqual([])
   expect(before.topRunsOver).toBe(false)
   expect(before.box).toBeGreaterThan(40)
-  // The earlier note under the box, in sight in the top while the box is cut.
+  // The earlier note under the box, never behind Show all: with the card's entries (phase 2) the
+  // top's room scrolls the entries' list, and the note is in it, under the cut box.
   const note = card.getByTestId('org-thread-earlier')
   await expect(note).toHaveText(`Earlier on this card: ${EARLIER}`)
+  await note.scrollIntoViewIfNeeded()
   await expect(note).toBeInViewport({ ratio: 1 })
-  const noteAt = Math.round((await note.boundingBox())!.y)
+  const underBox = async () => Math.round((await note.boundingBox())!.y - (await desc.boundingBox())!.y)
+  const noteAt = await underBox()
   await shot(panel.getByTestId('top-thread'), 'chat-top-clamped')
 
   // Show all: the same box, scrolling inside; the chat under it stays where it was.
@@ -428,9 +431,16 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
   await expect(desc).toHaveClass(/is-whole/)
   const open = await look()
   expect(open).toMatchObject({ chat: before.chat, top: before.top, box: before.box, topRunsOver: false, hidden: [] })
-  expect(Math.round((await note.boundingBox())!.y)).toBe(noteAt)
-  const dBox = (await desc.boundingBox())!
-  await page.mouse.move(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2)
+  expect(await underBox()).toBe(noteAt)
+  // The wheel over the part of the box the entries' list shows (the list scrolls around it in the top).
+  const seen = await desc.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const list = el.closest('[data-testid="org-thread-entries"]')?.getBoundingClientRect() ?? r
+    const top = Math.max(r.top, list.top)
+    const bottom = Math.min(r.bottom, list.bottom)
+    return { x: r.left + r.width / 2, y: (top + bottom) / 2 }
+  })
+  await page.mouse.move(seen.x, seen.y)
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 400)
   await expect.poll(() => desc.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2)).toBe(true)
   // Its last words are reachable inside the box.
