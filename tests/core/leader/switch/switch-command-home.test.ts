@@ -9,7 +9,8 @@ import { runLeaderSwitchCommand } from '../../../../src/commands/leader.js'
 
 const envHome = process.env.OPEN_WALNUT_HOME
 afterEach(() => {
-  process.env.OPEN_WALNUT_HOME = envHome
+  if (envHome === undefined) delete process.env.OPEN_WALNUT_HOME
+  else process.env.OPEN_WALNUT_HOME = envHome
   process.exitCode = 0
   vi.restoreAllMocks()
 })

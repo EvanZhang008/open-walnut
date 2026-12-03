@@ -10,14 +10,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const spawned: Array<{ cmd: string; args: string[]; env: NodeJS.ProcessEnv; cwd?: string; detached?: boolean; unref: boolean }> = []
+const spawned: Array<{ cmd: string; args: string[]; env: NodeJS.ProcessEnv; cwd?: string; detached?: boolean; unref: boolean; child: EventEmitter }> = []
 vi.mock('node:child_process', async (orig) => {
   const real = await orig<typeof import('node:child_process')>()
   return {
     ...real,
     spawn: (cmd: string, args: string[], o: { env: NodeJS.ProcessEnv; cwd?: string; detached?: boolean }) => {
-      const at = spawned.push({ cmd, args, env: o.env, cwd: o.cwd, detached: o.detached, unref: false }) - 1
       const child = new EventEmitter() as EventEmitter & { pid: number; unref(): void }
+      const at = spawned.push({ cmd, args, env: o.env, cwd: o.cwd, detached: o.detached, unref: false, child }) - 1
       child.pid = 424242
       child.unref = () => { spawned[at]!.unref = true }
       return child
@@ -51,8 +51,8 @@ const input = (o: Partial<RecoveryInput> = {}): RecoveryInput => ({
 describe('the view of a stopped switch on the standby', () => {
   it('stopped before the commit, the way back found: Recheck and resume, and no cancel past the handover', () => {
     const r = recoveryOf(input())!
-    expect(r).toMatchObject({ phase: 'stopped', word: 'Waits for you', title: 'The switch to cloud-box stopped at step 4 of 5.', text: 'It is not committed: the witnesses have not accepted cloud-box.', keys: ['resume'], command: null })
-    expect(r.help).toBe('Recheck and resume goes on only if it is safe. Request cancellation is not offered: from the switch stop on, cloud-box may take over whatever this side does.')
+    expect(r).toMatchObject({ phase: 'stopped', word: 'Waits for you', title: 'The switch to cloud-box stopped at step 4 of 5.', text: 'Walnut stopped here, and cloud-box has not taken over yet.', keys: ['resume'], command: null })
+    expect(r.help).toBe('Recheck and resume goes on only if it is safe. Cancelling is no longer offered: once Walnut stopped here, cloud-box may take over at any moment.')
     // The step now first, then those done, then those to come.
     expect(r.steps.map((s) => `${s.state}:${s.key}`)).toEqual(['now:wait-target', 'done:preflight', 'done:handover', 'done:stop-source', 'next:hand-off'])
   })
@@ -60,6 +60,7 @@ describe('the view of a stopped switch on the standby', () => {
   it('stopped at the handover (the server restarted into the standby): Recheck and resume, and Request cancellation', () => {
     const r = recoveryOf(input({ facts: facts({ step: 'handover', cancellable: true }) }))!
     expect(r.keys).toEqual(['resume', 'cancel'])
+    expect(r.text).toBe('It is not committed: the witnesses have not accepted cloud-box.')
     expect(r.help).toBe('Recheck and resume goes on only if it is safe; Request cancellation rolls it back. Neither loses anything.')
   })
 
@@ -74,6 +75,7 @@ describe('the view of a stopped switch on the standby', () => {
     for (const i of [input({ facts: facts({ committed: true }) }), input({ live: { record: commitRecord as never, known: true, at: T0 } })]) {
       const r = recoveryOf(i)!
       expect(r).toMatchObject({ phase: 'stopped-committed', title: 'The witnesses accepted cloud-box, but the switch stopped at step 4 of 5.', keys: ['finish'], command: null })
+      expect(r.help).toBe('cloud-box may run your main Walnut now; the switch still has to finish here, and it can no longer be cancelled. Finish the switch completes it.')
     }
     // A later record of another machine is no commit of this switch's target.
     expect(recoveryOf(input({ live: { record: { ...commitRecord, holder: 'machine-c', by: 'machine-c' } as never, known: true, at: T0 } }))!.phase).toBe('stopped')
@@ -88,13 +90,27 @@ describe('the view of a stopped switch on the standby', () => {
     expect(closed).toMatchObject({ phase: 'cant-verify', keys: [], command: 'walnut leader switch --resume' })
   })
 
-  it('the job runs: its step and no key; a command a key started: asked, until its job holds the lock', () => {
-    expect(recoveryOf(input({ facts: facts({ running: true }) }))).toMatchObject({ phase: 'running', title: 'Moving your main Walnut to cloud-box: step 4 of 5.', keys: [] })
+  it('the job runs: its step, no key, and the command that shows it; a command a key started: asked while it lives', () => {
+    const running = recoveryOf(input({ facts: facts({ running: true }) }))!
+    expect(running).toMatchObject({ phase: 'running', title: 'Moving your main Walnut to cloud-box: step 4 of 5.', keys: [], command: 'walnut leader switch --status' })
+    expect(running.help).toMatch(/^No action needed: this page updates by itself\. /)
     const asked = recoveryOf(input({ command: { kind: 'resume', at: T0 + 55_000, pid: 9, exit: null, last: null } }))!
-    expect(asked).toMatchObject({ phase: 'asked', title: 'Resuming the switch to cloud-box.', keys: [] })
+    expect(asked).toMatchObject({ phase: 'asked', title: 'Resuming the switch to cloud-box.', keys: [], command: null })
+    // Still alive past 30 s and its job never took the lock: still no key, and the command that says where it stands.
+    const late = recoveryOf(input({ command: { kind: 'resume', at: T0, pid: 9, exit: null, last: null } }))!
+    expect(late).toMatchObject({ phase: 'asked', keys: [], command: 'walnut leader switch --status' })
+    expect(late.help).toMatch(/It has not reached the switch job yet\.$/)
+    expect(late.key).not.toBe(asked.key)
     // Ended without going through: the view as before, with the command's last line.
-    const ended = recoveryOf(input({ command: { kind: 'resume', at: T0, pid: 9, exit: { code: 1, signal: null }, last: 'refused: the copy is 9 min behind' } }))!
-    expect(ended).toMatchObject({ phase: 'stopped', ended: 'The last command ended: refused: the copy is 9 min behind.' })
+    const exit = { code: 1, signal: null, at: T0 + 30_000 }
+    const ended = recoveryOf(input({ command: { kind: 'resume', at: T0 + 25_000, pid: 9, exit, last: 'refused: the copy is 9 min behind' } }))!
+    expect(ended).toMatchObject({ phase: 'stopped', keys: ['resume'], ended: 'The last command ended: refused: the copy is 9 min behind.' })
+    // A command that could not start says so, with or without a last line.
+    const failed = recoveryOf(input({ command: { kind: 'resume', at: T0 + 25_000, pid: null, exit: { code: null, signal: null, error: 'spawn walnut ENOENT', at: T0 + 30_000 }, last: null } }))!
+    expect(failed).toMatchObject({ phase: 'stopped', keys: ['resume'], ended: 'The command could not start: spawn walnut ENOENT.' })
+    // Once the record moved on after it (a resume from the command line), the old ending is not shown.
+    const later = recoveryOf(input({ facts: facts({ last: { step: 'wait-target', at: new Date(T0 + 40_000).toISOString() } }), command: { kind: 'resume', at: T0 + 25_000, pid: 9, exit, last: 'refused: x' } }))!
+    expect(later.ended).toBeNull()
   })
 
   it('handed over (the hand-off wrote its marker): no key at all, the command only', () => {
@@ -185,7 +201,7 @@ describe('the standby\'s keys (standbySwitchDoor)', () => {
     home = path.join(root, 'home')
     fs.mkdirSync(path.join(home, 'local', 'leader-switch'), { recursive: true })
     fs.writeFileSync(path.join(root, 'machine-id'), 'machine-a\n')
-    env = { WALNUT_MACHINE_ID_FILE: path.join(root, 'machine-id'), HOME: root, PATH: '/usr/bin', WALNUT_SESSION_ID: 'a-session', CLAUDECODE: '1', WALNUT_TASK_DIR: '/tmp/task' }
+    env = { WALNUT_MACHINE_ID_FILE: path.join(root, 'machine-id'), HOME: root, LANG: 'C.UTF-8', WALNUT_SESSION_ID: 'a-session', CLAUDECODE: '1', WALNUT_TASK_DIR: '/tmp/task' }
     fs.writeFileSync(path.join(home, 'config.yaml'), 'experimental:\n  switchable_leader: true\n')
     fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ devices: [], instanceId: WALNUT_ID }))
     const startedAt = new Date(Date.now() - 60_000).toISOString()
@@ -221,13 +237,48 @@ describe('the standby\'s keys (standbySwitchDoor)', () => {
     expect(spawned[0]).toMatchObject({ detached: true, unref: true })
     // No session identity of the process that runs the standby reaches the command, and it runs on this home.
     for (const k of ['WALNUT_SESSION_ID', 'CLAUDECODE', 'WALNUT_TASK_DIR', 'WALNUT_MACHINE_ID_FILE']) expect(spawned[0]!.env).not.toHaveProperty(k)
-    expect(spawned[0]!.env).toMatchObject({ HOME: root, PATH: '/usr/bin', OPEN_WALNUT_HOME: path.resolve(home) })
+    expect(spawned[0]!.env).toMatchObject({ HOME: root, LANG: 'C.UTF-8', OPEN_WALNUT_HOME: path.resolve(home) })
     // Its lines go to its own log outside the home; its working folder is not in the home.
     expect(fs.existsSync(standbyCommandLog(home, env))).toBe(true)
     expect(standbyCommandLog(home, env).startsWith(home)).toBe(false)
     expect(path.relative(home, spawned[0]!.cwd!).startsWith('..')).toBe(true)
-    // Asked: a second press waits for that command.
+    // Asked: a second press waits for that command, however long it runs.
     expect(await door.press('resume', person)).toMatchObject({ status: 409, body: { code: 'busy' } })
+    expect((await door.view() as { recovery: { phase: string } }).recovery.phase).toBe('asked')
+    expect(spawned).toHaveLength(1)
+  })
+
+  it('two presses at once start one command; once it ended, the view gives its key back with how it ended', async () => {
+    const door = standbySwitchDoor({ home, env, liveRead: known })
+    const [a, b] = await Promise.all([door.press('resume', person), door.press('resume', person)])
+    expect([a!.status, b!.status].sort()).toEqual([202, 409])
+    expect(spawned).toHaveLength(1)
+    // A spawn that fails emits 'error' (and may emit 'exit' too): one ending, said on the page.
+    spawned[0]!.child.emit('error', new Error('spawn walnut ENOENT'))
+    spawned[0]!.child.emit('exit', null, null)
+    await vi.waitFor(async () => expect((await door.view() as { recovery: { ended: string | null } }).recovery.ended).toBe('The command could not start: spawn walnut ENOENT.'))
+    expect(await door.view()).toMatchObject({ on: true, recovery: { phase: 'stopped', keys: ['resume'] } })
+    expect(await door.press('resume', person)).toMatchObject({ status: 202 })
+    expect(spawned).toHaveLength(2)
+  })
+
+  it('the home\'s config does not read: no view and no key, as with the experiment off', async () => {
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'experimental: {switchable_leader: true\n')
+    const door = standbySwitchDoor({ home, env, liveRead: known })
+    expect(await door.view()).toEqual({ on: false })
+    expect(await door.page(person)).toBeUndefined()
+    expect(await door.press('resume', person)).toBeNull()
+    expect(spawned).toHaveLength(0)
+  })
+
+  it('the command log starts over past 1 MB, its last run kept beside it', async () => {
+    const log = standbyCommandLog(home, env)
+    fs.mkdirSync(path.dirname(log), { recursive: true })
+    fs.writeFileSync(log, 'x'.repeat(1024 * 1024 + 1))
+    const door = standbySwitchDoor({ home, env, liveRead: known })
+    expect(await door.press('resume', person)).toMatchObject({ status: 202 })
+    expect(fs.statSync(log).size).toBe(0)
+    expect(fs.statSync(`${log}.1`).size).toBe(1024 * 1024 + 1)
   })
 
   it('a cancel the view does not offer (past the handover) is refused before anything runs, and the home is unchanged', async () => {

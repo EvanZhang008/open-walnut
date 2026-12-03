@@ -4,7 +4,8 @@
  * window that started the switch talks to a server that is gone from the switch stop on; the standby that holds the
  * port then says where the switch stands and offers the keys the window would (switch-facts.ts, switch-model.ts):
  *
- *   the job runs (its lock is held)                 its step; no key
+ *   the job runs (its lock is held)                 its step; no key, the command that shows it (`--status`)
+ *   a key's command runs, before its job's lock      "asked"; no key while it lives (past 30 s, `--status` too)
  *   the record does not read                         the command only (`walnut leader switch --status`)
  *   the marker says handed over (the hand-off ran)   the command only: it only goes forward, and the standby refuses both keys
  *   stopped while rolling back                       the command only
@@ -77,13 +78,15 @@ export interface StandbyCommand {
   kind: 'resume' | 'cancel'
   at: number
   pid: number | null
-  exit: { code: number | null; signal: string | null; error?: string } | null
+  /** How it ended, and when (ms). */
+  exit: { code: number | null; signal: string | null; error?: string; at: number } | null
   /** Its last line, read once at its exit. */
   last: string | null
 }
 
-/** How long a command a key started counts as under way before its job holds the lock. */
+/** How long a key's command runs before its job holds the lock until the page also gives the command that shows it. */
 const ASKED_MS = 30_000
+const STATUS_COMMAND = 'walnut leader switch --status'
 
 export interface RecoveryInput {
   marker: HandedOverMarker
@@ -107,13 +110,13 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
   const base = { switchId: marker.switchId, to: marker.to, host: t, readAt: i.live?.at ?? null, ended: null as string | null }
   const view = (v: Omit<StandbyRecovery, 'switchId' | 'to' | 'host' | 'readAt' | 'ended' | 'key'> & { ended?: string | null }): StandbyRecovery => {
     const out = { ...base, ...v, ended: v.ended ?? null }
-    return { ...out, key: [out.phase, f?.step ?? '', out.keys.join('+'), out.ended ? 'ended' : '', i.command && !i.command.exit ? 'asked' : ''].join('|') }
+    return { ...out, key: [out.phase, f?.step ?? '', out.keys.join('+'), out.ended ? 'ended' : '', out.command ?? '', i.command && !i.command.exit ? 'asked' : ''].join('|') }
   }
   if (!f || f.id !== marker.switchId) {
     return view({
       phase: 'unread', word: 'Waits for you', title: 'This computer can\'t read the switch\'s record.',
       text: `It marks a switch to ${t} (switch ${marker.switchId}) under way.`, help: 'On this computer, run the command: it says where the switch stands.',
-      steps: [], keys: [], command: 'walnut leader switch --status',
+      steps: [], keys: [], command: STATUS_COMMAND,
     })
   }
   if (f.step === 'done' || f.step === 'rolled-back') return null
@@ -121,23 +124,31 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
   const rows = index > 0 ? SWITCH_STEPS.map((k, n) => ({ key: k, title: stepTitle(k, t), state: (n + 1 < index ? 'done' : n + 1 === index ? 'now' : 'next') as 'done' | 'now' | 'next' })) : []
   const steps = [...rows.filter((r) => r.state === 'now'), ...rows.filter((r) => r.state === 'done'), ...rows.filter((r) => r.state === 'next')]
   const rollingBack = ROLLING_BACK.has(f.step)
+  const quiet = 'No action needed: this page updates by itself.'
   if (f.running) {
     return rollingBack
-      ? view({ phase: 'running', word: 'Switching', title: `Rolling the switch to ${t} back: nothing moves.`, text: null, help: null, steps: [], keys: [], command: null })
+      ? view({ phase: 'running', word: 'Switching', title: `Rolling the switch to ${t} back: nothing moves.`, text: null, help: quiet, steps: [], keys: [], command: STATUS_COMMAND })
       : view({
         phase: 'running', word: 'Switching', title: `Moving your main Walnut to ${t}: step ${index} of ${of}.`, text: null,
-        help: `Walnut on ${HERE} stopped for the switch; ${t} serves your main Walnut once it takes over.`, steps, keys: [], command: null,
+        help: `${quiet} Walnut on ${HERE} stopped for the switch; ${t} serves your main Walnut once it takes over.`, steps, keys: [], command: STATUS_COMMAND,
       })
   }
+  // A key's command, while it lives: one at a time, and no key until it ends (or its job takes the lock above).
   const c = i.command
-  if (c && !c.exit && i.now - c.at < ASKED_MS) {
+  if (c && !c.exit) {
+    const late = i.now - c.at >= ASKED_MS
+    const said = c.kind === 'cancel' ? 'The command runs on this computer: the switch rolls back if it still can.' : 'The command runs on this computer: it checks again and goes on only if it is safe.'
     return view({
-      phase: 'asked', word: 'Switching', steps, keys: [], command: null, text: null,
+      phase: 'asked', word: 'Switching', steps, keys: [], text: null, command: late ? STATUS_COMMAND : null,
       title: c.kind === 'cancel' ? `Requesting cancellation of the switch to ${t}.` : f.committed ? `Finishing the switch to ${t}.` : `Resuming the switch to ${t}.`,
-      help: c.kind === 'cancel' ? 'The command runs on this computer: the switch rolls back if it still can.' : 'The command runs on this computer: it checks again and goes on only if it is safe.',
+      help: late ? `${said} It has not reached the switch job yet.` : said,
     })
   }
-  const ended = c?.exit && c.exit.code !== 0 && c.last ? `The last command ended: ${reason(c.last)}` : null
+  // How the last key's command ended, until the record moves on after it (another resume, from the command line).
+  const movedOn = !!(c?.exit && f.last && Date.parse(f.last.at) > c.exit.at)
+  const ended = !c?.exit || movedOn ? null
+    : c.exit.error ? `The command could not start: ${reason(c.exit.error)}`
+    : c.exit.code !== 0 && c.last ? `The last command ended: ${reason(c.last)}` : null
   if (marker.state === 'handed-over') {
     return view({
       phase: 'handed-over', word: 'Waits for you', title: `The witnesses accepted ${t}; the switch stopped at step ${index || of} of ${of}.`,
@@ -156,7 +167,7 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
   if (committed) {
     return view({
       phase: 'stopped-committed', word: 'Waits for you', title: `The witnesses accepted ${t}, but the switch stopped at step ${index} of ${of}.`,
-      text: null, help: 'It only goes forward now: Finish the switch completes it.',
+      text: null, help: `${t} may run your main Walnut now; the switch still has to finish here, and it can no longer be cancelled. Finish the switch completes it.`,
       steps, keys: ['finish'], command: null, ended,
     })
   }
@@ -174,10 +185,10 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
   const keys: RecoveryKey[] = [...(open ? ['resume' as const] : []), ...(cancel ? ['cancel' as const] : [])]
   return view({
     phase: 'stopped', word: 'Waits for you', title: `The switch to ${t} stopped at step ${index} of ${of}.`,
-    text: `It is not committed: the witnesses have not accepted ${t}.`,
+    text: cancel ? `It is not committed: the witnesses have not accepted ${t}.` : `Walnut stopped here, and ${t} has not taken over yet.`,
     help: open
       ? (cancel ? 'Recheck and resume goes on only if it is safe; Request cancellation rolls it back. Neither loses anything.'
-        : `Recheck and resume goes on only if it is safe. Request cancellation is not offered: from the switch stop on, ${t} may take over whatever this side does.`)
+        : `Recheck and resume goes on only if it is safe. Cancelling is no longer offered: once Walnut stopped here, ${t} may take over at any moment.`)
       : (cancel ? `${closedWhy} Request cancellation rolls it back, or run the command on this computer.` : `${closedWhy} On this computer, run the command.`),
     steps, keys, command: open ? null : 'walnut leader switch --resume', ended,
   })
@@ -199,7 +210,7 @@ export function keyRefusal(kind: 'resume' | 'cancel', r: StandbyRecovery | null)
       return kind === 'cancel' ? { code: 'unsure', why: 'which machine holds the permission is not known, so a cancel is not taken here' } : { code: 'not_ready', why: r.help ?? 'the way back is not known' }
     case 'stopped':
       return kind === 'cancel'
-        ? { code: 'not_cancellable', why: `switch ${id} is past its handover: from the switch stop on, ${r.host} may take over whatever this side does, so a cancel is not taken here` }
+        ? { code: 'not_cancellable', why: `switch ${id} is past its handover: once Walnut stopped here, ${r.host} may take over at any moment, so a cancel is not taken here` }
         : { code: 'not_ready', why: r.help ?? 'the way back is not known' }
   }
 }
@@ -227,17 +238,22 @@ export async function standbyRecovery(o: { home: string; marker: HandedOverMarke
 
 /**
  * The standby's part of a stopped switch (handed-over.ts): its view for the status and the page, and its keys. One
- * command at a time; each key is checked again against the view read at the press, and only the person at this machine
- * presses one. `press` answers null with the experiment off: the standby then refuses the path as any other.
+ * command at a time: a press is refused while another is being read or started, or while the command a key started
+ * lives. Each key is checked again against the view read at the press, and only the person at this machine presses one.
+ * `view` answers `on: false`, and `press` null, with the experiment off and whenever the home's config does not read:
+ * the standby then answers and refuses as it always did.
  */
 export function standbySwitchDoor(o: { home: string; env: NodeJS.ProcessEnv; liveRead: () => Promise<LiveRead> }) {
   let command: StandbyCommand | null = null
   let pressing = false
-  const view = async () => {
+  const read = async () => {
     const { readMarker } = await import('./records.js')
     return standbyRecovery({ home: o.home, marker: readMarker(o.home), live: o.liveRead, command, env: o.env })
   }
+  const view = (): Promise<Awaited<ReturnType<typeof read>>> => read().catch(() => ({ on: false as const }))
+  const flagOn = async () => { try { return (await import('./settings.js')).readHomeSwitchConfig(o.home).flag } catch { return false } }
   const person = async (req: CallerLike) => (await import('../../../web/middleware/this-machine.js')).isPersonAtThisMachine(req)
+  const busy = { status: 409, body: { error: 'a command from this page is being handed to the switch job', code: 'busy' } }
   return {
     view,
     /** What the page draws: undefined with the experiment off (the page as it always was). */
@@ -246,14 +262,16 @@ export function standbySwitchDoor(o: { home: string; env: NodeJS.ProcessEnv; liv
       return sw.on ? { ...sw, person: await person(req) } : undefined
     },
     async press(kind: 'resume' | 'cancel', req: CallerLike): Promise<{ status: number; body: unknown } | null> {
-      const sw = await view()
-      if (!sw.on) return null
+      if (!(await flagOn())) return null
       if (!(await person(req))) return { status: 403, body: { error: 'Only you, at this computer, can resume or cancel the switch.', code: 'person_at_this_machine' } }
-      if (pressing) return { status: 409, body: { error: 'a command from this page is being handed to the switch job', code: 'busy' } }
-      const why = keyRefusal(kind, sw.recovery)
-      if (why) return { status: 409, body: { error: why.why, code: why.code } }
+      // Taken with no wait between the look and the claim, so two presses at once start one command.
+      if (pressing || (command && !command.exit)) return busy
       pressing = true
       try {
+        const sw = await view()
+        if (!sw.on) return null
+        const why = keyRefusal(kind, sw.recovery)
+        if (why) return { status: 409, body: { error: why.why, code: why.code } }
         command = await startStandbyCommand({ home: o.home, kind, env: o.env })
         return { status: 202, body: { started: true, kind, pid: command.pid } }
       } catch (err) {
@@ -264,6 +282,9 @@ export function standbySwitchDoor(o: { home: string; env: NodeJS.ProcessEnv; liv
 }
 
 type CallerLike = Parameters<typeof import('../../../web/middleware/this-machine.js').isPersonAtThisMachine>[0]
+
+/** Past this size the command log starts over, its last run kept beside it as `<log>.1`. */
+const COMMAND_LOG_MAX = 1024 * 1024
 
 /**
  * Start `walnut leader switch --resume` (or `--cancel`) on `home` for the person at this machine: detached, on a clean
@@ -276,6 +297,7 @@ export async function startStandbyCommand(o: { home: string; kind: 'resume' | 'c
   const home = path.resolve(o.home)
   const log = standbyCommandLog(home, env)
   await fs.promises.mkdir(path.dirname(log), { recursive: true, mode: 0o700 })
+  if (((await fs.promises.stat(log).catch(() => null))?.size ?? 0) > COMMAND_LOG_MAX) await fs.promises.rename(log, `${log}.1`).catch(() => undefined)
   const fh = await fs.promises.open(log, 'a', 0o600)
   const from = (await fh.stat()).size
   const cmd = serverCommand(['leader', 'switch', o.kind === 'cancel' ? '--cancel' : '--resume', '--home', home])
@@ -283,8 +305,12 @@ export async function startStandbyCommand(o: { home: string; kind: 'resume' | 'c
   try {
     const child = spawn(cmd[0]!, cmd.slice(1), { env: { ...cleanStartEnv(env), OPEN_WALNUT_HOME: home }, detached: true, stdio: ['ignore', fh.fd, fh.fd], cwd: path.dirname(log) })
     c.pid = child.pid ?? null
-    const done = (exit: NonNullable<StandbyCommand['exit']>) => {
-      void lastLine(log, from).then((last) => { c.last = last; c.exit = exit; o.onExit?.(exit, last) })
+    // One end only: a spawn that fails emits 'error' and may emit 'exit' too.
+    let over = false
+    const done = (exit: Omit<NonNullable<StandbyCommand['exit']>, 'at'>) => {
+      if (over) return
+      over = true
+      void lastLine(log, from).then((last) => { c.last = last; c.exit = { ...exit, at: Date.now() }; o.onExit?.(c.exit, last) })
     }
     child.once('exit', (code, signal) => done({ code, signal }))
     child.once('error', (err) => done({ code: null, signal: null, error: err.message }))

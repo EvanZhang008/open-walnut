@@ -332,7 +332,7 @@ describe('a switch that stopped after the stop, on the standby (switchable_leade
     const st = await (await fetch(url(open, '/api/leader/status'))).json()
     expect(st.recovery).toMatchObject({ phase: 'stopped-committed', switchId: 's9', keys: ['finish'], title: 'The witnesses accepted machine-b, but the switch stopped at step 4 of 5.' })
     const page = await (await fetch(url(open, '/'))).text()
-    expect(page).toContain('<button type="button" data-act="resume" class="main">Finish the switch</button>')
+    expect(page).toContain('<button type="button" data-act="resume" data-busy="Finishing..." class="main">Finish the switch</button>')
     expect(page).not.toContain('which leads now')
     expect(page).not.toContain('walnut leader switch --back')
     // Off this machine (a paired phone through a forward, a page of another site): the same view, no key.
@@ -351,6 +351,22 @@ describe('a switch that stopped after the stop, on the standby (switchable_leade
     expect(c.status).toBe(409)
     expect(await c.json()).toMatchObject({ code: 'committed', error: 'switch s9 was committed: it only goes forward now' })
     expect(listing(home)).toEqual(before)
+  })
+
+  it('on, but the home\'s config does not read: the status, the page and the keys\' paths answer as with the experiment off', async () => {
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'experimental: {switchable_leader: true\n')
+    stopped()
+    const s = handedOverAtBoot({ home, env })!
+    open = await serveHandedOver(s, { port: 0, host: '127.0.0.1', env })
+    const st = await fetch(url(open, '/api/leader/status'))
+    expect(st.status).toBe(200)
+    expect(await st.json()).not.toHaveProperty('recovery')
+    expect(await (await fetch(url(open, '/'))).text()).toBe(pageBefore(s))
+    for (const p of ['/api/leader-hosts/switch/resume', '/api/leader-hosts/switch/cancel']) {
+      const r = await post(open, p)
+      expect(r.status).toBe(409)
+      expect(await r.json()).toMatchObject({ code: 'handed_over', switchId: 's9' })
+    }
   })
 
   it('on, handed over and done: the page as before, with the commit\'s leader', async () => {

@@ -205,11 +205,13 @@ Its steps: the one now first, then those done, then those still to come. The key
 From the switch stop on, the server the window talked to is gone; the old home's standby holds its port
 (`handed-over.ts`). With the experiment on, its page leads with the stopped switch's view (`standby-switch.ts`,
 `standby-page.ts`), and `GET /api/leader/status` carries it as `recovery`; off, the page, the status and every path are
-as before (`tests/core/leader/switch/handed-over.test.ts` compares the page byte for byte).
+as before (`tests/core/leader/switch/handed-over.test.ts` compares the page byte for byte), and so they are when the
+home's `config.yaml` does not read.
 
 | The standby reads | It shows | Keys |
 |---|---|---|
-| the job's lock held | Switching: its step now | none |
+| the job's lock held | Switching: its step now; no action needed, and the status command | none |
+| a key's command runs, its job not holding the lock yet | Switching: asked; past 30 s, the status command too | none while it runs (`busy`) |
 | the switch's record does not read | the status command | none |
 | the marker says handed over (the hand-off ran) | the command to finish it | none: both refused, `handed_over` |
 | a roll back that stopped | the command to finish it | none |
@@ -226,8 +228,10 @@ on. A cancel only at the handover: a server that crashed there restarts as this 
 
 A key starts the command itself, `walnut leader switch --resume` or `--cancel --home <home>`, on a clean start's env with
 `OPEN_WALNUT_HOME` that home (the command refuses a `--home` and an `OPEN_WALNUT_HOME` that name two homes), detached in
-its own process group, its lines in `leader-switch-jobs/standby-command-<hash>.log`. The standby itself writes nothing:
-the command writes what it writes. Keys are drawn, and taken, only for the person at this machine
+its own process group, its lines in `leader-switch-jobs/standby-command-<hash>.log` (past 1 MB it starts over, the last
+run kept as `.1`). One command at a time: a press while one is read, started or running gets 409 `busy`; once it ends
+without going through, the page says how (its last line, or that it could not start) until the record moves on. The
+standby itself writes nothing in the home: the command writes what it writes. Keys are drawn, and taken, only for the person at this machine
 (`this-machine.ts isPersonAtThisMachine`: a session, a paired device and a page of another site get 403
 `person_at_this_machine`); anyone else reads the same view with no key. "Which leads now" is said only of a home
 handed over.
