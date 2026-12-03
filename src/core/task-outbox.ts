@@ -54,6 +54,7 @@ import { CLOUD_MODE, TASKS_DIR } from '../constants.js';
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
+import { opByPerson, type TaskWriter } from './user-ask-park.js';
 
 /**
  * LEGACY git outbox directory. RETIREMENT PATH (deliberately NOT done in Phase
@@ -99,6 +100,9 @@ export type TaskOp =
       flush?: string;
       /** The companion's clock when it sent the op (its offset is measured from it), never stored. */
       sentAt?: number;
+      /** Who made the write (additive, 2026-12-03): only a person's park applies on the Mac
+       *  (user-ask-park.ts). An op without it is an older companion's (opByPerson). */
+      by?: TaskWriter;
     }
   | { opId: string; type: 'delete'; at: string; id: string }
   /** Whole-project row reorder (additive). No per-row LWW clock — arrival
@@ -607,19 +611,19 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
   // it were a sync echo. The same for a phone taking a task out of WAITING (the
   // held-phase guard blocks that on the raw path too).
   const { phaseFromStatus, TERMINAL_PHASES, HELD_PHASES } = await import('./phase.js');
+  // Only a person's write parks a task that asks the user (user-ask-park.ts): the op names its writer.
+  const person = op.type === 'update' && opByPerson(op.by);
   const phasePatch = (patch.phase ?? (patch.status ? phaseFromStatus(patch.status) : undefined));
   const guarded = TERMINAL_PHASES.has(existing.phase) || HELD_PHASES.has(existing.phase);
   if (touched && phasePatch && !TERMINAL_PHASES.has(phasePatch) && phasePatch !== existing.phase && guarded) {
-    await tm.updateTask(existing.id, { phase: phasePatch }, { source: 'api', asyncPush: true, byPerson: true });
+    await tm.updateTask(existing.id, { phase: phasePatch }, { source: 'api', asyncPush: true, byPerson: person });
     delete patch.phase;
     delete patch.status;
     delete (patch as Record<string, unknown>).completed_at;
   }
 
-  // byPerson: a companion op names no writer, so its park is taken as his (user-ask-park.ts); the
-  // companion judged its own writers' parks before it sent them.
   const { changed } = await tm.updateTaskRaw(existing.id, patch, {
-    emitEvent: true, push: true, source: 'cloud-outbox', byPerson: true,
+    emitEvent: true, push: true, source: 'cloud-outbox', byPerson: person,
   });
   rememberOpId(op.opId);
   if (changed) log.task.info('task-op: update applied', { id: existing.id, opId: op.opId, scoped: !!touched });

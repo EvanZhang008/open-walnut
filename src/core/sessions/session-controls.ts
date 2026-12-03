@@ -35,6 +35,7 @@ import type { SessionMode, SessionRecord, Task } from '../types.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { rememberAskWalnutSessionPick } from './ask-walnut-launch.js';
 import { parseCompanionFields } from '../offline-merge/companion-op.js';
+import { parseTaskWriter } from '../user-ask-park.js';
 import { RemoteReadError } from '../hosts/remote-read-error.js';
 import { isPersonSource } from './send-sent-by.js';
 import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-restore.js';
@@ -1239,6 +1240,8 @@ function parseTaskOpParams(p: Record<string, unknown>): import('../task-outbox.j
   const fields = parseCompanionFields(raw.fields);
   const flush = typeof raw.flush === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.flush) ? raw.flush : undefined;
   const sentAt = typeof raw.sentAt === 'number' && Number.isFinite(raw.sentAt) ? raw.sentAt : undefined;
+  // Who made the write (additive): only a person's park applies here (user-ask-park.ts).
+  const by = parseTaskWriter(raw.by);
   return {
     opId, type: 'update', at, task: task as Task,
     ...(touched?.length ? { touched } : {}),
@@ -1246,6 +1249,7 @@ function parseTaskOpParams(p: Record<string, unknown>): import('../task-outbox.j
     ...(fields ? { fields } : {}),
     ...(flush ? { flush } : {}),
     ...(sentAt !== undefined ? { sentAt } : {}),
+    ...(by ? { by } : {}),
   };
 }
 

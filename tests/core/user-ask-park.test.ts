@@ -21,7 +21,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-user-ask-park'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { addTask, getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, getTask, setPhaseBulk, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { applyStoredReports } from '../../src/core/sessions/report-phase.js'
 import { settleStateFromThreads } from '../../src/core/sessions/status-threads.js'
 import { findStatusMismatches, handBackAskingPark } from '../../src/core/status-consistency.js'
@@ -103,6 +103,18 @@ describe('the phase writes', () => {
     const phone = await asking()
     await updateTaskRaw(phone, { phase: 'WAITING' }, { source: 'offline-handover', byPerson: true })
     expect((await getTask(phone)).phase).toBe('WAITING')
+  })
+
+  it('a batch park (the phase picker on several tasks) is Needs you for a session or Walnut; his own parks', async () => {
+    const bySession = await asking('IN_PROGRESS')
+    const byWalnut = await asking('IN_PROGRESS')
+    const byHim = await asking('IN_PROGRESS')
+    await setPhaseBulk([bySession], 'WAITING', { actorSid: 'sid-of-its-session', byPerson: true })
+    await setPhaseBulk([byWalnut], 'WAITING')
+    await setPhaseBulk([byHim], 'WAITING', { byPerson: true })
+    expect((await getTask(bySession)).phase).toBe('NEED_ACTION')
+    expect((await getTask(byWalnut)).phase).toBe('NEED_ACTION')
+    expect((await getTask(byHim)).phase).toBe('WAITING')
   })
 
   it('a task that asks nothing parks as before, with the default clock', async () => {
@@ -190,6 +202,14 @@ describe('every phase write goes through the rule', () => {
     // and board item edits (pins and tiers, never a phase).
     const calls = [...code(tm).matchAll(/prepareRawUpdate\(task, patch(?:, opts)?\)/g)]
     expect(calls).toHaveLength(2)
+  })
+
+  it('every in-place phase write in task-manager.ts is a known one, and the batch one judges a park', () => {
+    const tm = code(read('src/core/task-manager.ts'))
+    // completeTask and toggleComplete (COMPLETE or TODO, never a park: 3), setPhaseBulk (judged: 1),
+    // updateTask (judged: 3), a sync plugin's dedup of a row its service already holds (2).
+    expect([...tm.matchAll(/\bapplyPhase\(/g)]).toHaveLength(9)
+    expect(fnBody(tm, 'export async function setPhaseBulk(')).toMatch(/parkOnUserAsk\(t, phase, \{ person: writer\?\.byPerson === true && !writer\.actorSid \}\)/)
   })
 
   it('every row write in task-manager.ts is a known one', () => {

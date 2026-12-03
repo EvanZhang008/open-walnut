@@ -901,8 +901,13 @@ taskV1Router.post('/tasks/batch/phase', async (req: Request, res: Response, next
     // ...and closes no task that still holds something for the user (core/sessions/owed-to-user.ts).
     const { splitSessionCloses } = await import('../../core/sessions/owed-to-user.js')
     const closes = await splitSessionCloses(gate.ids, phase, callerSidOf(req.headers))
+    // Who writes: only a person's park of a task that asks the user applies (user-ask-park.ts),
+    // and the writer rides each event, so a companion forwards it to the Mac.
+    const { noSessionIsPerson } = await import('./person-caller.js')
+    const { writerOf } = await import('../../core/user-ask-park.js')
+    const writer = { actorSid: callerSidOf(req.headers), byPerson: !callerSidOf(req.headers) && noSessionIsPerson(req, { automated: true }) }
     const { settleBatch } = await import('../../core/sessions/owed-to-user.js')
-    const bulk = closes.ids.length ? await settleBatch(closes.settles, () => setPhaseBulk(closes.ids, phase as TaskPhase)) : { changed: [], failed: [], syncFailed: [] }
+    const bulk = closes.ids.length ? await settleBatch(closes.settles, () => setPhaseBulk(closes.ids, phase as TaskPhase, writer)) : { changed: [], failed: [], syncFailed: [] }
     const { changed, syncFailed } = bulk
     const failed = [...bulk.failed, ...gate.refused, ...closes.refused]
     // A person's NEED_ACTION is their own ask (core/sessions/person-needs.ts).
@@ -916,7 +921,7 @@ taskV1Router.post('/tasks/batch/phase', async (req: Request, res: Response, next
       ? ['status', 'phase', 'completed_at'] // completion no longer touches pin fields (2026-08-26)
       : ['status', 'phase']
     for (const task of changed) {
-      bus.emit(eventName, { task, fields }, ['web-ui'], { source: 'api-v1' })
+      bus.emit(eventName, { task, fields, by: writerOf(writer) }, ['web-ui'], { source: 'api-v1' })
     }
     res.json({ changed, failed, syncFailed })
   } catch (err) {

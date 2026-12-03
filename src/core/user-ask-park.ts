@@ -19,12 +19,52 @@
  *    the backstop for every park: an idle reap, an error, a routine's fire turn, a trigger, an away
  *    host's replay, and any writer added later. Only a person's own pick (byPerson: the phase
  *    picker with no session caller, a phone's pick) parks it, and copies of rows another server
- *    already wrote (sync pulls, the follower's projection) are not judged again.
+ *    already wrote (sync pulls, the follower's projection) are not judged again. A write a
+ *    companion forwards carries its writer (TaskWriter, on the op's `by`), so the Mac judges it
+ *    as the companion did: only a person's park goes through.
  * Guard tests: tests/core/user-ask-park.test.ts.
  */
 import type { Task, TaskPhase } from './types.js';
 
 export const ASKS_USER_PARK = 'asks_user' as const;
+
+/**
+ * Who made a task write, as it travels with the write to another server (a companion's op to
+ * the Mac, TaskOp.by): a person's own pick, a session's call, or Walnut's own (a report, a
+ * reap, a trigger). The server that applies it lets only a person's park through; a write
+ * that names no writer is an older companion's (opByPerson).
+ */
+export type TaskWriter = { kind: 'person' } | { kind: 'session'; sid: string } | { kind: 'walnut' };
+
+/** The writer of a write, from the options updateTask and updateTaskRaw take. Pure. */
+export function writerOf(opts: { byPerson?: boolean; actorSid?: string } | undefined): TaskWriter {
+  if (opts?.actorSid) return { kind: 'session', sid: opts.actorSid };
+  return opts?.byPerson === true ? { kind: 'person' } : { kind: 'walnut' };
+}
+
+/** A writer read from the wire (a companion op): none when absent, Walnut's own when malformed. */
+export function parseTaskWriter(raw: unknown): TaskWriter | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const r = (typeof raw === 'object' ? raw : {}) as { kind?: unknown; sid?: unknown };
+  if (r.kind === 'person') return { kind: 'person' };
+  if (r.kind === 'session' && typeof r.sid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(r.sid)) return { kind: 'session', sid: r.sid };
+  return { kind: 'walnut' };
+}
+
+/** Whether a forwarded write's writer is a person (anything else, or none, is not). */
+export function personWrote(by: unknown): boolean {
+  return !!by && typeof by === 'object' && (by as { kind?: unknown }).kind === 'person';
+}
+
+/**
+ * Whether the Mac takes a companion's op as a person's write. Every companion since 2026-12-03
+ * names its writer (server.ts stamps Walnut's own when the event names none); an op naming
+ * none is an older companion's, which judged its own writers' parks before sending, so it
+ * keeps the old reading (his) until that companion updates.
+ */
+export function opByPerson(by: unknown): boolean {
+  return by === undefined || personWrote(by);
+}
 
 export const ASKS_USER_PARK_NOTE =
   'This task asks the user something (a thread of its own waits on him, or its report asks him): it stays Needs you, '

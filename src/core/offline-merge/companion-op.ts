@@ -30,6 +30,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import type { TaskOp } from '../task-outbox.js';
+import { opByPerson } from '../user-ask-park.js';
 import type { FieldWrite } from './task-fields.js';
 import type { ConflictLog } from './conflict-log.js';
 
@@ -231,7 +232,8 @@ export async function applyCompanionFields(op: UpdateOp, raw: Record<string, Fie
     const fields = times.fields;
     const bad = m.unqueueableFields(fields);
     if (bad.length) throw new m.RefusedWrite(`the companion wrote fields the Mac does not merge: ${bad.join(', ')}`);
-    const record = { seq: 0, at: times.at, kind: 'task-fields', opId: op.opId, rev: 1, op: 'task_update', taskId, fields };
+    // person: the op names a person as its writer, so a park of theirs applies (user-ask-park.ts).
+    const record = { seq: 0, at: times.at, kind: 'task-fields', opId: op.opId, rev: 1, op: 'task_update', taskId, fields, ...(opByPerson(op.by) ? { person: true } : {}) };
     const ctx = { hostKey: COMPANION_HOST_KEY, at: times.at, offset, conflicts, remap: new Map<string, string>(), result: { replayed: 0, skipped: 0 } };
     const noteAt = typeof fields.note?.at === 'number' ? fields.note.at + offset : times.at;
     const outcome = op.append?.note

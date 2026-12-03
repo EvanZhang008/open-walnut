@@ -20,7 +20,7 @@ import { bus, EventNames } from './event-bus.js';
 import { VALID_PRIORITIES as VALID_PRIORITIES_ARRAY, READ_MARKER_KEYS, PIN_TIER_POLICY, RETIRED_PIN_TIERS, migrateFocusTier, defaultWaitUntil, keepPluginRunMarker, withPluginRunMarker, PLUGIN_RUN_TAG, type Task, type TaskStore, type TaskStatus, type TaskPhase, type TaskPriority, type TaskSource, type DashboardData, type ProjectRecord, type TaskGroupRecord, type CustomTierRecord, type SyncHold, type TaskRawPatch, TASK_TEXT_FIELDS } from './types.js';
 import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMINAL_PHASES, HELD_PHASES, withCompletion } from './phase.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
-import { parkOnUserAsk } from './user-ask-park.js';
+import { parkOnUserAsk, writerOf } from './user-ask-park.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
 import { returningWaitUntil } from './task-wait-resume.js';
 import { TaskSyncError, TASK_SYNC_PUSH_FAILED_LOG, taskSyncPushRecoveryKey } from './task-sync-error.js';
@@ -4562,6 +4562,8 @@ export interface BatchPhaseResult {
 export async function setPhaseBulk(
   idPrefixes: string[],
   phase: TaskPhase,
+  /** Who writes (the route's caller): only a person's park of a task that asks the user applies (user-ask-park.ts). */
+  writer?: { byPerson?: boolean; actorSid?: string },
 ): Promise<BatchPhaseResult> {
   if (!idPrefixes.length) return { changed: [], failed: [], syncFailed: [] };
   if (!VALID_PHASES.has(phase)) throw new Error(`Invalid phase "${phase}"`);
@@ -4585,8 +4587,12 @@ export async function setPhaseBulk(
       }
       const t = matches[0];
       if (t.phase === phase) continue; // already there — not a failure, just a no-op
+      // A park of a task that asks the user is Needs you unless he made it (user-ask-park.ts).
+      const userAskPark = parkOnUserAsk(t, phase, { person: writer?.byPerson === true && !writer.actorSid });
+      if (userAskPark === 'keep') continue;
+      if (userAskPark) log.task.info('park not applied: the task asks the user', { taskId: t.id, currentPhase: t.phase, source: 'bulk', actorSid: writer?.actorSid });
       priorPhases.set(t.id, t.phase);
-      applyPhase(t, phase);
+      applyPhase(t, userAskPark ?? phase);
       // No auto-unpin on completion — see completeTask.
       t.updated_at = now;
       applied.push(t);
@@ -5476,7 +5482,8 @@ export async function updateTask(
       : (k === 'set_depends_on' || k === 'add_depends_on' || k === 'remove_depends_on') ? 'depends_on'
       : k);
   const targets = ['web-ui', ...(eventOptions?.extraTargets ?? [])];
-  bus.emit(EventNames.TASK_UPDATED, { task, fields: [...new Set(touchedFields)] }, targets, { source: eventOptions?.source ?? 'internal' });
+  // by: who wrote it, forwarded with the write by a companion (user-ask-park.ts TaskWriter).
+  bus.emit(EventNames.TASK_UPDATED, { task, fields: [...new Set(touchedFields)], by: writerOf(eventOptions) }, targets, { source: eventOptions?.source ?? 'internal' });
   emitPhaseChanged(task, oldPhase, eventOptions?.source ?? 'internal', eventOptions?.actorSid);
 
   // When a task's cwd changes, migrate JSONL history for each linked session so
@@ -9353,7 +9360,7 @@ export async function updateTaskRaw(
   }
   if (opts?.emitEvent) {
     const eventName = updated.phase === 'COMPLETE' ? EventNames.TASK_COMPLETED : EventNames.TASK_UPDATED;
-    bus.emit(eventName, { task: updated }, ['web-ui'], { source: opts.source ?? 'internal' });
+    bus.emit(eventName, { task: updated, by: writerOf(opts) }, ['web-ui'], { source: opts.source ?? 'internal' });
     if (rawOldPhase !== undefined) emitPhaseChanged(updated, rawOldPhase, opts.source ?? 'session', opts.actorSid);
   }
 

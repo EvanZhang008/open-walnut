@@ -131,10 +131,13 @@ export function journalTaskFields(input: {
   opId: string
   taskId: string
   fields: Record<string, { base: unknown; value: unknown; at?: number }>
+  /** A person made the write (user-ask-park.ts TaskWriter): the Mac lets their park through. */
+  person?: boolean
 }): AppendResult | null {
   if (!macDrains('task-fields')) return null
   const r = journalOf().append(COMPANION_JOURNAL_HOME, {
     kind: 'task-fields', op: 'task_update', taskId: input.taskId, fields: input.fields,
+    ...(input.person ? { person: true } : {}),
   }, { opId: input.opId, coalesce: true, limit: true })
   if (r.ok) {
     log.task.info('companion journal: saved a task write for the Mac', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.coalesced ? { coalesced: true } : {}), ...(r.duplicate ? { duplicate: true } : {}) })

@@ -4793,6 +4793,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // patch so replica-blind blobs are never wiped); appendNote = an
           // append-style note entry the primary must CONCATENATE, not replace.
           fields?: string[]; appendNote?: string
+          // Who made the write (user-ask-park.ts TaskWriter): the Mac lets only a person's park through.
+          by?: import('../core/user-ask-park.js').TaskWriter
           // task:created of a worker's subtask on this companion (api-v1.ts): the worker's session.
           callerSid?: string; humanTouchAt?: string
           // task:reordered payload (whole-list order, no per-row snapshot).
@@ -4829,6 +4831,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
             ...(touched ? { touched } : {}),
             ...(appendNote ? { append: { note: appendNote } } : {}),
             ...(fields ? { fields } : {}),
+            // Always named: an op with none reads as an older companion's (user-ask-park.ts opByPerson).
+            by: data.by ?? { kind: 'walnut' },
           })
         }
         // Interest is the EXACT primary-write event set — derived events

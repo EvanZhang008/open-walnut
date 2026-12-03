@@ -861,6 +861,9 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     }
     if (!last || last.kind !== body.kind || actorKey(last.actor) !== actorKey(actor)) return { kind: 'none' }
     if (body.kind === 'task-fields' && last.op !== body.op) return { kind: 'none' }
+    // A person's write and another writer's are never one record: the Mac lets only a
+    // person's park through (the companion's `person` mark, user-ask-park.ts).
+    if (body.kind === 'task-fields' && (last.person === true) !== (body.person === true)) return { kind: 'none' }
     const frozen = j.frozen.has(last.seq)
     if (body.kind === 'task-fields') {
       const prev = (last.fields ?? {}) as Fields

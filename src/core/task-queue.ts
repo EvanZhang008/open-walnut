@@ -49,6 +49,7 @@ import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
 import type { TaskOp } from './task-outbox.js';
+import { personWrote, type TaskWriter } from './user-ask-park.js';
 import { QUEUEABLE_TASK_FIELDS } from '../providers/offline-host-core.js';
 import { _clearCompanionBasesForTesting, companionBaseOf, forgetCompanionBases, putCompanionBases } from './companion-bases.js';
 
@@ -80,7 +81,7 @@ function mintOpId(): string {
  *  whole-list ordering (no per-row LWW clock). */
 export type TaskOpInput =
   | { type: 'create'; task: Task; callerSid?: string; humanTouchAt?: string }
-  | { type: 'update'; task: Task; touched?: string[]; append?: { note?: string }; fields?: TaskFieldWrites }
+  | { type: 'update'; task: Task; touched?: string[]; append?: { note?: string }; fields?: TaskFieldWrites; by?: TaskWriter }
   | { type: 'delete'; id: string }
   | { type: 'reorder'; project: string; taskIds: string[] }
   | { type: 'reorder-pins'; taskIds: string[] };
@@ -103,6 +104,7 @@ export function buildTaskOp(op: TaskOpInput): TaskOp {
         ...(op.touched?.length ? { touched: op.touched } : {}),
         ...(op.append?.note ? { append: { note: op.append.note } } : {}),
         ...(op.fields && Object.keys(op.fields).length ? { fields: op.fields } : {}),
+        ...(op.by ? { by: op.by } : {}),
       };
   }
 }
@@ -388,7 +390,8 @@ async function journalOp(op: TaskOp): Promise<boolean> {
   if (op.type !== 'update' || op.append || !op.fields || Object.keys(op.fields).length === 0) return false;
   try {
     const { journalTaskFields } = await import('./companion-journal.js');
-    return journalTaskFields({ opId: op.opId, taskId: op.task.id, fields: op.fields })?.ok === true;
+    // person: who wrote it rides the record, so the Mac's drain lets only a person's park through.
+    return journalTaskFields({ opId: op.opId, taskId: op.task.id, fields: op.fields, ...(personWrote(op.by) ? { person: true } : {}) })?.ok === true;
   } catch (err) {
     log.task.warn('task-queue: the journal did not take a task write, queueing it', { opId: op.opId, err: String(err) });
     return false;
