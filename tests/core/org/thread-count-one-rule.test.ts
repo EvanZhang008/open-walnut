@@ -156,6 +156,7 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'web/src/components/org/top-thread-model.ts': { role: 'count', why: 'the top of the chat steps through the counted threads, its N the header\'s' },
   'web/src/components/org/OrgThreads.tsx': { role: 'list', why: 'draws the list (classic) or the groups (brief_off); counts nothing' },
   'web/src/components/org/thread-left.ts': { role: 'list', why: 'a card he took away himself stays away until a fresh read shows it out of his sight (listedForHim); counts nothing' },
+  'src/core/org/thread-group-fields.ts': { role: 'list', why: 'the `group` and `atWork` each thread of the v1 threads reads carries while threads_working_by_task is on (threadGroupOf); counts nothing' },
   'web/src/components/org/thread-badge.ts': { role: 'list', why: 'a card\'s word and dot are its group\'s (threadGroupOf); counts nothing' },
 }
 
