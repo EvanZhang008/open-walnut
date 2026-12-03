@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  PHASE_WAITS, SKIP_WAIT_LEADS, WAIT_CLOCKS, WAIT_HEALTH, daemonUpdateWaitSentence, endUpdateWait, forgetUpdateWait, noteUpdateWait, sinceTime, updateBehindIsLong, updateWaitIsLong, waitKindOf,
+  PHASE_WAITS, SKIP_WAIT_LEADS, WAIT_CLOCKS, WAIT_HEALTH, daemonUpdateWaitSentence, endUpdateWait, forgetUpdateWait, keepBehindSeen, noteUpdateWait, sinceTime, updateBehindIsLong, updateWaitIsLong, waitKindOf,
   BEHIND_HEALTH_MS, LONG_POSTPONE_MS, LONG_SKIP_MS, type DaemonUpdateWait, type DaemonUpdateWaitKind,
 } from '../../src/providers/daemon-update-wait.js'
 import type { NetUpdatePhase, NetUpdateSkip } from '../../src/providers/daemon-net-update.js'
@@ -176,6 +176,25 @@ describe('since when: one clock per host and build, kept on disk', () => {
     expect(noteUpdateWait('home', 'held', 'autofix is off', 'b4', T + 1.5 * day).behindSince).toBe(T + day)
     forgetUpdateWait('home')
     expect(noteUpdateWait('home', 'held', 'autofix is off', 'b4', T + 1.6 * day).behindSince).toBe(T + 1.6 * day)
+  })
+
+  // Review of the first cut: a held host's updater checks only at a reconnect; on a link steady for days the
+  // clock went stale, a reconnect started it over and Health turned the item off for a day.
+  it('a connected host the sweep keeps seeing keeps its behind clock over a quiet link, and across a leader restart', async () => {
+    const day = 24 * 3600_000
+    expect(noteUpdateWait('quiet', 'held', 'autofix is off', 'b1', T).behindSince).toBe(T)
+    for (let m = 1; m <= 3 * 24; m++) keepBehindSeen('quiet', T + m * 3600_000)
+    await acpUpgradeHoldFlushedForTest()
+    setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
+    expect(noteUpdateWait('quiet', 'held', 'autofix is off', 'b2', T + 3 * day + 60_000).behindSince).toBe(T)
+    // No clock: the sweep makes none.
+    keepBehindSeen('none', T)
+    expect(noteUpdateWait('none', 'held', 'autofix is off', 'b2', T + 60_000).behindSince).toBe(T + 60_000)
+  })
+
+  it('class guard: every kind of wait in the source starts and keeps the behind clock', () => {
+    const kinds = Object.keys(WAIT_CLOCKS) as DaemonUpdateWaitKind[]
+    kinds.forEach((kind, i) => expect(noteUpdateWait('every', kind, 'why', `b${i}`, T + i * 60_000).behindSince).toBe(T))
   })
 
   it('a host not seen waiting for a day (away) starts its behind clock over', () => {

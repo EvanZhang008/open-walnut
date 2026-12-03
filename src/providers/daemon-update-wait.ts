@@ -25,9 +25,11 @@
  * Behind since when: one more clock per host (behindSince), across builds and kinds of wait, started by the
  * first wait and dropped only when the host runs the build (endUpdateWait) or leaves the config; a host not
  * seen waiting for a day (away) starts it over, so a host back after a long absence gets its normal update first.
+ * Seen: at each wait an update path notes, and by the minute Health sweep of a connected host (keepBehindSeen),
+ * since a held host's updater checks only when its link comes up and a steady link may not for days.
  */
 import type { NetUpdatePhase, NetUpdateSkip } from './daemon-net-update.js'
-import { dropHoldClocks, upgradeHoldClock } from './acp-upgrade-hold.js'
+import { dropHoldClocks, readHoldClock, upgradeHoldClock } from './acp-upgrade-hold.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS } from './daemon-update-behind.js'
 import { clockTime as clockWords, pointInTime } from '../core/time-words.js'
 
@@ -166,6 +168,18 @@ export function noteUpdateWait(host: string, kind: DaemonUpdateWaitKind, why: st
   const { heldMs } = upgradeHoldClock(key, true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
   const behind = upgradeHoldClock(behindKey(host), true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
   return { kind, why, since: now - heldMs, expected, ...(until ? { until } : {}), behindSince: now - behind.heldMs }
+}
+
+/** How often the sweep marks a behind clock seen (each mark is a write of the clocks' file). */
+const BEHIND_SEEN_EVERY_MS = 60 * 60_000
+
+/**
+ * The minute sweep found the host connected with a wait: its behind clock is seen, so a quiet link (no update
+ * check for a day) never starts it over and turns its Health item off and on. Marked at most hourly; no clock: nothing.
+ */
+export function keepBehindSeen(host: string, now: number = Date.now()): void {
+  const cur = readHoldClock(behindKey(host), now, WAIT_STALE_MS)
+  if (cur && now - cur.seen >= BEHIND_SEEN_EVERY_MS) upgradeHoldClock(behindKey(host), true, Number.POSITIVE_INFINITY, now, WAIT_STALE_MS)
 }
 
 /** The host runs the build (its update landed, or there was none to make): no wait is left. */

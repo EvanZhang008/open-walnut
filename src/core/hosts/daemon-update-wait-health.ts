@@ -18,7 +18,7 @@
  */
 import type { NewNotification } from '../notifications/store.js'
 import { healthConditions, hostLabel } from '../notifications/health-items.js'
-import { daemonUpdateWaitSentence, forgetUpdateWait, sinceTime, updateBehindIsLong, updateWaitEnded, updateWaitIsLong, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
+import { daemonUpdateWaitSentence, forgetUpdateWait, keepBehindSeen, sinceTime, updateBehindIsLong, updateWaitEnded, updateWaitIsLong, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
 
 const conditions = healthConditions('daemon-update-wait')
 /** Sweeps in a row with no wait before the item recovers (the sweep runs every minute). */
@@ -60,6 +60,7 @@ function recover(hostKey: string): void {
 /** The host's update wait as it is now (null: none), at each sweep of a connected host. */
 export function noteDaemonUpdateWait(hostKey: string, wait: DaemonUpdateWait | null | undefined, now: number = Date.now()): void {
   const was = hosts.get(hostKey)
+  if (wait) keepBehindSeen(hostKey, now)
   const long = !!wait && updateWaitIsLong(wait, now)
   const behind = !long && !!wait && updateBehindIsLong(wait, now)
   if (wait && (long || behind)) {
