@@ -149,8 +149,9 @@ final class UITestLaunchRatchetTests: XCTestCase {
     /// still running right before the tap, so iOS never starts an unpinned Walnut
     /// for it. Anywhere else, or without both, it is an ordinary attach.
     static let shortcutsID = "com.apple.shortcuts"
-    /// The recorded-file run and the run against a real paired server (TalkRealServerUITests).
-    static let shortcutsRunFiles: Set<String> = ["TalkShortcutUITests.swift", "TalkRealServerUITests.swift"]
+    /// The recorded-file run, the run against a real paired server (TalkRealServerUITests),
+    /// and the run while the Mac is away, on the send-once harness (TalkMacAwayUITests).
+    static let shortcutsRunFiles: Set<String> = ["TalkShortcutUITests.swift", "TalkRealServerUITests.swift", "TalkMacAwayUITests.swift"]
 
     private static func isPinnedShortcutsRun(_ use: AttachSite, file: String) -> Bool {
         use.bundleID == shortcutsID && shortcutsRunFiles.contains(file) && use.enclosing.hasPrefix("test")
