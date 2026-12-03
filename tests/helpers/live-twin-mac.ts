@@ -595,7 +595,11 @@ export async function setupTwinMac(prefix: string, firstBoot = '', opts: TwinOpt
   world.net.found = await startSilentLinkProxy(world.devbox.port)
   await preparePrimary()
   world.clis.push(await startLiveMockSession(daemonCtx(), world.devbox, S, world.primary.data))
-  for (const extra of opts.devboxSessions ?? []) world.clis.push(await startLiveMockSession(daemonCtx(), world.devbox, extra.sid, extra.home))
+  for (const extra of opts.devboxSessions ?? []) {
+    const cli = await startLiveMockSession(daemonCtx(), world.devbox, extra.sid, extra.home)
+    // Another Walnut's session is stopped as that Walnut: the leader's stop of it is refused.
+    world.clis.push(extra.home === world.primary.data ? cli : { ...cli, home: extra.home })
+  }
   await bootPrimary(true)
   if (!world.primary.out.taskId) throw new Error('the first boot reported no task')
 }

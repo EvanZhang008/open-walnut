@@ -87,7 +87,13 @@ export function writeLiveMockCli(base: string): string {
 export interface LiveDaemon { name: string; twin: LiveTwin; proc: ChildProcess; keeper: Owned; owned: Owned; dir: string; port: number; sock: string; pid: number }
 
 /** A mock CLI a daemon runs, by the pid its daemon reported and the mock's path. */
-export interface LiveCli { d: LiveDaemon; sid: string; o: Owned }
+export interface LiveCli {
+  d: LiveDaemon; sid: string; o: Owned
+  /** The Walnut that started it, when that is not the leader's: the daemon stops a session only for
+   * the Walnut that owns it (`not_owned`, `other_walnut` for any other), so the cleanup stops it as
+   * that one. Unset: the leader's home, whichever that is by the end (a host follows a switch). */
+  home?: string
+}
 
 export interface LiveDaemonCtx { procs: LiveProcs; base: string; repo: string; bun?: string }
 
@@ -257,7 +263,7 @@ export async function stopLiveMockSessions(ctx: LiveDaemonCtx, daemons: LiveDaem
   }
   for (const c of clis) {
     if ((await p.state(c.o)) !== 'ours') continue
-    const r = await daemonCall(c.d, { cmd: 'stop', sid: c.sid, reason: 'user', initiator: 'human', home: originHome }, 20_000).catch((err) => ({ ok: false, error: String(err) }))
+    const r = await daemonCall(c.d, { cmd: 'stop', sid: c.sid, reason: 'user', initiator: 'human', home: c.home ?? originHome }, 20_000).catch((err) => ({ ok: false, error: String(err) }))
     if (r.ok !== true || r.stopped !== true) p.fail(`${c.o.label}: the daemon did not stop it: ${JSON.stringify(r).slice(0, 300)}`)
     await p.waitExit(c.o, 15_000)
   }
