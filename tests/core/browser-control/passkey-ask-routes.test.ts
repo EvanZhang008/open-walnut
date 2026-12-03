@@ -31,7 +31,8 @@ import { ACTIONS, browserV1Router, _resetBrowserRoutesForTesting } from '../../.
 import { approvalsV1Router } from '../../../src/web/routes/approvals-v1.js'
 import * as h from '../../../src/core/browser-control/hub.js'
 import * as store from '../../../src/core/approvals/store.js'
-import { HAND_OFFS, PROMPTS_PER_HOUR, _resetPasskeyAsksForTesting, askPasskey, passkeyNote, passkeyWords } from '../../../src/core/browser-control/passkey-ask.js'
+import { HAND_OFFS, askPasskey, passkeyNote } from '../../../src/core/browser-control/passkey-ask.js'
+import { PROMPTS_PER_HOUR, _resetSignInRingForTesting, signInWords } from '../../../src/core/browser-control/sign-in-ring.js'
 import { _resetSignInAsksForTesting, endSignIn, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
 import { signInRefusalOf } from '../../../src/core/browser-control/sign-in-refusal.js'
 import { withTestRun } from '../../../src/core/test-run.js'
@@ -60,6 +61,8 @@ const HOST = 'accounts.shop.example.test'
 /** The extension: a page in the tab asked for a passkey while the person was not looking at it. `host`: the tab's own address, as the browser reads it. */
 const pageAsks = (extra: Record<string, unknown> = {}) => request('POST', '/browser/passkey', { tab: TAB, op: 'get', host: HOST, owner: 'agent', ...extra }, EXT)
 const pending = async () => (await store.listApprovals({ status: 'pending' })).filter((a) => /passkey/.test(a.what))
+/** Every open ring for a sign-in of the person's, of either kind. */
+const rings = async () => (await store.listApprovals({ status: 'pending' })).filter((a) => /^Take over /.test(a.what))
 async function answer(id: string, decision: 'approve' | 'deny') {
   const approval = await store.getApproval(id)
   await store.answerApproval(id, { decision, digest: approval!.digest, device: { kind: 'mac-app', name: 'Test Mac' } })
@@ -95,7 +98,7 @@ beforeEach(async () => {
   h._resetBrowserHubForTesting()
   _resetBrowserRoutesForTesting()
   _resetSignInAsksForTesting()
-  _resetPasskeyAsksForTesting()
+  _resetSignInRingForTesting()
   seen = []
   tabUrl = PAGE
   await h.poll(A, 0)
@@ -164,7 +167,7 @@ describe('a page in an agent\'s tab asks for a passkey', () => {
   it('an address that is no host name is not shown: the tab\'s site as Walnut last read it is, or none', async () => {
     await pageAsks({ host: 'shop.example.test"><b>pay now' })
     expect((await pending())[0].what).toBe(`Take over the ${HOST} tab to use your passkey for a Walnut agent`)
-    expect(passkeyWords({}).what).toBe('Take over a tab to use your passkey for a Walnut agent')
+    expect(signInWords({ kind: 'passkey' }).what).toBe('Take over a tab to use your passkey for a Walnut agent')
   })
 
   it('a page that asks as it loads is heard before Walnut read the answer of its tab\'s open: the browser says whose tab it is', async () => {
@@ -350,11 +353,110 @@ describe('the person answers', () => {
       await until(() => !openAsk(A.device, TAB, 'agent'))
     }
   })
+
+  it('rings they took up do not count: a task whose sign-ins they answer rings for each one', async () => {
+    for (let i = 0; i < PROMPTS_PER_HOUR + 2; i++) {
+      await pageAsks()
+      await until(async () => (await pending()).length === 1)
+      const [a] = await pending()
+      // Approve, then Done; or Done alone (they took the tab over in the Browser view).
+      if (i % 2 === 0) { await answer(a.id, 'approve'); await until(() => h.viewOf('agent').tabs[0]?.driving === true) }
+      await request('POST', '/browser/handback', { tab: TAB }, EXT)
+      await until(async () => !openAsk(A.device, TAB, 'agent') && (await pending()).length === 0)
+    }
+  })
+})
+
+/**
+ * The same class, the agent's own ask (2026-12-03: "a code to his phone or a QR scan is the same
+ * problem: he must act, and nothing is in front of him"). Before, `request_sign_in` showed only on
+ * the task's Browser view.
+ */
+describe('an agent\'s request_sign_in rings the person too', () => {
+  const ask = (extra: Record<string, unknown> = {}) => act('request_sign_in', { text: 'the code texted to your phone', ...extra })
+
+  it('one approval, naming the tab\'s own site and the agent\'s line; the waiting answer says they were asked', async () => {
+    const r = await ask()
+    expect(r.status, JSON.stringify(r.body)).toBe(202)
+    // The ask keeps the site as before (the tab's site, or the one the agent names); the card names the tab's own address.
+    expect(r.body).toMatchObject({ code: 'sign_in_waiting', site: 'example.test' })
+    expect(r.body.kind).toBeUndefined()
+    expect(r.body.error).toMatch(/Walnut asked them \(a notification, and Take over in the task's Browser view/)
+    await until(async () => (await rings()).length === 1)
+    const [a] = await rings()
+    expect(a.what).toBe(`Take over the ${HOST} tab to sign in for a Walnut agent`)
+    expect(a.detail.split('\n')).toEqual([
+      `A Walnut agent needs you to sign in on ${HOST} yourself, a step only you can take (a code to your phone, a QR scan, a check). The page is in a tab of the agent's, behind your window.`,
+      'The agent says: "the code texted to your phone"',
+      'Approve at the computer with Browser A: the tab comes up there. Sign in there, then press Done on the tab\'s pill or in the task\'s Browser view.',
+      'Deny, and the task is told you did not sign in.',
+    ])
+    expect(a).toMatchObject({ outsideSwitch: true, detailRole: 'summary' })
+    // The agent waits on it again and again: the same ask, one card.
+    expect((await ask({ request: r.body.request, wait_ms: 0 })).body.request).toBe(r.body.request)
+    expect((await ask()).body.request).toBe(r.body.request)
+    expect(await rings()).toHaveLength(1)
+    // No passkey hand-off: this ask is the agent's own.
+    expect((await act('snapshot')).body.hand_off).toBeUndefined()
+  })
+
+  it('a site the agent names does not replace the tab\'s own address on the card', async () => {
+    await ask({ site: 'accounts.google.com' })
+    await until(async () => (await rings()).length === 1)
+    expect((await rings())[0].what).toBe(`Take over the ${HOST} tab to sign in for a Walnut agent`)
+  })
+
+  it('yes is their Take over and the ask waits for Done; no tells the agent they did not sign in', async () => {
+    const r = await ask()
+    await until(async () => (await rings()).length === 1)
+    await answer((await rings())[0].id, 'approve')
+    await until(() => seen.some((c) => c.action === 'view_takeover'))
+    expect(openAsk(A.device, TAB, 'agent')?.id).toBe(r.body.request)
+    await request('POST', '/browser/handback', { tab: TAB }, EXT)
+    expect((await ask({ request: r.body.request })).body).toMatchObject({ done: true, signIn: 'done' })
+
+    const again = await ask()
+    expect(again.body.request).not.toBe(r.body.request)
+    await until(async () => (await rings()).length === 1)
+    await answer((await rings())[0].id, 'deny')
+    await until(() => !!getAsk(again.body.request)?.end)
+    expect((await ask({ request: again.body.request })).body).toMatchObject({ signIn: 'stopped' })
+  })
+
+  it('Take over in the Browser view, Done, or the tab closing withdraws the card', async () => {
+    await ask()
+    await until(async () => (await rings()).length === 1)
+    const [a] = await rings()
+    await request('POST', '/browser/handback', { tab: TAB }, EXT)
+    await until(async () => (await store.getApproval(a.id))?.status === 'canceled')
+    expect((await store.getApproval(a.id))?.canceledReason).toBe('You signed in')
+    await ask()
+    await until(async () => (await rings()).length === 1)
+    const [b] = await rings()
+    h.releaseTab(A.device, TAB, 'closed')
+    await until(async () => (await store.getApproval(b.id))?.status === 'canceled')
+  })
+
+  it('every sign-in ask is made where it rings: nothing else in the source makes one', () => {
+    const makers: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name)
+        if (e.isDirectory()) walk(full)
+        else if (/\.tsx?$/.test(e.name) && /[^.\w]askSignIn\(|\.askSignIn\(/.test(fs.readFileSync(full, 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\/\*|\*)/.test(l)).join('\n'))) makers.push(path.relative(ROOT, full).split(path.sep).join('/'))
+      }
+    }
+    walk(path.join(ROOT, 'src'))
+    // Its own file, and the ring (askPerson, and the re-ask of a swept ask on Approve). A new caller rings nobody: use askPerson.
+    expect(makers.sort()).toEqual(['src/core/browser-control/sign-in-ask.ts', 'src/core/browser-control/sign-in-ring.ts'])
+    const ring = fs.readFileSync(path.join(ROOT, 'src/core/browser-control/sign-in-ring.ts'), 'utf8')
+    expect(/export function askPerson\([\s\S]*?\n}\n/.exec(ring)?.[0]).toMatch(/return \{ ask, rang: ring\(input, ask\) \}/)
+  })
 })
 
 describe('the words', () => {
   it('the person reads what it is, why nothing showed, and what each answer does', () => {
-    const w = passkeyWords({ site: 'accounts.example.test', taskTitle: 'Tidy the saved passwords', browser: 'Walnut extension (Chrome on Mac)' })
+    const w = signInWords({ kind: 'passkey', site: 'accounts.example.test', taskTitle: 'Tidy the saved passwords', browser: 'Walnut extension (Chrome on Mac)' })
     expect(w.what).toBe('Take over the accounts.example.test tab to use your passkey for "Tidy the saved passwords"')
     expect(w.detail.split('\n')).toEqual([
       'The task "Tidy the saved passwords" is at a step on accounts.example.test that asks for your passkey (Touch ID, a security key or your phone). Only you can give it, and the browser shows that prompt only in a tab in front of you, so nothing has shown yet.',

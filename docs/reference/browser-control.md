@@ -188,7 +188,14 @@ extension's Settings, reached from the key's popover in the side panel or the to
   check, or a page that refuses the agent's browser), the agent calls `request_sign_in`: the view
   asks you over the picture, "The agent asks you to sign in to example.com yourself", with **Take
   over to sign in**; you sign in in the tab and press **Done**, and the agent carries on
-  (`src/core/browser-control/sign-in-ask.ts`). The sign-in stays in your browser, so the task's
+  (`src/core/browser-control/sign-in-ask.ts`). The ask also rings you, since the tab is behind
+  your window and the view shows only to someone looking at that task (2026-12-03: a step asked
+  of the user with nothing in front of him): one approval reaches you wherever Walnut is open (the
+  card, the system notification, the phone), whatever the Approvals switch says, naming the tab's
+  own site and the agent's line. **Approve** is your Take over; **Deny** tells the agent you did
+  not sign in; it is withdrawn when the ask ends another way, and a tab that asks again and again
+  rings three times an hour at most, counting only rings you did not take up (`src/core/browser-control/sign-in-ring.ts` `askPerson`, the
+  one place a sign-in ask is made). The sign-in stays in your browser, so the task's
   later runs are signed in. A page that refuses this browser's sign-in, such as Google's "This
   browser or app may not be secure", is recognized in the act's answer (`hand_off`,
   `src/core/browser-control/sign-in-refusal.ts`), which tells the agent to ask you instead of
@@ -208,7 +215,7 @@ extension's Settings, reached from the key's popover in the side panel or the to
   watch is in is the one case left to the browser). The tab in front of you in the window you are in: it goes to the
   browser at once. Otherwise the extension holds it (4 minutes at most, then the browser's own
   answer) and tells Walnut, which asks you by itself, with no step of the agent's
-  (`src/core/browser-control/passkey-ask.ts`): the task's Browser view says "This page asks for
+  (`src/core/browser-control/passkey-ask.ts`, the same ring as any sign-in of yours): the task's Browser view says "This page asks for
   your passkey", and one approval reaches you wherever Walnut is open (the card, the system
   notification, the phone), whatever the Approvals switch says. The site it names is the
   tab's own address as the browser reads it when the page asks, never a name from the page (a

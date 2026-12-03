@@ -2,7 +2,8 @@
  * `browser request_sign_in`: an agent that meets a sign-in page (or a page that refuses it, such as
  * Google's "This browser or app may not be secure") asks the person to sign in themselves, in place
  * (2026-11-08, the user, on another agent's browser: "let our browser task learn from this"). The
- * task's Browser view shows the ask on its card with Take over; the person takes the tab, signs in
+ * task's Browser view shows the ask on its card with Take over, and one approval rings them
+ * wherever Walnut is open (sign-in-ring.ts, the one place an ask is made); the person takes the tab, signs in
  * with their own hands, and presses Done (Hand back), and the agent's waiting call answers `done`.
  * The sign-in stays in the person's own browser profile, so later runs of the task are signed in.
  *
@@ -16,7 +17,7 @@
  * hub seen the tab go.
  *
  * `kind: 'passkey'`: the ask Walnut makes by itself when the page asks for a passkey in a tab the
- * person is not looking at (passkey-ask.ts); the same ask, the same Take over and Done.
+ * person is not looking at (passkey-ask.ts); the same ask, the same ring, Take over and Done.
  */
 import crypto from 'node:crypto'
 import { keptMap } from '../kept-asks.js'
@@ -106,7 +107,7 @@ export function endSignIn(device: string, tab: number, why: SignInEnd, owner?: s
 }
 
 const enders = new Set<(a: SignInAsk) => void>()
-/** Hears every ask as it ends: what was asked elsewhere for it is withdrawn (passkey-ask.ts). */
+/** Hears every ask as it ends: what was asked elsewhere for it is withdrawn (sign-in-ring.ts). */
 export function onSignInEnded(fn: (a: SignInAsk) => void): () => void {
   enders.add(fn)
   return () => { enders.delete(fn) }

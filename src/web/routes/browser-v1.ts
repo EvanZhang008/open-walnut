@@ -26,6 +26,7 @@ import { ambientTestRun } from '../../core/test-run.js'
 import { log } from '../../logging/index.js'
 import { startTabTidy, _stopTabTidyForTesting, type TidyDeps } from './browser-tab-tidy.js'
 import { openAsk } from '../../core/browser-control/sign-in-ask.js'
+import { siteKey } from '../../core/vault/url-match.js'
 import { keptMap } from '../../core/kept-asks.js'
 import { onCredentialsRevoked } from '../../core/device-auth.js'
 import { mountBrowserView, _resetBrowserViewForTesting } from './browser-view-v1.js'
@@ -376,7 +377,7 @@ const TIMEOUT: Partial<Record<Action, number>> = { open: 45_000, navigate: 45_00
 const FULL_SCREENSHOT_MS = 50_000
 /** The tab each owner used last: the browser its next command goes to (never which tab: tab-words.ts). */
 const lastTab = new Map<string, { device: string; tab: number }>()
-/** Who last acted for each owner: the asker of what Walnut asks the person for it by itself (a passkey: passkey-ask.ts). */
+/** Who last acted for each owner: the asker of what Walnut asks the person for it (a sign-in of theirs: sign-in-ring.ts). */
 const lastRequester = new Map<string, import('../../core/approvals/types.js').ApprovalRequester>()
 async function requesterFor(owner: string): Promise<import('../../core/approvals/types.js').ApprovalRequester> {
   const known = lastRequester.get(owner)
@@ -854,8 +855,9 @@ async function uploadGate(req: Request, res: Response, b: Record<string, unknown
 
 /**
  * `request_sign_in {tab, text?}`: the person signs in themselves (core/browser-control/sign-in-ask.ts).
- * The ask shows on the task's Browser view; the call holds up to `wait_ms` and answers `needs_ok`
- * with the ask's `request` while they have not handed the tab back, then `done` (or `stopped`).
+ * The ask shows on the task's Browser view and rings the person (sign-in-ring.ts: one approval,
+ * wherever Walnut is open; Approve is their Take over); the call holds up to `wait_ms` and answers
+ * `needs_ok` with the ask's `request` while they have not handed the tab back, then `done` (or `stopped`).
  */
 async function signInAct(res: Response, b: Record<string, unknown>, at: { device: string; label: string; owner: string; tab: number; left: number }): Promise<unknown> {
   const h = await hub()
@@ -872,7 +874,13 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
     const facts = h.viewOf(at.owner).tabs.find((t) => t.device === at.device && t.tab === at.tab)
     const note = typeof b.text === 'string' && b.text.trim() ? b.text.trim().slice(0, 300) : undefined
     const site = (typeof b.site === 'string' && b.site.trim() ? b.site.trim().slice(0, 200) : undefined) ?? (facts?.url ? w.siteOf(facts.url) || undefined : undefined)
-    a = si.askSignIn({ owner: at.owner, device: at.device, tab: at.tab, ...(site ? { site } : {}), ...(note ? { note } : {}) })
+    // The site the person is told is the tab's own address where Walnut has read it.
+    const host = facts?.url ? siteKey(facts.url)?.host : undefined
+    const asked = (await import('../../core/browser-control/sign-in-ring.js')).askPerson({
+      owner: at.owner, device: at.device, tab: at.tab, ...(host ? { host } : {}), ...(site ? { site } : {}), ...(note ? { note } : {}),
+      ...(facts?.browser ? { browser: facts.browser } : {}), requester: () => requesterFor(at.owner),
+    })
+    a = asked.ask
     h.ownerChanged(at.owner)
     log.web.info('browser asks the person to sign in', { device: at.device, owner: at.owner, tab: at.tab, site })
   }
@@ -887,7 +895,7 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
     status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, ...(now.site ? { site: now.site } : {}), ...(now.kind ? { kind: now.kind } : {}),
     error: now.kind === 'passkey'
       ? `Waiting for the person to take the tab over and use their passkey${now.site ? ` on ${now.site}` : ''}: Walnut asked them (a notification, and Take over in the task's Browser view), and the passkey prompt shows once they take it over`
-      : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: the task's Browser view asks them (Take over, sign in, Done)`,
+      : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: Walnut asked them (a notification, and Take over in the task's Browser view; then they sign in and press Done)`,
   })
   return undefined
 }

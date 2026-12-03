@@ -250,7 +250,7 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     return { owner, tab, known, allow: { ...s.allowOf(await s.readSites()), walnut: await d.walnutAddresses(req) } }
   }
 
-  /** The person takes the tab: from the view's Take over, or their yes on a passkey's approval (passkey-ask.ts). */
+  /** The person takes the tab: from the view's Take over, or their yes on the sign-in's ring (sign-in-ring.ts). */
   const takeOver = async (h: Hub, at: { device: string; tab: number; owner: string }, allow: import('../../core/browser-control/hub.js').WireCommand['allow'], from: 'view' | 'approval') => {
     const out = (await h.send(at.device, 'view_takeover', { tab: at.tab, owner: at.owner }, allow, 15_000) ?? {}) as Record<string, unknown>
     h.noteTab(at.device, at.tab, { driving: true })
@@ -264,14 +264,14 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       const h = await hub()
       const { owner, tab, known, allow } = await personTab(req, h, 'Take over')
       const out = await takeOver(h, { device: known.device, tab, owner }, allow, 'view')
-      // A passkey's approval asked for this very step: withdrawn, it was answered here.
-      ;(await import('../../core/browser-control/passkey-ask.js')).passkeyTaken(known.device, tab, owner)
+      // The sign-in's ring asked for this very step: withdrawn, it was answered here.
+      ;(await import('../../core/browser-control/sign-in-ring.js')).signInTaken(known.device, tab, owner)
       return { ok: true, ...out, tab, device: known.device, driving: true }
     })
   })
 
-  // A passkey's approval, answered yes, is the same Take over (the answer route takes a person's tap only).
-  void import('../../core/browser-control/passkey-ask.js').then((pk) => pk.initPasskeyAsks({
+  // A sign-in's ring, answered yes, is the same Take over (the answer route takes a person's tap only).
+  void import('../../core/browser-control/sign-in-ring.js').then((ring) => ring.initSignInRing({
     takeOver: async (at) => {
       const h = await hub()
       if (!h.hasCap(at.device, 'takeover') || !h.connected().some((c) => c.device === at.device)) return false

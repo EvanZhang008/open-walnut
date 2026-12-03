@@ -69,7 +69,7 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
         // A passkey shows only once they have the tab (passkey-ask.ts): never "press Touch ID" before that.
         next: `${body.kind === 'passkey'
           ? 'Tell the person in one line which site needs their passkey and that Take over (on Walnut\'s notification, or in the Browser view of this task) brings its prompt up; do not tell them to press Touch ID before they have taken the tab over.'
-          : 'Tell the person in one line what to sign in to and that the Browser view of this task has Take over.'} Then call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000 until it answers done.`,
+          : 'Tell the person in one line what to sign in to and that Take over (on Walnut\'s notification, or in the Browser view of this task) brings the tab up.'} Then call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000 until it answers done.`,
       }
     }
     if (body.code === 'fresh_sign_in_needs_ok') {

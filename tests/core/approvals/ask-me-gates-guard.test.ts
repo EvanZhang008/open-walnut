@@ -37,7 +37,7 @@ const GATES: Record<string, Gate> = {
   'src/core/browser-control/outward-asks.ts': { asks: 1, readBy: 'src/web/routes/browser-v1.ts', why: 'askIfHeld reads the switch before it calls askOutward' },
   'src/core/browser-control/upload-grants.ts': { asks: 1, readBy: 'src/web/routes/browser-v1.ts', why: 'uploadGate reads the switch and goes ahead unasked (grantUnasked) before it calls askUpload (2026-11-17)' },
   'src/core/browser-control/fresh-sign-in.ts': { asks: 1, readBy: 'src/web/routes/browser-v1.ts', why: 'the fill_login route asks with unasked:true when the switch is off' },
-  'src/core/browser-control/passkey-ask.ts': { asks: 1, kept: 'a page asks for the person\'s passkey in a tab behind their window (2026-12-03, "I didn\'t get any prompt to do touch id"): a step only their hands can take, not an agent\'s step waiting for a yes, so it always asks' },
+  'src/core/browser-control/sign-in-ring.ts': { asks: 1, kept: 'a sign-in only the person can do (their passkey, a code to their phone, a QR scan) in a tab behind their window (2026-12-03, "I didn\'t get any prompt to do touch id"): a step only their hands can take, not an agent\'s step waiting for a yes, so it always asks' },
   'src/core/vault/agent.ts': { asks: 1, reads: 'self' },
   'src/core/vault/agent-trash.ts': { asks: 1, reads: 'self' },
   'src/core/vault/agent-save.ts': { asks: 1, reads: 'self' },
@@ -132,7 +132,7 @@ describe('with approvals off, only a payment asks', () => {
   const OUTSIDE: Record<string, string> = {
     'src/web/routes/approvals-v1.ts': 'an explicit walnut approve or approval_request the person put in a script to be asked',
     // Not a yes to an agent's step: a prompt only the person's hands can answer, which the browser hid behind their window.
-    'src/core/browser-control/passkey-ask.ts': 'a page asks for the person\'s passkey in a tab they cannot see: it tells them and brings the tab up on their yes (2026-12-03, "I didn\'t get any prompt to do touch id")',
+    'src/core/browser-control/sign-in-ring.ts': 'a sign-in only the person can do (their passkey, a phone code, a QR scan) in a tab they cannot see: it tells them and brings the tab up on their yes (2026-12-03, "I didn\'t get any prompt to do touch id")',
     'src/web/routes/browser-v1.ts': 'a new site, only when the person chose Ask me first for sites in Settings (their own list)',
     'src/web/routes/test-host-fixture.ts': 'the test fixture\'s single-use approval and a task\'s walnut approve',
     // Not a step of an agent's work: the person's own lock on their private text, which they said only their password opens.
