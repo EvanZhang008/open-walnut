@@ -67,7 +67,8 @@ describe('a node\'s claim that he reacted is read against his words, wherever it
     expect(body('checkClose')).toMatch(/if \(closeAskOf\(t, words\) && \(!unseen\?\.has\(t\.id\) \|\| closeAsked === true\)\) return;/)
     // The last answer's time counts only when his words were not read as about something else.
     expect(body('checkClose')).toMatch(/reactedSince\(file, last\.answer\) && !read\b/)
-    expect(body('checkClose')).toMatch(/isAcknowledgement\(last\.text\) && \(!read \|\| readsAsReaction\(last\)\)/)
+    // His acknowledgement must read what came before it: one filed as reading nothing is no receipt (thread-view.ts readsWhatCameBefore).
+    expect(body('checkClose')).toMatch(/isAcknowledgement\(last\.text\) && \(!read \|\| readsWhatCameBefore\(last\)\)/)
     expect(model).toMatch(/knownThrough\(file, cur, upTo, by, opts\.unseen\)/)
     expect(model).toMatch(/checkClose\(file, cur, by, patch\.user_words, opts\.unseen, opts\.closeAsked\)/)
   })

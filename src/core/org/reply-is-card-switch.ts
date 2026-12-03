@@ -16,6 +16,11 @@ const flag = experimentCache('threads_reply_is_card');
 /** The experiment as last read (sessions/prompt-inputs.ts and user-status-sync.ts set it). */
 export const setReplyIsCard = flag.set;
 /**
+ * This experiment alone read from the config now (threads-store.ts fileThreadMessage, before it files
+ * his message): the two it needs keep the value the status sync set, so a read here never rewrites them.
+ */
+export const readReplyIsCardOwn = flag.on;
+/**
  * In force, as last read: the experiment is on, and so are the card lines it is read from
  * (threads_reply_tag) and one matter, one card (threads_one_matter): thread-reply-view.ts
  * replyIsCardWith, the one rule the web asks too (replyIsCardIn).
