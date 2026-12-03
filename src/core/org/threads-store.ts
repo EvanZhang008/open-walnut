@@ -325,6 +325,12 @@ export async function markNeedsBuzzed(taskId: string, threadId: string, at: stri
   }));
 }
 
+/** The card-full tellings its node got (card-full-told.ts). Quiet: nothing he sees changed. */
+export async function markFullTold(taskId: string, threadId: string, mark: NonNullable<OrgThread['fullTold']>): Promise<void> {
+  if (isFollower()) return;
+  await mutateThreads(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, fullTold: mark } : t)) }, out: undefined }));
+}
+
 /** Where a thread lives now: follows a moved thread's movedTo (a few hops at most) from `taskId`. */
 export async function threadHolder(taskId: string, threadId: string): Promise<{ node: string; title?: string; thread: OrgThread } | null> {
   let node = taskId;

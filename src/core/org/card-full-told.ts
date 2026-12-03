@@ -4,7 +4,6 @@
  * the count kept in memory and lost on each deploy). Written by Walnut alone, quietly: nothing he sees
  * changes, no change event. An older version keeps it unread (normalizeThread spreads unknown fields).
  */
-import type { OrgThread } from './threads-model.js';
 
 /** How many tellings, the card signatures told (newest last), and when the last one was. */
 export interface ThreadFullTold {
@@ -29,9 +28,8 @@ export function normalizeFullTold(v: unknown): ThreadFullTold | null {
 
 /** Keep `told` on the card `threadId` of `taskId`. Never throws; a server that keeps no threads keeps none. */
 export async function keepFullTold(taskId: string, threadId: string, told: { count: number; sigs: readonly string[]; at: number }): Promise<void> {
-  const [{ isFollower }, { readThreads, writeThreadsFor }] = await Promise.all([import('../server-role.js'), import('./threads-store.js')]);
+  const [{ isFollower }, { markFullTold, readThreads }] = await Promise.all([import('../server-role.js'), import('./threads-store.js')]);
   // A card that is not (or no longer) in the store keeps nothing, and no file is made for it.
   if (isFollower() || !(await readThreads(taskId)).threads.some((t) => t.id === threadId)) return;
-  const mark: ThreadFullTold = { count: told.count, sigs: told.sigs.slice(-SIGS_KEPT), at: new Date(told.at).toISOString() };
-  await writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t: OrgThread) => (t.id === threadId ? { ...t, fullTold: mark } : t)) }, out: undefined }));
+  await markFullTold(taskId, threadId, { count: told.count, sigs: told.sigs.slice(-SIGS_KEPT), at: new Date(told.at).toISOString() });
 }
