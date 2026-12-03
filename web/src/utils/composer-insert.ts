@@ -12,6 +12,7 @@
  * lands on Home looking at the composer that received it.
  */
 import { openSessionOnHome } from './open-session';
+import { shownDraft, writeDraft } from './drafts';
 
 export const COMPOSER_INSERT_EVENT = 'session:composer-insert';
 
@@ -47,11 +48,12 @@ export function sessionDraftKey(sessionId: string): string {
 
 export type ComposerInsertOutcome = 'inserted' | 'queued';
 
-/** Put `text` in front of a persisted draft; one it already leads is left as it is. */
+/** Put `text` in front of a persisted draft; one it already leads is left as it is. The words a
+ *  send took are no draft to lead (drafts.ts shownDraft): they would go out a second time. */
 export function leadStoredDraft(key: string, text: string): void {
-  const raw = localStorage.getItem(key) ?? '';
+  const raw = shownDraft(key);
   if (raw.trimStart().startsWith(text.trimEnd())) return;
-  localStorage.setItem(key, `${text}${raw.trimStart()}`);
+  writeDraft(key, `${text}${raw.trimStart()}`);
 }
 
 export function insertIntoSessionComposer(
@@ -71,8 +73,8 @@ export function insertIntoSessionComposer(
     if (mode === 'lead') {
       leadStoredDraft(key, text);
     } else {
-      const current = (localStorage.getItem(key) ?? '').replace(/\s+$/, '');
-      localStorage.setItem(key, current ? `${current} ${text}` : text);
+      const current = shownDraft(key).replace(/\s+$/, '');
+      writeDraft(key, current ? `${current} ${text}` : text);
     }
   } catch { /* storage unavailable: the open below still shows the session */ }
   openSessionOnHome(sessionId, navigate);

@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type WheelEvent } from 'react';
 import { ChatInput } from '@/components/chat/ChatInput';
 import type { ImageAttachment } from '@/api/chat';
+import { readDraft, writeDraft } from '@/utils/drafts';
 import '@/styles/header-fit.css';
 
 export interface BoardReplyTarget {
@@ -94,12 +95,13 @@ function SeededDraft({ draftKey, text, replace, children }: { draftKey: string; 
       if (replace) {
         // Words written here and never saved (a reload while it was open) outlive
         // the reload, while the note has not moved since they were started.
+        // The base is the seed it was given, never words: kept raw beside the draft.
         const baseKey = `${draftKey}:base`;
-        const kept = localStorage.getItem(draftKey);
+        const kept = readDraft(draftKey);
         const base = localStorage.getItem(baseKey);
-        if (!(kept && base !== null && kept !== base && base === (text ?? ''))) localStorage.setItem(draftKey, text ?? '');
+        if (!(kept && base !== null && kept !== base && base === (text ?? ''))) writeDraft(draftKey, text ?? '');
         localStorage.setItem(baseKey, text ?? '');
-      } else if (text && !localStorage.getItem(draftKey)) localStorage.setItem(draftKey, text);
+      } else if (text && !readDraft(draftKey)) writeDraft(draftKey, text);
     } catch { /* unavailable */ }
     return null;
   });

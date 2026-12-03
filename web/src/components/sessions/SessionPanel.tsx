@@ -109,7 +109,7 @@ import { useSlashCommands } from '@/hooks/useSlashCommands';
 import { useSessionHistory } from '@/hooks/useSessionHistory';
 import { observeSessionOpen } from '@/utils/session-open-latency';
 import type { ImageAttachment } from '@/api/chat';
-import { settleConfirmedDrafts, type DraftOrigin } from '@/utils/drafts';
+import { settleConfirmedDrafts, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { useEvent } from '@/hooks/useWebSocket';
 import { fetchSession, peekSessionRecord, keepSessionRecord, executePlanContinue, executePlanSession, updateSession, restartSession, recheckSession, investigateSession, type ContinueInNewFolderResult } from '@/api/sessions';
 import { FolderGoneBanner } from './FolderGoneBanner';
@@ -3401,11 +3401,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
             }
             // Fork: the new session's composer has not mounted yet, so hand the
             // message over through the draft key it reads on mount.
-            if (result.restoredPrompt) {
-              try {
-                localStorage.setItem(sessionDraftKey(result.sessionId), result.restoredPrompt);
-              } catch { /* private browsing — the copy just opens with an empty box */ }
-            }
+            // (Storage off: the copy just opens with an empty box.)
+            if (result.restoredPrompt) writeDraft(sessionDraftKey(result.sessionId), result.restoredPrompt);
             // Fork: the rewound session is a NEW id continuing the same task, so
             // the column swaps onto it (no second panel for the same work). The
             // shorter transcript + restored code is the receipt; no toast.

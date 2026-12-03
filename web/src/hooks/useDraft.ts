@@ -17,7 +17,7 @@
  * is no draft.
  */
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
-import { discardedSince, draftRevision, draftSaveMark, isSentDraftCopy, markDraftSent, onDraftSendNews, readDraft, settleSentDraft, shownDraft, subscribeDraft, writeDraft } from '@/utils/drafts';
+import { discardedSince, draftRevision, draftSaveMark, isSentDraftCopy, markDraftSent, onDraftSendNews, readDraft, refusedInFront, settleSentDraft, shownDraft, subscribeDraft, writeDraft } from '@/utils/drafts';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
 
 const DEBOUNCE_MS = 300;
@@ -88,7 +88,8 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
     // The owner discarded the draft after these words were typed, or they were
     // sent since (utils/drafts.ts).
     if (!p || discardedSince(p.key, p.mark) || isSentDraftCopy(p.key, p.text, p.mark)) return;
-    writeDraft(p.key, p.text === baselineRef.current ? '' : p.text);
+    // Typed here: their revision was taken as they were typed (own).
+    writeDraft(p.key, p.text === baselineRef.current ? '' : p.text, { own: true });
     noteDraftWrite();
   }, []);
 
@@ -142,7 +143,13 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
     // or now for a box that moved on to another key meanwhile.
     const since = target === kk && textRef.current.trim() === sent.trim() ? shownSince.current : draftSaveMark();
     if (target) markDraftSent(target, sent, since);
-    if (sentText !== undefined && target === kk && textRef.current.trim() !== sentText.trim()) return;
+    if (sentText !== undefined && target === kk && textRef.current.trim() !== sentText.trim()) {
+      // This box shows other words now (typed since): they stay, here and stored. Every other box
+      // of the key still showing the sent words empties all the same (settleSentDraft removes only
+      // a stored copy of exactly them that nobody wrote again since the send).
+      if (target && sent.trim()) settleSentDraft(target, sent, since, me.current);
+      return;
+    }
     if (target) {
       // Another box typed in the key after the send began (the same words included): its words stay.
       if (draftRevision(target) <= since) { writeDraft(target, ''); noteDraftWrite(); }
@@ -157,22 +164,34 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
     setTextState(baselineRef.current);
   }, []);
 
-  // A send from any box of this key settled (drafts.ts onDraftSendNews): accepted (or a Retry of
+  // A send from any box of this key (drafts.ts onDraftSendNews): begun or accepted (or a Retry of
   // restored words), a box still showing them empties, focused or not; refused, an empty box shows
-  // them again. Words typed here since the send stay.
+  // them again. Words typed here since the send stay; a refused send with no row of its own
+  // (`held`) goes in front of them, shown and stored at once.
   useEffect(() => onDraftSendNews((n) => {
-    if (n.from === me.current || n.key !== keyRef.current) return;
+    const kk = keyRef.current;
+    if (n.from === me.current || n.key !== kk) return;
+    const own = !!pending.current || typedMark.current > n.since;
     // A Retry of restored words (drafts.ts settleRetriedDraft) settles them whatever this box owes.
-    if (n.since !== Number.POSITIVE_INFINITY && (pending.current || typedMark.current > n.since)) return;
+    if (n.since !== Number.POSITIVE_INFINITY && own && !(n.kind === 'back' && n.held !== undefined)) return;
     const shown = textRef.current === baselineRef.current ? '' : textRef.current;
-    if (n.kind === 'taken' ? shown.trim() !== n.text.trim() : shown.trim() !== '') return;
+    if (n.kind !== 'back' ? shown.trim() !== n.text.trim() : n.held === undefined && shown.trim() !== '') return shown.trim() === n.text.trim() || undefined;
+    const next = n.kind !== 'back' ? baselineRef.current : refusedInFront(n.text, n.held !== undefined && !(own && shown.trim()) ? n.held : shown);
     clearTimeout(timer.current);
     pending.current = null;
-    const next = n.kind === 'taken' ? baselineRef.current : n.text;
     shownSince.current = draftSaveMark();
-    followBase.current = n.kind === 'taken';
+    followBase.current = n.kind !== 'back';
     textRef.current = next;
     setTextState(next);
+    if (n.kind !== 'back') return undefined;
+    // Kept at once, whatever the box held: the stored draft and the box agree after a refusal.
+    if (readDraft(kk) !== next) {
+      typedMark.current = draftSaveMark(kk);
+      shownSince.current = typedMark.current;
+      writeDraft(kk, next === baselineRef.current ? '' : next, { own: true });
+      noteDraftWrite();
+    }
+    return true;
   }), []);
 
   // A reload or an app restart asks every box to save now; this one claims its elements.
@@ -184,7 +203,7 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
       if (pending.current) flush();
       const stored = readDraft(kk);
       const t = textRef.current;
-      if (t !== baselineRef.current && stored !== t && !isSentDraftCopy(kk, t, typedMark.current)) { writeDraft(kk, t); noteDraftWrite(); }
+      if (t !== baselineRef.current && stored !== t && !isSentDraftCopy(kk, t, typedMark.current)) { writeDraft(kk, t, { own: true }); noteDraftWrite(); }
       for (const element of draftElements(kk)) detail.claims.push({ element, key: kk, text: readDraft(kk) });
     };
     window.addEventListener(DRAFT_FLUSH_EVENT, onFlush);

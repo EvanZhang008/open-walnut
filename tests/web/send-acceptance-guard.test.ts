@@ -89,9 +89,9 @@ describe('every composer that keeps refused words lets them go once the send is 
     expect(read('web/src/utils/drafts.ts')).toMatch(/function settleRetriedDraft[\s\S]*?tell\(\{ kind: 'taken', key: origin\.key, text: origin\.text, since: Number\.POSITIVE_INFINITY \}\)/)
     if (how === 'useDraft') {
       expect(src).toMatch(/\buseDraft\(/)
-      expect(read('web/src/hooks/useDraft.ts')).toMatch(/onDraftSendNews\(\(n\) => \{[\s\S]*?const next = n\.kind === 'taken' \? baselineRef\.current/)
+      expect(read('web/src/hooks/useDraft.ts')).toMatch(/onDraftSendNews\(\(n\) => \{[\s\S]*?const next = n\.kind !== 'back' \? baselineRef\.current/)
     } else {
-      expect(src).toMatch(/onDraftSendNews\(\(n\) => \{[\s\S]*?if \(n\.kind === 'taken'\) \{[\s\S]*?applyText\(''/)
+      expect(src).toMatch(/onDraftSendNews\(\(n\) => \{[\s\S]*?if \(n\.kind !== 'back'\) \{[\s\S]*?applyText\(''/)
     }
   })
 

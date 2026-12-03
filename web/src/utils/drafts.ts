@@ -29,8 +29,10 @@ import { sendUuidsOfRow, type RowWithSendUuids } from '@/utils/send-uuids';
 import { foldPending, hasCredential, isDraftKey, MAX_SYNCED_DRAFT_LEN, planDraftMerge, type DraftEntry } from './draft-merge';
 import { onLocalStorageWrite, rawLocalStorage } from './ui-prefs-sync';
 import { KEPT_ATTACHMENTS_PREFIX } from './kept-attachments-key';
+import { refusedInFront, tellDraftNews as tell } from './draft-send-news';
 
 export { isDraftKey } from './draft-merge';
+export { onDraftSendNews, refusedInFront, type DraftSendNews } from './draft-send-news';
 
 /** A draft's key: `draft:<kind>:<id>…`, each part the id of what the box belongs to. */
 export function draftKey(kind: string, ...ids: Array<string | number>): string {
@@ -60,12 +62,35 @@ export function readDraft(key: string | null | undefined): string {
   try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
 }
 
-/** Keep `text` under `key`; empty text removes the draft. */
-export function writeDraft(key: string, text: string): void {
+/**
+ * Keep `text` under `key`; empty text removes the draft. THE write door of a draft key: every
+ * write of words into one, other than a box's own (`own`), is a new revision of the draft, so its
+ * words show in every box even when they equal a send's (shownDraft hides only a copy nobody wrote
+ * again). `own`: a box saving words typed into it (their revision was taken as they were typed,
+ * draftSaveMark), or a send writing the words it takes. A raw localStorage write of a draft key
+ * counts as not own too (onWrite below); tests/web/draft-key-writers-guard.test.ts lists every one.
+ *
+ * 2026-12-03: after an accepted send, a prefill of the same words ("Quote in session" quoting the
+ * same passage again) was hidden as a copy of the send, and the box emptied itself.
+ */
+export function writeDraft(key: string, text: string, opts?: { own?: boolean }): void {
   try {
-    if (text) { if (localStorage.getItem(key) !== text) localStorage.setItem(key, text); }
-    else localStorage.removeItem(key);
+    if (text) {
+      if (localStorage.getItem(key) !== text) {
+        // Before the write: its change event reads shownDraft.
+        if (!opts?.own) noteWrittenRevision(key);
+        doorWrite = key;
+        try { localStorage.setItem(key, text); } finally { doorWrite = null; }
+      }
+    } else localStorage.removeItem(key);
   } catch { /* quota or storage off: the box still shows the text */ }
+}
+
+/** The key writeDraft is writing now: its change event is no raw write (onWrite). */
+let doorWrite: string | null = null;
+/** Words written into the key other than typed (a prefill, a restore, a seed): its newest revision. A removal hides no words: none. */
+function noteWrittenRevision(key: string): void {
+  revisions.set(key, { mark: ++saveSeq });
 }
 
 /** The draft was sent or the person cleared it. */
@@ -171,31 +196,6 @@ export function shownDraft(key: string | null | undefined): string {
 }
 
 /**
- * What every box of a key hears about a send from any box of it (the sender is often gone: a card
- * that left in the frame of its send). `taken`: the send was accepted, so a box still showing
- * exactly `text`, untouched since `since`, empties (`since` Infinity: a Retry of restored words,
- * whatever the box owes). `back`: a refused send's words are the draft again, so a box untouched
- * since `since` shows them. `from`: the box that sent, which settles itself.
- */
-export interface DraftSendNews {
-  readonly kind: 'taken' | 'back'; readonly key: string; readonly text: string; readonly since: number; readonly from?: unknown;
-  /** `back` with no row of the send's own to keep the words: every box takes them, in front of what it holds. */
-  readonly force?: boolean;
-}
-/** A listener returns true when its box took words back (`back`). */
-type NewsListener = (n: DraftSendNews) => boolean | void;
-const newsListeners = new Set<NewsListener>();
-export function onDraftSendNews(cb: NewsListener): () => void {
-  newsListeners.add(cb);
-  return () => { newsListeners.delete(cb); };
-}
-function tell(n: DraftSendNews): boolean {
-  let took = false;
-  for (const cb of [...newsListeners]) { try { if (cb(n) === true) took = true; } catch { /* one box never stops another */ } }
-  return took;
-}
-
-/**
  * The send of `text` from `key`, begun at mark `since` (markDraftSent), was accepted. Its stored
  * copy goes, unless the draft changed since (typed again, the same words included, or written by
  * another window: kept, keeping words wins), and every box still showing the words empties.
@@ -220,12 +220,27 @@ export function refusedRowHolds(origin: DraftOrigin): boolean {
 }
 
 /**
- * A refused send's words are `key`'s draft again (claimFailedDraft took them): every box of it shows
- * them. `force`: the draft was edited since and the send has no row of its own, so every box puts
- * them in front of what it holds. Returns whether a box took them.
+ * A send of `text` from `key` began (marked `since`, markDraftSent): every other box of the key still
+ * showing exactly those words, untouched, empties now, as it does on the accept, so words typed there
+ * during the send are the next message alone. Its stored copy stays until the send settles.
  */
-export function draftSentBack(key: string, text: string, sent: number, from?: unknown, force = false): boolean {
-  return tell({ kind: 'back', key, text, since: sent, ...(from === undefined ? {} : { from }), ...(force ? { force } : {}) });
+export function draftTaking(key: string, text: string, since: number, from?: unknown): void {
+  if (text.trim()) tell({ kind: 'taking', key, text, since, ...(from === undefined ? {} : { from }) });
+}
+
+/**
+ * A refused send's words are `key`'s draft again: every box of it shows them. Without `held`,
+ * claimFailedDraft took them (the draft is exactly them). With `held` (the stored draft as the
+ * refusal came: it was edited since, and the send has no row of its own), every box puts them in
+ * front of what it holds and keeps that, and the store keeps the same whatever the boxes did
+ * (no box left, or each only showed it): the stored draft and the boxes agree after a refusal,
+ * and no word is lost. Returns whether a box took them.
+ */
+export function draftSentBack(key: string, text: string, sent: number, from?: unknown, held?: string): boolean {
+  const took = tell({ kind: 'back', key, text, since: sent, ...(from === undefined ? {} : { from }), ...(held === undefined ? {} : { held }) });
+  // A box that wrote its own words since keeps the refused ones in them (refusedInFront).
+  if (held !== undefined && shownDraft(key) === held) writeDraft(key, refusedInFront(text, held));
+  return took;
 }
 
 /** Local composer ownership, never sent to the server. */
@@ -477,6 +492,8 @@ async function flush(): Promise<void> {
 
 function onWrite(key: string, value: string | null): void {
   if (!isDraftKey(key)) return;
+  // A raw write of words into the key (not through writeDraft) is a new revision, as writeDraft's.
+  if (value !== null && doorWrite !== key) noteWrittenRevision(key);
   // Two boxes of one object in this window (a question's card and the panel
   // composer aimed at it) show the same words.
   emit(key);
@@ -618,7 +635,12 @@ export async function initDraftSync(): Promise<void> {
   // Another tab of this browser wrote a draft: open boxes here follow it.
   window.addEventListener('storage', (e) => {
     if (!e.key || !isDraftKey(e.key)) return;
+    const before = saveSeq;
     revisions.set(e.key, { mark: ++saveSeq });
     emit(e.key);
+    // Removed there (its send was accepted, or the box was cleared): a box here still showing exactly
+    // those words, untouched, empties too, focused or not, so it agrees with the draft (a focused box
+    // ignores the change above, and a send's words stayed in a focused popout box).
+    if (e.newValue === null && e.oldValue?.trim()) tell({ kind: 'taken', key: e.key, text: e.oldValue, since: before });
   });
 }

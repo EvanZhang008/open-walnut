@@ -76,7 +76,7 @@ import { log } from '@/utils/log';
 import { beginSessionOpen } from '@/utils/session-open-latency';
 import { primeSessionOpenHistory } from '@/api/session-open-prime';
 import { projectGroupKey } from '@/utils/project-display';
-import { discardDraft } from '@/utils/drafts';
+import { discardDraft, writeDraft } from '@/utils/drafts';
 import { escapeWasConsumedByOthers } from '@/utils/escape-beep-guard';
 import { visibleInterval } from '@/utils/page-visibility';
 import { useContextInspector } from '@/hooks/useContextInspector';
@@ -3053,7 +3053,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   const restoreRefusedDraft = useLeanCallback((pendingColId: string, restore: GatedRestore, err: QuickStartGateError | { message: string; body?: unknown }) => {
     const { draft, composerText, images } = restore;
     // Written BEFORE the commit: ChatInput reads its text at mount.
-    try { localStorage.setItem(draftComposerKey(draft.id), composerText); } catch { /* quota */ }
+    writeDraft(draftComposerKey(draft.id), composerText);
     if (pendingQuickStartMetaRef.current?.id === pendingColId) pendingQuickStartMetaRef.current = null;
     pendingQuickStartRef.current = null;
     setDraftColumns(prev => (prev.some(d => d.id === draft.id) ? prev : [...prev, draft]));
@@ -3567,7 +3567,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       // under it makes ChatInput's mount-time draft read restore the text. The key
       // is written BEFORE the state commit for exactly that reason.
       if (draft) {
-        try { localStorage.setItem(draftComposerKey(draft.id), text); } catch { /* quota */ }
+        writeDraft(draftComposerKey(draft.id), text);
         setDraftColumns(prev => (prev.some(d => d.id === draft.id) ? prev : [...prev, draft]));
         setSessionColumns(prev => forceAddSessionColumn(prev, draft.id));
         setFocusDraftId(draft.id);

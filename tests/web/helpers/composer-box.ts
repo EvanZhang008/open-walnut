@@ -1,0 +1,63 @@
+/**
+ * The real ChatInput mounted by react-dom on a linkedom document, driven as a person drives it:
+ * shared by the draft tests that mount several boxes of one key (sent-draft-every-box,
+ * refused-words-stored). Each test file keeps its own storage shim and module mocks (vi.mock is
+ * hoisted per file), and imports React and ChatInput itself, so the mocks apply to them.
+ */
+import { vi } from 'vitest'
+import type { createElement as CreateElement, act as Act } from '../../../web/node_modules/react/index.js'
+import type { createRoot as CreateRoot, Root } from '../../../web/node_modules/react-dom/client.js'
+
+export interface BoxDeps<P> {
+  doc: Document
+  createElement: typeof CreateElement
+  act: typeof Act
+  createRoot: typeof CreateRoot
+  ChatInput: (props: P) => unknown
+}
+
+function reactProps(node: Element): Record<string, (...args: unknown[]) => unknown> {
+  const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))
+  if (!key) throw new Error('no React props on the node')
+  return (node as unknown as Record<string, Record<string, (...args: unknown[]) => unknown>>)[key]!
+}
+
+export function deferred() {
+  let resolve!: (ok: boolean) => void
+  const promise = new Promise<boolean>((r) => { resolve = r })
+  return { promise, resolve }
+}
+
+export function composerHarness<P extends { onSend?: unknown }>(deps: () => BoxDeps<P>) {
+  /** One composer, mounted and unmounted at will (a card that leaves and is drawn again). */
+  function box() {
+    const { doc, createElement, act, createRoot, ChatInput } = deps()
+    const el = doc.createElement('div')
+    doc.body.appendChild(el)
+    let root: Root | null = null
+    const ta = () => el.querySelector('textarea') as unknown as HTMLTextAreaElement
+    const draw = (props: Partial<P>) => root!.render(createElement(ChatInput as never, { onSend: vi.fn(), ...props } as never))
+    return {
+      async mount(props: Partial<P>) {
+        root = createRoot(el as unknown as Element)
+        await act(async () => { draw(props) })
+      },
+      async render(props: Partial<P>) { await act(async () => { draw(props) }) },
+      async unmount() { await act(async () => { root!.unmount() }); root = null },
+      /** What it shows: React writes a mount's text to `defaultValue`, a later change to `value`. */
+      text(): string { const t = ta(); return t.value || t.defaultValue || '' },
+      textarea: ta,
+      async type(text: string) { await act(async () => { reactProps(ta() as unknown as Element).onChange!({ target: { value: text } }) }) },
+      async send() { await act(async () => { reactProps(el.querySelector('.chat-send-btn-icon')!).onClick!() }) },
+    }
+  }
+  /** linkedom has no focus: the caret is on `el` until the returned call. */
+  function focusOn(el: Element): () => void {
+    const { doc } = deps()
+    Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => el })
+    return () => { delete (doc as unknown as { activeElement?: unknown }).activeElement }
+  }
+  async function wait(ms: number) { await deps().act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+  async function settle(d: ReturnType<typeof deferred>, ok: boolean) { await deps().act(async () => { d.resolve(ok); await d.promise }) }
+  return { box, focusOn, wait, settle }
+}

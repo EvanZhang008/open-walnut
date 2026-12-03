@@ -55,6 +55,7 @@ import {
   unmarkDraftSent, writeDraft, type DraftSendNews,
 } from '../../web/src/utils/drafts'
 import { wrapLocalStorageWrites } from '../../web/src/utils/ui-prefs-sync'
+import { composerHarness, deferred } from './helpers/composer-box'
 
 let doc: Document
 beforeAll(async () => {
@@ -81,42 +82,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 type Props = Parameters<typeof ChatInput>[0]
 
-function reactProps(node: Element): Record<string, (...args: unknown[]) => unknown> {
-  const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))
-  if (!key) throw new Error('no React props on the node')
-  return (node as unknown as Record<string, Record<string, (...args: unknown[]) => unknown>>)[key]!
-}
-function deferred() {
-  let resolve!: (ok: boolean) => void
-  const promise = new Promise<boolean>((r) => { resolve = r })
-  return { promise, resolve }
-}
-/** One composer, mounted and unmounted at will (a card that leaves and is drawn again). */
-function box() {
-  const el = doc.createElement('div')
-  doc.body.appendChild(el)
-  let root: Root | null = null
-  const ta = () => el.querySelector('textarea') as unknown as HTMLTextAreaElement
-  return {
-    async mount(props: Partial<Props>) {
-      root = createRoot(el as unknown as Element)
-      await act(async () => { root!.render(createElement(ChatInput, { onSend: vi.fn(), ...props } as Props)) })
-    },
-    async unmount() { await act(async () => { root!.unmount() }); root = null },
-    /** What it shows: React writes a mount's text to `defaultValue`, a later change to `value`. */
-    text(): string { const t = ta(); return t.value || t.defaultValue || '' },
-    textarea: ta,
-    async type(text: string) { await act(async () => { reactProps(ta() as unknown as Element).onChange!({ target: { value: text } }) }) },
-    async send() { await act(async () => { reactProps(el.querySelector('.chat-send-btn-icon')!).onClick!() }) },
-  }
-}
-/** linkedom has no focus: the caret is on `el` until the returned call. */
-function focusOn(el: Element): () => void {
-  Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => el })
-  return () => { delete (doc as unknown as { activeElement?: unknown }).activeElement }
-}
-async function wait(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
-async function settle(d: ReturnType<typeof deferred>, ok: boolean) { await act(async () => { d.resolve(ok); await d.promise }) }
+const { box, focusOn, wait, settle } = composerHarness<Props>(() => ({ doc, createElement, act, createRoot, ChatInput }))
 
 const WORDS = 'Please check the north field again.'
 

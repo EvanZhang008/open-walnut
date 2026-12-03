@@ -32,7 +32,7 @@ import { claimDictation, forgetDictatedTakes, noteDictatedTake } from '@/utils/d
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
-import { claimFailedDraft, discardedSince, draftSaveMark, draftSentBack, isSentDraftCopy, markDraftSent, onDraftSendNews, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { claimFailedDraft, discardedSince, draftSaveMark, draftSentBack, draftTaking, isSentDraftCopy, markDraftSent, onDraftSendNews, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
 import { PlusMenuActionRows } from './PlusMenuActionRows';
@@ -654,9 +654,9 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // sent since (utils/drafts.ts).
     if (!pending || discardedSince(pending.key, pending.mark) || isSentDraftCopy(pending.key, pending.text, pending.mark)) return;
     try {
-      // The same words already stored are no write (it would restamp the draft).
-      if (pending.text) { if (localStorage.getItem(pending.key) !== pending.text) localStorage.setItem(pending.key, pending.text); }
-      else localStorage.removeItem(pending.key);
+      // Words typed here: their revision was taken as they were typed (own). The same words already
+      // stored are no write (it would restamp the draft).
+      writeDraft(pending.key, pending.text, { own: true });
       noteDraftWrite();
     } catch { /* quota exceeded or unavailable */ }
   }, []);
@@ -678,7 +678,9 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       try {
         const text = composeRefs(el.value, tableRef.current);
         if (!text.trim() || isSentDraftCopy(key, text, typedMarkRef.current)) return;
-        if (localStorage.getItem(key) !== text) { localStorage.setItem(key, text); noteDraftWrite(); }
+        if (readDraft(key) !== text) { writeDraft(key, text, { own: true }); noteDraftWrite(); }
+        // A write storage refused (quota) is no claim: the text still counts as unsaved.
+        if (readDraft(key) !== text) return;
         detail.claims.push({ element: el, key, text });
       } catch { /* not saved: the text still counts as unsaved */ }
     };
@@ -785,10 +787,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // A Retry of restored words (drafts.ts settleRetriedDraft) settles them whatever this box owes.
     const retry = n.since === Number.POSITIVE_INFINITY;
     // Typed in since the send: the box holds the person's own words, which stay (a refused send
-    // with no row of its own still goes in front of them: `force`).
-    if (!retry && !(n.kind === 'back' && n.force) && (pendingDraftRef.current || typedMarkRef.current > n.since)) return;
-    if (n.kind === 'taken') {
-      // Accepted (or a Retry of restored words): a box still showing them empties, focused or not.
+    // with no row of its own still goes in front of them: `held`).
+    const own = !!pendingDraftRef.current || typedMarkRef.current > n.since;
+    if (!retry && !(n.kind === 'back' && n.held !== undefined) && own) return;
+    if (n.kind !== 'back') {
+      // Begun, accepted (or a Retry of restored words): a box still showing them empties, focused or not.
       if (shown.trim() !== n.text.trim()) return;
       clearTimeout(draftTimerRef.current);
       pendingDraftRef.current = null;
@@ -797,16 +800,20 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       if (textareaRef.current) textareaRef.current.style.height = 'auto';
       return;
     }
-    // Refused: the words are the draft again (stored), in front of any this box shows, never over them.
-    if (shown.trim() === n.text.trim()) return true;
-    const next = shown.trim() ? `${n.text}\n\n${shown}` : n.text;
-    applyText(next, { keepRefs: false });
-    if (shown.trim()) saveDraft(next);
+    // Refused: the words are the draft again, in front of what this box holds (its own words, or
+    // the stored draft for a box that only showed it), never over them; shown AND stored at once,
+    // whatever the box held (a box emptied during the send, or holding only a picked file, too).
+    const held = n.held !== undefined && !(own && shown.trim()) ? n.held : shown;
+    const next = refusedInFront(n.text, held);
+    if (next !== shown) applyText(next, { keepRefs: false });
+    if (readDraft(n.key) !== next) { saveDraft(next); flushDraft(); }
     // The box that keeps the draft's attachments takes back the ones the send carried.
     if (keepsKeyRef.current) attachments.restore(readKeptAttachments(n.key));
     requestAnimationFrame(() => { if (textareaRef.current) fitTextarea(textareaRef.current); });
     return true;
-  }), [applyText, attachments.clear, attachments.restore]);
+    // saveDraft is declared below (stable, read when the news comes).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [applyText, attachments.clear, attachments.restore, flushDraft]);
 
   // A box mounted in place of the one the person was typing in takes the caret back
   // (utils/composer-caret-keep.ts), so the keys after a re-mount are not typed onto the page.
@@ -842,7 +849,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // would put the old text back in storage.
     clearTimeout(draftTimerRef.current);
     pendingDraftRef.current = null;
-    try { if (draftKeyRef.current) localStorage.setItem(draftKeyRef.current, composed); } catch { /* unavailable */ }
+    // Not typed: a new revision of the draft (drafts.ts writeDraft), shown even if it equals a send's words.
+    if (draftKeyRef.current) writeDraft(draftKeyRef.current, composed);
     // Focus + caret-to-end, RETRIED until the box is actually focusable. A
     // hidden textarea (`display:none` — e.g. the session's chat column is
     // collapsed) silently swallows focus(), so the caret stayed on <body> and
@@ -1179,12 +1187,14 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // Restore the input box to the given text + images after a failed send, and make
   // sure the draft is persisted so a page refresh still recovers it. This is the
   // hard guarantee: the user's input must never silently disappear.
-  const restoreInput = (text: string, sent: ComposerAttachment[], restoredMark?: number) => {
+  const restoreInput = (text: string, sent: ComposerAttachment[], restoredMark?: number, held?: string) => {
     // Words typed for the next message while this one was on its way stay: the
-    // failed words go back in front of them, never over them.
+    // failed words go back in front of them, never over them (in this box, or in
+    // another box of the key, `held`: the stored draft as the refusal came).
     const typed = composeRefs(valueRef.current, tableRef.current);
-    if (typed.trim()) {
-      text = text.trim() ? `${text}\n\n${typed}` : typed;
+    const kept = typed.trim() ? typed : (held ?? '');
+    if (kept.trim()) {
+      text = refusedInFront(text, kept);
       clearTimeout(attachNoticeTimer.current);
       setAttachNotice('The last message did not send: its words and attachments are back in the box');
       attachNoticeTimer.current = setTimeout(() => setAttachNotice(null), 8000);
@@ -1241,9 +1251,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (sentKey) {
       // Marked first: the write below tells every other box of the key, which shows no sent words.
       sentMark = markDraftSent(sentKey, text);
-      try {
-        if (text.trim() && localStorage.getItem(sentKey) !== text) { localStorage.setItem(sentKey, text); noteDraftWrite(); }
-      } catch { /* unavailable */ }
+      // The send's own write of the words it takes: no new revision (drafts.ts writeDraft).
+      if (text.trim() && readDraft(sentKey) !== text) { writeDraft(sentKey, text, { own: true }); noteDraftWrite(); }
+      // Every other box of the key still showing these words, untouched, empties now (its save may
+      // have stored them already, so the write above told nobody).
+      draftTaking(sentKey, text, sentMark, keeperRef.current);
     }
     const keptSent = acceptsFiles && keepsKeyRef.current ? savedAttachments(sent) : [];
     const sending = sentKey && keptSent.length > 0 ? { key: sentKey, items: keptSent } : null;
@@ -1277,26 +1289,27 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       if (here && ownRow && composeRefs(valueRef.current, tableRef.current).trim()) return;
       // The failed words are the draft again unless it was edited since the send (drafts.ts).
       const restored = origin ? claimFailedDraft(origin) : 0;
+      // The box shows another draft now, or is gone: the attachments go back to the one they were
+      // sent from, in front of any picked there during the send (both kept, the sent ones first).
+      const keepSentAttachments = () => {
+        if (here || !sentKey || !acceptsFiles) return;
+        const kept = readKeptAttachments(sentKey);
+        writeKeptAttachments(sentKey, [...savedAttachments(sent).filter((a) => !kept.some((k) => k.id === a.id)), ...kept]);
+      };
       if (origin && !restored) {
         if (ownRow || !sentKey) return;
-        // Edited since (here, or in the box drawn in place of a gone one): the refused words go in
-        // front of what it holds, never over it, and never lost (keeping words wins).
-        if (here) { restoreInput(text, sent); return; }
-        if (!draftSentBack(sentKey, text, sentMark, keeperRef.current, true)) {
-          const now = shownDraft(sentKey);
-          writeDraft(sentKey, now.trim() && now.trim() !== text.trim() ? `${text}\n\n${now}` : text);
-        }
+        // Edited since (here, or in another box of the key, or the box drawn in place of a gone one):
+        // the refused words go in front of what each holds, never over it, and the store keeps the
+        // same (drafts.ts draftSentBack): never lost, whether a box is left or not (keeping words wins).
+        // What the key's boxes hold now (never the words of a later send on its way).
+        const held = shownDraft(sentKey);
+        if (here) restoreInput(text, sent, undefined, held);
+        keepSentAttachments();
+        draftSentBack(sentKey, text, sentMark, keeperRef.current, held);
         return;
       }
       if (here) restoreInput(text, sent, restored);
-      else if (sentKey) {
-        if (!origin) { try { localStorage.setItem(sentKey, text); } catch { /* unavailable */ } }
-        // The box shows another draft now, or is gone: the attachments go back to the one they were sent from.
-        if (acceptsFiles) {
-          const kept = readKeptAttachments(sentKey);
-          writeKeptAttachments(sentKey, [...savedAttachments(sent).filter((a) => !kept.some((k) => k.id === a.id)), ...kept]);
-        }
-      }
+      else keepSentAttachments();
       // Every other box of the key (the one drawn in place of a card that left) shows them again.
       if (sentKey && restored) draftSentBack(sentKey, text, sentMark, keeperRef.current);
     };

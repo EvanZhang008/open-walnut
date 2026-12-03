@@ -817,8 +817,12 @@ describe('a failed send that its Retry sent never comes back as the draft', () =
     it('a record left by an earlier page: adopted only on a key this page never touched, the stamp and words exact', () => {
       const fresh = (name: string) => {
         const key = `draft:session:${name}`
-        localStorage.setItem(key, SENT)       // the draft store stamps its META
-        const stamp = (JSON.parse(rawLocalStorage.get('walnut-drafts-meta') ?? '{}') as Record<string, number>)[key]!
+        // Left by the earlier page, with the META stamp its write took: a write on THIS page would be
+        // a revision of the draft here (drafts.ts writeDraft), newer than any record.
+        const meta = JSON.parse(rawLocalStorage.get('walnut-drafts-meta') ?? '{}') as Record<string, number>
+        const stamp = Math.max(Date.now(), ...Object.values(meta)) + 1
+        rawLocalStorage.set('walnut-drafts-meta', JSON.stringify({ ...meta, [key]: stamp }))
+        rawLocalStorage.set(key, SENT)
         const list = records()
         rawLocalStorage.set(FAILED, JSON.stringify([...list, { sid: name, uuid: `uuid-${name}`, key, hash: draftHash(SENT), stamp }]))
         return key

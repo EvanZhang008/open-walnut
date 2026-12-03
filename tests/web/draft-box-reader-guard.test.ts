@@ -10,13 +10,17 @@
  *  - an accepted send settles with `settleSentDraft` (its stored copy goes unless typed again, and
  *    every box of the key hears it), a refused one with `draftSentBack` (every box shows it again).
  *
- * Read off the source: every `readDraft(` / `readDraftJson(` call in web/src, and every raw
- * `getItem(` of a composer's draft key, is listed below with why it is not a box's read; a new one
- * fails until it reads through `shownDraft` or says why it does not.
+ * Read off the source by what each call does (tests/web/helpers/draft-source.ts): every read of a
+ * draft key's stored words in web/src other than shownDraft, per file and key expression, is listed
+ * below with why it is no box's read; a new one fails until it reads through `shownDraft` or says why
+ * it does not. That finder sees a key the file names as a draft; one handed in under a neutral name
+ * from another file is not seen, and the behaviour tests (sent-draft-every-box,
+ * refused-words-stored) hold the rule for the composer and useDraft.
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { draftReads, tally, webSources } from './helpers/draft-source';
 
 const ROOT = path.resolve(__dirname, '../../web/src');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -29,71 +33,69 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-const count = (src: string, re: RegExp) => (src.match(re) ?? []).length;
 
 /**
- * The readers of the stored words that are no box's read, per file, with how many calls:
- *  - store: the draft store itself (readDraft's declaration, readDraftJson, shownDraft).
+ * Why a read is no box's read:
+ *  - store: the draft store itself (readDraftJson, shownDraft, its own records).
+ *  - compare: a write's dedupe, or "is this stored already" after a refusal: nothing is shown from it.
  *  - check: asks whether the key holds words at all (a page kept as a draft, a list opened).
  *  - claim: a reload's unsaved-work check, reporting what storage holds.
  *  - seed: writes a box's first words when it holds none (the box then reads them as usual).
+ *  - form: a form's or record's JSON draft (writeDraftJson): no send takes it, so no sent copy hides.
+ *  - record: a list or record of its own under a draft-prefixed key, never a box's words.
  */
-const RAW_READERS: Record<string, { calls: number; why: 'store' | 'check' | 'claim' | 'seed' }> = {
-  'utils/drafts.ts': { calls: 3, why: 'store' },
-  'hooks/useThreadStack.ts': { calls: 3, why: 'check' },
-  'components/routines/RoutinesView.tsx': { calls: 1, why: 'check' },
-  'components/tasks/TasksPageTable.tsx': { calls: 1, why: 'check' },
-  'hooks/useDraft.ts': { calls: 3, why: 'claim' },
-  'components/settings/sections/cloud/CloudConfigureForm.tsx': { calls: 1, why: 'claim' },
-  'components/settings/sections/PluginConfigCards.tsx': { calls: 1, why: 'claim' },
-};
-/** Raw `getItem(` of a composer's draft key outside the composer (it reads through shownDraft). */
-const RAW_GETS: Record<string, { calls: number; why: 'check' | 'seed' }> = {
-  'components/board/BoardReplyDock.tsx': { calls: 2, why: 'seed' },
-  'components/sessions/draft-column-persist.ts': { calls: 1, why: 'check' },
-  'pages/MainPage.tsx': { calls: 1, why: 'check' },
-  'popout/PopoutSession.tsx': { calls: 1, why: 'check' },
+type Why = 'store' | 'compare' | 'check' | 'claim' | 'seed' | 'form' | 'record';
+const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
+  'utils/drafts.ts': { key: { calls: 2, why: 'store' }, FAILED_KEY: { calls: 1, why: 'store' }, META_KEY: { calls: 1, why: 'store' } },
+  'components/chat/ChatInput.tsx': { key: { calls: 2, why: 'compare' }, 'n.key': { calls: 1, why: 'compare' }, sentKey: { calls: 1, why: 'compare' } },
+  'hooks/useDraft.ts': { kk: { calls: 3, why: 'compare' }, key: { calls: 1, why: 'claim' } },
+  'hooks/useThreadStack.ts': {
+    'composerDraftKey(sessionId, d.pageKey, argsRef.current.tree)': { calls: 1, why: 'check' },
+    'composerDraftKey(sid, pageKey, t)': { calls: 1, why: 'check' },
+    key: { calls: 1, why: 'check' },
+  },
+  'utils/thread-stack-persist.ts': { 'askDraftsKey(sessionId)': { calls: 1, why: 'record' }, key: { calls: 2, why: 'record' } },
+  'components/chat/island-store.ts': { key: { calls: 1, why: 'form' }, k: { calls: 1, why: 'form' } },
+  'components/sessions/draft-column-persist.ts': {
+    'draftComposerKey(id)': { calls: 1, why: 'check' }, attachKey: { calls: 1, why: 'check' },
+    'draftColumnKey(id)': { calls: 1, why: 'record' }, 'draftColumnKey(d.id)': { calls: 1, why: 'record' },
+  },
+  'components/routines/RoutinesView.tsx': { "draftKey('routine-ask', 'new')": { calls: 1, why: 'check' } },
+  'components/settings/sections/cloud/CloudConfigureForm.tsx': { keptKey: { calls: 2, why: 'form' } },
+  'components/settings/sections/PluginConfigCards.tsx': {
+    'pluginDraftKey(p.id)': { calls: 1, why: 'form' }, 'pluginDraftKey(pluginId)': { calls: 1, why: 'form' },
+    'pluginDraftKey(plugin.id)': { calls: 1, why: 'form' }, key: { calls: 1, why: 'claim' },
+  },
+  'components/tasks/TasksPageTable.tsx': { sentKey: { calls: 1, why: 'seed' } },
+  'components/tasks/QuickTaskComposer.tsx': { QUICK_TASK_DRAFT: { calls: 1, why: 'form' } },
+  'components/board/BoardReplyDock.tsx': { draftKey: { calls: 2, why: 'seed' }, baseKey: { calls: 1, why: 'seed' } },
+  'pages/MainPage.tsx': { 'draftComposerKey(leftmostDraft.id)': { calls: 1, why: 'check' } },
+  'popout/PopoutSession.tsx': { 'draftComposerKey(fork.id)': { calls: 1, why: 'check' } },
 };
 
 describe('a box reads its words through shownDraft', () => {
-  const files = walk(ROOT).map((f) => ({ rel: path.relative(ROOT, f).split(path.sep).join('/'), src: fs.readFileSync(f, 'utf8') }));
-
-  it('every readDraft / readDraftJson call is listed as no box read', () => {
-    const found: Record<string, number> = {};
-    for (const { rel, src } of files) {
-      const n = count(src, /\breadDraft(?:Json)?\(/g);
-      if (n > 0) found[rel] = n;
-    }
-    const listed = Object.fromEntries(Object.entries(RAW_READERS).map(([k, v]) => [k, v.calls]));
-    expect(found, 'a box reads its stored words with shownDraft (utils/drafts.ts); a check or a claim is listed in RAW_READERS').toEqual(listed);
+  it('every other read of a draft key\'s stored words is listed, with why it is no box\'s read', () => {
+    const listed = Object.fromEntries(Object.entries(RAW_READS).map(([f, keys]) => [f, Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, v.calls]))]));
+    expect(tally(draftReads(webSources())), 'a box reads its stored words with shownDraft (utils/drafts.ts); any other read is listed in RAW_READS with why').toEqual(listed);
   });
 
-  it('every raw getItem of a composer draft key is listed as no box read', () => {
-    const found: Record<string, number> = {};
-    for (const { rel, src } of files) {
-      if (rel === 'components/chat/ChatInput.tsx' || rel === 'utils/drafts.ts') continue;
-      const n = count(src, /getItem\((?:draftKey\)|draftComposerKey\(|composerDraftKey\(|sessionDraftKey\()/g);
-      if (n > 0) found[rel] = n;
-    }
-    const listed = Object.fromEntries(Object.entries(RAW_GETS).map(([k, v]) => [k, v.calls]));
-    expect(found, 'a box reads its stored words with shownDraft (utils/drafts.ts)').toEqual(listed);
+  it('the finder sees the reads it must (a read of each kind it is meant to catch)', () => {
+    const found = draftReads([{ rel: 'x.tsx', src: [
+      'const a = localStorage.getItem(draftKey);',
+      'const k = draftKeyRef.current; const b = localStorage.getItem(k);',
+      'const c = readDraftJson<Rec>(anyName);',
+      'const d = store.getItem(sessionDraftKey(id));',
+      'const e = rawLocalStorage.get(composerDraftKey(id));',
+      'const f = localStorage.getItem(LS_TAB_KEY);',
+      'const g = shownDraft(draftKey);',
+    ].join('\n') }]);
+    expect(found.map((c) => c.key)).toEqual(['draftKey', 'k', 'anyName', 'sessionDraftKey(id)', 'composerDraftKey(id)']);
   });
 
-  it('the composer and useDraft read a box\'s words only through shownDraft', () => {
-    const chat = read('components/chat/ChatInput.tsx');
-    // Its storage reads: write dedupes (`getItem(k) !== v`) and the kept attachments, never words into the box.
-    const gets = chat.match(/localStorage\.getItem\([^)]*\)[^;\n]{0,4}/g) ?? [];
-    for (const g of gets) expect(g.includes('!==') || /getItem\(k\)\)/.test(g), `ChatInput reads a draft into the box: ${g}`).toBe(true);
-    expect(chat).not.toMatch(/\breadDraft\(/);
-    expect(chat).toMatch(/function readDraftSplit[\s\S]{0,200}shownDraft\(key\)/);
-    expect(chat).toMatch(/const saved = shownDraft\(draftKey\)/);
-    const hook = read('hooks/useDraft.ts');
-    expect(hook).toMatch(/const load = \(from: string \| null\) => \(from && shownDraft\(from\)\)/);
-    expect(hook).not.toMatch(/localStorage\.getItem\(/);
-    // A change heard from the store is the shown words too.
-    expect(read('utils/drafts.ts')).toMatch(/function emit\(key: string\): void \{[\s\S]{0,200}const text = shownDraft\(key\)/);
+  it('a box reads its words through shownDraft: the composer, useDraft and the store\'s change news', () => {
+    for (const rel of ['components/chat/ChatInput.tsx', 'hooks/useDraft.ts']) expect(read(rel), rel).toMatch(/\bshownDraft\(/);
     // The plugin box (walnut.ui.useDraft) is useDraft.
-    expect(read('plugins/use-draft.ts')).toMatch(/useDraft\(key, \{ followElsewhere: false \}\)/);
+    expect(read('plugins/use-draft.ts')).toMatch(/\buseDraft\(/);
   });
 });
 
@@ -124,14 +126,9 @@ describe('every send entry of a thread card settles its draft with the store', (
     const reply = read('components/chat/ReplyComposer.tsx');
     expect(reply).toMatch(/<ChatInput\b[\s\S]*?draftKey=\{draftKey\}/);
     const chat = read('components/chat/ChatInput.tsx');
-    // Accepted: settleSentDraft (through clearSentDraft, on both the promise and the void path).
-    expect(chat).toMatch(/settleSentDraft\(sentKey, text, mark, keeperRef\.current\)/);
-    expect(count(chat, /clearSentDraft\(sentKey, text, sentMark\)/g)).toBe(2);
-    // Refused: the words back in every box of the key, the gone sender's included.
-    expect(chat).toMatch(/if \(sentKey && restored\) draftSentBack\(sentKey, text, sentMark, keeperRef\.current\)/);
-    expect(chat).toMatch(/const here = aliveRef\.current && sentKey === draftKeyRef\.current/);
-    // Every box hears it.
-    expect(chat).toMatch(/onDraftSendNews\(\(n\) =>/);
-    expect(read('hooks/useDraft.ts')).toMatch(/onDraftSendNews\(\(n\) =>/);
+    // Begun, accepted, refused: every box of the key hears it (the behaviour is in sent-draft-every-box
+    // and refused-words-stored).
+    for (const call of ['draftTaking', 'settleSentDraft', 'draftSentBack', 'onDraftSendNews']) expect(chat, `ChatInput calls ${call}`).toMatch(new RegExp(`\\b${call}\\(`));
+    expect(read('hooks/useDraft.ts')).toMatch(/\bonDraftSendNews\(/);
   });
 });
