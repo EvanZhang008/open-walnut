@@ -31,7 +31,7 @@ import {
   type CheckReport, type CheckParts, type FinalMark, type SwitchTicket,
 } from './ticket.js'
 import {
-  StayPut, StepFailed, SwitchRefused, TARGET_FINAL, accountHomes, commitOutcome, committedRecord, freeBytes, gatedKnob, handoverStanding, heldMessage, killPoint, listUnsettledSends, readTargetState, stepLogger, takeBackMs, targetCancelName, waitDoorsOpen,
+  StayPut, StepFailed, SwitchRefused, TARGET_FINAL, accountHomes, commitOutcome, committedRecord, freeBytes, gatedKnob, gatedVersion, handoverStanding, heldMessage, killPoint, listUnsettledSends, readTargetState, stepLogger, takeBackMs, targetCancelName, waitDoorsOpen,
   type TargetState, type TargetStep,
 } from './flow.js'
 import { notesAccessOf, writeSwitchNote, type NotesAccess } from './switch-notes.js'
@@ -166,7 +166,7 @@ async function runCheck(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line:
   const problems: string[] = []
   const copy = path.join(o.standbyDir, 'copy')
   const me = permitHolderId(env)
-  const report: CheckReport = { switchId: o.switchId, machine: me, ok: false, problems, version: env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(), storeFormats: { ...SESSION_STORE_FORMATS }, at: '' }
+  const report: CheckReport = { switchId: o.switchId, machine: me, ok: false, problems, version: gatedVersion(env, 'WALNUT_LEADER_SWITCH_FAKE_VERSION', out) || getVersion(), storeFormats: { ...SESSION_STORE_FORMATS }, at: '' }
   // Each part apart too (CheckReport.checks), for the window's readiness rows; `problems` stays the whole answer.
   const checks: CheckParts = {}
   const read: NonNullable<CheckReport['read']> = {}

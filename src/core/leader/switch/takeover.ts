@@ -18,6 +18,7 @@
  */
 import path from 'node:path'
 import { getVersion } from '../../version.js'
+import { gatedVersion } from './flow.js'
 import { mayAskForTakeover, oldPermissionRanOut } from '../permit/takeover-rule.js'
 import { witnessHoldMs } from '../permit/rules.js'
 import type { PermitRecord, PermitReply } from '../permit/types.js'
@@ -225,7 +226,7 @@ export function takeoverTicket(o: { switchId: string; settings: LeaderSwitchSett
     ...(daemon && old.hostKey ? { reverseStandbyHost: old.hostKey, ...((o.me.hostKey ?? o.copyConfig.standbyHost) ? { targetHostKey: o.me.hostKey ?? o.copyConfig.standbyHost } : {}) } : {}),
     ...(old.accountHome ? { sourceAccountHome: old.accountHome } : {}), ...(o.me.accountHome ? { targetAccountHome: o.me.accountHome } : {}),
     // The program that wrote the data cannot be asked: it is gone. This machine's own version stands for it.
-    sourceVersion: process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
+    sourceVersion: gatedVersion(process.env, 'WALNUT_LEADER_SWITCH_FAKE_VERSION') || getVersion(),
     commitDeadline: new Date(now + o.settings.commitWindowMs).toISOString(), issuedAt: new Date(now).toISOString(),
     takeover: { ...o.info, begunAt: new Date(now).toISOString() },
   }

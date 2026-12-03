@@ -12,15 +12,16 @@
  * process.kill is replaced for the job's own pid only (a real SIGKILL would end the test run).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import YAML from 'yaml'
+import { log } from '../../../../src/logging/index.js'
 import { runSourceJob } from '../../../../src/core/leader/switch/source-job.js'
 import { runTargetJob } from '../../../../src/core/leader/switch/target-job.js'
 import { finalStopResultFile, readMarker, writeDurableJson, writeMarker } from '../../../../src/core/leader/switch/records.js'
-import { SWITCH_JOB_KNOB_VARS, TEST_KNOBS_ENV, gatedKnob, killPoint, readSwitchState, switchStateFile, type SwitchState, type TargetState } from '../../../../src/core/leader/switch/flow.js'
+import { SWITCH_JOB_KNOB_VARS, TEST_KNOBS_ENV, gatedKnob, gatedVersion, killPoint, resetGatedVersionWarnings, readSwitchState, switchStateFile, type SwitchState, type TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { ticketName, writeSwitchFile, type SwitchTicket } from '../../../../src/core/leader/switch/ticket.js'
 import type { ServerMode, StartResult, SwitchSide } from '../../../../src/core/leader/switch/side.js'
 import type { MachinePlace } from '../../../../src/core/leader/switch/settings.js'
@@ -131,6 +132,47 @@ async function sourceAtStopSource(side: OldLeader): Promise<void> {
   writeDurableJson(switchStateFile(home), st)
 }
 
+describe('the version words (WALNUT_LEADER_SWITCH_FAKE_VERSION, WALNUT_LEADER_SWITCH_SOURCE_VERSION)', () => {
+  for (const name of ['WALNUT_LEADER_SWITCH_FAKE_VERSION', 'WALNUT_LEADER_SWITCH_SOURCE_VERSION'] as const) {
+    it(`${name}: with the gate open the claimed version stands`, () => {
+      const lines: string[] = []
+      expect(gatedVersion({ [name]: '0.0.1', [TEST_KNOBS_ENV]: '1' }, name, (l) => lines.push(l))).toBe('0.0.1')
+      expect(lines).toEqual([])
+    })
+
+    it(`${name}: without the gate nothing is claimed (the program's own version stands) and one line names the word`, () => {
+      const lines: string[] = []
+      expect(gatedVersion({ [name]: '0.0.1' }, name, (l) => lines.push(l))).toBeUndefined()
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain(name)
+    })
+
+    it(`${name}: unset or empty says nothing, gate open or not`, () => {
+      const lines: string[] = []
+      for (const gate of [{}, { [TEST_KNOBS_ENV]: '1' }]) {
+        expect(gatedVersion({ ...gate }, name, (l) => lines.push(l))).toBeUndefined()
+        expect(gatedVersion({ ...gate, [name]: '' }, name, (l) => lines.push(l))).toBeUndefined()
+      }
+      expect(lines).toEqual([])
+    })
+
+    it(`${name}: a gate value other than 1 is closed`, () => {
+      expect(gatedVersion({ [name]: '0.0.1', [TEST_KNOBS_ENV]: 'true' }, name, () => {})).toBeUndefined()
+    })
+  }
+
+  it('the log line goes out once per word and process when the caller gives no logger (a per-request read)', () => {
+    resetGatedVersionWarnings()
+    const warn = vi.spyOn(log.web, 'warn').mockImplementation(() => {})
+    for (let i = 0; i < 3; i++) gatedVersion({ WALNUT_LEADER_SWITCH_FAKE_VERSION: '0.0.1' }, 'WALNUT_LEADER_SWITCH_FAKE_VERSION')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0]![0])).toContain('WALNUT_LEADER_SWITCH_FAKE_VERSION')
+    gatedVersion({ WALNUT_LEADER_SWITCH_SOURCE_VERSION: '0.0.1' }, 'WALNUT_LEADER_SWITCH_SOURCE_VERSION')
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(String(warn.mock.calls[1]![0])).toContain('WALNUT_LEADER_SWITCH_SOURCE_VERSION')
+  })
+})
+
 describe('the source job: WALNUT_LEADER_SWITCH_KILL_AT', () => {
   const runSource = async (knobs: Record<string, string>) => {
     const side = new OldLeader()
@@ -174,10 +216,21 @@ describe('the source job: WALNUT_LEADER_SWITCH_KILL_AT', () => {
     expect(text).not.toContain('ignoring the test knob')
   })
 
-  it('the rehearsal\'s list of knobs is the set the source job gates', () => {
-    const src = fs.readFileSync(path.join(import.meta.dirname, '../../../../src/core/leader/switch/source-job.ts'), 'utf8')
-    const gated = [...src.matchAll(/gatedKnob\(env, '(WALNUT_[A-Z_]+)'/g)].map((m) => m[1]).sort()
-    expect(gated).toEqual([...SWITCH_JOB_KNOB_VARS].sort())
+  it('the rehearsal\'s list of knobs is the set the switch code gates, and no file of src/ names a version word outside a gate call', () => {
+    const root = path.join(import.meta.dirname, '../../../../')
+    const files = execFileSync('git', ['grep', '-l', '-I', '--untracked', '-E', 'WALNUT_LEADER_SWITCH_(FAKE|SOURCE)_VERSION|gatedKnob\\(|gatedVersion\\(', '--', 'src'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)
+    const gated = new Set<string>()
+    const loose: string[] = []
+    for (const f of files) {
+      for (const l of fs.readFileSync(path.join(root, f), 'utf8').split('\n')) {
+        if (/^\s*(\*|\/\/|\/\*)/.test(l)) continue
+        for (const m of l.matchAll(/(?:gatedKnob|gatedVersion)\([\w.]+, '(WALNUT_[A-Z_]+)'/g)) gated.add(m[1]!)
+        // A version word named anywhere but in a gate call (flow.ts holds the list and the type) is a read that skips the gate.
+        if (f !== 'src/core/leader/switch/flow.ts' && /WALNUT_LEADER_SWITCH_(FAKE|SOURCE)_VERSION/.test(l) && !/gatedVersion\(/.test(l)) loose.push(`${f}: ${l.trim().slice(0, 100)}`)
+      }
+    }
+    expect([...gated].sort()).toEqual([...SWITCH_JOB_KNOB_VARS].sort())
+    expect(loose).toEqual([])
   })
 
   it('no knob set: no warning at all', async () => {

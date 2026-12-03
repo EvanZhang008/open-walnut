@@ -29,6 +29,7 @@
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { getVersion } from '../../core/version.js'
+import { gatedVersion } from '../../core/leader/switch/flow.js'
 import { currentLeaderPermit } from '../../core/leader/switch/boot.js'
 import { fromThisMachine } from '../middleware/local-trust.js'
 import { log } from '../../logging/index.js'
@@ -40,7 +41,7 @@ export const leaderSwitchRouter = Router()
 leaderSwitchRouter.get('/status', async (_req, res) => {
   const p = currentLeaderPermit()
   // WALNUT_LEADER_SWITCH_FAKE_VERSION: the rehearsal's way to start a server that claims an older program.
-  const version = process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion()
+  const version = gatedVersion(process.env, 'WALNUT_LEADER_SWITCH_FAKE_VERSION') || getVersion()
   const homeOnHosts = await homeOnHostsNow().catch(() => null)
   // Who holds the machine's session runtime (standby-service.ts daemonShapeNow): the switch's source job reads it to
   // know who brings the runtime back after the stop. `daemonInProcess`: a runtime runs in this process now.
@@ -337,7 +338,7 @@ async function startTargetSide(o: { switchId: string; to: string; record: number
       ...(o.oldMachineService ? { oldMachineService: o.oldMachineService } : {}),
     } : {}),
     ...(self.accountHome ? { sourceAccountHome: self.accountHome } : {}), ...(target.accountHome ? { targetAccountHome: target.accountHome } : {}),
-    sourceVersion: process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
+    sourceVersion: gatedVersion(process.env, 'WALNUT_LEADER_SWITCH_FAKE_VERSION') || getVersion(),
     ...(onHosts?.home ? { sourceHomeOnHosts: { home: onHosts.home, formerHomes: onHosts.formerHomes ?? [] } } : {}),
     commitDeadline: new Date(deadline).toISOString(), issuedAt: new Date().toISOString(),
     ...(test && Object.keys(test).length ? { test } : {}),

@@ -30,6 +30,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import Database from '../../../lib/sqlite.js'
+import { log } from '../../../logging/index.js'
 import type { PermitRecord } from '../permit/types.js'
 import { switchDir } from './records.js'
 import { readSwitchFile, targetStateName } from './ticket.js'
@@ -225,8 +226,11 @@ export const TARGET_FINAL = new Set<TargetStep>(['done', 'rolled-back'])
 /** The env word that opens the test knobs of a switch (where a job dies, the ledger control, a pause): set only by a rehearsal's launchers and a test. */
 export const TEST_KNOBS_ENV = 'WALNUT_LEADER_SWITCH_TEST_KNOBS'
 
-/** The env words of a switch job that change its control flow, each read through gatedKnob (source-job.ts): a rehearsal sets TEST_KNOBS_ENV beside any of them. */
-export const SWITCH_JOB_KNOB_VARS = ['WALNUT_LEADER_SWITCH_KILL_AT', 'WALNUT_LEADER_SWITCH_SKIP_LEDGER_REWRITE', 'WALNUT_LEADER_SWITCH_PAUSE_AFTER_FIRST_BATCH_MS'] as const
+/** The env words of a rehearsal that change a switch's control flow or the version it claims, each read through gatedKnob or gatedVersion: a rehearsal sets TEST_KNOBS_ENV beside any of them (scripts/leader-switch/world.ts withTestKnobs). */
+export const SWITCH_JOB_KNOB_VARS = [
+  'WALNUT_LEADER_SWITCH_KILL_AT', 'WALNUT_LEADER_SWITCH_SKIP_LEDGER_REWRITE', 'WALNUT_LEADER_SWITCH_PAUSE_AFTER_FIRST_BATCH_MS',
+  'WALNUT_LEADER_SWITCH_FAKE_VERSION', 'WALNUT_LEADER_SWITCH_SOURCE_VERSION',
+] as const
 
 /**
  * A test knob's value, when the test gate is open in `env` (WALNUT_LEADER_SWITCH_TEST_KNOBS=1); otherwise nothing, and
@@ -236,8 +240,29 @@ export const SWITCH_JOB_KNOB_VARS = ['WALNUT_LEADER_SWITCH_KILL_AT', 'WALNUT_LEA
 export function gatedKnob<T>(env: NodeJS.ProcessEnv, knob: string, value: T | undefined, warn: (line: string) => void): T | undefined {
   if (value === undefined) return undefined
   if (env[TEST_KNOBS_ENV] === '1') return value
-  warn(`ignoring the test knob ${knob}: it takes effect only with ${TEST_KNOBS_ENV}=1 in this job's env`)
+  warn(`ignoring the test knob ${knob}: it takes effect only with ${TEST_KNOBS_ENV}=1 in this process's env`)
   return undefined
+}
+
+const warnedVersionKnobs = new Set<string>()
+
+/** Tests: forget which version words were logged. */
+export function resetGatedVersionWarnings(): void { warnedVersionKnobs.clear() }
+
+/**
+ * The version a rehearsal makes a server or job claim (WALNUT_LEADER_SWITCH_FAKE_VERSION for a server's answers and
+ * the tickets it writes, WALNUT_LEADER_SWITCH_SOURCE_VERSION for the source job's record): only with the test gate
+ * open in `env`, else nothing and the caller's own version stands (gatedKnob). The version check compares these, so a
+ * stray value must never let a real switch pass a program that does not fit. Callers that run per request give no
+ * `warn`: the line then goes to the log once per process.
+ */
+export function gatedVersion(env: NodeJS.ProcessEnv, name: 'WALNUT_LEADER_SWITCH_FAKE_VERSION' | 'WALNUT_LEADER_SWITCH_SOURCE_VERSION', warn?: (line: string) => void): string | undefined {
+  return gatedKnob(env, name, env[name] || undefined, (line) => {
+    if (warn) { warn(line); return }
+    if (warnedVersionKnobs.has(name)) return
+    warnedVersionKnobs.add(name)
+    log.web.warn(line)
+  })
 }
 
 /** Tests only: the job dies here as a crash would (SIGKILL: no cleanup runs). `killAt` may name several, comma-separated (one per job). */

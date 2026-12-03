@@ -16,7 +16,7 @@ import { catchUpBudgetMs } from '../../src/core/leader/switch/catch-up.js'
 import { parseSwitchSettings } from '../../src/core/leader/switch/settings.js'
 import { experimentalEnabled } from '../../src/core/experimental.js'
 import { readMayAct, readMarker, type MayActLine } from '../../src/core/leader/switch/records.js'
-import { readSwitchOutcome as readSwitchState } from '../../src/core/leader/switch/flow.js'
+import { readSwitchOutcome as readSwitchState, TEST_KNOBS_ENV } from '../../src/core/leader/switch/flow.js'
 import { ioAt } from './machine-io.js'
 import { actingSpans, clockSaid, judgeOneLeader, overlappingSpans } from './one-leader.js'
 import { clockGap } from './clocks.js'
@@ -733,6 +733,7 @@ export async function rehearseTrialFailure(root: string, kind: typeof TRIAL_FAIL
       fs.chmodSync(cfgFile, 0o600)
       const cfg = YAML.parse(fs.readFileSync(cfgFile, 'utf8'))
       cfg.leader_switch.machines[1].env.WALNUT_LEADER_SWITCH_FAKE_VERSION = '0.0.1'
+      cfg.leader_switch.machines[1].env[TEST_KNOBS_ENV] = '1' // the claimed version counts only with the test gate open (flow.ts gatedVersion)
       fs.writeFileSync(cfgFile, YAML.stringify(cfg))
     }
     const resumed = await w.cli(w.a.home, ['leader', 'switch', '--resume'])

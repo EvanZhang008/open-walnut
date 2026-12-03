@@ -40,6 +40,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { getVersion } from '../../version.js'
+import { gatedVersion } from './flow.js'
 import { clause } from '../../../utils/format.js'
 import { markerRefusal, readMarker, summarize, type HandedOverMarker, type RecordSummary } from './records.js'
 import { permitHolderId, standbyServerFile } from './machine-id.js'
@@ -242,7 +243,7 @@ export async function serveHandedOver(s: HandedOverStandby, o: {
     const leader = leaderOf(now) ?? s.leader
     return {
       // WALNUT_LEADER_SWITCH_FAKE_VERSION: the rehearsal's way to claim an older program (routes/leader-switch.ts).
-      version: env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
+      version: gatedVersion(env, 'WALNUT_LEADER_SWITCH_FAKE_VERSION') || getVersion(),
       machine: s.machine,
       trial: false,
       standby: true,

@@ -12,7 +12,7 @@ import { readHomeSwitchConfig } from './settings.js'
 import { olderVersion } from './self-check.js'
 import { newSwitchId } from './ticket.js'
 import { lockHolder, switchLockFile } from './records.js'
-import { readSwitchState, type SourceStep } from './flow.js'
+import { gatedVersion, readSwitchState, type SourceStep } from './flow.js'
 import type { ReadinessDeps, WayBackReach } from './readiness.js'
 
 /**
@@ -60,7 +60,7 @@ export function productionReadinessDeps(): ReadinessDeps {
     catchUp: async (switchId) => (await import('./switch-checks.js')).standbyCatchUp(switchId),
     wayBack: () => wayBackReach(),
     commitWindowMs: () => settings()?.commitWindowMs ?? 300_000,
-    version: () => process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
+    version: () => gatedVersion(process.env, 'WALNUT_LEADER_SWITCH_FAKE_VERSION') || getVersion(),
     newSwitchId: () => newSwitchId(),
     olderVersion: (a, b) => !!a && !!b && olderVersion(a, b),
     switchUnderWay: () => switchUnderWayAt(WALNUT_HOME),

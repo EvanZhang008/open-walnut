@@ -18,7 +18,7 @@ import { isRemoteWitness, machineByHome, machineById, readHomeSwitchConfig, type
 import { majorityAnswered, makeWitnessReader, type WitnessReading } from './witness-reader.js'
 import { alive, processStartMark, sameProcess } from '../../trial-start/process.js'
 import {
-  SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, gatedKnob, killPoint, lateCancelWords, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
+  SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, gatedKnob, gatedVersion, killPoint, lateCancelWords, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
   type SourceStep, type StartedBy, type SwitchState, type TargetState, type WitnessesBehindWait,
 } from './flow.js'
 import { notesAccessOf, readSwitchNotes, writeSwitchNote, type NotesAccess } from './switch-notes.js'
@@ -169,7 +169,7 @@ function newState(home: string, settings: LeaderSwitchSettings, o: SourceJobOpti
     ...(source.accountHome ? { sourceAccountHome: source.accountHome } : {}),
     ...(target.accountHome ? { targetAccountHome: target.accountHome } : {}),
     standbyDir: target.standbyDir, reverseStandbyDir: source.standbyDir,
-    sourceVersion: env.WALNUT_LEADER_SWITCH_SOURCE_VERSION || getVersion(),
+    sourceVersion: gatedVersion(env, 'WALNUT_LEADER_SWITCH_SOURCE_VERSION') || getVersion(),
     sourceWasRunning: false, step: 'preflight', log: [], startedAt: new Date().toISOString(),
     ...(o.startedBy ? { startedBy: o.startedBy } : {}),
   }
