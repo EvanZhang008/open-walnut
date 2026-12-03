@@ -372,7 +372,7 @@ describe('useDraft boxes', () => {
     await a.unmount()
   })
 
-  it('a reload flush does not save the sent words another box still shows', async () => {
+  it('a focused box that showed the sent words empties once they are accepted, and its reload flush keeps nothing', async () => {
     const key = 'draft:session:use-draft-2'
     const a = draftHarness(key)
     const b = draftHarness(key)
@@ -381,13 +381,14 @@ describe('useDraft boxes', () => {
     await act(async () => { a.ref.current!.setText(SENT) })
     await wait(500)
     expect(b.ref.current!.text).toBe(SENT)
-    // Box B is focused, so the removal of the sent draft does not change what it shows.
+    // Box B is focused: a removal of the sent draft does not reach it, its send news does
+    // (drafts.ts settleSentDraft, 2026-12-03), so it empties, and its flush keeps nothing.
     const focused = doc.createElement('textarea')
     focused.setAttribute('data-draft-key', key)
     Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => focused })
     try {
       await act(async () => { a.ref.current!.clear(key, SENT) })
-      expect(b.ref.current!.text).toBe(SENT)
+      expect(b.ref.current!.text).toBe('')
       const detail: DraftFlushDetail = { scope: 'reload', claims: [] }
       window.dispatchEvent(new (window as unknown as { CustomEvent: typeof CustomEvent }).CustomEvent(DRAFT_FLUSH_EVENT, { detail }))
     } finally {

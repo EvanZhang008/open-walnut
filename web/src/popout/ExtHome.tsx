@@ -23,7 +23,7 @@ import { createTask } from '@/api/tasks';
 import { DraftSessionPanel } from '@/components/sessions/DraftSessionPanel';
 import { useAskObjectDraft } from '@/components/chat/useAskObjectDraft';
 import { objectContextHints, storeObjectContext } from '@/components/chat/ask-object-session';
-import { discardDraft, readDraft, writeDraft } from '@/utils/drafts';
+import { discardDraft, shownDraft, writeDraft } from '@/utils/drafts';
 import { draftComposerKey } from '@/components/sessions/draft-column';
 import { getEngineCatalog } from '@/hooks/useEngineCatalog';
 import { ToggleSwitch } from '@/components/settings/inputs/ToggleSwitch';
@@ -202,7 +202,7 @@ export function ExtHome(p: Props) {
    */
   const giveBack = useCallback((text: string, withPage: boolean) => {
     const key = draftComposerKey(HOME_DRAFT_ID);
-    const there = readDraft(key).trim();
+    const there = shownDraft(key).trim();
     writeDraft(key, there && there !== text.trim() ? `${there}\n\n${text}` : text);
     setComposerNo((n) => n + 1);
     setPageOn(withPage);

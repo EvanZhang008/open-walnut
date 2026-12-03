@@ -17,7 +17,7 @@
  * is no draft.
  */
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
-import { discardedSince, draftSaveMark, isSentDraftCopy, markDraftSent, onDraftSettled, readDraft, subscribeDraft, writeDraft } from '@/utils/drafts';
+import { discardedSince, draftSaveMark, isSentDraftCopy, markDraftSent, onDraftSendNews, readDraft, settleSentDraft, shownDraft, subscribeDraft, writeDraft } from '@/utils/drafts';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
 
 const DEBOUNCE_MS = 300;
@@ -56,7 +56,8 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
   const baseline = opts.baseline ?? '';
   const baselineRef = useRef(baseline);
   baselineRef.current = baseline;
-  const load = (from: string | null) => (from && readDraft(from)) || baselineRef.current;
+  // The words a box shows (drafts.ts shownDraft): never those of a send on its way or accepted.
+  const load = (from: string | null) => (from && shownDraft(from)) || baselineRef.current;
 
   const [stateText, setTextState] = useState(() => load(k));
   // Set by a clear, until the box is typed in or loads other words: the box shows its baseline as
@@ -71,6 +72,8 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // The mark of the words last typed here (0: none), for the reload flush.
   const typedMark = useRef(0);
+  // This box, as the sender its own send news names (it settles itself).
+  const me = useRef<object>({});
 
   const flush = useCallback(() => {
     clearTimeout(timer.current);
@@ -99,7 +102,7 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
   // A baseline that changes under an untouched box (the saved value moved) is shown.
   useEffect(() => {
     const kk = keyRef.current;
-    if (pending.current || (kk && readDraft(kk))) return;
+    if (pending.current || (kk && shownDraft(kk))) return;
     textRef.current = baseline;
     setTextState(baseline);
   }, [baseline]);
@@ -126,9 +129,14 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
     const target = sentKey === undefined ? kk : sentKey;
     // Every box of the key, and the server's copy, now leaves the sent words out.
     const sent = sentText ?? (target === kk ? textRef.current : '');
-    if (target) markDraftSent(target, sent);
+    const mark = target ? markDraftSent(target, sent) : 0;
     if (sentText !== undefined && target === kk && textRef.current.trim() !== sentText.trim()) return;
-    if (target) { writeDraft(target, ''); noteDraftWrite(); }
+    if (target) {
+      writeDraft(target, '');
+      noteDraftWrite();
+      // Every other box of the key still showing the sent words empties too (focused or not).
+      if (sent.trim()) settleSentDraft(target, sent, mark, me.current);
+    }
     if (target !== kk && sentKey !== undefined) return;
     clearTimeout(timer.current);
     pending.current = null;
@@ -137,13 +145,21 @@ export function useDraft(key: string | null | undefined, opts: { baseline?: stri
     setTextState(baselineRef.current);
   }, []);
 
-  // A Retry sent the words this box kept from a failed send: it empties, focused or not.
-  useEffect(() => onDraftSettled((origin) => {
-    if (origin.key !== keyRef.current || textRef.current.trim() !== origin.text.trim()) return;
+  // A send from any box of this key settled (drafts.ts onDraftSendNews): accepted (or a Retry of
+  // restored words), a box still showing them empties, focused or not; refused, an empty box shows
+  // them again. Words typed here since the send stay.
+  useEffect(() => onDraftSendNews((n) => {
+    if (n.from === me.current || n.key !== keyRef.current) return;
+    // A Retry of restored words (drafts.ts settleRetriedDraft) settles them whatever this box owes.
+    if (n.since !== Number.POSITIVE_INFINITY && (pending.current || typedMark.current > n.since)) return;
+    const shown = textRef.current === baselineRef.current ? '' : textRef.current;
+    if (n.kind === 'taken' ? shown.trim() !== n.text.trim() : shown.trim() !== '') return;
     clearTimeout(timer.current);
     pending.current = null;
-    textRef.current = baselineRef.current;
-    setTextState(baselineRef.current);
+    const next = n.kind === 'taken' ? baselineRef.current : n.text;
+    followBase.current = n.kind === 'taken';
+    textRef.current = next;
+    setTextState(next);
   }), []);
 
   // A reload or an app restart asks every box to save now; this one claims its elements.

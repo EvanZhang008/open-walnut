@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { useDraft } from '@/hooks/useDraft';
-import { draftKey, readDraft } from '@/utils/drafts';
+import { draftKey, shownDraft } from '@/utils/drafts';
 import {
   mailFailure,
   type AccountSetupField,
@@ -108,7 +108,7 @@ export function AddAccountDialog({ providers, onClose, onAdded }: Props) {
     [providers, providerId],
   );
   const [state, setState] = useState<PresetState>(() => providers.length === 1
-    ? restoredState(providers[0]!.setupFields, readDraft(accountDraftKey(providers[0]!.id)))
+    ? restoredState(providers[0]!.setupFields, shownDraft(accountDraftKey(providers[0]!.id)))
     : initialState([]));
   const values = state.values;
   // What was typed is kept per provider until the account is added or Cancel is pressed, so a
@@ -135,7 +135,7 @@ export function AddAccountDialog({ providers, onClose, onAdded }: Props) {
 
   const pickProvider = (next: MailProviderSummary) => {
     setProviderId(next.id);
-    setState(restoredState(next.setupFields, readDraft(accountDraftKey(next.id))));
+    setState(restoredState(next.setupFields, shownDraft(accountDraftKey(next.id))));
     setFailure(null);
   };
 

@@ -68,27 +68,30 @@ describe('one rule decides that a send was accepted', () => {
 
 /**
  * Every composer that puts refused words back in its box (claimFailedDraft) must
- * also empty when that send is accepted later: by subscribing to the settle
- * (onDraftSettled) itself, or by keeping its words in useDraft, which does.
+ * also empty when that send is accepted later: by hearing the settle as every box
+ * of its key does (onDraftSendNews, which a Retry's settle tells as `taken`), or by
+ * keeping its words in useDraft, which does.
  */
 const RESTORING_COMPOSERS: Record<string, string> = {
-  'web/src/components/chat/ChatInput.tsx': 'onDraftSettled',
+  'web/src/components/chat/ChatInput.tsx': 'onDraftSendNews',
   'web/src/components/sessions/ThreadCommentCard.tsx': 'useDraft',
 }
 
 describe('every composer that keeps refused words lets them go once the send is accepted', () => {
   it('lists every composer that restores a refused send', () => {
     const found = FILES.filter((f) => /\bclaimFailedDraft\(/.test(read(f))).map(rel).filter((f) => f !== 'web/src/utils/drafts.ts').sort()
-    expect(found, 'a new composer that restores refused words: subscribe to onDraftSettled (or keep its words in useDraft) and list it').toEqual(Object.keys(RESTORING_COMPOSERS).sort())
+    expect(found, 'a new composer that restores refused words: subscribe to onDraftSendNews (or keep its words in useDraft) and list it').toEqual(Object.keys(RESTORING_COMPOSERS).sort())
   })
 
   it.each(Object.entries(RESTORING_COMPOSERS))('%s empties on the settle (%s)', (file, how) => {
     const src = read(file)
+    // A Retry's settle reaches every box as `taken`, focused or not, whenever it was typed in.
+    expect(read('web/src/utils/drafts.ts')).toMatch(/function settleRetriedDraft[\s\S]*?tell\(\{ kind: 'taken', key: origin\.key, text: origin\.text, since: Number\.POSITIVE_INFINITY \}\)/)
     if (how === 'useDraft') {
       expect(src).toMatch(/\buseDraft\(/)
-      expect(read('web/src/hooks/useDraft.ts')).toMatch(/onDraftSettled\(\(origin\) => \{[\s\S]*?setTextState\(baselineRef\.current\)/)
+      expect(read('web/src/hooks/useDraft.ts')).toMatch(/onDraftSendNews\(\(n\) => \{[\s\S]*?const next = n\.kind === 'taken' \? baselineRef\.current/)
     } else {
-      expect(src).toMatch(/onDraftSettled\(\(origin\) => \{[\s\S]*?applyText\(''/)
+      expect(src).toMatch(/onDraftSendNews\(\(n\) => \{[\s\S]*?if \(n\.kind === 'taken'\) \{[\s\S]*?applyText\(''/)
     }
   })
 

@@ -6,8 +6,8 @@
  * with the words, and the mic dictates, as in the chat; what the composer learns next, this box has.
  *
  * It never takes the focus by itself (a page shows many of them). A send that fails keeps its words
- * and pictures in the box (onSend resolves false). Used by the ask cards, a thread's Follow up and a
- * letter's reply.
+ * and pictures in the box (onSend resolves false), in front of words typed meanwhile. Used by the ask
+ * cards, a thread's Follow up and a letter's reply.
  */
 import { useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
@@ -40,6 +40,8 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
         light
         placeholder={placeholder}
         draftKey={draftKey}
+        // No row keeps a refused send's words here: they come back to this box, before what was typed since.
+        refusedWordsStay
         // A file goes to the asking session's host; with none, to this machine (as the Home composer's).
         fileTarget={sessionId ? { sessionId } : {}}
         onSend={(text, images) => onSend(text, images)}

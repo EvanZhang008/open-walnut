@@ -7,7 +7,7 @@ import type { SessionUsageView } from '@/hooks/useSessionBudgetUsage';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { useDraft } from '@/hooks/useDraft';
-import { draftKey, readDraft } from '@/utils/drafts';
+import { draftKey, shownDraft } from '@/utils/drafts';
 import { pointInTime } from '@/utils/time';
 import {
   budgetPauseLabel, checkCadence, draftFromUsage, formatUsageCost, parseBudgetLimit,
@@ -43,7 +43,7 @@ export function SessionUsageDialog({ sessionId, title, usage, onClose }: Session
   const kept = useDraft(draftKey('session-budget', sessionId), { baseline: data ? draftFromUsage(data).text : '' });
   const keptKey = kept.key;
   const withKept = useCallback((d: BudgetDraft): BudgetDraft => {
-    const stored = readDraft(keptKey);
+    const stored = shownDraft(keptKey);
     return !d.dirty && stored && stored !== d.text ? { ...d, text: stored, dirty: true } : d;
   }, [keptKey]);
   const [draft, setDraft] = useState<BudgetDraft | null>(() => data ? withKept(draftFromUsage(data)) : null);

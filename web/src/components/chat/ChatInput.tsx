@@ -32,7 +32,7 @@ import { claimDictation, forgetDictatedTakes, noteDictatedTake } from '@/utils/d
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
-import { claimFailedDraft, discardedSince, draftSaveMark, isSentDraftCopy, markDraftSent, onDraftSettled, subscribeDraft, unmarkDraftSent, type DraftOrigin } from '@/utils/drafts';
+import { claimFailedDraft, discardedSince, draftSaveMark, draftSentBack, isSentDraftCopy, markDraftSent, onDraftSendNews, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
 import { PlusMenuActionRows } from './PlusMenuActionRows';
@@ -108,8 +108,8 @@ function growTextarea(el: HTMLTextAreaElement): void {
  * panel is mounted) comes back as `@[label]` instead of raw markup in the box.
  */
 function readDraftSplit(key: string | undefined): InlineRefSplit {
-  if (!key) return { body: '', table: new Map() };
-  try { return inlineRefs(localStorage.getItem(key) ?? ''); } catch { return { body: '', table: new Map() }; }
+  // The words a box shows (drafts.ts shownDraft): never those of a send on its way or accepted.
+  return inlineRefs(shownDraft(key));
 }
 
 /** How long a person must stop typing before a message waiting for its uploads goes by itself. */
@@ -152,6 +152,17 @@ function claimKeptKey(key: string | null | undefined, me: symbol): boolean {
 function releaseKeptKey(key: string | null | undefined, me: symbol): void {
   if (key && keptKeyOwners.get(key) === me) keptKeyOwners.delete(key);
 }
+
+/**
+ * The kept attachments of a send on its way, per draft key: they stay kept (a reload finds them),
+ * and a box that mounts under the key meanwhile leaves them out, as it leaves out the words
+ * (drafts.ts shownDraft); a refused send brings them back to that box (its send news).
+ */
+const sendingKept = new Map<string, ReadonlySet<string>>();
+const notSending = (key: string | null | undefined, items: ComposerAttachment[]): ComposerAttachment[] => {
+  const ids = key ? sendingKept.get(key) : undefined;
+  return ids ? items.filter((a) => !ids.has(a.id)) : items;
+};
 
 /** A kept picture's bytes, read back from its upload, as base64 (null when it cannot be read). */
 async function readUploadedPicture(url: string): Promise<string | null> {
@@ -360,6 +371,9 @@ interface ChatInputProps {
   onDictationInsert?: () => void;
   /** localStorage key for persisting draft text. When set, input value is saved on change (debounced) and restored on mount. */
   draftKey?: string;
+  /** A refused send has no row of its own to keep its words (a card's box, ReplyComposer): they always
+   *  come back to the draft, in front of words typed since, even when the draft was edited meanwhile. */
+  refusedWordsStay?: boolean;
   /** false: nothing reads this draft key after a reload (a new-session draft's key is
    *  swept on load), so a reload or restart would lose the text and it still counts as unsaved. */
   draftKeptOnReload?: boolean;
@@ -490,7 +504,7 @@ export function ChatInput(props: ChatInputProps) {
   );
 }
 
-function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
+function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSplit, onSaveForLater, savedSlot, onClearQueue, disabled, sendBlocked, isStreaming, focusedTaskTitle, focusedTask, onClearFocus, sendOff, onShiftEnter, queueCount, placeholder, label, compact, light, showCommands = true, sessionCommands, searchSessionCommands, onRefreshSessionCommands, onSessionCommandsPaletteOpen, sessionCommandsStatus, onControlCommand, onDictationInsert, draftKey, refusedWordsStay = false, draftKeptOnReload = true, onToggleMode, mentionCwd, mentionHost, enableEntityMention, sessionMentionSelfId, mentionSelfTaskId, prefillText, prefillNonce, prefillMode = 'replace', focusNonce, controlsSlot, sendSlot, voiceText, contextPill, noteSlot, addMenuControls, onValueChange, plusMenuToggles, plusMenuActions, plusMenuChoices, allowEmptySend, sendTitle: sendTitleProp, fileTarget, drawingTarget, promptRecallKey, inputTestId, sendTestId, namedPills }: ChatInputProps) {
   // ONE read of the persisted draft, split once for both pieces of state below.
   const [initialDraft] = useState(() => readDraftSplit(draftKey));
   const [value, setValue] = useState(initialDraft.body);
@@ -504,6 +518,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
    * which changes whenever the table does.
    */
   const tableRef = useRef<RefTable>(initialDraft.table);
+  // The words the box last took from the store (its mount, a new key): untouched while it shows them.
+  const loadedRef = useRef(composeRefs(initialDraft.body, initialDraft.table));
+  // Mounted: a send that settles after its box went has no box to restore into (its send news does it).
+  const aliveRef = useRef(true);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   // The file references the picker wrote (drawn as pills; a path typed by hand stays
   // text). A draft that comes back whole (mount, restore, prefill) brings its paths.
   const pickedFilesRef = useRef<Set<string>>(new Set(fileRefsIn(initialDraft.body)));
@@ -693,7 +712,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       }
       attachmentsKeyRef.current = draftKey ?? null;
       keepsKeyRef.current = claimKeptKey(draftKey, keeperRef.current);
-      const back = keepsKeyRef.current ? readKeptAttachments(draftKey) : [];
+      const back = keepsKeyRef.current ? notSending(draftKey, readKeptAttachments(draftKey)) : [];
       if (back.length > 0) {
         attachments.restore(back);
         // A send that inlines pictures (a new session's first message, a fork)
@@ -712,7 +731,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
 
     if (!draftKey) return;
     try {
-      const saved = localStorage.getItem(draftKey) ?? '';
+      const saved = shownDraft(draftKey);
+      loadedRef.current = saved;
       // The new session's draft owns its own chips, so drop the previous one's.
       applyText(saved, { keepRefs: false });
       // Resize textarea to fit restored content
@@ -748,6 +768,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // while this box is not being typed in.
   useEffect(() => {
     if (!draftKey) return;
+    // The store changed between the box's read and this subscription (a send settled while the
+    // box mounted in place of the one that sent it): an untouched box shows what it holds now.
+    const now = shownDraft(draftKey);
+    const shown = composeRefs(valueRef.current, tableRef.current);
+    if (!pendingDraftRef.current && shown === loadedRef.current && now !== shown) { loadedRef.current = now; applyText(now, { keepRefs: false }); }
     return subscribeDraft(draftKey, (remote) => {
       if (pendingDraftRef.current || document.activeElement === textareaRef.current) return;
       if (remote === composeRefs(valueRef.current, tableRef.current)) return;
@@ -756,15 +781,35 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
 
-  // A Retry sent the words a failed send restored here: the box empties, focused or not.
-  useEffect(() => onDraftSettled((origin) => {
-    if (origin.key !== draftKeyRef.current || composeRefs(valueRef.current, tableRef.current).trim() !== origin.text.trim()) return;
-    clearTimeout(draftTimerRef.current);
-    pendingDraftRef.current = null;
-    applyText('', { keepRefs: false });
-    attachments.clear();
-    if (textareaRef.current) textareaRef.current.style.height = 'auto';
-  }), [applyText, attachments.clear]);
+  // A send from any box of this draft settled (drafts.ts onDraftSendNews); the sender settles itself.
+  useEffect(() => onDraftSendNews((n) => {
+    if (n.from === keeperRef.current || n.key !== draftKeyRef.current) return;
+    const shown = composeRefs(valueRef.current, tableRef.current);
+    // A Retry of restored words (drafts.ts settleRetriedDraft) settles them whatever this box owes.
+    const retry = n.since === Number.POSITIVE_INFINITY;
+    // Typed in since the send: the box holds the person's own words, which stay (a refused send
+    // with no row of its own still goes in front of them: `force`).
+    if (!retry && !(n.kind === 'back' && n.force) && (pendingDraftRef.current || typedMarkRef.current > n.since)) return;
+    if (n.kind === 'taken') {
+      // Accepted (or a Retry of restored words): a box still showing them empties, focused or not.
+      if (shown.trim() !== n.text.trim()) return;
+      clearTimeout(draftTimerRef.current);
+      pendingDraftRef.current = null;
+      applyText('', { keepRefs: false });
+      if (retry) attachments.clear();
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      return;
+    }
+    // Refused: the words are the draft again (stored), in front of any this box shows, never over them.
+    if (shown.trim() === n.text.trim()) return true;
+    const next = shown.trim() ? `${n.text}\n\n${shown}` : n.text;
+    applyText(next, { keepRefs: false });
+    if (shown.trim()) saveDraft(next);
+    // The box that keeps the draft's attachments takes back the ones the send carried.
+    if (keepsKeyRef.current) attachments.restore(readKeptAttachments(n.key));
+    requestAnimationFrame(() => { if (textareaRef.current) fitTextarea(textareaRef.current); });
+    return true;
+  }), [applyText, attachments.clear, attachments.restore]);
 
   // A box mounted in place of the one the person was typing in takes the caret back
   // (utils/composer-caret-keep.ts), so the keys after a re-mount are not typed onto the page.
@@ -1096,18 +1141,18 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     try { localStorage.removeItem(key); } catch { /* ignore */ }
   }, []);
 
-  /** A send under `sentKey` was accepted: that key's draft goes, and only that
-   *  key's. The box may have moved to another question or session during the
-   *  send (its words stay), or the user may have typed the next message under
-   *  the same key (the box's own save owns the key then). */
-  const clearSentDraft = useCallback((sentKey: string | null | undefined) => {
+  /** A send of `text` under `sentKey` (marked `mark`) was accepted: that key's draft goes, and only
+   *  that key's, unless it changed since (drafts.ts settleSentDraft): the box may have moved to
+   *  another question or session during the send (its words stay), or the user may have typed the
+   *  next message under the same key, here or in another box of it (that save owns the key then).
+   *  Every other box of the key still showing the sent words empties (its send news). */
+  const clearSentDraft = useCallback((sentKey: string | null | undefined, text: string, mark: number) => {
     if (!sentKey) return;
-    if (sentKey === draftKeyRef.current) {
-      if (composeRefs(valueRef.current, tableRef.current).trim()) return;
+    if (aliveRef.current && sentKey === draftKeyRef.current && !composeRefs(valueRef.current, tableRef.current).trim()) {
       clearTimeout(draftTimerRef.current);
       pendingDraftRef.current = null;
     }
-    try { localStorage.removeItem(sentKey); } catch { /* ignore */ }
+    settleSentDraft(sentKey, text, mark, keeperRef.current);
   }, []);
 
   // Clear the input UI. By default the persisted draft is cleared too, but callers
@@ -1197,19 +1242,22 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     pendingDraftRef.current = null;
     let sentMark = 0;
     if (sentKey) {
+      // Marked first: the write below tells every other box of the key, which shows no sent words.
+      sentMark = markDraftSent(sentKey, text);
       try {
         if (text.trim() && localStorage.getItem(sentKey) !== text) { localStorage.setItem(sentKey, text); noteDraftWrite(); }
       } catch { /* unavailable */ }
-      sentMark = markDraftSent(sentKey, text);
     }
     const keptSent = acceptsFiles && keepsKeyRef.current ? savedAttachments(sent) : [];
     const sending = sentKey && keptSent.length > 0 ? { key: sentKey, items: keptSent } : null;
-    if (sending) { writeKeptAttachments(sentKey, keptSent); sendingAttachmentsRef.current = sending; }
+    const sendingIds: ReadonlySet<string> = new Set(keptSent.map((a) => a.id));
+    if (sending) { writeKeptAttachments(sentKey, keptSent); sendingAttachmentsRef.current = sending; sendingKept.set(sentKey!, sendingIds); }
     // Settled: the box's own attachments (if it still shows this draft) are what is kept now.
     const settleAttachments = () => {
       if (!sending || sendingAttachmentsRef.current !== sending) return;
       sendingAttachmentsRef.current = null;
-      if (attachmentsKeyRef.current === sentKey) writeKeptAttachments(sentKey, savedAttachments(attachmentItemsRef.current));
+      if (sendingKept.get(sentKey!) === sendingIds) sendingKept.delete(sentKey!);
+      if (aliveRef.current && attachmentsKeyRef.current === sentKey) writeKeptAttachments(sentKey, savedAttachments(attachmentItemsRef.current));
       else writeKeptAttachments(sentKey, readKeptAttachments(sentKey).filter((a) => !keptSent.some((k) => k.id === a.id)));
     };
     resetInput(true);
@@ -1219,34 +1267,49 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     const failed = () => {
       // Its attachments go back to the box or stay kept (below): not cleared as sent.
       if (sending && sendingAttachmentsRef.current === sending) sendingAttachmentsRef.current = null;
+      if (sentKey && sendingKept.get(sentKey) === sendingIds) sendingKept.delete(sentKey);
       if (sentKey) unmarkDraftSent(sentKey, sentMark);
-      const here = sentKey === draftKeyRef.current;
+      // This box, still on the key: a box that went (a card that left with its send) restores nothing itself.
+      const here = aliveRef.current && sentKey === draftKeyRef.current;
       // A session send's refused words live on in their own row (origin, useSessionSend): words
       // typed (or arrived) since the send stay in the box, alone. With no row to hold them,
       // restoreInput puts the failed words back in front of what was typed.
       // A refused save has no such row: its words always come back.
-      if (here && origin && kind === 'send' && composeRefs(valueRef.current, tableRef.current).trim()) return;
+      const ownRow = origin && kind === 'send' && !refusedWordsStay;
+      if (here && ownRow && composeRefs(valueRef.current, tableRef.current).trim()) return;
       // The failed words are the draft again unless it was edited since the send (drafts.ts).
       const restored = origin ? claimFailedDraft(origin) : 0;
-      if (origin && !restored) return;
+      if (origin && !restored) {
+        if (ownRow || !sentKey) return;
+        // Edited since (here, or in the box drawn in place of a gone one): the refused words go in
+        // front of what it holds, never over it, and never lost (keeping words wins).
+        if (here) { restoreInput(text, sent); return; }
+        if (!draftSentBack(sentKey, text, sentMark, keeperRef.current, true)) {
+          const now = shownDraft(sentKey);
+          writeDraft(sentKey, now.trim() && now.trim() !== text.trim() ? `${text}\n\n${now}` : text);
+        }
+        return;
+      }
       if (here) restoreInput(text, sent, restored);
       else if (sentKey) {
         if (!origin) { try { localStorage.setItem(sentKey, text); } catch { /* unavailable */ } }
-        // The box shows another draft now: the attachments go back to the one they were sent from.
+        // The box shows another draft now, or is gone: the attachments go back to the one they were sent from.
         if (acceptsFiles) {
           const kept = readKeptAttachments(sentKey);
           writeKeptAttachments(sentKey, [...savedAttachments(sent).filter((a) => !kept.some((k) => k.id === a.id)), ...kept]);
         }
       }
+      // Every other box of the key (the one drawn in place of a card that left) shows them again.
+      if (sentKey && restored) draftSentBack(sentKey, text, sentMark, keeperRef.current);
     };
     const result = cb(message, imgs.length > 0 ? imgs : undefined, origin);
     if (result instanceof Promise) {
       result.then((ok) => {
-        if (ok) { clearSentDraft(sentKey); settleAttachments(); accepted(); }
+        if (ok) { clearSentDraft(sentKey, text, sentMark); settleAttachments(); accepted(); }
         else failed();
       }).catch(failed);
     } else {
-      clearSentDraft(sentKey);
+      clearSentDraft(sentKey, text, sentMark);
       settleAttachments();
       accepted();
     }

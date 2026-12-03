@@ -19,7 +19,7 @@ import {
 import { displayTitleOf, hiddenKeysOf, statusOf } from '@/utils/thread-meta';
 import { counts as threadCounts, type ThreadCounts } from '@/utils/thread-meta-counts';
 import { composerDraftKey, isPendingKey, unreadKeysOf } from '@/utils/thread-stack-state';
-import { clearDraft, readDraft, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { clearDraft, shownDraft, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { carriedRootDraft, composerKeyOf, pendingPageOf } from '@/utils/composer-quote';
 import { nextQuestionPath, nextQuestionSeq, questionHint, questionLabels, questionPaths, withIssued } from '@/utils/question-tag';
 import { markStatesOf, sameMarkStates, type ThreadMarkState } from '@/utils/thread-mark-state';
@@ -733,7 +733,7 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
     if (!opts?.keepDraft) {
       const typed = r.args.composer.text();
       const rootKey = composerDraftKey(sessionId, ROOT_THREAD_KEY, r.tree);
-      const carried = carriedRootDraft(readDraft(rootKey), typed);
+      const carried = carriedRootDraft(shownDraft(rootKey), typed);
       if (carried.trim()) writeDraft(rootKey, carried);
       // The question's own copy goes once the composer has moved off its key:
       // the composer saves its last keystrokes under the old key as it moves

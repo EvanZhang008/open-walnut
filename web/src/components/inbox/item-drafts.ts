@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type SetStateAction } from 'react';
-import { draftKey, readDraft, writeDraft } from '@/utils/drafts';
+import { draftKey, shownDraft, writeDraft } from '@/utils/drafts';
 
 // Editing state only. Frozen plans and execution receipts are never saved here.
 // Every value lives in this tab; the WORDS (a string field the person typed,
@@ -18,7 +18,7 @@ export function useItemDraft<T>(key: string, field: string, initial: T) {
   const [value, update] = useState<T>(() => {
     if (drafts.get(key)?.has(field)) return drafts.get(key)!.get(field) as T;
     if (typeof initial === 'string') {
-      const stored = readDraft(itemDraftKey(key, field));
+      const stored = shownDraft(itemDraftKey(key, field));
       if (stored) return stored as T;
     }
     return initial;
