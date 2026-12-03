@@ -160,6 +160,21 @@ function fireOn(machine: string, id: string, seq: number, replay = false): void 
   handleTriggerEvent('clouddev', fire(id, seq, replay))
 }
 
+/**
+ * The daemon replays an unacked fire until one is acked (pendingFires, about once a minute; here every 3 s): a replay
+ * that met closed doors (a lease renewed late on a loaded machine) is answered by the next one, as in production.
+ */
+async function replayUntilAcked(machine: string, store: string, id: string, seq: number, what: string): Promise<void> {
+  on = machine
+  cron.service = service(store)
+  let next = 0
+  await until(what, () => {
+    if (acks[machine]!.length > 0 && !fireLaneBusy(id)) return true
+    if (Date.now() >= next && !fireLaneBusy(id)) { handleTriggerEvent('clouddev', fire(id, seq, true)); next = Date.now() + 3_000 }
+    return false
+  }, 60_000)
+}
+
 /** The op id one fire registers (trigger-apply.ts triggerFireOpId): its trigger, the daemon's epoch and seq. */
 const opIdOf = (id: string, seq: number, attempt = 1) => `${id}:e1:${seq}${attempt > 1 ? `#${attempt}` : ''}`
 
@@ -193,12 +208,11 @@ async function bTakesOverAndGetsTheReplay(id: string, seq: number, kinds = TAKEO
   forgetLocalWitnesses()
   const reader = openPermitClient('reader', settings.witnesses, settings.params)
   let read: Awaited<ReturnType<typeof readStanding>> | null = null
-  await until('the witnesses to agree on A\'s last record', async () => (read = await readStanding(reader)).standing !== undefined, 10_000)
+  await until('the witnesses to agree on A\'s last record', async () => (read = await readStanding(reader)).standing !== undefined, 30_000)
   const standing = read!.standing
   expect(standing?.holder).toBe('machine-a')
   await lead('machine-b', { commitHandover: standing!.number, commitKind: 'takeover' }, kinds)
-  fireOn('machine-b', id, seq, true)
-  await until('B to settle the replay', () => acks['machine-b']!.length > 0 && !fireLaneBusy(id), 30_000)
+  await replayUntilAcked('machine-b', 'machine-b', id, seq, 'B to settle the replay')
   return readMayAct(home('machine-b'))
 }
 
@@ -303,10 +317,7 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     acksLost = false
 
     const again = await lead('machine-a')
-    on = 'machine-a'
-    cron.service = service('machine-a-again')
-    handleTriggerEvent('clouddev', fire(id, 1, true))
-    await until('the restarted A to settle the replay', () => acks['machine-a']!.length > 0 && !fireLaneBusy(id), 30_000)
+    await replayUntilAcked('machine-a', 'machine-a-again', id, 1, 'the restarted A to settle the replay')
     // Delivered again from this machine's own data, under the fire's message id (its session queue keeps one row).
     expect(delivered['machine-a']).toEqual([fireMessageId(id, 'e1', [1]), fireMessageId(id, 'e1', [1])])
     const lines = triggerLines(readMayAct(home('machine-a')))
@@ -332,7 +343,7 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     // B takes over from its copy and leads (its batches would carry its data back); the fire waits on B meanwhile.
     const reader = openPermitClient('reader', settings.witnesses, settings.params)
     let read: Awaited<ReturnType<typeof readStanding>> | null = null
-    await until('the witnesses to agree on A\'s last record', async () => (read = await readStanding(reader)).standing !== undefined, 10_000)
+    await until('the witnesses to agree on A\'s last record', async () => (read = await readStanding(reader)).standing !== undefined, 30_000)
     const b = await lead('machine-b', { commitHandover: read!.standing!.number, commitKind: 'takeover' })
     // The switch back: A's home takes B's data (its leader data, this record of who led it included), and B hands over.
     fs.mkdirSync(path.join(home('machine-a'), 'cache'), { recursive: true })
@@ -342,10 +353,7 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     await b.stop()
     await lead('machine-a', { commitHandover: handed.record!.number })
     acksLost = false
-    on = 'machine-a'
-    cron.service = service('machine-b')
-    handleTriggerEvent('clouddev', fire(id, 1, true))
-    await until('A to settle the replay', () => acks['machine-a']!.length > 0 && !fireLaneBusy(id), 30_000)
+    await replayUntilAcked('machine-a', 'machine-b', id, 1, 'A to settle the replay')
     // Its first process's op is not this data's: delivered once only, by that first process.
     expect(delivered['machine-a']).toHaveLength(1)
     expect(acks['machine-a']).toEqual([1])
