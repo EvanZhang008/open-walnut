@@ -162,7 +162,11 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     const state = await readReflectionState(node.id, nowMs);
     // A line with its source note, or one the reflection remembers writing, is the reflection's; the rest are the user's.
     const written = new Set(state.written);
-    const targets = new Set(lines.flatMap((l, i) => (reflectionsOwn(l, written) ? [i + 1] : [])));
+    // A line the step check let through only by his own rule keeps its words: said shorter, it lost the scope his rule
+    // gave it (2026-12-03 audit: a compaction dropped "bots, Slack asks, pipelines, cron, routers" from his CR rule).
+    // Judged now when no verdict is kept (a version reset empties them; review of the v8 diff): one that cannot be judged is no target.
+    const verdicts = await Promise.all(lines.map((l) => (reflectionsOwn(l, written) ? checkCached(node.id, l.text, check, nowMs).catch(() => null) : null)));
+    const targets = new Set(lines.flatMap((_, i) => (verdicts[i] && verdictOf(verdicts[i]!) !== 'failed' && !verdicts[i]!.settled?.length ? [i + 1] : [])));
     if (!targets.size) break;
     // Out of reach even with the reflection's lines said as one: the user's own lines alone fill the room or
     // the line cap. No call is spent on it.
@@ -225,8 +229,9 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       const next = { text: e.text, from: old[0]!.from, date: old[0]!.date };
       // The new line is checked for a step as any line the reflection writes (review of 57063edbcd).
       const g = await checkCached(node.id, e.text, check, nowMs);
-      if (verdictOf(g) !== 'pass') {
-        nextRefused.push(named(old, 'the new line was held by the step check'));
+      // A new line that passes only by his rule is a step said in fewer words than his: never written by an edit.
+      if (verdictOf(g) !== 'pass' || g.settled?.length) {
+        nextRefused.push(named(old, verdictOf(g) !== 'pass' ? 'the new line was held by the step check' : 'the new line rests on the user\'s own rule, so it keeps the old lines\' words'));
         // Said where the audit reads it (2026-11-28 audit: held edits left no reason anywhere).
         log.task.info('reflection: a guidance edit was held by the step check', { nodeId: node.id, verdict: verdictOf(g), steps: g.steps, why: g.why.slice(0, 200), text: e.text.slice(0, 200) });
         continue;

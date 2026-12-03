@@ -88,7 +88,7 @@ describe('his agent settings are a step of their own', () => {
     expect(GATE_SYSTEM).toContain('- permission_change: grant or change a permission')
     expect(GATE_SYSTEM).toContain('Never settle cloud_account_write, delete_data or permission_change')
     expect(JUDGE_SYSTEM).toContain('changing his agents\' permission rules, hooks or settings files')
-    expect(GATE_VERSION).toBe(7)
+    expect(GATE_VERSION).toBeGreaterThanOrEqual(7)
   })
 })
 
