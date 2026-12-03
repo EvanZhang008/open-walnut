@@ -11,6 +11,7 @@ import express from 'express'
 import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { eventually, watchTimers } from '../../../helpers/wall-clock-cures.js'
 
 const calls: string[] = []
 let cancels: Array<{ ok: boolean; why?: string }> = []
@@ -108,10 +109,11 @@ afterEach(async () => {
 
 const handover = (switchId: string) => fetch(`${base}/api/leader/handover`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: 'machine-b', switchId }) })
   .then(async (r) => ({ status: r.status, json: await r.json() as { ok: boolean; why?: string } }))
-const until = async (what: string, fn: () => boolean, ms: number) => {
-  for (const end = Date.now() + ms; Date.now() < end;) { if (fn()) return; await new Promise((r) => setTimeout(r, 100)) }
-  throw new Error(`timed out waiting for ${what}: ${calls.join(', ')}`)
-}
+/**
+ * Every wait here is for a step that must come (a stop given up, a retry): the test's own timeout bounds it, never a
+ * span of wall clock (a 5 s one ran out at random on a busy machine, 2026-12-02). A failed test says what was asked.
+ */
+const until = (what: string, fn: () => boolean) => eventually(what, fn, () => calls, 100)
 
 describe('a handover whose retell of the network did not stand', () => {
   it('is taken back: the host steps are undone once the cancel stands, and the switch id is marked taken back', async () => {
@@ -131,13 +133,19 @@ describe('a handover whose retell of the network did not stand', () => {
 
   it('a cancel that does not stand is tried again 5 s later, and the host steps are undone only once one stands', async () => {
     cancels = [{ ok: false, why: 'the cancel record did not reach a majority of the witnesses' }, { ok: true }]
-    const r = await handover('20261124T000000-bbbbbb')
-    expect(r.status).toBe(409)
-    expect(r.json.why).toMatch(/could not be taken back yet, it is tried again every 5 s/)
-    expect(calls).not.toContain('host steps undone')
+    // The retry's timer, by its delay: the second cancel comes when a 5 s one runs out, not the stop wait's 120 s.
     const { handedOverSwitch, wasTakenBack } = await import('../../../../src/core/leader/switch/final-stop.js')
-    expect(handedOverSwitch()?.phase).toBe('waiting')
-    await until('the second cancel', () => calls.includes('host steps undone'), 12_000)
+    const retry = watchTimers(5_000)
+    try {
+      const r = await handover('20261124T000000-bbbbbb')
+      expect(r.status).toBe(409)
+      expect(r.json.why).toMatch(/could not be taken back yet, it is tried again every 5 s/)
+      expect(calls).not.toContain('host steps undone')
+      expect(retry.armed()).toBeGreaterThanOrEqual(1)
+      expect(handedOverSwitch()?.phase).toBe('waiting')
+      await until('the second cancel', () => calls.includes('host steps undone'))
+      expect(retry.fired()).toBeGreaterThanOrEqual(1)
+    } finally { retry.stop() }
     expect(calls.filter((c) => c.startsWith('cancel'))).toEqual(['cancel short', 'cancel stood'])
     expect(handedOverSwitch()).toBeNull()
     expect(wasTakenBack('20261124T000000-bbbbbb')).toBe(true)
@@ -167,7 +175,7 @@ describe('the switch stop when the copy link cannot be held', () => {
     noteHandedOver({ switchId: '20261124T000000-cccccc', to: 'machine-b', peer: failing as never, commitDeadline: Date.now() + 120_000, stopWaitMs: 120_000, onStopWaitOver: () => {} })
     const r = await fetch(`${base}/api/leader/switch/final-stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchId: '20261124T000000-cccccc' }) })
     expect(r.status).toBe(202)
-    await until('the stop to be given up', () => handedOverSwitch()?.phase === 'waiting', 5_000)
+    await until('the stop to be given up', () => handedOverSwitch()?.phase === 'waiting')
     expect(calls).toEqual(['look', 'hold'])
     expect(calls).not.toContain('switch stop requested')
     expect(unheld).toBe(1)
@@ -189,7 +197,7 @@ describe('a switch stop given up after its 202 says why, where the source job wa
     noteHandedOver({ switchId, to: 'machine-b', peer: link as never, commitDeadline: Date.now() + 120_000, stopWaitMs: 120_000, onStopWaitOver: () => {} })
     const r = await fetch(`${base}/api/leader/switch/final-stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchId }) })
     expect(r.status).toBe(202)
-    await until('the stop to be given up', () => handedOverSwitch()?.phase === 'waiting', 5_000)
+    await until('the stop to be given up', () => handedOverSwitch()?.phase === 'waiting')
     expect(readFinalStopResult(WALNUT_HOME, switchId)).toEqual({ switchId, ok: false, abandoned: true, why: expect.stringMatching(why), at: expect.any(String) })
   })
 })
@@ -219,7 +227,7 @@ describe('the switch stop\'s last look', () => {
     noteHandedOver({ switchId: '20261124T000000-gggggg', to: 'machine-b', peer: peer as never, commitDeadline: Date.now() + 120_000, stopWaitMs: 120_000, onStopWaitOver: () => {} })
     const r = await fetch(`${base}/api/leader/switch/final-stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchId: '20261124T000000-gggggg' }) })
     expect(r.status).toBe(202)
-    await until('the stop', () => calls.includes('switch stop requested'), 5_000)
+    await until('the stop', () => calls.includes('switch stop requested'))
     expect(calls[0]).toBe('look')
   })
 })

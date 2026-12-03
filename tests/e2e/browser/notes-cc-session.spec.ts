@@ -15,6 +15,7 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
+import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 
 // Serial: the Walnut Agent chat test mutates SERVER state (note-agent
 // conversations) that would make the CC test's "switcher disappears when the
@@ -133,12 +134,16 @@ test('right-click note → Start Claude Code session → full SessionPanel, drop
     }
   })
   const switcher = page.locator('.notes-chat-switcher')
+  // And no timer on the way: every timer the page arms for over 100 ms waits ten minutes from here,
+  // so a shell that waited on a delay never paints either. The waits below are for a paint that
+  // must come; the held request and the stretched timers are what prove it comes from the click.
+  const unstretch = await stretchTimersOver(page, 100)
   try {
     await menuItem.click()
 
     // The first ready frame must contain the pending shell's visible, enabled input.
-    await expect(switcher).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.notes-session-chat .chat-input-textarea')).toBeVisible({ timeout: 30_000 })
+    await expect(switcher).toBeVisible({ timeout: 0 })
+    await expect(page.locator('.notes-session-chat .chat-input-textarea')).toBeVisible({ timeout: 0 })
     const timing = await page.evaluate(() => (window as Window & { __notesShellPaint: ShellPaintProbe }).__notesShellPaint.ready)
     await testInfo.attach('notes-click-to-ready-frame', {
       body: JSON.stringify({ ...timing, elapsedMs: timing.readyAt - timing.clickedAt }),
@@ -146,6 +151,7 @@ test('right-click note → Start Claude Code session → full SessionPanel, drop
     })
     expect(timing.trusted).toBe(true)
   } finally {
+    await unstretch()
     releaseQuickStart()
     await page.evaluate(() => {
       const browser = window as Window & { __notesShellPaint?: ShellPaintProbe }

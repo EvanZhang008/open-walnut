@@ -90,8 +90,9 @@ describe.each(TWINS)('a clock routine fires on its host while the Mac sleeps (%s
   afterAll(async () => { await c?.stop() }, 120_000)
 
   it('the Mac sleeps; the host fires on the slot and delivers the run into the session there', async () => {
-    c.sleepMac()
-    expect(Date.now()).toBeLessThan(firstSlot)
+    // The slot has not come yet as the Mac goes to sleep: the host holds it armed and fired nothing.
+    expect(hostTriggerState(c, routineId)?.pendingFires ?? []).toEqual([])
+    const slept = c.sleepMac()
     // The slot, a tick, the claim grace (30 s) and the next tick.
     await waitFor(() => routineTurns(c, sid).length > 0, firstSlot - Date.now() + 120_000, 'the run in the host session', 500)
     const st = hostTriggerState(c, routineId)!
@@ -100,6 +101,8 @@ describe.each(TWINS)('a clock routine fires on its host while the Mac sleeps (%s
     expect(st.clock).toEqual({ fromMs: firstSlot, nextRunAtMs: firstSlot + EVERY_MS })
     // The run fired at its slot, not before.
     expect(st.pendingFires[0].atMs).toBeGreaterThanOrEqual(firstSlot)
+    // And while the Mac slept: the host fired it alone.
+    expect(st.pendingFires[0].atMs).toBeGreaterThanOrEqual(slept.after)
     await sleep(8_000)
     expect(routineTurns(c, sid)).toHaveLength(1)
   }, 300_000)

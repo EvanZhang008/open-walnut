@@ -23,6 +23,22 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-done-has-result'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 // This file plays the session's CLI itself, so the server's runner takes no row here (tests/core/hand-played-cli-guard.test.ts).
+// The Stop check's wait for the read, counted by how it ended: the read answered, or the wait gave up on it.
+const doneWaits = vi.hoisted(() => ({ answered: 0, gaveUp: 0 }))
+vi.mock('../../src/core/org/done-read.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/org/done-read.js')>()
+  return {
+    ...real,
+    doneInTime: (async (read) => {
+      let settled = false
+      void read?.run.then(() => { settled = true }, () => { settled = true })
+      const got = await real.doneInTime(read)
+      await Promise.resolve()
+      if (read) { if (settled) doneWaits.answered++; else doneWaits.gaveUp++ }
+      return got
+    }) as typeof real.doneInTime,
+  }
+})
 vi.mock('../../src/core/session-message-queue.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/core/session-message-queue.js')>()
   return { ...real, markProcessing: (async () => []) as typeof real.markProcessing }
@@ -40,7 +56,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyReplyCards, resetHeldCards } from '../../src/core/org/reply-card.js'
 import { CARD_STOP_LINES, resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { resetCarded } from '../../src/core/sessions/status-thread-carded.js'
-import { doneReadTimes, resetDoneReads, setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
+import { resetDoneReads, setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
 import { doneLateSettled } from '../../src/core/org/done-read.js'
 import { countsView, readAudit } from '../../src/core/org/thread-audit-store.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
@@ -197,12 +213,19 @@ describe('a Done card holds something for him', () => {
 
   it('a read past the Stop check\'s wait, or one that fails: nothing held, within the check\'s time', async () => {
     fresh()
-    // Shortened times: the Stop check waits 300 ms; this read runs out of its cap (a timeout, counted as none).
-    setDoneReadTimes({ capMs: 1_200, stopWaitMs: 300 })
-    setDoneJudgeOverride(() => new Promise((r) => setTimeout(() => r(`{"id":"${POTS}","kind":"handed","why":"late"}`), 2_000)))
-    const started = Date.now()
-    expect(JSON.stringify(await stop(`x\n\n${answered(POTS, 'Handed on to the potting task.')}`))).not.toContain('card line')
-    expect(Date.now() - started).toBeLessThan(doneReadTimes().stopWaitMs + 1_000)
+    // A shortened wait: the Stop check waits 300 ms. The read is held until the stop has answered, and
+    // its cap (20 s) outlasts this test, so only that wait can let the stop go on without it: the wait
+    // gave up on it (a wait that waited for the read, or for its cap, never ends before the stop does).
+    setDoneReadTimes({ stopWaitMs: 300 })
+    let release = () => {}
+    setDoneJudgeOverride(() => new Promise<string>((_, reject) => { release = () => reject(new Error('released after the stop answered')) }))
+    const before = { ...doneWaits }
+    try {
+      expect(JSON.stringify(await stop(`x\n\n${answered(POTS, 'Handed on to the potting task.')}`))).not.toContain('card line')
+      expect({ answered: doneWaits.answered - before.answered, gaveUp: doneWaits.gaveUp - before.gaveUp }).toEqual({ answered: 0, gaveUp: 1 })
+    } finally {
+      release()
+    }
     setDoneReadTimes()
     fresh()
     setDoneJudgeOverride(async () => { throw new Error('no model here') })

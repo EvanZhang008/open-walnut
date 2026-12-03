@@ -63,11 +63,13 @@ class BridgeDialer {
   refused = 0
   opens = 0
   dialsAt: number[] = []
+  /** Each wait the backoff rule chose before a redial, and when. */
+  waits: Array<{ at: number; ms: number }> = []
   ws: WebSocket | null = null
   private backoff: number
   private timer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
-  constructor(readonly name: string, readonly alias: string, public token: string, private readonly startMs = 100, private readonly maxMs = 1_600) {
+  constructor(readonly name: string, readonly alias: string, public token: string, private readonly startMs = 100, readonly maxMs = 1_600) {
     this.backoff = startMs
   }
 
@@ -127,8 +129,14 @@ class BridgeDialer {
     if (this.stopped || this.timer) return
     const step = bridgeRedialStep({ backoffMs: this.backoff, maxMs: this.maxMs, jitter: 1, sinceDropMs: null, fastWindowMs: 0, fastMaxMs: this.maxMs })
     this.backoff = step.nextBackoffMs
+    this.waits.push({ at: Date.now(), ms: step.delayMs })
     this.timer = setTimeout(() => { this.timer = null; this.dial() }, step.delayMs)
   }
+}
+
+/** The waits the dialer's backoff chose since `from` (what it waited for, whatever the machine's load added). */
+function waitsSince(d: BridgeDialer, from: number): number[] {
+  return d.waits.filter((w) => w.at >= from).map((w) => w.ms)
 }
 
 /** The waits between a dialer's dials since `from`. */
@@ -231,9 +239,12 @@ describe('two daemons on one bridge alias, cut off from our side by a token rota
     expect(other.refused - at.refused).toBeGreaterThanOrEqual(3)
     expect(other.open).toBe(false)
     // Its waits grew from the first refusal up to the cap, and it still dials at the cap (the daemon never stops).
+    // The waits it chose say so whatever a busy machine adds to them; the dials did wait that long.
+    const waits = waitsSince(other, tRot)
+    expect(waits[0]).toBeLessThan(waits[waits.length - 1])
+    expect(waits.slice(-2), JSON.stringify(waits)).toEqual([other.maxMs, other.maxMs])
     const gaps = gapsSince(other, tRot)
-    expect(gaps[0]).toBeLessThan(gaps[gaps.length - 1])
-    expect(gaps.slice(-2).every((g) => g >= 1_400 && g <= 1_800), JSON.stringify(gaps)).toBe(true)
+    expect(gaps.slice(-2).every((g) => g >= 1_400), JSON.stringify(gaps)).toBe(true)
     // Still dialing: one more dial comes. A daemon that stopped never dials again and fails this wait.
     const dialed = other.dialsAt.length
     await vi.waitFor(() => expect(other.dialsAt.length).toBeGreaterThan(dialed), { timeout: 15_000 })

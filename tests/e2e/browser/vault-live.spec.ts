@@ -23,6 +23,7 @@ import { holdApprovalsLock } from './approvals-lock'
 import { ensureVaultSetUp, vaultSession, VAULT_MASTER } from './vault-session-helper'
 import { holdVaultLock } from './vault-lock'
 import { isolateUiPrefsContext } from './status-section-helpers'
+import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 
 test.describe.configure({ mode: 'serial' })
 // It names its window for sharing an unlock, so another file's unlock (or Lock) would reach it:
@@ -134,10 +135,14 @@ test('R2-1: a Lock elsewhere reaches an open Passwords page by its push, and its
   await expect(page.getByTestId('pw-row').filter({ hasText: title })).toBeVisible({ timeout: 10_000 })
 
   changed.length = 0
+  // "Within a second" is the path, not a span of wall clock. The Lock goes around the page's own
+  // code, and its fallback check is a minute apart (PasswordsApp.tsx); every timer the page arms for
+  // over a second waits ten minutes from here, so only the push, with no slow timer after it, can
+  // bring the lock screen. Any slower way never does, and the test fails on its own timeout.
+  const unstretch = await stretchTimersOver(page, 1_000)
   await lockThisBrowserBehindItsBack(page)
-  // The Lock went around the page's own code, and its fallback check is a minute apart
-  // (PasswordsApp.tsx): only the push can bring the lock screen within this wait.
-  await expect(page.getByTestId('pw-unlock')).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByTestId('pw-unlock')).toBeVisible({ timeout: 0 })
+  await unstretch()
   page.off('websocket', hear)
   expect(changed.length, 'the page heard vault:changed').toBeGreaterThan(0)
   await expect(page.getByTestId('pw-row')).toHaveCount(0)
@@ -159,8 +164,13 @@ test('R2-3: an unlock made elsewhere on this computer reaches an open Settings �
   // A reload drops this. Settings › Passwords never polls (PasswordsSection.tsx): it follows the
   // vault only through `vault:changed`, so the unlock showing in this page as it stands is the push.
   await page.evaluate(() => { (window as unknown as { __r23: boolean }).__r23 = true })
+  // And no slow timer on that path: every timer this page arms for over a second waits ten minutes
+  // from here, so an unlock that showed only after a poll, a debounce or a retry never shows, and the
+  // test fails on its own timeout instead of on a span of wall clock.
+  const unstretch = await stretchTimersOver(page, 1_000)
   const p2 = await unlockInAnotherBrowser(browser)
-  await expect(vault.getByText(/^Unlocked in this window · \d+ items$/)).toBeVisible({ timeout: 5_000 })
+  await expect(vault.getByText(/^Unlocked in this window · \d+ items$/)).toBeVisible({ timeout: 0 })
+  await unstretch()
   await expect(vault.getByText('Unlock Passwords in this window to change this.')).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as { __r23?: boolean }).__r23), 'no reload').toBe(true)
   await page.screenshot({ path: `${SHOTS}/r2-3-settings-joined.png` })

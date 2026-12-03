@@ -15,6 +15,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { timersArmed } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-send-fence', { CLOUD_MODE: true }))
 
@@ -435,10 +436,14 @@ describe('G11 the answer deadline on the direct path', () => {
         default: throw new Error('unexpected ' + cmd)
       }
     })
-    const t0 = Date.now()
-    const res = await post({ text: 'g11', messageId: 'qm-mobile-g110000000001' })
-    const ms = Date.now() - t0
-    expect({ status: res.status, queued: res.body.queued, within8s: ms <= 8_500 }).toEqual({ status: 202, queued: true, within8s: true })
+    // The host needs 12 s (status, then send): an answer that waited on the direct path would be its
+    // plain 202 after delivery; `queued: true` is the hold the answer deadline answers with. No wait
+    // armed while the post ran is longer than that 8 s deadline (the route's timers are what it waits on).
+    const armed = await timersArmed(() => post({ text: 'g11', messageId: 'qm-mobile-g110000000001' }))
+    expect(armed.outcome.status).toBe('fulfilled')
+    const res = (armed.outcome as PromiseFulfilledResult<Awaited<ReturnType<typeof post>>>).value
+    expect({ status: res.status, queued: res.body.queued }).toEqual({ status: 202, queued: true })
+    expect(Math.max(...armed.delays)).toBeLessThanOrEqual(8_000)
     // A retry while the delivery is still out is answered from the hold, not sent again.
     const retry = await post({ text: 'g11', messageId: 'qm-mobile-g110000000001' })
     expect(retry.status).toBe(202)

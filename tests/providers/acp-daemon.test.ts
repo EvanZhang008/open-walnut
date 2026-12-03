@@ -31,6 +31,8 @@ let streamsDir: string
 let daemonDir: string
 let acp: ReturnType<typeof createAcpDaemon<FakeWs>>
 let intervals: Array<ReturnType<typeof setInterval>>
+/** The sweep of the daemon made last (its setIntervalFn callback). */
+let lastSweep: (() => void) | null = null
 
 function makeAcp(
   idleKillMs?: number,
@@ -49,6 +51,7 @@ function makeAcp(
     abortWaitMs: 150,
     killGraceMs: 150,
     setIntervalFn: ((fn: () => void, ms: number) => {
+      lastSweep = fn
       const t = setInterval(fn, Math.min(ms, 200)) // fast sweep in tests
       intervals.push(t)
       return t
@@ -650,6 +653,16 @@ describe('lifecycle + repair', () => {
     return { ws, childPid: Number(fs.readFileSync(pidFile, 'utf-8')), beat }
   }
   const gone = (pid: number) => { try { process.kill(pid, 0); return false } catch { return true } }
+  /**
+   * Stops the sweep until the returned resume: a bound that runs from the start (deadlineAt) cannot
+   * run out while a loaded machine is still starting the worker and its tool, so the window outlasts
+   * the setup however slow it is.
+   */
+  function holdSweep(): () => void {
+    for (const t of intervals.splice(0)) clearInterval(t)
+    const sweep = lastSweep!
+    return () => { intervals.push(setInterval(sweep, 200)) }
+  }
   /** Its tool command is dead and writes nothing more. */
   async function toolEnded(childPid: number, beat: string): Promise<void> {
     await waitFor(() => gone(childPid), 10_000)
@@ -659,7 +672,12 @@ describe('lifecycle + repair', () => {
   }
 
   it('a light subagent worker is ended past its own deadline, the command its tool runs included', async () => {
-    const { childPid, beat } = await lightWorkerWithTool('sid-light-deadline', { deadlineAt: Date.now() + 600 })
+    const resume = holdSweep()
+    const deadlineAt = Date.now() + 600
+    const { childPid, beat } = await lightWorkerWithTool('sid-light-deadline', { deadlineAt })
+    // Set up while no sweep ran: still the worker, its tool running.
+    expect(acp.hasWorker('sid-light-deadline')).toBe(true)
+    resume()
     await waitFor(() => !acp.hasWorker('sid-light-deadline'), 10_000)
     await toolEnded(childPid, beat)
   })

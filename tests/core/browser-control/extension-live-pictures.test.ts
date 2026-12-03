@@ -104,8 +104,9 @@ const tab = (id = 7) => ({ id, windowId: 3, active: id === 7 ? fake.active : !fa
 }
 
 const { viewWatch, viewFrame, streaming, STREAM_QUALITY, _resetViewForTesting } = await import('../../../packages/browser-extension/src/agent-view')
-const { liveHeld, liveState, LIVE_GAP_MS, _resetLiveForTesting } = await import('../../../packages/browser-extension/src/agent-live')
-const { acquireDebugger, releaseDebugger, holdDebugger, holdersOf, withDebugger, debuggerHeld, _resetDebuggerForTesting, _setLingerMsForTesting } = await import('../../../packages/browser-extension/src/cdp')
+const { liveHeld, liveState, LIVE_GAP_MS, SHOT_MS, _resetLiveForTesting } = await import('../../../packages/browser-extension/src/agent-live')
+const { acquireDebugger, releaseDebugger, holdDebugger, holdersOf, withDebugger, debuggerHeld, _resetDebuggerForTesting, _setLingerMsForTesting, ATTACH_MS } = await import('../../../packages/browser-extension/src/cdp')
+const { CAPTURE_MS } = await import('../../../packages/browser-extension/src/capture-gate')
 const { migrateRealInput, realInputOn, livePicturesOn, setTrustedInput, setLivePictures, trustedInputState } = await import('../../../packages/browser-extension/src/trusted-switch')
 const { trustedReady } = await import('../../../packages/browser-extension/src/agent-trusted')
 const { openGrant } = await import('../../../packages/browser-extension/src/grant-open')
@@ -129,6 +130,23 @@ async function watch(n: number, onPost?: (b: Record<string, unknown>, i: number)
   await viewWatch(cmd('view_watch'), () => false, async (b) => { posts.push(b); onPost?.(b, posts.length); return { more: posts.length < n, ms: 5000 } })
   await until(() => !streaming(7), 8000)
   return posts
+}
+
+/**
+ * What `work` gives, and the waits it armed once its first picture came through the debugger: how
+ * the stream was paced from then on. The deadlines of races that never run out here (a shot's, an
+ * attach's, a window capture's) are left out: they bound a step, they do not pace it. A wait says
+ * which pace the stream kept, where a span of wall clock under load says neither.
+ */
+async function pacedBy<T>(work: () => Promise<T>): Promise<{ result: T; waits: number[] }> {
+  const original = globalThis.setTimeout
+  const waits: number[] = []
+  const shots = () => fake.sent.filter((s) => s.m === 'Page.captureScreenshot').length
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...a: unknown[]) => {
+    if (shots() > 0 && ![SHOT_MS, ATTACH_MS, CAPTURE_MS].includes(Number(ms ?? 0))) waits.push(Number(ms ?? 0))
+    return original(fn, ms, ...a)
+  }) as typeof setTimeout)
+  try { return { result: await work(), waits } } finally { spy.mockRestore() }
 }
 
 beforeEach(() => {
@@ -166,7 +184,7 @@ beforeEach(() => {
 describe('a covered agent window, watched', () => {
   it('pictures come through Page.captureScreenshot: one attach for the whole stream, detached when nobody watches', async () => {
     fake.captureError = COVERED
-    const posts = await watch(4)
+    const { result: posts, waits } = await pacedBy(() => watch(4))
     expect(posts.map((p) => p.shown)).toEqual([true, true, true, true])
     expect(posts[0]).toMatchObject({ tab: 7, shown: true, image: 'data:image/jpeg;base64,LIVE' })
     // The same picture again goes without its bytes, as a visible window's does.
@@ -181,8 +199,10 @@ describe('a covered agent window, watched', () => {
     expect(liveHeld(7)).toBe(false)
     expect(debuggerHeld(7)).toBe(false)
     // At least the visible stream's rate: only the first frame tried the window's capture (the
-    // two-a-second gate); every later one went straight to the debugger, paced by LIVE_GAP_MS.
+    // two-a-second gate); every later one went straight to the debugger, and no wait between them
+    // was longer than LIVE_GAP_MS (never the idle or busy gap of a frame with no picture).
     expect(fake.captures).toBe(1)
+    expect(waits.filter((ms) => ms > LIVE_GAP_MS)).toEqual([])
     expect(LIVE_GAP_MS).toBeLessThanOrEqual(550)
     // Never a window raised or focused, never a tab switched.
     expect(fake.windowUpdates).toEqual([])
@@ -568,12 +588,14 @@ describe('pictures always while watched: every case captureVisibleTab cannot ser
     const sendCommand = dbg.sendCommand
     dbg.sendCommand = async (t: { tabId: number }, m: string, p?: Record<string, unknown>) => (m === 'Page.captureScreenshot' ? (await sendCommand(t, m, p), { data: `LIVE${++n}` }) : sendCommand(t, m, p))
     try {
-      const posts = await watch(6)
+      const { result: posts, waits } = await pacedBy(() => watch(6))
       expect(posts.every((p) => p.shown === true && typeof p.image === 'string')).toBe(true)
       // Six different pictures paced by LIVE_GAP_MS, well above captureVisibleTab's two a second:
-      // only the first frame went through the window's capture gate, the rest through the debugger.
+      // only the first frame went through the window's capture gate, the rest through the debugger,
+      // with no wait between them longer than LIVE_GAP_MS.
       expect(LIVE_GAP_MS).toBeLessThanOrEqual(334)
       expect(fake.captures).toBe(1)
+      expect(waits.filter((ms) => ms > LIVE_GAP_MS)).toEqual([])
       expect(fake.sent.filter((s) => s.m === 'Page.captureScreenshot')).toHaveLength(6)
     } finally {
       dbg.sendCommand = sendCommand

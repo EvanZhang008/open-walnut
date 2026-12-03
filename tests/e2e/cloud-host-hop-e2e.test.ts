@@ -138,6 +138,37 @@ async function phone(p: string, init: { method?: string; body?: unknown; timeout
 const send = (sid: string, tag: string, messageId: string) =>
   phone(`/sessions/${sid}/messages`, { method: 'POST', body: { text: `snapshot-clean-turn:${tag}`, messageId } })
 
+/**
+ * `work` (a phone call), and the Mac's commands to the host that waited out their own deadline
+ * before it was answered. An answer that waited on the host (a silent or dead link) waited for such
+ * a command; one that did not either sent none, got its answer, was told no at once (the link down),
+ * or answered while it was still out. That, not how long the answer took, says it did not wait on
+ * the host, so a busy machine cannot fail it.
+ */
+async function withoutHostWait<T>(work: () => Promise<T>): Promise<T & { hostTimedOut: string[] }> {
+  const conn = link!.conn
+  const real = conn.send.bind(conn)
+  const sent: Array<{ cmd: string; state: 'pending' | 'answered' | 'failed' | 'timed out' }> = []
+  const spy = vi.spyOn(conn, 'send').mockImplementation(async (cmd, params, timeoutMs) => {
+    const one = { cmd, state: 'pending' as 'pending' | 'answered' | 'failed' | 'timed out' }
+    sent.push(one)
+    try {
+      const r = await real(cmd, params, timeoutMs)
+      one.state = 'answered'
+      return r
+    } catch (err) {
+      one.state = /timeout|timed out|did not answer in time/i.test(String(err)) ? 'timed out' : 'failed'
+      throw err
+    }
+  })
+  try {
+    const value = await work()
+    return { ...value, hostTimedOut: sent.filter((x) => x.state === 'timed out').map((x) => x.cmd) }
+  } finally {
+    spy.mockRestore()
+  }
+}
+
 const mac = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${primaryPort}${p}`, { ...init, signal: AbortSignal.timeout(60_000) })
 
 const errMessage = (a: Answer) => ((a.json?.error ?? {}) as { message?: string }).message ?? ''
@@ -450,10 +481,10 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     // The host still counts the Mac's dead socket as fresh: nobody can tell yet
     // whether this send reached the Mac, so it is held, never sent another way.
     const heldSend = send(SID_B, 'held-one', 'qm-mobile-heldone001')
-    const options = await phone(`/sessions/${SID_B}/model-options`)
+    const options = await withoutHostWait(() => phone(`/sessions/${SID_B}/model-options`))
     record('silentModelOptions', options)
     expect.soft(options.status, `model-options while the Mac's link to the host is silent: ${options.body}`).toBe(200)
-    expect.soft(options.ms, 'model-options must not wait on the host').toBeLessThan(10_000)
+    expect.soft(options.hostTimedOut, 'model-options must not wait on the host').toEqual([])
     expect.soft(options.json?.current).toBe('sonnet')
     expectHonestWording(options, 'model-options (silent link)')
     const held = await heldSend
@@ -469,10 +500,10 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     report.silentForMs = Date.now() - severedAt
 
     for (const sid of [SID_A, SID_B]) {
-      const options = await phone(`/sessions/${sid}/model-options`)
+      const options = await withoutHostWait(() => phone(`/sessions/${sid}/model-options`))
       record(`downModelOptions${sid === SID_A ? 'A' : 'B'}`, options)
       expect.soft(options.status, options.body).toBe(200)
-      expect.soft(options.ms, 'model-options must not wait on the host').toBeLessThan(10_000)
+      expect.soft(options.hostTimedOut, 'model-options must not wait on the host').toEqual([])
       expectHonestWording(options, 'model-options (host down)')
     }
 
@@ -481,7 +512,7 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     expect.soft(detail.status, detail.body).toBe(200)
     expect.soft(((detail.json?.session ?? {}) as Record<string, unknown>).host_label, 'the detail names the host').toBe(HOST_LABEL)
 
-    const history = await phone(`/sessions/${SID_A}/history?tail=50`)
+    const history = await withoutHostWait(() => phone(`/sessions/${SID_A}/history?tail=50`))
     record('downHistory', history)
     if (history.status !== 200) {
       // The read of the host's files failed past the Mac (502 from the remote
@@ -493,7 +524,7 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
       expect.soft([502, 503], history.body).toContain(history.status)
       expect.soft(errMessage(history), history.body).toMatch(new RegExp(`\\b${HOST}\\b|${HOST_LABEL}`))
     }
-    expect.soft(history.ms, 'history must not wait on the host').toBeLessThan(15_000)
+    expect.soft(history.hostTimedOut, 'history must not wait on the host').toEqual([])
     for (const s of history.json ? sentencesOf(history.json) : []) {
       expect.soft(s, `history (host down): "${s}" blames the Mac, which answered`).not.toMatch(/\bMac\b|primary box/i)
     }
@@ -503,11 +534,11 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     record('downEffortStopped', effort)
     expect.soft(effort.status, effort.body).toBe(200)
     expect.soft(effort.json?.appliedLive).toBe(false)
-    const pick = await phone(`/sessions/${SID_B}/model`, { method: 'POST', body: { model: 'opus' } })
+    const pick = await withoutHostWait(() => phone(`/sessions/${SID_B}/model`, { method: 'POST', body: { model: 'opus' } }))
     record('downModelStopped', pick)
     expect.soft(pick.status, pick.body).toBe(200)
     expect.soft(pick.json?.appliedLive).toBe(false)
-    expect.soft(pick.ms, 'a stopped pick must not wait on the host').toBeLessThan(10_000)
+    expect.soft(pick.hostTimedOut, 'a stopped pick must not wait on the host').toEqual([])
     const saved = await macRecord(SID_B)
     expect.soft(saved.cliModel, 'the stopped pick is on the record').toBe('opus')
     expect.soft(saved.effort).toBe('low')
@@ -544,10 +575,11 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
   }, 21 * 60_000)
 
   it('a send reaches the host directly, once, and a retry of it is not a second turn', async () => {
-    const first = await send(SID_A, 'direct-one', 'qm-mobile-directone1')
+    const first = await withoutHostWait(() => send(SID_A, 'direct-one', 'qm-mobile-directone1'))
     record('directSend', first)
     expectThrough(first, 'the send while the Mac cannot reach the host')
-    expect.soft(first.ms).toBeLessThan(15_000)
+    // Straight to the host, never after the Mac's relay waited out its link to the host.
+    expect.soft(first.hostTimedOut, 'the direct send must not wait on the Mac\'s link to the host').toEqual([])
     const delivered = await waitFor(() => answers(SID_A, 'direct-one') >= 1, 40_000, 'the host to answer direct-one').catch(() => false)
     expect.soft(delivered, 'the CLI on the host answered the phone').toBe(true)
     const retry = await send(SID_A, 'direct-one', 'qm-mobile-directone1')
@@ -600,10 +632,10 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     const saved = savedBridge()
     await hostRpc('bridge.configure', { enabled: false, home: saved.home })
     await waitFor(async () => !(await bridgeHosts()).includes(HOST), 30_000, 'the host off the companion')
-    const held = await send(SID_A, 'bridge-down-one', 'qm-mobile-bridgedown1')
+    const held = await withoutHostWait(() => send(SID_A, 'bridge-down-one', 'qm-mobile-bridgedown1'))
     record('bridgeDownSend', held)
     expectHeld(held, 'the send while the host is off the companion')
-    expect.soft(held.ms).toBeLessThan(10_000)
+    expect.soft(held.hostTimedOut, 'held at once, never after the Mac waited out its link to the host').toEqual([])
     const behind = await send(SID_A, 'bridge-down-two', 'qm-mobile-bridgedown2')
     record('bridgeDownSecond', behind)
     expectHeld(behind, 'the send behind a held one')
@@ -641,10 +673,11 @@ describe.skipIf(!BUN)('a remote-host session on the phone while the Mac cannot r
     await waitFor(() => macSeesHost(), 120_000, 'the Mac back on the host')
     // The dead socket is still open on the host (its sshd has not timed it out).
     report.orphansAfterRecovery = proxy.orphans()
-    const after = await send(SID_A, 'after-one', 'qm-mobile-afterone01')
+    const after = await withoutHostWait(() => send(SID_A, 'after-one', 'qm-mobile-afterone01'))
     record('afterRecoverySend', after)
     expectThrough(after, 'the send after the link came back')
-    expect.soft(after.ms, 'through the live link, not the dead one').toBeLessThan(15_000)
+    // A command on the dead socket would wait out its deadline: none did.
+    expect.soft(after.hostTimedOut, 'through the live link, not the dead one').toEqual([])
     const sent = await waitFor(() => answers(SID_A, 'after-one') === 1, 60_000, 'after-one answered').catch(() => false)
     expect.soft(sent).toBe(true)
     // The Mac's queue never had held-one: its return delivers nothing again.

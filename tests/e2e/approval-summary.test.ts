@@ -25,9 +25,9 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { bus } from '../../src/core/event-bus.js'
 import { getApproval, setApprovalSummary, APPROVAL_CHANGED } from '../../src/core/approvals/store.js'
 import { cleanSummary, firstSentence, needsSummary, setApprovalSummaryOverride, summaryPrompt, summaryWithin, SUMMARY_MAX } from '../../src/core/approvals/summary.js'
-import { approvalPushContent } from '../../src/core/approvals/notify.js'
+import { approvalPushContent, PUSH_SUMMARY_WAIT_MS } from '../../src/core/approvals/notify.js'
 import { updateConfig } from '../../src/core/config-manager.js'
-import { never } from '../helpers/wall-clock-cures.js'
+import { never, timersRanOut } from '../helpers/wall-clock-cures.js'
 
 let base = ''
 const asked: Array<{ system: string; user: string }> = []
@@ -38,11 +38,11 @@ async function post(body: Record<string, unknown>) {
   return { status: res.status, body: await res.json() as Record<string, any> }
 }
 
-async function summaryOf(id: string, timeoutMs = 10_000): Promise<string | undefined> {
-  const until = Date.now() + timeoutMs
+/** Waits for the summary as long as the test runs (one that never comes fails on the test's own timeout). */
+async function summaryOf(id: string): Promise<string | undefined> {
   for (;;) {
     const s = (await getApproval(id))?.context?.summary
-    if (s || Date.now() > until) return s
+    if (s) return s
     await new Promise((r) => setTimeout(r, 50))
   }
 }
@@ -116,9 +116,9 @@ describe('the phone gets the summary in its one push', () => {
   /** The pushes of one approval: its body lines. */
   const pushesOf = (id: string) => sendApns.mock.calls.map((c) => (c as unknown as [unknown, { aps?: { alert?: { body?: string } }; approvalId?: string }])[1])
     .filter((p) => p.approvalId === id).map((p) => ({ body: p.aps?.alert?.body }))
-  async function pushed(id: string, timeoutMs = 12_000) {
-    const until = Date.now() + timeoutMs
-    while (Date.now() < until && pushesOf(id).length === 0) await new Promise((r) => setTimeout(r, 50))
+  /** Waits for the approval's push as long as the test runs (one that never comes fails on the test's own timeout). */
+  async function pushed(id: string) {
+    while (pushesOf(id).length === 0) await new Promise((r) => setTimeout(r, 50))
     return pushesOf(id)
   }
 
@@ -137,16 +137,27 @@ describe('the phone gets the summary in its one push', () => {
   it('a slow summary never holds the push past its wait, and a decided ask is not pushed', async () => {
     // The summary never comes: only the push's own wait running out can send it.
     answer = () => never()
-    const slow = await post({ what: 'Rotate the archive keys?' })
-    const got = await pushed(slow.body.approval.id)
-    expect(got).toHaveLength(1)
-    expect((await getApproval(slow.body.approval.id))?.context?.summary).toBeUndefined()
-    // Answered (withdrawn) while the push waited: nothing rings.
+    const { outcome, ranOut } = await timersRanOut(async () => {
+      const slow = await post({ what: 'Rotate the archive keys?' })
+      const got = await pushed(slow.body.approval.id)
+      expect(got).toHaveLength(1)
+      expect((await getApproval(slow.body.approval.id))?.context?.summary).toBeUndefined()
+    })
+    if (outcome.status === 'rejected') throw outcome.reason
+    // The longest timer that ran out before the push is the push's own wait (what is left of
+    // PUSH_SUMMARY_WAIT_MS; a busy machine only shortens it): longer than the server's 1 s polls,
+    // and none longer held the push.
+    const longest = Math.max(...ranOut)
+    expect(longest, `timers that ran out: ${ranOut.join(', ')}`).toBeGreaterThan(1_000)
+    expect(longest, `timers that ran out: ${ranOut.join(', ')}`).toBeLessThanOrEqual(PUSH_SUMMARY_WAIT_MS)
+    // Answered (withdrawn) while the push waited: nothing rings. A marker asked right after it, whose
+    // summary never comes either, is pushed once its own wait ends, so the withdrawn one's ended first.
     const gone = await post({ what: 'Rotate the spare keys?' })
     await fetch(`${base}/api/v1/approvals/${gone.body.approval.id}/cancel`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: gone.body.waitToken }) })
-    await new Promise((res) => setTimeout(res, 7_000))
+    const marker = await post({ what: 'Rotate the marker keys?' })
+    expect(await pushed(marker.body.approval.id)).toHaveLength(1)
     expect(pushesOf(gone.body.approval.id)).toHaveLength(0)
-  }, 30_000)
+  }, 60_000)
 
   it('the push body: the asker\'s own why, else the summary, else who asks', () => {
     const a = { id: 'apr-x', what: 'Publish?', mode: 'tap', requester: { host: 'h', taskTitle: 'Notes' } } as never

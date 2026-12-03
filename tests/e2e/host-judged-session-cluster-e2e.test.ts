@@ -42,6 +42,12 @@ import { channelClassOf } from '../../src/core/session-channel/event-classes.js'
 const RUN = !!BUN && process.platform !== 'win32'
 /** The channel's default (channel.ts attachLeaderChannel lateMs). */
 const LATE_MS = 60_000
+/**
+ * The wait for a step that must come (the link back after a wake or a restart, an answer that rides
+ * it): as long as the test runs, its own timeout catching one that never comes. None of these is
+ * what a case here proves, and on a machine with every CPU busy the 120 s they had ran out.
+ */
+const UNTIL_IT_COMES = Infinity
 
 describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real process', () => {
   let h: HostJudgeCluster
@@ -163,6 +169,9 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     // Still held: the turn has not ended, so these facts came while it ran.
     expect(fs.existsSync(gate)).toBe(false)
     expect(pairs.filter(({ r }) => r.name === 'session:result')).toEqual([])
+    // And as live frames: the Mac judged none of them read back late (a fact that waited in the log
+    // for a reconnect, or past the channel's lateMs, is marked late).
+    expect(pairs.filter(({ e }) => e.late).map(({ r }) => r.name)).toEqual([])
     const gaps = pairs.map(({ r, e }) => ({ name: r.name, ms: e.seenAt - r.at }))
     process.stdout.write(`host-judged S3 gaps (ms): ${JSON.stringify(gaps)}\n`)
     fs.writeFileSync(gate, 'go')
@@ -188,7 +197,7 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
       if (h.c.asleep()) h.c.wakeMac()
     }
     const woke = Date.now()
-    await waitFor(async () => resultOn(await channelEvents(sid), 'echo: ROUND away'), 120_000, 'the away answer on the Mac after the wake').catch((err) => { throw new Error(say(String(err))) })
+    await waitFor(async () => resultOn(await channelEvents(sid), 'echo: ROUND away'), UNTIL_IT_COMES, 'the away answer on the Mac after the wake').catch((err) => { throw new Error(say(String(err))) })
     // Once each, in the host's order (the whole session: the turns before the stop too).
     const pairs = await factsAfter(sid, before)
     // The away turn's facts came after the wake; late exactly when older than lateMs at their apply.
@@ -211,8 +220,8 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     await waitFor(async () => factsOf((await hostFacts(before)).recs, sid).length > 0, 60_000, 'the held turn to start on the host')
     const old = await h.waitHostProbe()
     await h.c.restartReplica()
-    await h.waitHostProbe(old.pid, 180_000)
-    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.linked && s.judges }, 120_000, 'the Mac to link the restarted host again')
+    await h.waitHostProbe(old.pid, UNTIL_IT_COMES)
+    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.linked && s.judges }, UNTIL_IT_COMES, 'the Mac to link the restarted host again')
     fs.writeFileSync(gate, 'go')
     await waitFor(async () => resultOn(await channelEvents(sid), `echo: released ${gate}`), 180_000, 'the held turn\'s answer on the Mac').catch((err) => { throw new Error(say(String(err))) })
     const pairs = await factsAfter(sid, before)
@@ -247,12 +256,12 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     } finally {
       if (h.c.asleep()) h.c.wakeMac()
     }
-    await waitFor(async () => resultOn(await channelEvents(sid), 'echo: ROUND after turn'), 120_000, 'the after-turn answer on the Mac after the wake').catch((err) => { throw new Error(say(String(err))) })
+    await waitFor(async () => resultOn(await channelEvents(sid), 'echo: ROUND after turn'), UNTIL_IT_COMES, 'the after-turn answer on the Mac after the wake').catch((err) => { throw new Error(say(String(err))) })
     await factsAfter(sid, before)
   }, 400_000)
 
   it('S5c: a session that completes its own task mid-turn: its host stops it when the turn ends, once, across a Mac restart', async () => {
-    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.linked && s.judges }, 120_000, 'the Mac to link the host after the wake')
+    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.linked && s.judges }, UNTIL_IT_COMES, 'the Mac to link the host after the wake')
     const t = await h.c.mac('POST', '/api/tasks', { title: 'Host judged self complete', project: 'Acme' })
     expect(t.status, JSON.stringify(t.json)).toBe(201)
     const tid = t.json.task.id as string
@@ -274,8 +283,8 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
 
     // The Mac restarts while the turn still runs: its boot pass sees the host's marker and asks nothing.
     const again = await h.restartMac()
-    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.linked && s.judges }, 120_000, 'the restarted Mac to link the host')
-    await waitFor(() => again.log().includes('startup: completed-task session migration done'), 120_000, 'the restarted Mac\'s completed-task pass')
+    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.linked && s.judges }, UNTIL_IT_COMES, 'the restarted Mac to link the host')
+    await waitFor(() => again.log().includes('startup: completed-task session migration done'), UNTIL_IT_COMES, 'the restarted Mac\'s completed-task pass')
     expect(await hostRow()).toMatchObject({ process_status: 'running', taskCompleteStop: { state: 'turn_end' } })
     expect(again.log()).not.toContain(`${own}:now`)
 
@@ -295,7 +304,7 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
 
   it('S6: the switch off on the Mac: a new start on the same host takes the legacy path; the session the host already runs still reports', async () => {
     // S5 ended on a wake: the Mac's daemon link to the host is redialled after it, and the channel with it.
-    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.linked && s.judges }, 120_000, 'the Mac to link the host again after the wake')
+    await waitFor(async () => { const s = await h.mac(`/side?host=${HOST_KEY}`); return s.linked && s.judges }, UNTIL_IT_COMES, 'the Mac to link the host again after the wake')
     const off = await h.c.mac('PUT', '/api/config', { experimental: { host_runs_sessions: false } })
     expect(off.status, JSON.stringify(off.json)).toBe(200)
     await waitFor(async () => !(await h.mac(`/side?host=${HOST_KEY}`)).judges, 30_000, 'the Mac to stop handing starts to the host')

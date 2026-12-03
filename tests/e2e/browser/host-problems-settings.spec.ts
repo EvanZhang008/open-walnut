@@ -332,11 +332,10 @@ test.describe('Update on a host the server can fix', () => {
     await expect(details).not.toContainText('Updated Claude Code')
     await expect(details.locator('.rh-readiness-ready')).toHaveCount(0)
     // The fix is done before the re-check answers: in that gap the old problem never comes back.
-    const deadline = Date.now() + 20_000
+    // Until the re-check answers: one that never does fails on the test's own timeout.
     for (;;) {
       expect(await row.innerText(), 'the old problem, before the re-check').not.toContain(firstSentence(message))
       if (!(await wireHost(request, 'fixbox')).readiness?.problems?.length) break
-      expect(Date.now(), 'the re-check answers').toBeLessThan(deadline)
       await page.waitForTimeout(150)
     }
     await expect(row.getByTestId('rh-row-warning')).toHaveCount(0)

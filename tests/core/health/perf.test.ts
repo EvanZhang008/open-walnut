@@ -26,6 +26,7 @@ import { HEALTH_MAX_ITEMS_PER_SYNC } from '../../../src/core/health/catalog.js'
 import { updateHealthSettings } from '../../../src/core/health/settings.js'
 import { APP, WATCH, bucketBatch, hrBuckets, rawBatch, watchNight } from './fixtures.js'
 import { addDays } from '../../../src/core/health/day-key.js'
+import { slowerBy } from '../../helpers/wall-clock-cures.js'
 
 const DAYS = 90
 const TODAY = '2026-09-21'
@@ -150,7 +151,11 @@ describe('health at 90 days of 5-minute heart rate', () => {
     expect(pct(warmCpu, 0.99)).toBeLessThan(60)
     expect(Math.max(...stepCpu)).toBeLessThan(40)
     expect(coldCpu).toBeLessThan(500)
-    expect(seriesCpuMs).toBeLessThan(1000)
+    // The 90-day series against a 9-day one, both timed per call on this machine now (slowerBy):
+    // ten times the rows costs about ten times the time when the read scans its range once; a read
+    // that does per-row work over the whole range again (a lost index, a scan per point) is far past 30.
+    const seriesOver = (days: number) => () => healthSeries({ metric: 'heart_rate', from: addDays(TODAY, -(days - 1)), to: TODAY, bucket: '1h' }, NOW)
+    expect(await slowerBy(seriesOver(DAYS / 10), seriesOver(DAYS))).toBeLessThan(30)
   }, 120_000)
 
   it('a cold rebuild after a source-order change yields the loop between nights', async () => {

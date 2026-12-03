@@ -133,6 +133,16 @@ const code = async (p: Promise<unknown>) => p.then(() => 'ok', (e: { code?: stri
 const answers = () => fake.log.filter((l) => l[0] === 'Page.handleJavaScriptDialog').map((l) => l[1])
 const LEAVE = { type: 'beforeunload', message: 'Leave site? Changes you made may not be saved.' }
 
+/** The delay of every timer that ran out while `work` ran: which deadlines ended its waits. */
+async function deadlinesRunOut(work: () => Promise<void>): Promise<number[]> {
+  const original = globalThis.setTimeout
+  const ran: number[] = []
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...a: unknown[]) =>
+    original((...b: unknown[]) => { ran.push(Number(ms ?? 0)); fn(...b) }, ms, ...a)) as typeof setTimeout)
+  try { await work() } finally { spy.mockRestore() }
+  return ran
+}
+
 beforeEach(() => {
   fake.session = { agentWindow: 3, agentTabs: { 7: { owner: 'task:A', history: [PAGE_URL] } } }
   fake.log = []
@@ -253,8 +263,14 @@ describe('a page that does not answer', () => {
     dialogUp = true
     // The page and Page.enable never answer: only the held-page path ends these, and its code names it
     // (a leave left waiting unwatched is leave_not_seen).
-    expect(await code(act('close'))).toBe('page_held')
-    expect(await code(act('navigate', { url: 'https://forum.example.test/x' }))).toBe('page_held')
+    const ran = await deadlinesRunOut(async () => {
+      expect(await code(act('close'))).toBe('page_held')
+      expect(await code(act('navigate', { url: 'https://forum.example.test/x' }))).toBe('page_held')
+    })
+    // Within seconds: what ended each was a deadline of seconds (the page's asks, then Page.enable's
+    // 3 s), never a longer one; a span of wall clock under load would say neither.
+    expect(ran.filter((ms) => ms === 3_000)).toHaveLength(2)
+    expect(Math.max(...ran)).toBeLessThanOrEqual(3_000)
     expect(await act('close', { discard: true })).toMatchObject({ closed: true })
     expect(fake.log.some((l) => l[0] === 'Target.closeTarget')).toBe(true)
   }, 30_000)

@@ -326,7 +326,7 @@ describe('the scheduler and followers that join, and the user\'s confirm', () =>
       waited += wait
     }
     expect([confirmRetryMs(1), confirmRetryMs(2), confirmRetryMs(5), confirmRetryMs(9)]).toEqual([CONFIRM_RETRY_MS, 2 * CONFIRM_RETRY_MS, CONFIRM_RETRY_MAX_MS, CONFIRM_RETRY_MAX_MS])
-    expect(waited).toBeLessThan(SWEEP_MS - FIRST_ROUND_MS - 3 * DEBOUNCE_MS)
+    expect(waited).toBeLessThan(SWEEP_MS - FIRST_ROUND_MS - 3 * DEBOUNCE_MS) // wall-clock-ok: waited sums confirmRetryMs() delays on the fake clock, nothing real is timed
     // The link is back: the next try is answered, the confirm is used, and nothing more goes.
     f.loseConfirm = 0
     await advance(CONFIRM_RETRY_MAX_MS)

@@ -26,6 +26,7 @@ import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { closeSessionKebab, openSessionKebab } from './session-kebab-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import { mainComposer } from './threads-helpers'
+import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -68,6 +69,36 @@ async function api<T>(method: string, path: string, body?: unknown, headers: Rec
 interface ThreadRow { id: string; title: string; state: string; messages: Array<{ text: string; via?: string }> }
 const threadsOf = async (taskId: string): Promise<ThreadRow[]> => (await api<{ threads: ThreadRow[] }>('GET', `/api/v1/tasks/${taskId}/threads`)).threads
 const taskOf = async (taskId: string) => (await api<{ task: { threads_on?: boolean; threads_only?: boolean } }>('GET', `/api/tasks/${taskId}`)).task
+
+/**
+ * Holds this page's `session:send` frames on its socket until the returned release sends them, and
+ * says how many it holds: while held, nothing of the send has reached Walnut, so nothing Walnut does
+ * with it (an answer, a filing) can be what the page shows.
+ */
+async function holdSends(page: Page): Promise<{ held: () => Promise<number>; release: () => Promise<void> }> {
+  type Hold = { on: boolean; frames: Array<() => void> }
+  await page.evaluate(() => {
+    const w = window as unknown as { __sendHold?: Hold }
+    if (!w.__sendHold) {
+      const hold: Hold = { on: false, frames: [] }
+      w.__sendHold = hold
+      const send = WebSocket.prototype.send
+      WebSocket.prototype.send = function (this: WebSocket, data: string | ArrayBufferLike | Blob | ArrayBufferView) {
+        if (hold.on && typeof data === 'string' && data.includes('"method":"session:send"')) { hold.frames.push(() => send.call(this, data)); return }
+        send.call(this, data)
+      }
+    }
+    w.__sendHold.on = true
+  })
+  return {
+    held: () => page.evaluate(() => (window as unknown as { __sendHold: Hold }).__sendHold.frames.length),
+    release: () => page.evaluate(() => {
+      const hold = (window as unknown as { __sendHold: Hold }).__sendHold
+      hold.on = false
+      for (const go of hold.frames.splice(0)) go()
+    }),
+  }
+}
 
 async function openHome(page: Page): Promise<void> {
   await page.setContent(`<a href="${API}/">Open Walnut</a>`)
@@ -161,12 +192,19 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // immediately shwo up", "put it first in pending triage not in working"). The turn holds 8 s, so the
   // thread it opened waits there to be placed.
   await composer.fill('snapshot-long-turn:8000:Book a rental car with a child seat')
+  // "At once" is the path, not a span of wall clock: the send is held on the page's socket, so
+  // Walnut has not got his words, and every timer the page arms for over a second waits ten minutes,
+  // so a card that waited on Walnut's answer, its filing, or a delay never shows, and the test fails
+  // on its own timeout.
+  const sends = await holdSends(page)
+  const unstretch = await stretchTimersOver(page, 1_000)
   await composer.press('Enter')
   const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
-  // The pending card is his words before Walnut filed them: it is dropped the moment the filed
-  // thread reaches the view (ThreadsOnlyView.tsx), so seeing it is seeing them shown first.
-  await expect(triage.getByTestId('threads-only-pending'), 'shown at once, before Walnut filed it').toContainText('Book a rental car with a child seat')
+  await expect(triage.getByTestId('threads-only-pending'), 'shown at once, before Walnut got it').toContainText('Book a rental car with a child seat', { timeout: 0 })
+  expect(await sends.held(), 'his send was still on the page when the card showed').toBe(1)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-3a-pending.png` })
+  await unstretch()
+  await sends.release()
   await expect.poll(async () => (await threadsOf(taskId)).length, { timeout: 20_000 }).toBe(1)
   const [thread] = await threadsOf(taskId)
   const cardOf = (id: string) => view.locator(`.org-thread[data-thread-id="${id}"]:not([data-copy])`)

@@ -118,12 +118,23 @@ const live = (name?: string) => runs(name).filter((r) => alive(r.pid))
 /** A live process's environment (Linux /proc; these tests run on Linux). */
 const envOf = (pid: number): Record<string, string> => Object.fromEntries(fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]))
 
-async function until(test: () => boolean, ms = 10_000, what = 'condition'): Promise<void> {
-  const end = Date.now() + ms
+/**
+ * What a test waits for now. A wait has no deadline of its own: on a loaded machine the launcher's
+ * shells run slower, and a fixed deadline shorter than the test's timeout failed a test whose
+ * launcher was only late (2026-12-02, under load). A wait that never ends fails on the test's own
+ * timeout, and afterEach then says what it waited for, with the launcher's log.
+ */
+let waitingFor: string | null = null
+let waitEpoch = 0
+async function until(test: () => boolean, what = 'condition'): Promise<void> {
+  const mine = ++waitEpoch
+  waitingFor = what
   while (!test()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}; log:\n${read(path.join(L, 'launcher.log'))}\nruns: ${read(path.join(dir, 'runs'))}`)
+    // The test ended (its timeout) while this waited: stop polling another test's files.
+    if (waitEpoch !== mine) throw new Error(`stopped waiting for ${what}: the test ended`)
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
+  waitingFor = null
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -161,6 +172,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  if (waitingFor !== null) console.error(`still waiting for ${waitingFor}; log:\n${read(path.join(L, 'launcher.log'))}\nruns: ${read(path.join(dir, 'runs'))}`)
+  waitingFor = null
+  waitEpoch++
   killAll()
   fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -174,11 +188,11 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
   it('starts the seed version, with the launcher dir in its environment, and brings it back after a kill', async () => {
     const v1 = stub('v1')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed', pin: v1 })
     const first = live('v1')[0]!
     process.kill(first.pid, 'SIGKILL')
-    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== first.pid, 5_000, 'restart')
+    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== first.pid, 'restart')
     expect(live().length).toBe(1)
     // Brought back because it exited (seen on its exit, then the first, 1 s backoff), not ended later
     // as a stalled heartbeat.
@@ -190,7 +204,7 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
   it('ends a service whose heartbeat stalls and starts it again, but not one that said it is busy', async () => {
     const v1 = stub('v1')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     // Busy for 6 s ahead, then the heartbeat stops: no stall while the busy time lasts.
     fs.writeFileSync(path.join(dir, 'v1.busy'), `${Math.floor(Date.now() / 1000) + 6}\n`)
     await sleep(700)
@@ -199,19 +213,19 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     await sleep(4_000)
     expect(alive(busyPid)).toBe(true)
     // Past the busy time: ended (TERM) and started again.
-    await until(() => !alive(busyPid), 8_000, 'stalled service ended')
+    await until(() => !alive(busyPid), 'stalled service ended')
     fs.writeFileSync(path.join(dir, 'v1.mode'), 'good\n')
-    await until(() => live('v1').length === 1, 6_000, 'restart after the stall')
+    await until(() => live('v1').length === 1, 'restart after the stall')
     expect(read(path.join(L, 'launcher.log'))).toMatch(/no heartbeat from pid \d+ for \d+ s: ending it/)
   })
 
   it('kills a stalled service that ignores SIGTERM', async () => {
     const v1 = stub('v1')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const pid = live('v1')[0]!.pid
     fs.writeFileSync(path.join(dir, 'v1.mode'), 'hangterm\n')
-    await until(() => !alive(pid), 20_000, 'stalled service killed')
+    await until(() => !alive(pid), 'stalled service killed')
     expect(read(path.join(L, 'launcher.log'))).toMatch(/did not stop in 10 s: KILL/)
   }, 30_000)
 
@@ -232,25 +246,25 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
       '',
     ].join('\n'), { mode: 0o700 })
     launch(writeLauncher(exe))
-    await until(() => read(path.join(dir, 'runs')).includes('grouped '), 5_000, 'grouped start')
+    await until(() => read(path.join(dir, 'runs')).includes('grouped '), 'grouped start')
     const [, pid, below] = read(path.join(dir, 'runs')).trim().split('\n')[0]!.split(' ').map(Number)
     expect(spawnSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()).toBe(String(pid))
-    await until(() => !alive(pid!) && !alive(below!), 25_000, 'the whole group ended')
+    await until(() => !alive(pid!) && !alive(below!), 'the whole group ended')
     expect(read(path.join(L, 'launcher.log'))).toMatch(/did not stop in 10 s: KILL \(its process group\)/)
     // The launcher itself (another group) lives on and starts it again.
-    await until(() => read(path.join(dir, 'runs')).trim().split('\n').length >= 2, 8_000, 'restart')
+    await until(() => read(path.join(dir, 'runs')).trim().split('\n').length >= 2, 'restart')
   }, 40_000)
 
   it('switches to a new version as a trial, commits it once ready, and makes it the good one after probation', async () => {
     const v1 = stub('v1'); const v2 = stub('v2')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'committed', 8_000, 'commit')
+    await until(() => result().id === id && result().outcome === 'committed', 'commit')
     expect(live('v1').length).toBe(0)
     expect(live('v2').length).toBe(1)
     expect(launcherState()).toMatchObject({ current: v2, good: v1, phase: 'probation' })
-    await until(() => launcherState().phase === 'committed', 10_000, 'probation end')
+    await until(() => launcherState().phase === 'committed', 'probation end')
     expect(launcherState()).toMatchObject({ current: v2, good: v2, build: 'walnut-daemon-v2', good_build: 'walnut-daemon-v2' })
   })
 
@@ -260,11 +274,11 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     // The registry's stop script (detached-registry.ts) is run with its dir before the old version starts.
     fs.writeFileSync(path.join(state, 'detached', 'stop-detached.sh'), `#!/bin/sh\necho "stop $1" >> '${dir}/stops'\n`)
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'rolledback', 10_000, 'rollback')
+    await until(() => result().id === id && result().outcome === 'rolledback', 'rollback')
     expect(result().reason).toMatch(/not ready within 3 s/)
-    await until(() => live('v1').length === 1 && live('v2').length === 0, 5_000, 'v1 back')
+    await until(() => live('v1').length === 1 && live('v2').length === 0, 'v1 back')
     expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed' })
     expect(kv(path.join(L, 'rollback'))).toMatchObject({ from: v2, to: v1, build: 'walnut-daemon-v2' })
     expect(read(path.join(state, 'update-probation.failed')).split('\n')[0]).toBe('walnut-daemon-v2')
@@ -275,7 +289,7 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     // Asked again the same day: refused, nothing stopped.
     const v1pid = live('v1')[0]!.pid
     const again = request(v2)
-    await until(() => result().id === again, 5_000, 'refusal')
+    await until(() => result().id === again, 'refusal')
     expect(result()).toMatchObject({ outcome: 'refused', reason: 'this version failed here in the last day' })
     expect(alive(v1pid)).toBe(true)
   })
@@ -283,10 +297,10 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
   it('ends its service and itself once its script and its state are both gone (a removed test dir)', async () => {
     const v1 = stub('v1')
     const launcher = launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const service = live('v1')[0]!.pid
     fs.rmSync(dir, { recursive: true, force: true })
-    await until(() => !alive(launcher.pid!) && !alive(service), 25_000, 'the launcher and its service to end')
+    await until(() => !alive(launcher.pid!) && !alive(service), 'the launcher and its service to end')
     // The cleanup after each test writes its stop mark here.
     fs.mkdirSync(state, { recursive: true })
   })
@@ -295,61 +309,61 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     // A version still in its probation is not proven: a second update inside it falls back to the one before.
     const v1 = stub('v1'); const v2 = stub('v2'); const v3 = stub('v3', 'fail')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id2 = request(v2)
-    await until(() => result().id === id2 && result().outcome === 'committed', 8_000, 'v2 commit')
+    await until(() => result().id === id2 && result().outcome === 'committed', 'v2 commit')
     expect(launcherState()).toMatchObject({ current: v2, good: v1, phase: 'probation' })
     const id3 = request(v3)
-    await until(() => result().id === id3 && result().outcome === 'rolledback', 8_000, 'v3 rollback')
+    await until(() => result().id === id3 && result().outcome === 'rolledback', 'v3 rollback')
     expect(kv(path.join(L, 'rollback'))).toMatchObject({ from: v3, to: v1 })
-    await until(() => live('v1').length === 1 && live('v2').length === 0, 5_000, 'v1 back')
+    await until(() => live('v1').length === 1 && live('v2').length === 0, 'v1 back')
     expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed' })
     // The put-back start, and only it, carries WALNUT_LAUNCHER_PUTBACK: once it is ready the mark is gone,
     // so a later start of the same version (a crash, a kill) is a plain one and checks nothing again.
     const pid = live('v1')[0]!.pid
     expect(envOf(pid).WALNUT_LAUNCHER_PUTBACK).toBe('1')
-    await until(() => !fs.existsSync(path.join(L, 'putback')), 5_000, 'the put-back mark cleared at ready')
+    await until(() => !fs.existsSync(path.join(L, 'putback')), 'the put-back mark cleared at ready')
     expect(read(path.join(L, 'launcher.log'))).toMatch(/the put-back version .*v1 is ready/)
     process.kill(pid, 'SIGKILL')
-    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== pid, 15_000, 'v1 started again')
+    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== pid, 'v1 started again')
     expect(envOf(live('v1')[0]!.pid).WALNUT_LAUNCHER_PUTBACK).toBeUndefined()
     const v4 = stub('v4')
     const id4 = request(v4)
-    await until(() => result().id === id4 && result().outcome === 'committed', 8_000, 'v4 commit')
+    await until(() => result().id === id4 && result().outcome === 'committed', 'v4 commit')
     expect(envOf(live('v4')[0]!.pid).WALNUT_LAUNCHER_PUTBACK).toBeUndefined()
   })
 
   it('puts the old version back when the new one exits before it is ready', async () => {
     const v1 = stub('v1'); const v2 = stub('v2', 'fail')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'rolledback', 8_000, 'rollback')
+    await until(() => result().id === id && result().outcome === 'rolledback', 'rollback')
     expect(result().reason).toMatch(/exited with 1 .*before it was ready/)
-    await until(() => live('v1').length === 1, 5_000, 'v1 back')
+    await until(() => live('v1').length === 1, 'v1 back')
   })
 
   it('puts the old version back when the new one fails twice in its probation, not after one failure', async () => {
     const v1 = stub('v1'); const v2 = stub('v2', 'crash:1')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'committed', 8_000, 'commit')
-    await until(() => runs('v2').length >= 2, 8_000, 'second start of v2')
+    await until(() => result().id === id && result().outcome === 'committed', 'commit')
+    await until(() => runs('v2').length >= 2, 'second start of v2')
     expect(launcherState().current).toBe(v2)
-    await until(() => kv(path.join(L, 'rollback')).from === v2, 10_000, 'rollback in probation')
+    await until(() => kv(path.join(L, 'rollback')).from === v2, 'rollback in probation')
     expect(kv(path.join(L, 'rollback')).reason).toMatch(/failed 2 times in its first/)
-    await until(() => live('v1').length === 1 && live('v2').length === 0, 5_000, 'v1 back')
+    await until(() => live('v1').length === 1 && live('v2').length === 0, 'v1 back')
   })
 
   it('a planned exit the service said first (an update an older Walnut runs) is no crash in the probation', async () => {
     const v1 = stub('v1'); const v2 = stub('v2', 'leave:1')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'committed', 8_000, 'commit')
-    await until(() => runs('v2').length >= 3, 10_000, 'v2 left twice and started again')
-    await until(() => launcherState().phase === 'committed', 10_000, 'probation end')
+    await until(() => result().id === id && result().outcome === 'committed', 'commit')
+    await until(() => runs('v2').length >= 3, 'v2 left twice and started again')
+    await until(() => launcherState().phase === 'committed', 'probation end')
     expect(launcherState()).toMatchObject({ current: v2, good: v2, crashes: '0' })
     expect(read(path.join(L, 'rollback'))).toBe('')
     expect(read(path.join(L, 'launcher.log'))).toMatch(/left on purpose \(update\)/)
@@ -358,9 +372,9 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
   it('any exit in the probation it did not announce counts, a clean one included', async () => {
     const v1 = stub('v1'); const v2 = stub('v2', 'quit:1')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     request(v2)
-    await until(() => kv(path.join(L, 'rollback')).from === v2, 12_000, 'rollback in probation')
+    await until(() => kv(path.join(L, 'rollback')).from === v2, 'rollback in probation')
     expect(kv(path.join(L, 'rollback')).reason).toMatch(/failed 2 times .*exited with 0/)
   })
 
@@ -368,18 +382,18 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1'); const v2 = stub('v2', 'noready')
     const script = writeLauncher(v1)
     const first = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => live('v2').length === 1 && launcherState().phase === 'trial', 5_000, 'trial running')
+    await until(() => live('v2').length === 1 && launcherState().phase === 'trial', 'trial running')
     process.kill(first.pid!, 'SIGTERM')
-    await until(() => !alive(first.pid!) && live().length === 0, 8_000, 'stopped')
+    await until(() => !alive(first.pid!) && live().length === 0, 'stopped')
     // Back to the old version, the switch left for the next launcher: no put-back, no refusal.
     expect(launcherState()).toMatchObject({ current: v1, phase: 'committed' })
     expect(kv(path.join(L, 'request'))).toMatchObject({ id, exe: v2, prepared: '1' })
     expect(result().id).not.toBe(id)
     fs.writeFileSync(path.join(dir, 'v2.mode'), 'good\n')
     launch(script)
-    await until(() => result().id === id, 10_000, 'the switch answered')
+    await until(() => result().id === id, 'the switch answered')
     expect(result().outcome).toBe('committed')
     expect(launcherState().current).toBe(v2)
     expect(read(path.join(L, 'bad'))).toBe('')
@@ -392,12 +406,12 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     // put v2 back on its own after one or two stops and the next trial never came (flaky 2026-12-01).
     const script = writeLauncher(v1, undefined, undefined, { trial: 120 })
     let launcher = launch(script)
-    await until(() => live('v1').length === 1, 10_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
     for (let i = 1; i <= 3; i++) {
-      await until(() => live('v2').length === 1 && launcherState().phase === 'trial', 15_000, `trial ${i} running`)
+      await until(() => live('v2').length === 1 && launcherState().phase === 'trial', `trial ${i} running`)
       process.kill(launcher.pid!, 'SIGTERM')
-      await until(() => !alive(launcher.pid!), 15_000, `launcher ${i} stopped`)
+      await until(() => !alive(launcher.pid!), `launcher ${i} stopped`)
       if (i < 3) { expect(kv(path.join(L, 'request')).tries).toBe(String(i)); launcher = launch(script) }
     }
     expect(result()).toMatchObject({ id, outcome: 'rolledback' })
@@ -408,9 +422,9 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
   it('drops a prepared switch asked over an hour ago', async () => {
     const v1 = stub('v1'); const v2 = stub('v2')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2, { at: String(Math.floor(Date.now() / 1000) - 4000) })
-    await until(() => result().id === id, 5_000, 'answered')
+    await until(() => result().id === id, 'answered')
     expect(result().outcome).toBe('failed')
     expect(live('v1')).toHaveLength(1)
   })
@@ -419,9 +433,9 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const clock = clockShim()
     const v1 = stub('v1', 'beat:1'); const v2 = stub('v2', 'beat:1')
     launch(writeLauncher(v1, undefined, clock.path))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'committed', 8_000, 'commit')
+    await until(() => result().id === id && result().outcome === 'committed', 'commit')
     const pid = live('v2')[0]!.pid
     const since = Number(launcherState().since)
     clock.jump(120)
@@ -441,11 +455,11 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const clock = clockShim()
     const v1 = stub('v1', 'beat:1')
     launch(writeLauncher(v1, undefined, clock.path))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     await sleep((CLOCKS.stall + 1) * 1000) // past the grace a launcher just up gives
     const pid = live('v1')[0]!.pid
     clock.jumpAtRead(n, 120)
-    await until(() => !fs.existsSync(path.join(dir, 'jump-arm')), 5_000, 'the jump')
+    await until(() => !fs.existsSync(path.join(dir, 'jump-arm')), 'the jump')
     await sleep(2_000)
     expect(live('v1').map((r) => r.pid)).toEqual([pid])
     expect(read(path.join(L, 'launcher.log'))).toMatch(/the clock moved 1[12]\d s in one tick/)
@@ -456,29 +470,29 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const clock = clockShim()
     const v1 = stub('v1', 'beat:1'); const v2 = stub('v2', 'beat:1')
     launch(writeLauncher(v1, undefined, clock.path))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2, { prepared: '0' })
     await sleep(1_000)
     clock.jump(300) // asleep for longer than the 120 s a switch may wait to be prepared
-    await until(() => /the clock moved/.test(read(path.join(L, 'launcher.log'))), 5_000, 'the jump')
+    await until(() => /the clock moved/.test(read(path.join(L, 'launcher.log'))), 'the jump')
     await sleep(1_000)
     expect(read(path.join(L, 'launcher.log'))).not.toMatch(/never got ready/)
     expect(fs.existsSync(path.join(L, 'request'))).toBe(true)
     const body = read(path.join(L, 'request')).replace('prepared=0', 'prepared=1')
     fs.writeFileSync(path.join(L, 'request.tmp'), body); fs.renameSync(path.join(L, 'request.tmp'), path.join(L, 'request'))
-    await until(() => result().id === id && result().outcome === 'committed', 8_000, 'commit')
+    await until(() => result().id === id && result().outcome === 'committed', 'commit')
   })
 
   it('a trial that beats and says it is busy (a long adoption) gets longer than the trial time', async () => {
     const v1 = stub('v1'); const v2 = stub('v2', 'noready')
     fs.writeFileSync(path.join(dir, 'v2.busy'), `${Math.floor(Date.now() / 1000) + 100}\n`)
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
     await sleep((CLOCKS.trial + 2) * 1000)
     expect(launcherState()).toMatchObject({ current: v2, phase: 'trial' })
     fs.writeFileSync(path.join(dir, 'v2.mode'), 'good\n')
-    await until(() => result().id === id, 5_000, 'commit')
+    await until(() => result().id === id, 'commit')
     expect(result().outcome).toBe('committed')
   })
 
@@ -486,15 +500,15 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1'); const v2 = stub('v2')
     const script = writeLauncher(v1)
     const first = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'committed', 8_000, 'commit')
+    await until(() => result().id === id && result().outcome === 'committed', 'commit')
     process.kill(first.pid!, 'SIGKILL')
     for (const r of live('v2')) process.kill(r.pid, 'SIGKILL')
     fs.rmSync(v2)
     await sleep(300)
     launch(script)
-    await until(() => live('v1').length === 1, 6_000, 'v1 again')
+    await until(() => live('v1').length === 1, 'v1 again')
     expect(launcherState()).toMatchObject({ current: v1, phase: 'committed' })
     expect(read(path.join(L, 'launcher.log'))).toMatch(/is not there any more: running/)
   })
@@ -502,13 +516,13 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
   it('a put-back asked by the update keeps the reason it gave', async () => {
     const v1 = stub('v1'); const v2 = stub('v2')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'committed', 8_000, 'commit')
+    await until(() => result().id === id && result().outcome === 'committed', 'commit')
     const back = request(v2, { op: 'rollback', reason: 'the new daemon did not answer as walnut-daemon-v2' })
-    await until(() => result().id === back, 8_000, 'rollback answered')
+    await until(() => result().id === back, 'rollback answered')
     expect(kv(path.join(L, 'rollback')).reason).toBe('the new daemon did not answer as walnut-daemon-v2')
-    await until(() => live('v1').length === 1, 5_000, 'v1 back')
+    await until(() => live('v1').length === 1, 'v1 back')
   })
 
   it('a version that says nothing of what it takes over (no detached/adopts) gets the registry\'s work ended once it is ready', async () => {
@@ -519,15 +533,15 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     fs.writeFileSync(path.join(dir, 'v1.adopts'), '')
     fs.writeFileSync(path.join(reg, 'adopts'), 'stale from an earlier version\n')
     launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1 && fs.existsSync(path.join(L, 'ready')), 5_000, 'v1 ready')
+    await until(() => live('v1').length === 1 && fs.existsSync(path.join(L, 'ready')), 'v1 ready')
     // v1 wrote its own adopts (the stale one was removed before it started): nothing is ended.
     expect(read(path.join(reg, 'adopts'))).toBe('host-exec\n')
     await sleep(600)
     expect(read(path.join(dir, 'stops'))).toBe('')
     // v2 predates the registry: once ready, the work it cannot follow is ended, once.
     const id = request(v2)
-    await until(() => result().id === id && result().outcome === 'committed', 8_000, 'commit')
-    await until(() => read(path.join(dir, 'stops')) !== '', 5_000, 'registry work ended')
+    await until(() => result().id === id && result().outcome === 'committed', 'commit')
+    await until(() => read(path.join(dir, 'stops')) !== '', 'registry work ended')
     expect(read(path.join(dir, 'stops'))).toBe(`stop ${reg}\n`)
     expect(fs.existsSync(path.join(reg, 'adopts'))).toBe(false)
     expect(read(path.join(L, 'launcher.log'))).toMatch(/takes over no detached work/)
@@ -537,15 +551,15 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1'); const v2 = stub('v2', 'noready')
     const script = writeLauncher(v1)
     const first = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     request(v2)
-    await until(() => live('v2').length === 1 && launcherState().phase === 'trial', 5_000, 'trial running')
+    await until(() => live('v2').length === 1 && launcherState().phase === 'trial', 'trial running')
     process.kill(first.pid!, 'SIGKILL')
     for (const r of live('v2')) process.kill(r.pid, 'SIGKILL')
     // As systemd (RestartSec=1), launchd or cron would, a moment later.
     await sleep(300)
     launch(script)
-    await until(() => live('v1').length === 1, 6_000, 'v1 again')
+    await until(() => live('v1').length === 1, 'v1 again')
     expect(launcherState()).toMatchObject({ current: v1, phase: 'committed' })
     expect(kv(path.join(L, 'rollback')).reason).toMatch(/not confirmed before the launcher or the machine stopped/)
     // Not the version's fault: it is not refused, and a new request for it is a switch again.
@@ -556,18 +570,18 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1')
     const script = writeLauncher(v1)
     const first = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const pid = live('v1')[0]!.pid
     process.kill(first.pid!, 'SIGKILL')
     await sleep(1_000)
     expect(alive(pid)).toBe(true)
     launch(script)
-    await until(() => read(path.join(L, 'launcher.log')).includes(`watching the service already running (pid ${pid}`), 5_000, 'adoption')
+    await until(() => read(path.join(L, 'launcher.log')).includes(`watching the service already running (pid ${pid}`), 'adoption')
     await sleep(1_500)
     expect(live('v1').map((r) => r.pid)).toEqual([pid])
     // It still keeps it: killed, it comes back under the new launcher.
     process.kill(pid, 'SIGKILL')
-    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== pid, 6_000, 'restart by the new launcher')
+    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== pid, 'restart by the new launcher')
   })
 
   it('watches its running service on where ps pads its columns (macOS), never starting a second one', async () => {
@@ -578,12 +592,12 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1')
     const script = writeLauncher(v1, undefined, `${shims}:/usr/bin:/bin`)
     const first = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const pid = live('v1')[0]!.pid
     process.kill(first.pid!, 'SIGKILL')
     await sleep(500)
     launch(script)
-    await until(() => read(path.join(L, 'launcher.log')).includes(`watching the service already running (pid ${pid}`), 5_000, 'adoption')
+    await until(() => read(path.join(L, 'launcher.log')).includes(`watching the service already running (pid ${pid}`), 'adoption')
     await sleep(1_500)
     expect(live('v1').map((r) => r.pid)).toEqual([pid])
   })
@@ -592,9 +606,9 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1')
     const script = writeLauncher(v1)
     const first = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const second = launch(script, { L_LOCKED: String(first.pid) })
-    await until(() => second.exitCode !== null, 5_000, 'second launcher gone')
+    await until(() => second.exitCode !== null, 'second launcher gone')
     expect(second.exitCode).toBe(0)
     expect(live('v1')).toHaveLength(1)
     // The service never inherits the launcher's lock marker.
@@ -606,7 +620,7 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1')
     const script = writeLauncher(v1)
     const a = launch(script); const b = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     await sleep(1_500)
     expect(live('v1').length).toBe(1)
     expect([a.exitCode, b.exitCode]).toContain(0)
@@ -615,14 +629,14 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
   it('SIGTERM stops the service, then the launcher; the stop file ends it and leaves the service', async () => {
     const v1 = stub('v1')
     const child = launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     const pid = live('v1')[0]!.pid
     process.kill(child.pid!, 'SIGTERM')
-    await until(() => child.exitCode !== null && !alive(pid), 6_000, 'stop')
+    await until(() => child.exitCode !== null && !alive(pid), 'stop')
     const next = launch(writeLauncher(v1))
-    await until(() => live('v1').length === 1, 5_000, 'start again')
+    await until(() => live('v1').length === 1, 'start again')
     fs.writeFileSync(path.join(state, 'daemon-boot.stop'), 'stop\n')
-    await until(() => next.exitCode !== null, 3_000, 'launcher end')
+    await until(() => next.exitCode !== null, 'launcher end')
     expect(live('v1').length).toBe(1)
   })
 
@@ -630,10 +644,10 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     const v1 = stub('v1'); const v2 = stub('v2')
     const script = writeLauncher(v1)
     const child = launch(script)
-    await until(() => live('v1').length === 1, 5_000, 'first start')
+    await until(() => live('v1').length === 1, 'first start')
     // An older update rewrites EXEC only; the launcher notices its script changed and follows it.
     writeLauncher(v2, script)
-    await until(() => live('v2').length === 1 && live('v1').length === 0, 20_000, 'EXEC followed')
+    await until(() => live('v2').length === 1 && live('v1').length === 0, 'EXEC followed')
     expect(launcherState()).toMatchObject({ current: v2, good: v2, pin: v2, phase: 'committed' })
     expect(alive(child.pid!)).toBe(true)
   }, 30_000)

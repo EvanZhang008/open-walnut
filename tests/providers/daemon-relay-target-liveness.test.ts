@@ -299,14 +299,14 @@ describe.skipIf(!bunPath)('relay target while the companion leads', () => {
     await waitFor(() => Date.now() - asleepAt > TAKEOVER_MS + 100, 10_000, 'the takeover window')
     claimed = await rpc(bridgeSide!, 'leader.claim', { walnutId: WALNUT_ID, epoch: 2 })
     expect(claimed, JSON.stringify(claimed)).toMatchObject({ ok: true, holder: 'backup', epoch: 2 })
-    // Still inside the suspect band (past one beat, not yet three).
-    const t0 = Date.now()
-    expect(t0 - asleepAt).toBeLessThan(LONG_BEAT_MS * 3 - 1_000)
     // At once: the error names the refusal, not the relay's timeout (which outlasts this rpc and
     // the test), and nothing reached the sleeping Mac.
     const res = await rpc(bridgeSide!, 'session.message', { sessionId: 'sid-1', message: 'hello', messageId: 'qm-mobile-led-1' })
     expect(res.ok).not.toBe(true)
-    expect(String(res.error)).toMatch(/^session\.message: no primary server connected/)
+    // Still inside the suspect band (past one beat, not yet three), as the daemon itself judged it:
+    // a client skipped as quiet adds "(the last one went quiet Ns ago)", so the bare contract text
+    // says both sockets were suspect and refused for the lead, not dropped for being quiet.
+    expect(String(res.error), 'the daemon judged a socket quiet: the send came after three beats').toBe('session.message: no primary server connected')
     expect(seen).toBe(0)
   }, 30_000)
 })

@@ -203,6 +203,6 @@ describe('probe-late line', () => {
     expect(line!.blocking?.calls[0]).toMatchObject({ kind: 'sqlite', what: sqlLabel(SLOW_SQL) })
     // From the probe's deadline to its late tick: the calls that held it past the deadline, no more.
     expect(line!.blocking!.ms).toBeGreaterThanOrEqual(line!.lateByMs * 0.8)
-    expect(line!.blocking!.ms).toBeLessThanOrEqual(line!.lateByMs + 1)
+    expect(line!.blocking!.ms).toBeLessThanOrEqual(line!.lateByMs + 1) // wall-clock-ok: two readings of the same late tick, by the recorder; no fixed number
   }, 15_000)
 })

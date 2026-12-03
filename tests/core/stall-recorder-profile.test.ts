@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { startStallRecorder, stopStallRecorder } from '../../src/core/stall-recorder.js'
 import { startEventLoopMonitor, stopEventLoopMonitor } from '../../src/core/event-loop-monitor.js'
 import { log } from '../../src/logging/index.js'
-import { withTimersStopped } from '../helpers/wall-clock-cures.js'
+import { eventually, withTimersStopped } from '../helpers/wall-clock-cures.js'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -28,10 +28,25 @@ function findBun(): string | null {
   return null
 }
 
-function holdTheLoopForTest(ms: number): number {
+/** This thread's CPU so far, in ms (the whole process's where the runtime has no per-thread count). */
+function threadCpuMs(): number {
+  const u = (process as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage?.() ?? process.cpuUsage()
+  return (u.user + u.system) / 1000
+}
+
+/**
+ * Holds the loop for `ms` of wall clock and at least `cpuMs` of this thread's CPU. On a busy machine the thread gets a
+ * fraction of a core: a block timed by the wall clock alone then burned under a stall's worth of CPU, and the recorder
+ * rightly read it as `starved` (2026-12-02, a loaded run). Counted in CPU it is the same block, only longer.
+ */
+function holdTheLoopForTest(ms: number, cpuMs: number): number {
   const end = Date.now() + ms
+  const cpuEnd = threadCpuMs() + cpuMs
   let h = 0
   while (Date.now() < end) for (let i = 0; i < 5_000; i++) h = (h * 33 + i) | 0
+  // The CPU count is a system call: asked only past the wall clock, between longer runs, so the profile still has this
+  // function on top.
+  while (threadCpuMs() < cpuEnd) for (let i = 0; i < 100_000; i++) h = (h * 33 + i) | 0
   return h
 }
 
@@ -52,16 +67,17 @@ describe('stall flight recorder with the real profiler', () => {
     // and the claim (current vs previous window) runs against real timing.
     expect(await startStallRecorder({ force: true, dir, windowMs: 400, postStallMs: 200, profileMinMs: 500, systemContext: false })).toBe(true)
     await new Promise((r) => setTimeout(r, 1_100)) // one on-time probe and two rotations first
-    holdTheLoopForTest(2_600)
+    // A second of the thread's own CPU, four times a stall's worth (the recorder's 250 ms), however busy the machine.
+    holdTheLoopForTest(2_600, 1_000)
     // Complete = the .json beside the profile and the flight record logged
-    // (the record waits on the memory context, so it can trail the files).
+    // (the record waits on the memory context, so it can trail the files). Both must come: no deadline of its own.
     let files: string[] = []
     const recorded = () => warns.some(([m]) => m === 'event-loop stall flight record')
-    for (let i = 0; i < 200 && (files.length === 0 || !recorded()); i++) {
-      await new Promise((r) => setTimeout(r, 50))
+    await eventually('the kept profile and its flight record', () => {
       const names = fs.readdirSync(dir)
       files = names.filter((f) => f.endsWith('.cpuprofile') && names.includes(f.replace(/\.cpuprofile$/, '.json')))
-    }
+      return files.length > 0 && recorded()
+    })
     expect(files).toHaveLength(1)
 
     // The block's probe line is the longest one (a loaded machine can add shorter ones).
@@ -87,7 +103,8 @@ describe('stall flight recorder with the real profiler', () => {
     const selfSection = summary.split('top self time')[1] ?? ''
     expect(selfSection.split('\n').slice(1, 3).join('\n')).toContain('holdTheLoopForTest')
     fs.rmSync(dir, { recursive: true, force: true })
-  }, 20_000)
+    // Longer than before: the hold now lasts until it burned its CPU, which a busy machine stretches.
+  }, 40_000)
 
   // A profile end that never answers held every stopStallRecorder() for its 10 s
   // timeout, and a SIGTERMed server sat in it until its 7 s shutdown bail

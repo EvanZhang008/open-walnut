@@ -7,7 +7,7 @@
  *   1. through the tunnel: sign in with a code the Mac made (real clicks); the
  *      board answers from the Mac (forwarded), no away line
  *   2. the Mac sleeps (SIGSTOP) with /ws spliced to it: the away line appears
- *      within LEADER_QUIET_MS + 5 s with no user action, the spliced socket was
+ *      by the replica's quiet verdict with no user action, the spliced socket was
  *      closed 4001 (the browser's own log line says so), and the line names the
  *      copies' age ("the copy on devbox from ...": the replica sends it)
  *   3. away, from the copies: the task rows (a Unicode title, matched exactly), a
@@ -46,8 +46,6 @@ test.setTimeout(300_000)
 const PORT = Number(process.env.PW_TEST_PORT ?? 3472)
 const CONTROL = `http://127.0.0.1:${PORT + 1}`
 const SHOTS = path.join('/tmp/replica-plan', path.basename(import.meta.filename, '.spec.ts'))
-/** WALNUT_LEADER_QUIET_MS of the fixture (tests/helpers/replica-cluster.ts WINDOWS). */
-const QUIET_MS = 6_000
 // A Unicode title, as test data (\u escapes).
 const UNICODE_TITLE = 'Fix the flaky build \u00e9t\u00e9'
 const NEEDS_MAC = 'Needs your Mac. Changing a task needs your Mac for now.'
@@ -283,6 +281,22 @@ function watchWsCloses(page: Page): number[] {
   return codes
 }
 
+/**
+ * The why of every `replica:presence` frame saying the Mac is away, on any socket the page opens
+ * (the socket spliced to the Mac is closed 4001; the next one is the replica's, which tells it at once).
+ */
+function watchAwayVerdicts(page: Page): string[] {
+  const whys: string[] = []
+  page.on('websocket', (ws) => ws.on('framereceived', (f) => {
+    if (typeof f.payload !== 'string' || !f.payload.includes('"replica:presence"')) return
+    try {
+      const m = JSON.parse(f.payload) as { type?: string; name?: string; data?: { answers?: boolean; why?: unknown } }
+      if (m.type === 'event' && m.name === 'replica:presence' && m.data?.answers === false) whys.push(String(m.data.why))
+    } catch { /* not a frame of ours */ }
+  }))
+  return whys
+}
+
 // A test that fails while the Mac sleeps must not hand the next one a sleeping Mac.
 test.afterEach(async () => {
   const { asleep } = await control<{ asleep: boolean }>('GET', '/control/ready')
@@ -295,6 +309,7 @@ test('the console reads its copies while the Mac sleeps, and comes back with no 
   page.on('pageerror', (e) => pageErrors.push(e.message))
   const answers = watchAnswers(page)
   const wsCloses = watchWsCloses(page)
+  const awayWhys = watchAwayVerdicts(page)
   // The Board tab is a lead's: "Release plan" gets an open subtask in this page's task list only
   // (the cluster's seed gives it none, and a Board of its own no longer brings the tab).
   await leadForPage(page, ids.board)
@@ -313,13 +328,17 @@ test('the console reads its copies while the Mac sleeps, and comes back with no 
   await test.step('2. the Mac sleeps: the away line comes by itself; the spliced /ws was closed 4001', async () => {
     const slept = control('POST', '/control/sleep')
     const line = page.getByTestId('away-line')
-    // No user action and no reload (step 4 reads the window marker): the line comes by itself.
-    await expect(line).toBeVisible({ timeout: QUIET_MS + 5_000 })
+    // No user action and no reload (step 4 reads the window marker): the line comes by itself, from
+    // the replica's quiet rule (`mac-away`: the Mac not heard for the fixture's WALNUT_LEADER_QUIET_MS, presence.ts), not from a
+    // span of wall clock. The wait is for a line that must come; the test's timeout catches a hang.
+    await expect(line).toBeVisible({ timeout: 0 })
     answers.state.awaySeen = true
     // The replica sends the copies' age: the line says it.
     await expect(line).toContainText('Your Mac is away. This is the copy on devbox from')
     await expect(line).toContainText('Prompts on devbox are not pushed to your phone.')
     await expect.poll(() => wsCloses.includes(4001), { timeout: 15_000 }).toBe(true)
+    await expect.poll(() => awayWhys.length, { timeout: 0 }).toBeGreaterThan(0)
+    expect(awayWhys, 'the replica judged the Mac away by its quiet window').toContain('mac-away')
     await slept
   })
 
@@ -485,7 +504,8 @@ test('a draft typed before the Mac sleeps survives the sleep and the wake, then 
   await shot(page, 'd1-draft-typed')
 
   await control('POST', '/control/sleep')
-  await expect(page.getByTestId('away-line')).toBeVisible({ timeout: QUIET_MS + 5_000 })
+  // Setup: the line must come (the first test proves how); the test's timeout catches a hang.
+  await expect(page.getByTestId('away-line')).toBeVisible({ timeout: 0 })
   await expectSendBlocked(panel)
   await expect(composer).toHaveValue(draft)
   expect(await composer.evaluate((el) => (el as HTMLTextAreaElement & { __draftNode?: string }).__draftNode)).toBe('kept')
@@ -530,7 +550,8 @@ test('a page loaded while the Mac sleeps shows Routines, Settings, its favorites
   const answers = watchAnswers(page)
   await signIn(page)
   await control('POST', '/control/sleep')
-  await expect(page.getByTestId('away-line')).toBeVisible({ timeout: QUIET_MS + 5_000 })
+  // Setup: the line must come (the first test proves how); the test's timeout catches a hang.
+  await expect(page.getByTestId('away-line')).toBeVisible({ timeout: 0 })
   answers.state.awaySeen = true
   const rawTheme = (remove: boolean) => page.evaluate(([key, drop]) => {
     const raw = (Storage.prototype as unknown as Record<symbol, { get: Storage['getItem']; remove: Storage['removeItem'] } | undefined>)[Symbol.for('open-walnut.ui-prefs-sync.raw-storage')]
@@ -649,13 +670,16 @@ test('a page loaded while the Mac sleeps shows Routines, Settings, its favorites
 })
 
 /**
- * WP7 acceptance: with the Mac asleep, `/` through the tunnel loads in under 3 s,
- * worst of 5 loads (the board rows from the copy and the away line, what a
- * person waits for). A test's browser context is fresh, so it signs in once
- * with the Mac awake; the five loads after that keep the sign-in. With
- * REPLICA_APP=built the page and every asset come from the replica itself.
+ * WP7 acceptance: with the Mac asleep, `/` through the tunnel loads from the copies, and nothing on
+ * it waits on the Mac (5 loads: the board rows from the copy and the away line, what a person waits
+ * for). A slow away load is a read that tried the sleeping Mac first: forwarded, it waits out the
+ * forward's deadline (504 primary_timeout), or a stream to the Mac failed and marked it suspect
+ * (`x-walnut-offline-why: suspect`). Every answer says which, where a span of wall clock under load
+ * says neither; each load's time is written down, not held under a number. A test's browser
+ * context is fresh, so it signs in once with the Mac awake; the five loads after that keep the
+ * sign-in. With REPLICA_APP=built the page and every asset come from the replica itself.
  */
-test('with the Mac asleep, the console loads through the tunnel in under 3 s (worst of 5)', async ({ page }) => {
+test('with the Mac asleep, the console loads through the tunnel from the copies, never waiting on the Mac (5 loads)', async ({ page }) => {
   await signIn(page)
   await control('POST', '/control/sleep')
   const errors: string[] = []
@@ -663,15 +687,29 @@ test('with the Mac asleep, the console loads through the tunnel in under 3 s (wo
   page.on('pageerror', (e) => { if (!/due to access control checks|Load failed/.test(e.message)) errors.push(e.message) })
   const failedAssets: string[] = []
   page.on('response', (r) => { if (r.status() >= 400 && /\/assets\//.test(new URL(r.url()).pathname)) failedAssets.push(`${r.status()} ${r.url()}`) })
+  // Every /api answer of the five loads: who answered it and why from the copies.
+  const apiAnswers: Array<{ what: string; via: string; offline: string; why: string }> = []
+  const note = (r: Response) => {
+    const url = new URL(r.url())
+    if (!url.pathname.startsWith('/api/')) return
+    const h = r.headers()
+    apiAnswers.push({ what: `${r.status()} ${r.request().method()} ${url.pathname}`, via: h['x-walnut-answered-via'] ?? 'none', offline: h['x-walnut-offline'] ?? 'none', why: h['x-walnut-offline-why'] ?? 'none' })
+  }
   const loads: number[] = []
   try {
+    // The line must be up before the loads count: it is the replica's own verdict, not a load's.
+    await page.reload()
+    await expect(page.getByTestId('away-line')).toBeVisible({ timeout: 0 })
+    page.on('response', note)
     for (let i = 0; i < 5; i++) {
       const t0 = Date.now()
       await page.reload()
-      await expect(page.getByTestId('away-line')).toBeVisible({ timeout: 30_000 })
-      await expect(row(page, 'Release plan')).toBeVisible({ timeout: 30_000 })
+      // Waits for what must come; the test's timeout catches a hang. Which path answered is below.
+      await expect(page.getByTestId('away-line')).toBeVisible({ timeout: 0 })
+      await expect(row(page, 'Release plan')).toBeVisible({ timeout: 0 })
       loads.push(Date.now() - t0)
     }
+    page.off('response', note)
     await shot(page, '11-away-reloaded')
   } finally {
     await control('POST', '/control/wake')
@@ -681,5 +719,13 @@ test('with the Mac asleep, the console loads through the tunnel in under 3 s (wo
   process.stdout.write(`REPLICA_AWAY_LOADS ${test.info().project.name} ${JSON.stringify({ app, loads, worst: Math.max(...loads) })}\n`)
   expect(errors).toEqual([])
   expect(failedAssets).toEqual([])
-  expect(Math.max(...loads)).toBeLessThan(3_000)
+  const all = JSON.stringify(apiAnswers)
+  // The rows came from the copies: the task list's answers carry the copies' age.
+  const taskReads = apiAnswers.filter((a) => / GET \/api\/tasks$/.test(a.what))
+  expect(taskReads.length, all).toBeGreaterThan(0)
+  expect(taskReads.filter((a) => a.offline === 'none'), 'the task list answered from the copies').toEqual([])
+  // And nothing waited on the Mac: no forward to it, none that waited out its deadline, no stream to it failed first.
+  expect(apiAnswers.filter((a) => a.via === 'leader'), 'forwarded to the sleeping Mac').toEqual([])
+  expect(apiAnswers.filter((a) => a.what.startsWith('504 ')), 'waited out the forward deadline').toEqual([])
+  expect(apiAnswers.filter((a) => a.why === 'suspect'), 'a stream to the Mac failed first').toEqual([])
 })

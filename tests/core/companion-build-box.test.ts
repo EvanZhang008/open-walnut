@@ -21,6 +21,7 @@ import {
   dependencyInstallProblem, restartIntoTrial,
 } from '../../src/core/companion-build/box.js'
 import { MAX_CHUNK_BYTES, MAX_PACKAGE_BYTES, type InstallRequest } from '../../src/core/companion-build/wire.js'
+import { eventually, processRuns } from '../helpers/wall-clock-cures.js'
 
 const ENV_KEYS = [
   'WALNUT_COMPANION_ROOT', 'WALNUT_COMPANION_LAUNCHER', 'WALNUT_COMPANION_MAC_BUILDS', 'WALNUT_COMPANION_BUILD',
@@ -36,27 +37,24 @@ let restarts = 0
 let planned: string[] = []
 let plannedAtRestart: number[] = []
 const pids: number[] = []
+/** The pid each build's smoke server was started as (the box's smokeSpawned hook). */
+let smokePids: Record<string, number> = {}
 const children: ChildProcess[] = []
 
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex')
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const read = (rel: string) => fs.readFileSync(path.join(R, rel), 'utf8').trim()
 const has = (rel: string) => fs.existsSync(path.join(R, rel))
 const write = (rel: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(R, rel)), { recursive: true })
   fs.writeFileSync(path.join(R, rel), text)
 }
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
+// A stopped process is gone even before its reaper ran (a detached daemon's is the container's init,
+// late on a busy machine): kill(pid, 0) alone still finds the zombie.
+const alive = processRuns
 
-async function waitFor(what: string, fn: () => Promise<boolean> | boolean, ms = 30_000): Promise<void> {
-  const until = Date.now() + ms
-  while (Date.now() < until) {
-    if (await fn()) return
-    await sleep(100)
-  }
-  throw new Error(`timed out waiting for ${what}`)
+/** Every wait here is for a step that must end (an install, a smoke boot): the test's own timeout bounds it. */
+async function waitFor(what: string, fn: () => Promise<boolean> | boolean): Promise<void> {
+  await eventually(what, fn, undefined, 100)
 }
 
 type Kind = 'serve' | 'exit' | 'hang'
@@ -150,10 +148,12 @@ beforeEach(() => {
   restarts = 0
   planned = []
   plannedAtRestart = []
+  smokePids = {}
   _setBoxHooksForTesting({
     restartSelf: () => { restarts++; plannedAtRestart.push(planned.length) },
     planRestart: async (id) => { planned.push(id) },
     freeBytes: async () => free,
+    smokeSpawned: (id, pid) => { smokePids[id] = pid; pids.push(pid) },
   })
 })
 
@@ -373,7 +373,7 @@ describe('install and activate on a real tree', () => {
     await waitFor('the install', async () => (await boxBuildStatus()).install?.state === 'ready')
     expect(has('app/g1/.ready')).toBe(true)
     // The script removes the package right after it marks the build ready.
-    await waitFor('the package to be removed', () => !has('incoming/g1.tgz'), 5_000)
+    await waitFor('the package to be removed', () => !has('incoming/g1.tgz'))
     expect(await startInstall(installReq('g1'))).toEqual({ ok: true, state: 'ready' })
 
     expect(await startActivate({ id: 'g1' })).toEqual({ ok: true, state: 'smoking' })
@@ -403,7 +403,7 @@ describe('install and activate on a real tree', () => {
     expect(fs.realpathSync(n.cwd)).toBe(fs.realpathSync(path.join(R, 'app', 'g1')))
     // The server, its daemon and the temp dir are gone.
     expect(alive(n.pid)).toBe(false)
-    await waitFor('the fake daemon to stop', () => !alive(n.daemonPid!), 5_000)
+    await waitFor('the fake daemon to stop', () => !alive(n.daemonPid!))
     expect(fs.existsSync(path.dirname(n.env.OPEN_WALNUT_HOME!))).toBe(false)
   })
 
@@ -424,9 +424,14 @@ describe('install and activate on a real tree', () => {
     process.env.WALNUT_COMPANION_SMOKE_MS = '1500'
     await install('h1', 'hang')
     expect(await startActivate({ id: 'h1' })).toEqual({ ok: true, state: 'smoking' })
-    await waitFor('the smoke to time out', async () => (await boxBuildStatus()).activate?.state === 'failed', 20_000)
+    await waitFor('the smoke to time out', async () => (await boxBuildStatus()).activate?.state === 'failed')
     expect(read('companion/failed/h1')).toBe('in a test start, the build did not serve /api/v1/instance within 2 s')
-    expect(alive(notes('h1').pid)).toBe(false)
+    // The smoke server the box started is stopped. Its pid comes from the box, not from the build's
+    // notes: on a busy machine the deadline can come before the build ran its first line.
+    const pid = smokePids.h1!
+    expect(pid).toBeGreaterThan(1)
+    expect(alive(pid)).toBe(false)
+    if (fs.existsSync(notesOf('h1'))) expect(notes('h1').pid).toBe(pid)
     expect(restarts).toBe(0)
   })
 

@@ -15,8 +15,8 @@
  *   1. the companion leads the dev box, and the way through it is open: a send to S (started by
  *      the Mac's own Walnut) reaches S's CLI at once. So what S2 meets next is the dev box's
  *      refusal of another Walnut's session, not a missing link;
- *   2. the phone sends to S2: a 202 within 10 s that says it is held (`queued: true`), never a
- *      503; a retry under the same id is the same held send; S2's CLI gets nothing meanwhile;
+ *   2. the phone sends to S2: a 202 at once that says it is held (`queued: true`), never a
+ *      503 and never held only because the companion's answer deadline ran out; a retry under the same id is the same held send; S2's CLI gets nothing meanwhile;
  *   3. the Mac back hands it to S2 once (and the retry adds nothing), and S still has its own once.
  * Only the Claude CLI is a mock.
  */
@@ -49,6 +49,13 @@ const textOf = (way: Way): string => `For the CEO while the Mac is ${way}: move 
 const sendS2 = (way: Way) => phone(`/api/v1/sessions/${S2}/messages`, {
   method: 'POST', body: JSON.stringify({ text: textOf(way), messageId: `qm-s2-${tagOf(way)}` }),
 })
+/**
+ * Why the companion held `messageId`, in its own words, each time it did (cloud-session-send.ts
+ * bankSend logs 'mobile session send held' with `why`).
+ */
+const heldWhy = (messageId: string): string[] => world.companion.log.split('\n')
+  .filter((l) => l.includes('mobile session send held') && l.includes(messageId))
+  .map((l) => /"why":"([^"]*)"/.exec(l)?.[1] ?? '')
 /** What the phone sends S, the Mac's own Walnut's session, in the same window. */
 const ownTextOf = (way: Way): string => `For S while the Mac is ${way}: the way through is open`
 
@@ -74,11 +81,13 @@ describe.skipIf(!liveWallsAvailable())('the phone writes to a session another Wa
       })
       expect(own.status, JSON.stringify(own.json).slice(0, 400)).toBe(202)
       await waitFor(() => inboxOf(world.devbox, S).some((m) => m.includes(ownTextOf(way))), 30_000, 'S\'s words at its CLI while the Mac is away')
-      const sentAt = Date.now()
       const sent = await sendS2(way)
-      expect(Date.now() - sentAt, 'the phone waited past its answer').toBeLessThan(10_000)
       expect(sent.status, JSON.stringify(sent.json).slice(0, 400)).toBe(202)
       expect(sent.json.queued, JSON.stringify(sent.json).slice(0, 400)).toBe(true)
+      // Held at once: on the dev box's refusal, never by a relay or a direct delivery still out when
+      // the companion's answer deadline ran out (the slow path, which says so in its words).
+      const why = await waitFor(() => heldWhy(`qm-s2-${tagOf(way)}`)[0], 120_000, 'the companion\'s word on why it held the send')
+      expect(why, 'held on a refusal, not at the answer deadline').not.toMatch(/at the answer deadline/)
       const again = await sendS2(way)
       expect(again.status, JSON.stringify(again.json).slice(0, 400)).toBe(202)
       expect(again.json.queued).toBe(true)

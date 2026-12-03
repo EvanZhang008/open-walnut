@@ -162,7 +162,9 @@ export async function startSessionCaller(k: CopylessCluster, s: HostTask): Promi
   fs.writeFileSync(path.join(dir, 'caller.sh'), callerScript(dir))
   const sent = await k.c.mac('POST', `/api/v1/sessions/${s.sid}/messages`, { text: `please hold until ${dir}/go then exec ${dir}/caller.sh into ${dir}/caller.out` })
   expect(sent.status, JSON.stringify(sent.json)).toBeLessThan(300)
-  await waitFor(() => fs.existsSync(path.join(dir, 'ready')), 120_000, `the caller in session ${s.sid} to run`)
+  // The turn must come: it is waited for as long as the test runs (its own timeout catches one that
+  // never does), never a span of its own a machine with every CPU busy outlasts (120 s did, 2026-12-02).
+  await waitFor(() => fs.existsSync(path.join(dir, 'ready')), Infinity, `the caller in session ${s.sid} to run`)
   let n = 0
   return {
     async call(name, args, o = {}) {
@@ -178,7 +180,8 @@ export async function startSessionCaller(k: CopylessCluster, s: HostTask): Promi
     },
     async stop() {
       fs.writeFileSync(path.join(dir, 'stop'), '')
-      await waitFor(() => fs.existsSync(path.join(dir, 'caller.out')) && turnsWith(k.c, s.sid, 'caller.out') > 0, 120_000, `the caller in session ${s.sid} to end`)
+      // Waited for as long as the test runs, as the start above.
+      await waitFor(() => fs.existsSync(path.join(dir, 'caller.out')) && turnsWith(k.c, s.sid, 'caller.out') > 0, Infinity, `the caller in session ${s.sid} to end`)
     },
   }
 }

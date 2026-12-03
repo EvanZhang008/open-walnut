@@ -24,6 +24,7 @@ import path from 'node:path'
 import { askView, backToAsk, openView, pageShown, passwordsView, startPanelLab, sw, toAsk, type PanelLab } from './extension-panel-harness'
 import { ensureVaultSetUp, vaultSession, VAULT_MASTER } from './vault-session-helper'
 import { holdVaultLock, vaultExclusively } from './vault-lock'
+import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 
 test.describe.configure({ mode: 'serial' })
 // It needs its unlocks to hold on the shared fixture vault, where another file may end every unlock.
@@ -354,13 +355,18 @@ test('a Lock made in Walnut reaches the open panel\'s key within about a second 
   await panel.waitForTimeout(1500)
   // A reload or a reopen would drop this: the key must change in the panel as it stands.
   await panel.evaluate(() => { (window as unknown as { __r36: boolean }).__r36 = true })
+  // "About a second" is the path, not a span of wall clock: the frame hears Walnut's push at once,
+  // and the panel looks every second while open (panel-ask.ts VAULT_LOOK_MS). Every timer the panel
+  // and its frames arm for over a second waits ten minutes from here, so a slower look (the old 3 s
+  // one, review R3-6), a debounce, or no way at all but a reopen never shows the lock, and the test
+  // fails on its own timeout.
+  const unstretch = await Promise.all(panel.frames().map((f) => stretchTimersOver(f, 1_000)))
   await vaultExclusively(async () => {
     const r = await lab.doc.request.post(`${lab.base}/api/v1/vault/lock`, { data: { everywhere: true } })
     expect(r.ok(), await r.text()).toBe(true)
-    // The frame hears Walnut's push at once, and the panel looks every second while open
-    // (panel-ask.ts VAULT_LOOK_MS); without either, an open panel learns of a Lock only when reopened.
-    await expect(v.getByTestId('ext-key-locked')).toBeVisible({ timeout: 5000 })
+    await expect(v.getByTestId('ext-key-locked')).toBeVisible({ timeout: 0 })
   })
+  for (const undo of unstretch) await undo()
   expect(await panel.evaluate(() => (window as unknown as { __r36?: boolean }).__r36)).toBe(true)
   await panel.close()
   await unlockExtension()

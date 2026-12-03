@@ -78,8 +78,13 @@ describe('server startup failure lifecycle', () => {
       child!.once('exit', (code, signal) => resolve({ code, signal }));
     });
 
-    // It exited by itself with the failure code (the kill in afterEach would be a signal).
+    // It exited by itself with the failure code (the kill in afterEach would be a signal), and at
+    // once on the startup's own error: the exit is the uncaught-exception one, which ends the
+    // process where it stands, never the shutdown's 7 s bail (a teardown that hung) or a teardown
+    // that waits out what the half-started server holds.
     expect(result).toEqual({ code: 1, signal: null });
+    expect(stderr).toMatch(/SERVER EXIT: uncaughtException[^\n]*in use by another program/);
+    expect(stderr).not.toContain('shutdown bail');
     expect(stderr).toContain('EADDRINUSE');
     expect(stderr).toContain('in use by another program');
     expect(fs.existsSync(path.join(testHome, 'server.lock.json'))).toBe(false);

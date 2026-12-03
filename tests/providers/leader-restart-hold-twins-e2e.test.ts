@@ -203,8 +203,10 @@ describe.skipIf(!BUN)('no leader comes back within the window, standalone daemon
     if (!reply.ok) expect(reply.error.code).toBe('needs_leader')
     // Held from the drop until the window ran out, then answered as before.
     expect(Date.now() - saidAt).toBeGreaterThanOrEqual(SHORT_WINDOW_MS - 500)
+    // The daemon's log is written behind its answers: the line that names why the hold ended may
+    // land after the reply. It must come; a hang fails on the test's own timeout.
+    await waitFor(() => logHas(d, 'gateway: the leader did not come back in time; the held call goes as before'), Infinity, 'the line that the hold ran out')
     expect(logHas(d, HELD)).toBe(true)
-    expect(logHas(d, 'gateway: the leader did not come back in time; the held call goes as before')).toBe(true)
     // Asked once when it came, and once more as today's way when the hold ran out.
     expect(followerAsked).toEqual([CALL.name, CALL.name])
     expect(mac.asked).toEqual([])

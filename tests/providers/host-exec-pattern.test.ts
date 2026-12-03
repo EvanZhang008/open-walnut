@@ -12,20 +12,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { WAIT_PATTERN_MAX, cutPattern, exponentialShape, linePattern, parseWaitFor } from '../../src/providers/host-exec-pattern.js'
-import { timeBase } from '../helpers/wall-clock-cures.js'
+import { timePerCall } from '../helpers/wall-clock-cures.js'
 
 /** Patterns as a person writes them, up to the 200-character cap. */
 const ORDINARY = ['ready on port \\d+', 'listening on (?:http|https)://[\\w.-]+:\\d+', '(?:ERROR|FATAL|panic)[: ].*', `(?:foo|bar|baz)+ ${'x'.repeat(150)} (\\d+)`]
 
 /**
- * `check` of `output` stays quick: the fastest of three takes under 40 times the fastest of three
- * checks of the ordinary patterns, timed now on this machine (a few ms against the seconds or hours
- * the shapes below once took), so a loaded machine slows both alike.
+ * `check` of `output` stays quick: one check takes under 100 times one round of checks of the
+ * ordinary patterns, both timed per call now on this machine (timePerCall: the work is about 0.1 ms,
+ * far below timeBase's 1 ms floor), so a loaded machine slows both alike. 2026-12-02 on the dev host
+ * the hardest shape below took 20 times the round (4 ms against 0.2 ms); the shapes it guards
+ * against took seconds or hours, tens of thousands of times the round.
  */
 async function expectQuickAsOrdinary(check: (output: string) => unknown, output: string): Promise<void> {
-  const took = await timeBase(() => check(output))
-  const base = await timeBase(() => { for (const o of ORDINARY) check(o) })
-  expect(took, output).toBeLessThan(40 * base)
+  const base = await timePerCall(() => { for (const o of ORDINARY) check(o) })
+  expect(await timePerCall(() => check(output)), output).toBeLessThan(100 * base)
 }
 
 describe('parseWaitFor', () => {

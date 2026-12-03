@@ -37,7 +37,7 @@ interface Rig {
 const links: FollowerLink[] = []
 afterEach(() => { for (const l of links.splice(0)) l.stop() })
 
-function rig(over: Partial<Record<keyof FollowerSeat, (...a: never[]) => unknown>> = {}, linkOver: { pollMs?: number; liveView?: boolean } = {}): Rig {
+function rig(over: Partial<Record<keyof FollowerSeat, (...a: never[]) => unknown>> = {}, linkOver: { pollMs?: number; liveView?: boolean; now?: () => number } = {}): Rig {
   const set: Rig['set'] = { present: true, view: VIEW, seated: null }
   const events: Array<Record<string, unknown>> = []
   const attachedWith: Rig['attachedWith'] = []
@@ -130,18 +130,20 @@ describe('the states', () => {
   })
 
   it('keeps the view the runtime gave, as the socket link shapes it, and tells each one', async () => {
-    const r = rig()
+    // The link's clock is the test's: it stands still unless moved, so a stamp reads exactly.
+    let clock = 1_700_000_000_000
+    const r = rig({}, { now: () => clock })
     const views: unknown[] = []
     r.link.on('view', (v) => views.push(v))
-    const startedAt = Date.now()
+    expect(r.link.heard()).toBe(Infinity)
     r.link.start()
     await until('two views', () => views.length >= 2)
+    clock += 5_000
+    await until('a view at the moved clock', () => r.link.view()!.at === clock)
     const v = r.link.view()!
     expect(v.view).toMatchObject({ walnutId: WALNUT, home: HOME, epoch: 3, holder: 'primary', quietMs: 6_000, drainablePending: 2, settings: { expose: { enabled: false } } })
-    // Stamped when this run heard it.
-    expect(v.at).toBeGreaterThanOrEqual(startedAt)
-    expect(v.at).toBeLessThanOrEqual(Date.now())
-    expect(r.link.heard()).toBeLessThan(1_000)
+    // Stamped when this run heard it, and hearing it is hearing the runtime.
+    expect(r.link.heard()).toBe(0)
     // A poll the drain refuses keeps what is known.
     r.seat.view = (() => { throw new Error('Daemon is shutting down; retry after reconnecting') }) as never
     await new Promise((x) => setTimeout(x, 50))
@@ -306,13 +308,18 @@ describe('everything else rides the one in-process client', () => {
   })
 
   it('hands the daemon\'s events to the server, and its stream frames to the streams', async () => {
-    const r = await following()
+    let clock = 1_700_000_000_000
+    const r = await following(undefined, { now: () => clock })
+    // No view answers from here on, and the clock moves a minute: only a frame can be heard now.
+    r.seat.view = (() => { throw new Error('Daemon is shutting down; retry after reconnecting') }) as never
+    clock += 60_000
+    expect(r.link.heard()).toBe(60_000)
     r.frame({ ev: 'gateway-request', relayId: 'r1' })
     r.frame({ ev: 'trigger-delivery', fire: { id: 't' } })
     r.frame({ ev: 'stream-data', sid: 'zzz', d: '' })
     r.frame({ id: 3, ok: true })
     expect(r.events).toEqual([{ ev: 'gateway-request', relayId: 'r1' }, { ev: 'trigger-delivery', fire: { id: 't' } }])
-    expect(r.link.heard()).toBeLessThan(1_000)
+    expect(r.link.heard()).toBe(0)
   })
 
   it('opens a stream to the leader through the client, takes the leader\'s, and refuses to open one to a follower', async () => {

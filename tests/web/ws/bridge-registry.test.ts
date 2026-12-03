@@ -26,6 +26,7 @@ import { startServer, stopServer } from '../../../src/web/server.js'
 import { createDevice, revokeDevice, notifyRevoked, verifyDeviceToken, _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
 import { _resetAuthRateLimitForTesting } from '../../../src/web/middleware/auth-rate-limit.js'
 import { OFFLINE_ANNOUNCE_DELAY_MS } from '../../../src/web/ws/bridge-presence.js'
+import { watchTimers } from '../../helpers/wall-clock-cures.js'
 
 let server: HttpServer
 let port: number
@@ -326,12 +327,14 @@ describe('outbound host status and revocation', () => {
     const { token } = await createDevice(`bridge-${host}`, { kind: 'machine' })
     const daemon = await connectFakeDaemon(token, host, { ignorePing: true })
     try {
-      // The peer never answers its ping: only a deadline ends the wait. The route's own is 5 s (the
-      // lower bound below); one it forgot would fall back to the bridge's 15 s default, which outlasts
-      // this test's own timeout, so no upper bound on the clock is needed.
+      // The peer never answers its ping: only a deadline ends the wait. The route's own is 5 s: its
+      // timer is the one that ran out (one it forgot, or any longer one, arms another delay, so no
+      // 5 s timer would run out before the answer), and the lower bound says it was not shorter.
+      const deadline = watchTimers(5_000)
       const started = performance.now()
-      const res = await fetch(apiUrl(`/api/hosts/${host}/status`), { headers: headers() })
+      const res = await fetch(apiUrl(`/api/hosts/${host}/status`), { headers: headers() }).finally(() => deadline.stop())
       expect(performance.now() - started).toBeGreaterThanOrEqual(4_900)
+      expect(deadline.fired(), 'the 5 s ping deadline ended the wait').toBeGreaterThanOrEqual(1)
       expect(res.status).toBe(503)
       expect(await res.json()).toEqual({ host, connected: false, code: 'bridge_unavailable' })
     } finally { daemon.close() }

@@ -5,7 +5,7 @@
  * display rules treat a tag whose value is a URL.
  */
 import { describe, it, expect } from 'vitest'
-import { timePerCall } from '../helpers/wall-clock-cures.js'
+import { slowerBy } from '../helpers/wall-clock-cures.js'
 import {
   DEFAULT_LINK_PATTERNS,
   MAX_LINK_TAGS,
@@ -115,15 +115,17 @@ describe('linkTagsInText', () => {
 
   it('never stalls on a huge paste', async () => {
     const paste = (words: number) => `${'x '.repeat(words)} https://github.com/a/b/pull/1`
-    const small = paste(40_000)
+    const scan = (text: string) => () => linkTagsInText(text, DEFAULT_LINK_PATTERNS)
+    // Two pastes under the scan cap (9k and 90k characters), so the cap hides no growth: ten times
+    // the text takes about ten times as long, and a pattern that backtracks grows by the square
+    // (a hundred times). Both are timed on this machine now (slowerBy), so load slows them alike.
+    const belowCap = paste(45_000)
+    expect(await slowerBy(scan(paste(4_500)), scan(belowCap))).toBeLessThan(30)
+    // A paste eight times the cap: the link past the cap is not read, and the paste costs about what
+    // one at the cap costs (about 1x; scanning all of it would be about 9x).
     const huge = paste(400_000)
-    // The link past the scan cap is not read: only the head of a huge paste is scanned.
     expect(linkTagsInText(huge, DEFAULT_LINK_PATTERNS)).toEqual([])
-    // Ten times the paste takes at most about ten times as long; a pattern that backtracks grows by
-    // the square (a hundred times). Both are timed on this machine now, so load slows them alike.
-    const base = await timePerCall(() => linkTagsInText(small, DEFAULT_LINK_PATTERNS))
-    const took = await timePerCall(() => linkTagsInText(huge, DEFAULT_LINK_PATTERNS))
-    expect(took).toBeLessThan(30 * base)
+    expect(await slowerBy(scan(belowCap), scan(huge))).toBeLessThan(4)
   })
 })
 

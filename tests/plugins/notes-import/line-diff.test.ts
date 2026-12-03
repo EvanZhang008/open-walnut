@@ -45,9 +45,9 @@ describe('diffNoteLines', () => {
     // slows both alike. 2026-12-02 on the dev host: 2.6 ms against 1.2 ms for the pass; the table
     // of every pair (9 million cells) takes over 200 times the pass.
     const pass = await timeBase(() => { const seen = new Set(a.split('\n').map((l) => l.trimEnd())); return b.split('\n').filter((l) => !seen.has(l.trimEnd())).length })
-    const t = performance.now()
+    // Both sides are the fastest of three runs (timeBase), so one preempted run cannot tip the ratio.
+    expect(await timeBase(() => diffNoteLines(a, b))).toBeLessThan(40 * pass)
     const d = diffNoteLines(a, b)
-    expect(performance.now() - t).toBeLessThan(40 * pass)
     expect(d.notion).toBe(429)
     expect(d.mine).toBe(429)
   })

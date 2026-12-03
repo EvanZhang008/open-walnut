@@ -23,10 +23,11 @@ import { startConfigFileWatch } from '../../src/core/config-file-watch.js'
 const BACKUP = `${CONFIG_FILE}.bak`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const TIMINGS = { readRetryMs: 30, settleMs: 150, quietMs: 400, deadlineMs: 5_000, lateWriteWatchMs: 700 }
-/** For a check that a write does NOT wait: long waits, so the wait it must skip costs seconds and
- *  the write's own work, however slow the machine, stays far below the bound (2026-11-04: ten
- *  writes took 562 ms on a loaded CI runner, over a bound of three 150 ms settles). */
-const LONG = { ...TIMINGS, settleMs: 2_000, quietMs: 4_000, deadlineMs: 20_000 }
+/** For a check that a write does NOT wait: every wait it must skip (settle, quiet period, and the
+ *  deadline that caps them) lasts ten minutes, longer than any test may run, so only a write that
+ *  skips it can return at all, however slow the machine (2026-11-04: ten writes took 562 ms on a
+ *  loaded CI runner, over a bound of three 150 ms settles). A wait taken fails on the test's timeout. */
+const WAITS_OUTLAST_TEST = { ...TIMINGS, settleMs: 600_000, quietMs: 600_000, deadlineMs: 600_000 }
 
 /** A config the size and shape of a real one: ~300 lines, comments, Unicode. */
 function realisticConfig(marker: string): string {
@@ -123,7 +124,7 @@ describe('an editor saving config.yaml in place', () => {
   it('a write in the empty window finishes soon after the save lands, not a whole quiet period later', async () => {
     // A quiet period (and the deadline that caps it) of ten minutes, longer than any test may run:
     // only a write that goes on once the save lands can return.
-    cm._setConfigTimingsForTest({ ...TIMINGS, quietMs: 600_000, deadlineMs: 600_000 })
+    cm._setConfigTimingsForTest({ ...TIMINGS, quietMs: WAITS_OUTLAST_TEST.quietMs, deadlineMs: WAITS_OUTLAST_TEST.deadlineMs })
     await seedWalnutWrite()
     const save = saveInPlace(realisticConfig('user-new'), { beforeMs: 80 })
     await sleep(15)
@@ -282,19 +283,16 @@ describe('a config.yaml that really is lost or broken', () => {
   it('a second refused write for the same broken file answers at once', async () => {
     await seedWalnutWrite()
     await fs.writeFile(CONFIG_FILE, 'agent: [oops\n', 'utf-8')
-    cm._setConfigTimingsForTest(LONG)
+    // The first refusal waits the (short) quiet period; the second may not wait it again.
     await expect(cm.updateConfig({ user: { name: 'x' } } as any)).rejects.toBeInstanceOf(cm.ConfigUnreadableError)
-    const t0 = Date.now()
+    cm._setConfigTimingsForTest(WAITS_OUTLAST_TEST)
     await expect(cm.updateConfig({ user: { name: 'y' } } as any)).rejects.toBeInstanceOf(cm.ConfigUnreadableError)
-    expect(Date.now() - t0).toBeLessThan(LONG.quietMs / 2)
   })
 
   it('a backup that does not parse is no backup: a missing file is a first run', async () => {
     await fs.writeFile(BACKUP, '{ not: [yaml', 'utf-8')
-    cm._setConfigTimingsForTest(LONG)
-    const t0 = Date.now()
+    cm._setConfigTimingsForTest(WAITS_OUTLAST_TEST)
     await cm.updateConfig({ user: { name: 'x' } } as any)
-    expect(Date.now() - t0).toBeLessThan(LONG.quietMs)
     expect((await load()).user.name).toBe('x')
   })
 
@@ -318,22 +316,19 @@ describe('a config.yaml that really is lost or broken', () => {
 
 describe('ordinary operation stays fast and exact', () => {
   it('a first run writes at once, file and backup', async () => {
-    cm._setConfigTimingsForTest(LONG)
-    const t0 = Date.now()
+    cm._setConfigTimingsForTest(WAITS_OUTLAST_TEST)
     await cm.updateConfig({ user: { name: 'x' } } as any)
-    expect(Date.now() - t0).toBeLessThan(LONG.quietMs)
     expect((await load()).user.name).toBe('x')
     expect(await fs.readFile(BACKUP, 'utf-8')).toBe(await fs.readFile(CONFIG_FILE, 'utf-8'))
   })
 
   it('back-to-back writes do not wait on their own last write', async () => {
     await seedWalnutWrite()
-    cm._setConfigTimingsForTest(LONG)
+    // w0 merges into the user's settled file (the seed is 60 s old, past the short settle).
     await cm.updateConfig({ user: { name: 'w0' } } as any)
-    const t0 = Date.now()
+    // From here a write that waited on its own last write would wait a ten-minute settle.
+    cm._setConfigTimingsForTest(WAITS_OUTLAST_TEST)
     for (let i = 1; i <= 10; i++) await cm.updateConfig({ user: { name: `w${i}` } } as any)
-    // Waiting on its own last write would cost a settle per write: ten of them.
-    expect(Date.now() - t0).toBeLessThan(LONG.settleMs)
     expect((await load()).user.name).toBe('w10')
   })
 

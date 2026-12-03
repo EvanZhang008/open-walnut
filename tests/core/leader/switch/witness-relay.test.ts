@@ -34,7 +34,7 @@ import { setUpMachineWitness } from '../../../../src/core/leader/switch/witness-
 import { machineWitnessDoor } from '../../../../src/core/leader/switch/witness-door.js'
 import { createWitnessDoorRouter } from '../../../../src/web/routes/witness-door.js'
 import { NO_RELAY_CODE, NO_WITNESS_HERE_CODE, WITNESS_DOOR_PATH, WITNESS_REQUEST_PATH, WITNESS_RELAY_SUB, relayUrlOf } from '../../../../src/core/leader/switch/witness-wire.js'
-import { permitWays, waysOf, type RemoteCall, type RemoteCallResult } from '../../../../src/core/leader/switch/witness-transport.js'
+import { WITNESS_REQUEST_TIMEOUT_MS, permitWays, waysOf, type RemoteCall, type RemoteCallResult } from '../../../../src/core/leader/switch/witness-transport.js'
 import { openPermitClient, readStanding } from '../../../../src/core/leader/switch/permit-ops.js'
 import { startPermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
 import { createRelayHub, PARKED_PER_HOST, PARKED_PER_WITNESS, keyedWitnesses, startWitnessRelayParker, parseRelayHello, relayHub, startHostWitnessRelay, _resetRelayHub, type RelayParker } from '../../../../src/core/leader/switch/witness-relay.js'
@@ -46,6 +46,7 @@ import type { CheckReport } from '../../../../src/core/leader/switch/ticket.js'
 import { hmacProof, proofSecret } from '../../../../src/utils/hmac-proof.js'
 import { emptyState } from '../../../../src/core/standby/target-files.js'
 import { blankEvidence } from '../../../helpers/witness-machines.js'
+import { watchTimers } from '../../../helpers/wall-clock-cures.js'
 
 const WALNUT = 'cd34ef56'.repeat(4)
 const LIST = ['w-a', 'w-b', 'w-k']
@@ -627,11 +628,22 @@ describe('a Mac-shaped standby\'s takeover read (takeover.ts: the watch, the tak
     const holePort = await listen(hole)
     try {
       const hung = [places[0]!, { ...places[1]!, url: `http://127.0.0.1:${holePort}/b${WITNESS_DOOR_PATH}` }, places[2]!]
-      const r = await readForTakeover(asSettings(hung), 'machine-m', WALNUT)
-      // Asked again while its first read is still open on the door, it goes by the relay (witness-transport.ts openReads):
-      // the door answers nothing for 15 s and one read waits at most TAKEOVER_READ_WAIT_MS, so w-b's reply is the relay's.
+      // The door's request timeouts (WITNESS_REQUEST_TIMEOUT_MS) are armed when it is asked and stay open while it says
+      // nothing: none of them has run out when the read ends, so the read never waited the door out.
+      const doorTimeouts = watchTimers(WITNESS_REQUEST_TIMEOUT_MS)
+      let doorTimedOut = -1
+      let r: Awaited<ReturnType<typeof readForTakeover>>
+      try {
+        r = await readForTakeover(asSettings(hung), 'machine-m', WALNUT)
+        doorTimedOut = doorTimeouts.fired()
+      } finally {
+        doorTimeouts.stop()
+      }
+      // Asked again while its first read is still open on the door, it goes by the relay (witness-transport.ts openReads).
       expect(r.replies.map((x) => x.witness).sort()).toEqual(['w-b', 'w-k'])
       expect(held.length).toBeGreaterThan(0)
+      expect(doorTimeouts.armed()).toBeGreaterThan(0)
+      expect(doorTimedOut, 'the read ended before the door\'s request timeout ran out').toBe(0)
     } finally {
       for (const sock of held) sock.destroy()
       await new Promise<void>((r) => hole.close(() => r()))
@@ -649,20 +661,25 @@ describe('a Mac-shaped standby\'s takeover read (takeover.ts: the watch, the tak
     const deadDoor = await listen(dead)
     const reachable = [{ id: 'w-a', machine: 'machine-a', host: 'machine-a' } as RemoteWitnessPlace, { ...places[1]!, url: `http://127.0.0.1:${deadDoor}/b${WITNESS_DOOR_PATH}` }, places[2]!]
     const reader = keptTakeoverReader()
+    const requestTimeouts = watchTimers(WITNESS_REQUEST_TIMEOUT_MS)
     try {
       const t0 = Date.now()
       const first = await reader.readForTakeover(asSettings(reachable), 'machine-m', WALNUT)
       const firstMs = Date.now() - t0
       const knockedFirst = knocks
       const second = await reader.readForTakeover(asSettings(reachable), 'machine-m', WALNUT)
+      const timedOut = requestTimeouts.fired()
+      // Each read ends once the two it can reach answered (readStanding), so both answered in each.
       expect(first.answered).toBe(2)
       expect(second.answered).toBe(2)
-      // The first asks w-b's dead door, then its relay a read wait later; the second asks the relay at once,
-      // never the door again.
-      expect(knockedFirst).toBeGreaterThan(0)
+      // The first asks w-b's dead door once, then its relay a read wait later (one ask again, not a door's
+      // timeout: no request timed out in either read); the second asks the relay at once, never the door again.
+      expect(knockedFirst).toBe(1)
       expect(firstMs).toBeGreaterThanOrEqual(1_400)
+      expect(timedOut, 'no request of either read ran out its timeout').toBe(0)
       expect(knocks, 'the second read never asked the dead door').toBe(knockedFirst)
     } finally {
+      requestTimeouts.stop()
       reader.close()
       await new Promise<void>((r) => dead.close(() => r()))
     }

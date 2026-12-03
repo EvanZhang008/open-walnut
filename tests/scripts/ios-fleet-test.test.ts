@@ -144,6 +144,19 @@ function run(args: string[], bin: string, script = SCRIPT, env: Record<string, s
   return { ...r, calls }
 }
 
+/**
+ * A `date +%s` in `bin` that moves one second each time it is asked (any other form is the real
+ * date): a run's wait then ends after a set number of looks, however long the steps between them
+ * take on a busy machine.
+ */
+function steppingClock(bin: string): void {
+  const real = spawnSync('bash', ['-c', 'command -v date'], { encoding: 'utf8' }).stdout.trim()
+  fs.writeFileSync(path.join(bin, 'date'), `#!/bin/bash
+if [ "$*" = "+%s" ]; then f="${dir}/clock"; n=$(cat "$f" 2>/dev/null || echo 1700000000); echo "$((n + 1))" > "$f"; echo "$n"; exit 0; fi
+exec ${real} "$@"
+`, { mode: 0o755 })
+}
+
 /** The out.tgz a finished run leaves on the Mac: a summary and a video. */
 function outTgz(): string {
   const src = path.join(dir, 'remote')
@@ -637,9 +650,13 @@ describe('ios-fleet-test.sh', () => {
     // Before, a busy try went straight to the next one, and the unpacked sources stayed on the
     // Mac (maybe someone else's computer) after the run gave up.
     const bin = fakeWalnut([{ host: 'mac-two', loadPerCpu: 0.2, result: { exit: 75, state: 'busy' } }], outTgz())
+    // The wait's clock moves a second per look, not with the packing and the tries (slow under load).
+    steppingClock(bin)
     const r = run(['--host', 'mac-two', 'unit'], bin, SCRIPT, { IOS_FLEET_WAIT_SECS: '3', IOS_FLEET_WAIT_POLL_SECS: '0.1' })
-    expect(r.status).toBe(75)
-    expect(r.calls.filter((c) => c.op === 'host_exec' && c.args.background).length).toBeGreaterThanOrEqual(2)
+    expect(r.status, r.stderr).toBe(75)
+    expect(r.stderr).toContain('none could take it in the 3 s this run waited')
+    // A try at each look the wait allowed (1 s and 2 s waited) and the first one; the look at 3 s ends it.
+    expect(r.calls.filter((c) => c.op === 'host_exec' && c.args.background)).toHaveLength(3)
     const clean = r.calls.filter((c) => c.op === 'host_exec' && !c.args.background)
     expect(clean).toHaveLength(1)
     expect(clean[0].args.host).toBe('mac-two')

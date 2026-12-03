@@ -200,7 +200,9 @@ beforeAll(async () => {
 
   // Wait for server to fully initialize (event bus, health monitor, etc.)
   await delay(2000)
-}, 30000)
+  // Setup only (a real server start), never what a case here times: on a machine with every CPU
+  // busy it ran past 30 s, so the hook gets the time a start takes there.
+}, 120_000)
 
 afterAll(async () => {
   sessionRunner.setTestDaemonUrl(undefined)

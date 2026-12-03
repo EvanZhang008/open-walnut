@@ -31,6 +31,16 @@ describe.each(TWINS)('the iOS app against a host replica with the Mac asleep (%s
   const HOST_READS = ['/api/v1/sessions/{HOST}/history?tail=50', '/api/v1/sessions/{HOST}/transcript', '/api/v1/sessions/{HOST}/transcript?before=2026-01-01T00:00:00.000Z']
   const awakeHostReads = new Map<string, string>()
   const hostRead = (p: string) => p.replace('{HOST}', c.ids.hostSid)
+  /** Each change of the replica's presence as it judged it, in order (front.ts logs 'replica presence'). */
+  const presenceChanges = (): Array<{ answers?: boolean; why?: string }> => c.logs({ whole: true }).replica.split('\n')
+    .filter((l) => l.includes('replica presence') && l.includes('{'))
+    .flatMap((l) => {
+      try {
+        const j = JSON.parse(l.slice(l.indexOf('{'))) as Record<string, any>
+        const at = typeof j.why === 'string' ? j : (j.meta ?? j.data ?? j.context ?? {})
+        return [{ answers: at.answers, why: at.why }]
+      } catch { return [] }
+    })
   /** An answer with its time stamp left out (a transcript's `exportedAt` is when it was made). */
   const same = (text: string) => { const j = JSON.parse(text) as Record<string, unknown>; delete j.exportedAt; return j }
 
@@ -61,19 +71,22 @@ describe.each(TWINS)('the iOS app against a host replica with the Mac asleep (%s
       expect(r.status, `${p}: ${r.text.slice(0, 200)}`).toBe(200)
       awakeHostReads.set(p, r.text)
     }
+    const judgedBefore = presenceChanges().length
     c.sleepMac()
-    const ms = await c.waitAway(token)
-    // Within the quiet window plus the 5 s the plan allows (and the poll's own step).
-    expect(ms).toBeLessThan(WINDOWS.quietMs + 5_000 + 1_000)
+    // Waited for as long as setup runs (a busy machine stretches it; its timeout catches one that never comes).
+    const ms = await c.waitAway(token, Infinity)
+    process.stdout.write(`replica-api-v1-away: away after ${ms} ms (quiet window ${WINDOWS.quietMs} ms)\n`)
     // Away for writes too (WP10): the quiet window has passed (`away`), not one failed
     // stream (`suspect`: reads come from the copies, a write is still forwarded to the Mac).
-    const t0 = Date.now()
-    for (;;) {
-      const r = await c.replica('GET', '/api/v1/tasks', { token })
-      if (r.headers['x-walnut-offline-why'] === 'away') break
-      if (Date.now() - t0 > 60_000) throw new Error(`the replica never said away: ${String(r.headers['x-walnut-offline-why'])}`)
-      await new Promise((ok) => setTimeout(ok, 250))
+    let why = ''
+    while (why !== 'away') {
+      why = String((await c.replica('GET', '/api/v1/tasks', { token })).headers['x-walnut-offline-why'])
+      if (why !== 'away') await new Promise((ok) => setTimeout(ok, 250))
     }
+    // What turned it away is its quiet-window rule (presence.ts: the Mac unheard for the window the
+    // daemon's view names), not a slower path: the daemon's view gone stale, or another leader taking over.
+    const judged = presenceChanges().slice(judgedBefore).filter((p) => p.answers === false && p.why !== 'unreachable')
+    expect(judged[0]?.why, JSON.stringify(judged)).toBe('mac-away')
   }, 900_000)
 
   afterAll(async () => { await c?.stop() }, 120_000)

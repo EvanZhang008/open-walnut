@@ -4,10 +4,56 @@
  */
 // No top-level `vitest` import: Playwright specs import never() and timeBase() from here, and
 // loading vitest under Playwright's runner throws (both define the jest matchers symbol).
+import { existsSync, readFileSync } from 'node:fs'
+
+/** The real timer, taken as this module loads: a poll here still runs while a test fakes setTimeout or spies on it. */
+const realSetTimeout = globalThis.setTimeout
 
 /** A promise that never settles: the wrong path waits on it, so a hang outlasts the test's own timeout. */
 export function never<T = never>(): Promise<T> {
   return new Promise<T>(() => { /* never settles */ })
+}
+
+/**
+ * Waits until `ready()` holds, with no deadline of its own: a wait for an event that must come (a
+ * lease running out, a round of a watch, a write landing) fails on the test's own timeout, never on
+ * a span of wall clock a busy machine outlasts (`until(fn, 10_000)` failed at random under load).
+ * Never for a wait whose length is the claim. When the test fails while it still waits, it says
+ * what it waited for (and `show()`), and it stops polling once the test is over. Its poll runs on
+ * the real timer, so it works while the test fakes setTimeout.
+ */
+export async function eventually(what: string, ready: () => unknown, show?: () => unknown, everyMs = 50): Promise<void> {
+  const { onTestFailed, onTestFinished } = await import('vitest')
+  let waiting = true
+  let over = false
+  try {
+    onTestFailed(() => { if (waiting) console.error(`still waiting for ${what}${show ? `: ${JSON.stringify(show())}` : ''}`) })
+    onTestFinished(() => { over = true })
+  } catch { /* outside a test (a hook): the hook's own timeout bounds it */ }
+  try {
+    while (!(await ready())) {
+      if (over) throw new Error(`the test ended while waiting for ${what}`)
+      await new Promise((r) => realSetTimeout(r, everyMs))
+    }
+  } finally {
+    waiting = false
+  }
+}
+
+/**
+ * Whether process `pid` still runs. One that exited but is not reaped yet (a zombie: an orphan's
+ * reaper, the container's init, runs late on a busy machine) is gone, where `kill(pid, 0)` alone
+ * still finds it. Without /proc (macOS) kill(0) is all there is.
+ */
+export function processRuns(pid: number): boolean {
+  try { process.kill(pid, 0) } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
+  try {
+    // Field 3 of /proc/<pid>/stat, after the command in parentheses: Z is a zombie, X dead.
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    return !/^\s*[ZX]\b/.test(stat.slice(stat.lastIndexOf(')') + 1))
+  } catch {
+    return !existsSync('/proc/self/stat')
+  }
 }
 
 /**
@@ -106,6 +152,29 @@ export function watchTimers(delayMs: number): { armed: () => number; fired: () =
 }
 
 /**
+ * The delays of the timers that ran out while `work` ran, and how it settled. A step that waits on a
+ * deadline returns when that deadline's timer runs out, so the longest one that ran out is the wait
+ * that held it: under a caller's deadline it is at most what that caller left (a busy machine only
+ * shortens what is left), where a forgotten one would be the step's own longer default
+ * (`expect(Math.max(...ranOut)).toBeLessThanOrEqual(callerLeftMs)`). A timer still pending when
+ * `work` settles is not counted, so a wait that never ran out says nothing here.
+ */
+export async function timersRanOut<T>(work: () => Promise<T>): Promise<{ outcome: PromiseSettledResult<T>; ranOut: number[] }> {
+  const ranOut: number[] = []
+  const original = globalThis.setTimeout
+  let on = true
+  globalThis.setTimeout = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+    original((...a: unknown[]) => { if (on) ranOut.push(Number(ms ?? 0)); fn(...a) }, ms, ...args)) as typeof setTimeout
+  try {
+    const [outcome] = await Promise.allSettled([work()])
+    return { outcome, ranOut: [...ranOut] }
+  } finally {
+    on = false
+    globalThis.setTimeout = original
+  }
+}
+
+/**
  * Runs `fn` with setTimeout faked and never advanced: a step that waits on any timer (a glide, a
  * deadline, a retry) never returns, so returning at all proves it waited on none. Other clocks
  * (Date, setImmediate, I/O) stay real.
@@ -160,4 +229,39 @@ export async function daemonLogUntil(dir: string, since: number, until: (l: Daem
 export async function slowerBy(small: () => unknown, big: () => unknown): Promise<number> {
   const base = await timePerCall(small)
   return (await timePerCall(big)) / Math.max(base, 1e-6)
+}
+
+/** A Playwright page or frame (only its `evaluate` is used, so this file needs no Playwright import). */
+interface BrowserTarget { evaluate<R, A>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R> }
+
+/**
+ * In a browser page or frame (Playwright specs): from now on, every timer the page's own code arms
+ * for longer than `overMs` (setTimeout and setInterval) waits ten minutes instead, until the returned
+ * undo runs. A step claimed to show "within about a second" then shows only by a path with no slow
+ * timer on it (a push, a click's own render); a path that waited on a poll, a debounce or a fallback
+ * check outlasts the test, which fails on its own timeout. The delays it changes are the ones the code
+ * hands its timers, which load never changes, where a span of wall clock under load says nothing.
+ * Timers armed before stay as they were; a reload drops it.
+ */
+export async function stretchTimersOver(target: BrowserTarget, overMs: number): Promise<() => Promise<void>> {
+  await target.evaluate((over: number) => {
+    type Stretch = { over: number }
+    const w = window as unknown as { __wallClockStretch?: Stretch }
+    if (!w.__wallClockStretch) {
+      const s: Stretch = { over: Infinity }
+      w.__wallClockStretch = s
+      const st = window.setTimeout.bind(window)
+      const si = window.setInterval.bind(window)
+      const ms = (d: unknown) => (typeof d === 'number' && d > s.over ? 600_000 : d) as number | undefined
+      window.setTimeout = ((fn: TimerHandler, d?: number, ...a: unknown[]) => st(fn, ms(d), ...a)) as typeof window.setTimeout
+      window.setInterval = ((fn: TimerHandler, d?: number, ...a: unknown[]) => si(fn, ms(d), ...a)) as typeof window.setInterval
+    }
+    w.__wallClockStretch.over = over
+  }, overMs)
+  return async () => {
+    await target.evaluate(() => {
+      const s = (window as unknown as { __wallClockStretch?: { over: number } }).__wallClockStretch
+      if (s) s.over = Infinity
+    }, null).catch(() => undefined)
+  }
 }

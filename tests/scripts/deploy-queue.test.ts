@@ -408,20 +408,22 @@ esac
       fs.writeFileSync(path.join(dir, task), `${pid} ${at} ${task} 0123abcd move to cloud\n`)
       return path.join(dir, task)
     }
-    // A live server's marker (this process stands in for it), removed when the move ends after 3 s.
+    // A live server's marker (this process stands in for it), removed when the move ends: once the
+    // runner holds for it and the caller has said so, however long that takes on a busy machine.
+    // The hold (ten minutes) outlasts the test, so only the move's end lets the deploy go.
     const f = fixture()
     const m = marker(f, 'mvtask-1', process.pid)
-    const t0 = Math.floor(Date.now() / 1000)
-    const held = call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_MOVE_HOLD_SECS: '60' })
-    setTimeout(() => fs.rmSync(m, { force: true }), 3_000)
+    const held = call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_MOVE_HOLD_SECS: '600' })
+    const runnerLog = () => { try { return fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8') } catch { return '' } }
+    await until(() => /production runs a move \(task mvtask-1 \(move to cloud\)\): the deploy waits for it to end, until .* at the latest/.test(runnerLog())
+      && /Deploy queued: production runs a move \(task mvtask-1 \(move to cloud\)\); the next deploy goes once it ends/.test(held.out()), Infinity, 'the deploy to hold for the move')
+    const ended = Math.floor(Date.now() / 1000)
+    fs.rmSync(m, { force: true })
     const r = await held.done
     expect(r.code, r.stderr).toBe(0)
     const s1 = deploys(f).filter((d) => d.kind === 'start')
     expect(s1).toHaveLength(1)
-    expect(s1[0].at).toBeGreaterThanOrEqual(t0 + 3)
-    expect(s1[0].at).toBeLessThan(t0 + 40)
-    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/production runs a move \(task mvtask-1 \(move to cloud\)\): the deploy waits for it to end, until .* at the latest/)
-    expect(r.stdout).toMatch(/Deploy queued: production runs a move \(task mvtask-1 \(move to cloud\)\); the next deploy goes once it ends/)
+    expect(s1[0].at).toBeGreaterThanOrEqual(ended)
     expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the move ended .*: the deploy goes/)
     expect(fs.existsSync(path.join(f.queue, 'moving'))).toBe(false)
     await runnerGone(f)
@@ -442,10 +444,10 @@ esac
     const gone = spawnSync('true').pid!
     marker(h, 'mvtask-3', gone)
     marker(h, 'mvtask-4', process.pid, Math.floor(Date.now() / 1000) - 3_600)
-    const t2 = Math.floor(Date.now() / 1000)
+    // The hold (half an hour) outlasts the test: a deploy that waited on either marker would never end here.
     const free = await call(h, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_MOVE_HOLD_SECS: '1800' }).done
     expect(free.code, free.stderr).toBe(0)
-    expect(deploys(h).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t2 + 5)
+    expect(deploys(h).filter((d) => d.kind === 'start')).toHaveLength(1)
     expect(fs.readFileSync(path.join(h.queue, 'runner.log'), 'utf8')).not.toMatch(/runs a move/)
     await runnerGone(h)
   }, 150_000)

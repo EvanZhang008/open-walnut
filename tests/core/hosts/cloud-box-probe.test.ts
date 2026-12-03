@@ -134,14 +134,27 @@ describe('the status probe', () => {
     const held: net.Socket[] = []
     const silent = net.createServer((s) => { held.push(s) })
     await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve))
+    let timeoutSpy: { mockRestore(): void } | undefined
     try {
       const port = (silent.address() as net.AddressInfo).port
+      // The deadline the probe hands its fetch, and whether that deadline is what ended it.
+      const deadlines: Array<{ ms: number; signal: AbortSignal }> = []
+      const realTimeout = AbortSignal.timeout.bind(AbortSignal)
+      timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+        const signal = realTimeout(ms)
+        deadlines.push({ ms, signal })
+        return signal
+      })
       const t0 = Date.now()
       expect(await probeCapability({ domain: `127.0.0.1:${port}`, token: 't', secure: false })).toBeNull()
       expect(Date.now() - t0).toBeGreaterThanOrEqual(4_500)
       // It never answers: only the probe deadline ends the ask, and it was asked once (no retry).
       expect(held).toHaveLength(1)
+      // One ask, given the 5 s probe deadline, and ended by it (a longer deadline would be a longer cost).
+      expect(deadlines.map((d) => d.ms)).toEqual([5_000])
+      expect(deadlines[0]!.signal.aborted).toBe(true)
     } finally {
+      timeoutSpy?.mockRestore()
       for (const s of held) s.destroy()
       await new Promise<void>((resolve) => silent.close(() => resolve()))
     }

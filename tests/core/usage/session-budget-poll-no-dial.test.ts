@@ -40,12 +40,12 @@ vi.mock('../../../src/providers/daemon-connection.js', () => {
   }
 })
 
-import { getSessionBudget } from '../../../src/core/usage/session-budget.js'
+import { BUDGET_READ_DEADLINE_MS, getSessionBudget } from '../../../src/core/usage/session-budget.js'
+import { timersArmed } from '../../helpers/wall-clock-cures.js'
 import { linkFailureKind } from '../../../src/providers/link-failure.js'
 
-async function timed(): Promise<{ ms: number; value?: unknown; err?: unknown }> {
-  const t0 = Date.now()
-  try { return { ms: Date.now() - t0, value: await getSessionBudget('sid-box') } } catch (err) { return { ms: Date.now() - t0, err } }
+async function poll(): Promise<{ value?: unknown; err?: unknown }> {
+  try { return { value: await getSessionBudget('sid-box') } } catch (err) { return { err } }
 }
 
 beforeEach(() => { pool.state = 'connected'; pool.dials = 0; pool.sendMs = 0 })
@@ -53,23 +53,27 @@ beforeEach(() => { pool.state = 'connected'; pool.dials = 0; pool.sendMs = 0 })
 describe('the budget poll never waits on a dial', () => {
   it.each(['dialing', 'cold', 'fails-fast'] as const)('a host %s answers host_reconnecting at once', async (state) => {
     pool.state = state
-    const got = await timed()
-    expect(got.err, `a ${state} host must answer, not read`).toBeDefined()
-    expect(linkFailureKind(got.err), 'answered as the host\'s link (503 host_reconnecting), never the route\'s own error').not.toBeNull()
-    expect(got.ms).toBeLessThan(1_000)
+    const { outcome, delays } = await timersArmed(() => getSessionBudget('sid-box'))
+    expect(outcome.status, `a ${state} host must answer, not read`).toBe('rejected')
+    const err = outcome.status === 'rejected' ? outcome.reason : undefined
+    // 'no-link' is the at-once answer (host_reconnecting); the poll's own 4.5 s deadline, which a
+    // poll that waited on the dial would run into, answers 'no-answer' (the first tag wins).
+    expect(linkFailureKind(err), 'answered as the host\'s link (503 host_reconnecting) before the poll\'s deadline').toBe('no-link')
+    // No wait was armed but that deadline: a dial cap or a retry would arm one of its own.
+    expect(delays.filter((ms) => ms > 0 && ms !== BUDGET_READ_DEADLINE_MS)).toEqual([])
   })
 
   it('an idle host starts its dial, so the next poll finds it connected', async () => {
     pool.state = 'cold'
-    await timed()
+    await poll()
     expect(pool.dials).toBe(1)
     pool.state = 'connected'
-    const got = await timed()
+    const got = await poll()
     expect(got.value).toMatchObject({ sessionId: 'sid-box', budget: { limitUsd: 10 } })
   })
 
   it('a connected host answers its budget', async () => {
-    const got = await timed()
+    const got = await poll()
     expect(got.err).toBeUndefined()
     expect(got.value).toMatchObject({ sessionId: 'sid-box' })
   })

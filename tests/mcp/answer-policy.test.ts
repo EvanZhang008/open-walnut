@@ -386,10 +386,10 @@ describe('cutToFit on answers that are hard to fit', () => {
     const before = size(huge)
     // Measured beside one plain JSON pass over the same rows on the same machine, so a busy
     // machine slows both alike. 2026-12-02 on the dev host: 16 ms against 5 ms for the pass.
+    // Both sides are the fastest of three runs (timeBase), so one preempted run cannot tip the ratio.
     const pass = await timeBase(() => JSON.stringify(huge))
-    const started = performance.now()
     expect(size(cutToFit(huge, 8_000))).toBeLessThanOrEqual(8_000)
-    expect(performance.now() - started).toBeLessThan(40 * pass)
+    expect(await timeBase(() => cutToFit(huge, 8_000))).toBeLessThan(40 * pass)
     expect(size(huge)).toBe(before)
   })
 

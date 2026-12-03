@@ -25,11 +25,13 @@ describe('byte equality', () => {
       Buffer.from(big.subarray(17, 2_097_173)).equals(big.subarray(17, 2_097_173))
       Buffer.from(new Uint8Array(big)).equals(Buffer.from(new Uint8Array(big)))
     })
-    const started = performance.now()
-    expect(Buffer.from(big)).toEqual(big)
-    expect(Buffer.from(big.subarray(17, 2_097_173))).toEqual(big.subarray(17, 2_097_173))
-    expect(new Uint8Array(big)).toEqual(new Uint8Array(big))
-    expect(performance.now() - started).toBeLessThan(40 * base)
+    // The tester's side is the fastest of three runs too, so one preempted run cannot tip the ratio.
+    const took = await timeBase(() => {
+      expect(Buffer.from(big)).toEqual(big)
+      expect(Buffer.from(big.subarray(17, 2_097_173))).toEqual(big.subarray(17, 2_097_173))
+      expect(new Uint8Array(big)).toEqual(new Uint8Array(big))
+    })
+    expect(took).toBeLessThan(40 * base)
   })
 
   it('still tells different bytes and lengths apart', () => {

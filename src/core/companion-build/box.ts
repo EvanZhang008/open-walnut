@@ -60,6 +60,8 @@ export interface BoxHooks {
   planRestart: (id: string) => Promise<void>
   /** Free bytes where builds live, or null when unknown. */
   freeBytes: (dir: string) => Promise<number | null>
+  /** Tests: the smoke server of build `id` was started as `pid` (it may be stopped before it ran a line of its own). */
+  smokeSpawned?: (id: string, pid: number) => void
 }
 
 async function statfsFree(dir: string): Promise<number | null> {
@@ -389,6 +391,7 @@ async function runActivation(d: Dirs, id: string): Promise<void> {
       cwd: d.app(id),
       logFile: d.in(id, 'smoke.log'),
       timeoutMs: knobMs(process.env.WALNUT_COMPANION_SMOKE_MS, 150_000),
+      ...(hooks.smokeSpawned ? { onSpawn: (pid: number) => hooks.smokeSpawned?.(id, pid) } : {}),
     })
     if (result.ok) {
       // A dist build runs only on the runtime it was tried on (the launcher reads this);

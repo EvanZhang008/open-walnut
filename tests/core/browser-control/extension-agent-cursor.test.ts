@@ -19,7 +19,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installFakePage } from './page-dom-fake'
-import { withTimersStopped } from '../../helpers/wall-clock-cures'
+import { timersArmed, withTimersStopped } from '../../helpers/wall-clock-cures'
 
 const frameIds = new Map<Element, number>()
 const sent: Array<Record<string, unknown>> = []
@@ -433,10 +433,12 @@ describe('motion', () => {
     await cur.cursorAt(100, 100, 'move')
     expect(Date.now() - t).toBeGreaterThanOrEqual(cur.FIRST_MS - 15)
     t = Date.now()
-    await cur.cursorAt(400, 500, 'click')
-    const took = Date.now() - t
-    expect(took).toBeGreaterThanOrEqual(cur.MOVE_MIN_MS - 15)
-    expect(took).toBeLessThan(cur.MOVE_MAX_MS + 250)
+    // The glide waits the one delay the move chose (500 px: MOVE_MIN_MS + 0.2 ms a pixel, capped at
+    // MOVE_MAX_MS), read off the timer it armed rather than off a clock a busy machine slows.
+    const { outcome, delays } = await timersArmed(() => cur.cursorAt(400, 500, 'click'))
+    expect(outcome.status).toBe('fulfilled')
+    expect(Date.now() - t).toBeGreaterThanOrEqual(cur.MOVE_MIN_MS - 15)
+    expect(delays).toContain(Math.min(cur.MOVE_MAX_MS, cur.MOVE_MIN_MS + 500 * 0.2))
     expect(cur._cursorForTesting()!.rippling).toBe(true)
     await new Promise((r) => setTimeout(r, cur.RIPPLE_MS + 30))
     expect(cur._cursorForTesting()!.rippling).toBe(false)

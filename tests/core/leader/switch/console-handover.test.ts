@@ -13,6 +13,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { createMockConstants } from '../../../helpers/mock-constants.js'
+import { watchTimers } from '../../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../../src/constants.js', () => createMockConstants())
 
@@ -228,9 +229,27 @@ describe('the standby gives its port up to the console replica', () => {
 
   it('a start beside a replica that only waits for the port: it listens after a short wait and gives the port up as usual', async () => {
     writeHolder(WALNUT, { pid: process.pid, state: 'waiting', port, host: '127.0.0.1', since: 'now' })
-    // The whole answer wait is a minute, longer than this test may run: only the few seconds a
-    // waiting replica gets let the seat return.
-    const l = await seat({ answerWaitMs: 60_000 })
+    // The start's wait reads Date.now (a 500 ms poll against a deadline): with Date stopped, the seat
+    // returns only when the test moves the clock past the wait a waiting replica gets (5 s), never
+    // at 4.999 s, and the whole answer wait (a minute) is never reached.
+    const start = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'], now: start })
+    const polls = watchTimers(500)
+    let l!: StandbyListener
+    try {
+      let seated = false
+      const seating = seat({ answerWaitMs: 60_000 }).then((x) => { l = x; seated = true })
+      const pollsPast = async (n: number) => { const at = polls.armed(); while (polls.armed() < at + n) await new Promise((r) => setImmediate(r)) }
+      await pollsPast(2)
+      vi.setSystemTime(start + 4_999)
+      await pollsPast(2)
+      expect(seated, 'still waiting just short of the 5 s a waiting replica gets').toBe(false)
+      vi.setSystemTime(start + 5_000)
+      await seating
+    } finally {
+      polls.stop()
+      vi.useRealTimers()
+    }
     watchEnd(l)
     expect(l.line).toMatch(/^Walnut standby listening on/)
     // The line comes once the listener is closed, so the port is free a moment before it.

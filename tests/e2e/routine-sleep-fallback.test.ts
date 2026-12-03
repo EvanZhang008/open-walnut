@@ -98,16 +98,20 @@ describe.each(TWINS)('a portable routine keeps time while its primary sleeps (%s
     await waitFor(async () => (await c.mac('GET', `/api/routines/${id}`)).json.job?.state?.clockHost === HOST_KEY, 60_000, 'the always-on host to take the clock')
       .catch(error => { console.error(c.logs()); throw error })
     await waitFor(() => states(c, id)?.clock?.fromMs === due, 30_000, 'the daemon to arm the slot')
-    expect(Date.now()).toBeLessThan(due)
+    // The slot has not come yet: the daemon holds it armed and has fired nothing. (That it then
+    // fires only while the Mac sleeps is read off the fire itself, below.)
+    expect(states(c, id)?.pendingFires ?? []).toEqual([])
   }, 900_000)
 
   afterAll(async () => { await c?.stop() }, 120_000)
 
   it('the daemon starts the original work while both primary processes are suspended', async () => {
-    c.sleepMac()
+    const slept = c.sleepMac()
     const fire = await waitFor(() => states(c, id)?.pendingFires?.find((f: any) => f.host?.started), due - Date.now() + 150_000, 'the independent scheduled start')
     expect(fire.clock.slotMs).toBe(due)
     expect(fire.host.atMs).toBeGreaterThanOrEqual(due)
+    // Started while the Mac was stopped, by the daemon alone.
+    expect(fire.host.atMs).toBeGreaterThanOrEqual(slept.after)
     expect(fire.host.atMs - due).toBeLessThan(90_000)
     sid = fire.host.sessionId
     taskId = fire.host.taskId
@@ -158,19 +162,22 @@ describe.each(TWINS)('a portable routine keeps time while its primary sleeps (%s
     }
     const nativeBefore = (await c.mac('GET', `/api/routines/${nativeId}`)).json.job
     expect(nativeBefore.state.clockHost).toBeUndefined()
+    // The slot has not come yet: the Mac's own routine still has it next, and the daemon fired neither
+    // reflection. (That they fire only while the Mac sleeps is read off each fire, below.)
     expect(nativeBefore.state.nextRunAtMs).toBe(slot)
-    expect(Date.now()).toBeLessThan(slot)
+    for (const rid of [reflectionId, mainRoutineId]) expect(states(c, rid)?.pendingFires ?? [], rid).toEqual([])
     const token = await c.pairDevice('reflection-phone')
     await waitFor(async () => {
       const r = await c.replica('GET', `/api/v1/tasks/${owner}/agent-memory`, { token })
       return r.status === 200 && r.json.memory?.text === 'The owner keeps the timing correction.'
     }, 60_000, 'the owner memory copy')
-    c.sleepMac()
+    const slept = c.sleepMac()
     await c.waitAway(token)
     const runs: Array<{ rid: string; fire: any; prompt: string }> = []
     for (const [rid, prompt] of [[reflectionId, reflection], [mainRoutineId, mainPrompt]]) {
       const fire = await waitFor(() => states(c, rid)?.pendingFires?.find((f: any) => f.host?.started), slot - Date.now() + 150_000, 'the detached reflection start')
       expect(fire.clock.slotMs).toBe(slot)
+      expect(fire.host.atMs).toBeGreaterThanOrEqual(slept.after)
       expect(fire.host.atMs - slot).toBeLessThan(90_000)
       expect(fire.host.taskId).not.toBe(owner)
       expect(fire.host.taskId).not.toBe(mainId)

@@ -30,6 +30,18 @@ afterAll(() => {
 })
 
 const running = { ended: () => false, onEnd: () => () => {} }
+/**
+ * A wait on a job that never ends, and what it did in order: each look, and each time it waited
+ * for the job's end (a check-interval sleep between looks, or the end grace after a hit). A wait
+ * of 0 ms takes one look first and never sleeps before another: the steps say that, where a span
+ * of wall clock under load says neither.
+ */
+async function traced(check: Parameters<typeof waitUntil>[0], ms: number): Promise<{ w: Awaited<ReturnType<typeof waitUntil>>; steps: string[] }> {
+  const steps: string[] = []
+  const job = { ended: () => false, onEnd: () => { steps.push('wait'); return () => {} } }
+  const look = Object.assign((...a: Parameters<typeof check>) => { steps.push('look'); return check(...a) }, { close: () => check.close?.() })
+  return { w: await waitUntil(look, job, ms), steps }
+}
 const placeOf = (logFile: string) => ({ logFile, cwd: root, home: root, taskDir: null, from: 0 })
 function waitOf(raw: Record<string, unknown>) {
   const p = parseWaitFor(raw)
@@ -94,24 +106,30 @@ describe('the wait on a log, at its edges', () => {
     fs.writeFileSync(log, 'boot\nserver ready on 3000\nmore\n')
     const p = waitOf({ output: 'ready' })
     await matcher.test(p.pattern!, [{ text: 'warm', cut: false }])
-    // The job never ends, and a wait of 0 ms takes one look: `matched` says that look tested the log.
+    // The job never ends, and a wait of 0 ms takes one look: `matched` says that look tested the
+    // log, and the steps that it was the first and only one, with no sleep before it.
     for (const ms of [0, 0, 1]) {
-      const w = await waitUntil(createWaitCheck(p.waitFor, p.pattern, placeOf(log), matcher), running, ms)
+      const { w, steps } = await traced(createWaitCheck(p.waitFor, p.pattern, placeOf(log), matcher), ms)
       expect(w).toMatchObject({ matched: 'output', match: 'server ready on 3000' })
+      expect(steps[0]).toBe('look')
+      expect(steps.filter((s) => s === 'look')).toHaveLength(1)
     }
-    // A matcher with no process yet: it starts, and the first batch still gets its answer.
+    // A matcher with no process yet: it starts, and the first batch still gets its answer, in the one look.
     const cold = createMatcher(testMatcherStart(), spawn)
     try {
-      const w = await waitUntil(createWaitCheck(p.waitFor, p.pattern, placeOf(log), cold), running, 0)
+      const { w, steps } = await traced(createWaitCheck(p.waitFor, p.pattern, placeOf(log), cold), 0)
       expect(w).toMatchObject({ matched: 'output', match: 'server ready on 3000' })
+      expect(steps[0]).toBe('look')
+      expect(steps.filter((s) => s === 'look')).toHaveLength(1)
     } finally {
       cold.close()
     }
-    // Nothing matches: one look, and what was tested is said (all of it, nothing left untested).
+    // Nothing matches: one look and no sleep, and what was tested is said (all of it, nothing left untested).
     const none = waitOf({ output: 'never' })
-    const w = await waitUntil(createWaitCheck(none.waitFor, none.pattern, placeOf(log), matcher), running, 0)
+    const { w, steps } = await traced(createWaitCheck(none.waitFor, none.pattern, placeOf(log), matcher), 0)
     expect(w).toMatchObject({ matched: null, scanned: fs.statSync(log).size })
     expect(w.untested).toBeUndefined()
+    expect(steps).toEqual(['look'])
   }, 30_000)
 
   it('a dense log goes to the matcher in large batches: a few asks for 200 000 lines, not one per 256', async () => {

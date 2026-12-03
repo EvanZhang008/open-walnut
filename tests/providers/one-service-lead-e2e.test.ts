@@ -193,7 +193,10 @@ describe.skipIf(!BUN || process.platform !== 'linux')('a machine that leads as i
     await until('the daemon to listen', async () => {
       if (asDaemon.child.exitCode !== null) throw new Error(`the daemon exited ${asDaemon.child.exitCode}\n${tail(asDaemon)}`)
       if (Number(readOr(path.join(daemonDir, 'daemon.pid'))) !== asDaemon.child.pid) return false
-      const d = await openDoor(doorPort(daemonDir)).catch(() => null)
+      // The daemon writes its pid before its port: on a busy machine the port can come a while later.
+      const port = Number(readOr(path.join(daemonDir, 'daemon.port')))
+      if (!port) return false
+      const d = await openDoor(port).catch(() => null)
       if (!d) return false
       const h = await d.call({ cmd: 'hello' }).catch(() => null)
       d.close()

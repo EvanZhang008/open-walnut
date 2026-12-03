@@ -38,6 +38,7 @@ import { attachBridge, closeAllBridges } from '../../../src/web/ws/bridge-regist
 import { createDevice, _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
 import { createConversation } from '../../../src/core/conversations.js'
 import { resetChatTurnRelayState } from '../../../src/web/routes/chat-turn-relay.js'
+import { timersArmed } from '../../helpers/wall-clock-cures.js'
 
 /** The send-once memory's reset, when the tree has it (an older tree keeps none). */
 let resetSendOnce: () => void = () => {}
@@ -398,14 +399,21 @@ describe('a relay that may have reached the primary: the primary decides (send-o
       // A repeat while that relay is unanswered is answered before the phone's own
       // 30 s request timeout (send-once gate r1, LOW-2): busy, which is the truth.
       const t0 = Date.now()
-      const waiting = await postWithId(conv.id, 'ambiguous hello', 'qm-cloud-unsure-1')
+      const { outcome, delays } = await timersArmed(() => postWithId(conv.id, 'ambiguous hello', 'qm-cloud-unsure-1'))
       const waitedMs = Date.now() - t0
+      if (outcome.status === 'rejected') throw outcome.reason
+      const waiting = outcome.value
       expect(waiting.status).toBe(409)
       expect((waiting.body.error as { code?: string })?.code).toBe('turn_active')
       expect(waitedMs).toBeGreaterThanOrEqual(15_000)
       // Answered by its own deadline while the relay is still unanswered, not by the
-      // relay's end: no stream error has come yet.
+      // relay's end: no stream error has come yet, and the one wait on the claim was
+      // armed for the POST's 20 s budget at most (what is left of it; a busy machine only
+      // shortens it), inside the phone's 30 s. (The server's own 60 s timer is not it.)
       expect(sse.events.filter((e) => e.event === 'error')).toEqual([])
+      const claimWait = delays.filter((d) => d >= 10_000 && d < 30_000)
+      expect(claimWait, `timers armed during the repeat: ${delays.join(', ')}`).toHaveLength(1)
+      expect(claimWait[0]).toBeLessThanOrEqual(20_000)
 
       await sse.waitFor((e) => e.event === 'error', 45_000)
       // The turn ended over there meanwhile.

@@ -236,15 +236,16 @@ describe('a line in a process that reads nothing and prints nothing', () => {
 
 describe('after a server restart the daemon says how long the line has waited', () => {
   it('a line the daemon says went in long ago into a quiet process is parked at the first unanswered question', async () => {
+    // A bound fresh from the restart would park only ten minutes from now, long past this test:
+    // parking at all proves the daemon's record dated the wait (four days, far past the bound).
+    knobs.LINE_UNREAD_PARK_MS = 600_000
     const writtenAt = Date.now() - 4 * 24 * 3600_000
     const h = harness({ daemonSays: () => ({ fate: 'waiting', writtenAt, quiet: true }) })
     await enqueueMessage(SID, 'fired four days ago', { lineUuid: OLD })
     await h.internals.processNext(SID)
     expect(h.writes[0]).toMatchObject({ uuid: OLD, dedupe: true })
-    const started = Date.now()
-    await vi.waitFor(async () => expect((await rows()).map((r) => r.status)).toEqual(['parked']), { timeout: 1500 })
-    // Not a fresh bound from the restart: the daemon's record dates the wait.
-    expect(Date.now() - started).toBeLessThan(knobs.LINE_UNREAD_PARK_MS)
+    // A poll for the park that must come (the time is not the claim here; the knob above is).
+    await vi.waitFor(async () => expect((await rows()).map((r) => r.status)).toEqual(['parked']), { timeout: 10_000 })
     expect((await rows())[0].parkedReason).toContain(new Date(writtenAt).toISOString())
     expect(h.writes).toHaveLength(1)
   })

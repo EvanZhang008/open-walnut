@@ -24,7 +24,7 @@ import { withAnswerBy } from '../../src/lib/answer-by.js'
 import fs from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
-import { never } from '../helpers/wall-clock-cures.js'
+import { never, timersRanOut } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-one-matter-made-e2e'))
 
@@ -208,9 +208,15 @@ describe('one matter, one card', () => {
       matterAnswer = () => new Promise<string>(() => {})
       const lead = await newLead()
       await ventCard(lead)
-      const by = Date.now() + 4_000
-      const made = await withAnswerBy(by, () => op(lead, 'thread_create', RESULT))
-      expect(Date.now()).toBeLessThan(by)
+      // The read never answers, and its own deadline (20 s) outlasts this test: only the caller's 4 s
+      // can let the write go. The timer that let it go is the longest that ran out, and it was armed
+      // for at most what the caller left (a busy machine only shortens that).
+      const callerWaitsMs = 4_000
+      const { outcome, ranOut } = await timersRanOut(() => withAnswerBy(Date.now() + callerWaitsMs, () => op(lead, 'thread_create', RESULT)))
+      if (outcome.status === 'rejected') throw outcome.reason
+      const made = outcome.value
+      expect(ranOut, 'a deadline let the write go').not.toEqual([])
+      expect(Math.max(...ranOut), `timers that ran out: ${ranOut.join(', ')}`).toBeLessThanOrEqual(callerWaitsMs)
       expect(made.ok, JSON.stringify(made)).toBe(true)
       expect(await open(lead)).toHaveLength(2)
     } finally { process.env.WALNUT_ONE_MATTER_DEADLINE_MS = '300' }

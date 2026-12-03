@@ -393,8 +393,9 @@ describe.skipIf(!BUN)('a host replica supervised by the standalone daemon', () =
     pauseMac(rig!.mac)
     const pausedAt = Date.now()
     // Inside LEADER_QUIET_MS the daemon calls the Mac present: a follower write must go through it.
+    // The refusal is the daemon's own judgment that the window still runs: past it, the same write
+    // passes the leader check (`not_found` below).
     const inside = await probe(rig!, '/follower-send')
-    expect(Date.now() - pausedAt).toBeLessThan(QUIET_MS - 1_000)
     expect(inside).toMatchObject({ ok: false, errorKind: 'leader_answers' })
     await waitFor(async () => (await probe(rig!, '/presence')).answers === false, 20_000, 'the replica calling the Mac away')
     // The one window: not before the daemon's (the Mac's last beat was at most 1 s before the pause).

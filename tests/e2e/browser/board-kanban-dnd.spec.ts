@@ -12,6 +12,7 @@ import { REAL_PANEL, leaveFullscreen } from './draft-helpers'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
 import { call, kanbanApi, seedKanbanTeam, type KanbanApi, type KanbanTeam, pickCardsView } from './board-kanban-fixture'
 import { keepCornerToBoard } from './board-kanban-corner'
+import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -214,10 +215,15 @@ test('C9: a second window follows a drag by the push, with no reload', async ({ 
   // re-read the whole board, a reload drops the marker.
   const kanbanReads: string[] = []
   page2.on('request', (r) => { if (/\/board\?/.test(r.url()) && new URL(r.url()).searchParams.get('fields') === 'kanban') kanbanReads.push(r.url()) })
+  // "Within seconds" is the path, not a span of wall clock: every timer the second window arms for
+  // over a second waits ten minutes from here, so a follow that waited on a poll, a long debounce or
+  // a reconnect's backoff never comes and the test fails on its own timeout. The push's re-read has
+  // no timer, or only the 150 ms debounce of a full read.
+  await stretchTimersOver(page2, 1_000)
   await drag(page, card(pane, src), await pointOn(card(pane, others[0]), 'top'))
   await expect.poll(async () => (await laneIds(pane, 'waiting-others'))[0]).toBe(src)
   await page2.mouse.move(2, 2)
-  await expect.poll(async () => (await laneIds(pane2, 'waiting-others'))[0], { timeout: 30_000, intervals: [100] }).toBe(src)
+  await expect.poll(async () => (await laneIds(pane2, 'waiting-others'))[0], { timeout: 0, intervals: [100] }).toBe(src)
   expect(kanbanReads.length, 'the second window followed the push, not a reload or a reconnect').toBeGreaterThan(0)
   expect(await page2.evaluate(() => (window as unknown as { __c9?: boolean }).__c9)).toBe(true)
   await page2.close()

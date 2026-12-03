@@ -33,13 +33,9 @@ const alive = (pid: number): boolean => {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
-async function waitGone(pid: number, ms: number): Promise<boolean> {
-  const until = Date.now() + ms
-  while (Date.now() < until) {
-    if (!alive(pid)) return true
-    await new Promise((r) => setTimeout(r, 25))
-  }
-  return !alive(pid)
+/** Until `pid` is gone; a child that is never killed fails on the test's own timeout. */
+async function waitGone(pid: number): Promise<void> {
+  while (alive(pid)) await new Promise((r) => setTimeout(r, 25))
 }
 
 afterEach(() => {
@@ -51,18 +47,19 @@ afterEach(() => {
 describe('boundedExecFile on real children', () => {
   it('a child that ignores SIGTERM settles at the deadline as a timeout, and is killed', async () => {
     const deadline = 300
-    const started = Date.now()
-    // `exec` keeps one process: sleep inherits the ignored SIGTERM.
-    const result = await boundedExecFile(realExec, '/bin/sh', ['-c', "trap '' TERM; exec sleep 5"], { encoding: 'utf-8', timeout: deadline })
-    const took = Date.now() - started
-    expect(took).toBeLessThan(2 * deadline)
+    // `exec` keeps one process: sleep inherits the ignored SIGTERM. It would run ten minutes, far
+    // past this test: a call that waited for the child to exit never returns, only the deadline
+    // can settle it.
+    const result = await boundedExecFile(realExec, '/bin/sh', ['-c', "trap '' TERM; exec sleep 600"], { encoding: 'utf-8', timeout: deadline })
     expect(result.timedOut).toBe(true)
+    // Settled by the deadline it was given, which the error names.
+    expect(result.error?.message).toBe(`/bin/sh did not exit within ${deadline}ms`)
     expect(result.stdout).toBe('')
     expect(result.error?.killed).toBe(true)
     expect(result.error?.code).not.toBe(1)
     const [pid] = [...spawned]
     expect(pid).toBeGreaterThan(1)
-    expect(await waitGone(pid!, 2000)).toBe(true)
+    await waitGone(pid!)
   })
 
   it('a fast child returns its stdout', async () => {

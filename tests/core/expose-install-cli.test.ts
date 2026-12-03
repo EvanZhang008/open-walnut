@@ -5,11 +5,12 @@
  * answer comes only once that is gone. The processes signalled here are the
  * test's own (the shells it starts and their children).
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { installFailure, shellInstall } from '../../src/core/expose/install-cli.js'
+import { eventually, processRuns } from '../helpers/wall-clock-cures.js'
 
 const env = { PATH: process.env.PATH ?? '/usr/bin:/bin' }
 const dirs: string[] = []
@@ -21,17 +22,17 @@ function tmp(): string {
   return dir
 }
 
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
+// A child the stop killed is gone even before the container's init reaped it: on a busy machine
+// the reaper runs late, and kill(pid, 0) still finds the zombie (2026-12-02, a loaded run).
+const alive = processRuns
 
+/** The pid the shell wrote, once it wrote it: a shell slow to start under load is waited for. */
 async function pidIn(file: string): Promise<number> {
-  for (let i = 0; i < 100; i++) {
-    const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : ''
-    if (raw) { const pid = Number(raw); started.push(pid); return pid }
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  throw new Error('no pid written')
+  const read = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '')
+  await eventually(`the pid in ${file}`, () => /^\d+$/.test(read()))
+  const pid = Number(read())
+  started.push(pid)
+  return pid
 }
 
 afterEach(() => {
@@ -67,8 +68,21 @@ describe('shellInstall', () => {
     const dir = tmp()
     const pidFile = path.join(dir, 'child.pid')
     // The child sleeps ten minutes, longer than any test may run: only the timeout's stop can answer.
-    const out = await shellInstall(`sleep 600 & echo $! > ${pidFile}; wait`, env, 400)
-    const child = await pidIn(pidFile)
+    // The install's clock is held until the shell forked it (a shell slow to start under load would
+    // be stopped before it forked anything), then its 400 ms run out at once.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let out: Awaited<ReturnType<typeof shellInstall>>
+    let child: number
+    try {
+      const running = shellInstall(`sleep 600 & echo $! > ${pidFile}; wait`, env, 400)
+      child = await pidIn(pidFile)
+      expect(alive(child)).toBe(true)
+      await vi.advanceTimersByTimeAsync(400)
+      // The stop's own grace timers stay held: the answer comes from the group ending, not from them.
+      out = await running
+    } finally {
+      vi.useRealTimers()
+    }
     expect(out.ok).toBe(false)
     expect(out.output).toMatch(/stopped after 1 second$/)
     expect(alive(child)).toBe(false)

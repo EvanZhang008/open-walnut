@@ -373,7 +373,9 @@ describe('a write to the Mac that fails', () => {
     expect(r.status).toBe(504)
     expect(r.json.error).toMatchObject({ code: 'primary_timeout', sent: true })
     expect(took).toBeGreaterThanOrEqual(state.writeBudgetMs - 50)
-    expect(took).toBeLessThan(state.writeBudgetMs + 3_000)
+    // The budget the forward armed is the floor, not the client's 1 s nor the 15 s default: the
+    // timeout line names it (a span of wall clock under load would say neither).
+    expect(state.logs.find((l) => l.msg === 'replica: a forwarded write got no answer within its budget')?.data).toMatchObject({ budgetMs: state.writeBudgetMs })
     expect(state.suspects).toEqual([])
   })
 
@@ -704,7 +706,6 @@ describe('WebSockets and presence flips', () => {
   })
 
   it('a flip to away answers an in-flight write 504 at once, and runs an in-flight read again on the copies', async () => {
-    const t0 = Date.now()
     const pending = [call('PUT', '/hang/one', { body: '{}' }), call('GET', '/hang/two')]
     await until(() => mac.seen.length === 2)
     expect(dispatcher.counts().inFlight).toBe(2)
@@ -721,7 +722,11 @@ describe('WebSockets and presence flips', () => {
     expect(r.json).toEqual({ from: 'replica', offline: String(AS_OF) })
     expect(r.headers[OFFLINE_HEADER]).toBe(String(AS_OF))
     expect(r.headers['x-walnut-answered-via']).toBe('replica')
-    expect(Date.now() - t0).toBeLessThan(state.writeBudgetMs)
+    // Answered by the flip, not by the write's own budget running out (that path logs its timeout).
+    await until(() => state.logs.filter((l) => l.msg === 'replica forward').length === 2)
+    expect(state.logs.filter((l) => l.msg === 'replica forward').map((l) => [l.data?.path, l.data?.outcome]).sort())
+      .toEqual([['/hang/one', 'flipped'], ['/hang/two', 'flipped']])
+    expect(state.logs.find((l) => l.msg === 'replica: a forwarded write got no answer within its budget')).toBeUndefined()
     expect(dispatcher.counts().inFlight).toBe(0)
     expect(state.logs.find((l) => l.msg.startsWith('replica: the Mac went away'))?.data).toMatchObject({ forwards: 2 })
   })

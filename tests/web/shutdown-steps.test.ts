@@ -53,7 +53,7 @@ describe('shutdownStep', () => {
     const budget = SHUTDOWN_BAIL_MS - SHUTDOWN_STEPS_RESERVE_MS
     await vi.advanceTimersByTimeAsync(budget + 10)
     await all
-    expect(Date.now() - t0).toBeLessThanOrEqual(budget + 10)
+    expect(Date.now() - t0).toBeLessThanOrEqual(budget + 10) // wall-clock-ok: vi.useFakeTimers fakes Date.now, the span is the fake clock advanced
   })
 
   it('a step that throws, sync or async, counts as done and the next one runs', async () => {

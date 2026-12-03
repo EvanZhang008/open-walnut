@@ -12,7 +12,7 @@
  * the file fails at once and says so (never a skipped test).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { builtAppMissing, startReplicaCluster, WINDOWS, type ReplicaCluster } from '../helpers/replica-cluster.js'
+import { builtAppMissing, startReplicaCluster, type ReplicaCluster } from '../helpers/replica-cluster.js'
 
 const NAV = { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
 
@@ -75,8 +75,9 @@ describe('the console page from the host replica (a real build)', () => {
 
   it('back: the Mac serves the page again', async () => {
     c.wakeMac()
-    const ms = await c.waitBack(token)
-    expect(ms).toBeLessThan(WINDOWS.quietMs + 60_000)
+    // Back is a step that must come, not a speed this case claims: waited for as long as the test
+    // runs. That the Mac serves it, not the replica, is the answer's own word below.
+    await c.waitBack(token, Infinity)
     const page = await c.replica('GET', '/', { headers: NAV })
     expect(page.status).toBe(200)
     expect(page.headers['x-walnut-answered-via']).toBe('leader')

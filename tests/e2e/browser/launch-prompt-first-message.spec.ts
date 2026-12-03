@@ -25,6 +25,7 @@
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { serveProductionBundle } from './production-bundle'
+import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 import { discoverFixtureRoot, draftComposer, draftPanel, loadHome, openDraft, openDraftOnCwd, draftSend } from './draft-helpers'
 
 const SHOTS = process.env.LAUNCH_PROMPT_SHOT_DIR ?? '/tmp/launch-prompt-first-message'
@@ -167,11 +168,15 @@ test('Start Task: the first message shows from the click, survives a reload mid-
   await page.route('**/api/sessions/quick-start', async (route) => { await launchHeld; await route.continue() })
   const frames = await startFrameSampler(page, stamp)
 
-  // The launch request is held until the message shows: a column that waited for its answer
-  // never shows it.
+  // "From the click" is the path, not a span of wall clock. The launch request is held until the
+  // message shows, so a column that waited for its answer never shows it; and every timer the page
+  // arms for over a second waits ten minutes from here, so one that waited on a delay never shows it
+  // either. Either way the test fails on its own timeout.
+  const unstretch = await stretchTimersOver(page, 1_000)
   const launched = launch(page, () => draftSend(draft).click())
   const pending = page.locator('.main-page-session-column .pending-session-panel')
-  await expect(pending.locator('.session-msg-user')).toContainText(stamp, { timeout: 5_000 })
+  await expect(pending.locator('.session-msg-user')).toContainText(stamp, { timeout: 0 })
+  await unstretch()
   await page.screenshot({ path: `${SHOTS}/0-start-task-pending.png` })
   releaseLaunch()
 

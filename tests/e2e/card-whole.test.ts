@@ -21,6 +21,7 @@ import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { timersRanOut } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-whole-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -226,10 +227,15 @@ describe('a thread handed to him', () => {
   it('a model that answers slowly never outlasts the caller: the call answers before its deadline, the card written', async () => {
     let asked = 0
     setAuditReadOverride('whole', () => { asked += 1; return new Promise<string>(() => {}) })
-    const started = Date.now()
-    const by = started + 4_000
-    const out = await withAnswerBy(by, () => executeOp('thread_create', { task: lead.id, title: 'Pond cleaning day', text: 'The pond needs a clean', from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, { apiBase: `${base}/api/v1`, callerSid: lead.sid, origin: LOCAL_ORIGIN }))
-    expect(Date.now()).toBeLessThan(by)
+    // The read never answers: only a deadline can let the write go. The timer that let it go is the
+    // longest that ran out, armed for at most what the caller left (a busy machine only shortens
+    // that), never the read's own longer cap.
+    const callerWaitsMs = 4_000
+    const { outcome, ranOut } = await timersRanOut(() => withAnswerBy(Date.now() + callerWaitsMs, () => executeOp('thread_create', { task: lead.id, title: 'Pond cleaning day', text: 'The pond needs a clean', from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, { apiBase: `${base}/api/v1`, callerSid: lead.sid, origin: LOCAL_ORIGIN })))
+    if (outcome.status === 'rejected') throw outcome.reason
+    const out = outcome.value
+    expect(ranOut, 'a deadline let the write go').not.toEqual([])
+    expect(Math.max(...ranOut), `timers that ran out: ${ranOut.join(', ')}`).toBeLessThanOrEqual(callerWaitsMs)
     expect(out.ok, JSON.stringify(out)).toBe(true)
     expect(asked).toBe(1)
     const card = (await readThreads(lead.id)).threads.find((t) => t.title === 'Pond cleaning day' && !t.closed)

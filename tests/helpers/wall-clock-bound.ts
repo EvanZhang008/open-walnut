@@ -17,9 +17,10 @@
  * or a clock read. So `LIMIT_MS + 500`, `opts.quietMs / 2`, `budget * 2` and
  * `cfg.deadline() - 1_000` are all fixed.
  *
- * A line whose clock is fake (vi.useFakeTimers, a clock the test drives), or whose "span" is
- * no clock at all (a duration in a fixture, positions in an audio clip), says so on the
- * same line: `// wall-clock-ok: <why, 10+ characters>`.
+ * A line whose clock is fake (vi.useFakeTimers, a clock the test drives), whose "span" is no
+ * clock at all (a duration in a fixture, positions in an audio clip), or whose bound is another
+ * reading of the same event (two timings of one late tick) says so on the same line:
+ * `// wall-clock-ok: <why, 10+ characters>`.
  *
  * Read by tests/core/wall-clock-bound-ratchet.test.ts.
  */
@@ -31,7 +32,7 @@ const CLOCK_READ_ONLY = new RegExp(`^${CLOCK_READ}$`)
 /** A clock read minus a start: the elapsed time itself. */
 const CLOCK_DELTA = new RegExp(String.raw`${CLOCK_READ}\s*-\s*[\w.[\]]+`)
 /** Two clock stamps subtracted (`firstDownAt - startedAt`, `st.reportedAt - st.since`, `end - start`): a span too. */
-const STAMP = String.raw`[\w.[\]]*(?:[a-z]At|\bt\d|\bstarted|\bsince|\bend|\bended|\bstart)\]?`
+const STAMP = String.raw`[\w.[\]]*(?:[a-z]At|[a-z]AtMs|\bt\d|\bstarted|\bsince|\bend|\bended|\bstart)\]?`
 const STAMP_DELTA = new RegExp(String.raw`(?:^|[\s(])${STAMP}\s*-\s*${STAMP}\b`)
 /** A name the code under test or the test gives a measured span. */
 const SPAN_FIELD = /^(?:ms|elapsed|elapsedMs|took|tookMs|duration|durationMs|waited|waitedMs|wallMs|latencyMs|dt)$/
@@ -89,7 +90,9 @@ export function wallClockBounds(src: string): WallClockBound[] {
   const namesIn = (expr: string) => expr.match(/[A-Za-z_$][\w$]*/g) ?? []
   // A value the test got by running something (`const cap = capWorkMs()`, `await timeIt(...)`) may be a
   // pass timed on this machine; a clock read, Math and Number are not such a run.
-  const RUN_CALL = /(?<![\w.$])(?!(?:Math|Number|String|Date|performance|BigInt|parseInt|parseFloat)\b)[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(/
+  // Only a call whose name says it times something counts (`capWorkMs()`, `timeIt()`, `measure()`):
+  // `const cap = routes(name).length * 500` is still a fixed number.
+  const RUN_CALL = /(?<![\w.$])(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$]*(?:[Tt]ime|Ms\b|[Bb]ase|[Mm]easure|[Tt]ook|[Ee]lapsed|[Bb]ench|[Gg]rowth|[Ss]lower)[\w$]*\(/
   // A stamp: a clock read kept by name (`const t0 = Date.now()`). Two stamps subtracted are a span.
   const stamps = new Set<string>()
   for (const [name, expr] of assigns) {

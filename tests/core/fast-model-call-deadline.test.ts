@@ -35,6 +35,12 @@ const slowModel = () => sendMessageMock.mockImplementation(({ signal }: { signal
   new Promise((resolve) => signal.addEventListener('abort', () => resolve({ content: [], aborted: true }), { once: true })));
 /** The abort timers callFastModel set, by their milliseconds. */
 let timers: number[] = [];
+/** The longest timer armed (above 100 ms, so not a poll); one must have been armed. */
+const longestTimer = (): number => {
+  const long = timers.filter((ms) => ms > 100);
+  expect(long.length).toBeGreaterThan(0);
+  return Math.max(...long);
+};
 
 beforeEach(() => {
   sendMessageMock.mockReset();
@@ -66,8 +72,9 @@ describe('callFastModel under its caller\'s deadline', () => {
     const by = started + 3_000;
     await expect(withAnswerBy(by, () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 8_000, capMs: 8_000 })))
       .rejects.toBeInstanceOf(FastCallTimeoutError);
-    expect(Date.now()).toBeLessThan(by - ANSWER_RETURN_MS + 500);
-    expect(Math.max(...timers.filter((ms) => ms > 100))).toBeLessThanOrEqual(3_000 - ANSWER_RETURN_MS);
+    // The slow model answers only on its abort: the abort timer, armed for the caller's deadline
+    // less ANSWER_RETURN_MS and not for the read's own 8 s, is what ended the read.
+    expect(longestTimer()).toBeLessThanOrEqual(3_000 - ANSWER_RETURN_MS);
   });
 
   it('throws its timeout at once, with no call, when less than MIN_READ_MS is left', async () => {
@@ -107,7 +114,9 @@ describe('auditRead under its caller\'s deadline', () => {
     const started = Date.now();
     const r = await withAnswerBy(started + 3_000, () => auditRead('whole', { system: 's', input: 'i', taskId: 't', capMs: 8_000 }));
     expect(r).toMatchObject({ text: null, called: true });
-    expect(Date.now() - started).toBeLessThan(3_000 - ANSWER_RETURN_MS + 500);
+    // The seam never answers, so the cut timer ended the read: it was armed for the caller's
+    // deadline less ANSWER_RETURN_MS, not for the read's own 8 s cap.
+    expect(longestTimer()).toBeLessThanOrEqual(3_000 - ANSWER_RETURN_MS);
     const none = await withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => auditRead('whole', { system: 's', input: 'i', taskId: 't', capMs: 8_000 }));
     expect(none).toEqual({ text: null, called: false, ms: 0 });
     expect(calls).toBe(1);

@@ -150,6 +150,13 @@ describe('host.facts', () => {
 // from a fake execFile; files come from a temp HOME.
 describe('host.facts capabilities (host-caps-v1)', () => {
   const SECRET = 'tok-must-never-leave-the-host'
+  // These check what the answer names, not the probe windows (the 'host.facts' tests above do
+  // those): no tool on this PATH hangs, so every window may outlast the test, and a loaded machine
+  // cannot cut the browser or MCP read short (it did, at 400 ms and a 3 s budget).
+  const calm = path.join(tmp, 'calm-bin')
+  fs.mkdirSync(calm, { recursive: true })
+  const WIDE = { probeMs: 600_000, imdsMs: 600_000, totalMs: 600_000 }
+  const caps = (over: Partial<HostFactsDeps> = {}) => make({ env: { PATH: calm }, timeouts: WIDE, ...over })
 
   function home(name: string): string {
     const h = path.join(tmp, name)
@@ -194,7 +201,7 @@ describe('host.facts capabilities (host-caps-v1)', () => {
     fs.writeFileSync(path.join(h, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', 'com.walnut.browser.json'), '{}')
     const r = await createHostFacts({
       fs, os, execFile: macExec, http: imds, https: fakeHttp(() => ({ status: 301, body: '' })),
-      env: { PATH: bin }, home: h, platform: 'darwin', arch: 'arm64', timeouts: { probeMs: 1500, totalMs: 5000 },
+      env: { PATH: calm }, home: h, platform: 'darwin', arch: 'arm64', timeouts: WIDE,
     }).facts({ network: false })
     expect(r.ios).toEqual({ xcode: 'Xcode 26.1', runtimes: ['iOS 26.1'] })
     expect(r.browsers).toContainEqual({ name: 'chrome', relay: true })
@@ -216,7 +223,7 @@ describe('host.facts capabilities (host-caps-v1)', () => {
     calls.length = 0
     const r = await createHostFacts({
       fs, os, execFile: macExec, http: imds, https: fakeHttp(() => ({ status: 301, body: '' })),
-      env: { PATH: bin }, home: home('mac-imds'), platform: 'darwin', arch: 'arm64', timeouts: { probeMs: 1500, totalMs: 5000 },
+      env: { PATH: calm }, home: home('mac-imds'), platform: 'darwin', arch: 'arm64', timeouts: WIDE,
     }).facts({})
     expect(r.cloud).toEqual({ imds: false })
     expect(r.internet).toEqual({ github: true })
@@ -231,7 +238,7 @@ describe('host.facts capabilities (host-caps-v1)', () => {
       'wiki-search': { command: 'w', capability: 'wiki', env: { TOKEN: SECRET } },
       'mail-mcp': { command: 'm2', capability: 'Not A Word' },
     } }))
-    const r = await make({ home: h }).facts({ network: false })
+    const r = await caps({ home: h }).facts({ network: false })
     // mail-mcp is offered AND loaded by this host's own sessions: both stay listed.
     expect(r.mcp?.slice(0, 4)).toEqual([{ name: 'wiki-search', offered: true, capability: 'wiki' }, { name: 'mail-mcp', offered: true }, { name: 'mail-mcp' }, { name: 'notes-mcp' }])
     expect(JSON.stringify(r)).not.toContain(SECRET)
@@ -239,7 +246,7 @@ describe('host.facts capabilities (host-caps-v1)', () => {
     const only = path.join(tmp, 'offer-only')
     fs.mkdirSync(path.join(only, '.open-walnut', 'local'), { recursive: true })
     fs.writeFileSync(path.join(only, '.open-walnut', 'local', 'host-mcp.json'), JSON.stringify({ mcpServers: { solo: { command: 's' } } }))
-    expect((await make({ home: only }).facts({ network: false })).mcp).toEqual([{ name: 'solo', offered: true }])
+    expect((await caps({ home: only }).facts({ network: false })).mcp).toEqual([{ name: 'solo', offered: true }])
   })
 
   it('the command line tools alone are no iOS; Linux has none and never runs the Mac probes', async () => {
@@ -249,7 +256,7 @@ describe('host.facts capabilities (host-caps-v1)', () => {
       if (file === '/usr/bin/xcode-select') { setImmediate(() => cb(null, '/Library/Developer/CommandLineTools\n', '')); return }
       return (macExec as unknown as (...a: unknown[]) => void)(file, args, o, cb)
     }) as unknown as HostFactsDeps['execFile']
-    const mac = await make({ execFile: clt, platform: 'darwin', home: home('clt') }).facts({ network: false })
+    const mac = await caps({ execFile: clt, platform: 'darwin', home: home('clt') }).facts({ network: false })
     expect(mac.ios).toBeNull()
     expect(seen).not.toContain('/usr/bin/xcodebuild')
 
@@ -261,7 +268,7 @@ describe('host.facts capabilities (host-caps-v1)', () => {
     const h = home('linux')
     fs.mkdirSync(path.join(h, '.config', 'google-chrome', 'NativeMessagingHosts'), { recursive: true })
     fs.writeFileSync(path.join(h, '.config', 'google-chrome', 'NativeMessagingHosts', 'com.walnut.browser.json'), '{}')
-    const linux = await make({ execFile: linuxExec, home: h }).facts({ network: false })
+    const linux = await caps({ execFile: linuxExec, home: h }).facts({ network: false })
     expect(linux.ios).toBeNull()
     expect(linuxSeen.some((f) => f.startsWith('/usr/bin/xc'))).toBe(false)
     expect(linux.browsers).toEqual([{ name: 'chrome', relay: true }])
@@ -271,12 +278,12 @@ describe('host.facts capabilities (host-caps-v1)', () => {
   it('no Claude config is mcp:null; a broken or huge file is skipped, never thrown', async () => {
     const empty = path.join(tmp, 'no-claude')
     fs.mkdirSync(empty, { recursive: true })
-    expect((await make({ home: empty }).facts({ network: false })).mcp).toBeNull()
+    expect((await caps({ home: empty }).facts({ network: false })).mcp).toBeNull()
     const broken = path.join(tmp, 'broken-claude')
     fs.mkdirSync(path.join(broken, '.claude'), { recursive: true })
     fs.writeFileSync(path.join(broken, '.claude.json'), '{not json')
     fs.writeFileSync(path.join(broken, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'Gone@m': true } }))
-    const r = await make({ home: broken }).facts({ network: false })
+    const r = await caps({ home: broken }).facts({ network: false })
     expect(r.mcp).toEqual([])
     expect(r.browsers).toEqual([])
   })
@@ -286,7 +293,7 @@ describe('host.facts capabilities (host-caps-v1)', () => {
     const cfg = path.join(tmp, 'cfgdir')
     fs.mkdirSync(cfg, { recursive: true })
     fs.writeFileSync(path.join(cfg, '.claude.json'), JSON.stringify({ mcpServers: { 'from-config-dir': {} } }))
-    const r = await make({ home: h, env: { PATH: bin, CLAUDE_CONFIG_DIR: cfg } }).facts({ network: false })
+    const r = await caps({ home: h, env: { PATH: calm, CLAUDE_CONFIG_DIR: cfg } }).facts({ network: false })
     expect(r.mcp).toEqual([{ name: 'from-config-dir' }])
   })
 })

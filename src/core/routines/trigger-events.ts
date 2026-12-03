@@ -800,12 +800,15 @@ function checkedSeenBefore(e: TriggerCheckedEvent): boolean {
   return false;
 }
 
+/** What the sink is still handling (a fire only up to its lane: fireLaneBusy follows it there). */
+const inFlight = new Set<Promise<void>>();
+
 /**
  * The registered sink. Synchronous by signature (the socket handler must not
  * await) and swallowing by contract.
  */
 export function handleTriggerEvent(host: string, event: TriggerEvent): void {
-  void (async () => {
+  const handling = (async () => {
     if (event.type === 'trigger.checked') {
       // A replay may carry a newly armed schedule for the same completed check.
       if (!event.replay && checkedSeenBefore(event)) return;
@@ -819,4 +822,14 @@ export function handleTriggerEvent(host: string, event: TriggerEvent): void {
       error: err instanceof Error ? err.message : String(err),
     });
   });
+  inFlight.add(handling);
+  void handling.finally(() => inFlight.delete(handling));
+}
+
+/**
+ * Resolves once every event handed to the sink so far is handled. The socket handler never waits
+ * on it; a test does, instead of sleeping a while and hoping the store has caught up.
+ */
+export async function triggerEventsHandled(): Promise<void> {
+  while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
 }

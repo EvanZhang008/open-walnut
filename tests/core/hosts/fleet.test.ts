@@ -41,6 +41,20 @@ vi.mock('../../../src/core/usage/cost-report.js', () => ({
 vi.mock('../../../src/core/usage/collection.js', () => ({
   responseUsageStore: () => ({ rollup: {}, database: {}, timezone: 'America/Los_Angeles' }),
 }))
+// A host's profile probe writes in the background, after the read that started it returned: counted,
+// so no test ends with one still to land in the next test's emptied home (2026-12-02, a loaded run:
+// the previous test's probe wrote devbox's profile just after this file's beforeEach removed it).
+const probeWrites = vi.hoisted(() => ({ running: 0 }))
+vi.mock('../../../src/core/hosts/host-profile.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/hosts/host-profile.js')>()
+  return {
+    ...real,
+    recordProbedFacts: async (...a: Parameters<typeof real.recordProbedFacts>) => {
+      probeWrites.running++
+      try { return await real.recordProbedFacts(...a) } finally { probeWrites.running-- }
+    },
+  }
+})
 // Each host is its own machine here (one machine, one host: usage-machines.ts).
 vi.mock('../../../src/core/usage/usage-machines.js', () => ({ usageMachines: async () => ({ machineOf: (host: string) => host }) }))
 
@@ -56,7 +70,7 @@ import { judgeHost, type HostLoadView } from '../../../src/core/hosts/host-loads
 import { readHostProfile } from '../../../src/core/hosts/host-profile.js'
 import { cachedFleet, fleetRefreshIdle, readHostsOnConnect, startFleetRefresh, __setFleetRefreshDeadlinesForTesting } from '../../../src/core/hosts/fleet-refresh.js'
 import { flushFleetCacheNow, __resetFleetCacheForTesting } from '../../../src/core/hosts/fleet-cache.js'
-import { withTimersStopped } from '../../helpers/wall-clock-cures.js'
+import { eventually, withTimersStopped } from '../../helpers/wall-clock-cures.js'
 
 const NOW = Date.now()
 function vitalsReply(running: number) {
@@ -111,7 +125,14 @@ beforeEach(async () => {
     ['__local__', [local.conn]], ['devbox', [dev.conn]], ['slowbox', [slow.conn]], ['oldbox', [old.conn]],
   ]) as never)
 })
-afterEach(() => { __setFleetConnectionsForTesting(null); __setFleetLoadsForTesting(null) })
+afterEach(async () => {
+  // A probe answered just now begins its write on the next turn: let it begin, then land.
+  await new Promise((r) => setImmediate(r))
+  await eventually('the profile probes to land', () => probeWrites.running === 0)
+  __setFleetConnectionsForTesting(null); __setFleetLoadsForTesting(null)
+})
+/** A wait for a step that must come (a clock refresh, a probe's write): the test's own timeout bounds it. */
+const until = (what: string, ready: () => unknown) => eventually(what, ready, undefined, 10)
 
 it('a host connection reads missing facts and reconsiders clocks without opening Fleet', async () => {
   let connected!: (host: string) => void
@@ -119,7 +140,7 @@ it('a host connection reads missing facts and reconsiders clocks without opening
   const off = readHostsOnConnect(cb => { connected = cb; return () => {} })
   try {
     connected('devbox')
-    await vi.waitFor(() => expect(clockRefresh).toHaveBeenCalled())
+    await until('a clock refresh', () => clockRefresh.mock.calls.length > 0)
     await fleetRefreshIdle()
     expect(dev.sends.some(s => s.cmd === 'host.vitals')).toBe(true)
     expect(dev.sends.some(s => s.cmd === 'host.facts')).toBe(true)
@@ -132,7 +153,7 @@ it('a host connection reads missing facts and reconsiders clocks without opening
 it('a completed host read reconsiders clocks that connected before capability facts arrived', async () => {
   await startFleetRefresh(['devbox'])
   await fleetRefreshIdle()
-  await vi.waitFor(() => expect(clockRefresh).toHaveBeenCalled())
+  await until('a clock refresh', () => clockRefresh.mock.calls.length > 0)
 })
 
 it('reconsiders clocks again when the profile arrives after the vitals push', async () => {
@@ -142,11 +163,12 @@ it('reconsiders clocks again when the profile arrives after the vitals push', as
   __setFleetConnectionsForTesting(() => new Map([['devbox', [dev.conn]]]) as never)
   await startFleetRefresh(['devbox'])
   await fleetRefreshIdle()
-  await vi.waitFor(() => expect(clockRefresh).toHaveBeenCalled())
+  await until('a clock refresh', () => clockRefresh.mock.calls.length > 0)
   expect((await readHostProfile('devbox')).probed).toBeUndefined()
   clockRefresh.mockClear()
   answerFacts(facts)
-  await vi.waitFor(() => expect(clockRefresh).toHaveBeenCalledTimes(1))
+  await until('the clock refresh the profile brings', () => clockRefresh.mock.calls.length > 0)
+  expect(clockRefresh).toHaveBeenCalledTimes(1)
   expect((await readHostProfile('devbox')).probed?.home).toBe('/home/dev')
 })
 
@@ -185,7 +207,7 @@ describe('listFleet', () => {
 
   it('probes a host with no profile once per daemon instance, in the background', async () => {
     await listFleet()
-    await vi.waitFor(async () => expect((await readHostProfile('devbox')).probed?.os.prettyName).toBe('Ubuntu 24.04'))
+    await until('the probe to write the profile', async () => (await readHostProfile('devbox')).probed?.os.prettyName === 'Ubuntu 24.04')
     await listFleet()
     expect(dev.sends.filter((s) => s.cmd === 'host.facts')).toHaveLength(1)
     expect(old.sends.filter((s) => s.cmd === 'host.facts')).toHaveLength(0) // no capability, no probe
@@ -207,7 +229,8 @@ describe('listFleet', () => {
       const before = (await listFleet()).find((h) => h.host === 'devbox')!
       expect(before.capabilities.unknown).toContain('mcp')
       expect(before.capabilities.tags).toContain('gpu')
-      await vi.waitFor(async () => expect((await readHostProfile('devbox')).probed?.mcp).toEqual([{ name: 'docs-mcp' }]))
+      await until('the probe to write what the daemon can do', async () => (await readHostProfile('devbox')).probed?.mcp?.[0]?.name === 'docs-mcp')
+      expect((await readHostProfile('devbox')).probed?.mcp).toEqual([{ name: 'docs-mcp' }])
       const after = (await listFleet()).find((h) => h.host === 'devbox')!
       expect(after.capabilities.tags).toEqual(expect.arrayContaining(['linux', 'gpu', 'mcp:docs-mcp']))
       expect(after.capabilities.unknown).not.toContain('mcp')
@@ -269,7 +292,8 @@ describe('the spend', () => {
       vi.setSystemTime(Date.now() + 31 * 60_000)
       await restart()
       await listFleet()
-      await vi.waitFor(() => expect(costCalls).toHaveLength(2))
+      await until('the spend to be read again', () => costCalls.length >= 2)
+      expect(costCalls).toHaveLength(2)
     } finally { vi.useRealTimers() }
   }, 20_000)
 

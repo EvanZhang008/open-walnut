@@ -220,7 +220,8 @@ describe('a host replica (no cloud mode, no bridge): a file of the Mac\'s surviv
     later(400, { route: { kind: 'alone', why: 'mac-away' }, dropRecent: false })
     const r = await get(FILE)
     expect(r.code).toBe('needs_leader')
-    expect(r.ms).toBeLessThan(DEADLINE_MS - 1_000)
+    // The wait ended because the drop stopped being recent, not by its deadline (the log names which).
+    expect(state.logs.filter((l) => l.msg.includes('stopped waiting')).map((l) => l.data?.end)).toEqual(['not-recent'])
   })
 
   it.each([

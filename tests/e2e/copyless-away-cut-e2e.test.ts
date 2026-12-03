@@ -152,6 +152,15 @@ describe.skipIf(!BUN)('a host\'s one service without a copy, its leader cut off 
         expect(said(x.r), JSON.stringify(x)).toContain(NO_COPY)
         expect(said(x.r), JSON.stringify(x)).not.toContain('no answer came back')
       }
+      // A read relayed into the silence fell to the service when its FIRST attempt ended (an attempt
+      // lasts the hub timeout, relayAttemptMs), never after a second one or the CLI's whole wait:
+      // the daemon's line for each such fall names the attempts it took.
+      const FELL = 'gateway: the leader did not answer a read; this host\'s service answers it'
+      const fell = await waitFor(() => {
+        const got = logSince(c, from).filter((l) => l.op === 'task_get' && l.msg === FELL)
+        return got.length ? got : null
+      }, 30_000, 'the daemon\'s line for a read that fell to the service')
+      expect(fell.map((l) => l.attempts), JSON.stringify(fell)).toEqual(fell.map(() => 1))
       // From the flip on (the quiet window past the last beat), every read errs at once: the daemon
       // hands it to the service on its first look, never relaying it into the silence first.
       const late = reads.filter((x) => x.at >= WINDOWS.quietMs + 1_000)

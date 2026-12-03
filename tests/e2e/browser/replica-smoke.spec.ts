@@ -17,7 +17,7 @@
 import path from 'node:path'
 import Database from '../../../src/lib/sqlite.js'
 import { test, expect, type Page } from '@playwright/test'
-import { startReplicaCluster, WINDOWS, type ReplicaCluster } from '../../helpers/replica-cluster.js'
+import { startReplicaCluster, type ReplicaCluster } from '../../helpers/replica-cluster.js'
 import { startFakeTunnel, type FakeTunnel } from './replica-tunnel.js'
 import { openListProject } from './todo-panel-helpers'
 import { leadForPage, openSessionBoard, showCustomBoard } from './board-view-helpers'
@@ -40,6 +40,22 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const row = (page: Page, title: string) => page.locator('.todo-panel .todo-panel-item')
   .filter({ has: page.locator('.todo-item-title', { hasText: new RegExp(`^\\s*${escapeRe(title)}\\s*$`) }) }).first()
 
+/**
+ * The why of every `replica:presence` frame saying the Mac is away, on any socket the page opens
+ * (a socket spliced to the Mac is closed 4001; the next one is the replica's, which tells it at once).
+ */
+function watchAwayVerdicts(page: Page): string[] {
+  const whys: string[] = []
+  page.on('websocket', (ws) => ws.on('framereceived', (f) => {
+    if (typeof f.payload !== 'string' || !f.payload.includes('"replica:presence"')) return
+    try {
+      const m = JSON.parse(f.payload) as { type?: string; name?: string; data?: { answers?: boolean; why?: unknown } }
+      if (m.type === 'event' && m.name === 'replica:presence' && m.data?.answers === false) whys.push(String(m.data.why))
+    } catch { /* not a frame of ours */ }
+  }))
+  return whys
+}
+
 test.beforeAll(async () => {
   test.setTimeout(900_000)
   cluster = await startReplicaCluster({ twin: 'source' })
@@ -59,6 +75,7 @@ test('a host replica: sign in through it, read away, an away complete kept on th
   const c = cluster!
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  const awayWhys = watchAwayVerdicts(page)
   const tunnelUrl = `http://127.0.0.1:${tunnel!.port}`
   // The Board tab is a lead's: "Release plan" gets an open subtask in this page's task list only
   // (the cluster's seed gives it none, and a Board of its own no longer brings the tab).
@@ -78,10 +95,13 @@ test('a host replica: sign in through it, read away, an away complete kept on th
   await expect.poll(devices, { timeout: 60_000 }).toBeGreaterThan(before)
   await page.evaluate(() => { (window as unknown as { __replicaMarker?: string }).__replicaMarker = 'kept' })
 
-  const t0 = Date.now()
   c.sleepMac()
-  await expect(page.getByTestId('away-line')).toBeVisible({ timeout: WINDOWS.quietMs + 5_000 })
-  expect(Date.now() - t0).toBeLessThan(WINDOWS.quietMs + 5_000)
+  // Which verdict, not how fast: the line comes by itself (no reload: the marker, checked at the end)
+  // from the replica's quiet rule, `mac-away` (the Mac not heard for the cluster's quiet window; presence.ts),
+  // told on the page's socket. The wait is for a line that must come; the test's timeout catches a hang.
+  await expect(page.getByTestId('away-line')).toBeVisible({ timeout: 0 })
+  await expect.poll(() => awayWhys.length, { timeout: 0 }).toBeGreaterThan(0)
+  expect(awayWhys, 'the replica judged the Mac away by its quiet window').toContain('mac-away')
   await expect(page.getByTestId('away-line')).toContainText('Your Mac is away. This is the copy on devbox')
   await expect(row(page, 'Release plan')).toBeVisible()
   await expect(row(page, 'Fix the flaky build \u00e9t\u00e9')).toBeVisible()

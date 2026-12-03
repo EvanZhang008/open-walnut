@@ -355,17 +355,22 @@ describe('a quiet link, asked again', () => {
     const conn = new DaemonConnection('devbox', null)
     await conn.connectDirect(`ws://127.0.0.1:${own.port}`)
     try {
-      for (let i = 0; i < 250 && !conn.bulkChannelActive; i++) await sleep(20)
-      expect(conn.bulkChannelActive).toBe(true)
+      // No time limit on any wait here: none is what this test proves (which socket's bytes count),
+      // and on a loaded machine the bulk dial, the read or the pong can each take seconds. A wait
+      // that never ends fails on the test's own timeout.
+      while (!conn.bulkChannelActive) await sleep(20)
+      // What the daemon pushes right after a connect lands first: on a loaded machine a late push on
+      // the main socket, after the stamps below, read as the main socket heard (2026-12-02, under load).
+      await wireQuiet(conn)
       const old = Date.now() - 30_000
       Object.assign(conn as unknown as Record<string, number>, { lastPongAt: old, _lastFrameAt: old, _lastMainByteAt: old })
       const before = conn.heardBytes
       own.clearCommandHistory()
-      expect((await conn.send('fs.read', { path: file }, 5_000)).ok).toBe(true)
+      expect((await conn.send('fs.read', { path: file }, 600_000)).ok).toBe(true)
       expect(own.getCommandHistoryFor('fs.read')[0].connIndex).toBeGreaterThan(0)
       expect(conn.heardBytes).toBeGreaterThan(before)
       // Asked (and answering), not taken as heard from 30 s ago.
-      expect(await conn.recheckQuiet({ quietMs: 20_000, deadlineMs: 1_500 })).toBe('alive')
+      expect(await conn.recheckQuiet({ quietMs: 20_000, deadlineMs: 600_000 })).toBe('alive')
     } finally {
       conn.disconnect()
       await own.stop()

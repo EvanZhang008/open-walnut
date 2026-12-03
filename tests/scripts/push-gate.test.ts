@@ -83,7 +83,14 @@ function gate(r: string, stdin: string, env: Record<string, string> = {}) {
 
 const line = (sha: string, remote: string, ref = 'refs/heads/main') => `refs/heads/main ${sha} ${ref} ${remote}\n`
 
-afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }) })
+// Nearly every test here runs the gate with spawnSync, and back-to-back sync tests never let the
+// worker's event loop turn: past a minute of them (this file takes one idle, three on a busy machine)
+// vitest's own report to the main process timed out ("Timeout calling onTaskUpdate"). One turn after
+// each test answers it (as in tests/scripts/ios-fleet-test.test.ts).
+afterEach(async () => {
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true })
+  await new Promise((r) => setTimeout(r, 0))
+})
 
 describe('push-gate.sh', () => {
   it('does nothing while it is off, and when one push turns it off', () => {

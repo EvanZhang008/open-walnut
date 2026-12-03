@@ -22,9 +22,12 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { watchTimers } from '../helpers/wall-clock-cures.js'
 
-// `card`: the card check's first read waits on it until the test lets it go (null: no wait).
-const slow = vi.hoisted(() => ({ checks: 0, card: null as Promise<void> | null }))
+// `meet`: the card check and the summaries check each wait there until both have come (null: no
+// wait), so they end only if they run side by side. `card`: the card check's first read waits on it
+// until the test lets it go (null: no wait).
+const slow = vi.hoisted(() => ({ meet: null as ((who: string) => Promise<void>) | null, card: null as Promise<void> | null }))
 const wait = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms) })
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-stop-budget'))
@@ -32,11 +35,11 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 // Each check as it is, after a wait: what a slow store costs it.
 vi.mock('../../src/core/org/reply-card-stop.js', async (original) => {
   const real = await original<typeof import('../../src/core/org/reply-card-stop.js')>()
-  return { ...real, cardLinesAtStop: async (...a: Parameters<typeof real.cardLinesAtStop>) => { if (slow.checks) await wait(slow.checks); return real.cardLinesAtStop(...a) } }
+  return { ...real, cardLinesAtStop: async (...a: Parameters<typeof real.cardLinesAtStop>) => { if (slow.meet) await slow.meet('cards'); return real.cardLinesAtStop(...a) } }
 })
 vi.mock('../../src/core/org/thread-summary-stop.js', async (original) => {
   const real = await original<typeof import('../../src/core/org/thread-summary-stop.js')>()
-  return { ...real, staleSummariesAtStop: async (...a: Parameters<typeof real.staleSummariesAtStop>) => { if (slow.checks) await wait(slow.checks); return real.staleSummariesAtStop(...a) } }
+  return { ...real, staleSummariesAtStop: async (...a: Parameters<typeof real.staleSummariesAtStop>) => { if (slow.meet) await slow.meet('summaries'); return real.staleSummariesAtStop(...a) } }
 })
 // The card check's first read, inside its own three seconds.
 vi.mock('../../src/core/org/reply-card-switch.js', async (original) => {
@@ -76,6 +79,9 @@ async function stop(tail: string): Promise<{ took: number; decision?: string; re
   const out = (r as { result: { decision?: string; reason?: string } }).result
   return { took, decision: out.decision, reason: out.reason ?? '' }
 }
+/** The card check's own give-up (reply-card-stop.ts CHECK_MS) and the deadline over all the stop checks (api-v1.ts STOP_CHECKS_MS). */
+const CARD_GIVE_UP_MS = 3_000
+const ALL_CHECKS_MS = 4_000
 const fresh = () => { resetStopNudges(); resetCardNudges(); resetHeldCards() }
 
 beforeAll(async () => {
@@ -105,8 +111,11 @@ beforeAll(async () => {
   rq = (await createSessionRequest({ fromSessionId: ASKER, toSessionId: SID, toTaskId: taskId, text: 'Is the orchard measured yet?' })).id
   const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_kept_by_walnut: true, threads_reply_tag: true } }) })
   expect(put.status).toBe(200)
-  await vi.waitFor(() => { expect(threadsKeptNow()).toBe(true); expect(replyTagNow()).toBe(true) }, { timeout: 5000 })
-}, 30_000)
+  // A poll for a switch that must turn on, not a claim about its speed: it may take the hook's time.
+  await vi.waitFor(() => { expect(threadsKeptNow()).toBe(true); expect(replyTagNow()).toBe(true) }, { timeout: 100_000 })
+  // Setup only (a real server start and its stores), never what a case here times: on a machine with
+  // every CPU busy it ran past 30 s, so it gets the time a start takes there.
+}, 120_000)
 
 afterAll(async () => {
   delete process.env.WALNUT_THREAD_JOIN_SECS
@@ -126,17 +135,21 @@ describe('the card line check never costs the Stop hook its other checks', () =>
 
   it('a slow card check and a slow summaries check take one check\'s time, not the sum', async () => {
     fresh()
-    slow.checks = 1500
+    // Each check waits until the other has started: side by side, both go on at once; one after the
+    // other, the first never goes on, its three seconds run out, and its card line is missing below.
+    const came = new Set<string>()
+    let bothCame = () => {}
+    const both = new Promise<void>((r) => { bothCame = r })
+    slow.meet = async (who) => { came.add(who); if (came.size === 2) bothCame(); await both }
     try {
       const out = await stop('x')
-      // Both waited their 1.5 s: one after the other is 3 s and more.
-      expect(out.took).toBeGreaterThanOrEqual(slow.checks - 50)
-      expect(out.took).toBeLessThan(2 * slow.checks - 500)
+      expect([...came].sort(), 'both checks were asked').toEqual(['cards', 'summaries'])
       expect(out.decision).toBe('block')
       expect(out.reason).toContain(rq)
       expect(out.reason).toContain(cardTagLine(FENCE))
     } finally {
-      slow.checks = 0
+      slow.meet = null
+      bothCame()
     }
   })
 
@@ -164,10 +177,17 @@ describe('the card line check never costs the Stop hook its other checks', () =>
     // The card check does not end until the stop has answered: only its three-second give-up can let the answer go.
     let letGo = () => {}
     slow.card = new Promise<void>((r) => { letGo = r })
+    const giveUp = watchTimers(CARD_GIVE_UP_MS)
+    const allChecks = watchTimers(ALL_CHECKS_MS)
     try {
-      const out = await stop('x')
-      // It waited out its three seconds (the give-up, not an early skip).
+      const out = await stop('x').finally(() => { allChecks.stop(); giveUp.stop() })
+      // It waited out its three seconds (the give-up, not an early skip), and that give-up is what
+      // ended it: its own three-second timer ran out, the deadline over all the checks did not, so
+      // the answer left with a second of the hook's five to spare whatever the machine's load.
       expect(out.took).toBeGreaterThanOrEqual(2900)
+      expect(giveUp.fired(), 'the card check gave up on its own three seconds').toBeGreaterThanOrEqual(1)
+      expect(allChecks.armed(), 'the stop checks ran under their deadline').toBeGreaterThanOrEqual(1)
+      expect(allChecks.fired(), 'no check ran into the deadline over them all').toBe(0)
       expect(out.decision).toBe('block')
       expect(out.reason).toContain(rq)
       expect(out.reason).not.toContain('card line')

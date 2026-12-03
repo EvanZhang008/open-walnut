@@ -29,6 +29,7 @@ import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
 import { holderLeaseMs, witnessHoldMs } from '../../../../src/core/leader/permit/rules.js'
+import { eventually } from '../../../helpers/wall-clock-cures.js'
 
 let root = ''
 let settings: LeaderSwitchSettings & { witnesses: LocalWitnessPlace[] }
@@ -56,7 +57,15 @@ afterEach(async () => {
   vi.unstubAllEnvs()
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
-  await removeTree(root)
+  // A watch's stop() does not wait for the round it is in: that round can still write one file into the standby
+  // (a switch file recreates its folder) while the tree goes, and the removal meets ENOTEMPTY (2026-12-02, a loaded
+  // run). The round writes nothing after it ends: remove again until nothing comes back.
+  for (;;) {
+    try { await removeTree(root); break } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw err
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  }
 })
 
 const start = async (id: string, more: Partial<Parameters<typeof startPermitRuntime>[0]> = {}) => {
@@ -65,13 +74,11 @@ const start = async (id: string, more: Partial<Parameters<typeof startPermitRunt
   return r
 }
 
-const until = async (what: string, fn: () => boolean | Promise<boolean>, ms = 15_000, show?: () => unknown) => {
-  const end = Date.now() + ms
-  while (!(await fn())) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}${show ? `: ${JSON.stringify(show())}` : ''}`)
-    await new Promise((r) => setTimeout(r, 50))
-  }
-}
+/**
+ * Every wait here is for a step that must come (a lease running out, a grant, a round of a watch): the test's own
+ * timeout bounds it, never a span of wall clock (a 20 s one ran out at random on a busy machine, 2026-12-02).
+ */
+const until = (what: string, fn: () => boolean | Promise<boolean>, show?: () => unknown) => eventually(what, fn, show)
 
 /** A holder that leads and then stops renewing, as a killed server does (no release). */
 async function crashedLeader(id: string, progress?: { seq: number; writtenAt: number }): Promise<PermitRecord> {
@@ -122,7 +129,7 @@ describe('progress stamps', () => {
     settings = rest as typeof settings
     const a = await start('machine-a')
     // Renews that would have carried stamps: three of them, then the home has none.
-    await until('three renews', () => readMayAct(home('machine-a')).filter((l) => l.event === 'lease').length >= 3, 15_000)
+    await until('three renews', () => readMayAct(home('machine-a')).filter((l) => l.event === 'lease').length >= 3)
     expect(a.mayAct()).toBe(true)
     expect(fs.existsSync(progressFile(home('machine-a')))).toBe(false)
   })
@@ -130,7 +137,7 @@ describe('progress stamps', () => {
   it('continue above the last holder\'s: one sequence for the Walnut', async () => {
     const rec = await crashedLeader('machine-a', { seq: 500, writtenAt: Date.now() })
     const b = await start('machine-b', { commitHandover: rec.number, commitKind: 'takeover' })
-    await until('the takeover to lead', () => b.mayAct(), 15_000)
+    await until('the takeover to lead', () => b.mayAct())
     await until('a stamp in the new home', () => !!readProgress(home('machine-b')))
     expect(readProgress(home('machine-b'))!.seq).toBeGreaterThan(500)
   })
@@ -230,7 +237,7 @@ describe('the takeover\'s grant (commit kind takeover)', () => {
     const b = await start('machine-b', { commitHandover: rec.number, commitKind: 'takeover' })
     expect(b.decision.kind).toBe('waiting')
     expect(b.mayAct()).toBe(false)
-    await until('the takeover to lead', () => b.mayAct(), 15_000)
+    await until('the takeover to lead', () => b.mayAct())
     // Not before the old record's hold at the witnesses ended (it was taken after \`before\`).
     await until('its may-act line', () => readMayAct(home('machine-b')).some((l) => l.mayAct && l.event === 'lease'))
     const first = readMayAct(home('machine-b')).find((l) => l.mayAct && l.event === 'lease')!
@@ -249,7 +256,7 @@ describe('the takeover\'s grant (commit kind takeover)', () => {
     part.client.stop('split')
     // From here w3 (the old leader's own witness) is out of reach: w1 and w2 answer, on two records.
     const b = await start('machine-b', { commitHandover: rec.number, commitKind: 'takeover', net: { placeOf: (id) => (id === 'w3' ? undefined : place(id)) } })
-    await until('the takeover to lead on w1 and w2', () => b.mayAct(), 15_000, () => b.status())
+    await until('the takeover to lead on w1 and w2', () => b.mayAct(), () => b.status())
     expect(b.mayAct()).toBe(true)
   }, 30_000)
 
@@ -266,7 +273,7 @@ describe('the takeover\'s grant (commit kind takeover)', () => {
     forgetLocalWitnesses([place('w2')!.dir])
     const reopened = Date.now()
     const b = await start('machine-b', { commitHandover: rec.number, commitKind: 'takeover', net: { placeOf: (id) => (id === 'w3' ? undefined : place(id)) } })
-    await until('the takeover to lead on w1 and w2', () => b.mayAct(), 20_000, () => b.status())
+    await until('the takeover to lead on w1 and w2', () => b.mayAct(), () => b.status())
     await until('its may-act line', () => readMayAct(home('machine-b')).some((l) => l.mayAct && l.event === 'lease'))
     const first = readMayAct(home('machine-b')).find((l) => l.mayAct && l.event === 'lease')!
     expect(first.t - reopened).toBeGreaterThanOrEqual(witnessHoldMs(params))
@@ -293,7 +300,7 @@ describe('the takeover\'s grant (commit kind takeover)', () => {
       if (!a.mayAct()) aStopped = true
       held = (await a.readWitnesses()).standing
       return !!held && held.holder === 'machine-a' && held.number >= taken + 3
-    }, 20_000, () => held)
+    }, () => held)
     expect({ bActed, aStopped }).toEqual({ bActed: false, aStopped: false })
     expect(readMayAct(home('machine-b')).some((l) => l.mayAct)).toBe(false)
   }, 30_000)
@@ -320,13 +327,15 @@ describe('the old leader learns it was taken over', () => {
     const a = await start('machine-a', { settings: { ...settings, witnesses: links }, onSuperseded: ({ leader }) => calls.push(leader) })
     expect(a.mayAct()).toBe(true)
     for (const l of links) fs.renameSync(l.dir, `${l.dir}.off`)
-    await until('the lease to run out', () => !a.mayAct(), 10_000)
+    await until('the lease to run out', () => !a.mayAct())
     // machine-b takes over once a's record ran out at the witnesses.
     const h = openPermitClient('machine-b', settings.witnesses, params)
-    await until('the takeover grant', async () => (await proposeAndWait(h, (c) => c.requestGrant()))?.outcome === 'chosen', 20_000)
+    // Each ask waits until a majority answered (as crashedLeader's): a refusal while the old record holds ends it at
+    // once, and a process stalled past the default 3 s does not read a grant the witnesses took as still open.
+    await until('the takeover grant', async () => (await proposeAndWait(h, (c) => c.requestGrant(), 30_000))?.outcome === 'chosen')
     expect(calls).toEqual([])
     for (const l of links) fs.renameSync(`${l.dir}.off`, l.dir)
-    await until('the old leader to hear it', () => calls.length > 0, 15_000)
+    await until('the old leader to hear it', () => calls.length > 0)
     expect(calls).toEqual(['machine-b'])
     expect(a.mayAct()).toBe(false)
     expect(a.status().state).toBe('lost')
@@ -367,12 +376,14 @@ describe('the old leader learns it was taken over', () => {
     expect(rt?.decision.kind).toBe('lead')
     o.during?.()
     for (const l of links) fs.renameSync(l.dir, `${l.dir}.off`)
-    await until('the lease to run out', () => !rt!.mayAct(), 10_000)
+    await until('the lease to run out', () => !rt!.mayAct())
     const h = openPermitClient('machine-b', settings.witnesses, params)
-    await until('the takeover grant', async () => (await proposeAndWait(h, (c) => c.requestGrant()))?.outcome === 'chosen', 20_000)
+    // Each ask waits until a majority answered (as crashedLeader's): a refusal while the old record holds ends it at
+    // once, and a process stalled past the default 3 s does not read a grant the witnesses took as still open.
+    await until('the takeover grant', async () => (await proposeAndWait(h, (c) => c.requestGrant(), 30_000))?.outcome === 'chosen')
     h.client.stop('done')
     for (const l of links) fs.renameSync(`${l.dir}.off`, l.dir)
-    await until('the restart', () => events.some((e) => e.startsWith('restart')), 20_000, () => events)
+    await until('the restart', () => events.some((e) => e.startsWith('restart')), () => events)
     return { events, stopped }
   }
   const sid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -454,7 +465,7 @@ describe('the standby\'s watch', () => {
   /** The watch's reads of the witnesses, counted: "nothing more happens" is checked over rounds, not over a clock. */
   let reads = 0
   const read = async (s: LeaderSwitchSettings, me: string) => { reads++; return readForTakeover(s, me) }
-  const moreRounds = async (n = 3) => { const at = reads; await until(`${n} more rounds of the watch`, () => reads >= at + n, 20_000) }
+  const moreRounds = async (n = 3) => { const at = reads; await until(`${n} more rounds of the watch`, () => reads >= at + n) }
 
   it('counts the leader gone for after_s on its own clock, then begins exactly one takeover with a ticket for this machine', async () => {
     const t0 = Date.now()
@@ -467,7 +478,7 @@ describe('the standby\'s watch', () => {
       start: async ({ switchId }) => { started.push(switchId); return { ok: true, pid: 1 } },
     })!
     // Gone first (counting), then started.
-    await until('the takeover to begin', () => { seen.push(watch.status().state); return watch.status().state === 'started' }, 20_000, () => watch.status())
+    await until('the takeover to begin', () => { seen.push(watch.status().state); return watch.status().state === 'started' }, () => watch.status())
     expect(seen).toContain('gone')
     await moreRounds()
     await watch.stop()
@@ -487,9 +498,9 @@ describe('the standby\'s watch', () => {
     expect(b.mayAct()).toBe(true)
     const started: string[] = []
     const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
-    await until('a round', () => watch.status().state === 'off', 15_000, () => watch.status())
+    await until('a round', () => watch.status().state === 'off', () => watch.status())
     await leaderCopied(true)
-    await until('the watch to watch', () => watch.status().state === 'watching', 15_000, () => watch.status())
+    await until('the watch to watch', () => watch.status().state === 'watching', () => watch.status())
     expect(watch.status().why).toMatch(/machine-b still holds the write permission/)
     await moreRounds()
     expect(watch.status().state).toBe('watching')
@@ -590,7 +601,7 @@ describe('the standby\'s watch', () => {
       verify: async () => { entered = true; await held; return { drift: 0 } },
       start: async ({ switchId }) => { started.push(switchId); return { ok: true } },
     })!
-    await until('the round to verify the copy', () => entered, 20_000, () => watch.status())
+    await until('the round to verify the copy', () => entered, () => watch.status())
     const stopping = watch.stop()
     release()
     await stopping
@@ -624,9 +635,9 @@ describe('the standby\'s watch', () => {
       start: async ({ switchId }) => { started.push(switchId); return { ok: true } },
     })!
     // The leader's record ran out: the watch counts (the clock stands at 0, so after_s is never reached yet).
-    await until('the watch to count the gone leader', () => watch.status().state === 'gone', 20_000, () => watch.status())
+    await until('the watch to count the gone leader', () => watch.status().state === 'gone', () => watch.status())
     armed = true
-    await until('a round to be in its read', () => inRead, 20_000, () => watch.status())
+    await until('a round to be in its read', () => inRead, () => watch.status())
     const stopping = watch.stop()
     let stopped = false
     void stopping.then(() => { stopped = true })
@@ -654,7 +665,7 @@ describe('the standby\'s watch', () => {
     const asked: Array<string | null | undefined> = []
     const asWho = async (s: LeaderSwitchSettings, me: string, walnutId?: string | null) => { asked.push(walnutId); return readForTakeover(s, me, walnutId) }
     const watch = startTakeoverWatch({ standbyDir: standby('machine-a'), env: idEnv(), everyMs: 250, now: fast, read: asWho, start: async () => ({ ok: true }) })!
-    await until('a read of the witnesses', () => asked.length > 0, 15_000, () => watch.status())
+    await until('a read of the witnesses', () => asked.length > 0, () => watch.status())
     await watch.stop()
     expect(new Set(asked)).toEqual(new Set([COPY_ID]))
     // The takeover job's own re-check asks as the same Walnut.
@@ -684,12 +695,12 @@ describe('the standby\'s watch', () => {
     await crashedLeader('machine-b', { seq: 9, writtenAt: Date.now() })
     const started: string[] = []
     const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
-    await until('the watch to wait for a person', () => watch.status().state === 'waiting-for-person', 20_000, () => watch.status())
+    await until('the watch to wait for a person', () => watch.status().state === 'waiting-for-person', () => watch.status())
     expect(watch.status().why).toMatch(/up to \d+ s behind, the limit is 600 s.*walnut leader takeover --accept-behind/)
     // A takeover of record 1 that rolled back (a person's, say): the watch gives up on that record.
     fs.mkdirSync(switchFolder(standby('machine-a')), { recursive: true })
     fs.writeFileSync(path.join(switchFolder(standby('machine-a')), 'takeover-x.state.json'), JSON.stringify({ id: 'takeover-x', from: 'machine-b', to: 'machine-a', handover: 1, step: 'rolled-back', rollbackWhy: 'trial failed', takeover: { record: 1 } }))
-    await until('the watch to give up', () => watch.status().state === 'given-up', 20_000, () => watch.status())
+    await until('the watch to give up', () => watch.status().state === 'given-up', () => watch.status())
     expect(started).toEqual([])
     await watch.stop()
   }, 30_000)
@@ -706,7 +717,7 @@ describe('the standby\'s watch', () => {
     state('takeover-n1', 'rolled-back', 'no takeover: no record has a majority among the witnesses that answered (1 of 3)')
     const first: string[] = []
     let watch = watchFor(first)
-    await until('a new takeover', () => first.length > 0, 20_000, () => watch.status())
+    await until('a new takeover', () => first.length > 0, () => watch.status())
     await moreRounds()
     await watch.stop()
     expect(first).toHaveLength(1)
@@ -715,7 +726,7 @@ describe('the standby\'s watch', () => {
     state(first[0]!, 'promote')
     const resumed: string[] = []
     watch = watchFor(resumed)
-    await until('the job started again', () => resumed.length > 0, 20_000, () => watch.status())
+    await until('the job started again', () => resumed.length > 0, () => watch.status())
     await watch.stop()
     expect(resumed[0]).toBe(first[0])
     // Three "not now" on the record: the watch gives up, a person decides.
@@ -723,7 +734,7 @@ describe('the standby\'s watch', () => {
     state('takeover-n3', 'rolled-back', 'no takeover: the witnesses hold record 2 now')
     const after: string[] = []
     watch = watchFor(after)
-    await until('the watch to give up', () => watch.status().state === 'given-up', 20_000, () => watch.status())
+    await until('the watch to give up', () => watch.status().state === 'given-up', () => watch.status())
     await watch.stop()
     expect(after).toEqual([])
     expect(watch.status().why).toMatch(/3 takeovers of record 1 rolled back on their re-check/)
@@ -732,7 +743,7 @@ describe('the standby\'s watch', () => {
     fs.writeFileSync(path.join(folder, `${first[0]}.state.json`), JSON.stringify({ id: first[0], from: 'machine-b', to: 'machine-a', handover: 1, step: 'rolled-back', rollbackWhy: 'the trial server\'s self-check: no', takeover: { record: 1 } }))
     const final: string[] = []
     watch = watchFor(final)
-    await until('the watch to give up on the trial', () => /trial server/.test(watch.status().why ?? ''), 20_000, () => watch.status())
+    await until('the watch to give up on the trial', () => /trial server/.test(watch.status().why ?? ''), () => watch.status())
     await watch.stop()
     expect(final).toEqual([])
   }, 40_000)
@@ -753,7 +764,7 @@ describe('the standby\'s watch', () => {
     const st = JSON.parse(fs.readFileSync(path.join(folder, 'takeover-h1.state.json'), 'utf8')) as { resumes?: unknown }
     expect(st.resumes).toBeUndefined()
     const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start })!
-    await until('the watch to leave it to a person', () => watch.status().state === 'given-up', 20_000, () => watch.status())
+    await until('the watch to leave it to a person', () => watch.status().state === 'given-up', () => watch.status())
     await watch.stop()
     expect(watch.status()).toMatchObject({ switchId: 'takeover-h1', why: expect.stringMatching(/stopped with its new home in place/) })
     expect(started).toEqual([])
@@ -790,7 +801,7 @@ describe('the standby\'s watch', () => {
     writeSwitchClaim(home('machine-a'), 'takeover-old', env)
     const started: string[] = []
     const watch = startTakeoverWatch({ home: home('machine-a'), env, everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
-    await until('the watch to see the claim', () => watch.status().switchId === 'takeover-old', 20_000, () => watch.status())
+    await until('the watch to see the claim', () => watch.status().switchId === 'takeover-old', () => watch.status())
     await moreRounds()
     await watch.stop()
     expect(started).toEqual([])

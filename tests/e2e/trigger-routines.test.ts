@@ -25,7 +25,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { setTriggerDaemonLookupForTest, type TriggerDaemon } from '../../src/core/routines/trigger-daemon.js'
-import { handleTriggerChecked, handleTriggerEvent, handleTriggerFired } from '../../src/core/routines/trigger-events.js'
+import { handleTriggerChecked, handleTriggerEvent, handleTriggerFired, triggerEventsHandled } from '../../src/core/routines/trigger-events.js'
 import { listNotifications } from '../../src/core/notifications/store.js'
 import { MAX_CONSECUTIVE_CHECK_ERRORS } from '../../src/providers/trigger-check-core.js'
 import {
@@ -650,7 +650,8 @@ describe('trigger.checked from the daemon', () => {
     await handleTriggerChecked('__local__', report)
     const before = await jobState(quietJobId)
     for (let i = 0; i < 6; i++) handleTriggerEvent('__local__', { ...report, replay: true, nextRunAtMs: atMs + 700_000 })
-    await settle(100)
+    // All six handled, however busy the machine: the sink answers the socket at once and works after.
+    await triggerEventsHandled()
     const after = await jobState(quietJobId)
     expect(after.enabled).toBe(true)
     expect(after.state.consecutiveErrors).toBe(1)
@@ -676,9 +677,9 @@ describe('trigger.checked from the daemon', () => {
       durationMs: 1, nextRunAtMs: atMs + 600_000, consecutiveErrors: 70, replay: true as const,
     }
     // Go through the same fan-out sink as the production socket, including its short dedup.
-    await handleTriggerEvent('__local__', report)
-    await handleTriggerEvent('__local__', report)
-    await settle(100)
+    handleTriggerEvent('__local__', report)
+    handleTriggerEvent('__local__', report)
+    await triggerEventsHandled()
     const job = await jobState(id)
     expect(job.enabled).toBe(true)
     expect(job.state.consecutiveErrors ?? 0).toBe(0)

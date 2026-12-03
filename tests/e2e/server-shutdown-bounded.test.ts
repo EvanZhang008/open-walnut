@@ -15,9 +15,10 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { SHUTDOWN_BAIL_MS } from '../../src/commands/web.js'
 import { daemonDialsClosed } from '../../src/providers/daemon-dial-gate.js'
 import { getDaemonConnection } from '../../src/providers/daemon-connection.js'
+import { HTTP_DRAIN_GRACE_MS } from '../../src/web/http-close.js'
+import { watchTimers } from '../helpers/wall-clock-cures.js'
 
 const sockets: net.Socket[] = []
 const previousDisableSearch = process.env.WALNUT_DISABLE_SEARCH
@@ -65,15 +66,20 @@ describe('server stop with connections open', () => {
     await new Promise<void>((r) => probe.once('data', () => r()))
     expect(half.destroyed).toBe(false)
 
-    const t0 = Date.now()
-    const stopping = stopServer({ reason: 'SIGTERM' })
+    // The half request never ends by itself (its client never sends the rest): only the server can
+    // end its connection, and a stop that waits for it never ends (the test's own timeout).
+    const halfClosed = new Promise<void>((r) => half.once('close', () => r()))
+    const grace = watchTimers(HTTP_DRAIN_GRACE_MS)
+    const stopping = stopServer({ reason: 'SIGTERM' }).finally(() => grace.stop())
     // From the stop's first step: no link is dialled.
     expect(daemonDialsClosed()).toBe(true)
     await expect(getDaemonConnection('stop-host', { hostname: 'stop-host.invalid' })).rejects.toThrow(/shutting down/)
     await stopping
-    const ms = Date.now() - t0
-    // A stop held by an open connection never ends (60 s here before the fix); a margin for load.
-    expect(ms).toBeLessThan(SHUTDOWN_BAIL_MS - 1_000)
+    // The HTTP close gave the request in flight its drain grace, then cut its connection: the close
+    // is held by an open connection for that grace only (60 s here before the fix), well inside the
+    // bail (SHUTDOWN_BAIL_MS, the shutdown-steps budgets share what it leaves after the grace).
+    await halfClosed
+    expect(grace.fired(), 'the drain grace ran out and cut the request in flight').toBeGreaterThanOrEqual(1)
 
     // The next server in this process dials again.
     const next = await startServer({ port: 0, dev: true })

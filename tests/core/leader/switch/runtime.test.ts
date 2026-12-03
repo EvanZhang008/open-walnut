@@ -15,6 +15,7 @@ import { openPermitClient, proposeAndWait, readStanding } from '../../../../src/
 import { readMayAct, readOpOutcomes, readUnresolvedOps, writeMarker, writePromoted } from '../../../../src/core/leader/switch/records.js'
 import { DEFAULT_PERMIT_PARAMS } from '../../../../src/core/leader/permit/types.js'
 import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
+import { eventually } from '../../../helpers/wall-clock-cures.js'
 
 let root = ''
 let settings: LeaderSwitchSettings & { witnesses: LocalWitnessPlace[] }
@@ -48,13 +49,11 @@ const start = async (id: string, trial = false, more: { lockPath?: string; commi
   return r
 }
 
-const until = async (what: string, fn: () => boolean, ms = 10_000) => {
-  const end = Date.now() + ms
-  while (!fn()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
-    await new Promise((r) => setTimeout(r, 50))
-  }
-}
+/**
+ * Every wait here is for a step that must come (a renew reaching a witness, a lease running out, a sweep): the test's
+ * own timeout bounds it, never a span of wall clock (a 10 s one ran out at random on a busy machine, 2026-12-02).
+ */
+const until = (what: string, fn: () => boolean) => eventually(what, fn)
 
 describe('boot decisions', () => {
   it('the very first leader grants itself and opens its doors', async () => {
@@ -70,7 +69,7 @@ describe('boot decisions', () => {
   it('its status carries each witness\'s renew answer times once a renew was answered, and no field before', async () => {
     const r = await start('machine-a')
     expect(r.status().renewRtt).toBeUndefined()
-    await until('a renew to be answered by every witness', () => (r.status().renewRtt?.length ?? 0) === 3, 15_000)
+    await until('a renew to be answered by every witness', () => (r.status().renewRtt?.length ?? 0) === 3)
     const rtt = r.status().renewRtt!
     expect(rtt.map((x) => x.witness)).toEqual(['w1', 'w2', 'w3'])
     for (const x of rtt) {
@@ -113,7 +112,7 @@ describe('boot decisions', () => {
     expect(outwardDoorsOpen()).toBe(false)
     // The client may act a moment before the loop marks the state (acquire returns after the
     // grant stands): wait for both.
-    await until('the restarted server to lead', () => again.mayAct() && again.status().state === 'leading', 40_000)
+    await until('the restarted server to lead', () => again.mayAct() && again.status().state === 'leading')
   }, 60_000)
 
   it('another machine is refused while one holds the permission', async () => {
@@ -154,13 +153,13 @@ describe('boot decisions', () => {
     expect(r.mayAct()).toBe(true)
     const off = settings.witnesses.slice(1)
     for (const w of off) fs.renameSync(w.dir, `${w.dir}.off`)
-    await until('the permission to run out', () => r.status().state === 'waiting', 15_000)
+    await until('the permission to run out', () => r.status().state === 'waiting')
     expect(r.mayAct()).toBe(false)
     // Well past the record's length: the witnesses that come back hold this machine's last renew, long run out.
     await new Promise((res) => setTimeout(res, 4_000))
     for (const w of off) fs.renameSync(`${w.dir}.off`, w.dir)
     // Its lease first, then the runtime's state (it reads the chosen grant on its next look).
-    await until('the leader to act again', () => r.mayAct() && r.status().state === 'leading', 15_000)
+    await until('the leader to act again', () => r.mayAct() && r.status().state === 'leading')
   }, 40_000)
 
   it('three witnesses left on three different records of this machine (a renew cut part way): it grants itself and leads again', async () => {
@@ -177,12 +176,12 @@ describe('boot decisions', () => {
     off(w2)
     const n2 = numberAt({ ...w2, dir: `${w2.dir}.off` })
     await until('w1 to move past w2', () => numberAt(w1) > n2)
-    await until('the permission to run out', () => r.status().state === 'waiting', 15_000)
+    await until('the permission to run out', () => r.status().state === 'waiting')
     on(w2)
     on(w3)
     // Three answers, three records, all this machine's: no record has a majority.
     expect(new Set([numberAt(w1), numberAt(w2), numberAt(w3)]).size).toBe(3)
-    await until('the leader to act again', () => r.mayAct() && r.status().state === 'leading', 20_000)
+    await until('the leader to act again', () => r.mayAct() && r.status().state === 'leading')
   }, 60_000)
 
   it('different records of which one is another machine\'s: a grant only when that record never stood (else a switch\'s to settle)', async () => {
@@ -354,7 +353,7 @@ describe('a witness that takes none of the leader\'s renewals', () => {
     fs.renameSync(w3.dir, `${w3.dir}.off`)
     const window = lagWindowMsOf(settings.params)
     // A lease without an answer from w3: said once, and once only however long it lasts; not before a lease went by.
-    await until('w3 reported behind', () => told.some((t) => t.startsWith('behind')), 15_000)
+    await until('w3 reported behind', () => told.some((t) => t.startsWith('behind')))
     expect(Date.now() - t0).toBeGreaterThanOrEqual(window)
     expect(told).toEqual(['stale', `behind w3 ${window} no answer`])
     expect(lines.filter((l) => /took none of this leader's renewals for a lease/.test(l.msg)).map((l) => l.data?.witness)).toEqual(['w3'])
@@ -363,7 +362,7 @@ describe('a witness that takes none of the leader\'s renewals', () => {
     await new Promise((res) => setTimeout(res, 4_000))
     expect(told).toHaveLength(2)
     fs.renameSync(`${w3.dir}.off`, w3.dir)
-    await until('w3 back', () => told.includes('back w3'), 15_000)
+    await until('w3 back', () => told.includes('back w3'))
     expect(r.mayAct()).toBe(true)
     const c = openPermitClient('reader', settings.witnesses, settings.params, () => true)
     const read = await readStanding(c)
@@ -381,7 +380,7 @@ describe('a witness that takes none of the leader\'s renewals', () => {
     const r = await start('machine-a', false, { witnessHealth: a.health })
     const w3 = settings.witnesses[2]!
     fs.renameSync(w3.dir, `${w3.dir}.off`)
-    await until('w3 reported behind', () => a.told.some((t) => t.startsWith('behind')), 15_000)
+    await until('w3 reported behind', () => a.told.some((t) => t.startsWith('behind')))
     const h = await r.handover('machine-b')
     expect(h.ok).toBe(true)
     const b = recorder()
@@ -405,14 +404,14 @@ describe('a witness that takes none of the leader\'s renewals', () => {
     const r = await start('machine-a', false, { witnessHealth: health })
     const [, w2, w3] = settings.witnesses
     fs.renameSync(w3!.dir, `${w3!.dir}.off`)
-    await until('w3 reported behind', () => told.some((t) => t.startsWith('behind w3')), 15_000)
+    await until('w3 reported behind', () => told.some((t) => t.startsWith('behind w3')))
     // A second witness down: no renew stands, the lease runs out, the runtime waits.
     fs.renameSync(w2!.dir, `${w2!.dir}.off`)
-    await until('waiting', () => r.status().state === 'waiting', 15_000)
+    await until('waiting', () => r.status().state === 'waiting')
     fs.renameSync(`${w2!.dir}.off`, w2!.dir)
     fs.renameSync(`${w3!.dir}.off`, w3!.dir)
-    await until('leading again', () => r.status().state === 'leading', 30_000)
-    await until('the second lead\'s sweep', () => told.filter((t) => t === 'stale').length === 2, 5_000)
+    await until('leading again', () => r.status().state === 'leading')
+    await until('the second lead\'s sweep', () => told.filter((t) => t === 'stale').length === 2)
     await new Promise((res) => setTimeout(res, 4_000))
     expect(told).toEqual(['stale', `behind w3 ${lagWindowMsOf(settings.params)} no answer`, 'stale'])
     const read = await readStanding(openPermitClient('reader', settings.witnesses, settings.params, () => true))
@@ -424,7 +423,7 @@ describe('a witness that takes none of the leader\'s renewals', () => {
     const first = await start('machine-a', false, { witnessHealth: a.health })
     const w3 = settings.witnesses[2]!
     fs.renameSync(w3.dir, `${w3.dir}.off`)
-    await until('w3 reported behind', () => a.told.some((t) => t.startsWith('behind')), 15_000)
+    await until('w3 reported behind', () => a.told.some((t) => t.startsWith('behind')))
     await first.stop()
     expect(a.told).toEqual(['stale', `behind w3 ${lagWindowMsOf(settings.params)} no answer`])
     forgetLocalWitnesses()

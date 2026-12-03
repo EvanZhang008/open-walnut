@@ -135,7 +135,11 @@ export async function tailLines(file: string, n: number): Promise<string[]> {
 }
 
 /** Boot `cli` once, isolated, and say whether it served /api/v1/instance within `timeoutMs`. */
-export async function smokeBoot(opts: { cli: string; cwd: string; logFile: string; timeoutMs: number; env?: NodeJS.ProcessEnv }): Promise<SmokeResult> {
+export async function smokeBoot(opts: {
+  cli: string; cwd: string; logFile: string; timeoutMs: number; env?: NodeJS.ProcessEnv
+  /** Told the smoke server's pid once it is spawned (tests: which process the stop must end). */
+  onSpawn?: (pid: number) => void
+}): Promise<SmokeResult> {
   const started = Date.now()
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-smoke-'))
   let child: ChildProcess | null = null
@@ -160,6 +164,7 @@ export async function smokeBoot(opts: { cli: string; cwd: string; logFile: strin
       await out.close()
     }
     const c = child
+    if (c.pid) opts.onSpawn?.(c.pid)
     let exit: { code: number | null; signal: string | null } | null = null
     exited = new Promise((resolve) => {
       c.once('exit', (code, sig) => resolve({ code, signal: sig }))
