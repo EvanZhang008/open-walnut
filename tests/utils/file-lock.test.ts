@@ -341,6 +341,35 @@ describe('withFileLock: one holder at a time', () => {
     expect(overlapRounds).toBe(0);
   });
 
+  it('a claim that landed is held even while the lock dir cannot be read (out of file descriptors)', async () => {
+    // The claim (mkdir, rename) needs no descriptor; reading the dir back does. A read-back that
+    // took EMFILE for "not ours" left owner/<token> on the path under a live pid, and every later
+    // locker waited on it until a restart (2026-12-03 review).
+    const emfile = () => Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' });
+    const realReaddir = fsp.readdir.bind(fsp);
+    const spy = vi.spyOn(fsp, 'readdir').mockImplementation((async (p: fs.PathLike, o?: unknown) => {
+      if (String(p).startsWith(lock)) throw emfile();
+      return realReaddir(p, o as never);
+    }) as never);
+    let ran = false;
+    await withFileLock(store, async () => { ran = true; }, { timeoutMs: 300 });
+    spy.mockRestore();
+    expect(ran).toBe(true);
+    expect(leftovers()).toEqual([]);
+    expect(await withFileLock(store, async () => 'next', { timeoutMs: 1_000 })).toBe('next');
+
+    const realReaddirSync = fs.readdirSync.bind(fs);
+    const syncSpy = vi.spyOn(fs, 'readdirSync').mockImplementation(((p: fs.PathLike, o?: unknown) => {
+      if (String(p).startsWith(lock)) throw emfile();
+      return realReaddirSync(p, o as never);
+    }) as never);
+    let ranSync = false;
+    withFileLockSync(store, () => { ranSync = true; });
+    syncSpy.mockRestore();
+    expect(ranSync).toBe(true);
+    expect(leftovers()).toEqual([]);
+  });
+
   it('a claim that landed in a lock its holder just released is not taken for the lock', async () => {
     plantLegacyLock(deadPid);
     const { h, ...seen } = await replayClaimInGrave();

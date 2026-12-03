@@ -97,6 +97,7 @@ type Step =
   | { kind: 'pid'; path: string }                                   // → pid, or 0 when unreadable
   | { kind: 'mtime'; path: string }                                 // → mtimeMs, or null when gone
   | { kind: 'type'; path: string }                                  // → 'dir' | 'file' | 'other' | null
+  | { kind: 'present'; path: string }                               // → 'yes' | 'no' | 'unknown' (lstat: needs no fd)
   | { kind: 'rmdir'; path: string }                                 // → null (an empty folder only)
   | { kind: 'remove'; path: string };                               // → null (recursive)
 type Reply = string | number | string[] | null | Error;
@@ -151,7 +152,7 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
     // EEXIST: a waiter that found the previous lock stale claimed this one first. It is theirs.
     if (claimed !== 'ok') return claimed === 'EEXIST' ? 'wait' : 'retry';
     // That waiter may also have held our dir and released it since: our claim then landed in its grave.
-    return (yield* holds(lock, token)) ? 'acquired' : 'retry';
+    return (yield* landed(lock, token)) ? 'acquired' : 'retry';
   }
   const holder = yield* findHolder(lock);
   // Vanished: its holder released it. Make it again; removing "it" could remove a newer lock.
@@ -163,7 +164,7 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
   const claimed = yield { kind: 'claim', lock, entry: holder.entry, token };
   if (claimed instanceof Error) throw claimed;
   if (claimed !== 'ok') return claimed === 'EEXIST' ? 'wait' : 'retry';
-  if (holder.entry === OWNER) return (yield* holds(lock, token)) ? 'acquired' : 'retry';
+  if (holder.entry === OWNER) return (yield* landed(lock, token)) ? 'acquired' : 'retry';
   // `owner-<dead token>` only joins the chain of the lock that token held. If that lock was
   // released and made again since we read it, our entry sits on no chain: check before holding.
   return (yield* holds(lock, token)) ? 'acquired' : 'wait';
@@ -179,6 +180,23 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
 function* holds(lock: string, token: string): Generator<Step, boolean, Reply> {
   const now = yield* findHolder(lock);
   return now !== null && now !== 'foreign' && now.token === token;
+}
+
+/**
+ * Whether a claim on `owner` that succeeded landed on the path: `owner/<token>` is there (see holds
+ * for how it can land in a grave instead). Read with lstat, which needs no file descriptor: the
+ * claim needed none either, so running out of descriptors (EMFILE) cannot make a claim that landed
+ * read as one that did not, and leave it on the path under a live pid for every later locker to
+ * wait on (2026-12-03 review). A look that fails for another reason trusts the claim, as before.
+ */
+function* landed(lock: string, token: string): Generator<Step, boolean, Reply> {
+  return (yield { kind: 'present', path: path.join(lock, OWNER, token) }) !== 'no';
+}
+
+/** An lstat's failure: the entry is not there (ENOENT, ENOTDIR), or the look could not tell. */
+function presence(err: unknown): 'no' | 'unknown' {
+  const code = errCode(err);
+  return code === 'ENOENT' || code === 'ENOTDIR' ? 'no' : 'unknown';
 }
 
 /** True only for a real folder holding nothing but what a lock of this protocol holds. */
@@ -365,6 +383,8 @@ function runStepSync(step: Step): Reply {
       try { return fs.statSync(step.path).mtimeMs; } catch { return null; }
     case 'type':
       try { return typeOf(fs.lstatSync(step.path)); } catch { return null; }
+    case 'present':
+      try { fs.lstatSync(step.path); return 'yes'; } catch (err) { return presence(err); }
     case 'rmdir':
       try { fs.rmdirSync(step.path); } catch { /* not empty: someone else's now */ }
       return null;
@@ -413,6 +433,8 @@ function releaseSync(lock: string, token: string): void {
  * A claim that looked the lock up just before its release moved it can still land in the grave
  * (see holds) while it is removed, so a remove can come up short: remove again until it is gone.
  * Once gone it stays gone (a removed folder takes no entry, and its name is this release's own).
+ * A grave still there after the tries stays until a later release's sweep finds this pid gone: it
+ * is off the lock's path, so no locker waits on it.
  */
 const GRAVE_TRIES = 5;
 
@@ -513,6 +535,8 @@ async function runStep(step: Step): Promise<Reply> {
       try { return (await fsp.stat(step.path)).mtimeMs; } catch { return null; }
     case 'type':
       try { return typeOf(await fsp.lstat(step.path)); } catch { return null; }
+    case 'present':
+      try { await fsp.lstat(step.path); return 'yes'; } catch (err) { return presence(err); }
     case 'rmdir':
       await fsp.rmdir(step.path).catch(() => { /* not empty: someone else's now */ });
       return null;
