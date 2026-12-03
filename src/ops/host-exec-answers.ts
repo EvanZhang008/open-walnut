@@ -3,6 +3,10 @@
  * a sentence or two, then the next step, each true for the body the server sent.
  */
 import { withOutcome } from './outcome.js';
+import { CLIENT_HOLD_MAX_MS } from '../lib/answer-by.js';
+
+/** A held read answered after more than this was held by one direct call's own limit, not a host's gateway (20 s). */
+const GATEWAY_HOLD_MAX_MS = 25_000;
 import { parseWaitFor } from '../providers/host-exec-pattern.js';
 
 /** What a run the host stopped at a dialog says (host-exec-watch.ts): which dialog, and what to do. */
@@ -476,8 +480,11 @@ export function runOutcome(body: unknown, args: Record<string, unknown> = {}) {
     blockedLine(b) ?? '',
     leftLine(b, args),
     offsetNote(b, args),
-    // The call's own answer time (a session on another host) ended the wait before what was asked.
-    typeof b.heldMs === 'number' && b.running ? `This call came through a host's gateway (a session on another host calls that way), which ends a call at 20 s, so Walnut answered after ${secs(b.heldMs)}, before the wait you asked for ran out.` : '',
+    // The call's own answer time ended the wait before what was asked: a host's gateway (20 s), or
+    // one direct HTTP call's own limit (executor.ts CLIENT_HOLD_MAX_MS, a few minutes).
+    typeof b.heldMs === 'number' && b.running ? (b.heldMs > GATEWAY_HOLD_MAX_MS
+      ? `One call to Walnut is answered within about ${secs(CLIENT_HOLD_MAX_MS)} (the HTTP client cuts a longer one), so Walnut answered after ${secs(b.heldMs)}, before the wait you asked for ran out.`
+      : `This call came through a host's gateway (a session on another host calls that way), which ends a call at 20 s, so Walnut answered after ${secs(b.heldMs)}, before the wait you asked for ran out.`) : '',
     // A read without wait_for waits a minute at most, whatever wait_ms asked.
     typeof b.waitCappedMs === 'number' && b.running ? `A read without wait_for waits at most ${secs(b.waitCappedMs)}, so this answer came then, before the wait_ms you asked for.` : '',
     b.truncated ? `Only the last part of the output is here; the whole log is ${String(b.logFile)} on that host (host_exec_read with offset 0).${matchBefore(b)}` : '',

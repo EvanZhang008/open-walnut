@@ -22,7 +22,7 @@ import { answerErrorCode, unconfirmedWrite } from '../lib/unconfirmed-write.js'
 import { CALLER_KIND_HEADER, SENDER_LABEL_HEADER } from '../lib/cli-sender.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { TEST_RUN_HEADER, ambientTestRun, parseTestRunLabel } from '../core/test-run.js'
-import { answerByHeader } from '../lib/answer-by.js'
+import { CLIENT_HOLD_MAX_MS, answerByHeader } from '../lib/answer-by.js'
 import { CALLER_UNPROVEN_HEADER } from '../lib/caller-unproven.js'
 import { answerNotKeptOf } from '../lib/answer-not-kept.js'
 import { noteAnswerPlatform, withAnswerPlatform } from './answer-platform.js'
@@ -60,16 +60,8 @@ import { MCP_TOOL_HEADER, noteMcpToolCall } from '../core/sessions/loaded-tools.
 
 /** How long an op's call to the server waits by default (an op's own `timeoutMs` replaces it). */
 export const REQUEST_TIMEOUT_MS = 10_000
-/**
- * The longest one HTTP call to Walnut may hold before its route answers. The client runtimes cut a
- * request on their own clocks, whatever its signal says: Bun's fetch at 360 s, Node's (undici) at
- * 300 s with no headers yet. So the answer-by this client sends is at most this far out, and a route
- * that waits (a host_exec_read with wait_for, a subagent's answer, a trigger test) answers
- * "still running, read again" in time, as it does through a host's gateway. 2026-12-03: reads
- * that asked to wait 10 minutes were cut at 360 140 ms and counted lost ("timed out after 660000ms").
- * Guard: tests/unit/ops/client-hold-cap.test.ts.
- */
-export const CLIENT_HOLD_MAX_MS = 290_000
+/** The longest one HTTP call to Walnut may hold before its route answers (src/lib/answer-by.ts). */
+export { CLIENT_HOLD_MAX_MS }
 /** How long a send waits for the reply-language setting before it goes out unjudged. */
 const GATE_SETTING_TIMEOUT_MS = 3_000
 

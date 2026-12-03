@@ -142,6 +142,11 @@ describe('the third review round (2026-11-04)', () => {
     const read = answer('host_exec_read', { ...running, heldMs: 10_020 }, { job_id: JOB, wait_ms: 45_000 })
     expect(read.outcome).toContain("This call came through a host's gateway (a session on another host calls that way), which ends a call at 20 s, so Walnut answered after 10 s, before the wait you asked for ran out.")
     expect(read.next).toBe(`host_exec_read ${JSON.stringify({ host: 'macbox', job_id: JOB, wait_ms: 45_000 })} waits on; with a wait_for (what it prints when done) the answer comes the moment it holds.`)
+    // 2026-12-03, live: a direct call's 10-minute read answered at 280 s (its own limit, executor.ts
+    // CLIENT_HOLD_MAX_MS) was told it came through a gateway that ends calls at 20 s.
+    const direct = answer('host_exec_read', { ...running, heldMs: 280_111 }, { job_id: JOB, wait_ms: 600_000, wait_for: { output: 'ALL-DONE' } })
+    expect(direct.outcome).toContain('One call to Walnut is answered within about 290 s (the HTTP client cuts a longer one), so Walnut answered after 280 s, before the wait you asked for ran out.')
+    expect(direct.outcome).not.toContain('gateway')
     // 2026-11-05 review: a plain read cut at 10 s asked 90000 again, past what a plain read waits.
     const long = answer('host_exec_read', { ...running, heldMs: 10_000 }, { job_id: JOB, wait_ms: 90_000 })
     expect(long.next).toBe(`host_exec_read ${JSON.stringify({ host: 'macbox', job_id: JOB, wait_ms: 60_000 })} waits on (a read without wait_for waits at most 60000); with a wait_for (what it prints when done) the answer comes the moment it holds.`)

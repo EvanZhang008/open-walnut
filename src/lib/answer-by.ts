@@ -19,6 +19,17 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 export const ANSWER_BY_HEADER = 'x-walnut-answer-by'
 
+/**
+ * The longest one HTTP call to Walnut may hold before its route answers. The client runtimes cut a
+ * request on their own clocks, whatever its signal says: Bun's fetch at 360 s, Node's (undici) at
+ * 300 s with no headers yet. So the answer-by this client sends is at most this far out, and a route
+ * that waits (a host_exec_read with wait_for, a subagent's answer, a trigger test) answers
+ * "still running, read again" in time, as it does through a host's gateway. 2026-12-03: reads
+ * that asked to wait 10 minutes were cut at 360 140 ms and counted lost ("timed out after 660000ms").
+ * Guard: tests/unit/ops/client-hold-cap.test.ts.
+ */
+export const CLIENT_HOLD_MAX_MS = 290_000
+
 /** A deadline further out than this is no deadline worth honouring (the longest hold is 10 min). */
 const MAX_AHEAD_MS = 15 * 60_000
 /** One already this far gone is a stale or a wrong clock, not a caller still waiting. */
