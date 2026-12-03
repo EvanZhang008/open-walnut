@@ -152,7 +152,7 @@ describe('test-run prefs gate', () => {
   // store, so every route such a mirror writes is a gated one, whatever its name.
   it('every route a browser-storage mirror writes is gated', () => {
     const mirrors = sourceFiles(WEB).filter((f) => /onLocalStorageWrite\s*\(/.test(fs.readFileSync(f, 'utf8')))
-    expect(mirrors.map((f) => path.relative(ROOT, f))).toEqual(expect.arrayContaining(['web/src/utils/ui-prefs-sync.ts', 'web/src/utils/drafts.ts']))
+    expect(mirrors.map((f) => path.relative(ROOT, f))).toEqual(expect.arrayContaining(['web/src/utils/ui-prefs-sync.ts', 'web/src/utils/draft-mirror.ts']))
     const written = new Set<string>()
     const unreadable: string[] = []
     for (const f of mirrors) {

@@ -1139,8 +1139,10 @@ describe('every draft writer respects a send', () => {
   })
 
   it('the server merge never adopts a copy of sent words', () => {
-    const drafts = src(path.join(root, 'utils/drafts.ts'))
-    const pull = drafts.slice(drafts.indexOf('async function pull('), drafts.indexOf('let lastPullAt'))
-    expect(pull).toMatch(/isSentDraftCopy\(/)
+    const mirror = src(path.join(root, 'utils/draft-mirror.ts'))
+    const pull = mirror.slice(mirror.indexOf('async function pull('), mirror.indexOf('let lastPullAt'))
+    expect(pull).toMatch(/isSentCopy\(/)
+    // The store answers it with the sent-words rule.
+    expect(src(path.join(root, 'utils/drafts.ts'))).toMatch(/isSentCopy: \(key, text, stampedAt\) => isSentDraftCopy\(key, text, undefined, stampedAt\)/)
   })
 })

@@ -23,7 +23,7 @@ const KNOWN: Record<string, 'client' | 'raw' | 'local'> = {
   'components/settings/sections/SttSection.tsx': 'client',
   // The held deletes leave as batch POSTs through the client (a page-exit DELETE is cancelled by WebKit).
   'undo/TaskUndoContext.tsx': 'client',
-  'utils/drafts.ts': 'raw',
+  'utils/draft-mirror.ts': 'raw',
   'utils/ui-prefs-sync.ts': 'raw',
   'utils/time-tracking.ts': 'raw',
   'utils/browser-logger.ts': 'raw',
@@ -47,7 +47,7 @@ const KNOWN: Record<string, 'client' | 'raw' | 'local'> = {
   // The folds' last action goes into localStorage; its server copy rides ui-prefs-sync's keepalive
   // flush, which carries it because the same write runs at visibilitychange to hidden, before pagehide.
   'components/tasks/useFoldStore.ts': 'local',
-  // Unsaved drawing edits go to the draft store (localStorage); its server mirror is drafts.ts's.
+  // Unsaved drawing edits go to the draft store (localStorage); its server mirror is draft-mirror.ts's.
   'components/drawing/DrawingWorkspace.tsx': 'local',
   // Only removes this tab's heartbeat from localStorage, so a later tab may adopt its drafts at once.
   'components/drawing/drawing-store.ts': 'local',

@@ -23,16 +23,18 @@ import { draftWrites, tally, unmirroredWrites, webSources } from './helpers/draf
  *    column's settings, a file editor's stash, a seed's base), never a box's words.
  */
 const RAW_WRITES: Record<string, Record<string, { calls: number; why: 'store' | 'record' }>> = {
-  'utils/drafts.ts': { FAILED_KEY: { calls: 2, why: 'store' }, META_KEY: { calls: 1, why: 'store' } },
+  'utils/drafts.ts': { FAILED_KEY: { calls: 2, why: 'store' } },
+  'utils/draft-mirror.ts': { META_KEY: { calls: 1, why: 'store' } },
   'utils/thread-stack-persist.ts': { key: { calls: 1, why: 'record' } },
   'utils/file-drafts.ts': { 'STASH_PREFIX + fileDraftKey(host, target)': { calls: 1, why: 'record' } },
   'components/sessions/draft-column-persist.ts': { 'draftColumnKey(d.id)': { calls: 1, why: 'record' } },
   'components/board/BoardReplyDock.tsx': { baseKey: { calls: 1, why: 'record' } },
 }
 
-/** Writes past the mirror: the store only. `key`: a server copy adopted on a pull, which takes its revision itself. */
+/** Writes past the mirror: the store and the mirror only. `key`: a server copy adopted on a pull, which the store takes as a revision (draft-mirror.ts `adopted`). */
 const UNMIRRORED: Record<string, Record<string, number>> = {
-  'utils/drafts.ts': { FAILED_KEY: 2, META_KEY: 1, key: 1 },
+  'utils/drafts.ts': { FAILED_KEY: 2 },
+  'utils/draft-mirror.ts': { META_KEY: 1, key: 1 },
 }
 
 const calls = (list: typeof RAW_WRITES) =>
@@ -45,7 +47,7 @@ describe('every write of a draft key goes through writeDraft', () => {
     expect(tally(draftWrites(files)), 'write words into a draft key with writeDraft (utils/drafts.ts), or list the write in RAW_WRITES with why').toEqual(calls(RAW_WRITES))
   })
 
-  it('only the store writes past the write mirror', () => {
+  it('only the store and its mirror write past the write mirror', () => {
     expect(tally(unmirroredWrites(files)), 'rawLocalStorage.set skips the mirror and the draft write door: use localStorage or writeDraft').toEqual(UNMIRRORED)
   })
 
