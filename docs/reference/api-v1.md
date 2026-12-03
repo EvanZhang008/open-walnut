@@ -1877,8 +1877,10 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   and, beside it, `interim: true`: holding words from a line still at work, not the answer. His
   message with only holding words still waits for its answer whatever the thread's `state`
   (an `answered` card included: it keeps its waiting row and its overdue line, and never reads as
-  finished), with no Acknowledge of its own. An older client reads all of these as unknown fields
-  and shows the words as an answer.
+  finished), with no Acknowledge of its own. `interim: true` may also stand without `part`, with
+  `handedTo: [task ids]` (empty when none is known): a reply whose turn handed his request on to
+  those tasks, holding words until the result comes; a client says the result is with them. An
+  older client reads all of these as unknown fields and shows the words as an answer.
 - `PATCH /api/v1/tasks/:id/threads/:thread` reads an answer (additive, 2026-12-03, experiment
   `threads_reply_is_card`): `ack_answer: "tm-..."` (his message whose answer he read; its whole
   exchange leaves the card) with `ack_answer_at: "<iso>"`, the answer's time as the card drew it,
