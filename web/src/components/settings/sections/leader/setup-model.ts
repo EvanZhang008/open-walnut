@@ -164,7 +164,8 @@ export function standbyEntry(f: LeaderHostsFacts, alias: string, n: Names): { he
   if (!f.on || !f.canAct || !f.here?.leads) return null;
   const name = n.host(alias);
   const rec = f.setup?.record;
-  const keeps = f.standby?.host ?? rec?.host ?? null;
+  // Only the config's standby says where the copy is kept: a setup record outlives a stop of the copy.
+  const keeps = f.standby?.host ?? null;
   if (keeps === alias) return { help: rec ? `Kept here: set up from this page ${clock(rec.savedAt)}.` : 'Kept here.', button: rec ? 'Show setup' : null };
   if (keeps) return { help: `Not kept here: your Walnut keeps its standby copy on ${n.host(keeps)}.`, button: null };
   if (f.standby) return { help: `Not kept here: your Walnut keeps its standby copy in a folder on ${n.localWords}.`, button: null };

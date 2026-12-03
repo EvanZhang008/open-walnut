@@ -90,6 +90,9 @@ hostDoorsRouter.post('/:hostKey/revoke', async (req: Request, res: Response, nex
   try {
     const hostKey = hostKeyOf(req, res)
     if (!hostKey || await refusedCaller(req, res, hostKey)) return
+    // Not while a leader switch running from this home needs the host: the revoke cuts its link (routes/switch-host-guard.ts).
+    const cut = await (await import('./switch-host-guard.js')).hostCutRefusal(hostKey, { standby: false, then: 'Cancel the switch first (under its row) to revoke it now.' })
+    if (cut) { res.status(409).json(cut); return }
     const by = await changedBy(req)
     const [{ revokeHostDoorNow }, { REVOKED_STILL_REACHES, REVOKED_REFUSED }] = await Promise.all([
       import('../../core/session-channel/leader-issue.js'), import('../../core/session-channel/revoked-reach.js'),

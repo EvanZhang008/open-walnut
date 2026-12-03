@@ -1,0 +1,109 @@
+/**
+ * POST /api/leader-hosts/setup/stop (routes/leader-hosts-setup.ts, core/leader/switch/standby-stop.ts): 404 with the
+ * experiment off; a caller off this machine reads only and a session is refused (the person's, as the undo); no
+ * standby copy 409. The takeover on is turned off in config.yaml first; a read back of the standby's watch that does
+ * not show `off` after that answers 409 standby_unconfirmed and stops nothing; one that does removes `standby` from
+ * config.yaml, and GET /api/leader-hosts says it stopped. The witnesses' notes are a stand-in (switch-notes.ts): their
+ * real read is the rehearsal's.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-leader-hosts-standby-stop'))
+
+const h = vi.hoisted(() => ({ notes: null as null | Array<{ step: string; at: string }>, reads: 0 }))
+vi.mock('../../../src/core/leader/switch/switch-notes.js', async (orig) => ({
+  ...await orig<typeof import('../../../src/core/leader/switch/switch-notes.js')>(),
+  notesAccessOf: async () => ({ places: [], here: { machineId: 'machine-a', root: '/x' }, walnutId: 'wal-1' }),
+  readSwitchNotes: async () => {
+    h.reads++
+    return new Map((h.notes ?? []).map((n) => [ 'machine-b', { switchId: 'watch', machine: 'machine-b', ...n } ]))
+  },
+}))
+
+import express from 'express'
+import request from 'supertest'
+import YAML from 'yaml'
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { updateConfig, _resetWriteLockForTest } from '../../../src/core/config-manager.js'
+import { leaderHostsRouter } from '../../../src/web/routes/leader-hosts.js'
+import { resetStandbyStopForTests } from '../../../src/core/leader/switch/standby-stop.js'
+
+function app() {
+  const a = express()
+  a.use(express.json())
+  a.use('/api/leader-hosts', leaderHostsRouter)
+  return a
+}
+const PHONE = { 'x-walnut-origin': 'remote-http' }
+const SESSION = { 'x-walnut-caller-sid': 'sess-1' }
+const stop = (headers: Record<string, string> = {}) => request(app()).post('/api/leader-hosts/setup/stop').set(headers).send({})
+const stored = () => YAML.parse(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')) as Record<string, any>
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+
+beforeEach(async () => {
+  _resetWriteLockForTest()
+  resetStandbyStopForTests()
+  fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
+  fs.mkdirSync(WALNUT_HOME, { recursive: true })
+  h.notes = [{ step: 'off', at: ago(60_000) }]
+  h.reads = 0
+  const root = path.join(WALNUT_HOME, 'switch')
+  await updateConfig({
+    experimental: { switchable_leader: true },
+    hosts: { 'cloud-box': { hostname: 'cloud-box.example.net' } },
+    standby: { dir: path.join(root, 'b-copy'), host: 'cloud-box' },
+    leader_switch: {
+      witnesses: [{ id: 'w1', url: 'https://companion.example.net/leader-witness', key: 'a'.repeat(64) }, { id: 'w2', host: 'cloud-box' }, { id: 'w3', machine: 'machine-a' }],
+      machines: [
+        { id: 'machine-a', home: WALNUT_HOME, standby_dir: path.join(root, 'a-standby'), port: 4950 },
+        { id: 'machine-b', home: path.join(root, 'b-home'), standby_dir: path.join(root, 'b-standby'), port: 4951, host_key: 'cloud-box' },
+      ],
+    },
+  } as never)
+})
+afterEach(() => { fs.rmSync(WALNUT_HOME, { recursive: true, force: true }) })
+
+describe('POST /api/leader-hosts/setup/stop', () => {
+  it('not there with the experiment off; a phone and a session are refused; nothing is read or written', async () => {
+    await updateConfig({ experimental: { switchable_leader: false } } as never)
+    expect((await stop()).status).toBe(404)
+    await updateConfig({ experimental: { switchable_leader: true } } as never)
+    expect([(await stop(PHONE)).status, (await stop(PHONE)).body.code]).toEqual([403, 'not_on_this_machine'])
+    expect([(await stop(SESSION)).status, (await stop(SESSION)).body.code]).toEqual([403, 'person_at_this_machine'])
+    expect(h.reads).toBe(0)
+    expect(stored().standby?.host).toBe('cloud-box')
+  })
+
+  it('a watch that may take over: 409 standby_unconfirmed with why, the copy kept', async () => {
+    h.notes = [{ step: 'watching', at: ago(10_000) }]
+    const r = await stop()
+    expect([r.status, r.body.code, r.body.readBack, r.body.stopped]).toEqual([409, 'standby_unconfirmed', 'active', false])
+    expect(r.body.error).toBe("Can't confirm it is safe to stop the standby copy: at its last check, cloud-box's watch still watches to take over. Nothing was stopped.")
+    expect(stored().standby?.host).toBe('cloud-box')
+  })
+
+  it('the takeover on: turned off first; the older off note stops nothing; a newer one stops the copies', async () => {
+    await updateConfig({ leader_switch: { ...stored().leader_switch, takeover: { enabled: true, after_s: 600, max_behind_s: 300 } } } as never)
+    const first = await stop()
+    expect([first.status, first.body.readBack, first.body.takeoverTurnedOff]).toEqual([409, 'not-yet', true])
+    expect(stored().leader_switch.takeover.enabled).toBe(false)
+    expect(stored().standby?.host).toBe('cloud-box')
+    h.notes = [{ step: 'off', at: new Date(Date.now() + 1_000).toISOString() }]
+    const again = await stop()
+    expect([again.status, again.body.stopped]).toEqual([200, true])
+    expect(stored().standby).toBeUndefined()
+  })
+
+  it('an off note: the copies stop, the page says so, and a second stop finds no copy', async () => {
+    const r = await stop()
+    expect([r.status, r.body.stopped, r.body.host]).toEqual([200, true, 'cloud-box'])
+    expect(stored().standby).toBeUndefined()
+    expect(stored().leader_switch.witnesses).toHaveLength(3)
+    const facts = await request(app()).get('/api/leader-hosts')
+    expect([facts.body.standby, facts.body.standbyStop?.stopped, facts.body.standbyStop?.host]).toEqual([null, true, 'cloud-box'])
+    expect([(await stop()).status, (await stop()).body.code]).toEqual([409, 'no_standby'])
+  })
+})

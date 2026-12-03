@@ -32,6 +32,8 @@ import { hostsNetRouter } from '../../../src/web/routes/hosts-net.js'
 import { leaderHostsRouter } from '../../../src/web/routes/leader-hosts.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { switchStateFile, type SwitchState } from '../../../src/core/leader/switch/flow.js'
+import { resetCloudBoxStateForTest, setCloudBoxState } from '../../../src/core/hosts/cloud-box-host.js'
+import { hostCutRefusal } from '../../../src/web/routes/switch-host-guard.js'
 
 function app() {
   const a = express()
@@ -89,6 +91,7 @@ beforeEach(async () => {
   } as never)
 })
 afterEach(() => {
+  resetCloudBoxStateForTest()
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
 })
 
@@ -158,5 +161,40 @@ describe('a running switch keeps the links it needs', () => {
     expect((await putHosts({ ...HOSTS, 'spare-box': { hostname: 'spare-off.example.net', enabled: false } })).status).toBe(200)
     expect((await request(app()).delete('/api/hosts/net/machines/spare-box')).status).toBe(200)
     expect(h.removed).toEqual(['spare-box'])
+  })
+  it('the paired companion\'s own row (getConfig adds it, no page writes it) is never needed: a page save passes', async () => {
+    setCloudBoxState({ domain: 'companion.example.net', secure: true, capability: 'ok' } as never)
+    expect(Object.keys((await getConfig()).hosts ?? {})).toContain('__cloudbox__')
+    openSwitch()
+    const facts = await request(app()).get('/api/leader-hosts')
+    expect(Object.keys(facts.body.switchNeeds ?? {}).sort()).toEqual(['cloud-box', 'spare-box'])
+    expect((await putHosts({ ...HOSTS, 'home-pc': { hostname: 'home-pc-2.example.net', enabled: true } })).status).toBe(200)
+  })
+
+  it('while the switch runs: a needed host\'s tunnel and the host network\'s relay wait too; revoking its door says to cancel first', async () => {
+    openSwitch()
+    const tunnel = await request(app()).put('/api/host-servers/spare-box').send({ expose: { enabled: false } })
+    expect([tunnel.status, tunnel.body.code]).toEqual([409, 'switch_needs_host'])
+    const relay = await request(app()).put('/api/hosts/net/relay').send({ relay: 'off' })
+    expect([relay.status, relay.body.code, relay.body.field]).toEqual([409, 'switch_needs_host', 'relay'])
+    expect((await hostCutRefusal('spare-box', { standby: false, then: 'Cancel the switch first (under its row) to revoke it now.' }))?.error)
+      .toBe(`${SPARE_WORDS} Cancel the switch first (under its row) to revoke it now.`)
+  })
+
+  it('the standby copy\'s host: turning it or its Walnut off and removing it wait until the copy is stopped; an edit passes', async () => {
+    const words = "cloud-box holds your standby copy: stop the standby copy first (cloud-box's Details, Stop...)."
+    for (const hosts of [{ ...HOSTS, 'cloud-box': { hostname: 'cloud-box.example.net', enabled: false } }, { 'spare-box': HOSTS['spare-box'], 'home-pc': HOSTS['home-pc'] }]) {
+      const res = await putHosts(hosts)
+      expect([res.status, res.body.code, res.body.error]).toEqual([409, 'standby_host', words])
+    }
+    expect((await request(app()).put('/api/host-servers/cloud-box').send({ enabled: false })).body.code).toBe('standby_host')
+    expect((await request(app()).delete('/api/hosts/net/machines/cloud-box')).body.code).toBe('standby_host')
+    expect(h.removed).toEqual([])
+    // Its address may change (outside a switch), its tunnel too, and a revoke of its door is never held by the copy.
+    expect((await putHosts({ ...HOSTS, 'cloud-box': { hostname: 'cloud-box-2.example.net', enabled: true } })).status).toBe(200)
+    expect(await hostCutRefusal('cloud-box', { standby: false })).toBeNull()
+    // The copy stopped (no standby section): it goes as any host.
+    await updateConfig({ standby: null } as never)
+    expect((await request(app()).delete('/api/hosts/net/machines/cloud-box')).status).toBe(200)
   })
 })

@@ -10,7 +10,7 @@ import { SettingsTag } from '../../SettingsSection';
 import type { RowMenuItem } from '../HostRow';
 import { rowBits } from './leader-hosts-model';
 import { useLeaderHosts } from './LeaderHostsContext';
-import { rowLocks, type RowLocks } from './row-locks';
+import { holdsStandby, rowLocks, type RowLocks } from './row-locks';
 import { ReadinessPanel } from './ReadinessPanel';
 import { SetupPanel } from './SetupPanel';
 import { SwitchPanel } from './SwitchPanel';
@@ -21,11 +21,13 @@ export interface LeaderRowParts {
   state: string | null;
   menu: RowMenuItem[];
   panel: ReactNode;
-  /** The row's own keys a running switch holds, with why (row-locks.ts), or null. */
+  /** The row's own keys a running switch or the standby copy holds, with why (row-locks.ts), or null. */
   locks: RowLocks | null;
+  /** The row holds the standby copy: its Remove reads back first (StandbyRemoveConfirm.tsx). */
+  standbyRemove: boolean;
 }
 
-const NONE: LeaderRowParts = { tag: null, state: null, menu: [], panel: null, locks: null };
+const NONE: LeaderRowParts = { tag: null, state: null, menu: [], panel: null, locks: null, standbyRemove: false };
 
 export function useLeaderRow(row: { alias?: string; local: boolean; name: string } | null, backToMore?: () => void): LeaderRowParts {
   const ctx = useLeaderHosts();
@@ -65,7 +67,7 @@ export function useLeaderRow(row: { alias?: string; local: boolean; name: string
     : ctx.open === alias ? <ReadinessPanel host={alias} name={row.name} onClosed={backToMore} />
     : ctx.setupOpen === alias ? <SetupPanel host={alias} name={row.name} onClosed={backToMore} />
     : null;
-  return { tag, state: bits.state, menu, panel, locks: row.local ? null : rowLocks(ctx.facts, alias, ctx.names) };
+  return { tag, state: bits.state, menu, panel, locks: row.local ? null : rowLocks(ctx.facts, alias, ctx.names), standbyRemove: !row.local && holdsStandby(ctx.facts, alias) };
 }
 
 /** The locks of host `alias` a running switch holds (row-locks.ts), outside its row (its Details); null outside the page. */

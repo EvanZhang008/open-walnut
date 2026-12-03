@@ -72,7 +72,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
   };
   const running = host.view?.phase === 'running';
   const carries = host.settings.carriesTunnel === true;
-  const offHeld = on && locks ? `Turning it off ${locks.cut.charAt(0).toLowerCase()}${locks.cut.slice(1)}` : null;
+  const offHeld = on && locks ? locks.walnutOff : null;
   const hostBusy = busy === host.hostKey;
   const pressing = (what: 'retry' | 'tunnel') => hostBusy && pressed === what;
   // A running Walnut on an older build: the retry starts this computer's build.

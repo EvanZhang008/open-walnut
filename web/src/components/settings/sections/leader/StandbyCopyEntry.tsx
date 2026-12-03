@@ -1,29 +1,75 @@
 /**
  * "Standby copy of your Walnut", in a host's Details under This host, after "Walnut on this host" (HostServersGroup.tsx):
  * whether this host keeps the standby copy, and Set up... where it could (the same setup as the row menu's "Keep a
- * standby copy here...", opened under the row in the Details' place). Nothing with the experiment off, outside Remote
- * Hosts, for a window that reads only, or on a server that is not the main Walnut.
+ * standby copy here...", opened under the row in the Details' place). On the host that keeps it, the copy's own part
+ * (standby-part-model.ts): whether it can take over by itself, Stop... (the takeover off, a read back of its watch,
+ * then the copies stop: useStandbyStop.ts) and what stopping loses; once stopped, when. Nothing with the experiment off,
+ * outside Remote Hosts, for a window that reads only, or on a server that is not the main Walnut.
  */
+import { useState } from 'react';
 import { SettingsRow } from '../../SettingsSection';
 import { SettingsButton } from '../../inputs/SettingsButton';
+import { RemoveConfirmRow } from '../RemoveConfirmRow';
 import { useLeaderHosts } from './LeaderHostsContext';
+import { takeoverRow } from './main-walnut-model';
 import { standbyEntry } from './setup-model';
+import { holdsHere, keptLine, STOP_HELP, stopConfirmNote, STOPPING_LOSES, stoppedLine } from './standby-part-model';
+import { useStandbyStop } from './useStandbyStop';
 
 export function StandbyCopyEntry({ alias }: { alias: string }) {
   const ctx = useLeaderHosts();
+  const stop = useStandbyStop(ctx?.names.host(alias) ?? alias);
+  const [asking, setAsking] = useState(false);
   if (!ctx?.facts) return null;
-  const e = standbyEntry(ctx.facts, alias, ctx.names);
-  if (!e) return null;
+  const f = ctx.facts;
+  const e = standbyEntry(f, alias, ctx.names);
+  const stopped = stoppedLine(f, alias);
+  if (!e && !stopped) return null;
+  const here = holdsHere(f, alias);
+  const t = here ? takeoverRow(f, ctx.names) : null;
   return (
-    <SettingsRow
-      data-testid={`rh-standby-entry-${alias}`}
-      label="Standby copy of your Walnut"
-      help={<span className="rh-leader-line">{e.help}</span>}
-      control={e.button && (
-        <SettingsButton data-testid={`rh-standby-setup-${alias}`} onClick={() => ctx.openSetup(alias, { fromDetails: true })}>
-          {e.button}
-        </SettingsButton>
+    <>
+      <SettingsRow
+        data-testid={`rh-standby-entry-${alias}`}
+        label="Standby copy of your Walnut"
+        help={<span className="rh-leader-line">{stopped ?? (here ? keptLine(f) : e?.help)}</span>}
+        control={!stopped && e?.button && (
+          <SettingsButton data-testid={`rh-standby-setup-${alias}`} onClick={() => ctx.openSetup(alias, { fromDetails: true })}>
+            {e.button}
+          </SettingsButton>
+        )}
+      />
+      {here && t && (
+        <>
+          <SettingsRow
+            data-testid={`rh-standby-takeover-${alias}`}
+            label="It can take over by itself"
+            help={t.help}
+            control={<span className="settings-addons-muted">{t.on ? 'On' : 'Off'}</span>}
+          />
+          <SettingsRow
+            data-testid={`rh-standby-stop-row-${alias}`}
+            label="Stop the standby copy"
+            help={STOP_HELP}
+            control={!asking && (
+              <SettingsButton data-testid={`rh-standby-stop-${alias}`} onClick={() => setAsking(true)}>Stop...</SettingsButton>
+            )}
+          />
+          {asking && (
+            <RemoveConfirmRow
+              testId={`rh-standby-stop-confirm-${alias}`}
+              question={`Stop the standby copy on ${ctx.names.host(alias)}?`}
+              note={<span className={stop.refused ? 'rh-leader-refused' : undefined} role={stop.refused ? 'alert' : undefined}>{stopConfirmNote(stop.refused)}</span>}
+              action={stop.refused ? 'Read back again' : 'Stop the copy'}
+              busyLabel="Reading back..."
+              busy={stop.busy}
+              onCancel={() => { if (!stop.busy) setAsking(false); }}
+              onConfirm={() => { void stop.stop().then((ok) => { if (ok) setAsking(false); }); }}
+            />
+          )}
+          <SettingsRow data-testid={`rh-standby-loses-${alias}`} label="Stopping loses" help={STOPPING_LOSES} />
+        </>
       )}
-    />
+    </>
   );
 }

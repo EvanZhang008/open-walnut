@@ -22,6 +22,7 @@ import { SettingsRow, SettingsTag } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { focusLanded } from '@/utils/focus-landed';
 import { RemoveConfirmRow } from './RemoveConfirmRow';
+import { StandbyRemoveConfirm } from './leader/StandbyRemoveConfirm';
 import { useMenuButton } from './useMenuButton';
 import { useRowReport } from './host-list-store';
 import { useHostSettingsLook } from './host-settings-data';
@@ -111,6 +112,9 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
   const moreMenu = useMenuButton(() => moreRef.current, (el) => focusLanded(el));
   const menuAt = moreMenu.menu;
   const [confirming, setConfirming] = useState(false);
+  // The Remove asked of the standby copy's host reads back first (leader/StandbyRemoveConfirm.tsx), and stays that
+  // confirm once the read back stopped the copy (the host then no longer holds it).
+  const [standbyAsk, setStandbyAsk] = useState(false);
   const [removing, setRemoving] = useState(false);
   const backToMore = () => requestAnimationFrame(() => { if (fell()) focusLanded(moreRef.current); });
   // Its own settings (Walnut on it, a secret's copy) count with the rest: one count on the page.
@@ -141,17 +145,20 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
   }, [primaryKey]);
 
   // A running leader switch that needs this host holds Edit (not Done editing: closing the fields cuts nothing), Turn
-  // off and Remove, each with why; the server refuses them too (leader/row-locks.ts).
+  // off and Remove; the standby copy's host holds Turn off. Each with why; the server refuses them too (leader/row-locks.ts).
   const lockOf = (m: RowMenuItem) => !leader.locks ? undefined
-    : m.key === 'edit' && m.label === 'Edit' ? leader.locks.edit
-    : m.key === 'turn-off' ? leader.locks.cut
+    : m.key === 'edit' && m.label === 'Edit' ? leader.locks.edit ?? undefined
+    : m.key === 'turn-off' ? leader.locks.off
     : undefined;
+  const removeLock = leader.locks?.remove ?? null;
+  // A Remove asked before a switch came to need the host closes (it never comes back by itself once the switch ends).
+  useEffect(() => { if (removeLock && !removing) setConfirming(false); }, [removeLock, removing]);
   const items = [
     ...[...leader.menu, ...menu].map((m) => {
       const lock = lockOf(m);
       return { key: m.key, label: m.label, disabled: m.disabled || !!lock, title: lock ?? m.title, onSelect: () => { if (lock) return; m.onSelect(); backToMore(); } };
     }),
-    ...(onRemove ? [{ key: 'remove', label: 'Remove', danger: true, ...(leader.locks ? { disabled: true, title: leader.locks.cut } : {}), onSelect: () => { if (!leader.locks) setConfirming(true); } }] : []),
+    ...(onRemove ? [{ key: 'remove', label: 'Remove', danger: true, ...(removeLock ? { disabled: true, title: removeLock } : {}), onSelect: () => { if (removeLock) return; setStandbyAsk(leader.standbyRemove); setConfirming(true); } }] : []),
   ];
 
   // A removal that takes a while (a joined machine's) keeps the question open as Removing...,
@@ -255,7 +262,16 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
           items={items}
         />
       )}
-      {confirming && !readOnly && !leader.locks && (
+      {confirming && !readOnly && !removeLock && standbyAsk && (
+        <StandbyRemoveConfirm
+          host={alias ?? ''}
+          name={name}
+          busy={removing}
+          onCancel={() => { if (removing) return; setConfirming(false); requestAnimationFrame(() => focusLanded(moreRef.current)); }}
+          onConfirm={() => void remove()}
+        />
+      )}
+      {confirming && !readOnly && !removeLock && !standbyAsk && (
         <RemoveConfirmRow
           question={`Remove ${name}?`}
           note={removeNote}

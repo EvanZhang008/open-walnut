@@ -44,6 +44,7 @@ import { hostsView, type HostsViewKit } from './hosts-view-rehearsal.js'
 import { windowSwitch, type WindowSwitchKit } from './window-switch-rehearsal.js'
 import { standbyRecoveryScenario, type StandbyRecoveryKit } from './standby-recovery-rehearsal.js'
 import { switchHoldScenario } from './switch-hold-rehearsal.js'
+import { standbyStopScenario } from './standby-stop-rehearsal.js'
 import { CutWatch, type RenewRow } from './cut-guard.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -2085,6 +2086,8 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['standby-behind', standbyBehind],
   ['plugin-backend-remote', async (x) => (await import('./plugin-backend-remote.js')).pluginBackendRemote(x)],
   ['measure', measure],
-  // Last: it turns the host-runs-sessions switch on for the leader's own row while it runs.
+  // Then: it turns the host-runs-sessions switch on for the leader's own row while it runs.
   ['old-machine-service', (x) => oldMachineService(serviceKit(x))],
+  // After every other: it stops the standby copy they need.
+  ['standby-stop', (x) => standbyStopScenario(hostsViewKit(x), 'standby-stop')],
 ]

@@ -9,8 +9,10 @@
  *   POST /witnesses  set the witnesses up again now (once the permission is loaded)
  *   POST /copy       take a standby batch now (the first copy's Retry)
  *   POST /undo       remove both sections and the record while no witness was set up (core/leader/switch/setup-follow.ts)
+ *   POST /stop       stop the standby copy: the takeover off, a read back of the standby's watch, then `standby` removed
+ *                    (core/leader/switch/standby-stop.ts); 409 standby_unconfirmed when the read back cannot show it safe
  *
- * Who may act: the save and the undo change the machines a switch starts commands on and the witnesses that decide who
+ * Who may act: the save, the undo and the stop change the machines a switch starts commands on and the witnesses that decide who
  * may write, so only the person at this computer does them (as PUT /api/config's leader_switch rule). The rest changes
  * no setting: a caller on this machine, the person or a session it runs. A paired device reads only. All 404 with the
  * experiment off.
@@ -148,6 +150,26 @@ leaderHostsSetupRouter.post('/undo', async (req, res, next) => {
       res.json({ undone: true, restart: !currentLeaderPermit() ? 'none' : refused ? 'needed' : 'now', ...(refused ? { why: refused.error } : {}) })
     } catch (err) {
       if (!(err instanceof UndoRefused)) throw err
+      res.status(err.status).json({ error: err.message, code: err.code })
+    }
+  } catch (err) { next(err) }
+})
+
+leaderHostsSetupRouter.post('/stop', async (req, res, next) => {
+  try {
+    if (!await gate(req, res)) return
+    // It ends what lets another machine take over: the person's, as the undo.
+    if (!personAtThisMachine(req, res)) return
+    const [{ stopStandbyCopy, productionStandbyStopDeps, StandbyStopRefused }, { WALNUT_HOME }, { log }] = await Promise.all([
+      import('../../core/leader/switch/standby-stop.js'), import('../../constants.js'), import('../../logging/index.js'),
+    ])
+    try {
+      const r = await stopStandbyCopy(await productionStandbyStopDeps(WALNUT_HOME, process.env))
+      log.web.info('standby copy: stop from Settings', r.stopped ? { host: r.host, stopped: true, readBack: r.readBack } : { host: r.host, stopped: false, code: r.code, why: r.why })
+      if (r.stopped) { res.json(r); return }
+      res.status(409).json({ ...r, error: `Can't confirm it is safe to stop the standby copy: ${r.why}. Nothing was stopped.`, code: 'standby_unconfirmed', readBack: r.code })
+    } catch (err) {
+      if (!(err instanceof StandbyStopRefused)) throw err
       res.status(err.status).json({ error: err.message, code: err.code })
     }
   } catch (err) { next(err) }

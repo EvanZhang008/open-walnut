@@ -1,0 +1,186 @@
+/**
+ * Stopping the standby copy from Settings > Remote Hosts (docs/reference/leader-switch-hosts.md, "Stopping the standby
+ * copy"), in this order: the automatic takeover off first (leader_switch.takeover.enabled false), then a read back of
+ * the standby's watch at the witnesses (its newest note, watch-note.ts) that shows no takeover will start, none runs and
+ * none waits, and only then the copies stop (config.yaml `standby` removed: the runner stops at once,
+ * standby/runner.ts reconcile). A read back that cannot show it stops nothing: the person reads why and reads back
+ * again. The copy on the host stays until someone deletes it, and the witnesses stay as they are.
+ *
+ * Why this order: the standby's watch judges a takeover from the config in its copy. Copies stopped while that config
+ * still had the takeover on would leave a watch that could take over later, with no newer copy to tell it otherwise.
+ *
+ * The removal of the standby host (its row, turning it or its Walnut off) waits for this (routes/switch-host-guard.ts,
+ * 409 standby_host): while `standby.host` names it, it holds the copy.
+ */
+import type { TakeoverWatchState } from './takeover-watch.js'
+import type { SwitchNote } from './witness-wire.js'
+
+/** How old the watch's newest note may be (watch-view.ts WATCH_NOTE_STALE_MS), and how far ahead of this clock. */
+export interface ReadBackBounds { staleMs: number; aheadMs: number }
+
+export type ReadBack =
+  | { ok: true; at: string }
+  | { ok: false; code: 'unknown-machine' | 'unreached' | 'no-note' | 'stale' | 'ahead' | 'not-yet' | 'active'; why: string; at?: string; step?: string }
+
+/** A watch's state as the end of "its last check ...". */
+const ACTIVE: Record<Exclude<TakeoverWatchState, 'off'>, string> = {
+  watching: 'still watches to take over',
+  gone: 'found the leader gone and may take over',
+  'waiting-for-person': 'waits for you to confirm a takeover',
+  started: 'was taking over',
+  'given-up': 'had given up a takeover, and may try again',
+}
+
+/**
+ * What the standby's newest watch note shows (`machine`: the standby's machine id, `name`: its host as the page names
+ * it; `since`: when this server turned the takeover off for the stop, so the note must come after it). Only `off`
+ * passes: the watch reads its copy's config with the takeover off, or does not run there.
+ */
+export function readBackVerdict(o: { machine: string | null; name: string; notes: Map<string, SwitchNote> | null; now: number; since: number | null; bounds: ReadBackBounds }): ReadBack {
+  if (!o.machine) return { ok: false, code: 'unknown-machine', why: `${o.name} is not one of the leader switch's machines, so its watch cannot be read back` }
+  if (!o.notes) return { ok: false, code: 'unreached', why: `no witness answered the read back of ${o.name}'s watch` }
+  const n = o.notes.get(o.machine)
+  if (!n) return { ok: false, code: 'no-note', why: `no witness this server reaches holds a check of ${o.name}'s watch (none answered, or it left none)` }
+  const at = Date.parse(n.at)
+  if (!Number.isFinite(at)) return { ok: false, code: 'no-note', why: `${o.name}'s last check has no readable time` }
+  if (at > o.now + o.bounds.aheadMs) return { ok: false, code: 'ahead', at: n.at, why: `${o.name}'s last check is dated ahead of this clock` }
+  if (o.now - at > o.bounds.staleMs) return { ok: false, code: 'stale', at: n.at, why: `${o.name}'s last check is too old to show what its watch does now` }
+  if (o.since !== null && at <= o.since) return { ok: false, code: 'not-yet', at: n.at, why: `${o.name}'s watch has not checked since the takeover was turned off; it does once the next copy lands` }
+  if (n.step !== 'off') return { ok: false, code: 'active', at: n.at, step: n.step, why: `at its last check, ${o.name}'s watch ${ACTIVE[n.step as Exclude<TakeoverWatchState, 'off'>] ?? `was ${n.step}`}` }
+  return { ok: true, at: n.at }
+}
+
+export interface StandbyStopDeps {
+  now(): number
+  /** A switch running from this home, in words (readiness-deps.ts switchUnderWayAt), else null: it needs the copy. */
+  switchUnderWay(): string | null
+  /** The standby copy as config.yaml sets it: its host row (null: a folder on this machine) and that host's machine. */
+  standby(): { host: string | null; machine: string | null } | null
+  /** The page's name of a host row. */
+  name(host: string | null): string
+  takeoverOn(): boolean
+  turnTakeoverOff(): Promise<void>
+  /** The newest watch note of each machine at the witnesses this machine reaches with no link; null when none answered. */
+  readWatch(): Promise<Map<string, SwitchNote> | null>
+  bounds: ReadBackBounds
+  /** Remove config.yaml `standby`: the copies stop. */
+  removeStandby(): Promise<void>
+}
+
+export type StandbyStopResult =
+  | { stopped: true; host: string | null; at: number; readBack: string | null }
+  | { stopped: false; host: string | null; at: number; code: Exclude<ReadBack, { ok: true }>['code']; why: string; step?: string; takeoverTurnedOff: boolean }
+
+export class StandbyStopRefused extends Error {
+  constructor(public readonly code: 'no_standby' | 'stop_running' | 'switch_under_way', message: string, public readonly status = 409) { super(message) }
+}
+
+/** When this process turned the takeover off for a stop (in memory: after a restart the next read back takes any `off`). */
+let takeoverOffAt: number | null = null
+let running = false
+/** The last stop asked in this process, for the page (GET /api/leader-hosts `standbyStop`); in memory only. */
+let lastStop: StandbyStopResult | null = null
+
+export function lastStandbyStop(): StandbyStopResult | null {
+  return lastStop
+}
+
+/** Tests: forget the takeover-off moment and the last stop. */
+export function resetStandbyStopForTests(): void {
+  takeoverOffAt = null
+  running = false
+  lastStop = null
+}
+
+/**
+ * The stop, one at a time: the takeover off (when on), the read back, then the copies stop only if it showed no
+ * takeover. A refused read back leaves the copies running and the takeover off; pressing again reads back again.
+ */
+export async function stopStandbyCopy(d: StandbyStopDeps): Promise<StandbyStopResult> {
+  const r = await stopOnce(d)
+  lastStop = r
+  return r
+}
+
+async function stopOnce(d: StandbyStopDeps): Promise<StandbyStopResult> {
+  if (running) throw new StandbyStopRefused('stop_running', 'A stop of the standby copy is running now: wait for it to end.')
+  const s = d.standby()
+  if (!s) throw new StandbyStopRefused('no_standby', 'No standby copy is set up here.')
+  const sw = d.switchUnderWay()
+  if (sw) throw new StandbyStopRefused('switch_under_way', `A switch needs the standby copy now: ${sw}.`)
+  running = true
+  try {
+    let turnedOff = false
+    if (d.takeoverOn()) {
+      await d.turnTakeoverOff()
+      takeoverOffAt = d.now()
+      turnedOff = true
+    }
+    // Only a machine's folder has no watch elsewhere to read: a copy kept on this machine is stopped at once.
+    if (s.host === null) {
+      await d.removeStandby()
+      takeoverOffAt = null
+      return { stopped: true, host: null, at: d.now(), readBack: null }
+    }
+    const notes = await d.readWatch()
+    const v = readBackVerdict({ machine: s.machine, name: d.name(s.host), notes, now: d.now(), since: takeoverOffAt, bounds: d.bounds })
+    if (!v.ok) return { stopped: false, host: s.host, at: d.now(), code: v.code, why: v.why, ...(v.step ? { step: v.step } : {}), takeoverTurnedOff: turnedOff || takeoverOffAt !== null }
+    await d.removeStandby()
+    takeoverOffAt = null
+    return { stopped: true, host: s.host, at: d.now(), readBack: v.at }
+  } finally {
+    running = false
+  }
+}
+
+/** How long the read back of the watch's notes may take in all. */
+const READ_BACK_DEADLINE_MS = 12_000
+
+/** The stop as this server runs it: its config.yaml, its witnesses (ways a and b), its standby runner. */
+export async function productionStandbyStopDeps(home: string, env: NodeJS.ProcessEnv): Promise<StandbyStopDeps> {
+  const [{ readHomeSwitchConfig, readHomeConfigRaw }, { machineOfHost }, notes, { WATCH_NOTE_ID }, view, { modifyConfigDoc }, { toldWindows }, { withDeadline }] = await Promise.all([
+    import('./settings.js'), import('./hosts-view.js'), import('./switch-notes.js'), import('./witness-wire.js'), import('./watch-view.js'),
+    import('../../config-store.js'), import('./setup-facts.js'), import('../../../lib/with-deadline.js'),
+  ])
+  const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+  const { switchUnderWayAt } = await import('./readiness-deps.js')
+  return {
+    now: Date.now,
+    switchUnderWay: () => switchUnderWayAt(home),
+    standby: () => {
+      const c = readHomeSwitchConfig(home)
+      if (!c.standbyDir) return null
+      const host = c.standbyHost ?? null
+      return { host, machine: host ? machineOfHost(c.settings, host) ?? null : null }
+    },
+    name: (host) => host ?? 'this machine',
+    takeoverOn: () => {
+      const ls = readHomeConfigRaw(home).leader_switch
+      return obj(ls) && obj(ls.takeover) && ls.takeover.enabled === true
+    },
+    turnTakeoverOff: async () => {
+      const wrote = await modifyConfigDoc((doc) => {
+        const ls = doc.leader_switch
+        if (!obj(ls) || !obj(ls.takeover) || ls.takeover.enabled !== true) return { write: false, result: false }
+        ls.takeover.enabled = false
+        return { write: true, result: true }
+      })
+      if (wrote) await toldWindows()
+    },
+    readWatch: async () => {
+      const access = await notes.notesAccessOf(home, env)
+      if (!access) return null
+      return withDeadline(notes.readSwitchNotes(access, WATCH_NOTE_ID), READ_BACK_DEADLINE_MS, () => null)
+    },
+    bounds: { staleMs: view.WATCH_NOTE_STALE_MS, aheadMs: view.WATCH_NOTE_AHEAD_MS },
+    removeStandby: async () => {
+      const wrote = await modifyConfigDoc((doc) => {
+        if (doc.standby == null) return { write: false, result: false }
+        delete doc.standby
+        return { write: true, result: true }
+      })
+      if (wrote) await toldWindows()
+      await (await import('../../standby/runner.js')).standbyRunner()?.reconcile().catch(() => {})
+    },
+  }
+}

@@ -67,6 +67,11 @@ export interface WitnessFacts {
 
 export interface WitnessPlace { id: string; host?: string; here?: boolean; doorHost?: string; relays?: number; /** Its door is the paired Cloud companion's. */ companion?: true }
 
+/** A stop of the standby copy: stopped (the read back showed no takeover), or not, with why (nothing was stopped). */
+export type StandbyStopResult =
+  | { stopped: true; host: string | null; at: number; readBack: string | null }
+  | { stopped: false; host: string | null; at: number; code: string; why: string; step?: string; takeoverTurnedOff: boolean };
+
 /** What a running switch needs of a host row: it goes there, and/or the host keeps these witnesses (ids). */
 export interface HostNeed { target?: true; witnesses: string[] }
 export interface HostRole { machine?: string; role: 'standby' | null; switchTarget: boolean }
@@ -179,6 +184,8 @@ export interface LeaderHostsFacts {
   takenOver?: TakenOverFacts | null;
   /** While a switch runs from this home: each host row it needs (switch-host-needs.ts); the server refuses their edits. */
   switchNeeds?: Record<string, HostNeed> | null;
+  /** The last stop of the standby copy asked of this server since it started (core/leader/switch/standby-stop.ts). */
+  standbyStop?: StandbyStopResult | null;
 }
 
 /** The standby watch's newest note one server read (core/leader/switch/watch-view.ts AwayWatch); times in ms. */
@@ -255,6 +262,11 @@ export function undoSetup(): Promise<{ undone: boolean; restart: 'now' | 'needed
 }
 
 /** Start the switch to a host row's machine: only on a ready readiness check of it from the last 10 minutes (else 409 with its code). */
+/** Stop the standby copy (POST /setup/stop): the takeover off, a read back of its watch, then the copies stop. A read back that cannot show it safe answers 409 with the result. */
+export function stopStandbyCopy(): Promise<StandbyStopResult> {
+  return apiPost<StandbyStopResult>('/api/leader-hosts/setup/stop', {});
+}
+
 export function startLeaderSwitch(host: string): Promise<{ switchId: string }> {
   return apiPost<{ switchId: string }>('/api/leader-hosts/switch', { host }, { timeoutMs: 30_000 });
 }

@@ -12,7 +12,7 @@ import { SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { focusLanded } from '@/utils/focus-landed';
 
-export function RemoveConfirmRow({ question, note, action = 'Remove', busy, onCancel, onConfirm, testId = 'rh-row-confirm', indent = true }: {
+export function RemoveConfirmRow({ question, note, action = 'Remove', busyLabel, busy, onCancel, onConfirm, testId = 'rh-row-confirm', indent = true }: {
   /** "Remove Alpha box?" */
   question: string;
   /** What happens, in one line. */
@@ -21,6 +21,8 @@ export function RemoveConfirmRow({ question, note, action = 'Remove', busy, onCa
   action?: string;
   /** The removal runs: the action says so and keeps the focus. */
   busy?: boolean;
+  /** What the action says while it runs (default Removing..., or Deleting... for Delete). */
+  busyLabel?: string;
   onCancel: () => void;
   onConfirm: () => void;
   testId?: string;
@@ -47,7 +49,7 @@ export function RemoveConfirmRow({ question, note, action = 'Remove', busy, onCa
             variant="danger-confirm"
             holdFocus
             busy={busy}
-            busyLabel={action === 'Delete' ? 'Deleting...' : 'Removing...'}
+            busyLabel={busyLabel ?? (action === 'Delete' ? 'Deleting...' : 'Removing...')}
             onClick={onConfirm}
             data-testid={`${testId}-remove`}
             aria-describedby={questionId}

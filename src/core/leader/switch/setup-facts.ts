@@ -166,7 +166,8 @@ export async function productionSetupDeps(): Promise<SetupDeps> {
   }
 }
 
-async function toldWindows(): Promise<void> {
+/** Tell every open window the config changed (Settings reads it again). */
+export async function toldWindows(): Promise<void> {
   const [{ getConfig }, { emitSettingsConfigChanged }] = await Promise.all([import('../../config-manager.js'), import('../../config-broadcast.js')])
   emitSettingsConfigChanged(await getConfig())
 }

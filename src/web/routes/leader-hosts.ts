@@ -78,6 +78,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     ...await switchFacts(readinessCheck(), !!permit?.mayAct, settings),
     takenOver: await takenOver(machine, now),
     switchNeeds: (await (await import('../../core/leader/switch/switch-host-needs.js')).switchHostNeedsNow(WALNUT_HOME, config.hosts ?? {}, config.experimental))?.needs ?? null,
+    standbyStop: (await import('../../core/leader/switch/standby-stop.js')).lastStandbyStop(),
   }
 }
 

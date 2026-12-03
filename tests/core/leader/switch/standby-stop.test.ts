@@ -1,0 +1,110 @@
+/**
+ * Stopping the standby copy (core/leader/switch/standby-stop.ts): the takeover off first, then the read back of the
+ * standby's watch, and only an `off` note that is fresh, not dated ahead, and newer than the moment the takeover was
+ * turned off lets the copies stop. Anything else stops nothing and says why; pressing again reads back again. No
+ * standby, a stop running, or a switch running refuse before anything is written.
+ */
+import { beforeEach, describe, expect, it } from 'vitest'
+import { readBackVerdict, resetStandbyStopForTests, stopStandbyCopy, lastStandbyStop, StandbyStopRefused, type StandbyStopDeps } from '../../../../src/core/leader/switch/standby-stop.js'
+import type { SwitchNote } from '../../../../src/core/leader/switch/witness-wire.js'
+
+const BOUNDS = { staleMs: 13 * 60_000, aheadMs: 2 * 60_000 }
+const NOW = Date.parse('2026-12-03T12:00:00.000Z')
+const note = (step: string, agoMs: number): SwitchNote => ({ switchId: 'watch', machine: 'm-b', step, at: new Date(NOW - agoMs).toISOString() } as SwitchNote)
+const notes = (...n: SwitchNote[]) => new Map(n.map((x) => [x.machine, x]))
+
+describe('readBackVerdict', () => {
+  const v = (o: Partial<Parameters<typeof readBackVerdict>[0]>) => readBackVerdict({ machine: 'm-b', name: 'cloud-box', notes: notes(note('off', 60_000)), now: NOW, since: null, bounds: BOUNDS, ...o })
+
+  it('a fresh off passes', () => {
+    expect(v({})).toEqual({ ok: true, at: new Date(NOW - 60_000).toISOString() })
+  })
+
+  it('each other reading stops nothing, with its reason', () => {
+    expect(v({ machine: null })).toMatchObject({ ok: false, code: 'unknown-machine' })
+    expect(v({ notes: null })).toMatchObject({ ok: false, code: 'unreached', why: "no witness answered the read back of cloud-box's watch" })
+    expect(v({ notes: new Map() })).toMatchObject({ ok: false, code: 'no-note' })
+    expect(v({ notes: notes(note('off', 14 * 60_000)) })).toMatchObject({ ok: false, code: 'stale' })
+    expect(v({ notes: notes(note('off', -3 * 60_000)) })).toMatchObject({ ok: false, code: 'ahead' })
+    expect(v({ since: NOW - 30_000 })).toMatchObject({ ok: false, code: 'not-yet' })
+    for (const step of ['watching', 'gone', 'waiting-for-person', 'started', 'given-up']) {
+      expect(v({ notes: notes(note(step, 10_000)) }), step).toMatchObject({ ok: false, code: 'active', step })
+    }
+    expect(v({ notes: notes(note('watching', 10_000)) }).ok === false && v({ notes: notes(note('watching', 10_000)) })).toMatchObject({ why: "at its last check, cloud-box's watch still watches to take over" })
+  })
+
+  it('only the standby machine\'s own note counts', () => {
+    expect(v({ notes: notes({ ...note('off', 1_000), machine: 'm-c' }) })).toMatchObject({ ok: false, code: 'no-note' })
+  })
+})
+
+describe('stopStandbyCopy', () => {
+  let log: string[]
+  let takeover: boolean
+  let clock: number
+  let watch: Map<string, SwitchNote> | null
+  const deps = (over: Partial<StandbyStopDeps> = {}): StandbyStopDeps => ({
+    now: () => clock,
+    switchUnderWay: () => null,
+    standby: () => ({ host: 'cloud-box', machine: 'm-b' }),
+    name: (h) => h ?? 'this machine',
+    takeoverOn: () => takeover,
+    turnTakeoverOff: async () => { log.push('takeover off'); takeover = false },
+    readWatch: async () => { log.push('read back'); return watch },
+    bounds: BOUNDS,
+    removeStandby: async () => { log.push('copies stop') },
+    ...over,
+  })
+  beforeEach(() => { resetStandbyStopForTests(); log = []; takeover = false; clock = NOW; watch = notes(note('off', 60_000)) })
+
+  it('the takeover already off and an off note: the copies stop after the read back', async () => {
+    const r = await stopStandbyCopy(deps())
+    expect(r).toMatchObject({ stopped: true, host: 'cloud-box' })
+    expect(log).toEqual(['read back', 'copies stop'])
+    expect(lastStandbyStop()).toEqual(r)
+  })
+
+  it('the takeover on: off first; an off note from before that stops nothing; one after it stops the copies', async () => {
+    takeover = true
+    const first = await stopStandbyCopy(deps())
+    expect(first).toMatchObject({ stopped: false, code: 'not-yet', takeoverTurnedOff: true })
+    expect(log).toEqual(['takeover off', 'read back'])
+    // The standby's next check, after the copy with the takeover off landed.
+    clock = NOW + 90_000
+    watch = notes({ ...note('off', 0), at: new Date(NOW + 60_000).toISOString() })
+    const again = await stopStandbyCopy(deps())
+    expect(again).toMatchObject({ stopped: true })
+    expect(log).toEqual(['takeover off', 'read back', 'read back', 'copies stop'])
+  })
+
+  it('a watch that may take over, or no answer: nothing stops', async () => {
+    watch = notes(note('watching', 5_000))
+    expect(await stopStandbyCopy(deps())).toMatchObject({ stopped: false, code: 'active' })
+    watch = null
+    expect(await stopStandbyCopy(deps())).toMatchObject({ stopped: false, code: 'unreached' })
+    expect(log).not.toContain('copies stop')
+  })
+
+  it('a copy kept in a folder here has no watch elsewhere: it stops at once', async () => {
+    const r = await stopStandbyCopy(deps({ standby: () => ({ host: null, machine: null }) }))
+    expect(r).toMatchObject({ stopped: true, host: null })
+    expect(log).toEqual(['copies stop'])
+  })
+
+  it('no standby, or a switch running: refused before anything is written', async () => {
+    await expect(stopStandbyCopy(deps({ standby: () => null }))).rejects.toMatchObject({ code: 'no_standby' })
+    takeover = true
+    await expect(stopStandbyCopy(deps({ switchUnderWay: () => 'a leader switch runs from this home now' }))).rejects.toBeInstanceOf(StandbyStopRefused)
+    expect(log).toEqual([])
+  })
+
+  it('one at a time', async () => {
+    let release!: () => void
+    const slow = deps({ readWatch: () => new Promise((r) => { release = () => r(watch) }) })
+    const first = stopStandbyCopy(slow)
+    await expect(stopStandbyCopy(deps())).rejects.toMatchObject({ code: 'stop_running' })
+    await new Promise((r) => setTimeout(r, 0))
+    release()
+    expect(await first).toMatchObject({ stopped: true })
+  })
+})

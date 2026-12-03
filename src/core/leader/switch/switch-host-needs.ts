@@ -87,7 +87,9 @@ export async function switchHostNeedsNow(home: string, hosts: HostRows, experime
   if (switchUnderWayAt(home) === null) return null
   const settings = readHomeSwitchConfig(home).settings
   const to = readSwitchState(home)?.to ?? null
-  return { to, toHost: to ? hostOfMachine(settings, to) : null, needs: hostNeedsOf({ settings, to, hosts }) }
+  // The paired Cloud companion's row (getConfig adds it, no page writes it) is never Remote Hosts' to change.
+  const { withoutCloudBoxHost } = await import('../../hosts/cloud-box-host.js')
+  return { to, toHost: to ? hostOfMachine(settings, to) : null, needs: hostNeedsOf({ settings, to, hosts: withoutCloudBoxHost(hosts) ?? {} }) }
 }
 
 /** Key order and absent fields aside, whether two host rows are the same write. */

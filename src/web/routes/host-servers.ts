@@ -147,9 +147,10 @@ hostServersRouter.put('/:hostKey', async (req: Request, res: Response, next: Nex
       res.status(400).json({ error: 'enabled is true or false' })
       return
     }
-    // Not while a leader switch running from this home needs the host (routes/switch-host-guard.ts).
-    if (body.enabled === false) {
-      const cut = await (await import('./switch-host-guard.js')).hostCutRefusal(hostKey)
+    // Not while a leader switch running from this home needs the host, nor while it holds the standby copy: its Walnut
+    // off, and while the switch runs its tunnel too, a door a witness may be reached by (routes/switch-host-guard.ts).
+    if (body.enabled === false || body.expose !== undefined) {
+      const cut = await (await import('./switch-host-guard.js')).hostCutRefusal(hostKey, { standby: body.enabled === false })
       if (cut) { res.status(409).json(cut); return }
     }
     const patch: Record<string, unknown> = {}

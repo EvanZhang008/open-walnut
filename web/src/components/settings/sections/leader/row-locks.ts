@@ -1,17 +1,26 @@
 /**
- * The keys of a host row a running leader switch holds (GET /api/leader-hosts `switchNeeds`, server
- * core/leader/switch/switch-host-needs.ts): while the switch needs the host (it goes there, or the host keeps one of its
- * witnesses), the server refuses an edit, turning it or its Walnut off and removing it, and the row's menu says why
- * beside each key. Nothing with the experiment off, or no switch under way.
+ * The keys of a host row the switchable leader holds, each with why, as the server refuses them
+ * (routes/switch-host-guard.ts):
+ *
+ * - a running leader switch needs the host (`switchNeeds`: it goes there, or the host keeps one of its witnesses):
+ *   Edit, Turn off, Remove and turning its Walnut off wait for the switch to end;
+ * - the host holds the standby copy (`standby.host`): Turn off and turning its Walnut off wait until the copy is
+ *   stopped (its Details, Stop...); Remove asks to read back first (StandbyRemoveConfirm.tsx).
+ *
+ * Nothing with the experiment off, on a server that is not the main Walnut, or for a host neither holds.
  */
 import type { HostNeed, LeaderHostsFacts } from '@/api/leader-hosts';
 import type { Names } from './leader-hosts-model';
 
 export interface RowLocks {
-  /** Why Edit waits. */
-  edit: string;
-  /** Why Turn off, Remove and turning its Walnut off wait. */
-  cut: string;
+  /** Why Edit waits (null: it does not). */
+  edit: string | null;
+  /** Why Turn off waits. */
+  off: string;
+  /** Why Remove waits (null: its confirm reads back first, the standby host's). */
+  remove: string | null;
+  /** Why "Walnut on this host" stays on. */
+  walnutOff: string;
 }
 
 /** A witness as a person reads it: `w3` is "witness 3" (the server's setup names them w1, w2, ...). */
@@ -20,25 +29,41 @@ export function witnessWords(id: string): string {
   return `witness ${n ? n[1] : id}`;
 }
 
-function list(items: string[]): string {
+export function listWords(items: string[]): string {
   return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
 export function needLocks(need: HostNeed, name: string, target: string | null): RowLocks {
-  const kept = list(need.witnesses.map(witnessWords));
+  const kept = listWords(need.witnesses.map(witnessWords));
   const until = `Waits for the switch${target ? ` to ${target}` : ''} to end`;
   const why = need.target
     ? kept ? `it is moving your main Walnut there, and ${name} keeps ${kept}` : 'it is moving your main Walnut there'
     : `${name} keeps ${kept}, which the switch needs`;
+  const cut = `${until}: ${why}.`;
   return {
     edit: `Its address and sign-in wait too: a change could cut the link to ${kept || name}.`,
-    cut: `${until}: ${why}.`,
+    off: cut,
+    remove: cut,
+    walnutOff: `Turning it off ${cut.charAt(0).toLowerCase()}${cut.slice(1)}`,
   };
 }
 
-/** The locks of host row `alias`, or null when no running switch needs it. */
+const STANDBY_LOCKS: RowLocks = {
+  edit: null,
+  off: 'Holds your standby copy: stop the copy first, in its Details (Stop...).',
+  remove: null,
+  walnutOff: 'Turning it off waits until the standby copy is stopped (Stop... below): it would end the copy too.',
+};
+
+/** The locks of host row `alias`, or null when neither a running switch nor the standby copy holds it. */
 export function rowLocks(f: LeaderHostsFacts | null | undefined, alias: string, n: Names): RowLocks | null {
-  const need = f?.on ? f.switchNeeds?.[alias] : undefined;
-  if (!need || (!need.target && need.witnesses.length === 0)) return null;
-  return needLocks(need, n.host(alias), f?.switch?.host ? n.host(f.switch.host) : null);
+  if (!f?.on) return null;
+  const need = f.switchNeeds?.[alias];
+  if (need && (need.target || need.witnesses.length > 0)) return needLocks(need, n.host(alias), f.switch?.host ? n.host(f.switch.host) : null);
+  return f.here?.leads && f.standby?.host === alias ? STANDBY_LOCKS : null;
+}
+
+/** The standby copy is kept on host `alias`, by this main Walnut's config: its Remove reads back first. */
+export function holdsStandby(f: LeaderHostsFacts | null | undefined, alias: string): boolean {
+  return !!f?.on && !!f.here?.leads && f.standby?.host === alias && !f.switchNeeds?.[alias];
 }

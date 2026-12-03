@@ -82,6 +82,8 @@ export interface LeaderHostsFacts {
   takenOver?: TakenOverFacts | null
   /** While a switch runs from this home: each host row it needs (switch-host-needs.ts), whose edits the server refuses. */
   switchNeeds?: import('./switch-host-needs.js').HostNeeds | null
+  /** The last stop of the standby copy asked in this process (standby-stop.ts), or null. */
+  standbyStop?: import('./standby-stop.js').StandbyStopResult | null
 }
 
 /** An automatic takeover this home led after (takeover-job.ts TakeoverRecord), as the page says it. */
