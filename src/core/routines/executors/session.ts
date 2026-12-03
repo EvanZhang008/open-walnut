@@ -72,10 +72,10 @@ export interface SessionDelivery {
    */
   startSession(params: { message: string; taskId: string; cwd: string; host?: string; title?: string; jobId?: string; sessionId?: string }): Promise<{ sessionId?: string; queued?: true } | void>;
   /**
-   * What the record of session `sessionId` says of its start (run-start.ts startVerdictOf), or null when there is no
-   * record: a trigger fire's own session (routine-run-ids.ts triggerRunSessionIds).
+   * How a trigger fire's own session (routine-run-ids.ts triggerRunSessionIds) stands, by its record and, past its
+   * start deadline or once failed, by its host (run-start.ts judgeOnceSession); null when there is no record.
    */
-  sessionStart?(sessionId: string): Promise<'started' | 'failed' | 'pending' | null>;
+  sessionStart?(sessionId: string): Promise<'started' | 'failed' | 'pending' | 'unsure' | null>;
   /** Whether the session queue took this message id once already (session-message-queue.ts takenOnce). */
   takenOnce?(messageId: string): Promise<boolean>;
   /**
@@ -133,8 +133,9 @@ function defaultDelivery(): SessionDelivery {
       const { getSessionByClaudeId } = await import('../../session-tracker.js');
       const rec = await getSessionByClaudeId(sessionId);
       if (!rec) return null;
-      const { startVerdictOf } = await import('../run-start.js');
-      return startVerdictOf(rec).kind;
+      const { judgeOnceSession } = await import('../run-start.js');
+      const { defaultRunStartDeps } = await import('../run-start-deps.js');
+      return await judgeOnceSession(sessionId, rec, defaultRunStartDeps());
     },
     async takenOnce(messageId) {
       const { takenOnce } = await import('../../session-message-queue.js');
@@ -354,7 +355,8 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
     // A trigger fire taken once by its id (the leader switch's takeover on) launches under its own session ids
     // (routine-run-ids.ts triggerRunSessionIds). A session under one of them here means the fire went out already, by
     // this machine or the one before (session records ride the standby copy): nothing is sent or launched again. One
-    // seeded and not started yet is waited for (the fire is tried again); one that never ran gives its id up.
+    // seeded and not started yet is waited for (the fire is tried again) until its start deadline, then its host is
+    // asked; one that never ran gives its id up once its host confirms nothing runs it (run-start.ts judgeOnceSession).
     let onceSid: string | undefined;
     if (ctx?.onceById && ctx.messageId) {
       for (const sid of triggerRunSessionIds(ctx.messageId)) {
@@ -370,6 +372,9 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
         }
         if (start === 'pending') {
           return { status: 'error', retryable: true, error: `this fire's session ${sid} is recorded and has not confirmed its start yet: it is tried again, never launched twice` };
+        }
+        if (start === 'unsure') {
+          return { status: 'error', error: `this fire's session ${sid} did not start and its host did not confirm it stopped: it is not launched again (a second start could run it twice)` };
         }
       }
       if (!onceSid) return { status: 'error', error: 'this fire\'s session did not start under any of its own session ids: it is not launched again' };

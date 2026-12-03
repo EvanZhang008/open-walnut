@@ -572,6 +572,14 @@ describe('session executor: a trigger fire with the automatic takeover on', () =
     expect((f.calls.started[0] as { sessionId?: string }).sessionId).toBe(ids[1]);
   });
 
+  it('a fire whose own session failed and whose host did not confirm it stopped is not launched again (a final error)', async () => {
+    const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), sessionStart: async () => 'unsure', takenOnce: async () => false });
+    const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });
+    expect(f.calls.started).toEqual([]);
+    expect(result.status).toBe('error');
+    expect(result.retryable).toBeUndefined();
+  });
+
   it('a fire whose every own session failed is not launched again', async () => {
     const f = fakeDelivery({ getTask: async () => ({ id: 'task-1', phase: 'TODO', cwd: '/repo' }), sessionStart: async () => 'failed', takenOnce: async () => false });
     const result = await createSessionExecutor(f).run(job(), REF, FIRE, { messageId: 'qm-trigger-fabc', onceById: true, inDoubt: true });

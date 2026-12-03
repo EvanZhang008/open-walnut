@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { RoutineRunStarter, startVerdictOf, _runStartWatchesForTesting, type RunStartTimings } from '../../../src/core/routines/run-start.js';
+import { judgeOnceSession, OnceRefusedError, RoutineRunStarter, startVerdictOf, _runStartWatchesForTesting, type RunStartTimings } from '../../../src/core/routines/run-start.js';
 import type { RunStartDeps } from '../../../src/core/routines/run-start-deps.js';
 import { triggerRunSessionIds } from '../../../src/core/routines/routine-run-ids.js';
 import type { RoutineLaunch, RoutineStart, SessionRecord, Task } from '../../../src/core/types.js';
@@ -491,7 +491,43 @@ describe('a trigger fire\'s run under the takeover: one run per fire', () => {
     w.sessions.set(IDS[0], { claudeSessionId: IDS[0], taskId: 'task-f', process_status: 'error', status_reason: 'api_error' } as SessionRecord)
     await start(w, T0 + 1)
     await settled()
+    expect(w.cancels).toContain(IDS[0])
     expect(w.launches[0].preassignedSessionId).toBe(IDS[1])
+  })
+
+  it('a run that failed whose host does not confirm it stopped is not launched again: a final refusal, never a second start', async () => {
+    const w = new World()
+    w.serving = false
+    w.tasks.set('task-f', { id: 'task-f', title: 'failed', phase: 'NEED_ACTION', routine_start: { job_id: JOB.id, job_name: JOB.name, run_at: new Date(T0).toISOString(), attempt: 1, attempt_at: new Date(T0).toISOString(), session_id: IDS[0], state: 'failed', error: 'its host did not confirm the first try was stopped' } } as Task)
+    w.sessions.set(IDS[0], { claudeSessionId: IDS[0], taskId: 'task-f', process_status: 'error', status_reason: 'api_error' } as SessionRecord)
+    await expect(start(w, T0 + 1)).rejects.toBeInstanceOf(OnceRefusedError)
+    expect(w.launches).toHaveLength(0)
+  })
+
+  it('a run recorded failed whose host says it is alive ran: nothing launched', async () => {
+    const w = new World()
+    w.tasks.set('task-f', { id: 'task-f', title: 'failed', phase: 'NEED_ACTION', routine_start: { job_id: JOB.id, job_name: JOB.name, run_at: new Date(T0).toISOString(), attempt: 1, attempt_at: new Date(T0).toISOString(), session_id: IDS[0], state: 'failed' } } as Task)
+    w.sessions.set(IDS[0], { claudeSessionId: IDS[0], taskId: 'task-f', process_status: 'error', status_reason: 'api_error', pid: 4242 } as SessionRecord)
+    const again = await start(w, T0 + 1)
+    expect(again).toMatchObject({ task: { id: 'task-f' }, ranAlready: true })
+    expect(w.launches).toHaveLength(0)
+  })
+
+  it('every own id used up: a final refusal, never retried', async () => {
+    const w = new World()
+    w.tasks.set('task-f', { id: 'task-f', title: 'failed', phase: 'NEED_ACTION' } as Task)
+    for (const sid of IDS) w.sessions.set(sid, { claudeSessionId: sid, taskId: 'task-f', process_status: 'error', status_reason: 'api_error' } as SessionRecord)
+    await expect(start(w, T0 + 1)).rejects.toBeInstanceOf(OnceRefusedError)
+    expect(w.launches).toHaveLength(0)
+  })
+
+  it('a seeded record taken over keeps the host and folder it was made for', async () => {
+    const w = new World()
+    w.tasks.set('task-s', { id: 'task-s', title: 'seeded', phase: 'IN_PROGRESS' } as Task)
+    w.sessions.set(IDS[0], { claudeSessionId: IDS[0], taskId: 'task-s', process_status: 'idle', status_reason: 'awaiting_spawn', startedAt: new Date(T0).toISOString(), host: 'olddev', cwd: '/srv/seeded' } as SessionRecord)
+    const again = await start(w, T0 + 1)
+    expect(w.starts[0].start.launch).toMatchObject({ host: 'olddev', cwd: '/srv/seeded' })
+    expect(again.launch).toMatchObject({ host: 'olddev', cwd: '/srv/seeded' })
   })
 
   it('an engine that issues its own ids takes none: the id is not forced on it', async () => {
@@ -500,5 +536,48 @@ describe('a trigger fire\'s run under the takeover: one run per fire', () => {
     await start(w)
     await settled()
     expect(w.launches[0].preassignedSessionId).toBeUndefined()
+  })
+})
+
+/** A trigger fire's own session judged on a later delivery (run-start.ts judgeOnceSession), as the session executor reads it. */
+describe('judgeOnceSession', () => {
+  const SID = '5ab1d0c2-0000-4000-8000-000000000001'
+  const deps = (fate: 'cancelled' | 'alive' | 'unknown', now = T0) => {
+    const asked: string[] = []; const failed: string[] = []
+    return { asked, failed, d: { now: () => now, cancelStart: async (sid: string) => { asked.push(sid); return fate }, failSession: async (sid: string) => { failed.push(sid) } } }
+  }
+  const seeded = (over: Partial<SessionRecord> = {}) => ({ claudeSessionId: SID, taskId: 't', process_status: 'idle', status_reason: 'awaiting_spawn', startedAt: new Date(T0).toISOString(), host: 'olddev', ...over }) as SessionRecord
+
+  it('a record not started yet, inside its start deadline, is pending and its host is not asked', async () => {
+    const { asked, d } = deps('cancelled', T0 + 60_000)
+    expect(await judgeOnceSession(SID, seeded(), d)).toBe('pending')
+    expect(asked).toEqual([])
+  })
+
+  it('past its deadline (a remote host that never heard of it): its host cancels it, the id is given up and the record marked failed', async () => {
+    const { asked, failed, d } = deps('cancelled', T0 + 121_000)
+    expect(await judgeOnceSession(SID, seeded(), d)).toBe('failed')
+    expect(asked).toEqual([SID])
+    expect(failed).toEqual([SID])
+  })
+
+  it('past its deadline, its host says it is alive: it ran', async () => {
+    expect(await judgeOnceSession(SID, seeded(), deps('alive', T0 + 121_000).d)).toBe('started')
+  })
+
+  it('past its deadline, no answer from its host: still pending (tried again later)', async () => {
+    expect(await judgeOnceSession(SID, seeded(), deps('unknown', T0 + 121_000).d)).toBe('pending')
+  })
+
+  it('a record that failed gives its id up only when its host confirms; with no answer it is unsure', async () => {
+    const dead = seeded({ process_status: 'stopped', status_reason: 'orphan_no_pid' })
+    expect(await judgeOnceSession(SID, dead, deps('cancelled').d)).toBe('failed')
+    expect(await judgeOnceSession(SID, dead, deps('unknown').d)).toBe('unsure')
+  })
+
+  it('a session that started is a run, its host not asked', async () => {
+    const { asked, d } = deps('cancelled')
+    expect(await judgeOnceSession(SID, seeded({ pid: 77, process_status: 'running', status_reason: undefined }), d)).toBe('started')
+    expect(asked).toEqual([])
   })
 })

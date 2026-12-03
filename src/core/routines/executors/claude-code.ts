@@ -278,6 +278,9 @@ export function createClaudeCodeExecutor(opts: { notify?: RoutineGateNotify; sta
           ...(ctx?.onceById && ctx.messageId ? { onceKey: ctx.messageId } : {}),
         });
       } catch (err) {
+        // A trigger fire's run that is not launched again (run-start.ts onceRun): a final error, never retried.
+        const { OnceRefusedError } = await import('../run-start.js');
+        if (err instanceof OnceRefusedError) return { status: 'error', error: err.message };
         // The host gate refused (host-start-gate.ts): the run fails with the
         // same sentence every other surface shows, and the human hears once.
         const refused = await noteHostGateRefusal({ jobId: job.id, host: config.host, title: `Routine "${job.name}" could not start`, err, notify });

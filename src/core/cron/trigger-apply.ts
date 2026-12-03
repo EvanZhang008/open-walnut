@@ -1057,7 +1057,7 @@ async function tellFiresInDoubt(job: CronJob, ops: FireOps, result: DeliverResul
       : result.ranAlready
         ? `${began}Its message id shows it ran already, so nothing was sent again${result.summary ? ` (${result.summary.replace(/[.\s]+$/, '')})` : ''}.`
         : result.followed
-          ? `${began}Its run was begun already and has not started yet: Walnut follows its start here (retried once if it does not come up), and starts nothing new${result.summary ? ` (${result.summary.replace(/[.\s]+$/, '')})` : ''}.`
+          ? `${began}Its run was begun already and has not started yet: Walnut follows it here (one waiting for a free slot starts from its task's queue; one starting is watched to its start deadline), and starts nothing new${result.summary ? ` (${result.summary.replace(/[.\s]+$/, '')})` : ''}.`
         : `${began}Walnut delivered it again${where} under the same message id, which this data takes once; `
           + `only a delivery that landed after the standby copy this data came from can show twice.${turn}`;
     const { raiseHealthItem } = await import('../notifications/health-items.js');

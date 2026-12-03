@@ -124,6 +124,43 @@ export function startVerdictOf(rec: SessionRecord | null, errorText?: string): S
   return { kind: 'pending' };
 }
 
+/** How a trigger fire's own session id stands on a later delivery of the fire (RoutineRunInput.onceKey, the session executor). */
+export type OnceSessionState = 'started' | 'pending' | 'failed' | 'unsure';
+
+/**
+ * A trigger fire's own session id (routine-run-ids.ts triggerRunSessionIds), judged for a delivery of the fire again.
+ * A session that started: the fire ran. One recorded and not started yet is pending until its attempt deadline, then
+ * its host is asked, as a start's own retry asks it (run-start-deps.ts cancelStart): 'alive' is a run, 'cancelled'
+ * gives the id up (its record marked failed), no answer leaves it pending. One that failed (its record, or
+ * `startFailed`: its run's start record says failed) gives its id up only when its host confirms nothing runs it;
+ * with no answer it is 'unsure', never started again (a second start could run it twice).
+ */
+export async function judgeOnceSession(
+  sid: string, rec: SessionRecord | null,
+  deps: Pick<RunStartDeps, 'now' | 'cancelStart' | 'failSession'>,
+  opts: { startFailed?: boolean; deadlineMs?: number } = {},
+): Promise<OnceSessionState> {
+  const verdict = startVerdictOf(rec);
+  if (verdict.kind === 'started') return 'started';
+  const pending = verdict.kind === 'pending' && !opts.startFailed;
+  if (pending) {
+    const since = Date.parse(rec?.last_status_change ?? rec?.startedAt ?? '');
+    if (Number.isFinite(since) && deps.now() - since < (opts.deadlineMs ?? DEFAULT_RUN_START_TIMINGS.attemptDeadlineMs)) return 'pending';
+  }
+  const fate = await deps.cancelStart(sid);
+  if (fate === 'alive') return 'started';
+  if (fate === 'cancelled') {
+    if (rec && verdict.kind === 'pending') await deps.failSession(sid, 'its start never came: the trigger fire went on under its next own session id');
+    return 'failed';
+  }
+  return pending ? 'pending' : 'unsure';
+}
+
+/** A trigger fire's run that is not launched again (RoutineRunInput.onceKey): a final error, never retried. */
+export class OnceRefusedError extends Error {
+  constructor(message: string) { super(message); this.name = 'OnceRefusedError'; }
+}
+
 /** A session on the task that came up, other than the attempt being judged. */
 function startedElsewhere(sessions: SessionRecord[], exceptSid: string | undefined, sinceIso: string): boolean {
   return sessions.some((s) => s.claudeSessionId !== exceptSid && !s.archived
@@ -268,8 +305,9 @@ export class RoutineRunStarter {
    * The run a trigger fire made already under one of its own session ids (RoutineRunInput.onceKey), or the id a new
    * launch takes. Per id, in order: no record and no task naming it: free, the launch takes it. A task waiting for a slot
    * under it, or a run whose start record says starting: followed (its watch is resumed here when no watch holds it).
-   * A run that started: ran already. A run that failed, or a record that never ran: the next id. A seeded record with
-   * no start record (the copy was cut between the two) is given one and followed, so its watch decides it.
+   * A run that started: ran already. A run that failed, or a record that never ran: the next id, once its host confirms
+   * nothing runs it (judgeOnceSession; no answer: not launched again). A seeded record with no start record (the copy
+   * was cut between the two) is given one on its own host and folder and followed, so its watch decides it.
    */
   private async onceRun(input: RoutineRunInput, key: string): Promise<{ run: RoutineRunStarted } | { sid: string }> {
     const { triggerRunSessionIds } = await import('./routine-run-ids.js');
@@ -288,20 +326,26 @@ export class RoutineRunStarter {
         this.resume(task.id, rs);
         return { run: { ...base, confirmed: false, sessionId: rs.session_id ?? sid, followed: true } };
       }
-      if (rs?.state === 'failed') continue;
-      const verdict = startVerdictOf(rec);
-      if (verdict.kind === 'started') return { run: { ...base, confirmed: true, sessionId: sid, ranAlready: true } };
-      if (verdict.kind === 'failed') continue;
-      // Seeded, its start record never written: this run's own watch takes it from here.
+      const ranHere = { run: { ...base, confirmed: true, sessionId: sid, ranAlready: true as const } };
+      if (rs?.state === 'failed' || startVerdictOf(rec).kind !== 'pending') {
+        // Started, or failed: a failed one gives its id up only once its host confirms nothing runs it.
+        const state = await judgeOnceSession(sid, rec, this.deps, { startFailed: rs?.state === 'failed' });
+        if (state === 'started') return ranHere;
+        if (state === 'failed') continue;
+        throw new OnceRefusedError(`This trigger fire's run under session ${sid} failed and its host did not confirm it stopped: it is not launched again (a second start could run it twice)`);
+      }
+      // Seeded, its start record never written: this run's own watch takes it from here, on the host and folder
+      // the record was made for.
       const record: RoutineStart = {
         job_id: input.job.id, job_name: input.job.name, run_at: new Date(input.runAtMs).toISOString(), attempt: 1,
-        attempt_at: new Date(this.deps.now()).toISOString(), session_id: sid, state: 'starting', launch: input.launch,
+        attempt_at: new Date(this.deps.now()).toISOString(), session_id: sid, state: 'starting',
+        launch: { ...input.launch, ...(rec?.host ? { host: rec.host } : {}), ...(rec?.cwd ? { cwd: rec.cwd } : {}) },
       };
       await this.deps.writeStart(task.id, record);
       this.resume(task.id, record);
-      return { run: { ...base, confirmed: false, sessionId: sid, followed: true } };
+      return { run: { ...base, launch: record.launch!, confirmed: false, sessionId: sid, followed: true } };
     }
-    throw new Error(`This trigger fire's run did not start under any of its ${ids.length} own session ids; it is not launched again`);
+    throw new OnceRefusedError(`This trigger fire's run did not start under any of its ${ids.length} own session ids; it is not launched again`);
   }
 
   /** A queued launch failed for a reason other than capacity. */

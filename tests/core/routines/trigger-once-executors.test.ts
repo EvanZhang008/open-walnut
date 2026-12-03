@@ -18,6 +18,7 @@ import { createClaudeCodeExecutor } from '../../../src/core/routines/executors/c
 import { createMainAgentExecutor } from '../../../src/core/routines/executors/main-agent.js'
 import { createWalnutAgentExecutor } from '../../../src/core/routines/executors/walnut-agent.js'
 import { triggerRunSessionId, triggerRunSessionIds } from '../../../src/core/routines/routine-run-ids.js'
+import { OnceRefusedError } from '../../../src/core/routines/run-start.js'
 import type { CronJob } from '../../../src/core/cron/types.js'
 
 const ID = 'qm-trigger-f00112233445566778899'
@@ -62,6 +63,13 @@ describe('claude-code: the launch goes by the fire\'s message id (its own sessio
     const r = await createClaudeCodeExecutor({ starter }).run(job(), { type: 'claude-code', config } as never, 'Write the report.', { messageId: ID, onceById: true })
     expect(r).toMatchObject({ status: 'ok', followed: true })
     expect(r.summary).toMatch(/followed here/)
+  })
+
+  it('a run the starter refuses to launch again (run-start.ts OnceRefusedError) is a final error, never retried', async () => {
+    const starter = async () => ({ start: async () => { throw new OnceRefusedError('not launched again') } }) as never
+    const r = await createClaudeCodeExecutor({ starter }).run(job(), { type: 'claude-code', config } as never, 'Write the report.', { messageId: ID, onceById: true })
+    expect(r).toMatchObject({ status: 'error', error: 'not launched again' })
+    expect(r.retryable).toBeUndefined()
   })
 
   it('with the takeover off: no id', async () => {
