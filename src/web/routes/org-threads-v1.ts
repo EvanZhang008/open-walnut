@@ -62,7 +62,8 @@ import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
-import { cardView, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
+import { cardView, listedForHim, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
+import { threadGroupFields } from '../../core/org/thread-group-fields.js'
 import { doneKind, doneKindCounts, threadCounts, threadStateOf, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
@@ -301,6 +302,10 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   // (thread-groups.ts threadsForHim), the rule `user_status.threads` and `shown_count` count by, so
   // a client's count of its list (the phone's Threads tab) is the badge's. Both additive.
   const forHim = new Set<unknown>(threadsForHim([...mine, ...below], now))
+  // threads_working_by_task: each thread says its group and whether a task of it works (thread-group-fields.ts); absent with the switch off.
+  const groupOf = await threadGroupFields(task.id, now)
+  const listedSet = groupOf ? new Set<unknown>(listedForHim([...mine, ...below], now)) : null
+  const fieldsOf = (t: OrgThread) => (groupOf ? groupOf(t, listedSet!.has(t)) : {})
   const parents = await layerParents(mine)
   const out = [
     ...threads.map((t) => ({
@@ -311,13 +316,14 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
       // its count and its list agree. The web draws it in its own group from the thread itself.
       shown: shownToHim(t, shared, now) && !(doneKindCounts() && doneKind(t)),
       counted: forHim.has(t),
+      ...fieldsOf(t),
     })),
     // `lines=1`: a task's own lines, each a thread of its own (org/line-threads.ts), after the
     // stored ones and outside `limit`. Only a client that renders them asks (an older one would
     // offer a stored thread's buttons on them); counted where they already are (its status and
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
-    ...below.map((t) => ({ ...t, shown: true, counted: forHim.has(t) })),
+    ...below.map((t) => ({ ...t, shown: true, counted: forHim.has(t), ...fieldsOf(t) })),
     ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...t, shown: true })),
   ]
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
@@ -407,7 +413,8 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
     if (there) {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
-      res.json({ task_id: task.id, ...mergedFrom, thread: { ...one, shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one) } })
+      const groupOne = await threadGroupFields(task.id, Date.now())
+      res.json({ task_id: task.id, ...mergedFrom, thread: { ...one, shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedForHim([one]).includes(one)) : {}) } })
       return
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
@@ -417,7 +424,9 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   // before it goes, so the caller's next write already finds them so.
   await ownerSees(req, task.id, thread)
   const parent = (await layerParents(all))?.get(thread.id)
-  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, Date.now()), counted: threadsForHim(all).includes(thread) } })
+  const now = Date.now()
+  const groupOf = await threadGroupFields(task.id, now)
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...(parent ? { parent } : {}), ...markShared(thread, shared), shown: shownToHim(thread, shared, now), counted: threadsForHim(all).includes(thread), ...(groupOf ? groupOf(thread, listedForHim(all, now).includes(thread)) : {}) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {

@@ -1,0 +1,20 @@
+/**
+ * The two fields a thread of GET /api/v1/tasks/:id/threads (and .../threads/:thread) carries while
+ * `threads_working_by_task` is on: `group`, the group the one rule puts it in (thread-groups.ts
+ * threadGroupOf, with the node's id and the tasks he reads as Working now), and `atWork: true` when
+ * one of its tasks is working. A client draws by `group` and never re-implements the rule (the phone
+ * holds no task statuses). Off, nothing is added and the answers are as before. One working-set build
+ * per request, from the task store's read-only rows (no copy, nothing awaited per thread).
+ */
+import { atWork, workingTaskIds } from './thread-at-work.js';
+import { atWorkSwitchOn } from './thread-at-work-switch.js';
+import { threadGroupOf, type GroupedThread, type ThreadGroup } from './thread-groups.js';
+
+export interface ThreadGroupFields { group: ThreadGroup; atWork?: true }
+
+/** Reads the switch and the tasks once; null with the switch off. `node`: the task whose Threads are read. */
+export async function threadGroupFields(node: string, now: number): Promise<((t: GroupedThread, listed: boolean) => ThreadGroupFields) | null> {
+  if (!(await atWorkSwitchOn())) return null;
+  const working = workingTaskIds(await (await import('../task-manager.js')).taskStoreSnapshot());
+  return (t, listed) => ({ group: threadGroupOf(t, listed, now, working, node), ...(atWork(t, working) ? { atWork: true as const } : {}) });
+}

@@ -1870,6 +1870,16 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   pick. `404 no_thread`, `409 not_org_node`, `400 bad_request` for an id that is not `qm-…`,
   `503 primary_only` from a companion that cannot reach the Mac. A client that gets any error
   still sends; an older Mac answers `404`.
+- Additive, 2026-12-03, only while the experiment `threads_working_by_task` is on (both reads; with it off
+  neither key is written and the answers are byte for byte as before): each thread carries `group`, the
+  group the one rule draws it in (`thread-groups.ts` `threadGroupOf`: `needs`, `read`, `working`, `waiting`,
+  `known`, `finished`, `done`, `archived`), judged with the same listing, clock, working tasks and node id
+  the web's list uses for this node, and `atWork: true` when one of the tasks it is with reads Working now
+  (the key is absent otherwise). A client draws by `group` and never re-implements the rule: it has no task
+  statuses to do it with. A task's own line threads (`lines=1`) carry neither. Older clients ignore both
+  keys. A thread of a task below carries `owner: { task_id, title }` and a thread whose decision a task asks
+  carries `askedIn: { task, title, ask, via, thread?, decision?, answered?, result? }` (both already in the
+  answers, as the web reads them).
 - On the companion, which keeps no Threads, both reads answer `503 primary_only` (the Mac out of reach,
   or its answer too large to carry back), never an empty list. An older companion answered an
   empty list there: a client that sees none while the node's `user_status.threads.shown` counts
