@@ -1261,6 +1261,13 @@ not his own carries its summary only with `threads_merge_lossless` on (below).
 | Join later | A remembered join is given up (`branched`) once its thread sits in one layer with its target | `thread-join-due.ts` `joinsDue` |
 | Walnut's own grouping | Unchanged: a thread the node kept apart is never placed (decided 2026-12-02 and measured the same day: the pairwise rule placed threads the node called their own); with the branch at every door, apart now says another matter | `thread-layers-auto-rules.ts` `mayAutoPlace` |
 
+What a card shows of its parent (2026-12-03): nothing is nested. Every thread is its own card in the
+list or group its own state gives it, as with the switch off; a thread under another carries one quiet
+line under its title, "Part of <parent title>", the title a link that takes him to the parent's card
+(a folded group it sits in opens first), and nothing else of the parent. One Walnut placed by itself
+adds "put here by Walnut" and a one-click Take out on that line. The parent's own card says nothing of
+its branches. Detail: `org-and-inbox.md`, "Threads under a parent".
+
 A parent merged into its own branch leaves no branch out of its layer: that branch is the parent now
 and the other branches hang under it (`thread-layers.ts` `branchesAfterMerge`). With
 `threads_merge_lossless` on, every merge that is not his own carries the moving card's summary (newer
