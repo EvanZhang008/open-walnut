@@ -25,6 +25,8 @@ import {
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
+import { ackAnswerOn } from './thread-answer-ack.js';
+import { sharedAnswers } from './thread-view.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
@@ -514,6 +516,16 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   return { replaced, elsewhere, judged, matter };
 }
 
+/** `rest` with `ack_answer` turned into `close: 'acked'` when that answer is the last unread entry of an answered thread; an id the thread does not answer is refused here. */
+async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string): Promise<void> {
+  const file = await readThreads(taskId);
+  const cur = file.threads.find((t) => t.id === id);
+  if (!cur || rest.ack_answer === undefined) return;
+  const acked = ackAnswerOn(cur, rest.ack_answer, at, sharedAnswers(file.threads));
+  if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
+  if (acked.last && cur.state === 'answered' && !cur.closed && !rest.close) { delete rest.ack_answer; rest.close = 'acked'; }
+}
+
 /**
  * `source`: as for openNodeThread; it is recorded only when the patch changes the summary (`reply`).
  * `ask_owner`: the task that already asks him this thread's decision (thread-task-ask.ts): stored
@@ -532,6 +544,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const placing = ackMod && (place !== undefined || placeWhy !== undefined) ? ackMod.checkPlace(by, place, placeWhy, rest) : null;
   // Placed in Closed: its close, with every close check (his pin, a reply on its way, nothing unseen).
   if (placing?.to === 'closed') rest.close = 'acked';
+  // One answer read (thread-answer-ack.ts): the last unread entry of an answered thread is his
+  // Acknowledge of the card, through that path below (and a node's, through every close check).
+  if (rest.ack_answer !== undefined) await ackLastIsClose(taskId, id, rest, at);
   let owner: ThreadAskOwner | null | undefined;
   if (ownerId !== undefined) {
     if (typeof ownerId !== 'string') throw new ThreadError('bad_input', 400, 'ask_owner must be a task id, or "" to take it off.');

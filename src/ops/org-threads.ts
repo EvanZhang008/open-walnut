@@ -345,6 +345,7 @@ const UPDATE_INPUT = {
   add_tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks to add to it'),
   // `true` reads as "all" (2026-11-23: a node sent known: true and was refused bad_request).
   known: z.union([z.string().regex(/^(tm-[a-f0-9]{6,32}|all)$/), z.literal(true)]).optional().describe('He reacted to your answers through this message (tm-...), or "all" (true reads as "all"): they leave the card. Refused before he reacted'),
+  ack_answer: z.string().max(40).optional().describe('He read your answer to this message (tm-...): only it leaves his card'),
   answer_off: z.string().max(40).optional().describe('His message (tm-...) with a wrong answer from Walnut: it comes off for good'),
   close: z.enum(['acked', 'dropped']).optional().describe('acked (he reacted to it as finished) or dropped (no longer wanted). Refused before he reacted, unless user_words quotes him'),
   user_words: z.string().max(500).optional().describe('His exact words. With close: asking for it, from his latest message in this thread, after everything else said in it (merge in the thread holding them first). With merge_into: asking to combine the threads, from any message of his'),

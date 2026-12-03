@@ -63,6 +63,7 @@ import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { ACK_PLACES, hasThreadNews, readAfter, readsAsReaction, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ackAnswerOn } from './thread-answer-ack.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
@@ -647,7 +648,7 @@ export interface ThreadsFile {
   threads: OrgThread[];
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card' | 'no_answer' | 'already_read';
 
 export class ThreadError extends Error {
   constructor(public code: ThreadErrorCode, public status: number, message: string) {
@@ -1302,6 +1303,8 @@ export interface ThreadPatch {
   reopen?: boolean;
   /** He already knows every exchange through this message (tm-...), or "all": they fold to context. */
   known?: string;
+  /** He read the answer to this message of his (tm-...): that one answer leaves his card, the rest stay (thread-answer-ack.ts). */
+  ack_answer?: string;
   /** Put it aside until this time: an ISO datetime or a duration from now ("4h", "3d"); "" takes the snooze off. */
   snooze?: string;
   /** true lists it in his Watching group (it stays in its own group too), false ends the watch (a node never ends one of his). */
@@ -1803,6 +1806,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
   if (patch.add_tasks?.length) next.tasks = taskList([...(next.tasks ?? []), ...patch.add_tasks]);
+  // One answer read (threads_reply_is_card, thread-answer-ack.ts): its exchange as of now, no other.
+  // A node's write of it rests on his word, as its close does: his words asking for it, or his reaction since.
+  if (patch.ack_answer !== undefined) {
+    const acked = ackAnswerOn(next, patch.ack_answer, at);
+    if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
+    if (by !== 'human' && !closeAskOf(cur, patch.user_words) && !reactedSince(file, acked.answer)) throw notReacted('acknowledged', acked.answer.at, patch.user_words);
+    next.messages = acked.messages;
+  }
   // Closing a closed thread again changes nothing (the node is not told twice).
   if (patch.known !== undefined) {
     const upTo = patch.known === 'all' ? cur.messages.length - 1 : cur.messages.findIndex((m) => m.id === patch.known);

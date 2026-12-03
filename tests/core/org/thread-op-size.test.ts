@@ -17,7 +17,7 @@ import { threadOps } from './thread-rule-places.js'
 
 /** Measured 2026-11-22, plus about 150 characters. */
 const CAPS: Record<string, number> = {
-  thread_update: 7_519 + 150 + 162 + 120 + 25, // 29 arguments (2.0 K of schema alone), the op-only rules (options, source check) and a writer's few rules; + 162 for branch_of and + 120 for branch_name (threads_layers, 2026-12-02: their whole schema entries), + 25 for branch_of saying it is refused while threads_layers is off
+  thread_update: 7_519 + 150 + 162 + 120 + 25 + 132, // 29 arguments (2.0 K of schema alone), the op-only rules (options, source check) and a writer's few rules; + 162 for branch_of and + 120 for branch_name (threads_layers, 2026-12-02: their whole schema entries), + 25 for branch_of saying it is refused while threads_layers is off, + 132 for ack_answer (threads_reply_is_card phase 2, 2026-12-03: its whole schema entry, a node acknowledging one answer as he can)
   thread_create: 5_069 + 150 + 29, // 18 arguments and the same rules; + 29 for branch_of saying it is refused while threads_layers is off (2026-12-02)
   thread_list: 1_675 + 150,
   thread_get: 1_129 + 150,
