@@ -24,9 +24,11 @@ export interface TakeoverOff {
   checkAgain(): Promise<void>;
 }
 
+/** A 409 that answered (not confirmed): its `code` is the route's, the read back's own is `readBack` (an `active` one says a takeover started). */
 function answered(err: unknown): TakeoverOffResult | null {
-  const b = err instanceof ApiError && err.body && typeof err.body === 'object' ? err.body as Partial<TakeoverOffResult> : null;
-  return b && b.confirmed === false && typeof b.at === 'number' ? b as TakeoverOffResult : null;
+  const b = err instanceof ApiError && err.body && typeof err.body === 'object' ? err.body as Partial<TakeoverOffResult> & { readBack?: unknown } : null;
+  if (!b || b.confirmed !== false || typeof b.at !== 'number') return null;
+  return { ...b, code: typeof b.readBack === 'string' ? b.readBack : String(b.code ?? '') } as TakeoverOffResult;
 }
 
 /** `host`: the standby's row the page shows (null: a folder on this machine); `name`: its name. */
@@ -53,11 +55,13 @@ export function useTakeoverOff(host: string | null, name: string): TakeoverOff {
       }
     } finally {
       const read = await ctx?.refresh().catch(() => false);
-      setResult(read ? null : got);
+      // A press with no answer keeps what an earlier one answered: the page still could not read it again.
+      setResult((prev) => (read ? null : got ?? prev));
       if (lost) {
+        const what = kind === 'check' ? `Couldn't confirm with ${name}: Walnut did not answer` : 'Walnut did not answer, so it is not known whether it turned off';
         setError(read
-          ? "Walnut did not answer, so it is not known whether it turned off. The switch shows what Walnut says now."
-          : "Walnut did not answer, so it is not known whether it turned off, and the page could not read it again.");
+          ? `${what}. The ${kind === 'check' ? 'row' : 'switch'} shows what Walnut says now.`
+          : `${what}, and the page could not read it again.`);
       }
       setBusy(null);
     }

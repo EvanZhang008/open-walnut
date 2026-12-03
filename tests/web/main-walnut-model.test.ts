@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LeaderHostsFacts } from '../../web/src/api/leader-hosts';
 import type { Names } from '../../web/src/components/settings/sections/leader/leader-hosts-model';
-import { WHEN_IT_ACTS, mainWitnesses, moreSummary, takeoverRow, whatEndsPermission, withTurnOff } from '../../web/src/components/settings/sections/leader/main-walnut-model';
+import { WHEN_IT_ACTS, lastTurnOff, mainWitnesses, moreSummary, takeoverRow, whatEndsPermission, withTurnOff } from '../../web/src/components/settings/sections/leader/main-walnut-model';
 
 const ORIGINAL_TZ = process.env.TZ;
 beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
@@ -105,8 +105,8 @@ describe('the standby takes over by itself', () => {
   const OFF_HERE = { ok: true, relayCommit: false, takeover: null, takeoverRefusal: 'one-way' as const };
 
   it('turned on in config.yaml: the window at the main Walnut turns it off; any other reads it, changed in config.yaml', () => {
-    expect(takeoverRow(facts({ section: ON }), names)).toEqual({ on: true, word: 'On', tone: 'muted', canTurnOff: true, help: 'On: cloud-box takes over 10 min after your main Walnut is gone, from a copy at most 5 min behind. Once off, only config.yaml turns it on again.' });
-    const read = { on: true, word: 'In config.yaml', tone: 'muted', help: 'On in config.yaml: cloud-box takes over 10 min after your main Walnut is gone, from a copy at most 5 min behind. Change it there.' };
+    expect(takeoverRow(facts({ section: ON }), names)).toEqual({ on: true, word: 'On', tone: 'muted', canTurnOff: true, help: 'On: cloud-box takes over 10 min after your main Walnut is gone. You can turn it off here, but not back on.' });
+    const read = { on: true, word: 'In config.yaml', tone: 'muted', help: 'On in config.yaml: cloud-box takes over 10 min after your main Walnut is gone. Change it there.' };
     expect(takeoverRow(facts({ section: ON, canAct: false }), names)).toEqual(read);
     expect(takeoverRow(facts({ section: ON, here: { machine: 'm-b', name: 'cloud-box', leads: false, permit: null } }), names)).toEqual(read);
   });
@@ -133,11 +133,25 @@ describe('the standby takes over by itself', () => {
   });
 
   it('a press\'s own answer stands in while the page could not read its facts again, never over newer facts', () => {
-    const r = { confirmed: false as const, host: 'cloud-box', at: AT, code: 'not-yet', why: 'x', turnedOff: true };
+    // Answered after the page's facts were read (both by the server's clock).
+    const r = { confirmed: false as const, host: 'cloud-box', at: AT + 1, code: 'not-yet', why: 'x', turnedOff: true };
     expect(takeoverRow(withTurnOff(facts({ section: ON }), r), names).word).toBe('Still active');
     expect(withTurnOff(facts({ section: ON }), null).section?.takeover).toEqual({ afterS: 600, maxBehindS: 300 });
-    const newer = facts({ section: OFF_HERE, takeoverOff: { confirmed: true, host: 'cloud-box', at: AT + 1, readBack: '2026-12-02T05:41:00.000Z', turnedOff: false } });
+    const newer = facts({ section: OFF_HERE, takeoverOff: { confirmed: true, host: 'cloud-box', at: AT + 2, readBack: '2026-12-02T05:41:00.000Z', turnedOff: false } });
     expect(takeoverRow(withTurnOff(newer, r), names).word).toBe('Off');
+    // Facts read later than the answer win, even with no turn-off in them: the takeover turned on again by hand.
+    const onAgain = facts({ section: ON, at: AT + 5, takeoverOff: null });
+    expect(takeoverRow(withTurnOff(onAgain, { confirmed: true, host: 'cloud-box', at: AT + 1, readBack: '2026-12-02T05:41:00.000Z', turnedOff: true }), names).word).toBe('On');
+  });
+
+  it('an older main Walnut (no takeoverOff) says the turn-off only in a refused stop: read as not confirmed', () => {
+    const stop = { stopped: false as const, host: 'cloud-box', at: AT, code: 'no-note', why: 'x', takeoverTurnedOff: true };
+    expect(lastTurnOff(facts({ section: OFF_HERE, standbyStop: stop }))).toEqual({ confirmed: false, host: 'cloud-box', at: AT, code: 'no-note', why: 'x', turnedOff: true });
+    expect(takeoverRow(facts({ section: OFF_HERE, standbyStop: stop }), names).word).toBe('Still active');
+    // A refused stop that turned nothing off, a stop that went through, and a server that says takeoverOff: as they say.
+    expect(lastTurnOff(facts({ standbyStop: { ...stop, takeoverTurnedOff: false } }))).toBeNull();
+    expect(lastTurnOff(facts({ standbyStop: { stopped: true, host: 'cloud-box', at: AT, readBack: null } }))).toBeNull();
+    expect(lastTurnOff(facts({ standbyStop: stop, takeoverOff: null }))).toBeNull();
   });
 
   it('a read back of another standby, or one turned on again in config.yaml since: the row says its own state', () => {

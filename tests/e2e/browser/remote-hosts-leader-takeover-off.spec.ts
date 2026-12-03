@@ -31,6 +31,9 @@ class LeaderStub {
   /** How many presses answer 409 (not confirmed) before one confirms; `abort` drops the next press's answer. */
   unconfirmed = 1
   abort = false
+  /** The read back's own verdict in a 409 (`readBack`, `step`): `active` + `started` is a takeover under way. */
+  readBack = 'not-yet'
+  step: string | undefined = undefined
   /** After a press, the page's reads of its facts fail (the server busy, the link down). */
   readsFailAfterPress = false
   pressed = false
@@ -47,7 +50,7 @@ class LeaderStub {
       witnessPlaces: [{ id: 'w1', companion: true }, { id: 'w2', host: 'devbox' }, { id: 'w3', host: 'downbox' }],
       hosts: { devbox: { machine: 'm-b', role: 'standby', switchTarget: true } },
       check: null, switch: null, switchOffer: null, switchResume: null, switchNeeds: null, standbyStop: null,
-      takeoverOff: this.state === 'pending' ? { confirmed: false, host: 'devbox', at: this.checkedAt, code: 'not-yet', why: NOT_YET, turnedOff: true }
+      takeoverOff: this.state === 'pending' ? { confirmed: false, host: 'devbox', at: this.checkedAt, code: this.readBack, ...(this.step ? { step: this.step } : {}), why: NOT_YET, turnedOff: true }
         : this.state === 'off' ? { confirmed: true, host: 'devbox', at: this.checkedAt, readBack: new Date(this.readAt).toISOString(), turnedOff: false }
         : null,
     }
@@ -69,10 +72,12 @@ class LeaderStub {
         // The read back takes a moment: the switch says so meanwhile.
         await new Promise((r) => setTimeout(r, 1_200))
         if (this.abort) { this.abort = false; return route.abort('failed') }
+        // The server's clock moves on between the facts the page read and this answer (withTurnOff compares them).
+        await new Promise((r) => setTimeout(r, 5))
         this.checkedAt = Date.now()
         if (this.unconfirmed-- > 0) {
           this.state = 'pending'
-          return route.fulfill(json(409, { confirmed: false, host: 'devbox', at: this.checkedAt, code: 'takeover_unconfirmed', readBack: 'not-yet', why: NOT_YET, turnedOff: true, error: 'Turned off here, not confirmed by devbox yet.' }))
+          return route.fulfill(json(409, { confirmed: false, host: 'devbox', at: this.checkedAt, code: 'takeover_unconfirmed', readBack: this.readBack, ...(this.step ? { step: this.step } : {}), why: NOT_YET, turnedOff: true, error: 'Turned off here, not confirmed by devbox yet.' }))
         }
         this.state = 'off'
         this.readAt = this.checkedAt - 20_000
@@ -98,6 +103,10 @@ async function openMore(page: Page) {
 }
 
 const TIME = String.raw`\d{1,2}:\d{2}\s?[AP]M`
+/** A proof video holds each outcome on screen (LEADER_VIDEO_SLOWMO set), so its last frames are not cut. */
+async function hold(page: Page) {
+  if (process.env.LEADER_VIDEO_SLOWMO) await page.waitForTimeout(2_500)
+}
 
 test.describe('Settings > Remote Hosts: turning the automatic takeover off', () => {
   test.describe.configure({ mode: 'serial' })
@@ -115,7 +124,7 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     const sw = page.getByTestId('rh-main-takeover-switch')
     const group = page.getByTestId('rh-main-walnut')
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('On')
-    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('On: Alpha box takes over 10 min after your main Walnut is gone, from a copy at most 5 min behind. Once off, only config.yaml turns it on again.')
+    await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('On: Alpha box takes over 10 min after your main Walnut is gone. You can turn it off here, but not back on.')
     await expect(sw).toBeChecked()
     await expect(sw).toBeEnabled()
     await shot(page, '01-on', group)
@@ -166,6 +175,7 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     // Check again went with the line it was on: the focus lands on the row's word, ringed alone.
     await expect(page.getByTestId('rh-main-takeover-word')).toBeFocused()
     await shot(page, '04-off', group)
+    await hold(page)
     expect(stub.hosts).toEqual(['devbox', 'devbox'])
     expect(stub.checks).toEqual([false, true])
 
@@ -193,21 +203,48 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await expect(page.getByTestId('rh-main-takeover-switch')).toBeChecked()
     await expect(page.getByTestId('rh-main-takeover-switch')).toBeFocused()
     await shot(page, '05-no-answer', page.getByTestId('rh-main-walnut'))
+    await hold(page)
     await page.getByTestId('rh-main-takeover').getByRole('switch').click()
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
     await expect(error).toHaveCount(0)
+    // Check again with no answer: it asked nothing of the setting, so its line says it could not confirm.
+    stub.abort = true
+    await page.getByTestId('rh-main-takeover-check').click()
+    await expect(error).toHaveText("Couldn't confirm with Alpha box: Walnut did not answer. The row shows what Walnut says now.")
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
+    await hold(page)
   })
 
-  test('the page cannot read its facts again after the press: what the press answered stands in', async ({ page, request }) => {
+  test('the page cannot read its facts again after the press: what the press answered stands in, through a press with no answer', async ({ page, request }) => {
+    const start = Date.now()
     const stub = new LeaderStub()
     stub.readsFailAfterPress = true
+    stub.unconfirmed = 2
     await stub.install(page)
     await openFixturePane(page, request)
     await openMore(page)
+    console.log(`video-mark ${Date.now() - start}`)
     await page.getByTestId('rh-main-takeover').getByRole('switch').click()
     // The 409 said: off here, not confirmed. The read after it failed, so the row says what the press answered.
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
     await expect(page.getByTestId('rh-main-takeover-switch')).not.toBeChecked()
     await expect(page.getByTestId('rh-main-takeover-standby')).toContainText('Not confirmed')
+    await hold(page)
+    // Check again with no answer, the page still unable to read: the row keeps what the last answer said.
+    stub.abort = true
+    await page.getByTestId('rh-main-takeover-check').click()
+    const error = page.getByTestId('rh-main-takeover').locator('xpath=following-sibling::*[1][@role="alert"]')
+    await expect(error).toHaveText("Couldn't confirm with Alpha box: Walnut did not answer, and the page could not read it again.")
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
+    await expect(page.getByTestId('rh-main-takeover-check')).toBeVisible()
+    await hold(page)
+    // Check again answered: a takeover already under way there, said apart from not confirmed.
+    stub.readBack = 'active'
+    stub.step = 'started'
+    await page.getByTestId('rh-main-takeover-check').click()
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Takeover started')
+    await expect(page.getByTestId('rh-main-takeover-standby')).toContainText('Taking over')
+    await expect(error).toHaveCount(0)
+    await hold(page)
   })
 })

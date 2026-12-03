@@ -176,11 +176,14 @@ export async function turnTakeoverOff(d: StandbyStopDeps, expect?: { host: strin
   if (running) throw new StandbyStopRefused('stop_running', RUNNING)
   const s = d.standby()
   if (s && expect && expect.host !== s.host) throw new StandbyStopRefused('standby_moved', `The standby copy is kept on ${d.name(s.host)} now, not ${d.name(expect.host)}: nothing was done. Read the page again.`)
-  if (o.check && d.takeoverOn()) throw new StandbyStopRefused('takeover_on', 'The automatic takeover is on again in config.yaml: nothing was changed. Read the page again.')
+  const onAgain = () => new StandbyStopRefused('takeover_on', 'The automatic takeover is on again in config.yaml: nothing was changed. Read the page again.')
+  if (o.check && d.takeoverOn()) throw onAgain()
   running = true
   try {
     await loadOnce(d.record)
-    const turnedOff = await offNow(d)
+    // Check again never reaches the writer: a takeover turned on by hand meanwhile is refused as it is.
+    if (o.check && d.takeoverOn()) throw onAgain()
+    const turnedOff = o.check ? false : await offNow(d)
     if (!s || s.host === null) lastOff = { confirmed: true, host: s?.host ?? null, at: d.now(), readBack: null, turnedOff }
     else {
       const v = await readBackNow(d, { host: s.host, machine: s.machine })

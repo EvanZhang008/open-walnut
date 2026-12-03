@@ -83,8 +83,20 @@ export interface TakeoverRow {
  * not read them again: the takeover is off in config.yaml by then, whatever the older facts said.
  */
 export function withTurnOff(f: LeaderHostsFacts, r: TakeoverOffResult | null): LeaderHostsFacts {
-  if (!r || (f.takeoverOff && f.takeoverOff.at >= r.at)) return f;
+  // Facts read after the answer win (a takeover turned on again by hand since): both times are the server's clock.
+  if (!r || (f.at ?? 0) >= r.at || (f.takeoverOff && f.takeoverOff.at >= r.at)) return f;
   return { ...f, ...(f.section ? { section: { ...f.section, takeover: null } } : {}), takeoverOff: r };
+}
+
+/**
+ * The takeover's last turn-off as the server keeps it. A server from before `takeoverOff` (a replica's page reading an
+ * older main Walnut) says it only in a refused stop that turned it off: the same unconfirmed state.
+ */
+export function lastTurnOff(f: LeaderHostsFacts): TakeoverOffResult | null {
+  if (f.takeoverOff !== undefined) return f.takeoverOff;
+  const s = f.standbyStop;
+  if (!s || s.stopped || !s.takeoverTurnedOff) return null;
+  return { confirmed: false, host: s.host, at: s.at, code: s.code, why: s.why, ...(s.step ? { step: s.step } : {}), turnedOff: true };
 }
 
 /** "The standby takes over by itself": its state, and what this window may do with it. */
@@ -93,14 +105,16 @@ export function takeoverRow(f: LeaderHostsFacts, n: Names): TakeoverRow {
   const standby = host ? n.host(host) : null;
   const t = f.section?.takeover ?? null;
   if (t) {
-    const rule = `${standby ?? 'the standby'} takes over ${ago(t.afterS)} after your main Walnut is gone, from a copy at most ${ago(t.maxBehindS)} behind`;
+    // How fresh the copy must be is the rule of "When it would act", below.
+    const rule = `${standby ?? 'the standby'} takes over ${ago(t.afterS)} after your main Walnut is gone`;
     // The window at the main Walnut turns it off; turning it on again stays config.yaml's. On is what the config says,
     // not what both machines confirmed: no green.
-    if (f.canAct && f.here?.leads) return { on: true, word: 'On', tone: 'muted', canTurnOff: true, help: `On: ${rule}. Once off, only config.yaml turns it on again.` };
+    if (f.canAct && f.here?.leads) return { on: true, word: 'On', tone: 'muted', canTurnOff: true, help: `On: ${rule}. You can turn it off here, but not back on.` };
     return { on: true, word: 'In config.yaml', tone: 'muted', help: `On in config.yaml: ${rule}. Change it there.` };
   }
   // Turned off from this server: the standby's last answer (for the standby kept now) says whether it took it.
-  const last = f.takeoverOff && f.takeoverOff.host === host ? f.takeoverOff : null;
+  const turnOff = lastTurnOff(f);
+  const last = turnOff && turnOff.host === host ? turnOff : null;
   if (last && !last.confirmed && standby) {
     const why = readBackWords({ code: last.code, step: last.step, why: last.why }, standby);
     const asked = `Last asked at ${clock(last.at)}: ${why}.`;

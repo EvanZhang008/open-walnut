@@ -59,12 +59,14 @@ export function useStandbyStop(name: string, host: string | null): StandbyStop {
       const r = refusalOf(err, name);
       log.debug('leader-standby', 'stop not done', { kind: r.kind, why: r.why });
       setRefused(r);
-      if (r.kind === 'read-back' && r.takeoverOff) off = { confirmed: false, host, at: Date.now(), code: r.code ?? '', why: r.why, ...(r.step ? { step: r.step } : {}), turnedOff: true };
+      // When the server answered, by its clock: the page's facts are dated by it too (withTurnOff).
+      const at = err instanceof ApiError && typeof (err.body as { at?: unknown } | null)?.at === 'number' ? (err.body as { at: number }).at : Date.now();
+      if (r.kind === 'read-back' && r.takeoverOff) off = { confirmed: false, host, at, code: r.code ?? '', why: r.why, ...(r.step ? { step: r.step } : {}), turnedOff: true };
       return false;
     } finally {
       // The page's facts say it from now on; read again they could not, what the stop answered stands in.
       const read = await ctx?.refresh().catch(() => false);
-      setOffResult(read ? null : off);
+      setOffResult((prev) => (read ? null : off ?? prev));
       setBusy(false);
     }
   };

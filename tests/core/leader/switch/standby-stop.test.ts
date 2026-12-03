@@ -162,6 +162,13 @@ describe('turnTakeoverOff', () => {
     expect([log, takeover]).toEqual([['read back'], true])
   })
 
+  it('Check again with the takeover turned on by hand while it reads its record: refused, and still no write', async () => {
+    takeover = false
+    const record = { read: async () => { takeover = true; return null }, write: async () => {} }
+    await expect(turnTakeoverOff(deps({ record }), undefined, { check: true })).rejects.toMatchObject({ code: 'takeover_on' })
+    expect([log, takeover]).toEqual([[], true])
+  })
+
   it('confirmed for another place than the one keeping the copy: nothing done (standby_moved)', async () => {
     await expect(turnTakeoverOff(deps(), { host: 'spare-box' })).rejects.toMatchObject({ code: 'standby_moved' })
     expect([log, takeover, await lastTakeoverOff()]).toEqual([[], true, null])

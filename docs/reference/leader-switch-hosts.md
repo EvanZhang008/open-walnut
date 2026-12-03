@@ -387,10 +387,15 @@ With the experiment on, More settings starts with a "Main Walnut" group (`leader
   The word is always a NoticeStatus: muted for what the config says ("On", "In config.yaml", "Not available"), no
   green before the standby confirmed. A standby copy in a folder here, or none, has no other machine to take over:
   confirmed at once. Not confirmed is the row's state, not an error; a press with no answer says so in the row's
-  error line ("Walnut did not answer, so it is not known whether it turned off. ..."), the switch keeps the focus.
+  error line ("Walnut did not answer, so it is not known whether it turned off. ..."; for Check again "Couldn't
+  confirm with cloud-box: Walnut did not answer. ..."), the switch keeps the focus. On, the help says what the window
+  may do: "On: cloud-box takes over 10 min after your main Walnut is gone. You can turn it off here, but not back on."
   After a press the focus lands on Check again, or on the row's word once confirmed (never the help text). What a
   press answered stands in for the facts while the page cannot read them again (`withTurnOff`), a refused stop's
-  too. The moment it went off and the last answer, a stop's too, are kept beside the home
+  too, and a press with no answer keeps the one before it; facts the server read after the answer (both by its clock)
+  win. Check again never reaches the config writer: a takeover on again by hand, before or while it reads its record,
+  answers `takeover_on`. A main Walnut from before `takeoverOff` says the turn-off only in a refused stop
+  (`standbyStop.takeoverTurnedOff`): read the same, not confirmed (`lastTurnOff`). The moment it went off and the last answer, a stop's too, are kept beside the home
   (`local/leader-switch/takeover-off.json`, this machine's own, written after each step, the moment before the config
   write), so a restart still says "Still active" and an older `off` note still does not confirm it; GET
   `takeoverOff` gives it for the copy kept now. Once the config reads the takeover on again (by hand), both are
