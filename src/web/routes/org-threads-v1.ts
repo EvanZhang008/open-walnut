@@ -616,18 +616,6 @@ async function projected(taskId: string, thread: OrgThread): Promise<OrgThread> 
   return (await withKnownAwaits(await withTaskAsks(taskId, [thread])))[0] ?? thread
 }
 
-/**
- * The node's own write that gave the thread's work away (a task added or named, or the thread set
- * pending): a reply of this turn filed under his message waiting there is holding words, not his
- * answer (core/org/thread-handed-on.ts). Only the node itself: his writes, Walnut's and a letter's never.
- */
-async function noteNodeHandOff(node: string, by: ThreadWriter, was: OrgThread | undefined, patch: ThreadPatch, after: OrgThread): Promise<void> {
-  if (by !== `task:${node}`) return
-  const { handedByWrite, noteHandedOn } = await import('../../core/org/thread-handed-on.js')
-  const tasks = handedByWrite(was, patch, after)
-  if (tasks) noteHandedOn(after, tasks)
-}
-
 orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) => {
   const task = await nodeTask(req)
   const id = await threadNowOf(req, task.id)
@@ -756,3 +744,15 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/move', route(async (req, res
   const out = await moveThreadTo({ from: task, threadId: id, to, by, ...(str(b, 'why') ? { why: str(b, 'why') } : {}) })
   res.json({ task_id: task.id, thread: out.thread, moved_to: out.to })
 }))
+
+/**
+ * The node's own write that gave the thread's work away (a task added or named, or the thread set
+ * pending): a reply of this turn filed under his message waiting there is holding words, not his
+ * answer (core/org/thread-handed-on.ts). Only the node itself: his writes, Walnut's and a letter's never.
+ */
+async function noteNodeHandOff(node: string, by: ThreadWriter, was: OrgThread | undefined, patch: ThreadPatch, after: OrgThread): Promise<void> {
+  if (by !== `task:${node}`) return
+  const { handedByWrite, noteHandedOn } = await import('../../core/org/thread-handed-on.js')
+  const tasks = handedByWrite(was, patch, after)
+  if (tasks) noteHandedOn(after, tasks)
+}
