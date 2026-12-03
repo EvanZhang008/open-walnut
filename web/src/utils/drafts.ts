@@ -76,12 +76,15 @@ export function readDraft(key: string | null | undefined): string {
 export function writeDraft(key: string, text: string, opts?: { own?: boolean }): void {
   try {
     if (text) {
+      // Before the write (its change event reads shownDraft), and also when the key already holds
+      // exactly these words: the words of a send on its way written again (the same passage quoted
+      // during the send) are the draft again, shown and kept when the send is accepted.
+      const before = opts?.own ? '' : shownDraft(key);
+      if (!opts?.own) noteWrittenRevision(key);
       if (localStorage.getItem(key) !== text) {
-        // Before the write: its change event reads shownDraft.
-        if (!opts?.own) noteWrittenRevision(key);
         doorWrite = key;
         try { localStorage.setItem(key, text); } finally { doorWrite = null; }
-      }
+      } else if (!opts?.own && shownDraft(key) !== before) emit(key);
     } else localStorage.removeItem(key);
   } catch { /* quota or storage off: the box still shows the text */ }
 }
@@ -198,11 +201,16 @@ export function shownDraft(key: string | null | undefined): string {
 /**
  * The send of `text` from `key`, begun at mark `since` (markDraftSent), was accepted. Its stored
  * copy goes, unless the draft changed since (typed again, the same words included, or written by
- * another window: kept, keeping words wins), and every box still showing the words empties.
+ * another window: kept, keeping words wins), and every box still showing the words empties, unless
+ * those same words are the draft again (typed or written since): then every box keeps them.
  */
 export function settleSentDraft(key: string, text: string, since: number, from?: unknown): void {
   const stored = storedDraft(key);
-  if (stored !== undefined && stored.trim() === text.trim() && draftRevision(key) <= since) writeDraft(key, '');
+  const same = stored !== undefined && stored.trim() === text.trim();
+  // The same words written or typed again since the send began: they are the draft now, in the
+  // store and in every box showing them (no box empties).
+  if (same && draftRevision(key) > since) return;
+  if (same) writeDraft(key, '');
   tell({ kind: 'taken', key, text, since, ...(from === undefined ? {} : { from }) });
 }
 

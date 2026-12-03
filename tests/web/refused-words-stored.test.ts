@@ -191,6 +191,55 @@ describe('words written into a key after the same words were sent show (writeDra
   })
 })
 
+describe('the words of a send on its way written again into the key (the same passage quoted during the send)', () => {
+  async function rewrittenDuringSend(key: string, d: ReturnType<typeof deferred>) {
+    const a = box()
+    const b = box()
+    await a.mount({ draftKey: key, onSend: () => d.promise })
+    await b.mount({ draftKey: key })
+    await a.type(WORDS)
+    await wait(400)
+    await a.send()
+    expect(b.text()).toBe('')
+    // A prefill of exactly the words in flight: written by no typing, into a key that holds them.
+    await b.render({ draftKey: key, prefillText: WORDS, prefillNonce: 1 })
+    await wait(50)
+    expect(b.text()).toBe(WORDS)
+    expect(shownDraft(key)).toBe(WORDS)
+    return { a, b }
+  }
+
+  it('accepted: the box and the store still hold them', async () => {
+    const key = 'draft:session:again-1'
+    const d = deferred()
+    const { a, b } = await rewrittenDuringSend(key, d)
+    await settle(d, true)
+    await wait(500)
+    expect(b.text()).toBe(WORDS)
+    expect(stored(key)).toBe(WORDS)
+    await a.unmount(); await b.unmount()
+    const c = box()
+    await c.mount({ draftKey: key })
+    expect(c.text()).toBe(WORDS)
+    await c.unmount()
+    writeDraft(key, '')
+  })
+
+  it('refused: they show once, not twice, in both boxes and stored', async () => {
+    const key = 'draft:session:again-2'
+    const d = deferred()
+    const { a, b } = await rewrittenDuringSend(key, d)
+    await settle(d, false)
+    await wait(500)
+    expect(b.text()).toBe(WORDS)
+    expect(a.text()).toBe(WORDS)
+    expect(stored(key)).toBe(WORDS)
+    await a.unmount(); await b.unmount()
+    expect(stored(key)).toBe(WORDS)
+    writeDraft(key, '')
+  })
+})
+
 describe('a second box of the key already on screen when the send began', () => {
   async function twoBoxes(key: string, d: ReturnType<typeof deferred>) {
     const a = box()
