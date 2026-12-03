@@ -24,6 +24,7 @@ import { ReplicaCopyRows } from './ReplicaCopyRows';
 import { useHostSettings } from './host-settings-data';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { StandbyCopyEntry } from './leader/StandbyCopyEntry';
+import { useLeaderHostLocks } from './leader/useLeaderRow';
 import '@/styles/browser-access.css';
 
 const PATH = '/api/host-servers';
@@ -35,6 +36,8 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
   // a switch flipped on the same host keeps the others still (review: a "Kept on this host" switch
   // made the retry button read Updating...).
   const [pressed, setPressed] = useState<'retry' | 'tunnel' | null>(null);
+  // A running leader switch that needs this host keeps its Walnut on (leader/row-locks.ts; the server refuses too).
+  const locks = useLeaderHostLocks(hostKey);
   const s = ctx?.servers;
   const host = s?.data?.hosts.find((h) => h.hostKey === hostKey);
   if (!s || !s.data || !host) return null;
@@ -69,6 +72,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
   };
   const running = host.view?.phase === 'running';
   const carries = host.settings.carriesTunnel === true;
+  const offHeld = on && locks ? `Turning it off ${locks.cut.charAt(0).toLowerCase()}${locks.cut.slice(1)}` : null;
   const hostBusy = busy === host.hostKey;
   const pressing = (what: 'retry' | 'tunnel') => hostBusy && pressed === what;
   // A running Walnut on an older build: the retry starts this computer's build.
@@ -91,10 +95,13 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
         // No htmlFor: a click on the row's words must not start or stop its server (2026-11-02,
         // the same trap turned a sync check on). The switch has its own aria-label.
         help={
-          <span className="browser-access-state" data-testid={`host-server-state-${host.hostKey}`}>
-            <span className="browser-access-dot" data-dot={on ? line.dot : 'off'} aria-hidden="true" />
-            <span>{on ? line.text : host.view?.copyless ? COPYLESS_OFF_TEXT : 'Off: no Walnut runs there, so a browser there cannot open Walnut while your Mac is away.'}</span>
-          </span>
+          <>
+            <span className="browser-access-state" data-testid={`host-server-state-${host.hostKey}`}>
+              <span className="browser-access-dot" data-dot={on ? line.dot : 'off'} aria-hidden="true" />
+              <span>{on ? line.text : host.view?.copyless ? COPYLESS_OFF_TEXT : 'Off: no Walnut runs there, so a browser there cannot open Walnut while your Mac is away.'}</span>
+            </span>
+            {offHeld && <span className="rh-leader-held-note" id={`host-server-held-${host.hostKey}`} data-testid={`host-server-held-${host.hostKey}`}>{offHeld}</span>}
+          </>
         }
         error={errors[host.hostKey]}
         control={
@@ -120,7 +127,8 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
             <ToggleSwitch
               id={`host-server-enabled-${host.hostKey}`}
               checked={on}
-              disabled={carries}
+              disabled={carries || !!offHeld}
+              aria-describedby={offHeld ? `host-server-held-${host.hostKey}` : undefined}
               busy={hostBusy}
               aria-label={`Run Walnut on ${host.label}`}
               data-testid={`host-server-enabled-${host.hostKey}`}

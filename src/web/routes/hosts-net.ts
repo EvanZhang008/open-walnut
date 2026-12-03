@@ -140,6 +140,9 @@ hostsNetRouter.put('/relay', async (req, res) => {
 
 hostsNetRouter.delete('/machines/:host', async (req, res) => {
   try {
+    // Not while a leader switch running from this home needs the machine (routes/switch-host-guard.ts).
+    const cut = await (await import('./switch-host-guard.js')).hostCutRefusal(String(req.params.host))
+    if (cut) { res.status(409).json(cut); return }
     res.json(await within(WRITE_DEADLINE_MS, removeMachine(String(req.params.host))))
   } catch (err) {
     sendError(req, res, err)

@@ -77,6 +77,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     setup,
     ...await switchFacts(readinessCheck(), !!permit?.mayAct, settings),
     takenOver: await takenOver(machine, now),
+    switchNeeds: (await (await import('../../core/leader/switch/switch-host-needs.js')).switchHostNeedsNow(WALNUT_HOME, config.hosts ?? {}, config.experimental))?.needs ?? null,
   }
 }
 

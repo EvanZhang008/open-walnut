@@ -67,6 +67,8 @@ export interface WitnessFacts {
 
 export interface WitnessPlace { id: string; host?: string; here?: boolean; doorHost?: string; relays?: number; /** Its door is the paired Cloud companion's. */ companion?: true }
 
+/** What a running switch needs of a host row: it goes there, and/or the host keeps these witnesses (ids). */
+export interface HostNeed { target?: true; witnesses: string[] }
 export interface HostRole { machine?: string; role: 'standby' | null; switchTarget: boolean }
 
 /** A place a witness may be kept (core/leader/switch/setup-plan.ts). */
@@ -175,6 +177,8 @@ export interface LeaderHostsFacts {
   away?: AwayFacts;
   /** The automatic takeover that made this home the leader, while it is the last change of leader (hosts-view.ts takenOverOf). */
   takenOver?: TakenOverFacts | null;
+  /** While a switch runs from this home: each host row it needs (switch-host-needs.ts); the server refuses their edits. */
+  switchNeeds?: Record<string, HostNeed> | null;
 }
 
 /** The standby watch's newest note one server read (core/leader/switch/watch-view.ts AwayWatch); times in ms. */

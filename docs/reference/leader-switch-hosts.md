@@ -201,6 +201,22 @@ Its steps: the one now first, then those done, then those still to come. The key
 
 `--cancel` and `--resume` are one function for the command and the routes (`switch-command.ts restartSwitchJobs`).
 
+### While a switch runs: the hosts it needs keep their links
+
+From its lock or its record mid-way until it ends (`readiness-deps.ts switchUnderWayAt`), a switch needs the host it
+moves the main Walnut to and every host that keeps one of its witnesses: by the witness's `host`, its machine, or its
+door's address (`src/core/leader/switch/switch-host-needs.ts hostNeedsOf`; a relaying witness is a witness of its own).
+The server refuses what could cut one of their links with 409 `switch_needs_host` and the reason
+(`src/web/routes/switch-host-guard.ts`): a `hosts` write through `PUT /api/config` that changes or drops such a row
+(an edit, Turn off, the editor's Remove; a row sent back as it is, an agent's merged write that leaves it out and any
+other host pass), `PUT /api/host-servers/:host` with `enabled: false`, and `DELETE /api/hosts/net/machines/:host`.
+With the experiment off nothing of it loads and nothing is refused. `GET /api/leader-hosts` names what the switch needs
+(`switchNeeds`), and the row's menu mirrors the refusal (`leader/row-locks.ts`): Edit ("Its address and sign-in wait
+too: a change could cut the link to witness 3."), Turn off and Remove ("Waits for the switch to cloud-box to end:
+spare-box keeps witness 3, which the switch needs.") are disabled with the reason under them, a Remove confirm already
+open closes, and the host's "Walnut on this host" stays on with the same reason. Closing an open edit (Done editing),
+Details and Turn on stay.
+
 ## On the standby page, after the switch stop
 
 From the switch stop on, the server the window talked to is gone; the old home's standby holds its port
@@ -373,6 +389,12 @@ numbers come later; with the way back there the row says so.
   --only takeover-kill`) reads the page as a phone through the companion every second: A's own page while it answers,
   then, once A is killed, the companion's own answer with what B's watch said; B's own page then says Taken over. With `LEADER_HOSTS_BROWSER=<dir>` a
   phone walks it by taps (`phone-away-browser.ts`), recorded.
+- While a switch runs: `tests/core/leader/switch/switch-host-needs.test.ts` (which rows, the words),
+  `tests/web/routes/switch-host-guard.test.ts` (each refusal, nothing written, what passes, ended or off: none),
+  `tests/web/leader-row-locks.test.ts`, `tests/e2e/browser/remote-hosts-leader-hold.spec.ts` (the menu and the
+  Details by clicks), and the rehearsal's `switch-hold` (`scripts/leader-switch/switch-hold-rehearsal.ts`, `--remote
+  --only switch-hold`): a switch stopped after its handover, the target's row edit refused on the real leader, the
+  cancel, then the same edit through.
 - The standby's view (`tests/core/leader/switch/standby-switch.test.ts`: each stop's words and keys, the verdict's
   rules, the gates, the command's env and the home byte for byte around a key) and `scripts/leader-switch/
   standby-recovery-rehearsal.ts` (`--remote --only standby-recovery`): a switch stopped before its commit (kill points
@@ -383,5 +405,4 @@ numbers come later; with the way back there the row says so.
 ## Not built yet
 
 - Turning the automatic takeover on or off from the window (it stays refused while the way back is one-way).
-- The standby's own page after a takeover; the guards for a cut link during a
-  switch; the names after a switch.
+- The standby's own page after a takeover; the names after a switch.

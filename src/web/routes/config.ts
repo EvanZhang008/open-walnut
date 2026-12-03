@@ -893,6 +893,14 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
         res.status(409).json({ error: err.message, code: 'host_alias_taken', field: `hosts.${err.alias}` })
         return
       }
+      // While a leader switch runs from this home, a host it needs keeps its row as it is: an edit, turning it off or
+      // removing it could cut the link the switch needs (routes/switch-host-guard.ts).
+      const { hostsWriteRefusal } = await import('./switch-host-guard.js')
+      const cut = await hostsWriteRefusal(current as Record<string, { hostname?: unknown }>, writeConfigSection('hosts', current, body.hosts, sections) as Record<string, { hostname?: unknown }>)
+      if (cut) {
+        res.status(409).json(cut)
+        return
+      }
     }
     // And only the person at this machine changes one: it installs and runs a program
     // there and can put a tunnel in front of it (core/host-server/).

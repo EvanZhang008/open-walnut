@@ -80,6 +80,8 @@ export interface LeaderHostsFacts {
   away?: import('./watch-view.js').AwayFacts
   /** The automatic takeover that made this home the leader, while it is the last change of leader (takenOverOf). */
   takenOver?: TakenOverFacts | null
+  /** While a switch runs from this home: each host row it needs (switch-host-needs.ts), whose edits the server refuses. */
+  switchNeeds?: import('./switch-host-needs.js').HostNeeds | null
 }
 
 /** An automatic takeover this home led after (takeover-job.ts TakeoverRecord), as the page says it. */

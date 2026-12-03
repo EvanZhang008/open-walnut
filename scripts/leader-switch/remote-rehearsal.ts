@@ -43,6 +43,7 @@ import { oldMachineService, type ServiceKit } from './old-machine-service-rehear
 import { hostsView, type HostsViewKit } from './hosts-view-rehearsal.js'
 import { windowSwitch, type WindowSwitchKit } from './window-switch-rehearsal.js'
 import { standbyRecoveryScenario, type StandbyRecoveryKit } from './standby-recovery-rehearsal.js'
+import { switchHoldScenario } from './switch-hold-rehearsal.js'
 import { CutWatch, type RenewRow } from './cut-guard.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -2075,6 +2076,8 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['late-cancel', lateCancel],
   // Two switches, each stopped after the stop and recovered from the old home's standby page (the roles turn twice).
   ['standby-recovery', (x) => standbyRecoveryScenario(standbyRecoveryKit(x), 'standby-recovery')],
+  // A switch stopped after its handover: the host rows it needs keep their links until it is cancelled.
+  ['switch-hold', (x) => switchHoldScenario(standbyRecoveryKit(x), 'switch-hold')],
   ['home-sessions', homeSessions],
   ['org-nodes', (x) => orgNodes(orgKit(x))],
   ['org-nodes-resume', (x) => orgNodes(orgKit(x), { resume: true })],

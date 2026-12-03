@@ -140,9 +140,18 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
     if (held && stranded(anchor.current)) { primaryFocused.current = false; primaryLostAt.current = 0; focusLanded(moreRef.current); }
   }, [primaryKey]);
 
+  // A running leader switch that needs this host holds Edit (not Done editing: closing the fields cuts nothing), Turn
+  // off and Remove, each with why; the server refuses them too (leader/row-locks.ts).
+  const lockOf = (m: RowMenuItem) => !leader.locks ? undefined
+    : m.key === 'edit' && m.label === 'Edit' ? leader.locks.edit
+    : m.key === 'turn-off' ? leader.locks.cut
+    : undefined;
   const items = [
-    ...[...leader.menu, ...menu].map((m) => ({ key: m.key, label: m.label, disabled: m.disabled, title: m.title, onSelect: () => { m.onSelect(); backToMore(); } })),
-    ...(onRemove ? [{ key: 'remove', label: 'Remove', danger: true, onSelect: () => setConfirming(true) }] : []),
+    ...[...leader.menu, ...menu].map((m) => {
+      const lock = lockOf(m);
+      return { key: m.key, label: m.label, disabled: m.disabled || !!lock, title: lock ?? m.title, onSelect: () => { if (lock) return; m.onSelect(); backToMore(); } };
+    }),
+    ...(onRemove ? [{ key: 'remove', label: 'Remove', danger: true, ...(leader.locks ? { disabled: true, title: leader.locks.cut } : {}), onSelect: () => { if (!leader.locks) setConfirming(true); } }] : []),
   ];
 
   // A removal that takes a while (a joined machine's) keeps the question open as Removing...,
@@ -246,7 +255,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
           items={items}
         />
       )}
-      {confirming && !readOnly && (
+      {confirming && !readOnly && !leader.locks && (
         <RemoveConfirmRow
           question={`Remove ${name}?`}
           note={removeNote}
