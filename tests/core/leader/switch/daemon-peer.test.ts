@@ -231,8 +231,9 @@ describe('the copy link held through a switch stop', () => {
     const before = link.sent.length
     await expect(peer.writeFile('S4.final.json', { v: 1 })).rejects.toThrow(/held for the switch stop dropped/)
     await expect(peer.verify()).rejects.toThrow(/held for the switch stop dropped/)
-    // At once: each command went out once and was never sent again (no retry loop waits for a link).
-    expect(link.sent.length - before, 'one send per command, none retried').toBe(2)
+    // At once: the first went out once and was never sent again (no retry loop waits for a link), and the second
+    // went out not at all (a link that says nothing of its state is lost for good on a loss under a command).
+    expect(link.sent.length - before, 'one send, none retried').toBe(1)
     expect(dials).toBe(1)
     peer.close()
   })
@@ -279,10 +280,9 @@ describe('the copy link held through a switch stop', () => {
     expect(peer.lost()).toBeNull()
     up = false
     expect(peer.lost()).toMatch(/held for the switch stop dropped/)
-    const t0 = Date.now()
-    const r = await runFinalBatch({ home: smallHome(root), peer, deadlineAt: Date.now() + 20_000, signal: new AbortController().signal })
-    // At once, not at the 20 s deadline (generous for a loaded machine: one batch, a few dynamic imports).
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    // At once, not at the deadline: the deadline is past the test's own timeout, so a loop that retried until it
+    // never returns, and the reason (the link lost, not the window run out) and no batch at all name the path.
+    const r = await runFinalBatch({ home: smallHome(root), peer, deadlineAt: Date.now() + 600_000, signal: new AbortController().signal })
     // Down before the first batch: no batch at all.
     expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped/), batches: 0 })
     peer.close()
@@ -295,10 +295,9 @@ describe('the copy link held through a switch stop', () => {
     const peer = await heldPeer(root, async () => link)
     await peer.hold({ until: Date.now() + 60_000 })
     lostNow = true
-    const t0 = Date.now()
-    const r = await runFinalBatch({ home: smallHome(root), peer, deadlineAt: Date.now() + 20_000, signal: new AbortController().signal })
-    // At once, not at the 20 s deadline (generous for a loaded machine: one batch, a few dynamic imports).
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    // At once, not at the deadline: the deadline is past the test's own timeout, so a loop that retried the void
+    // batch until it never returns, and the reason (the link lost) and the one batch name the path.
+    const r = await runFinalBatch({ home: smallHome(root), peer, deadlineAt: Date.now() + 600_000, signal: new AbortController().signal })
     expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: .*held for the switch stop dropped \(socket closed\)/), batches: 1 })
     const sent = link.sent.length
     await expect(peer.writeFile('S7.final.json', { v: 1 })).rejects.toThrow(/held for the switch stop dropped/)
@@ -361,7 +360,9 @@ describe.skipIf(!BUN)('the copy link over a REAL daemon (the standalone twin)', 
     fs.writeFileSync(path.join(home, 'config.yaml'), 'experimental:\n  switchable_leader: true\n')
     fs.writeFileSync(path.join(home, 'tasks', 'note.md'), '# hello from A\n')
     const t = twin
-    const peer = await peerFor({ to: m, standby: { dir: m.standbyDir, host: 'dev-b', walnut: CLI }, home, connect: async () => t.connect(), linkWaitMs: 30_000 })
+    // The spool keeps none of this disk free for the test: its default (1% of the disk) refused the batch when
+    // the shared host's disk ran low under a load run. The reserve itself is remote-transport.test.ts's.
+    const peer = await peerFor({ to: m, standby: { dir: m.standbyDir, host: 'dev-b', walnut: CLI }, home, connect: async () => t.connect(), linkWaitMs: 30_000, spoolReserveBytes: 0 })
     if ('refused' in peer) throw new Error(peer.refused)
     expect(peer.kind).toBe('daemon')
     expect(await peer.ready()).toBeNull()

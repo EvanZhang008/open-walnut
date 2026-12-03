@@ -402,8 +402,9 @@ function heldUsable(h: Held): void {
  * The copy link of this leader to the machine `to`, from its own standby setting: the same place its
  * standby runner sends to (a folder here: kind local; a folder on the host `standby.host`: kind daemon,
  * over `connect`, the server's own link to that host). Refused (with why) when that is not `to`'s.
+ * `spoolReserveBytes` (tests): what the batches' spool keeps free on this disk, in place of its default.
  */
-export async function peerFor(o: { to: MachinePlace; standby: { dir?: string; host?: string; walnut?: string[] }; home: string; env?: NodeJS.ProcessEnv; connect?: (host: string) => Promise<DaemonLink>; linkWaitMs?: number }): Promise<SwitchPeer | { refused: string }> {
+export async function peerFor(o: { to: MachinePlace; standby: { dir?: string; host?: string; walnut?: string[] }; home: string; env?: NodeJS.ProcessEnv; connect?: (host: string) => Promise<DaemonLink>; linkWaitMs?: number; spoolReserveBytes?: number }): Promise<SwitchPeer | { refused: string }> {
   if (!o.standby.dir) return { refused: 'this leader has no standby.dir: its copy goes nowhere' }
   if (o.standby.host) {
     if (o.standby.host !== o.to.id && o.standby.host !== o.to.hostKey) return { refused: `this leader's standby copy is on host ${o.standby.host}, not on ${o.to.id}` }
@@ -413,8 +414,8 @@ export async function peerFor(o: { to: MachinePlace; standby: { dir?: string; ho
     const { RemoteStandbyTarget } = await import('../../standby/remote-transport.js')
     // The batches ride the peer's own link (held through a switch stop, else the pool's).
     let peer: DaemonPeer | null = null
-    const target = new RemoteStandbyTarget({ connect: () => peer!.via(), dir: o.to.standbyDir, ...(o.standby.walnut ? { walnut: o.standby.walnut } : {}), spoolDir: path.join(o.home, 'tmp', 'standby-spool'), ...(o.linkWaitMs ? { linkWaitMs: o.linkWaitMs } : {}) })
-    const carryTarget = () => new RemoteStandbyTarget({ connect: () => peer!.via(), dir: carryTargetDir(o.to.standbyDir), ...(o.standby.walnut ? { walnut: o.standby.walnut } : {}), spoolDir: path.join(o.home, 'tmp', 'standby-carry-spool'), ...(o.linkWaitMs ? { linkWaitMs: o.linkWaitMs } : {}) })
+    const target = new RemoteStandbyTarget({ connect: () => peer!.via(), dir: o.to.standbyDir, ...(o.standby.walnut ? { walnut: o.standby.walnut } : {}), spoolDir: path.join(o.home, 'tmp', 'standby-spool'), ...(o.linkWaitMs ? { linkWaitMs: o.linkWaitMs } : {}), ...(o.spoolReserveBytes !== undefined ? { spoolReserveBytes: o.spoolReserveBytes } : {}) })
+    const carryTarget = () => new RemoteStandbyTarget({ connect: () => peer!.via(), dir: carryTargetDir(o.to.standbyDir), ...(o.standby.walnut ? { walnut: o.standby.walnut } : {}), spoolDir: path.join(o.home, 'tmp', 'standby-carry-spool'), ...(o.linkWaitMs ? { linkWaitMs: o.linkWaitMs } : {}), ...(o.spoolReserveBytes !== undefined ? { spoolReserveBytes: o.spoolReserveBytes } : {}) })
     peer = new DaemonPeer(o.to, o.to.standbyDir, { host, connect: () => connect(host), home: o.home, ...(o.standby.walnut ? { walnut: o.standby.walnut } : {}), ...(o.linkWaitMs ? { linkWaitMs: o.linkWaitMs } : {}), target, carryTarget })
     return peer
   }

@@ -111,25 +111,23 @@ describe('the final batch', () => {
       batch: async () => { peer.batches++; gone = DROPPED; return { ok: false, reason: DROPPED, stats: {} } },
       lost: () => gone,
     })
-    const t0 = Date.now()
-    const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 10_000, signal: live() })
-    // At once, not at the 10 s deadline (one batch: the guard; the time is generous for a loaded machine).
-    expect(Date.now() - t0).toBeLessThan(3_000)
+    // At once, not at the deadline: the deadline is past the test's own timeout, so a loop spun to it never returns;
+    // the one batch and the reason (the link lost, not the window run out) name the path.
+    const r = await runFinalBatch({ home: '/x/a', peer, deadlineAt: Date.now() + 600_000, signal: live() })
     expect(peer.batches).toBe(1)
     expect(r).toEqual({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped/), batches: 1 })
     expect(!r.ok && r.why).not.toMatch(/within the commit window/)
   })
 
-  it('the switch stop given up at once with that reason: its result says so within a second, no mark (the source job rolls back with it)', async () => {
+  it('the switch stop given up at once with that reason: its result says so, no mark (the source job rolls back with it)', async () => {
     const home = dir()
     const DROPPED = 'the copy link held for the switch stop dropped: no new link is dialled in a stop'
     let gone: string | null = null
     const files = new Map<string, unknown>()
     const peer = fakePeer([true], files)
     Object.assign(peer, { batch: async () => { gone = DROPPED; return { ok: false, reason: `standby receive init on dev-b: ${DROPPED}`, stats: {} } }, lost: () => gone })
-    const t0 = Date.now()
-    const r = await finishSwitchStop({ home, sw: { switchId: 'S10', to: 'machine-b', peer, commitDeadline: Date.now() + PROMOTE_TRIAL_MS + 60_000, phase: 'stopping' }, stoppedAt: new Date().toISOString(), signal: live(), log: () => {} })
-    expect(Date.now() - t0).toBeLessThan(10_000)
+    // The commit deadline is past the test's own timeout: only giving up at the first lost batch returns at all.
+    const r = await finishSwitchStop({ home, sw: { switchId: 'S10', to: 'machine-b', peer, commitDeadline: Date.now() + PROMOTE_TRIAL_MS + 600_000, phase: 'stopping' }, stoppedAt: new Date().toISOString(), signal: live(), log: () => {} })
     expect(r.ok).toBe(false)
     expect(readFinalStopResult(home, 'S10')).toMatchObject({ ok: false, why: expect.stringMatching(/can carry nothing more in this stop: the copy link held for the switch stop dropped.*\(1 batch\(es\)\)$/) })
     expect(files.has(finalMarkName('S10'))).toBe(false)

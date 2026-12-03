@@ -9,10 +9,11 @@
  * creates the store. The second case is the cold rebuild a source-order change
  * causes: every stored night is stale, and the next read recomputes 118 of them
  * while yielding the loop between each one. Its gaps are judged twice: on CPU time
- * (this code's work) and on wall time against an idle control (a hold that burns
- * no CPU, such as a sync wait, shows only there).
+ * (this code's work) and on the time the thread was held off a CPU by its own wait,
+ * against an idle control (a hold that burns no CPU, such as a sync wait, shows only there).
  */
 import { describe, it, expect, afterAll, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -45,23 +46,47 @@ function measure<T>(fn: () => T): { value: T; cpuMs: number; wallMs: number } {
   return { value, cpuMs: (c.user + c.system) / 1000, wallMs }
 }
 /**
- * A beat on every loop turn (setImmediate): how many turns other work got, and the
- * longest wall and CPU time between two of them.
+ * This thread's time on a CPU plus its time ready but waiting for one, in ms, from the
+ * scheduler's own count (/proc/thread-self/schedstat: run ns, run-queue wait ns, slices).
+ * Wall time less this is the time the thread was held off a CPU by something of its own (a
+ * sync wait on a lock or a file). Undefined where there is no such file (macOS).
  */
-function heartbeat(): { stop: () => { beats: number; maxGapWallMs: number; maxGapCpuMs: number } } {
+function scheduledMs(): number | undefined {
+  try {
+    const [run, wait] = readFileSync('/proc/thread-self/schedstat', 'utf8').split(' ').map(Number)
+    return Number.isFinite(run) && Number.isFinite(wait) ? (run + wait) / 1e6 : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A beat on every loop turn (setImmediate): how many turns other work got, and the
+ * longest wall and CPU time between two of them, and the longest time between two that the
+ * thread was held off a CPU by its own wait (heldMs: the wall gap less what the scheduler ran
+ * it or kept it waiting for a CPU, so a loaded box taking the CPU away does not count; the wall
+ * gap itself where the scheduler's count is not readable).
+ */
+function heartbeat(): { stop: () => { beats: number; maxGapWallMs: number; maxGapCpuMs: number; maxGapHeldMs: number } } {
   let beats = 0
   let running = true
   let lastWall = performance.now()
   let lastCpu = process.cpuUsage()
+  let lastScheduled = scheduledMs()
   let maxGapWallMs = 0
   let maxGapCpuMs = 0
+  let maxGapHeldMs = 0
   const beat = (): void => {
     const now = performance.now()
     const d = process.cpuUsage(lastCpu)
-    maxGapWallMs = Math.max(maxGapWallMs, now - lastWall)
+    const scheduled = scheduledMs()
+    const gap = now - lastWall
+    maxGapWallMs = Math.max(maxGapWallMs, gap)
     maxGapCpuMs = Math.max(maxGapCpuMs, (d.user + d.system) / 1000)
+    maxGapHeldMs = Math.max(maxGapHeldMs, scheduled === undefined || lastScheduled === undefined ? gap : gap - (scheduled - lastScheduled))
     lastWall = now
     lastCpu = process.cpuUsage()
+    lastScheduled = scheduled
     beats++
     if (running) setImmediate(beat)
   }
@@ -69,7 +94,7 @@ function heartbeat(): { stop: () => { beats: number; maxGapWallMs: number; maxGa
   return {
     stop: () => {
       running = false
-      return { beats, maxGapWallMs, maxGapCpuMs }
+      return { beats, maxGapWallMs, maxGapCpuMs, maxGapHeldMs }
     },
   }
 }
@@ -169,11 +194,6 @@ describe('health at 90 days of 5-minute heart rate', () => {
       updateHealthSettings({ sleepSourceOrder: order })
       expect(materializedRev()).toBe(staleRev + 1)
       expect(currentRows()).toBe(0)
-      // The idle control: on a loaded box the loop is late even with nothing to do,
-      // and that lateness is not this code's.
-      const idleBeat = heartbeat()
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-      const idle = idleBeat.stop()
       const loop = monitorEventLoopDelay({ resolution: 5 })
       loop.enable()
       const busyBeat = heartbeat()
@@ -182,10 +202,16 @@ describe('health at 90 days of 5-minute heart rate', () => {
       const rebuildMs = performance.now() - t0
       const busy = busyBeat.stop()
       loop.disable()
+      // The idle control, right after and as long as the rebuild took (a worst gap grows with the
+      // span it is the worst of): on a loaded box the loop is late even with nothing to do, and that
+      // lateness is not this code's.
+      const idleBeat = heartbeat()
+      await new Promise((resolve) => setTimeout(resolve, Math.max(1500, rebuildMs)))
+      const idle = idleBeat.stop()
       const recomputed = currentRows()
       console.log(`[health-perf] cold rebuild recomputed=${recomputed} beats=${busy.beats} wall=${rebuildMs.toFixed(0)}ms `
-        + `maxWallGap=${busy.maxGapWallMs.toFixed(1)}ms maxCpuGap=${busy.maxGapCpuMs.toFixed(1)}ms loopMax=${(loop.max / 1e6).toFixed(1)}ms `
-        + `idle: beats=${idle.beats} maxWallGap=${idle.maxGapWallMs.toFixed(1)}ms`)
+        + `maxWallGap=${busy.maxGapWallMs.toFixed(1)}ms maxCpuGap=${busy.maxGapCpuMs.toFixed(1)}ms maxHeldGap=${busy.maxGapHeldMs.toFixed(1)}ms loopMax=${(loop.max / 1e6).toFixed(1)}ms `
+        + `idle: beats=${idle.beats} maxWallGap=${idle.maxGapWallMs.toFixed(1)}ms maxHeldGap=${idle.maxGapHeldMs.toFixed(1)}ms`)
       return { idle, busy, sleep, recomputed }
     }
 
@@ -201,13 +227,17 @@ describe('health at 90 days of 5-minute heart rate', () => {
     expect(first.recomputed).toBe(DAYS + 28)
 
     // CPU alone misses a hold that burns none (a sync wait on a lock or a file): the
-    // WALL gap between two turns, judged against the idle control's own worst gap. A
-    // loaded box can stall this process at random once, so a miss is measured again
-    // on a fresh rebuild; a hold in the code is there every time.
-    const wallOk = (r: typeof first): boolean => r.busy.maxGapWallMs < r.idle.maxGapWallMs + 100
+    // time between two turns the thread was held off a CPU by its own wait (heldMs), judged
+    // against the idle control's own worst over as long a span. The time a loaded box kept it
+    // waiting for a CPU is the scheduler's and is left out: 2026-12-03, with 48 spinners on 48
+    // CPUs, the raw wall gap of the rebuild (a thread busy on the CPU, so taken off it at every
+    // slice) was 282 ms against the 1.5 s idle control's 101. A loaded box still holds the thread
+    // at random (its GC helpers starved, the container's CPU quota), so a miss is measured again
+    // on a fresh rebuild, best of three; a hold in the code is there every time.
+    const heldOk = (r: typeof first): boolean => r.busy.maxGapHeldMs < r.idle.maxGapHeldMs + 100
     let judged = first
-    if (!wallOk(first)) judged = await rebuild([WATCH.bundleId, APP.bundleId])
-    expect(judged.busy.maxGapWallMs).toBeLessThan(judged.idle.maxGapWallMs + 100)
+    for (let tries = 1; tries < 3 && !heldOk(judged); tries++) judged = await rebuild(tries % 2 ? [WATCH.bundleId, APP.bundleId] : [APP.bundleId, WATCH.bundleId])
+    expect(judged.busy.maxGapHeldMs).toBeLessThan(judged.idle.maxGapHeldMs + 100)
   }, 120_000)
 })
 

@@ -221,11 +221,16 @@ describe('row keys, versions, env, deadlines', () => {
   })
 
   it('withDeadline answers the fallback on time and swallows the late rejection', async () => {
-    const late = new Promise<string>((_, reject) => setTimeout(() => reject(new Error('late')), 30))
+    // The late one rejects only once the fallback answered, so only the deadline can answer. It had a 30 ms
+    // timer of its own, armed before the 5 ms deadline: a loaded machine 25 ms slow between the two ran it first.
+    let rejectLate: (e: Error) => void = () => {}
+    const late = new Promise<string>((_, reject) => { rejectLate = reject })
     await expect(withDeadline(late, 5, () => 'fallback')).resolves.toBe('fallback')
+    rejectLate(new Error('late'))
     await expect(withDeadline(Promise.resolve('fast'), 50, () => 'fallback')).resolves.toBe('fast')
     await expect(withDeadline(Promise.reject(new Error('boom')), 50, () => 'fallback')).rejects.toThrow('boom')
-    await new Promise((r) => setTimeout(r, 40))
+    // A turn of the loop: an unhandled late rejection would be reported by now.
+    await new Promise((r) => setImmediate(r))
   })
 })
 

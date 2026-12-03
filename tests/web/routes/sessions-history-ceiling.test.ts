@@ -13,6 +13,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { timersRanOut } from '../../helpers/wall-clock-cures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants())
 
@@ -48,7 +49,9 @@ let reads = 0
 let pageReads = 0
 let previewReads = 0
 let prefixReads = 0
-let prefixMs = 50
+/** While set, a fork's ancestors' read ends only once the test lets it (`letPrefixEnd`). */
+let prefixHeld: Promise<void> | null = null
+let letPrefixEnd = () => {}
 const cacheBySid = new Map<string, unknown[]>()
 vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/session-history.js')>()
@@ -68,7 +71,7 @@ vi.mock('../../../src/core/session-history-pages.js', async (importOriginal) => 
 // A fork's ancestors, read from the same slow host.
 vi.mock('../../../src/core/sessions/fork-prefix.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/sessions/fork-prefix.js')>()),
-  readForkPrefix: async () => { prefixReads++; return later(prefixMs, { messages: [{ role: 'user', text: 'ancestor ask', timestamp: '2026-12-01T09:00:00.000Z' }], windowed: false, finishedAgentIds: [] }) },
+  readForkPrefix: async () => { prefixReads++; await prefixHeld; return { messages: [{ role: 'user', text: 'ancestor ask', timestamp: '2026-12-01T09:00:00.000Z' }], windowed: false, finishedAgentIds: [] } },
 }))
 
 import express from 'express'
@@ -103,13 +106,14 @@ beforeEach(async () => {
   pageReads = 0
   previewReads = 0
   prefixReads = 0
-  prefixMs = 50
+  prefixHeld = null
   await createSessionRecord('sid-slow', 'task-slow', 'proj')
   await updateSessionRecord('sid-slow', { host: 'clouddev' } as never)
 })
 
 afterEach(async () => {
   letReadsEnd()
+  letPrefixEnd()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 })
 
@@ -184,14 +188,17 @@ describe('the history route answers a slow host by its request ceiling', () => {
 
   it('a fork whose ancestors are still arriving: loading at the ceiling, then the joined history from the same reads', async () => {
     await updateSessionRecord('sid-slow', { forkedFromSessionId: 'sid-parent' } as never)
-    // The fork's own read is quick; its ancestors' read is what is slow.
+    // The fork's own read is quick; its ancestors' read ends only when the test lets it: only the ceiling answers.
     readMs = 50
-    prefixMs = 1_500
-    const first = await timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1')
+    prefixHeld = new Promise<void>((r) => { letPrefixEnd = r })
+    const { outcome, ranOut } = await timersRanOut(() => timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1'))
+    if (outcome.status === 'rejected') throw outcome.reason
+    const first = outcome.value
     expect(first.status).toBe(200)
     expect(first.body).toMatchObject({ messages: [], stale: true, loading: { from: expect.any(String) } })
-    expect(first.ms).toBeLessThan(CEILING_MS + 700)
-    await later(1_600, null)
+    // What held the answer was the request's ceiling (what was left of CEILING_MS), never a longer wait of its own.
+    expect(Math.max(...ranOut)).toBeLessThanOrEqual(CEILING_MS)
+    letPrefixEnd()
     const next = await timed('/api/sessions/sid-slow/history?tail=400&turns=10&loadingOk=1')
     expect(next.status).toBe(200)
     expect((next.body.messages as Array<{ text: string }>).map((m) => m.text)).toContain('ancestor ask')
@@ -199,13 +206,18 @@ describe('the history route answers a slow host by its request ceiling', () => {
   })
 
   it('a first paint on a slow host answers by what is left of the ceiling, for every bundle', async () => {
-    readMs = 3_000
+    // The preview read never ends here: only a bound on it answers.
+    holdReads()
     await createSessionRecord('sid-paint', 'task-paint', 'proj')
     await updateSessionRecord('sid-paint', { host: 'clouddev' } as never)
-    const res = await timed('/api/sessions/sid-paint/history?source=streams&screen=1&tail=400&turns=10')
+    const { outcome, ranOut } = await timersRanOut(() => timed('/api/sessions/sid-paint/history?source=streams&screen=1&tail=400&turns=10'))
+    if (outcome.status === 'rejected') throw outcome.reason
+    const res = outcome.value
     expect(res.status).toBe(200)
     expect(res.body.firstPaintSource).toBe('preview')
-    // Its preview bound alone (HISTORY_OPEN_PREVIEW_MS, 3 s) would have held it as long as the read.
-    expect(res.ms).toBeLessThan(CEILING_MS + 700)
+    // The bound that ran out was what was left of the ceiling: its preview bound alone (HISTORY_OPEN_PREVIEW_MS, 3 s)
+    // would have run out at 3 s instead.
+    expect(ranOut.length).toBeGreaterThan(0)
+    expect(Math.max(...ranOut)).toBeLessThanOrEqual(CEILING_MS)
   })
 })

@@ -46,12 +46,31 @@ afterEach(async () => {
   for (const r of runtimes.splice(0)) await r.stop()
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
-  await removeTree(root)
+  await removeAll(root)
 })
+
+/**
+ * removeTree, again while the tree changes under it: a stop's release stands at a majority, and the
+ * ask still on its way to the third witness releases its file lock while the tree goes (2026-12-03,
+ * loaded: ENOENT on the lock's own folder). That ask ends by itself; the removal goes on until it did.
+ */
+async function removeAll(dir: string): Promise<void> {
+  for (;;) {
+    try { await removeTree(dir); return } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && (err as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw err
+    }
+  }
+}
 
 /** Each wait is for an event that must come; a hang fails on the test's own timeout, never on a span a busy machine outlasts. */
 const until = (what: string, fn: () => boolean | Promise<boolean>) => eventually(what, fn)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/**
+ * A read of the witnesses that ends once all three answered: what they hold is the claim, never how
+ * soon they answer. Its own 1.5 s wait ran out on a loaded machine with two answers in (2026-12-03,
+ * 48 spinners on 48 CPUs); a witness that never answers fails on the test's own timeout.
+ */
+const readAll = (r: PermitRuntime) => r.readWitnesses(600_000)
 
 describe('a witness behind the leader', () => {
   it('the leader names a witness that restarted holding an older record as behind, until its renewals catch it up', async () => {
@@ -78,7 +97,7 @@ describe('a witness behind the leader', () => {
       await until('machine-b to lead', () => b.mayAct())
       restartW3()
       // The permission stands on w1 and w2; w3 answers, holding the earlier process's record still.
-      now = await b.readWitnesses()
+      now = await readAll(b)
     } finally {
       clearInterval(restarts)
     }
@@ -86,7 +105,7 @@ describe('a witness behind the leader', () => {
     expect(now.leading).toBe(true)
     expect(now.behind).toEqual(['w3'])
     // Once that record ran out at w3, the leader's next renewal round (a grant to the witness behind) catches it up.
-    await until('w3 to hold machine-b\'s record', async () => (await b.readWitnesses()).behind?.length === 0)
+    await until('w3 to hold machine-b\'s record', async () => (await readAll(b)).behind?.length === 0)
     expect(Date.now()).toBeGreaterThanOrEqual(w3Free - 100)
   }, 30_000)
 
@@ -96,7 +115,7 @@ describe('a witness behind the leader', () => {
     expect((await proposeAndWait(a, (c) => c.requestGrant()))?.outcome).toBe('chosen')
     const b = await startPermitRuntime({ home: settings.machines[1]!.home, holderId: 'machine-b', settings, trial: false })
     runtimes.push(b)
-    const now = await b.readWitnesses()
+    const now = await readAll(b)
     expect(b.mayAct()).toBe(false)
     expect(now.answered).toBe(3)
     // Not known, never an empty list a wait would take as caught up.

@@ -51,7 +51,15 @@ beforeEach(() => {
     return real(fn, ms, ...rest);
   }) as typeof setTimeout);
 });
-afterEach(() => { vi.restoreAllMocks(); setAuditReadOverride('whole', null); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); setAuditReadOverride('whole', null); });
+
+/**
+ * Holds Date still (timers stay real): the read's lazy imports before it reads the clock took
+ * past the caller's deadline on a loaded machine (2026-12-03, 48 spinners on 48 CPUs: no time was
+ * left, so no abort timer was armed at all). With the clock held, what is left is exactly the
+ * deadline given, and the abort timer's delay says which budget the read took.
+ */
+const holdDate = () => vi.useFakeTimers({ toFake: ['Date'] });
 
 describe('fitToCaller', () => {
   it('keeps the budget outside a request, cuts it inside one, and is null with too little left', () => {
@@ -68,12 +76,13 @@ describe('fitToCaller', () => {
 describe('callFastModel under its caller\'s deadline', () => {
   it('a read inside a live scope gives up before the caller does', async () => {
     slowModel();
-    const started = Date.now();
-    const by = started + 3_000;
+    holdDate();
+    const by = Date.now() + 3_000;
     await expect(withAnswerBy(by, () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 8_000, capMs: 8_000 })))
       .rejects.toBeInstanceOf(FastCallTimeoutError);
     // The slow model answers only on its abort: the abort timer, armed for the caller's deadline
     // less ANSWER_RETURN_MS and not for the read's own 8 s, is what ended the read.
+    expect(timers).toContain(3_000 - ANSWER_RETURN_MS);
     expect(longestTimer()).toBeLessThanOrEqual(3_000 - ANSWER_RETURN_MS);
   });
 
@@ -111,11 +120,12 @@ describe('auditRead under its caller\'s deadline', () => {
   it('a seam that answers slowly is cut at the caller\'s deadline, and no time left makes no call', async () => {
     let calls = 0;
     setAuditReadOverride('whole', () => { calls += 1; return new Promise<string>(() => {}); });
-    const started = Date.now();
-    const r = await withAnswerBy(started + 3_000, () => auditRead('whole', { system: 's', input: 'i', taskId: 't', capMs: 8_000 }));
+    holdDate();
+    const r = await withAnswerBy(Date.now() + 3_000, () => auditRead('whole', { system: 's', input: 'i', taskId: 't', capMs: 8_000 }));
     expect(r).toMatchObject({ text: null, called: true });
     // The seam never answers, so the cut timer ended the read: it was armed for the caller's
     // deadline less ANSWER_RETURN_MS, not for the read's own 8 s cap.
+    expect(timers).toContain(3_000 - ANSWER_RETURN_MS);
     expect(longestTimer()).toBeLessThanOrEqual(3_000 - ANSWER_RETURN_MS);
     const none = await withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => auditRead('whole', { system: 's', input: 'i', taskId: 't', capMs: 8_000 }));
     expect(none).toEqual({ text: null, called: false, ms: 0 });

@@ -143,11 +143,25 @@ export async function timePerCall(fn: () => unknown, runs = 3, spanMs = 20): Pro
   for (let i = 0; i < runs; i++) {
     let calls = 0
     const t0 = performance.now()
+    const cpu0 = threadCpuMs()
     let now = t0
     do { await fn(); calls++; now = performance.now() } while (now - t0 < spanMs)
-    best = Math.min(best, (now - t0) / calls)
+    // The thread's own CPU where the runtime has the clock: a machine with every CPU busy takes
+    // the thread off its core for whole slices, which wall time counts and the work never cost
+    // (2026-12-03: growth checks failed with 48 spinners on 48 CPUs). The span stays on the wall.
+    const cpu = threadCpuMs()
+    const spent = cpu0 === undefined || cpu === undefined ? now - t0 : cpu - cpu0
+    best = Math.min(best, Math.max(spent, 1e-6) / calls)
   }
   return best
+}
+
+/** This thread's CPU clock in ms (process.threadCpuUsage), or undefined where the runtime lacks it. */
+function threadCpuMs(): number | undefined {
+  const threadCpu = (process as unknown as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage
+  if (typeof threadCpu !== 'function') return undefined
+  const t = threadCpu.call(process)
+  return (t.user + t.system) / 1000
 }
 
 /**
@@ -264,10 +278,17 @@ export async function daemonLogUntil(dir: string, since: number, until: (l: Daem
  * this machine right now (timePerCall), so a busy machine slows both alike. A growth check gives
  * `big` 100 times the input: linear work is about 100 times slower, quadratic about 10,000 times,
  * so `expect(await slowerBy(small, big)).toBeLessThan(1_000)` holds the line between them.
+ * The two sides are timed in turn, best of `rounds` each (as growth does): a burst of load during
+ * one side's spans slows only that span, never all of one side.
  */
-export async function slowerBy(small: () => unknown, big: () => unknown): Promise<number> {
-  const base = await timePerCall(small)
-  return (await timePerCall(big)) / Math.max(base, 1e-6)
+export async function slowerBy(small: () => unknown, big: () => unknown, rounds = 3): Promise<number> {
+  let base = Infinity
+  let took = Infinity
+  for (let r = 0; r < rounds; r++) {
+    base = Math.min(base, await timePerCall(small, 1))
+    took = Math.min(took, await timePerCall(big, 1))
+  }
+  return took / Math.max(base, 1e-6)
 }
 
 /** A Playwright page or frame (only its `evaluate` is used, so this file needs no Playwright import). */
