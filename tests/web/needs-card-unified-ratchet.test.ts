@@ -159,6 +159,7 @@ describe('every source of choices keeps its buttons on a thread card', () => {
     // A card from below offers it only on a result it carries for a thread here (core/org/thread-subject-pairs.ts), drawn in Done, never on a card in Needs you.
     const popped = read('web/src/components/org/PoppedThreadCard.tsx');
     expect(popped.match(/data-testid="org-thread-ack"/g) ?? []).toHaveLength(1);
-    expect(popped).toMatch(/\{t\.carries && group === 'read' && <button[^>]*data-testid="org-thread-ack"/);
+    // Never on a card drawn for him only for an unread reply while its work goes on (`stands`): nothing on it is a result to close.
+    expect(popped).toMatch(/\{t\.carries && group === 'read' && !badge\.stands && <button[^>]*data-testid="org-thread-ack"/);
   });
 });

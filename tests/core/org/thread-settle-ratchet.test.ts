@@ -12,7 +12,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
-const WRITES = /closed: \{ (?:\.\.\.[A-Za-z.]+, )?how|known: \{ through|readAt: (?:seenAt|at|readAt|m\.readAt)\b/g
+const WRITES = /closed: \{ (?:\.\.\.[A-Za-z.]+, )?how|known: \{ through|readAt: (?:seenAt|at|markAt|readAt|m\.readAt)\b/g
 
 /** File -> [how many such writes, why each may stand without the settled rule]. */
 const LISTED: Record<string, [number, string]> = {
@@ -25,7 +25,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/ask-threads.ts': [1, 'a thread Walnut opened for a task\'s question whose place came off, holding nothing of his unread (closeEndedAskThreads)'],
   'src/core/org/thread-supersede.ts': [2, 'an ask a newer ask of the same node replaced: the decision is asked there'],
   'web/src/components/org/useOrgThreads.ts': [2, 'his own click, drawn before the server answers: an Acknowledge, and "Acknowledge all" when it reads every entry left (thread-answer-ack.ts ackClosesCard, the server\'s own rule)'],
-  'src/core/org/thread-answer-ack.ts': [1, 'his own Acknowledge of one answer (ack_answer); a node\'s only on his word, checked in updateThread as checkClose'],
+  'src/core/org/thread-answer-ack.ts': [1, 'his own Acknowledge of one answer (ack_answer), holding words as of their own time; a node\'s only on his word, checked in updateThread as checkClose'],
 }
 
 function sources(dir: string): string[] {
