@@ -76,6 +76,13 @@ export const FULL_CASES: FullCase[] = [
   ask('a rule by its number only', 'v', 'MISSING', 'Helper writes: rule 7 was widened', 'Which writes in the test accounts may the helpers make without asking you?',
     'Still waiting on you. I recommend opening only the staging account; the others stay as they are. The two copies of rule 7 still differ.',
     [['Open staging only'], ['Open all test accounts'], ['Every write needs you']]),
+  // ...but never a name he used himself, nor a tool of his everyday work whose step the card says.
+  ask('a name in his own words, unexplained', undefined, 'WHOLE', 'Cellar change: merge it now?', 'Merge the cellar change now?',
+    'You asked, in your words: "rerun brine-check on the cellar repo before we merge". It passed on the second run; the first failed on a slow sensor read. I recommend merging now.',
+    [['Merge now (recommended)', 'the change goes into main today'], ['Wait for one more run', 'the merge waits about an hour']]),
+  ask('his everyday tool, its step said', undefined, 'WHOLE', 'Cellar change: land it now?', 'Run ovenctl land on the cellar change now?',
+    'The cellar change passed its review. Running ovenctl land now runs the checks once more and merges it into main; it takes about ten minutes. I recommend running it now.',
+    [['Land it now (recommended)', 'the change is on main in about ten minutes'], ['Wait until tomorrow', 'nothing changes today']]),
   // Answered: what the four wrong classes of 2026-12-02 read as gaps, each one whole.
   answered('a count inside someone else\'s work, consequence stated', 'own', 'WHOLE', 'Oven install',
     'The vendor\'s install plan still lacks 3 of its own safety test steps, so their engineer adds them and the install moves to Friday. Nothing for you to do.'),
