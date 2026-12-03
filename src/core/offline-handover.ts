@@ -33,6 +33,7 @@ import { isCallId, journalCallId } from '../lib/op-call-id.js';
 import { mergeJournalFill, noteJournalFill, readJournalFill, type JournalFill } from './offline-merge/journal-fill.js';
 import { drainRecoveryKey, noteDrainErrorRaised, noteDrainSettled } from './offline-merge/drain-recovery.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
+import { noteDrainEnded, runAskedStarts } from './offline-merge/asked-starts.js';
 
 /** What the handover needs from a daemon connection. */
 export interface HandoverConnection {
@@ -179,6 +180,14 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
     }
   });
   running.set(journal, { conn, job });
+  // Starts asked while away that their writer could not run (offline-merge/asked-starts.ts): run once
+  // this drain is over, never inside it; a drain that left records on the host holds its own host's.
+  // Loaded with this file: a drain with no kept start does no more work, not even a module load.
+  const afterDrain = (pending: boolean) => {
+    noteDrainEnded(conn.hostKey, pending);
+    void runAskedStarts(`drain:${conn.hostKey}`);
+  };
+  job.then((r) => afterDrain(r.pending === true || r.held === true), () => afterDrain(true));
   return job;
 }
 

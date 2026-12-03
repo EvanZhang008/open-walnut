@@ -138,7 +138,7 @@ export const JOURNAL_V1_KINDS = ['row', 'settle', 'delivery', 'settings', 'stop'
  * (records a plugin job made) and task-start (a `session` record with `run: 'task'`, a plain task
  * session a job started) are capabilities, not kinds.
  */
-export const JOURNAL_V2_DRAINS = ['task-fields', 'task-create', 'task-move', 'board', 'note', 'session', 'device-actor', 'device-revoke', 'letter', 'routine-run', 'agent-memory', 'plugin-job-actor', 'task-start']
+export const JOURNAL_V2_DRAINS = ['task-fields', 'task-create', 'task-move', 'board', 'note', 'session', 'device-actor', 'device-revoke', 'letter', 'routine-run', 'agent-memory', 'plugin-job-actor', 'task-start', 'start-asked']
 
 /**
  * Every map the journal store keeps, and what `foldHome` does with it when a home becomes another's

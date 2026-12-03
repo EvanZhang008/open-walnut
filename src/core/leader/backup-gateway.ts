@@ -16,9 +16,11 @@
  *     A task this box made while it leads is on it alone until the primary's
  *     drain: the host's copy lacks it, so the host sends its calls on that task here
  *     (replica/row-source.ts copyMayLackTasks) and this box's replica answers them;
- *   - a start (task_start): this box runs no sessions. A start of a task it made
- *     itself while it leads (its create not taken by the primary yet) is refused here
- *     with when it can run (2026-12-02: such a task read "no such task" on its host).
+ *   - a start (task_start): this box runs no sessions. A session's start of a task it
+ *     made itself while it leads (its create not taken by the primary yet) is kept for the
+ *     primary, which starts it when it is back (start-kept.ts, 2026-12-03); with a primary
+ *     that does not take kept starts it is refused with when it can run (2026-12-02: such a
+ *     task read "no such task" on its host).
  *     Every other start needs the primary: the host's own refusal stands (the daemon
  *     keeps it when this box takes nothing), with its reason the caller can act on.
  * Everything else needs the primary and says so.
@@ -31,6 +33,7 @@ import { DaemonFrameTooLargeError, tooLargeGatewayReply } from '../../providers/
 import { gatewayErrorReplyFields, isExternalCallerSid } from '../../providers/gateway-core.js'
 import { agentSurfaceOf, type AnswerSurface } from '../../ops/answer.js'
 import { isCallId, messageIdOfCall } from '../../lib/op-call-id.js'
+import { keptStartAnswer } from './start-kept.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -61,6 +64,12 @@ export interface BackupGatewayDeps {
    * for want of the primary. Absent: none is.
    */
   madeWhileAway?: (taskId: string) => Promise<boolean>
+  /**
+   * Keep a session's start of a task this box made for the primary, which runs it when it is back
+   * (start-kept.ts): true when kept. Absent, or false (a primary that does not take kept starts):
+   * the start is refused with when it can start, as before.
+   */
+  keepStart?: (input: { taskId: string; args: Record<string, unknown>; callerSid: string; callId?: string }) => Promise<boolean>
   /** `forAgent`: a session's call, whose answer its client prints (ops/answer.ts), as on the Mac's gateway (capability-router.ts). */
   executeOp: (name: string, args: Record<string, unknown>, ctx: { callerSid: string; callerHost: string; callId?: string; forAgent?: AnswerSurface }) => Promise<{ ok: boolean; result?: unknown; message?: string; lost?: boolean; unreachable?: boolean; status?: number; code?: string }>
 }
@@ -217,10 +226,19 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
    * notTaken). Coded as any op's refusal is through a leader's gateway (capability-router.ts:
    * `internal` with how the API answered), so an older daemon shows the words as they are.
    */
-  async function startWhileAway(args: Record<string, unknown>): Promise<Outcome> {
+  async function startWhileAway(frame: GatewayRequestFrame, args: Record<string, unknown>): Promise<Outcome> {
     const ref = typeof args.id === 'string' ? args.id.trim() : ''
     const task = ref ? await deps.findTask(ref) : null
     if (!task || 'ambiguous' in task || !deps.madeWhileAway || !(await deps.madeWhileAway(task.id))) return needsPrimary('"task_start"')
+    // A session's start is kept for the primary, which starts it when it is back (2026-12-03: a
+    // caller told to start it then never did): accepted, not started, and not to be started again.
+    const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
+    const callId = isCallId(asRecord(frame.payload).callId) ? String(asRecord(frame.payload).callId) : undefined
+    if (callerSid && !isExternalCallerSid(callerSid) && deps.keepStart
+      && await deps.keepStart({ taskId: task.id, args, callerSid, ...(callId ? { callId } : {}) })) {
+      const { startTaskKeptOutcome } = await import('../../ops/task-execution.js')
+      return { ok: true, result: { ...startTaskKeptOutcome(task.id, keptStartAnswer(task.id), args), viaLeader: true } }
+    }
     return {
       ok: false, code: 'internal', api: { status: 503, code: START_WAITS_CODE },
       message: startWaitsWords(task),
@@ -254,7 +272,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     const args = asRecord(payload.args)
     if (typeof payload.argsFile === 'string') return needsPrimary('A call whose arguments ride in a file')
     if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args)
-    if (name === 'task_start') return startWhileAway(args)
+    if (name === 'task_start') return startWhileAway(frame, args)
     if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary(name ? `"${name}"` : 'That call')
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     // The caller's call id (src/lib/op-call-id.ts): a resend runs it once here too.
@@ -326,10 +344,10 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
       const { readSessionProjection } = await import('../session-projection.js')
       return (await readSessionProjection())?.sessions ?? []
     },
-    madeWhileAway: async (taskId) => {
-      const [{ companionJournalRecords }, { listQueuedOps }] = await Promise.all([import('../companion-journal.js'), import('../task-queue.js')])
-      if (companionJournalRecords().some((r) => r.kind === 'task-create' && r.taskId === taskId)) return true
-      return (await listQueuedOps()).some((op) => op.type === 'create' && op.task?.id === taskId)
+    madeWhileAway: async (taskId) => (await import('./start-kept.js')).madeWhileAway(taskId),
+    keepStart: async ({ taskId, args, callerSid, callId }) => {
+      const { keepStartForMac } = await import('./start-kept.js')
+      return !!(await keepStartForMac({ ref: taskId, body: args, callerSid, ...(callId ? { opId: `start-${callId}` } : {}) }))
     },
     findTask: async (ref) => {
       const { getTask } = await import('../task-manager.js')

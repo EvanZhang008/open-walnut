@@ -145,6 +145,14 @@ const liveInFlight = new Map<string, number>();
 let liveOps = 0;
 
 /** Whether a live op for this task is on its way to the Mac (dispatchTaskOp). */
+/** Creates of tasks born here whose op is on its way (the Mac, the journal or the queue takes it next). */
+const createsInFlight = new Set<string>();
+
+/** A create of this task, made here, is on its way to the Mac (dispatchTaskOp has not handed it over yet). */
+export function createInFlight(id: string): boolean {
+  return createsInFlight.has(id);
+}
+
 export function taskOpInFlight(id: string): boolean {
   return liveInFlight.has(id);
 }
@@ -204,6 +212,7 @@ export function companionFieldWrites(task: Task, touched: readonly string[] | un
 /** Tests only. */
 export function _resetKnownTaskRowsForTesting(): void {
   liveInFlight.clear();
+  createsInFlight.clear();
   _clearCompanionBasesForTesting();
 }
 
@@ -325,6 +334,9 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
   // held (liveInFlight above). Taken at once: the local write already happened.
   const heldId = taskIdOf(op);
   if (heldId) holdLive(heldId);
+  // Taken before the first await too: a start that follows the create at once finds it made here.
+  const creating = op.type === 'create' && heldId && !createsInFlight.has(heldId) ? heldId : undefined;
+  if (creating) createsInFlight.add(creating);
   liveOps++;
   try {
     // An older op for the same task still queued goes first: the Mac applies them in
@@ -363,6 +375,7 @@ export async function dispatchTaskOp(input: TaskOpInput): Promise<void> {
   } finally {
     // Applied, refused, or queued (a queued op holds the task from its file).
     if (heldId) releaseLive(heldId);
+    if (creating) createsInFlight.delete(creating);
     liveOps--;
   }
 }

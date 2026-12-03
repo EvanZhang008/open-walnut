@@ -764,11 +764,18 @@ defineOp({
     }
     try {
       const started = await startTask(id, launch, call)
-      // An older server's queued start (core/sessions/start-queue.ts) has no session yet.
-      const queued = (started.execution as { state?: string } | undefined)?.state === 'queued'
+      // An older server's queued start (core/sessions/start-queue.ts), or one kept for the Mac while it is
+      // away (task-execution.ts startTask), has no session yet.
+      const queued = (started.execution as { state?: string } | undefined)?.state === 'queued' || started.kept_for_mac === true
+      // Kept on this host's journal for the Mac too (a host's own server while the Mac is away).
+      const keptHere = started.kept_for_mac === true && (created as { queued?: unknown }).queued === true
       return withOutcome(
-        withRef({ ...view, execution: started.execution }, { ...extra, ...started }),
-        `${where}${String(started.outcome)}${await cardLine(!queued)}`, String(started.next),
+        withRef({ ...view, execution: started.execution }, { ...extra, ...(keptHere ? { queued: true } : {}), ...started }),
+        // A kept start says so first: a caller that reads only the start of the answer still learns its Mac starts it.
+        started.kept_for_mac === true
+          ? `Task ${id} was created${keptHere ? ' and is kept on this host for your Mac' : ''}. ${String(started.outcome)} ${where}${await cardLine(false)}`.trim()
+          : `${where}${String(started.outcome)}${await cardLine(!queued)}`,
+        String(started.next),
       )
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)

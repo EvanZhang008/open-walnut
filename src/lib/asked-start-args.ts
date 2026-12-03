@@ -1,0 +1,25 @@
+/**
+ * A start kept for the Mac while it is away (journal kind `start-asked`,
+ * core/offline-merge/asked-starts.ts): the `task_start` arguments its asker gave, as the op takes
+ * them. The start route's body (what the op sends: ops/task-execution.ts startTask) is turned back
+ * into the op's input: `no_workspace` is `workspace: false`, and what the op adds or what only one
+ * start may carry (`cwd_chosen`, `thread_handed`, `start_attempt_id`, an inbox item's frozen launch)
+ * is left out. Anything else unknown is dropped too: the Mac's own op checks the rest when it starts it.
+ *
+ * No Walnut imports: both the companion and a host's own server build a record with it.
+ */
+
+/** The `task_start` inputs a kept start carries (ops/task-execution.ts TASK_START_INPUT, less start_attempt_id). */
+export const ASKED_START_KEYS: readonly string[] = [
+  'message', 'cwd', 'host', 'model', 'mode', 'engine', 'effort', 'user_request', 'create_cwd',
+  'workspace', 'expect_reply', 'reply_timeout', 'hands_on', 'thread',
+]
+
+/** The op arguments of a start, from the op's input or the start route's body. Never `id`. */
+export function askedStartArgs(body: unknown): Record<string, unknown> {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {}
+  const out: Record<string, unknown> = {}
+  for (const k of ASKED_START_KEYS) if (b[k] !== undefined && b[k] !== null) out[k] = b[k]
+  if (b.no_workspace === true && out.workspace === undefined) out.workspace = false
+  return out
+}

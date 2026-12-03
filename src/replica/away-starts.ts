@@ -12,7 +12,10 @@
  *     the Mac's plain-session template (host-start-core.ts planTask), built as the Mac
  *     builds a fresh Claude Code start (fresh-claude-start.ts). The daemon journals its
  *     `session` record (`run: 'task'`) for the Mac's `task-start` drain, which adopts it as
- *     the task's own session. Anywhere else: `needs_leader` with why.
+ *     the task's own session. Anywhere else: `needs_leader` with why, except a session's start of a
+ *     task this host's journal made (another host, an engine, a field only the Mac takes): that one is
+ *     kept in the journal for the Mac (`start-asked`), which starts it when it is back
+ *     (core/offline-merge/asked-starts.ts), and answered 202 `kept_for_mac` (keepForMac).
  *     The brake: this host already runs, or is starting, as many live sessions as its own
  *     memory allows (live-sessions.ts memoryLiveLimit, never the Mac's setting): `throttled`,
  *     retry later, nothing started. A start's session id comes from its op id, so a retry
@@ -39,6 +42,8 @@ import { sessionExistsWords } from '../core/sessions/one-session-per-task.js'
 import type { SessionMode } from '../core/types.js'
 import { awayStartCaller, capAwayStart, replicaStartCaller, type StartCallerDeps } from './start-ceiling.js'
 import { callerUnprovenOf } from '../lib/caller-unproven.js'
+import { askedStartArgs } from '../lib/asked-start-args.js'
+import { keptStartAnswer } from '../core/leader/start-kept.js'
 import type { VouchedJob } from '../core/plugin-jobs/job-caller.js'
 
 /** The daemon capability a task start here needs (follower.start `run: 'task'`). */
@@ -183,19 +188,21 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
     // Only a task whose create this host's journal still holds: the Mac adopts a session started here for no other.
     if (!deps.madeHere(taskId)) return needsLeaderAnswer('task_made_on_mac', 'This task was made on your Mac, or your Mac has its create already; its first start needs your Mac.')
     const extra = Object.keys(b).filter((k) => !START_KEYS.has(k) && b[k] !== undefined)
-    if (extra.length) return needsLeaderAnswer('start_needs_mac', `${extra.join(', ')} can only be used while your Mac answers; nothing was started.`, { fields: extra })
-    if (str(b.host) && str(b.host) !== deps.hostKey) return needsLeaderAnswer('task_runs_elsewhere', 'Starting on another machine needs your Mac.')
+    // From here on the task is this host's own create, and a start it cannot run here is kept for the Mac (keepForMac).
+    const mac = (refusal: PortAnswer) => keepForMac(w, actor, taskId, b, refusal)
+    if (extra.length) return mac(needsLeaderAnswer('start_needs_mac', `${extra.join(', ')} can only be used while your Mac answers; nothing was started.`, { fields: extra }))
+    if (str(b.host) && str(b.host) !== deps.hostKey) return mac(needsLeaderAnswer('task_runs_elsewhere', 'Starting on another machine needs your Mac.'))
     const engine = str(b.engine)
-    if (engine && engine !== 'claude' && engine !== 'claude-code') return needsLeaderAnswer('engine_needs_mac', 'Only a Claude Code session starts on this host while your Mac is away.')
+    if (engine && engine !== 'claude' && engine !== 'claude-code') return mac(needsLeaderAnswer('engine_needs_mac', 'Only a Claude Code session starts on this host while your Mac is away.'))
     const project = str(task.project)
     // The Inbox ('' on an older row) has settings like any project.
     const meta = await deps.projectMeta(projectOrInbox(project))
     if (!deps.hostKey || str(meta?.default_host) !== deps.hostKey) {
-      return needsLeaderAnswer('task_runs_elsewhere', 'This task\'s project runs its sessions on another machine; starting it needs your Mac.')
+      return mac(needsLeaderAnswer('task_runs_elsewhere', 'This task\'s project runs its sessions on another machine; starting it needs your Mac.'))
     }
     const cwd = str(b.cwd) || str(defaultCwdOnHost(meta as { default_cwd?: string; default_host?: string } | null, deps.hostKey))
-    if (!cwd) return needsLeaderAnswer('no_folder', 'This task\'s project names no folder on this host; starting it needs your Mac.')
-    if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut daemon cannot start a task\'s session yet; it updates on your Mac\'s next connect.')
+    if (!cwd) return mac(needsLeaderAnswer('no_folder', 'This task\'s project names no folder on this host; starting it needs your Mac.'))
+    if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return mac(needsLeaderAnswer('daemon_needs_upgrade', 'This host\'s Walnut daemon cannot start a task\'s session yet; it updates on your Mac\'s next connect.'))
     // The brake: no more live sessions here, counting the starts under way, than this host's
     // memory allows. Counted and taken with no await between, so two starts never share a slot.
     const limit = deps.liveLimit()
@@ -218,6 +225,25 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
     }
   }
 
+  /**
+   * A session's start of a task this host's journal made, which this host cannot run (`refusal`): kept in
+   * the journal for the Mac (`follower.op` task_start, kind `start-asked`), which starts it when it is
+   * back (core/offline-merge/asked-starts.ts), answered 202 `kept_for_mac`. Anyone else's start, and one
+   * the daemon does not keep (an older daemon or Mac: needs_leader), keeps the refusal as before.
+   */
+  async function keepForMac(w: ReplicaWrite, actor: WriteActor, taskId: string, b: Record<string, unknown>, refusal: PortAnswer): Promise<PortAnswer> {
+    if (actor.kind !== 'session' || refusal.answered) return refusal
+    const why = str((refusal.body.error as { message?: unknown } | undefined)?.message).replace(/\.$/, '')
+    const r = await w.submit('task_start', { id: taskId, ...askedStartArgs(b) }, undefined, actor)
+    if (r.kind === 'answered') return { answered: true }
+    if (!r || r.kind === 'refused') {
+      deps.log('info', 'replica: a start this host cannot run was not kept for the Mac', { taskId, opId: w.opId, code: r?.code })
+      return refusal
+    }
+    deps.log('info', 'replica: a start this host cannot run is kept for the Mac', { taskId, opId: w.opId, why })
+    return { answered: false, status: 202, body: { ...keptStartAnswer(taskId, why || 'your Mac is away'), offline: true } }
+  }
+
   async function startHere(w: ReplicaWrite, actor: WriteActor, b: Record<string, unknown>, task: TaskRow, taskId: string, message: string, at: { host: string; cwd: string; meta: Record<string, unknown> | null; mode: SessionMode | undefined; job: VouchedJob | null }): Promise<PortAnswer> {
     const { host, cwd, meta } = at
     let fresh: FreshClaudeStart | null
@@ -225,9 +251,9 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
       fresh = await deps.freshStart({ host, cwd, task, meta })
     } catch (err) {
       deps.log('warn', 'replica: a task start could not build its session context', { taskId, error: err instanceof Error ? err.message : String(err) })
-      return needsLeaderAnswer('context_needs_mac', 'This host could not build the task\'s session context; starting it needs your Mac.')
+      return keepForMac(w, actor, taskId, b, needsLeaderAnswer('context_needs_mac', 'This host could not build the task\'s session context; starting it needs your Mac.'))
     }
-    if (!fresh) return needsLeaderAnswer('engine_needs_mac', 'This task\'s project runs another engine; starting it needs your Mac.')
+    if (!fresh) return keepForMac(w, actor, taskId, b, needsLeaderAnswer('engine_needs_mac', 'This task\'s project runs another engine; starting it needs your Mac.'))
     const first = message || str(task.description) || str(task.title)
     // The ceiling's mode (the one asked for, or the caller's own under a ceiling) is named; else the project's.
     const mode = at.mode ?? fresh.mode
@@ -243,7 +269,7 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
       host, actor,
     }, { timeoutMs: START_TIMEOUT_MS })
     if (r.kind === 'answered') return { answered: true }
-    if (r.kind === 'refused') {
+    if (!r || r.kind === 'refused') {
       deps.log('warn', 'replica: a task start was refused by the host', { taskId, sessionId: sid, code: r.code, error: r.message })
       return refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
     }

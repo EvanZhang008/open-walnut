@@ -119,3 +119,28 @@ describe('offline host: a Board outside this host\'s copy', () => {
     expect(h.host.handleFollower(JHOME, { ...edit, opId: 'op-board-3' })).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'board_not_here' } } })
   })
 })
+
+describe('offline host: a session\'s start this host cannot run, kept for the Mac (2026-12-03)', () => {
+  it('journaled as start-asked with task_start\'s arguments and the session; a retry is the same record', () => {
+    const h = journalHost(journalTmpDir(), { now: T0 })
+    h.host.configure(jslice())
+    const session = { kind: 'session' as const, sid: SID_A }
+    const r = h.host.handleFollower(JHOME, { op: 'task_start', args: { id: TASK_A, message: 'Run it on the Mac', host: 'mac' }, actor: session, opId: 'op-start-kept-1' })
+    expect(r).toMatchObject({ ok: true, result: { queued: true, kind: 'start-asked', opId: 'op-start-kept-1' } })
+    expect(h.journal.records(JHOME)).toEqual([expect.objectContaining({ kind: 'start-asked', taskId: TASK_A, args: { message: 'Run it on the Mac', host: 'mac' }, actor: session })])
+    expect(h.host.handleFollower(JHOME, { op: 'task_start', args: { id: TASK_A, message: 'Run it on the Mac' }, actor: session, opId: 'op-start-kept-1' }))
+      .toMatchObject({ ok: true, result: { duplicate: true, kind: 'start-asked' } })
+    expect(h.journal.records(JHOME)).toHaveLength(1)
+  })
+
+  it('a device\'s start, or an older Mac that drains no start-asked: needs the Mac, nothing kept', () => {
+    const h = journalHost(journalTmpDir(), { now: T0 })
+    h.host.configure(jslice())
+    expect(h.host.handleFollower(JHOME, { op: 'task_start', args: { id: TASK_A }, actor: DEVICE })).toMatchObject({ ok: false, error: { code: 'needs_leader' } })
+    const old = journalHost(journalTmpDir(), { now: T0 }, { drains: ['task-fields', 'task-create', 'task-move', 'board', 'session', 'task-start'] })
+    old.host.configure(jslice())
+    expect(old.host.handleFollower(JHOME, { op: 'task_start', args: { id: TASK_A }, actor: { kind: 'session', sid: SID_A } }))
+      .toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'mac_too_old' } } })
+    expect([...h.journal.records(JHOME), ...old.journal.records(JHOME)]).toEqual([])
+  })
+})

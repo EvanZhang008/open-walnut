@@ -525,6 +525,17 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
     // the SESSION_START emit would be a silent 200 no-op. POST /sessions reaches the
     // leader (the companion relays it over the bridge): point callers there.
     if (role() === 'replica') {
+      // A session's start of a task the cloud companion made while it leads (its task_create's own
+      // start, or a task_start of it): kept for the Mac, which runs it when it is back (leader/start-kept.ts).
+      const { requestCaller } = await import('../../core/sessions/request-caller.js')
+      const { keepStartForMac, keptStartAnswer } = await import('../../core/leader/start-kept.js')
+      const opIdHeader = req.headers['x-walnut-op-id']
+      const kept = await keepStartForMac({
+        ref: paramStr(req.params.id), body: req.body, callerSid: requestCaller(req).callerSid,
+        opId: Array.isArray(opIdHeader) ? opIdHeader[0] : opIdHeader,
+      })
+      // Accepted, not started: the start runs later (as a queued start answers), never an error.
+      if (kept) { res.status(202).json(keptStartAnswer(kept.id)); return }
       sendError(res, 501, 'not_supported_cloud',
         'Starting a session for a task runs on the primary box only — use POST /api/v1/sessions, which relays over the bridge')
       return

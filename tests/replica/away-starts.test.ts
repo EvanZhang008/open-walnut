@@ -36,12 +36,17 @@ const VOUCHED: StartCallerDeps = { sessionMode: async () => undefined, vouchedJo
 const SESSIONS: StartCallerDeps = { sessionMode: async (sid) => ({ 'sess-default': 'default', 'sess-bypass': 'bypass', 'sess-plan': 'plan' } as Record<string, string>)[sid], vouchedJob: () => null }
 const asSession = (sid: string): Partial<AwayStartsDeps> => ({ actorOf: () => ({ kind: 'session', sid }), startCaller: SESSIONS })
 
-function harness(over: Partial<AwayStartsDeps> = {}, o: { start?: ReplicaWriteResult; live?: number; gate?: Promise<void> } = {}) {
+function harness(over: Partial<AwayStartsDeps> = {}, o: { start?: ReplicaWriteResult; live?: number; gate?: Promise<void>; submit?: ReplicaWriteResult } = {}) {
   const calls: Array<{ cmd: string; params: Record<string, unknown> }> = []
+  /** follower.op writes (a start kept for the Mac: keepForMac). */
+  const submits: Array<{ op: string; args: Record<string, unknown>; actor?: object }> = []
   const sends: Array<{ sid: string; text: string; framed?: boolean }> = []
   const writeOf = (opId: string): ReplicaWrite => ({
     opId, away: 'host-write', raw: Buffer.from(''),
-    submit: vi.fn(),
+    submit: vi.fn(async (op: string, args: Record<string, unknown>, _base?: unknown, actor?: object) => {
+      submits.push({ op, args, ...(actor ? { actor } : {}) })
+      return o.submit as ReplicaWriteResult
+    }),
     call: async (cmd, params) => {
       calls.push({ cmd, params })
       if (o.gate) await o.gate
@@ -92,8 +97,51 @@ function harness(over: Partial<AwayStartsDeps> = {}, o: { start?: ReplicaWriteRe
       handler(req, res, () => reject(new Error('passed on')))
     })
   }
-  return { post, calls, sends, deps }
+  return { post, calls, sends, submits, deps }
 }
+
+describe('a session\'s start this host cannot run, of a task it made: kept for the Mac (2026-12-03)', () => {
+  const kept: ReplicaWriteResult = { kind: 'applied', reply: { ok: true, queued: true, offline: true, kind: 'start-asked', seq: 7, opId: 'op-1' } }
+
+  it('a task whose project runs elsewhere: journaled as task_start with its start settings, answered 202 kept_for_mac', async () => {
+    const h = harness(asSession('sess-default'), { submit: kept })
+    const r = await h.post('/v1/tasks/t2/start', { message: 'go', cwd: '/work/marina', cwd_chosen: true, no_workspace: true })
+    expect(r).toEqual({ status: 202, body: {
+      taskId: 't2', started: false, kept_for_mac: true, offline: true,
+      kept_why: 'This task\'s project runs its sessions on another machine; starting it needs your Mac',
+    } })
+    // The op's own arguments (cwd_chosen is the op's mark, never an argument); nothing started here.
+    expect(h.submits).toEqual([{ op: 'task_start', args: { id: 't2', message: 'go', cwd: '/work/marina', workspace: false }, actor: { kind: 'session', sid: 'sess-default' } }])
+    expect(h.calls).toEqual([])
+  })
+
+  it('a field only the Mac takes, another host, another engine: kept the same way', async () => {
+    for (const body of [{ message: 'go', user_request: 'Please run it now' }, { message: 'go', host: 'mac' }, { message: 'go', engine: 'codex' }]) {
+      const h = harness(asSession('sess-default'), { submit: kept })
+      const r = await h.post('/v1/tasks/t1/start', body)
+      expect(r.status, JSON.stringify(body)).toBe(202)
+      expect(r.body.kept_for_mac).toBe(true)
+      expect(h.submits).toHaveLength(1)
+    }
+  })
+
+  it('a daemon or Mac that does not keep it (older: needs_leader): the refusal as before', async () => {
+    const h = harness(asSession('sess-default'), { submit: { kind: 'refused', code: 'needs_leader', message: 'task_start needs your Mac', detail: { why: 'not_queueable' } } })
+    const r = await h.post('/v1/tasks/t2/start', { message: 'go' })
+    expect(r.status).toBe(503)
+    expect(r.body.error).toMatchObject({ code: 'needs_leader', why: 'task_runs_elsewhere' })
+  })
+
+  it('never for a task made on the Mac, a plugin job\'s start, or a start this host runs itself', async () => {
+    const mac = harness(asSession('sess-default'), { submit: kept })
+    expect((await mac.post('/v1/tasks/t4/start', { message: 'go' })).body.error).toMatchObject({ code: 'needs_leader', why: 'task_made_on_mac' })
+    const job = harness({}, { submit: kept })
+    expect((await job.post('/v1/tasks/t2/start', { message: 'go' })).body.error).toMatchObject({ code: 'needs_leader', why: 'task_runs_elsewhere' })
+    const here = harness(asSession('sess-default'), { submit: kept })
+    expect((await here.post('/v1/tasks/t1/start', { message: 'go' })).status).toBe(200)
+    expect([...mac.submits, ...job.submits, ...here.submits]).toEqual([])
+  })
+})
 
 describe('away starts', () => {
   it('a task of a project whose default host is this host starts here from the plain-session template', async () => {

@@ -193,6 +193,10 @@ export async function startTask(id: string, body: Record<string, unknown>, call:
   if (!started || typeof started.taskId !== 'string') {
     throw new Error(`Start response was incomplete. Read task_get for ${id} before retrying; do not create another task.`)
   }
+  // Kept for your Mac, which starts it when it is back (core/offline-merge/asked-starts.ts): accepted,
+  // not started, and never to be started again by the caller (2026-12-03: told to start it once the
+  // Mac answered, a caller never did, and the task sat not started).
+  if (started.kept_for_mac === true) return startTaskKeptOutcome(started.taskId, started, body)
   const queued = started.queued as Parameters<typeof queuedOutcome>[1] | undefined
   if (queued && typeof queued === 'object') {
     // A start waiting for a host slot handed its thread on all the same: its outcome says so too.
@@ -213,6 +217,22 @@ export async function startTask(id: string, body: Record<string, unknown>, call:
     typeof started.requestId === 'string'
       ? `Reply request: ${started.requestId}. ${REPLY_ARRIVES_HINT} ${SUBTASK_WATCH_HINT}`
       : `Read task_get for its execution state. Add context with task_send using task id ${started.taskId}.`,
+  )
+}
+
+/**
+ * A start kept for your Mac while it is away (the start route's 202 `kept_for_mac`, core/leader/start-kept.ts
+ * keptStartAnswer): accepted, not started; the Mac starts it when it is back (core/offline-merge/asked-starts.ts).
+ */
+export function startTaskKeptOutcome(taskId: string, started: Record<string, unknown>, body: Record<string, unknown>): Record<string, unknown> {
+  const given = typeof started.kept_why === 'string' && started.kept_why ? clause(started.kept_why) : 'your Mac is away'
+  // A refusal's sentence goes on after a colon: its first word is no longer a sentence's first.
+  const why = /^[A-Z][a-z]/.test(given) ? given[0]!.toLowerCase() + given.slice(1) : given
+  return withOutcome(
+    { ...started, execution: { state: 'not_started', kept_for_mac: true } },
+    `Task ${taskId} did not start yet: ${why}. Your Mac starts it when it is back, with these start settings.`,
+    `Do not start it again and do not create another task: your Mac starts ${taskId} once it answers`
+      + `${body.expect_reply === false ? '' : ', and its reply comes to you then'}. Do not do its work yourself.`,
   )
 }
 

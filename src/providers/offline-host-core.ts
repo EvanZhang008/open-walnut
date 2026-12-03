@@ -277,6 +277,11 @@ export type OfflineRecordV2 =
   /** A paired device removed itself while the Mac was away (WP10): the Mac revokes it on drain. */
   | { kind: 'device-revoke'; deviceId: string; name?: string }
   /**
+   * A session's start of a task this host made, which this host could not run: the Mac starts it after
+   * the drain (offline-merge/asked-starts.ts), for a Mac that drains `start-asked`; task_start's arguments.
+   */
+  | { kind: 'start-asked'; taskId: string; args: Record<string, unknown> }
+  /**
    * A new ask started on this host while the Mac was away (WP12, host-start-core.ts): the Mac adopts it on drain.
    * `routine`: a claude-code routine's run this host started (clock-host-start-v1), not an ask (no agent).
    * `run: 'task'`: a plain session of a task made on this host while the Mac was away (host-start-core.ts
@@ -2484,7 +2489,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return `trigger:${actor.id}`
   }
 
-  const FOLLOWER_OP_KINDS: Record<string, string> = { task_update: 'task-fields', task_complete: 'task-fields', task_create: 'task-create', task_move: 'task-move', device_revoke: 'device-revoke' }
+  // task_start: a session's start of a task this host made, which the host cannot run, kept for the Mac
+  // to run when it is back (`start-asked`: replica/away-starts.ts keepForMac, offline-merge/asked-starts.ts).
+  const FOLLOWER_OP_KINDS: Record<string, string> = { task_update: 'task-fields', task_complete: 'task-fields', task_create: 'task-create', task_move: 'task-move', device_revoke: 'device-revoke', task_start: 'start-asked' }
   const OP_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
 
   /**
@@ -2574,6 +2581,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           ...(str(args.group_id) ? { groupId: str(args.group_id) } : {}), ...(str(args.focus_tier) ? { tier: str(args.focus_tier) } : {}),
         }
         record = { kind: 'task-create', taskId, fields, placement, ...(args.order !== undefined ? { order: args.order } : {}) }
+      } else if (kind === 'start-asked') {
+        // Only a session's: its reply goes back to it, and the Mac starts it as that session.
+        if (actor.kind !== 'session') return fail('needs_leader', 'starting this task needs your Mac', { detail: { why: 'start_needs_mac' } })
+        if (!OP_ID_RE.test(taskId)) return fail('bad_request', 'task_start needs "id"')
+        const startArgs: Record<string, unknown> = {}
+        for (const [k, v] of Object.entries(args)) if (k !== 'id') startArgs[k] = v
+        record = { kind: 'start-asked', taskId, args: startArgs }
       } else if (kind === 'task-move') {
         if (!taskId) return fail('bad_request', 'task_move needs "id"')
         const an = args.anchor as { after?: unknown; before?: unknown } | null | undefined

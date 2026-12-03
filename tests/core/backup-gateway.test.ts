@@ -95,6 +95,31 @@ describe('backup gateway', () => {
     expect(asked).toEqual([])
   })
 
+  it('a session\'s start of a task it made, kept for the Mac: answered as accepted, never to start again (2026-12-03)', async () => {
+    const kept: Array<Record<string, unknown>> = []
+    const h = harness({
+      madeWhileAway: async (id) => id === 'mtaskbbb-0002',
+      keepStart: async (input) => { kept.push(input); return true },
+    })
+    await h.gw.handle('devbox', h.frame({ name: 'task_start', args: { id: 'mtaskbbb', message: 'go on', host: 'oldbox' }, callId: 'oc-0123456789abcdef' }))
+    const a = h.answer()!
+    expect(a.error).toBeUndefined()
+    expect(a.result).toMatchObject({ taskId: 'mtaskbbb-0002', kept_for_mac: true, execution: { state: 'not_started', kept_for_mac: true }, viaLeader: true })
+    expect(a.result.outcome).toMatch(/^Task mtaskbbb-0002 did not start yet: your Mac is away.*Your Mac starts it when it is back/)
+    expect(a.result.next).toContain('Do not start it again')
+    expect(a.result.next).not.toContain('task_start')
+    expect(kept).toEqual([{ taskId: 'mtaskbbb-0002', args: { id: 'mtaskbbb', message: 'go on', host: 'oldbox' }, callerSid: CALLER, callId: 'oc-0123456789abcdef' }])
+    // Not kept (a Mac that takes no kept starts): refused with when it can start, as before.
+    const old = harness({ madeWhileAway: async () => true, keepStart: async () => false })
+    await old.gw.handle('devbox', old.frame({ name: 'task_start', args: { id: 'mtaskbbb' } }))
+    expect(old.answer()).toMatchObject({ errorCode: 'internal', api: { status: 503, code: 'start_waits_for_mac' } })
+    // A call no session made is never kept.
+    const outside: unknown[] = []
+    const ext = harness({ madeWhileAway: async () => true, keepStart: async (i) => { outside.push(i); return true } })
+    await ext.gw.handle('devbox', ext.frame({ name: 'task_start', args: { id: 'mtaskbbb' } }, { callerSid: 'external' }))
+    expect(outside).toEqual([])
+  })
+
   it('routes a send to the newest live session of the task, naming the sender and its host', async () => {
     const h = harness()
     await h.gw.handle('devbox', h.frame({ name: 'task_send', args: { to: 'mtaskbbb', text: 'status?', expect_reply: true, reply_timeout: 600 } }))

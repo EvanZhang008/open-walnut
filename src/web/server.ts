@@ -2845,6 +2845,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // (src/core/sessions/held-notices-store.ts): read before the sends of this boot carry them.
   if (role() === 'leader') void import('../core/sessions/held-notices-sweep.js').then((m) => m.startHeldNotices())
     .catch((err) => log.web.warn('held notices: not started', { error: String(err) }))
+  // ── Starts asked while this Mac was away, kept by a drain before a restart (src/core/offline-merge/asked-starts.ts).
+  if (role() === 'leader') void import('../core/offline-merge/asked-starts.js').then((m) => m.startAskedStarts())
+    .catch((err) => log.web.warn('asked starts: not started', { error: String(err) }))
 
   // ── The one status the user sees per task (src/core/user-status-sync.ts).
   if (bootPolicy('user-status')) {

@@ -224,6 +224,7 @@ export const CLOCKS: Record<string, Clock[]> = {
 export type StarterKind = 'gated' | 'stopped' | 'helper' | 'once' | 'none'
 /** [kind, what it arms and why that kind, its stop call in stopServer (stopped) or the timer's file (helper)]. */
 export const STARTERS: Record<string, [StarterKind, string, string?]> = {
+  'src/core/offline-merge/asked-starts.ts': ['gated', 'Boot one-shot (30 s after boot, only when starts are kept) runAskedStarts(): the starts asked while away, kept in cache/asked-starts.json, run as task_start; it asks first.'],
   'src/core/artifacts/migrate.ts': ['once', 'Boot one-shot (guarded by a started flag) that moves skills, notes and memories into artifacts, then arms nothing.'],
   'src/core/backup/backup-scheduler.ts': ['stopped', 'Self re-arming 60s setTimeout tick that reads config and runs a backup every N hours; the handle is stopped.', 'backupSchedulerHandle.stop()'],
   'src/core/backup/restore-drill-runtime.ts': ['stopped', 'Self re-arming setTimeout check plus a config:changed bus subscriber; the handle stops both.', 'restoreDrillHandle.stop()'],
@@ -302,6 +303,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
  * name), one entry a timer in source order, kinds as CLOCKS. Read from the source on 2026-11-25 (review round 2).
  */
 export const REARMING: Record<string, Clock[]> = {
+  'src/core/offline-merge/asked-starts.ts': [['gated', 'While a kept start waits for its task, runAskedStarts() runs again a minute later: task_start of a task made while away, cache/asked-starts.json; it asks first.']],
   'src/core/leader/switch/setup-follow.ts': [['gated', 'The setup saved from Settings > Remote Hosts, followed after the restart (followSetupAtBoot): every 60 s for 10 tries, then every 5 min, while a witness of it is missing; no end before this server first led, 30 tries once it led; each try asks homeWritesStopped() first, sets the witnesses up and writes local/leader-switch/setup.json.']],
   'src/core/leader/switch/takeover-settle.ts': [['gated', 'The leader\'s follow-up of an automatic takeover (followTakeovers), from its first lead, every 60 s while a takeover of its home is unsettled: Walnut Health items, and cache/leader-takeover/<id>/tail.json once the old leader\'s tail is read; each round asks homeWritesStopped() first, and the loop ends once every takeover is settled.']],
   'src/core/leader/switch/takeover-watch.ts': [['none', 'The standby\'s takeover watch (startTakeoverWatch), in the standby of a handed-over home: every few seconds reads the witnesses (read only) and the standby copy; it writes only this machine\'s standby folder (a takeover ticket, the old home\'s tail), never a home, and ends once its takeover began.']],

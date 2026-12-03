@@ -154,6 +154,9 @@ export type HeldFamily = 'task-writes' | 'inbox' | 'session-patch'
 export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { none: string }>> = {
   'task-fields': { family: 'task-writes' },
   'task-create': { family: 'task-writes' },
+  // A start the Mac runs after the drain (offline-merge/asked-starts.ts): it looks at the task when it runs, so a
+  // forwarded start or close of it meanwhile wins (a task already started or closed is not started again).
+  'start-asked': { none: 'the Mac runs it after the drain and skips a task already started or closed by then' },
   'inbox-reply': { family: 'inbox' },
   'inbox-reply-pictures': { family: 'inbox' },
   'inbox-reply-direct': { family: 'inbox' },

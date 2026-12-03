@@ -347,6 +347,24 @@ own reason. A bulk read the host can partly answer stays row by row, and a host'
 tasks are not listed yet. A refusal about a task the Mac keeps local (`task_kept_local`) is never
 relayed to the companion (`follower-gateway-core.ts`). Integration: `tests/integration/companion-made-task-twins.test.ts`.
 
+**A start asked while the Mac is away runs once when it is back** (2026-12-03: a session's task_create
+reached the companion, the task was made, its start answered "start it with task_start once your Mac
+answers", the caller never did, and the task sat not started for 80 minutes after the Mac was back).
+A session's start of a task made while away that its writer cannot run is kept in the writer's journal
+as `start-asked` (task_start's own arguments, the session as actor), only for a Mac that drains the
+kind: the companion for every start of a task it made (its create's start, or a task_start of it:
+`leader/start-kept.ts`, the start route and `backup-gateway.ts`), and a host's own server for a start
+of a task its journal made that it cannot run itself (another host, an engine, a field only the Mac
+takes: `replica/away-starts.ts` keepForMac, the daemon's `follower.op` task_start). The route answers
+202 `kept_for_mac`, and the op says the Mac starts it and not to start it again (`ops/task-execution.ts`
+startTaskKeptOutcome). The Mac's drain keeps the record on disk before its ack (`cache/asked-starts.json`)
+(a later ask of the same task replaces it) and runs it after the drain, at boot and each minute while it
+waits for its task or for its host's drain to end (`offline-merge/asked-starts.ts`): a task closed, already with a session or a queued start, or not made by
+that writer is dropped; otherwise task_start as the asking session, its call id from the record, so a
+run after a restart meets the first start in the applied-ops ledger. A start that fails tells its asker.
+An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write
+and the host keeps its old refusal. E2E: `tests/e2e/away-asked-start-e2e.test.ts`.
+
 ## A task whose session host is gone is never stuck
 
 **A task whose session host is gone is never stuck** (`src/core/sessions/host-lost.ts`; 2026-11-07:

@@ -25,7 +25,8 @@
  * made, renamed, pinned or deleted here: companion-conversations.ts), `inbox-reply` (the human's
  * reply to a letter, or the option picked on it, while the Mac was away: replica-state.ts
  * shows it at once, offline-merge/apply-inbox-reply.ts delivers it), `inbox-reply-pictures`
- * (the same with pictures, their bytes as blobs); the other queues are unchanged until their slice. A record carries no device actor
+ * (the same with pictures, their bytes as blobs), `start-asked` (a start of a task born here, which
+ * this box cannot run: the Mac runs it when it is back, offline-merge/asked-starts.ts); the other queues are unchanged until their slice. A record carries no device actor
  * yet: the companion's pairing ids are not always the Mac's, and the Mac drops a
  * record whose device it does not know.
  *
@@ -176,6 +177,26 @@ export function journalTaskCreate(input: {
     for (const fn of listeners) { try { fn() } catch { /* a listener never loses the record */ } }
   } else {
     log.task.error('companion journal: a new task was refused', { taskId: input.taskId, opId: input.opId, code: r.code, why: r.why, error: r.message })
+  }
+  return r
+}
+
+/**
+ * Save one start for the Mac to run when it is back: `start-asked`, of a task born here while it
+ * leads (leader/start-kept.ts), with the task_start arguments its asking session gave
+ * (lib/asked-start-args.ts). `opId`: the asking call's, so its retry is the same record. Null when
+ * the Mac does not drain the kind: the caller says to start it once the Mac answers, as before.
+ */
+export function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string }): AppendResult | null {
+  if (!macDrains('start-asked')) return null
+  const r = journalOf().append(COMPANION_JOURNAL_HOME, {
+    kind: 'start-asked', taskId: input.taskId, args: input.args,
+  }, { ...(input.opId ? { opId: input.opId } : {}), limit: true, actor: { kind: 'session', sid: input.sid } })
+  if (r.ok) {
+    log.task.info('companion journal: saved a start for the Mac to run when it is back', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.duplicate ? { duplicate: true } : {}) })
+    for (const fn of listeners) { try { fn() } catch { /* a listener never loses the record */ } }
+  } else {
+    log.task.error('companion journal: a start for the Mac was refused', { taskId: input.taskId, code: r.code, why: r.why, error: r.message })
   }
   return r
 }

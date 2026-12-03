@@ -40,9 +40,11 @@ export { RefusedWrite, replayFailure };
  * `conversation-edit`, `inbox-reply`, `inbox-reply-pictures` and `inbox-reply-direct` (a turn the companion delivered itself)
  * only the cloud companion writes (apply-session-meta.ts,
  * apply-inbox-state.ts, apply-chat-turn.ts, apply-memory.ts, apply-note-move.ts,
- * apply-note-attachment.ts, apply-conversation-edit.ts, apply-inbox-reply.ts).
+ * apply-note-attachment.ts, apply-conversation-edit.ts, apply-inbox-reply.ts); `start-asked`, a start
+ * asked of a task made while away that its writer could not run, kept and run by this Mac after the
+ * drain (asked-starts.ts).
  */
-export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory'] as const;
+export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked'] as const;
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus
  * `routine-run` (a `session` record with `routine` is adopted as a routine's run, not an ask:
@@ -445,6 +447,8 @@ export async function applyV2(ctx: V2Context, record: V2Record): Promise<void> {
     case 'inbox-reply':
     case 'inbox-reply-pictures':
     case 'inbox-reply-direct': return (await import('./apply-inbox-reply.js')).applyInboxReply(ctx, record);
+    // A start asked while away that its writer could not run: kept, and run after the drain (asked-starts.ts).
+    case 'start-asked': return (await import('./asked-starts.js')).applyStartAsked(ctx, record as never);
     default: throw new Error(`unknown journal kind ${record.kind}`);
   }
 }
