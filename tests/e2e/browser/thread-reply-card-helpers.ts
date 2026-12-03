@@ -22,13 +22,22 @@ export async function removeTask(request: APIRequestContext, id: string): Promis
   }
 }
 
-/** A screenshot of `target` alone into `dir`, at most 1280 wide (the user's rule for pictures). */
+/**
+ * A screenshot of `target` alone into `dir`, at most 1280 wide (the user's rule for pictures): the
+ * part of it in the viewport, so a list taller than the page is cut at the page's edges.
+ */
 export function shotTo(dir: string) {
   return async (target: Locator, name: string): Promise<void> => {
     fs.mkdirSync(dir, { recursive: true })
     const box = await target.boundingBox()
     expect(box).toBeTruthy()
-    await target.page().screenshot({ path: `${dir}/${name}.png`, clip: { x: box!.x, y: box!.y, width: Math.min(box!.width, 1280), height: Math.min(box!.height, 1400) } })
+    const view = target.page().viewportSize() ?? { width: 1440, height: 900 }
+    const x = Math.max(0, box!.x)
+    const y = Math.max(0, box!.y)
+    const width = Math.min(box!.x + box!.width, view.width) - x
+    const height = Math.min(box!.y + box!.height, view.height, y + 1400) - y
+    expect(width > 0 && height > 0, `${name}: the target is out of view`).toBe(true)
+    await target.page().screenshot({ path: `${dir}/${name}.png`, clip: { x, y, width: Math.min(width, 1280), height } })
   }
 }
 
