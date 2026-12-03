@@ -253,7 +253,7 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
     if (!file?.threads.length) continue
     // A result below it carries stands in its own thread's place (thread-subject-pairs.ts): the card reads it as to read.
     const view = await nodeView(id, file.threads, tasks)
-    const got = threadStateOf([...view.threads, ...view.carried.map((c) => c.thread)], now, working)
+    const got = threadStateOf([...view.threads, ...view.carried.map((c) => c.thread)], now, working, id)
     if (got) states[id] = got
   }
   res.json({ on: true, states, ...(asked.length > ids.length ? { more: asked.length - ids.length } : {}) })

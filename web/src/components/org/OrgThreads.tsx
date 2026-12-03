@@ -278,7 +278,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const ackSays = !asked && !t.owner ? ackCardLine(t) : null;
   const back = backFromKnown(t);
   // Its word and dot are its group's (core/org/thread-groups.ts), the one it is drawn in (thread-badge.ts).
-  const badge = threadBadge(t, listed, now, useAtWork());
+  const badge = threadBadge(t, listed, now, useAtWork(), owner?.id);
   const origin = threadOrigin(t, name);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place.
   // In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
@@ -607,7 +607,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // it is brought into view and marked a moment.
   const rootRef = useRef<HTMLDivElement>(null);
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
-  const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working)) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working]);
+  const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, owner?.id)) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, owner?.id]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // A card that leaves fades as a grey box and the cards below glide up (threads_close_motion):
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.

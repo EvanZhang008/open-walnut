@@ -85,7 +85,7 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
  * the chat's threads being worked on (workingThreads), counted after them with threads_each_question
  * on (none while it is off: the top as before).
  */
-export function useTopThreads(threads: OrgThreadsState): { at: number; list: OrgThread[]; working: OrgThread[] } {
+export function useTopThreads(threads: OrgThreadsState, node?: string): { at: number; list: OrgThread[]; working: OrgThread[] } {
   const [now, setNow] = useState(() => Date.now());
   // "3 min ago" stays true, and a thread that comes back by time alone (a snooze's end, an overdue one) shows.
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
@@ -95,8 +95,8 @@ export function useTopThreads(threads: OrgThreadsState): { at: number; list: Org
   // A re-read at a snooze's end must not wait for the clock's next tick (as OrgThreads).
   return useMemo(() => {
     const at = Math.max(now, Date.now());
-    return { at, list: topThreads(all, at), working: eachQuestion ? workingThreads(all, at, atWork) : [] };
-  }, [all, now, eachQuestion, atWork]);
+    return { at, list: topThreads(all, at), working: eachQuestion ? workingThreads(all, at, atWork, node) : [] };
+  }, [all, now, eachQuestion, atWork, node]);
 }
 
 /** Where the top stands in `list`: the thread on show, and how to move to another. */

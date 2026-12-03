@@ -235,7 +235,7 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
   const threads = useOrgThreads(task.id, true);
   // One list and one clock for both: what the top shows and what the strip leaves to it.
-  const { at, list, working } = useTopThreads(threads);
+  const { at, list, working } = useTopThreads(threads, task.id);
   const cursor = useTopCursor(list);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to
   // it). Hidden, it stays its thread's: the one line names it (hiddenAsk), and the strip never draws it

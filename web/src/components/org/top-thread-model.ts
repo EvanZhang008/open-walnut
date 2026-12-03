@@ -93,10 +93,10 @@ export function holdingThreads<T extends OrgThread>(list: readonly T[], items: r
  * (2026-11-25: a question still being worked on sat in the folded Working group, and the line read
  * "1 thread (1 needs you)", so he concluded his question had no thread). Never part of any count
 
- * of threads for him (threadsForHim). `working`: the tasks he reads as Working now (threads_working_by_task). Pure.
+ * of threads for him (threadsForHim). `working`: the tasks he reads as Working now and `node`: the chat's task (threads_working_by_task). Pure.
  */
-export function workingThreads(threads: readonly OrgThread[] | null, now: number, working?: WorkingTasks): OrgThread[] {
-  return threads ? groupThreads(threads, now, working).working : [];
+export function workingThreads(threads: readonly OrgThread[] | null, now: number, working?: WorkingTasks, node?: string): OrgThread[] {
+  return threads ? groupThreads(threads, now, working, node).working : [];
 }
 
 /** The working part of the bar's words, after its pager ("1 / 2 › 1 more · 2 working"); empty with none. Pure. */

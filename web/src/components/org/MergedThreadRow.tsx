@@ -21,7 +21,7 @@ export function MergedThreadRow({ t, node, name, tasks, now, listed = true, fold
   t: OrgThread; node: string | undefined; name: string; tasks: ReadonlyArray<{ id: string; title: string }>; now: number; listed?: boolean; foldable?: boolean;
 }) {
   const openThread = useOpenThread();
-  const badge = threadBadge(t, listed, now, useAtWork());
+  const badge = threadBadge(t, listed, now, useAtWork(), node);
   const fold = useThreadFold(t, badge.group, foldable);
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
   const into = t.mergedInto!;

@@ -25,9 +25,9 @@ export const GROUP_DOT: Record<ThreadGroup, string> = {
 
 export interface ThreadBadge { group: ThreadGroup; label: string; dot: string }
 
-/** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it; `working`: the tasks he reads as Working now (useAtWork), as its list reads them. Pure. */
-export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number, working?: WorkingTasks): ThreadBadge {
-  const group = threadGroupOf(t, listed, now, working);
+/** A card's group, word and dot. `listed`: his view lists it now (listedForHim), as groupThreads reads it; `working`: the tasks he reads as Working now (useAtWork) and `node`: the task whose Threads these are, as its list reads them. Pure. */
+export function threadBadge(t: GroupedThread & { forNow?: string }, listed: boolean, now: number, working?: WorkingTasks, node?: string): ThreadBadge {
+  const group = threadGroupOf(t, listed, now, working, node);
   // Drawn under Pending triage (thread-triage.ts): that group's word, a quiet dot; still the agent's move (Working) for every count.
   if (group === 'working' && awaitsTriage(t, now)) return { group, label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
   return { group, label: groupLabel(group), dot: GROUP_DOT[group] };
