@@ -6,7 +6,7 @@
  * thread in Working instead of Waiting. Pure and web-safe; the switch's reader is handed in, as
  * thread-done-kind.ts does, so the rule itself stays pure.
  */
-import { userStateOf, type OrgTaskLike } from './org-tree.js';
+import { isOrgNode, userStateOf, type OrgTaskLike } from './org-tree.js';
 
 /** The ids of the tasks whose status he reads as Working now: the lookup the groups take (`working`). */
 export type WorkingTasks = ReadonlySet<string>;
@@ -43,9 +43,18 @@ export function atWork(t: { owner?: { task_id: string }; tasks?: readonly string
 export const withTasks = (t: { owner?: unknown; tasks?: readonly string[] }): boolean => !!t.owner || !!t.tasks?.length;
 
 /**
- * The node whose thread this is works now (`node`: the task whose Threads these are). A thread of a
- * task below is that task's own, never the listing node's, so the node never backs it. False with
- * the switch off or with no lookup. Pure but for the switch.
+ * The node id that may back its own threads (`node` of the groups): the task whose Threads these are,
+ * unless it is an org lead. Main, a VP and a router never do the work themselves (the org's rule,
+ * org-tree.ts isOrgNode), so being in a turn backs none of their threads: only their tasks do. A plain
+ * task that works itself and lists subtasks on its thread does back it. The one function the web and
+ * the server both ask, so neither guesses from a title. Pure.
+ */
+export const backingNode = (task: { id: string; org_role?: string } | null | undefined): string | undefined => (task && !isOrgNode(task) ? task.id : undefined);
+
+/**
+ * The node whose thread this is works now (`node`: its id from backingNode, a lead's left out). A
+ * thread of a task below is that task's own, never the listing node's, so the node never backs it.
+ * False with the switch off or with no lookup. Pure but for the switch.
  */
 export function nodeWorks(t: { owner?: unknown }, working: WorkingTasks | undefined, node: string | undefined): boolean {
   return !t.owner && !!node && !!working && workingByTaskOn() && working.has(node);

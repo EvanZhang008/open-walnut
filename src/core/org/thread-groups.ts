@@ -13,7 +13,7 @@ import { changedForHimAt, listedForHim, orderedForHim, snoozedNow, threadAskText
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
-import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
+import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.
@@ -22,7 +22,7 @@ export { ACK_DECIDING_LINE, ackCardLine, backFromKnown, inAcknowledged, isKnown,
 // The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
 export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
 // A thread whose task is working is drawn in Working (experiment threads_working_by_task, thread-at-work.ts).
-export { atWork, nodeWorks, setWorkingByTaskRead, threadTaskIds, withTasks, workingByTaskOn, workingTaskIds, type WorkingTasks } from './thread-at-work.js';
+export { atWork, backingNode, nodeWorks, setWorkingByTaskRead, threadTaskIds, withTasks, workingByTaskOn, workingTaskIds, type WorkingTasks } from './thread-at-work.js';
 // Threads under a parent (experiment threads_layers): the one rule of the line a card carries and of the menu's places (thread-layers-view.ts).
 export { branchesDrawn, moveTargets, parentLines, threadParents, type BranchVia, type LayerParent, type ParentLine, type ThreadBranchOf } from './thread-layers-view.js';
 
@@ -93,7 +93,7 @@ export const WAIT_REASONS = {
   placed_waiting: 'the node placed it in Waiting after his Acknowledge and said what it waits on',
   placed_closed: 'the node placed it out of Acknowledged to close it, nothing at work now',
   pending: 'the node handed it to a team or something outside, and none of its tasks is working now',
-  no_one_working: 'it says working, but neither its node nor any of its tasks is working now',
+  no_one_working: 'it says working, but none of its tasks is working now, and its node is a lead or not working itself',
 } as const;
 export type WaitReason = keyof typeof WAIT_REASONS;
 
@@ -104,7 +104,7 @@ export type WaitReason = keyof typeof WAIT_REASONS;
  */
 export const WORK_REASONS = {
   task_working: 'one of the tasks it is with is working now',
-  node_working: 'its node is working now and the thread says working',
+  node_working: 'its node is a task that works itself and is working now, and the thread says working (a lead, Main or a VP, never backs a thread by being in a turn)',
   placed_working: 'the node placed it in Working after his Acknowledge',
   own_word: 'the node says working and has no task to check it against (or no task lookup was given)',
 } as const;
@@ -118,7 +118,7 @@ const only = (group: Exclude<ThreadGroup, 'waiting' | 'working'>): GroupWhy => (
 
 /**
  * The group of a thread and the reason behind Waiting or Working. `working`: the tasks he reads as
- * Working now (workingTaskIds) and `node`: the task whose Threads these are. With threads_working_by_task
+ * Working now (workingTaskIds) and `node`: the task whose Threads these are (backingNode: left out for an org lead, which only its tasks back). With threads_working_by_task
  * on and `working` given, a thread is Working while a task it is with works (pending, a result of a
  * task below, an acknowledged one the node did not place in Waiting), and a thread with tasks that
  * says new or working is Working only while one of them, or its node, works. Left out, or the switch

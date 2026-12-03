@@ -114,6 +114,14 @@ describe('the group and atWork fields of a thread', () => {
     expect((await one('th-a00002')).group).toBe('waiting')
   })
 
+  it('a lead in a turn backs none of its threads: the working-state thread with parked tasks stays Waiting', async () => {
+    await work(ids.lead, 'working')
+    const t = (await list()).find((x) => x.id === 'th-a00002')!
+    expect(t.group).toBe('waiting')
+    expect((await one('th-a00002')).group).toBe('waiting')
+    await work(ids.lead, 'waiting')
+  })
+
   it('a thread whose decision a task asks carries askedIn, and waits here (the v1 answers already carry it)', async () => {
     const t = (await list()).find((x) => x.id === 'th-a00005')!
     expect(t.askedIn).toMatchObject({ task: ids.asker, via: 'words' })

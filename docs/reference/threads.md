@@ -638,7 +638,7 @@ its tasks (`owner.task_id`, `tasks`) is in that set:
 |---|---|---|
 | a thread handed to a task, pending | Waiting | Working while a task of it works; Waiting once it parks, finishes, or it has none |
 | a thread of a task below, not listed for him, `new` or `working` | Waiting | Working while its task works; else Waiting (`no_one_working`): the word goes stale when a node hands a thread on and never says waiting |
-| a node's own thread, `new` or `working`, with tasks | Working | Working while one of its tasks, or the node itself, works; else Waiting (`no_one_working`) |
+| a node's own thread, `new` or `working`, with tasks | Working | Working while one of its tasks works (`task_working`); a plain task working itself on a thread that lists subtasks also backs it (`node_working`); an org lead (Main, a VP, a router) never does, being in a turn backs nothing; else Waiting (`no_one_working`) |
 | a node's own thread, `new` or `working`, with no task and no owner | Working | Working: the node's own word (the overdue rule reminds a node whose thread sits in working with nothing new) |
 | the same, `pending` or `answered` | Waiting | Working while its task works, else Waiting |
 | the same, `needs` and not listed (his reply is on its way) | Waiting | Waiting |
@@ -653,8 +653,11 @@ Every way into Waiting names what it waits on (`WAIT_REASONS`, one `waits(reason
 way into Working names what stands behind it (`WORK_REASONS`, `works(reason)`): a thread never reads
 Working with nothing behind it (`threadGroupWhy` returns the group and the reason;
 `tests/core/org/thread-wait-reasons-guard.test.ts` reads the source for both). The node whose thread it
-is (`node`, the task whose Threads these are) is passed beside the lookup; for a thread of a task below
-it is that task, so the listing node never backs it. The lookup is a parameter, never
+is (`node`, the task whose Threads these are, from `backingNode` in `thread-at-work.ts`: the one function the
+web and the server both ask) is passed beside the lookup. An org lead (Main, a VP, a router: `isOrgNode`, the
+rule that they never do the work themselves) passes none, because being in a turn backs none of its threads:
+only its tasks do. A plain task that works itself backs its own thread. For a thread of a task below the node
+is never the listing one, so it never backs it. The lookup is a parameter, never
 read inside the rule: a caller that gives none (an older client, the counts) gets today's groups, and
 the switch is read the way `thread-done-kind.ts` reads its own (`setWorkingByTaskRead`: the server's
 config cache in `thread-at-work-switch.ts`, the web's experiment flag in `at-work-switch.ts`). The

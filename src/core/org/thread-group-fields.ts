@@ -6,15 +6,15 @@
  * holds no task statuses). Off, nothing is added and the answers are as before. One working-set build
  * per request, from the task store's read-only rows (no copy, nothing awaited per thread).
  */
-import { atWork, workingTaskIds } from './thread-at-work.js';
+import { atWork, backingNode, workingTaskIds } from './thread-at-work.js';
 import { atWorkSwitchOn } from './thread-at-work-switch.js';
 import { threadGroupOf, type GroupedThread, type ThreadGroup } from './thread-groups.js';
 
 export interface ThreadGroupFields { group: ThreadGroup; atWork?: true }
 
-/** Reads the switch and the tasks once; null with the switch off. `node`: the task whose Threads are read. */
-export async function threadGroupFields(node: string, now: number): Promise<((t: GroupedThread, listed: boolean) => ThreadGroupFields) | null> {
+/** Reads the switch and the tasks once; null with the switch off. `node`: the task whose Threads are read (a lead never backs its own threads: backingNode). */
+export async function threadGroupFields(node: { id: string; org_role?: string }, now: number): Promise<((t: GroupedThread, listed: boolean) => ThreadGroupFields) | null> {
   if (!(await atWorkSwitchOn())) return null;
   const working = workingTaskIds(await (await import('../task-manager.js')).taskStoreSnapshot());
-  return (t, listed) => ({ group: threadGroupOf(t, listed, now, working, node), ...(atWork(t, working) ? { atWork: true as const } : {}) });
+  return (t, listed) => ({ group: threadGroupOf(t, listed, now, working, backingNode(node)), ...(atWork(t, working) ? { atWork: true as const } : {}) });
 }

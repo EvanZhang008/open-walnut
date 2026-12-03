@@ -26,6 +26,7 @@ import { AskFoldLine, FOLD_WORDS } from './AskFold';
 import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
+import { backingNode } from '@open-walnut/thread-groups';
 
 /**
  * `threadsOpen`: the task's Threads view is open beside this chat. It shows every thread, so the top
@@ -235,7 +236,7 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
   const threads = useOrgThreads(task.id, true);
   // One list and one clock for both: what the top shows and what the strip leaves to it.
-  const { at, list, working } = useTopThreads(threads, task.id);
+  const { at, list, working } = useTopThreads(threads, backingNode(task));
   const cursor = useTopCursor(list);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to
   // it). Hidden, it stays its thread's: the one line names it (hiddenAsk), and the strip never draws it
