@@ -281,6 +281,28 @@ export function chatLayerMemoryReport(): void {
         await streamTools(page, Array.from({ length: 10 }, (_, i) => [`churn-tool-${i}`, `ls -la /tmp/part-${i}`, `file-${i}\n`.repeat(20)] as const));
         await page.waitForTimeout(1000);
       }, out);
+      // 2026-12-03 03:52 to 04:04 on Evan's Mac: idle, window shown, two sessions working with up
+      // to ten tool dots pulsing at once; graphics 1908 -> 2315 MB and the app's layers 851 -> 1105.
+      // Tools that run for a while, several at a time, each with its pulsing dot, then finish.
+      await layerChurn(page, 'tools run a while, five at a time', async () => {
+        for (let round = 0; round < 4; round++) {
+          const ids = Array.from({ length: 5 }, (_, i) => `slow-tool-${round}-${i}`);
+          for (const id of ids) await injectEvent(page, 'session:tool-use', { sessionId: MOCK_SESSION_ID, toolName: 'Bash', toolUseId: id, input: { command: `sleep 5 # ${id}` } });
+          await page.waitForTimeout(1500);
+          for (const id of ids) await injectEvent(page, 'session:tool-result', { sessionId: MOCK_SESSION_ID, toolUseId: id, result: `done ${id}` });
+          await page.waitForTimeout(500);
+        }
+      }, out);
+      // Each turn's end takes the working line (its sweeping band is an animated layer) away,
+      // and the next turn's first words bring it back.
+      await layerChurn(page, 'turns end and start again, ten times', async () => {
+        for (let t = 0; t < 10; t++) {
+          await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: 'done' });
+          await page.waitForTimeout(400);
+          await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: `Turn ${t} starts.`, msgId: `turn-${t}` });
+          await page.waitForTimeout(600);
+        }
+      }, out);
       await layerChurn(page, 'the pointer moves over the chat', async () => {
         const box = await hist.boundingBox();
         if (!box) return;
@@ -324,7 +346,7 @@ export function chatLayerMemoryReport(): void {
       const file = path.join('test-results', 'layer-churn.json');
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(file, JSON.stringify(out, null, 2));
-      expect(Object.keys(out).length).toBe(7);
+      expect(Object.keys(out).length).toBe(9);
       // The guard: a streamed code block leaves no dropped layers worth a frame's tiles.
       expect(shipped.goneMB, 'MB of layers a streamed code block makes and drops').toBeLessThan(2);
       const working = out['cited tasks start working, then stop'] as { goneMB: number };
