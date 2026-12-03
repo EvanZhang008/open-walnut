@@ -21,6 +21,7 @@ import { setEachQuestion } from '../org/thread-question.js'
 import { setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../org/ask-threads.js'
 import { setSettle } from '../org/thread-settle.js'
+import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
 import { setThreadsLayers } from '../org/thread-layers-switch.js'
 
 /** The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them. */
@@ -42,6 +43,7 @@ async function readSwitches(): Promise<void> {
     // The wording of answered and done (2026-12-01: only the status sync set it, so each restart
     // and every replica told sessions the Threads rules had changed, and back, 21 times in a night).
     setSettle(experimentalEnabled(flags, 'threads_close_settled'))
+    setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'))
     // Threads under a parent: its one sentence (thread-rules.ts THREADS_BRANCH_RULE).
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }

@@ -1616,6 +1616,8 @@ async function experimentSwitched(): Promise<boolean> {
   if (!isFallbackConfig(config)) (await import('./sessions/status-thread-line.js')).setLineWordsCurrent(experimentalEnabled(flags, 'threads_line_words_current'));
   // A thread with nothing left for him closes (org/thread-settle.ts): read by the close check; turned on, the standing cards are swept.
   (await import('./org/thread-settle-run.js')).noteSettleSwitch(experimentalEnabled(flags, 'threads_close_settled'));
+  // A thread whose task is working is drawn in Working (org/thread-at-work.ts): read by the thread-states route.
+  (await import('./org/thread-at-work-switch.js')).setAtWorkSwitch(experimentalEnabled(flags, 'threads_working_by_task'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.
   const asThreads = experimentalEnabled(flags, 'letters_as_threads');
   const lettersMoved = lettersAsThreadsSeen !== undefined && lettersAsThreadsSeen !== asThreads;

@@ -63,7 +63,7 @@ import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { cardView, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
-import { doneKind, doneKindCounts, threadCounts, threadStateOf, threadsForHim } from '../../core/org/thread-groups.js'
+import { doneKind, doneKindCounts, threadCounts, threadStateOf, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error as sendError } from './v1-control-relay.js'
@@ -243,6 +243,9 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
   const asked = [...new Set(String(req.query.ids ?? '').split(',').map((x) => x.trim()))].filter((id) => nodes.has(id))
   const ids = asked.slice(0, THREAD_STATES_MAX)
   const tasks = ids.length ? await (await import('../../core/task-manager.js')).listTasks() : []
+  // A thread whose task is working is Working, not Waiting (threads_working_by_task): the rule reads the switch itself.
+  await (await import('../../core/org/thread-at-work-switch.js')).atWorkSwitchOn()
+  const working = workingTaskIds(tasks)
   const now = Date.now()
   const states: Record<string, { state: string; id: string; title: string }> = {}
   for (const id of ids) {
@@ -250,7 +253,7 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
     if (!file?.threads.length) continue
     // A result below it carries stands in its own thread's place (thread-subject-pairs.ts): the card reads it as to read.
     const view = await nodeView(id, file.threads, tasks)
-    const got = threadStateOf([...view.threads, ...view.carried.map((c) => c.thread)], now)
+    const got = threadStateOf([...view.threads, ...view.carried.map((c) => c.thread)], now, working)
     if (got) states[id] = got
   }
   res.json({ on: true, states, ...(asked.length > ids.length ? { more: asked.length - ids.length } : {}) })
