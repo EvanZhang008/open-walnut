@@ -76,16 +76,26 @@ async function longTurn(node: Node, ms: number): Promise<void> {
   await vi.waitFor(async () => expect(await busy(node.sid)).toBe(true), { timeout: 20_000, interval: 50 })
 }
 
-/** He answers `card` (a thread of the owner) on the lead's Threads; his words wait in the busy owner's queue. */
-async function replyHeld(card: string, words: string): Promise<{ message: string; qm: string }> {
-  const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: card })
-  expect(r.status).toBe(200)
-  const message = r.json.message.id
-  await vi.waitFor(async () => expect((await deliveryOf(trays.taskId, message))?.state).toBe('claimed'), { timeout: 10_000, interval: 50 })
-  const qm = (await deliveryOf(trays.taskId, message))!.queued!
-  await vi.waitFor(async () => expect(['pending', 'parked']).toContain((await getQueue(trays.sid)).find((m) => m.id === qm)?.status), { timeout: 10_000, interval: 50 })
-  expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(false)
-  return { message, qm }
+/**
+ * He answers `card` (a thread of the owner) on the lead's Threads, and his words wait in the reply's
+ * gather window (thread-reply.ts), the one wait his card reply still has: since 2026-12-03 it goes
+ * into the owner's running turn at once, as his chat does, never parked for the turn's end. `change`
+ * runs inside that window.
+ */
+async function replyHeld(card: string, words: string, change: () => Promise<void>): Promise<{ message: string }> {
+  process.env.WALNUT_THREAD_REPLY_GATHER_MS = '4000'
+  let message = ''
+  try {
+    const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: card })
+    expect(r.status).toBe(200)
+    message = r.json.message.id
+    expect((await deliveryOf(trays.taskId, message))?.state).toBe('pending')
+    expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(false)
+    await change()
+  } finally {
+    process.env.WALNUT_THREAD_REPLY_GATHER_MS = '0'
+  }
+  return { message }
 }
 
 beforeAll(async () => {
@@ -123,8 +133,9 @@ describe('his reply on a thread that changed before it went', () => {
     const card = await ask(trays.taskId, 'Paint the trays green or leave them bare?')
     await longTurn(trays, 6000)
     const words = 'Leave the trays bare'
-    const { message } = await replyHeld(card.id, words)
-    expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${card.id}`, { close: 'acked' })).status).toBe(200)
+    const { message } = await replyHeld(card.id, words, async () => {
+      expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${card.id}`, { close: 'acked' })).status).toBe(200)
+    })
     expect((await readThreads(trays.taskId)).threads.find((t) => t.id === card.id)?.closed).toBeTruthy()
     await vi.waitFor(() => expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(true), { timeout: 30_000, interval: 100 })
     await vi.waitFor(async () => expect((await deliveryOf(trays.taskId, message))?.state).toBe('delivered'), { timeout: 20_000, interval: 100 })
@@ -136,55 +147,41 @@ describe('his reply on a thread that changed before it went', () => {
     const other = await answered(trays.taskId, 'Tray sizes for the spring order')
     await longTurn(trays, 6000)
     const words = 'Order the 72-cell trays'
-    const { message } = await replyHeld(card.id, words)
-    // Merged one way or the other (the model picks which thread may keep the other); his words stay on this node.
-    let merged = await api('PATCH', `/tasks/${trays.taskId}/threads/${card.id}`, { merge_into: other.id })
-    if (merged.status !== 200) merged = await api('PATCH', `/tasks/${trays.taskId}/threads/${other.id}`, { merge_into: card.id })
-    expect(merged.status, JSON.stringify(merged.json)).toBe(200)
+    const { message } = await replyHeld(card.id, words, async () => {
+      // Merged one way or the other (the model picks which thread may keep the other); his words stay on this node.
+      let merged = await api('PATCH', `/tasks/${trays.taskId}/threads/${card.id}`, { merge_into: other.id })
+      if (merged.status !== 200) merged = await api('PATCH', `/tasks/${trays.taskId}/threads/${other.id}`, { merge_into: card.id })
+      expect(merged.status, JSON.stringify(merged.json)).toBe(200)
+    })
     await vi.waitFor(() => expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(true), { timeout: 30_000, interval: 100 })
     await vi.waitFor(async () => expect((await deliveryOf(trays.taskId, message))?.state).toBe('delivered'), { timeout: 20_000, interval: 100 })
     expect(linesTo(trays.sid).filter((l) => l.includes(words))).toHaveLength(1)
   }, 90_000)
 
-  it('the owner deletes his reply from its queue: kept and sent; his own Delete takes it back, never sent again', async () => {
-    const card = await ask(trays.taskId, 'Stack the trays in the shed or the barn?')
-    await longTurn(trays, 6000)
-    const words = 'Stack them in the barn'
-    const { message, qm } = await replyHeld(card.id, words)
-    const asSession = await fetch(`http://127.0.0.1:${port}/api/v1/sessions/${trays.sid}/queue/${qm}`, { method: 'DELETE', headers: { 'x-walnut-caller-sid': trays.sid } })
-    expect(asSession.status).toBe(409)
-    expect((await getQueue(trays.sid)).some((m) => m.id === qm)).toBe(true)
-    // His own Delete (the phone's, with no session): removed, and the reply is withdrawn, not sent again.
-    expect((await api('DELETE', `/sessions/${trays.sid}/queue/${qm}`)).status).toBe(200)
-    await vi.waitFor(async () => expect(await deliveryOf(trays.taskId, message)).toMatchObject({ state: 'dropped', withdrawn: true }), { timeout: 10_000, interval: 50 })
-    await vi.waitFor(async () => expect(await busy(trays.sid)).toBe(false), { timeout: 30_000, interval: 100 })
-    await new Promise((r) => setTimeout(r, 1500))
-    expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(false)
-  }, 90_000)
+  // His own Delete of a row of his held for a turn's end (the phone's afterTurn send) is covered by
+  // tests/e2e/queue-person-row-delete.test.ts: a card reply from the console is no longer held so.
 
-  it('the thread moves to the lead\'s Threads: his words leave the owner\'s queue and go to the lead, as his', async () => {
+  it('the thread moves to the lead\'s Threads: his words go to the lead, as his, never to the owner', async () => {
     const card = await ask(trays.taskId, 'Buy the trays from the local shop or online?')
     await longTurn(trays, 6000)
     const words = 'Buy them at the local shop'
-    const { message, qm } = await replyHeld(card.id, words)
-    // The lead is busy too, so his words wait in its queue where their sender can be read.
+    // The lead is busy too: his words reach it as his, where their sender can be read.
     await longTurn(plan, 6000)
-    const moved = await api('POST', `/tasks/${trays.taskId}/threads/${card.id}/move`, { to: plan.taskId })
-    expect(moved.status, JSON.stringify(moved.json)).toBe(200)
-    // Taken back from the owner's queue before its turn ended.
-    expect((await getQueue(trays.sid)).some((m) => m.id === qm)).toBe(false)
-    await vi.waitFor(async () => expect((await deliveryOf(plan.taskId, message))?.state).toBe('claimed'), { timeout: 20_000, interval: 50 })
+    const { message } = await replyHeld(card.id, words, async () => {
+      const moved = await api('POST', `/tasks/${trays.taskId}/threads/${card.id}/move`, { to: plan.taskId })
+      expect(moved.status, JSON.stringify(moved.json)).toBe(200)
+    })
+    await vi.waitFor(async () => expect(['claimed', 'delivered']).toContain((await deliveryOf(plan.taskId, message))?.state), { timeout: 20_000, interval: 50 })
     const row = (await deliveryOf(plan.taskId, message))!.queued!
-    expect(row).not.toBe(qm)
-    expect((await deliveryOf(plan.taskId, message))?.earlierRows).toContain(qm)
     await vi.waitFor(async () => expect((await getQueue(plan.sid)).find((m) => m.id === row)).toBeTruthy(), { timeout: 10_000, interval: 50 })
     expect((await getQueue(plan.sid)).find((m) => m.id === row)?.sentBy).toBe('person')
     await vi.waitFor(() => expect(linesTo(plan.sid).some((l) => l.includes(words))).toBe(true), { timeout: 30_000, interval: 100 })
     await vi.waitFor(async () => expect((await deliveryOf(plan.taskId, message))?.state).toBe('delivered'), { timeout: 20_000, interval: 100 })
-    // The owner's turn ended long since: his words never went there.
+    // His words never went to the owner.
     await vi.waitFor(async () => expect(await busy(trays.sid)).toBe(false), { timeout: 30_000, interval: 100 })
     await new Promise((r) => setTimeout(r, 1500))
     expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(false)
-    expect(linesTo(plan.sid).filter((l) => l.includes(words))).toHaveLength(1)
+    const toLead = linesTo(plan.sid).filter((l) => l.includes(words))
+    expect(toLead, 'his reply reaches the lead once').toHaveLength(1)
   }, 120_000)
 })

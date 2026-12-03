@@ -49,8 +49,8 @@ async function del(sid: string, mid: string, callerSid?: string): Promise<{ stat
 const busy = async (sid: string) => sessionRunner.isTurnRunning(sid) || (await getSessionByClaudeId(sid))?.process_status === 'running'
 const linesTo = (sid: string): string[] => daemon.getFifoWrites().filter((w) => w.sid === sid).map((w) => w.message)
 
-/** A row held in `node`'s queue for the end of its running turn: a person's (`ui`) or an agent's. */
-async function held(node: Node, words: string, source: 'ui' | 'agent'): Promise<string> {
+/** A row held in `node`'s queue for the end of its running turn: a person's (his phone's afterTurn send; his console words are never held) or an agent's. */
+async function held(node: Node, words: string, source: 'mobile' | 'agent'): Promise<string> {
   await sendMessageToSession(node.sid, words, { source, taskId: node.taskId, afterTurn: true })
   let id = ''
   await vi.waitFor(async () => {
@@ -96,7 +96,7 @@ describe('DELETE of a queued row', () => {
   it('by another session: his words stay, go as his message, and the session hears why; its own kind of row goes', async () => {
     await longTurn(garden, 6000)
     const words = 'Pull the mint before it spreads'
-    const his = await held(garden, words, 'ui')
+    const his = await held(garden, words, 'mobile')
     expect((await getQueue(garden.sid)).find((m) => m.id === his)?.sentBy).toBe('person')
     const agents = await held(garden, 'A reminder from the seed task', 'agent')
 
@@ -120,7 +120,7 @@ describe('DELETE of a queued row', () => {
     await vi.waitFor(async () => expect(await busy(garden.sid)).toBe(false), { timeout: 30_000, interval: 100 })
     await longTurn(garden, 5000)
     const words = 'Skip the basil this week'
-    const his = await held(garden, words, 'ui')
+    const his = await held(garden, words, 'mobile')
     const own = await del(garden.sid, his)
     expect(own.status).toBe(200)
     expect(own.json).toEqual({ ok: true })

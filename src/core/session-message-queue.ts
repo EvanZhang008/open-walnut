@@ -443,7 +443,11 @@ export async function sendMessageToSession(
     const heldForMove = movingFrom({ sessionId }) || heldBySwitch(areaRecord) ? MOVE_HELD_REASON : undefined;
     // A message lined up for after the running turn waits in the queue, parked, until that turn ends.
     const { AFTER_TURN_REASON, holdsForRunningTurn, noteAfterTurnHold } = await import('./sessions/queue-after-turn.js');
-    const heldForTurn = !heldForMove && opts?.afterTurn === true && opts?.interrupt !== true && await holdsForRunningTurn(sessionId)
+    // His own words from the console (a chat line, a card reply) never wait for a turn's end: the
+    // session reads them at its next step, as it reads his chat. 2026-12-02: his card reply "need to
+    // wait after i alignwiht design" was held 936 s while the session wrote code for 15 minutes. A
+    // wait he asks for himself comes from his phone's send (source mobile, afterTurn), and is kept.
+    const heldForTurn = !heldForMove && opts?.afterTurn === true && opts?.interrupt !== true && opts?.source !== 'ui' && await holdsForRunningTurn(sessionId)
       ? AFTER_TURN_REASON : undefined;
     // A task that moved since its session was told rides a place note on this
     // message, in the same row, so it never costs a turn (sessions/place-notice.ts).

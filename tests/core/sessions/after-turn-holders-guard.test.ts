@@ -153,20 +153,24 @@ describe('the turn a hold waits on is the CLI\'s own, never its background work'
     expect(row.status).toBe('pending')
   })
 
-  it('a person\'s card reply (thread-reply.ts sendReplies) to a session Running only for background work goes at once', async () => {
-    // The send exactly as a card reply makes it: his words, row id under the reply prefix, held for the turn's end.
+  it('a person\'s own words from the console never wait for a running turn, a card reply included', async () => {
+    // 2026-12-02: his card reply "need to wait after i alignwiht design" was held 936 s for the end
+    // of the running turn while the session wrote code for 15 minutes. The send exactly as a card
+    // reply made it then (thread-reply.ts sendReplies): his words, the reply row prefix, afterTurn.
     await createSessionRecord('c1', 'task-c1', 'proj', '/tmp', { initialProcessStatus: 'running' })
     const reply = { source: 'ui', taskId: 'task-c1', hinted: true, messageId: 'qm-reply-00000000-0000-4000-8000-000000000001', afterTurn: true } as const
     running.add('c1')
-    expect((await sendMessageToSession('c1', 'approve', reply)).status).toBe('parked')
-    // The receiver's own turn ends while background commands run on (2026-11-29, task 8d26aaf4).
-    running.delete('c1')
-    backgroundOnly.add('c1')
-    expect(await releaseAfterTurn('c1', { viaEvent: true })).toBe('released')
+    expect((await sendMessageToSession('c1', 'need to wait after i align with design', reply)).status).toBe('pending')
     expect(sends).toEqual(['c1'])
-    // A second reply while only background work runs is not held at all.
-    const second = await sendMessageToSession('c1', 'approve again', { ...reply, messageId: 'qm-reply-00000000-0000-4000-8000-000000000002' })
-    expect(second.status).toBe('pending')
+    // A task's note asked for after the turn still waits, and a wait he asks for from his phone too.
+    expect((await sendMessageToSession('c1', 'a note', { source: 'agent', taskId: 'task-c1', afterTurn: true })).status).toBe('parked')
+    expect((await sendMessageToSession('c1', 'after this turn', { source: 'mobile', afterTurn: true })).status).toBe('parked')
+  })
+
+  it('thread-reply.ts asks the turn\'s end only for a task\'s reply, never for his', async () => {
+    const src = await fsp.readFile(path.join(__dirname, '../../../src/core/org/thread-reply.ts'), 'utf8')
+    expect(src).toContain("...(human ? {} : { afterTurn: true })")
+    expect(src).not.toMatch(/messageId: qm, afterTurn: true/)
   })
 
   it('the background ledger saying the CLI\'s turn is over releases the row at once, not at the next lap', async () => {
@@ -308,7 +312,7 @@ const HOLD_FILES: Record<string, string> = {
   'src/providers/host-handover.ts': 'reads: parks only the rows that would run',
   'src/providers/host-resume.ts': 'reads: lines waiting include held rows',
   // Senders that ask for the hold (sendMessageToSession `afterTurn`): their line is a row of the durable queue.
-  'src/core/org/thread-reply.ts': 'sends: a person\'s card reply, held for the receiver\'s turn end (2026-11-29: 10 replies 0.5 to 83 min late behind background work)',
+  'src/core/org/thread-reply.ts': 'sends: a task\'s card reply, held for the receiver\'s turn end (his own goes at once since 2026-12-03: one waited 936 s)',
   'src/core/org/thread-audit-tell.ts': 'sends: a thread audit note, held for the receiver\'s turn end',
   'src/core/org/thread-recheck.ts': 'sends: a thread note (sendThreadNote), held for the receiver\'s turn end when asked',
   'src/core/org/reply-card-told.ts': 'sends: a late refusal of a decision line, held for the receiver\'s turn end',

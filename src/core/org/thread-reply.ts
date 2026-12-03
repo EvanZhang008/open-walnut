@@ -8,7 +8,7 @@
  *
  * Each reply keeps its way there on the message (`delivery`, threads-model.ts):
  *
- *   pending ──wake──▶ claimed (in the owner's queue, after its running turn) ──read──▶ delivered
+ *   pending ──wake──▶ claimed (in the owner's queue; a task's reply after its running turn, his at once) ──read──▶ delivered
  *      │                                                                     └─▶ the leaders' line, once
  *      └─ an agent's reply whose thread closed before it went ──▶ dropped
  *
@@ -170,7 +170,7 @@ function wordsOf(m: ThreadMessage, header: (paths: readonly string[]) => string)
 }
 
 /**
- * One message into the owner's session, after its running turn (queue-after-turn.ts): his words as
+ * One message into the owner's session (his reply at once, as his chat; a task's after its running turn, queue-after-turn.ts): his words as
  * he wrote them, under the threads hint of the first; several replies each say their thread. A
  * reply to an ask the thread no longer asks gets Walnut's note riding in front, never in his words.
  */
@@ -192,7 +192,8 @@ async function sendReplies(s: SessionRecord, owner: string, going: Array<{ threa
   // Already filed (under its key): the capture finds it filed and only names the thread.
   const prepared = await prepareHintedSend(sid, s, body, { sentBy: human ? 'person' : 'agent', threadId: first.thread.id, ...(first.message.key ? { threadKey: first.message.key } : {}) });
   await sendMessageToSession(sid, prepared.displayText, {
-    source: human ? 'ui' : 'agent', taskId: owner, enqueueMessage: prepared.enqueueText, hinted: true, messageId: qm, afterTurn: true,
+    // His reply goes into the running turn, as his chat does; a task's reply waits for the turn's end.
+    source: human ? 'ui' : 'agent', taskId: owner, enqueueMessage: prepared.enqueueText, hinted: true, messageId: qm, ...(human ? {} : { afterTurn: true }),
   });
   // Queued: from here it is on its way, whatever the hints' bookkeeping does (never sent twice).
   await prepared.commit(sid).catch((err: unknown) => log.task.warn('org thread replies: hints not committed', { owner, error: err instanceof Error ? err.message : String(err) }));
@@ -250,8 +251,8 @@ async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: Th
  * queue row stayed "on its way" after the task had read it, and every thread_update was refused
  * while its stop hook asked for that very update), and no reader counts them unread (replyUnread).
  *
- * A read never takes his words out of the queue: the row still goes as his own message after the
- * running turn, and stays the thread's unread mark (reply-card.ts queuedThreads) until it does.
+ * A read never takes his words out of the queue: the row still goes as his own message (a task's after the
+ * running turn), and stays the thread's unread mark (reply-card.ts queuedThreads) until it does.
  * 2026-11-30: a thread_list of ONE other thread marked his reply on a second thread read and
  * withdrew its row; the session never saw "re-cut the video ending", a status line rewrote that
  * thread's summary as if it had answered him, and the miss surfaced 9.5 hours later. Reading his

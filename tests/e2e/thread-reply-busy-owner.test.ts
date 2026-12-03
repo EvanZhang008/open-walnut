@@ -74,6 +74,19 @@ const linesTo = (sid: string): string[] => [
   ...daemon.getStartHistory().filter((s) => s.sid === sid).map((s) => s.args.join(' ')),
 ]
 
+/**
+ * The session is done with row `id`: its turns ended and the row left the queue, with time for a
+ * write that would follow (a line the CLI never ran goes again, to the next process).
+ */
+async function settled(sid: string, id: string): Promise<void> {
+  await vi.waitFor(async () => {
+    expect(await busy(sid)).toBe(false)
+    expect((await getQueue(sid)).find((m) => m.id === id)).toBeUndefined()
+  }, { timeout: 30_000, interval: 100 })
+  await new Promise((r) => setTimeout(r, 1500))
+  expect(await busy(sid)).toBe(false)
+}
+
 const deliveryOf = async (taskId: string, id: string) => (await readThreads(taskId)).threads.flatMap((t) => t.messages).find((m) => m.id === id)?.delivery
 
 beforeAll(async () => {
@@ -106,7 +119,10 @@ afterAll(async () => {
 }, 60_000)
 
 describe('his reply to a busy owner', () => {
-  it('waits for the running turn, survives the owner reading its Threads, and goes as its own line', async () => {
+  // 2026-12-02: his card reply "need to wait after i alignwiht design" waited 936 s for the end of
+  // the owner's running turn while it wrote code for 15 minutes. His words go into the running turn
+  // at once, as his chat does (session-message-queue.ts: his console words never wait for a turn).
+  it('goes into the running turn at once, survives the owner reading its Threads, and goes once', async () => {
     const other = await answered(trays.taskId, 'Commit the tray labels and push them')
     const card = await ask(trays.taskId, 'Re-cut the ending of the tray video?')
     const words = 'Re-cut the ending, please'
@@ -119,30 +135,36 @@ describe('his reply to a busy owner', () => {
     const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: card.id })
     expect(r.status).toBe(200)
     const message = r.json.message.id
-    // Claimed into the owner's queue, held for the end of its turn.
-    await vi.waitFor(async () => expect((await deliveryOf(trays.taskId, message))?.state).toBe('claimed'), { timeout: 10_000, interval: 50 })
-    const qm = (await deliveryOf(trays.taskId, message))!.queued!
-    // Held: a row waiting in its queue (parked for the turn's end), never in the CLI's hands yet.
-    await vi.waitFor(async () => expect(['pending', 'parked']).toContain((await getQueue(trays.sid)).find((m) => m.id === qm)?.status), { timeout: 10_000, interval: 50 })
+    // His words reach the CLI while its turn still runs: never parked for the turn's end.
+    await vi.waitFor(() => expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(true), { timeout: 10_000, interval: 50 })
     expect(await busy(trays.sid)).toBe(true)
-    expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(false)
+    const qm = (await deliveryOf(trays.taskId, message))?.queued
+    expect(qm).toBeTruthy()
+    expect((await getQueue(trays.sid)).find((m) => m.id === qm)?.status).not.toBe('parked')
 
     // Mid-turn, the owner reads its Threads: the list, then the other thread whole (the report's call).
     expect((await api('GET', `/tasks/${trays.taskId}/threads?open=1`, undefined, trays.sid)).status).toBe(200)
     expect((await api('GET', `/tasks/${trays.taskId}/threads/${other.id}`, undefined, trays.sid)).status).toBe(200)
-    expect(await deliveryOf(trays.taskId, message)).toMatchObject({ state: 'claimed', queued: qm })
-    expect((await deliveryOf(trays.taskId, message))?.seen).toBeUndefined()
-    expect((await getQueue(trays.sid)).filter((m) => m.id === qm)).toHaveLength(1)
-    // Still the same turn: nothing of his went into it.
-    expect(await busy(trays.sid)).toBe(true)
-    expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(false)
 
-    // The turn ends; his words go into the CLI as a line of their own, once, and the reply is delivered.
-    await vi.waitFor(() => expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(true), { timeout: 30_000, interval: 100 })
+    // Once, as a line of its own, and the reply is delivered.
     const lines = linesTo(trays.sid).filter((l) => l.includes(words))
     expect(lines).toHaveLength(1)
     expect(lines[0]).not.toContain('slow:6000')
     await vi.waitFor(async () => expect((await deliveryOf(trays.taskId, message))?.state).toBe('delivered'), { timeout: 20_000, interval: 100 })
+    // Past the turn's end too: the CLI runs the line it queued, and nothing writes it again.
+    await settled(trays.sid, qm!)
+    expect(linesTo(trays.sid).filter((l) => l.includes(words))).toHaveLength(1)
+  }, 90_000)
+
+  // The same for his plain chat line written into a running turn (the queue's mid-turn write).
+  it('his chat line written into a running turn reaches the CLI once', async () => {
+    const words = 'Order two spare trays as well'
+    await sendMessageToSession(trays.sid, 'slow:6000 another long job', { source: 'agent', taskId: trays.taskId, hinted: true })
+    await vi.waitFor(async () => expect(await busy(trays.sid)).toBe(true), { timeout: 20_000, interval: 50 })
+    const row = await sendMessageToSession(trays.sid, words, { source: 'ui', taskId: trays.taskId })
+    await vi.waitFor(() => expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(true), { timeout: 10_000, interval: 50 })
+    expect(await busy(trays.sid)).toBe(true)
+    await settled(trays.sid, row.id)
     expect(linesTo(trays.sid).filter((l) => l.includes(words))).toHaveLength(1)
   }, 90_000)
 

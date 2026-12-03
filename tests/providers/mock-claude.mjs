@@ -3142,10 +3142,16 @@ if (outputFormat === 'stream-json') {
       num_turns: 1,
       result: resultText,
       session_id: outputSessionId,
-      total_cost_usd: 0.003,
+      // Cumulative, like the real CLI's: 0.003 for a process's first turn, more for each turn after
+      // it on the same process (an unchanged total reads as a replayed result, nextSnapshotCost).
+      total_cost_usd: nextSnapshotCost(0.003),
       usage: plainUsage,
     };
-    if (plainStaysAlive) {
+    // A user line that came while this turn ran (named `queued`) is run next, on this process, as
+    // the real CLI runs its queue after a turn. Exiting here dropped it: Walnut then gave it back to
+    // its queue and wrote it again to the next process, so every line written into a running plain
+    // turn reached the CLI twice in a test's eyes (2026-12-03, thread-reply-busy-owner.test.ts).
+    if (plainStaysAlive || queuedUserLines.length > 0) {
       plainStaysAlive = false;
       process.stdout.write(JSON.stringify(resultEvent) + '\n');
       process.stdout.write(JSON.stringify({ type: 'system', subtype: 'session_state_changed', session_id: outputSessionId, state: 'idle' }) + '\n');
