@@ -22,7 +22,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { parseCardAnswer } from '../user-status.js';
 import type { OrgThread, ThreadMessage, ThreadState, ThreadWriter } from './threads-model.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
-import { waitsForAnswer } from './thread-answer-facts.js';
+import { heldOpen, waitsForAnswer } from './thread-answer-facts.js';
 
 const flag = experimentCache('threads_each_question');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
@@ -151,10 +151,16 @@ const AWAITS_ANSWER: ReadonlySet<OrgThread['state']> = new Set(['new', 'working'
 /**
  * With the switch on, `t` is a thread his question opened that still waits for its answer: never
  * offered for a merge. Once answered (or asking him) it is a thread like any other: one on the same
- * matter is offered, so his Done never holds two cards on one thing.
+ * matter is offered, so his Done never holds two cards on one thing. A question whose answer is only
+ * holding words (heldOpen: "on it", or a reply that handed it on: thread-handed-on.ts) still waits,
+ * whatever the state a line gave the card (2026-12-03: a hand-off reply, then a status line's
+ * "answered", and Walnut's merge took his new complaint onto an older card).
  */
-export const isQuestionThread = (t: Pick<OrgThread, 'opener' | 'createdAt' | 'messages' | 'state'>): boolean =>
-  eachQuestionNow() && AWAITS_ANSWER.has(t.state) && !!ownQuestionOf(t);
+export const isQuestionThread = (t: Pick<OrgThread, 'opener' | 'createdAt' | 'messages' | 'state'>): boolean => {
+  if (!eachQuestionNow()) return false;
+  const q = ownQuestionOf(t);
+  return !!q && (AWAITS_ANSWER.has(t.state) || heldOpen(t, q));
+};
 
 /** What a node does with his question's thread instead of a merge (the status question and the refusal say it). */
 export const OWN_QUESTION_DO = 'give it a title that says what this question asks, and answer it there';
@@ -202,7 +208,7 @@ export function ownQuestionRefusal(
 ): string | null {
   if (!eachQuestionNow() || by === 'human' || heAsked) return null;
   const q = ownQuestionOf(from);
-  if (!q || !AWAITS_ANSWER.has(from.state) || questionAnswered(q, turn, from)) return null;
+  if (!q || (!AWAITS_ANSWER.has(from.state) && !heldOpen(from, q)) || questionAnswered(q, turn, from)) return null;
   const said = wordsKey(q.text);
   if (into.messages.some((m) => wordsKey(m.text) === said)) return null;
   return `Thread ${from.id} is his own question and still waits for its answer, so it stays its own thread and does not go into ${into.id}: ${OWN_QUESTION_DO}. `

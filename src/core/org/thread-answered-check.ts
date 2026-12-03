@@ -367,6 +367,9 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   if (!ids.length) return null;
   const judged: ThreadAnswer = { ...answer, judged: true };
   const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true }).file;
+  // A reply of a turn that handed the thread on is holding words (thread-handed-on.ts): no answer to mark.
+  const filed = answered.threads.find((x) => x.id === threadId)?.messages.filter((m) => ids.some((i) => i.id === m.id)) ?? [];
+  if (filed.length && filed.every((m) => m.answer?.handedTo !== undefined)) return null;
   try {
     return updateThread(answered, threadId, { state: 'answered', ...(t.reply ? { reply: '' } : {}) }, 'agent', at).file;
   } catch (err) {

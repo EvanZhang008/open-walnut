@@ -9,6 +9,7 @@ import type { ThreadMessage, ThreadsFile } from './threads-model.js';
 import { hasThreadNews } from './thread-view.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { isInterim, mayFillHeld } from './thread-answer-facts.js';
+import { handOffHold } from './thread-handed-on.js';
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
@@ -42,9 +43,16 @@ export interface ThreadAnswer {
    * Beside `part` only: the part of a line that held the work (working, waiting), not its result
    * (thread-answer-facts.ts isInterim). Words that may fill it (mayFillHeld) take its place: a later
    * part, a summary that answers the thread, the answered check's `replace`; the chat's whole reply
-   * never does. An older build keeps the field and reads the answer as before.
+   * never does. An older build keeps the field and reads the answer as before. Also on a whole reply
+   * (no `part`) whose turn handed his request on (thread-handed-on.ts handOffHold).
    */
   interim?: true;
+  /**
+   * Beside `interim` only: the reply handed his request on, to these tasks (thread-handed-on.ts;
+   * empty when none is known): his card says the result is with them. Gone with the holding words once a result fills them.
+   * An older build keeps the field unread.
+   */
+  handedTo?: string[];
   /**
    * The session whose words these are: the transcript they were read from, or the letter turn's
    * recorded writer. Absent = not recorded (an answer kept before 2026-11-07, or a letter turn with
@@ -96,7 +104,8 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * `replace`: the node's later reply that gave the answer to his question takes the place of an
  * interim one ("I am looking into it"; org/thread-answered-check.ts). A letter note's answer is
  * never replaced from the chat. The rule for a reply's part is fileAnswer's; whether words may fill a
- * holding answer is mayFillHeld's, asked here for every message (review round 2, M1).
+ * holding answer is mayFillHeld's, asked here for every message (review round 2, M1). Every answer
+ * first goes through handOffHold: one its turn handed the thread on is holding words (thread-handed-on.ts).
  */
 export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean } = {}): { file: ThreadsFile; changed: string[] } {
   if (!answers.size) return { file, changed: [] };
@@ -105,7 +114,9 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     let hit = false;
     // A holding answer is filled only while no newer message of his there still waits (mayFillHeld, read from the thread).
     const messages = t.messages.map((m) => {
-      const a = answers.get(m.id);
+      const given = answers.get(m.id);
+      // A reply whose turn handed this thread on is holding words, not his answer (thread-handed-on.ts).
+      const a = given ? handOffHold(file.taskId, t, m, given) : undefined;
       const next = a ? fileAnswer(m, a, { ...opts, fillsHeld: isInterim(m) && mayFillHeld(t, m) }) : m;
       if (next !== m) hit = true;
       return next;
@@ -131,7 +142,8 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
  */
 export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean } = {}): ThreadMessage {
   const was = m.answer;
-  const over = !was ? false : was.part ? !!was.interim && !!opts.fillsHeld && (!!a.part || !!opts.replace) : !!opts.replace || !!a.part;
+  // Holding words (a holding part, or a whole reply that handed the request on) give way only to words that may fill them.
+  const over = !was ? false : was.interim ? !!opts.fillsHeld && (!!a.part || !!opts.replace) : was.part ? false : !!opts.replace || !!a.part;
   const replaces = over && m.via !== 'letter' && !(was!.at === a.at && was!.text === a.text);
   if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
   // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.

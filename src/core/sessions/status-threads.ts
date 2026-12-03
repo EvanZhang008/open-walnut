@@ -423,7 +423,10 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       // Each line and mark as it names a thread now: a merge since the answer's list put its thread under another.
       const now = <T extends { id: string }>(of: readonly T[]) => linesNow(cur, of, (l) => l.id, (l, id) => ({ ...l, id })).lines;
       const a = { lines: now(said.lines), marks: { ...(said.marks.titles ? { titles: now(said.marks.titles) } : {}), ...(said.marks.seen ? { seen: now(said.marks.seen) } : {}) } };
-      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op);
+      const planned = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op);
+      // When the turn this answer is about began: a summary of a later turn may fill a hand-off's holding words (threads-model.ts updateThread).
+      const since = !from && op?.since && replyIsCardNow() ? { line_since: op.since } : null;
+      const p = since ? { ...planned, writes: planned.writes.map((w) => ({ ...w, patch: { ...w.patch, ...since }, ...(w.fallback ? { fallback: { ...w.fallback, ...since } } : {}) })) } : planned;
       held = p.held;
       asked = p.asked;
       restated = p.restated;

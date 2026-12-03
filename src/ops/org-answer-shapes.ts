@@ -174,14 +174,14 @@ export function threadRow(t: ThreadLike, opts: { bodies?: boolean; bodyMax?: num
  * the same text as an earlier message's (one reply under several of his messages) names that
  * message instead of being copied again. One that only held the work (a holding part,
  * threads_reply_is_card) says so (`interim`) while the thread still owes it (heldOpen): his message
- * still waits for its answer. On a thread answered or done it reads as any answer: the thread's is in.
+ * still waits for its answer; `handed_to`: the tasks a reply that handed it on gave it to.
  */
 function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number, max: number, dedupe: boolean, t: { state?: string }): Obj {
   const earlier = m.answer && dedupe ? all.slice(0, i).find((x) => x.answer && x.answer.text === m.answer!.text) : undefined
   const text = typeof m.text === 'string' ? m.text : ''
   const answer = m.answer
     ? earlier ? { same_as: earlier.id, at: m.answer.at }
-      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(heldOpen(t, m) ? { interim: true } : {}) }
+      : { text: cut(m.answer.text, max), at: m.answer.at, ...(m.answer.text.length > max ? { chars: m.answer.text.length } : {}), ...(heldOpen(t, m) ? { interim: true, ...(m.answer.handedTo?.length ? { handed_to: m.answer.handedTo } : {}) } : {}) }
     : undefined
   return {
     id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),

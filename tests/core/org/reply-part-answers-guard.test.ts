@@ -151,7 +151,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     expect([...new Set(fills.map((x) => x.f))].sort()).toEqual(['src/core/org/thread-answer-write.ts', 'src/core/org/threads-model.ts'])
     for (const x of fills) expect(`${x.f}: ${x.v}`).toMatch(/mayFillHeld\(/)
     // A holding answer gives way only to a write that may fill it.
-    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/was\.part \? !!was\.interim && !!opts\.fillsHeld && /)
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/was\.interim \? !!opts\.fillsHeld && /)
     // The two selectors that take a held message as a target ask it too.
     expect(code('src/core/org/reply-part-answers.ts')).toMatch(/isInterim\(m\) && mayFillHeld\(t, m\)/)
     expect(code('src/core/org/thread-answered-check.ts')).toMatch(/heldOpen\(t, m\) && mayFillHeld\(t, m\)/)
@@ -173,7 +173,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
   })
 
   it('the rule: a part goes over a whole reply, a real part is never replaced, a holding one gives way to a part or a replace only; the read cut keeps the marks', () => {
-    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = !was \? false : was\.part \? !!was\.interim && !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : !!opts\.replace \|\| !!a\.part;/)
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = !was \? false : was\.interim \? !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : was\.part \? false : !!opts\.replace \|\| !!a\.part;/)
     // A summary that answers the thread goes under the holding answers only, through the rule.
     expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(isInterim\(m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: mayFillHeld\(/)
     // The answered check reads a holding answer as still waiting, and never goes over a real part.
@@ -181,6 +181,42 @@ describe('every answer filed under a message goes through the rule that keeps a 
     // The turn's end files a part under the messages a holding part answered too.
     expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\)\)/)
     expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.m\.answer, /)
+  })
+
+  /**
+   * A reply that only handed his request on is holding words, not his answer (thread-handed-on.ts):
+   * decided in one place, handOffHold, which setAnswers asks for every answer before the rule files
+   * it. Every other way an answer lands is above: through setAnswers, or the summary that answers
+   * the thread (a result state, never a hand-off). A new door that files without setAnswers fails
+   * the lists above; one that calls handOffHold elsewhere, or files before it, fails here.
+   */
+  it('every answer setAnswers files goes through handOffHold first, the one place that decides a hand-off', () => {
+    expect(sites(/\bhandOffHold\(/g, /function handOffHold\(/)).toEqual(['src/core/org/thread-answer-write.ts setAnswers'])
+    const write = code('src/core/org/thread-answer-write.ts')
+    const body = write.slice(write.indexOf('export function setAnswers('), write.indexOf('export function fileAnswer('))
+    expect(body).toMatch(/const a = given \? handOffHold\(file\.taskId, t, m, given\) : undefined;\s*const next = a \? fileAnswer\(m, a, /)
+    expect(body.match(/fileAnswer\(/g)).toHaveLength(1)
+    // The summary that answers the thread files only in a result state, and a status line fills a hand-off only from a later turn.
+    const model = code('src/core/org/threads-model.ts')
+    expect(model).toMatch(/\(next\.state === 'answered' \|\| next\.state === 'needs'\) && next\.messages\.some\(isInterim\)/)
+    expect(model).toMatch(/const lineMayFill = \(m: ThreadMessage\) => !\(opts\.line && m\.answer\?\.handedTo && !\(patch\.line_since && patch\.line_since > handedOnAt\(file\.taskId, cur\.id, m\)\)\);/)
+    // The status answer gives its turn's start to the lines it writes.
+    expect(code('src/core/sessions/status-threads.ts')).toMatch(/const since = !from && op\?\.since && replyIsCardNow\(\) \? \{ line_since: op\.since \} : null;/)
+    // The answered check marks nothing a hand-off turn filed as holding words.
+    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/if \(filed\.length && filed\.every\(\(m\) => m\.answer\?\.handedTo !== undefined\)\) return null;/)
+  })
+
+  /** Where a hand-off is noted: a new way to give a thread's work to a task must note it too. */
+  const HANDED_ON: Record<string, string> = {
+    'src/core/org/thread-follow.ts handOffThread': 'task_create, task_send and task_start naming the thread, or listing it by itself',
+    'src/core/org/threads-store.ts patchThread': 'a node\'s write that added a task to the thread (thread_update add_tasks or tasks, ask_owner, a letter\'s tasks)',
+  }
+  it('a hand-off is noted only in the listed places, and every task route that hands work on goes through handOffThread', () => {
+    expect(sites(/\bnoteHandedOn\(/g, /function noteHandedOn\(/)).toEqual(Object.keys(HANDED_ON).sort())
+    // By file: the routes are one long handler each (task_create, task_send, task_start).
+    expect([...new Set(sites(/\bhandOffThread\(/g, /function handOffThread\(/).map((x) => x.split(' ')[0]))]).toEqual(['src/web/routes/api-v1.ts', 'src/web/routes/messages-v1.ts', 'src/web/routes/task-v1.ts'])
+    // A thread's task list grows only through updateThread's patch (tasks, add_tasks), which patchThread notes.
+    expect(sites(/\.tasks = taskList\(/g)).toEqual(['src/core/org/threads-model.ts updateThread'])
   })
 
   it('a part is never "shared with another thread" where the shared notion is read outside the view', () => {

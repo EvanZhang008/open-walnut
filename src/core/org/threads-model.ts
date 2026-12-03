@@ -86,6 +86,7 @@ import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
+import { handedOnAt } from './thread-handed-on.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
@@ -1250,6 +1251,8 @@ export interface ThreadPatch {
   answer_off?: string;
   /** A status line's done on his own request (sessions/status-threads.ts): true stores `doneAt`, false ends it; only with `line` (never an op's). */
   line_done?: boolean;
+  /** A status line's turn began then (sessions/status-threads.ts, its answer's bound): only with `line`, read by the summary fill of a hand-off's holding words; never stored. */
+  line_since?: string;
   /** A status line's words written above a result he has not read: that result, stored as `wordsOver` (thread-words-over.ts); only with `line` (never an op's). */
   words_over?: string;
   /** The thread (th-...) or named parent (tp-...) it branched from, "" takes it out: stored as `branchOf` by threads-store.ts (thread-layers.ts), never by updateThread. */
@@ -1672,7 +1675,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(isInterim)) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
     const t0 = next;
-    next.messages = next.messages.map((m) => (isInterim(m) ? fileAnswer(m, said, { replace: true, fillsHeld: mayFillHeld(t0, m) }) : m));
+    // A reply that handed his request on (handedTo) is filled by a status line only from a turn that
+    // began after the hand-off (`line_since`, server clock): the line of the hand-off's own turn
+    // speaks of the hand-off, never its result (thread-handed-on.ts handedOnAt).
+    const lineMayFill = (m: ThreadMessage) => !(opts.line && m.answer?.handedTo && !(patch.line_since && patch.line_since > handedOnAt(file.taskId, cur.id, m)));
+    next.messages = next.messages.map((m) => (isInterim(m) ? fileAnswer(m, said, { replace: true, fillsHeld: mayFillHeld(t0, m) && lineMayFill(m) }) : m));
   }
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
   if (opts.line && patch.line_done === true) next.doneAt = at;

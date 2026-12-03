@@ -70,9 +70,10 @@ export interface ViewMessage {
    * `part`: a reply's part filed as the answer (threads_reply_is_card): this thread's own words, never
    * one reply shared with another thread (sharedAnswers), even when two threads got the same words.
    * `interim`: a part from a line in state working or waiting, holding words until the thread's next
-   * part or its answering summary replaces it (isInterim).
+   * part or its answering summary replaces it (isInterim); also a reply whose turn handed the request
+   * on, with `handedTo`, the tasks that have it (thread-handed-on.ts).
    */
-  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean };
+  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean; handedTo?: string[] };
   /** Answers through this time were visible when the user reacted; travels with the message. */
   readAt?: string;
   /** Filed here only for coming right after his last message, not yet checked by the node (threads-model.ts ThreadMessage.joined). */

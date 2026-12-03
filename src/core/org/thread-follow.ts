@@ -415,6 +415,12 @@ export async function handOffThread(input: { callerSid?: string; target: string;
       if (moved) out.moved.push({ id: t.id, title: t.title, to: end(to) });
     }
     if (!input.threadId && input.asks) await linkAwaiting({ from, target, p, mine, writer, out });
+    // Each thread that stays here lists the task its work went to now, listed before or not: a reply of
+    // this turn filed under his message there is holding words, not his answer (thread-handed-on.ts).
+    if (out.linked.length) {
+      const { noteHandedOn } = await import('./thread-handed-on.js');
+      for (const l of out.linked) noteHandedOn(from.id, l.id, [target.id]);
+    }
     return out.moved.length || out.linked.length || out.unnamed ? out : null;
   } catch (err) {
     log.task.warn('org threads: hand-off failed', { target: input.target, threadId: input.threadId, error: err instanceof Error ? err.message : String(err) });
