@@ -34,7 +34,7 @@ import {
 import { GLOBAL_SKILLS_DIR, IS_EPHEMERAL, MEMORY_DIR, WALNUT_HOME } from '../../constants.js';
 import { notesRoot } from '../notes/note-paths.js';
 import { searchableNote } from '../notes/vault-files.js';
-import { isFollower } from '../server-role.js';
+import { isCompanion, isFollower } from '../server-role.js';
 import { log } from '../../logging/index.js';
 import { utilityQosForkExec } from '../../lib/background-qos.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
@@ -740,6 +740,56 @@ export interface SearchV2Wiring {
   stop(): Promise<void>;
 }
 
+/** When the last catch-up of his words finished (epoch ms, host meta of the index). */
+export const PERSON_WORDS_SEEN_META_KEY = 'person-words-seen-at';
+
+/**
+ * The boot catch-up of his words: requeue the tasks whose file of his words was written since the
+ * last catch-up began (every one when there is no valid record), and record when this one began
+ * only once each of them has synced. A boot cut short keeps the old record, so the next boot takes
+ * them again; a minute of slack covers an mtime behind the clock. A companion keeps no such files
+ * and records nothing.
+ */
+export function createPersonWordsCatchUp(index: SearchIndex): {
+  begin(requeue: (taskId: string) => void): Promise<void>;
+  synced(taskIds: readonly string[]): void;
+} {
+  let left: Set<string> | null = null;
+  let began = 0;
+  const record = () => {
+    left = null;
+    try {
+      index.writeHostMeta(PERSON_WORDS_SEEN_META_KEY, String(began - 60_000));
+    } catch (err) {
+      log.memory.warn('search-v2: person words catch-up not recorded', { error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+  return {
+    async begin(requeue) {
+      try {
+        if (isCompanion()) return;
+        let raw: string | null = null;
+        try { raw = index.readHostMeta(PERSON_WORDS_SEEN_META_KEY); } catch { /* unreadable: take every file */ }
+        const seenAt = raw === null ? NaN : Number(raw);
+        began = Date.now();
+        // A record from a clock that ran ahead would skip files written before it.
+        const since = Number.isFinite(seenAt) && seenAt <= began ? seenAt : undefined;
+        const ids = await listPersonWordsTasks(since);
+        if (ids.length === 0) { record(); return; }
+        left = new Set(ids);
+        for (const id of ids) requeue(id);
+      } catch (err) {
+        log.memory.warn('search-v2: person words catch-up failed', { error: err instanceof Error ? err.message : String(err) });
+      }
+    },
+    synced(taskIds) {
+      if (!left) return;
+      for (const id of taskIds) left.delete(id);
+      if (left.size === 0) record();
+    },
+  };
+}
+
 /**
  * Subscribe incremental sync to the event bus and schedule backfill + sweeps.
  * Caller (server startup) checks isSearchV2Enabled() first.
@@ -753,9 +803,10 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   // the full walk; a floor from the old content means nothing then.
   if (snap && !index.vectorsWiped && index.hasDocs()) vectorPass.restore(snap);
 
+  const personWords = createPersonWordsCatchUp(index);
   const taskQueue: IncrementalQueue = createIncrementalQueue({
     debounceMs: DEBOUNCE_MS,
-    dispatch: (ids) => syncTasks(ids),
+    dispatch: async (ids) => { await syncTasks(ids); personWords.synced(ids); },
     onError: (err, retryInMs) => log.memory.warn('search-v2 task sync failed; retry scheduled', {
       error: err instanceof Error ? err.message : String(err), retryInMs,
     }),
@@ -763,8 +814,11 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
   // His words filed in a task's chat are in its document (serializers.ts taskToDoc).
   const requeue = (taskId: string) => taskQueue.enqueue(taskId, 'sync');
   setTaskSearchRequeue(requeue);
-  // A document indexed before it held his words takes them now (a hundred files, unchanged docs are no-ops).
-  void listPersonWordsTasks().then((ids) => { for (const id of ids) requeue(id); });
+  // A document indexed before it held his words takes them now. A file written while this server
+  // ran was requeued by its own write (user-asks.ts), so a boot takes only the files written since
+  // the last finished catch-up began: building a task's document runs its spelling pass, and every
+  // boot (about 50 a day) rebuilt all 155 of them, a fifth of the first minute's work (2026-12-03).
+  void personWords.begin(requeue);
   // Cooldown: an active session fires session:result every turn and each
   // flush re-reads its transcript tail.
   const sessionQueue: IncrementalQueue = createIncrementalQueue({

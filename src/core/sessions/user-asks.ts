@@ -49,11 +49,21 @@ export async function readPersonWords(taskId: string): Promise<string> {
   }
 }
 
-/** The tasks with a file of his words. Never throws. */
-export async function listPersonWordsTasks(): Promise<string[]> {
+/**
+ * The tasks with a file of his words; with `changedAfterMs`, only those whose file was written
+ * after that time (by its mtime). Never throws.
+ */
+export async function listPersonWordsTasks(changedAfterMs?: number): Promise<string[]> {
   if (await companion()) return [];
   try {
-    return (await fs.readdir(dir())).filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -'.json'.length)).filter((id) => fileOf(id));
+    const ids = (await fs.readdir(dir())).filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -'.json'.length)).filter((id) => fileOf(id));
+    if (changedAfterMs === undefined) return ids;
+    const out: string[] = [];
+    for (const id of ids) {
+      const st = await fs.stat(fileOf(id)!).catch(() => null);
+      if (st && st.mtimeMs > changedAfterMs) out.push(id);
+    }
+    return out;
   } catch {
     return [];
   }
