@@ -19,6 +19,7 @@ let gate: { rule: string | null; script: 'han' | 'latin' | null } = { rule: 'Tal
 vi.mock('../../../src/core/reply-language-gate-setting.js', () => ({ readReplyLanguageGate: async () => ({ ...gate, on: true, outward: null }) }))
 
 import { parseTranslations, resetStepTranslations, translatePrompt, translatedStep, translateSteps } from '../../../src/core/sessions/step-translate.js'
+import { readMemoryHolders } from '../../../src/core/observability/memory-ledger.js'
 
 const EN1 = 'Running the focused tests now, then I will land it.'
 const EN2 = 'Review found 1 high and 4 medium issues. Fixing them now.'
@@ -30,6 +31,21 @@ beforeEach(() => { calls.length = 0; resetStepTranslations(); gate = { rule: 'Ta
 afterEach(() => { answer = () => '[]' })
 
 describe('progress lines translated for the user', () => {
+  it('the translations kept stay within their memory budget, on the ledger', async () => {
+    // Long translations (3,000 characters each) of 20 lines per call, 30 calls: far over the 1M-character cap.
+    const ZH_LONG = '\u4e2d'.repeat(3_000)
+    answer = (input) => JSON.stringify((JSON.parse(input) as string[]).map(() => ZH_LONG))
+    for (let round = 0; round < 30; round++) {
+      const lines = Array.from({ length: 20 }, (_, i) => `Round ${round} line ${i}: checking the build output now.`)
+      await translateSteps(lines, 1_000)
+    }
+    const row = readMemoryHolders().find((r) => r.name === 'step-translate.translations')!
+    expect(row, 'the translation cache registers on the memory ledger').toBeDefined()
+    expect(row.overBudget).toBe(false)
+    expect(row.bytes).toBeGreaterThan(1_000_000)
+    expect(row.bytes).toBeLessThanOrEqual(row.budgetBytes)
+  })
+
   it('translates a batch in one call, keeps each translation, and asks nothing again', async () => {
     answer = () => '```json\n' + JSON.stringify([ZH1, ZH2]) + '\n```'
     const got = await translateSteps([EN1, EN2, EN1, ZH1], 1_000)

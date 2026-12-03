@@ -15,14 +15,17 @@
  */
 import { createHash } from 'node:crypto'
 import { log } from '../../logging/index.js'
+import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { callFastModel } from '../fast-model-call.js'
 import { stepMissesScript } from '../../lib/reply-language-live.js'
 import type { Script } from '../../lib/reply-language.js'
 
 /** Lines one call translates. */
 export const BATCH = 20
-/** Translations kept. */
+/** Translations kept, at most. */
 const CACHE = 5_000
+/** Characters of translations kept, at most (2 MB as UTF-16): a few long lines never hold more. */
+const CACHE_CHARS = 1_000_000
 /** A line longer than this is not translated (it stays out): a translation of part of it would read as all of it. */
 export const MAX_CHARS = 4_000
 /** Lines one read may ask for (the newest); the rest of a long history is asked by the reads that show them. */
@@ -35,6 +38,7 @@ const FAILED_MS = 10 * 60_000
 const CALL_MS = 15_000
 
 const cache = new Map<string, string>()
+let cacheChars = 0
 const inflight = new Map<string, Promise<void>>()
 const failed = new Map<string, number>()
 let running = 0
@@ -67,12 +71,27 @@ export function translatedStep(text: string): string | undefined {
   return hit
 }
 
+function forget(k: string): void {
+  const old = cache.get(k)
+  if (old === undefined) return
+  cacheChars -= k.length + old.length
+  cache.delete(k)
+}
+
 function keep(text: string, zh: string): void {
   const k = keyOf(text)
-  cache.delete(k)
+  forget(k)
   cache.set(k, zh)
-  while (cache.size > CACHE) cache.delete(cache.keys().next().value as string)
+  cacheChars += k.length + zh.length
+  while (cache.size > CACHE || cacheChars > CACHE_CHARS) forget(cache.keys().next().value as string)
 }
+
+// Keys are sha1 hex (40 characters); the failed list holds keys only.
+registerMemoryHolder({
+  name: 'step-translate.translations',
+  budgetBytes: 2 * (CACHE_CHARS + CACHE * 40 + 4_096),
+  read: () => ({ entries: cache.size + failed.size, chars: cacheChars + failed.size * 40 }),
+})
 
 /** The system prompt of one call; `rule` is the user's Reply language setting, as he wrote it. */
 export function translatePrompt(rule: string): string {
@@ -165,6 +184,7 @@ export async function translateSteps(texts: readonly string[], waitMs: number): 
 /** Test seam: forget every translation. */
 export function resetStepTranslations(): void {
   cache.clear()
+  cacheChars = 0
   inflight.clear()
   failed.clear()
 }
