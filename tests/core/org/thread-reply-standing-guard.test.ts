@@ -43,19 +43,20 @@ const OWN_ANSWER = [/\.(?:some|filter|find)\(\(?(\w+)\)?\s*=>\s*!\1\.answer\b/, 
 const OWN_ANSWER_READERS: Record<string, string> = {
   'src/core/org/thread-view.ts': 'cardView `waiting`: through the rule (his words after replyStanding\'s repliedAt); holding words wait with the reply option while the thread owes them (heldOpen)',
   'src/core/org/thread-one-reply.ts': 'one reply as one card: every message carries the same filed answer, none read yet; a summary is no filed answer, nor holding words the node still owes (heldOpen)',
-  'src/core/org/threads-model.ts': 'updateThread\'s summary over holding words: the messages with no answer at all, newer than a held one, keep it held (mayFillHeld)',
   'src/core/org/thread-answers.ts': 'which messages still wait for their answer to be read from the node\'s chat (filing, not the verdict); holding words are a part, which the chat\'s whole reply never replaces',
-  'src/core/org/thread-settle.ts': 'answerUnseen: whether an answer he has not reacted to is also filed under a message of another thread (shared_answer), and whether a proof the summary names shows in any filed answer (proof_unseen); not whether his last message has a reply',
 }
 
 /**
- * Every reader that asks whether his word is still owed with holding words read as no answer while
- * the node still works on the thread (thread-answer-facts.ts heldOpen, waitsForAnswer: review round 2,
- * M3). Holding words never count as the answer in any of these.
+ * Every reader that asks whether his word is still owed with holding words read as no answer,
+ * whatever the thread's state (thread-answer-facts.ts heldOpen, waitsForAnswer: review round 2, M3;
+ * round 3, M3). Holding words never count as the answer in any of these. Every other reader of a
+ * message's answer in the thread code is found from the source, by function, in
+ * held-answer-readers-guard.test.ts.
  */
 const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-answer-facts.ts': 'the one fact (waitsForAnswer over heldOpen)',
-  'src/core/org/thread-view.ts': 'cardView (waiting and unread) and threadOverdue (the holding reminder)',
+  'src/core/org/thread-view.ts': 'cardView (waiting and unread) and threadOverdue (the holding reminder, on an answered card too)',
+  'src/core/org/thread-settle.ts': 'waitsOnHim: a question on holding words keeps the card from the settled rule (unanswered)',
   'src/core/org/thread-ended.ts': 'hisWordOpen: his word is open, so the settle rule (waitsOnHim) and the close keep the card',
   'src/core/org/ask-threads.ts': 'endedAskThread: an ask thread with a word of his still owed is not over',
   'src/core/org/threads-model.ts': 'ackReaction: a split source with a word still owed is not finished',
@@ -63,7 +64,7 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-audit-merge.ts': 'losesNothing and keepState: a card with a word still owed is no finished one',
   'src/core/org/thread-question.ts': 'ownQuestionRefusal and mergedState: his question with only holding words still waits',
   'src/core/org/thread-answered-check.ts': 'answerOne: holding words the reply may fill are still waiting',
-  'src/ops/org-answer-shapes.ts': 'thread_get says `interim` only while the thread owes the answer',
+  'src/ops/org-answer-shapes.ts': 'thread_get says `interim` while the answer is still owed (whatever the state)',
 }
 
 /** The readers of the verdict, each with the call that takes it from the rule. */

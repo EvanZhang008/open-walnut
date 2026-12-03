@@ -1332,7 +1332,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // armed: the question waits for that write before it lists the threads (org/reply-card.ts
     // turnEndedWith, experiment threads_reply_tag). Nothing is done for a task that keeps no Threads.
     // Its promise is the turn as its end saw it, handed to the question for the answered check (never looked up by time).
-    const ended = await import('../org/reply-card.js').then((m) => ({ turn: m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), settledOnly: p.event !== EventNames.SESSION_RESULT, ...(p.endedOnError ? { endedOnError: true } : {}), ...(p.late ? { endedAt: p.timestamp } : {}), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}) }) })).catch(() => undefined);
+    const ended = await import('../org/reply-card.js').then((m) => ({ turn: m.turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), settledOnly: p.event !== EventNames.SESSION_RESULT, ...(p.endedOnError ? { endedOnError: true } : {}), ...(p.late ? { endedAt: p.timestamp } : {}), ...(prevEnded !== undefined ? { prevEndedAt: new Date(prevEnded).toISOString() } : {}), ...(p.session ? { record: p.session } : {}) }) })).catch(() => undefined);
     // Then its threads with nothing left for him close, once those lines are written (org/thread-settle-run.ts).
     // The turn's own end time (`timestamp`), so a message he sends while this runs belongs to the next turn.
     void import('../org/thread-settle-run.js').then((m) => m.settleAtTurnEnd(p.task!, p.sessionId, p.timestamp)).catch(() => {});

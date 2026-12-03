@@ -160,6 +160,31 @@ describe('the session\'s own thread_update in the same turn (review round 2, S5)
     expect(out.refused).toEqual([expect.objectContaining({ kind: 'yielded', thread: seeds })])
     expect(writeLines(f, out).threads.find((x) => x.id === seeds)!.reply).toBe(OP)
   })
+
+  /** The op wrote `reply` this turn; then the reply's line `line` ended the turn. */
+  const opThenLine = (reply: string, line: (id: string) => string) => {
+    setThreadsKept(true); replyIsCard()
+    let f = twoThreads()
+    const seeds = f.threads[1].id
+    f = updateThread(f, seeds, { state: 'answered', reply }, BY, at(5), { sid: 'lead-session' }).file
+    const out = cardLines(f, readCardTags(line(seeds), { reply: true }).cards, ALL, { sid: 'lead-session', since: at(3) }, undefined, TURN)
+    return { seeds, out, t: writeLines(f, out).threads.find((x) => x.id === seeds)! }
+  }
+
+  it('the line\'s own latest wins over the op\'s first sentence (review round 3, S5)', () => {
+    const { t } = opThenLine(OP, (id) => `Ordered, see above.\n<walnut-card thread="${id}" state="answered" latest="Ordered, ships Friday"/>`)
+    expect(t.latest).toBe('Ordered, ships Friday')
+  })
+
+  it('the op\'s summary is kept whole under the part, never cut to its head or its first sentence (review round 3, S6)', () => {
+    const RES = `Result: Larch Seeds delivers in a week. ${'Details of the order: lot 4471, 12 packs of larch, 3 packs of oak, shipped Friday from the north depot, invoice due in 30 days. '.repeat(6)}FINAL: total 412 EUR.`
+    expect(RES.length).toBeGreaterThan(400)
+    const { t } = opThenLine(RES, (id) => `Done, ordered.\n<walnut-card thread="${id}" state="answered"/>`)
+    // The description stays the part; the op's result is the earlier note the card draws under it, whole.
+    expect(t.replyIs).toBe('reply')
+    expect(t.replyEarlier?.replace(/\s+/g, ' ')).toBe(RES.replace(/\s+/g, ' '))
+    expect(t.replyEarlier).toContain('FINAL: total 412 EUR.')
+  })
 })
 
 describe('the status answer after the turn (review round 1, S1)', () => {

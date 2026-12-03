@@ -6,11 +6,17 @@
  * follow-up's answer must be read; the next Follow up to the same session closed the card with all
  * three marked known). With the switch off the rule is today's. Invented garden data.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 
+// The marks are read only with the switch in force (reads-nothing.ts, review round 3, S3).
+const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
+afterEach(() => inForce(false))
 const TASK = 'garden-lead'
 const T0 = Date.parse('2026-12-03T08:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -24,6 +30,7 @@ const ASKS: Array<[string, string]> = [['Which gates need a latch?', 'The two so
  * with the switch in force (each later message reads nothing, threads-model.ts readsNothingNow).
  */
 function threeAsked(via: 'chat' | 'follow-up', on: boolean): { file: ThreadsFile; id: string; next: string } {
+  inForce(on)
   const one = fileMessage(emptyThreads(TASK), { text: ASKS[0][0], via: 'chat', sid: SID, at: at(0), newThreadId: 'th-gate01' })
   const messages: ThreadMessage[] = ASKS.map(([q, a], i) => ({
     id: `tm-00000000a00${i + 1}`, at: at(i * 3), text: q, via, sid: SID,

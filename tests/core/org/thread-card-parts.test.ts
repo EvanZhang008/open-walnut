@@ -7,12 +7,19 @@
  *  - a holding part is no answer for him (thread-view.ts isInterim): with the reply option no entry,
  *    his message still waiting with the holding words; never news by itself; never acknowledged
  *    (thread-answer-ack.ts), and never the last thing that closes the card.
- * Without the reply option the card reads as before. Seeded as the write side stores it. Invented data.
+ * Without the reply option the card reads as before. Seeded as the write side stores it, with the
+ * switch in force so a follow-up's reading-nothing mark is read (review round 3, S3). Invented data.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch'
 import { cardView, hasThreadNews, sharedAnswers, unreactedAnswers, type ViewThread } from '../../../src/core/org/thread-view'
 import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack'
 
+const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
+beforeEach(() => inForce(true))
+afterEach(() => inForce(false))
 const T0 = Date.UTC(2026, 11, 3, 9, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 type A = { text: string; at: string; part?: boolean; interim?: boolean }
@@ -73,12 +80,12 @@ describe('a holding part is not an answer', () => {
     expect(acked).toMatchObject({ ok: true, last: false })
   })
 
-  it('on a thread the node calls answered, q2\'s holding words are an earlier exchange: not waiting, and q1 is the last to acknowledge (review round 2, M1)', () => {
+  it('on a thread the node calls answered, q2 on holding words still waits, and q1 is not the last to acknowledge (review round 3, M3)', () => {
     const answered = { ...realThenHolding, state: 'answered' }
     const v = cardView(answered, new Set(), { reply: true })
-    expect(v.waiting).toEqual([])
+    expect(v.waiting.map((x) => x.messages[0]!.id)).toEqual(['tm-2'])
     expect(v.entries!.map((e) => e.key)).toEqual(['tm-1'])
-    expect(ackAnswerOn(answered, 'tm-1', at(9))).toMatchObject({ ok: true, last: true })
+    expect(ackAnswerOn(answered, 'tm-1', at(9))).toMatchObject({ ok: true, last: false })
   })
 
   it('without the reply option (switch off): the card reads as today', () => {

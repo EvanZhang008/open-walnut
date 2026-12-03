@@ -81,7 +81,7 @@ import type { ReplyTurn } from '../../core/org/thread-question.js'
 import { fileRefusal } from '../../core/org/thread-one-matter.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
-import { ACK_ANSWERS_MAX, parseAckAnswers } from '../../core/org/thread-answer-ack.js'
+import { ACK_ANSWERS_MAX, ackAtValid, parseAckAnswers } from '../../core/org/thread-answer-ack.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -170,7 +170,11 @@ async function callerTurn(req: Request, task: Task, by: ThreadWriter): Promise<R
   const sid = header(req, 'x-walnut-caller-sid')
   // Only the node's own session: another node's or his own merge stays as it was.
   if (!sid || by !== `task:${task.id}`) return undefined
-  return (await import('../../core/org/reply-card.js')).replyTurnOf(sid, task, Date.now())
+  const { replyTurnOf } = await import('../../core/org/reply-card.js')
+  // threads_reply_is_card: after a restart the turn starts at the session record's read mark (reply-turn-read.ts).
+  const { replyIsCardNow } = await import('../../core/org/reply-is-card-switch.js')
+  const rec = replyIsCardNow() ? await (await import('../../core/session-tracker.js')).getSessionByClaudeId(sid).catch(() => null) : undefined
+  return replyTurnOf(sid, task, Date.now(), rec)
 }
 
 async function writerOf(req: Request): Promise<ThreadWriter> {
@@ -635,9 +639,11 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // Several answers he read, each as his card drew it (core/org/thread-answer-ack.ts; threads_reply_is_card).
   if (b.ack_answers !== undefined) {
     const seen = parseAckAnswers(b.ack_answers)
-    if (!seen) throw new RouteError(400, 'bad_request', `ack_answers must be 1 to ${ACK_ANSWERS_MAX} of his message ids (tm-...), each a string or { "id": "tm-...", "at": "<the answer's time as drawn>" }.`)
+    if (!seen) throw new RouteError(400, 'bad_request', `ack_answers must be 1 to ${ACK_ANSWERS_MAX} items, each { "id": "tm-..." (or "opener", "description"), "at": "<the answer's time as his card drew it>" }.`)
     patch.ack_answers = seen
   }
+  // What he saw goes with his ack of one answer (review round 3, S2); a node's own ack is held to his reaction instead.
+  if (patch.ack_answer !== undefined && by === 'human' && !ackAtValid(patch.ack_answer_at)) throw new RouteError(400, 'bad_request', 'ack_answer needs ack_answer_at: the answer\'s time as his card drew it (ISO).')
   // `pin` is the watch's older name (2026-11-03 to 11-23): a page or a phone from then still sends it.
   const watch = b.watch !== undefined ? b.watch : b.pin
   if (typeof watch === 'boolean') patch.watch = watch

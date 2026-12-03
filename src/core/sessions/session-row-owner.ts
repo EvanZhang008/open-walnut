@@ -65,6 +65,8 @@ export const SESSION_FIELD_OWNER = {
   overviewAt: L,
   // The turn ends the leader's turn-complete hook notes (sessions/turn-ends.ts persistTurnEnd).
   turnEnds: L,
+  // What the last ended turn read of his messages (org/reply-turn-read.ts keepReadMark), threads_reply_is_card.
+  threadsReadAt: L,
 } as const satisfies Record<keyof SessionRecord, SessionFieldOwner>
 
 export type LeaderSessionField = { [K in keyof typeof SESSION_FIELD_OWNER]: typeof SESSION_FIELD_OWNER[K] extends 'leader' ? K : never }[keyof typeof SESSION_FIELD_OWNER]

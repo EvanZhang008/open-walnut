@@ -2,6 +2,7 @@
  * An Org node's Threads (GET /api/v1/tasks/:id/threads), kept current by `org-threads:changed`
  * and re-read on reconnect. Writes made here show at once and are undone when the server refuses.
  */
+import './reads-nothing-switch';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { fetchOrgThreads, patchOrgThread, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
 import { useEvent } from '@/hooks/useWebSocket';

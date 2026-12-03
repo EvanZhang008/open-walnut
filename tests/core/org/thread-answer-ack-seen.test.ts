@@ -2,12 +2,20 @@
  * "Acknowledge" reads only what he saw (threads_reply_is_card, review round 2, S1 and S4): the card
  * sends the entries it drew, each with the answer's time as drawn; an answer filed since stays on the
  * card, one filed in place of the drawn one is refused as changed, and one reply to several of his
- * messages is one entry, read by one Acknowledge. Invented data.
+ * messages is one entry, read by one Acknowledge. A follow-up's reading-nothing mark is read only
+ * with the switch in force (review round 3, S3), so these run with it on. Every item carries the
+ * time drawn (round 3, S2). Invented data.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch'
 import { ackAnswerOn, ackAnswersOn, ackSeenOf, parseAckAnswers } from '../../../src/core/org/thread-answer-ack'
 import { cardView, type ViewThread } from '../../../src/core/org/thread-view'
 
+const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
+beforeEach(() => inForce(true))
+afterEach(() => inForce(false))
 const T0 = Date.UTC(2026, 11, 3, 9, 0)
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 type A = { text: string; at: string; part?: boolean; interim?: boolean }
@@ -54,6 +62,13 @@ describe('Acknowledge all reads only the entries drawn', () => {
   })
 })
 
+describe('with the switch off a stored reading-nothing mark is not read (round 3, S3)', () => {
+  it('his follow-up reads the answer above it again: only the last is an entry', () => {
+    inForce(false)
+    expect(entries(twoAnswered).map((e) => e.ackId)).toEqual(['tm-b2'])
+  })
+})
+
 describe('one reply to several of his messages is one entry (S4)', () => {
   const ONE = 'Two metres deep, a 1 mm liner, and a 2000 l/h pump.'
   it('three questions and one part: one entry, his three messages in it, one Acknowledge reads all three', () => {
@@ -74,8 +89,12 @@ describe('one reply to several of his messages is one entry (S4)', () => {
 })
 
 describe('the HTTP shape', () => {
-  it('ack_answers: tm- ids or { id, at }, node entries by kind; anything else is refused', () => {
-    expect(parseAckAnswers(['tm-aaaaaa', { id: 'tm-bbbbbb', at: at(3) }, { id: 'description', at: at(8) }])).toEqual([{ id: 'tm-aaaaaa' }, { id: 'tm-bbbbbb', at: at(3) }, { id: 'description', at: at(8) }])
+  it('ack_answers: { id, at } items only, node entries by kind; a bare id or an item with no time is refused (round 3, S2)', () => {
+    expect(parseAckAnswers([{ id: 'tm-bbbbbb', at: at(3) }, { id: 'description', at: at(8) }, { id: 'opener', at: '' }])).toEqual([{ id: 'tm-bbbbbb', at: at(3) }, { id: 'description', at: at(8) }, { id: 'opener', at: '' }])
+    expect(parseAckAnswers(['tm-aaaaaa'])).toBeNull()
+    expect(parseAckAnswers([{ id: 'tm-bbbbbb', at: at(3) }, 'tm-aaaaaa'])).toBeNull()
+    expect(parseAckAnswers([{ id: 'tm-aaaaaa' }])).toBeNull()
+    expect(parseAckAnswers([{ id: 'tm-aaaaaa', at: '' }])).toBeNull()
     expect(parseAckAnswers([])).toBeNull()
     expect(parseAckAnswers('tm-aaaaaa')).toBeNull()
     expect(parseAckAnswers([{ id: 'th-aaaaaa' }])).toBeNull()
@@ -84,7 +103,9 @@ describe('the HTTP shape', () => {
 
   it('ack_answer with ack_answer_at, and ack_answers, read as one list', () => {
     expect(ackSeenOf({ ack_answer: 'tm-aaaaaa', ack_answer_at: at(1) })).toEqual([{ id: 'tm-aaaaaa', at: at(1) }])
-    expect(ackSeenOf({ ack_answers: ['tm-aaaaaa'] })).toEqual([{ id: 'tm-aaaaaa' }])
+    expect(ackSeenOf({ ack_answers: [{ id: 'tm-aaaaaa', at: at(2) }] })).toEqual([{ id: 'tm-aaaaaa', at: at(2) }])
+    // A node's own ack_answer may leave the time out: it is held to his reaction since instead.
+    expect(ackSeenOf({ ack_answer: 'tm-aaaaaa' })).toEqual([{ id: 'tm-aaaaaa' }])
     expect(ackSeenOf({})).toBeNull()
   })
 })

@@ -257,7 +257,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // A merge inside the task's own Threads is tried on a copy; one across its tree is judged where it is written.
     if (c.merge && file.threads.some((t) => t.id === c.merge)) {
       // This reply answers his question on the thread it merges (thread-question.ts questionAnswered).
-      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), { replyTurn: replyTurnOf(sid, task, nowMs), ...(c.words ? { userWords: c.words } : {}) }); } catch (err) {
+      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), { replyTurn: replyTurnOf(sid, task, nowMs, rec), ...(c.words ? { userWords: c.words } : {}) }); } catch (err) {
         // threads_join_later: a join refused only because its target waits on his decision is kept now, whatever the reply becomes, and told as kept.
         const kept = await (await import('./threads-store.js')).rememberRefusedJoin(taskId, err).catch(() => null);
         things.push({ key: `merge:${c.thread}:${c.merge}`, kind: 'merge', thread: c.thread, line: CARD_STOP_LINES.merge(c.thread, kept ?? errorText(err)) });

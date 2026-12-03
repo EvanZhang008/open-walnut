@@ -40,7 +40,7 @@ const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', lette
  * time the card drew, so an answer filed in its place since is refused, never read unseen
  * (core/org/thread-answer-ack.ts ackAnswersOn).
  */
-export const ackSeenOfEntry = (e: Pick<CardEntry, 'ackId' | 'kind' | 'at'>): { id: string; at?: string } => ({ id: e.ackId ?? e.kind, ...(e.at ? { at: e.at } : {}) });
+export const ackSeenOfEntry = (e: Pick<CardEntry, 'ackId' | 'kind' | 'at'>): { id: string; at: string } => ({ id: e.ackId ?? e.kind, at: e.at });
 
 export const fromLabel = (o: { from: string; ref?: string }): string => `${FROM_LABEL[o.from] ?? FROM_LABEL.node}${o.ref ? `: ${o.ref}` : ''}`;
 

@@ -1,9 +1,10 @@
 /**
- * Holding words under a question of his (threads_reply_is_card, review round 2): a later answer is
- * filed under the question it answers and never under an older held one it does not (M1); with no
- * turn start known a part goes under his newest message at most (M2); holding words are no answer
- * while the node still works on the thread (M3); with the switch off the answered check reads his
- * messages as main does (M4). Invented garden data.
+ * Holding words under a question of his (threads_reply_is_card, review rounds 2 and 3): a later
+ * answer is filed under the question it answers and never under an older held one while a newer
+ * question waits (M1); with no turn start known a part goes under his newest message at most (M2);
+ * holding words are no answer, whatever the thread's state (M3, round 3); with the switch off the
+ * answered check reads his messages as main does (M4). Invented garden data. The round-3 cases
+ * (the window, the restart, the held groups, the answered card) are in held-question-owed.test.ts.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
@@ -11,7 +12,7 @@ import { turnMessages } from '../../../src/core/org/reply-part.js'
 import { replyTurnOf } from '../../../src/core/org/reply-card.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { cardView, threadOverdue } from '../../../src/core/org/thread-view.js'
+import { cardView } from '../../../src/core/org/thread-view.js'
 import { heldOpen, mayFillHeld, waitsForAnswer } from '../../../src/core/org/thread-answer-facts.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
@@ -58,13 +59,13 @@ describe('M1: a later answer never lands under an older held question it does no
     expect(q1.answer?.interim).toBeUndefined()
   })
 
-  it('a turn that names q1 among the messages it answered fills it, even beside a newer q2', () => {
+  it('a write that names q1 beside a newer q2 still waiting files under q2 only: the rule reads the thread, not the caller\'s set (round 3, M1)', () => {
     const { f, id } = held()
     const g = fileMessage(f, { text: 'and the gate colour?', via: 'chat', sid: 'S1', threadId: id, at: at(5) }).file
     const [q1, q2] = thread(g, id).messages
     const answer = { text: 'Fence 1.2 metres; gate green.', at: at(7), part: true as const }
     const r = setAnswers(g, new Map([[q1.id, answer], [q2.id, answer]])).file
-    expect(thread(r, id).messages.map((m) => m.answer?.text)).toEqual([answer.text, answer.text])
+    expect(thread(r, id).messages.map((m) => m.answer?.text)).toEqual([HOLD, answer.text])
   })
 
   it('a thread_update summary does not fill q1 while a newer message of his still waits', () => {
@@ -80,23 +81,6 @@ describe('M1: a later answer never lands under an older held question it does no
     expect(thread(r, id).messages[0].answer?.text).toBe('The fence is 1.2 metres.')
   })
 
-  it('on a thread the node calls answered a held question is an earlier exchange: not waiting, not overdue, no interim in thread_get', () => {
-    const { f, id } = held()
-    const g = fileMessage(f, { text: 'what colour should the gate be?', via: 'chat', sid: 'S1', threadId: id, at: at(5) }).file
-    const parts = fileParts(g, `Green.\n<walnut-card thread="${id}" state="answered"/>`, { after: at(3), upTo: at(6) })
-    // The line's state, as the turn's end writes it (applyThreadLines).
-    const r = updateThread(parts, id, { state: 'answered' }, BY, at(6), undefined, { line: true }).file
-    const t = thread(r, id)
-    expect(t.state).toBe('answered')
-    expect(heldOpen(t, t.messages[0])).toBe(false)
-    const v = cardView(t, new Set(), { reply: true })
-    expect(v.waiting.flatMap((x) => x.messages.map((m) => m.id))).not.toContain(t.messages[0].id)
-    expect((v.entries ?? []).flatMap((e) => e.exchange?.messages.map((m) => m.id) ?? [])).not.toContain(t.messages[0].id)
-    expect(threadOverdue(t, Date.parse(at(60 * 24 * 3)))?.holding).toBeFalsy()
-    const read = threadRead(t as never) as { messages_shown: Array<{ id: string; answer?: { interim?: boolean } }> }
-    expect(read.messages_shown.find((m) => m.id === t.messages[0].id)?.answer?.interim).toBeUndefined()
-  })
-
   it('while the node works on it the held question waits and thread_get says interim', () => {
     const { f, id } = held()
     const t = thread(f, id)
@@ -106,21 +90,31 @@ describe('M1: a later answer never lands under an older held question it does no
     expect(read.messages_shown[0].answer?.interim).toBe(true)
   })
 
-  it('mayFillHeld: the one rule', () => {
-    const t = { messages: [{ id: 'tm-a1', at: at(1) }, { id: 'tm-b2', at: at(5) }] }
-    expect(mayFillHeld(t, t.messages[0], new Set())).toBe(true)
-    expect(mayFillHeld(t, t.messages[0], new Set(['tm-b2']))).toBe(false)
-    expect(mayFillHeld(t, t.messages[0], new Set(['tm-a1', 'tm-b2']))).toBe(true)
+  it('mayFillHeld: the one rule, read from the thread alone', () => {
+    const hold = { text: HOLD, at: at(2), part: true, interim: true }
+    const q1 = { id: 'tm-a1', at: at(1), text: 'how tall?', answer: hold }
+    // Nothing newer: the result fills it.
+    expect(mayFillHeld({ messages: [q1] }, q1)).toBe(true)
+    // A newer question with no answer, or one held by other words: it waits, so q1 is not filled.
+    expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'which gate?' }] }, q1)).toBe(false)
+    expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'which gate?', answer: { ...hold, at: at(6), text: 'Checking the gate.' } }] }, q1)).toBe(false)
+    // Held by the same words (one part held both), answered, a plain reaction or a letter's: not in the way.
+    expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(1.5), text: 'and the posts?', answer: hold }] }, q1)).toBe(true)
+    expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'which gate?', answer: { text: 'Green.', at: at(6), part: true } }] }, q1)).toBe(true)
+    expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'ok, thanks' }] }, q1)).toBe(true)
+    expect(mayFillHeld({ messages: [q1, { id: 'tm-b2', at: at(5), text: 'a note', via: 'letter' }] }, q1)).toBe(true)
+    // The rule takes no set a caller could leave empty.
+    expect(mayFillHeld.length).toBe(2)
   })
 })
 
 describe('M2: with the turn start unknown, the part goes under his newest message at most', () => {
-  it("a restart where the stored report names another session: the session record's last turn end is the start", () => {
-    const report = { session_id: 'S-other', turn_ended_at: at(30) } as never
-    expect(replyTurnOf('S-restarted', { status_report: report }, Date.parse(at(50)), at(40)).after).toBe(at(40))
-    // This session's own report still wins, and with neither the start stays unknown.
-    expect(replyTurnOf('S-own', { status_report: { session_id: 'S-own', turn_ended_at: at(45) } as never }, Date.parse(at(50)), at(40)).after).toBe(at(45))
-    expect(replyTurnOf('S-new', { status_report: report }, Date.parse(at(50))).after).toBeUndefined()
+  it("after a restart the start is the session record's read mark, never a turn's end; with none it stays unknown (round 3, M1)", () => {
+    inForce(true)
+    const report = { session_id: 'S-own', turn_ended_at: at(45) } as never
+    expect(replyTurnOf('S-own', { status_report: report }, Date.parse(at(50)), { threadsReadAt: at(40) }).after).toBe(at(40))
+    expect(replyTurnOf('S-own', { status_report: report }, Date.parse(at(50))).after).toBeUndefined()
+    expect(replyTurnOf('S-own', {}, Date.parse(at(50)), { threadsReadAt: 'not a time' }).after).toBeUndefined()
   })
 
   it('repro C: q1 answered long ago by a description only never takes the answer meant for q2', () => {
@@ -159,7 +153,7 @@ describe('M2: with the turn start unknown, the part goes under his newest messag
   })
 })
 
-describe('M3: holding words are no answer while the node still works on the thread', () => {
+describe('M3: holding words are no answer, whatever the thread\'s state', () => {
   it('his question with only holding words is still open (hisWordOpen), and waitsOnHim keeps the card after his thanks', () => {
     const { f, id } = held()
     expect(hisWordOpen(thread(f, id))).toBe(true)
@@ -173,10 +167,11 @@ describe('M3: holding words are no answer while the node still works on the thre
     expect(hisWordOpen(thread(r, id))).toBe(false)
   })
 
-  it('waitsForAnswer: none, or a held one on an owing thread', () => {
+  it('waitsForAnswer: none, or a held one, whatever the state (round 3, M3)', () => {
     expect(waitsForAnswer({ state: 'working' }, {})).toBe(true)
     expect(waitsForAnswer({ state: 'working' }, { answer: { part: true, interim: true } })).toBe(true)
-    expect(waitsForAnswer({ state: 'answered' }, { answer: { part: true, interim: true } })).toBe(false)
+    expect(waitsForAnswer({ state: 'answered' }, { answer: { part: true, interim: true } })).toBe(true)
+    expect(heldOpen({ state: 'answered' }, { answer: { part: true, interim: true } })).toBe(true)
     expect(waitsForAnswer({ state: 'working' }, { answer: { part: true } })).toBe(false)
   })
 

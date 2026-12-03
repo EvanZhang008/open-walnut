@@ -45,14 +45,14 @@ export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
  * A word of his after the node's last answer on `t`, other than a bare ok or thanks. An answer is
  * one the node gave him (its chat reply on his message, a summary it wrote itself), never a status
  * line's routine summary (`lineReplyAt` equal to `replyAt`), which rewrites the card each turn
- * whatever he asked, nor holding words while the node still works on it (heldOpen). A card a line's words went above an unread result (thread-words-over.ts) is
+ * whatever he asked, nor holding words (heldOpen), which leave his question open whatever the state. A card a line's words went above an unread result (thread-words-over.ts) is
  * read by that result: its own time, when it was the node's own answer.
  */
 export function hisWordOpen(t: OrgThread): boolean {
   const own = ownResult(t)?.at;
-  // Holding words on a thread the node still works on are no answer (thread-answer-facts.ts heldOpen).
+  // Holding words are no answer, whatever the state (thread-answer-facts.ts heldOpen): his question is still open.
   const answered = [own, ...t.messages.map((m) => (heldOpen(t, m) ? undefined : m.answer?.at))].filter((v): v is string => !!v).sort().pop() ?? '';
-  return t.messages.some((m) => m.at > answered && !isPlainReaction(m.text));
+  return t.messages.some((m) => heldOpen(t, m) || (m.at > answered && !isPlainReaction(m.text)));
 }
 
 /**

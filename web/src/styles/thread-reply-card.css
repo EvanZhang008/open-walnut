@@ -50,7 +50,8 @@
 }
 
 /* The result the reply replaced while he had not seen it: quiet type under the box, outside it,
-   never cut (at most 400 characters), so Show all never hides it and opening the box moves it not. */
+   never cut (an earlier part's head, or a summary only the card held whole: core/org/reply-earlier.ts),
+   so Show all never hides it and opening the box moves it not. */
 .org-thread-earlier { font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-secondary); overflow-wrap: anywhere; min-width: 0; }
 .org-thread-earlier p { margin: 0; }
 .org-thread-earlier strong { color: var(--fg-secondary); font-weight: 600; }

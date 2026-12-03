@@ -16,9 +16,11 @@
  * A line that holds the work (working, waiting) gives a holding part (ThreadAnswer.interim): his
  * question is still waiting, so the thread's next part takes its place under it, with every message
  * of his it answered since, as one exchange (2026-12-03: "on it" then the result in a later turn
- * read as q1 → "on it", then an update). A summary that answers the thread replaces it too
- * (threads-model.ts updateThread); the chat's whole reply never does. A line in answered, done or
- * needs gives the real answer, which nothing replaces.
+ * read as q1 → "on it", then an update), but only while no newer message of his there still waits
+ * (thread-answer-facts.ts mayFillHeld, read from the thread: review round 3, M1), and of questions
+ * held in different turns only the newest group (S1). A summary that answers the thread replaces it
+ * too (threads-model.ts updateThread); the chat's whole reply never does. A line in answered, done
+ * or needs gives the real answer, which nothing replaces.
  *
  * Only open threads that are here: a merge line moves its thread, a close line closes it, and a
  * closed thread is never opened again by an answer filed late.
@@ -54,9 +56,9 @@ export function partAnswers(
     const t = file.threads.find((x) => x.id === c.thread);
     if (!text || !t || t.closed || t.movedTo) continue;
     // His messages this turn answered, and every earlier one whose holding words these may fill
-    // (mayFillHeld: never when the turn answered a newer message of his): one exchange.
+    // (mayFillHeld: never while a newer message of his there still waits, whatever this turn's window held): one exchange.
     const now = new Set(turnMessages(t, turn, (m) => saw(t, m)).filter((m) => !isInterim(m)).map((m) => m.id));
-    const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m, now))).map((m) => m.id);
+    const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m))).map((m) => m.id);
     if (!messages.length) continue;
     done.add(t.id);
     const kept = text.slice(0, cutEnd(text, REPLY_PART_MAX));

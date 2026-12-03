@@ -139,15 +139,37 @@ describe('every answer filed under a message goes through the rule that keeps a 
     expect(probe('const { answer: _gone, ...rest } = m;')).toBe(false)
   })
 
-  it('every write that may fill a holding answer asks mayFillHeld, the one rule (M1)', () => {
-    const fills = SRC.flatMap((f) => [...bare(f).matchAll(/\bfillsHeld:\s*([^,}]*)/g)].map((m) => ({ f, v: m[1] })))
-    expect(fills.length).toBeGreaterThan(0)
+  /**
+   * Every `fillsHeld` an object gives, however it is spelled: a key with a value, the shorthand, or a
+   * key whose value is a variable built elsewhere (review round 3, S7). Each must ask mayFillHeld
+   * right there, so no write fills a holding answer from a set or a flag the rule never saw.
+   */
+  const fillsHeldIn = (src: string): string[] => [...src.matchAll(/(?<=[{,]\s*)fillsHeld\b\s*(:\s*([^,}]*))?(?=[,}\s])/g)].map((m) => (m[2] ?? '<shorthand>').trim())
+  it('every write that may fill a holding answer asks mayFillHeld there, the one rule (M1)', () => {
+    // Read with strings kept: a template literal in a long file can blank the code after it in bare().
+    const fills = SRC.flatMap((f) => fillsHeldIn(code(f)).map((v) => ({ f, v })))
+    expect([...new Set(fills.map((x) => x.f))].sort()).toEqual(['src/core/org/thread-answer-write.ts', 'src/core/org/threads-model.ts'])
     for (const x of fills) expect(`${x.f}: ${x.v}`).toMatch(/mayFillHeld\(/)
     // A holding answer gives way only to a write that may fill it.
     expect(code('src/core/org/thread-answer-write.ts')).toMatch(/was\.part \? !!was\.interim && !!opts\.fillsHeld && /)
     // The two selectors that take a held message as a target ask it too.
-    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/isInterim\(m\) && mayFillHeld\(t, m, now\)/)
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/heldOpen\(t, m\) && mayFillHeld\(t, m, questions\)/)
+    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/isInterim\(m\) && mayFillHeld\(t, m\)/)
+    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/heldOpen\(t, m\) && mayFillHeld\(t, m\)/)
+  })
+
+  it('the scan sees a fillsHeld however it is written', () => {
+    expect(fillsHeldIn('f(m, a, { replace: true, fillsHeld: mayFillHeld(t, m) })')).toEqual([expect.stringMatching(/^mayFillHeld\(/)])
+    expect(fillsHeldIn('f(m, a, { fillsHeld })')).toEqual(['<shorthand>'])
+    expect(fillsHeldIn('f(m, a, { ...opts, fillsHeld: may })')).toEqual(['may'])
+    expect(fillsHeldIn('f(m, a, {\n  fillsHeld,\n  replace: true })')).toEqual(['<shorthand>'])
+  })
+
+  it('mayFillHeld reads the thread itself: two arguments at every call, none a set a caller builds (round 3, M1)', () => {
+    expect(code('src/core/org/thread-answer-facts.ts')).toMatch(/export function mayFillHeld\(t: [^,]+, held: HisMessage\): boolean/)
+    const calls = SRC.flatMap((f) => [...code(f).matchAll(/\bmayFillHeld\(([^()]*)\)/g)].map((m) => ({ f, args: m[1] })))
+      .filter((c) => !/^t: /.test(c.args))
+    expect(calls.length).toBeGreaterThanOrEqual(4)
+    for (const c of calls) expect(`${c.f}: ${c.args}`).toMatch(/: \w+, \w+$/)
   })
 
   it('the rule: a part goes over a whole reply, a real part is never replaced, a holding one gives way to a part or a replace only; the read cut keeps the marks', () => {
@@ -155,9 +177,9 @@ describe('every answer filed under a message goes through the rule that keeps a 
     // A summary that answers the thread goes under the holding answers only, through the rule.
     expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(isInterim\(m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: mayFillHeld\(/)
     // The answered check reads a holding answer as still waiting, and never goes over a real part.
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| \(heldOpen\(t, m\) && mayFillHeld\(t, m, questions\)\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
+    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| \(heldOpen\(t, m\) && mayFillHeld\(t, m\)\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
     // The turn's end files a part under the messages a holding part answered too.
-    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m, now\)\)/)
+    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\)\)/)
     expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.m\.answer, /)
   })
 

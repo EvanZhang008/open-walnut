@@ -112,7 +112,39 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
   it('the node-wide receipt skips a message filed as reading nothing', () => {
     const model = code('src/core/org/thread-reacted.ts')
     expect(/export function reactedSince\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(model)![1]).toMatch(/lastReactionAt\(file\)/)
-    expect(/export function lastReactionAt\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(model)![1]).toMatch(/m\.readsNothing !== true/)
+    expect(/export function lastReactionAt\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(model)![1]).toMatch(/!readsNothing\(m\)/)
+  })
+
+  /**
+   * The mark is read only while threads_reply_is_card is in force (review round 3, S3): every read of
+   * it goes through reads-nothing.ts readsNothing, found from the source (a property read of
+   * `.readsNothing` that is not its write), so data written with the switch on reads as today once
+   * it is off. Only the helper itself and the store's shape check read the field raw.
+   */
+  const RAW_MARK: Record<string, string> = {
+    'src/core/org/reads-nothing.ts > readsNothing': 'the helper: the mark, and the switch in force',
+    'src/core/org/threads-model.ts > normalizeMessage': 'the stored shape: anything but `true` is dropped, whatever the switch (the mark is kept for when it is on again)',
+  }
+  it('every read of the reading-nothing mark asks the switch-gated helper', () => {
+    const raw: string[] = []
+    for (const f of [...walk('src'), ...walk('web/src')]) {
+      const lines = code(f).split('\n')
+      lines.forEach((line, i) => {
+        for (const m of line.matchAll(/\.readsNothing\b(?!\s*=(?!=))/g)) {
+          if (m.index === undefined) continue
+          let fn = '(top level)'
+          for (let j = i; j >= 0; j--) {
+            const d = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/.exec(lines[j]!)
+            if (d) { fn = d[1] ?? d[2]!; break }
+          }
+          raw.push(`${f} > ${fn}`)
+        }
+      })
+    }
+    expect([...new Set(raw)].sort()).toEqual(Object.keys(RAW_MARK).sort())
+    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return m\.readsNothing === true && inForce\(\);/)
+    // The server hands its switch in where the switch is defined.
+    expect(code('src/core/org/reply-is-card-switch.ts')).toMatch(/setReadsNothingRead\(replyIsCardNow\)/)
   })
 
   it('every caller of readsWhatCameBefore is a receipt reader, listed with why', () => {

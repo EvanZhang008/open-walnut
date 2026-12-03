@@ -11,6 +11,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { oneMatterNow, oneMatterOn } from './one-matter-switch.js';
 import { descriptionOf, replyIsCardWith, type Described } from './thread-reply-view.js';
+import { setReadsNothingRead } from './reads-nothing.js';
 
 const flag = experimentCache('threads_reply_is_card');
 /** The experiment as last read (sessions/prompt-inputs.ts and user-status-sync.ts set it). */
@@ -26,6 +27,8 @@ export const readReplyIsCardOwn = flag.on;
  * replyIsCardWith, the one rule the web asks too (replyIsCardIn).
  */
 export const replyIsCardNow = (): boolean => replyIsCardWith((id) => (id === 'threads_reply_is_card' ? flag.now() : id === 'threads_reply_tag' ? replyTagNow() : oneMatterNow()));
+// A message filed as reading nothing reads so only while this is in force (reads-nothing.ts).
+setReadsNothingRead(replyIsCardNow);
 /**
  * A thread's description for a compare (the line pipeline, the op's line): the reply's part whole
  * while the switch is in force (thread-reply-view.ts descriptionOf), else `reply` and nothing else,

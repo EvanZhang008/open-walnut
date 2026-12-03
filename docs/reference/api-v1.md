@@ -1869,23 +1869,30 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   receipt for the answers, first post or summary before it. An answer may carry `part: true` (the
   node's words in its chat reply for this thread, never "one reply to this and another thread")
   and, beside it, `interim: true`: holding words from a line still at work, not the answer. His
-  message with only holding words still waits for its answer while the thread's `state` is `new`,
-  `working` or `pending`; on an `answered` thread they are an earlier exchange (no Acknowledge of
-  their own). An older client reads all of these as unknown fields and shows the words as an answer.
+  message with only holding words still waits for its answer whatever the thread's `state`
+  (an `answered` card included: it keeps its waiting row and its overdue line, and never reads as
+  finished), with no Acknowledge of its own. An older client reads all of these as unknown fields
+  and shows the words as an answer.
 - `PATCH /api/v1/tasks/:id/threads/:thread` reads an answer (additive, 2026-12-03, experiment
   `threads_reply_is_card`): `ack_answer: "tm-..."` (his message whose answer he read; its whole
-  exchange leaves the card), with `ack_answer_at: "<iso>"`, the answer's time as the card drew it,
-  and `ack_answers: ["tm-...", { "id": "tm-...", "at": "<iso>" }, { "id": "description", "at":
-  "<iso>" }, ...]` (1 to 50), exactly the entries the card drew ("Acknowledge all"; `"opener"` and
-  `"description"` name the node's own entries by kind, with the time drawn). Exactly those are
-  read; when nothing else is left on an `answered` card it closes as acknowledged, as `close:
-  "acked"` does. An answer filed in place of the one drawn is refused (`409 thread_changed`; in
-  `ack_answers` it is skipped and stays on the card, the rest are read), as are a message with no
-  answer or only holding words (`409 no_answer`), one already read (`409 already_read`) and an id
-  not on the thread (`404 no_message`); `ack_answers` is refused only when none could be read. A
-  node's own call needs his reaction since, as `known` does (`409 not_reacted`). A malformed list
-  answers `400 bad_request`. An older server ignores `ack_answer_at`, and answers `ack_answers` sent
-  alone with `400 bad_request` (nothing to change): a client falls back to `close: "acked"` there.
+  exchange leaves the card) with `ack_answer_at: "<iso>"`, the answer's time as the card drew it,
+  required from him (`400 bad_request` without it; a node's own call may leave it out and is held
+  to his reaction since, as `known` is, `409 not_reacted`); and `ack_answers: [{ "id": "tm-...",
+  "at": "<iso>" }, { "id": "description", "at": "<iso>" }, ...]` (1 to 50), exactly the entries
+  the card drew ("Acknowledge all"; `"opener"` and `"description"` name the node's own entries by
+  kind, with the time drawn, `""` for one drawn with no time). Every item is `{ id, at }`: a bare
+  `"tm-..."` string or an item with no `at` answers `400 bad_request`. Exactly those are read; when
+  nothing else is left on an `answered` card it closes as acknowledged, as `close: "acked"` does,
+  unless a message of his there holds only holding words: then the card stays open with that
+  question still waiting. An answer filed in place of the one drawn is refused (`409
+  thread_changed`; in `ack_answers` it is skipped and stays on the card, the rest are read), as are
+  a message with no answer or only holding words (`409 no_answer`), one already read (`409
+  already_read`) and an id not on the thread (`404 no_message`); `ack_answers` is refused only when
+  none could be read. An older server ignores `ack_answer_at`, and answers `ack_answers` sent alone
+  with `400 bad_request` (nothing to change): a client falls back to `close: "acked"` there.
+  His `close: "acked"` on a card with a question on holding words (the switch on) reads the answers
+  the card draws and leaves it open, the question still waiting (`409 no_answer` when it draws no
+  answer to read); he closes it himself with `close: "dropped"`.
 - `GET /api/v1/tasks/:id/threads/:thread` → `200 { task_id, thread }`: one thread whole (a
   Conversation opened after a cut read); `404 no_thread`.
   Additive, 2026-11-27: a thread carries `was`, the ids of the threads merged into it (newest

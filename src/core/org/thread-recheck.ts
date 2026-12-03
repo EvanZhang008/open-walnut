@@ -21,7 +21,8 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { agoWords } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
-import { REPLY_DUE_MS, hasUnseenAnswer, sharedAnswers, threadDeadline, threadOverdue, type ThreadOverdue } from './thread-view.js';
+import { REPLY_DUE_MS, hasUnseenAnswer, isInterim, sharedAnswers, threadDeadline, threadOverdue, type ThreadOverdue } from './thread-view.js';
+import { cutEnd } from '../text-cut.js';
 import { hisLastAt } from './thread-reply-standing.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -132,6 +133,11 @@ export function nodeCarriesOn(
 
 function q(s: string): string { return JSON.stringify(s); }
 
+/** How much of a held question the reminder quotes, and how many of them. */
+const HELD_WORDS_MAX = 160;
+const HELD_LISTED = 3;
+const cutWords = (s: string, max: number): string => (s.length > max ? `${s.slice(0, cutEnd(s, max - 1))}\u2026` : s);
+
 /**
  * The note: each thread, what is wrong with it, and what the node does about it. His message with no
  * reply is aged from when he wrote it (`hisAt`), never from the node's last write on the thread. Pure.
@@ -145,7 +151,12 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number): str
     }
     // Walnut keeps the threads from the status answer (threads-kept.ts): the line is the write.
     // threads_reply_is_card: his question holds only the node's holding words ("on it"): it still waits for its answer.
-    if (o.holding) return `- ${t.id} ${q(t.title)}: his question has only your holding words so far (state ${t.state}, nothing new since ${ago}). Give him its result now: the reply with its line, answered with the result (waiting if a team has it).`;
+    // By its own words (review round 3, M3): on a card already answered it is not the result he read.
+    if (o.holding) {
+      const held = t.messages.filter(isInterim).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
+      const asked = held.length > 1 ? `his questions ${held.slice(-HELD_LISTED).join(', ')} have` : `his question ${held[0] ?? q(t.title)} has`;
+      return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). Give him the answer to it now: the reply with its line, answered with the result (waiting if a team has it).`;
+    }
     if (threadsKeptNow()) {
       return o.unanswered
         ? `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (in ${STATUS_QUESTION}) sets its summary and state (waiting if a team has it); a decision for him is thread_update into needs.`

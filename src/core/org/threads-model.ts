@@ -63,6 +63,8 @@ import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { ACK_PLACES, hasThreadNews, readAfter, readsWhatCameBefore, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { readsNothing } from './reads-nothing.js';
+import { readsAsPlainReaction } from './plain-reaction.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { ackAnswersOn, ackSeenOf, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt } from './thread-reply-standing.js';
@@ -1045,14 +1047,14 @@ function closedByHimJustNow(t: OrgThread, at: string, within: number): boolean {
 
 /**
  * His message reads nothing before it (`readsNothing`): threads_reply_is_card in force, as last read
- * (reply-is-card-switch.ts), and it is not a plain reaction (thread-question.ts isPlainReaction: his
- * "ok, thanks" still reads the answer). A follow-up is another question, never his receipt for the
+ * (reply-is-card-switch.ts), and it is not a plain reaction (plain-reaction.ts readsAsPlainReaction:
+ * his "ok, thanks" or "looks good, thanks" still reads the answer; review round 3, S4). A follow-up is another question, never his receipt for the
  * answers before it (2026-12-03, the user, paraphrased: every follow-up's answer must be read, not
  * only the last; q1, q2, q3 typed apart show a1, a2, a3, each to acknowledge or act on). His answer
  * to a decision waiting on him (`into` in needs) is not marked: he answers what he read, as before.
  */
 export function readsNothingNow(text: string, into?: Pick<OrgThread, 'state'>): boolean {
-  return replyIsCardNow() && !isPlainReaction(text) && into?.state !== 'needs';
+  return replyIsCardNow() && !readsAsPlainReaction(text) && into?.state !== 'needs';
 }
 
 /** File one message of the user's. Never throws on a missing thread: the message is never lost. */
@@ -1111,7 +1113,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // His answer ends its needs, and its options with it (a choice clicked is filed as his words).
     const { snoozed: _s, closed: _c, options: _o, ...rest } = target;
     // A message that reads nothing writes no receipt on what came before it (readsNothingNow); the rest stays.
-    const reacted = message.readsNothing ? rest : recordReaction(rest, input.at);
+    const reacted = readsNothing(message) ? rest : recordReaction(rest, input.at);
     const next: OrgThread = {
       ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human',
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
@@ -1204,8 +1206,8 @@ export interface ThreadPatch {
   ack_answer?: string;
   /** The answer's time as his card drew it, with ack_answer: an answer filed in its place since is refused as stale. */
   ack_answer_at?: string;
-  /** Several answers he read (tm-... or { id, at }): exactly these leave his card ("Acknowledge all"). */
-  ack_answers?: Array<AckSeen | string>;
+  /** Several answers he read, each { id, at } as his card drew it: exactly these leave his card ("Acknowledge all"). */
+  ack_answers?: AckSeen[];
   /** Put it aside until this time: an ISO datetime or a duration from now ("4h", "3d"); "" takes the snooze off. */
   snooze?: string;
   /** true lists it in his Watching group (it stays in its own group too), false ends the watch (a node never ends one of his). */
@@ -1360,6 +1362,9 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   // His quoted words close it, unless his words since were read as not being about this thread:
   // then only words that ask for a close do (thread-seen-check.ts closeAsked), never a thanks for another answer.
   if (closeAskOf(t, words) && (!unseen?.has(t.id) || closeAsked === true)) return;
+  // threads_reply_is_card: a question of his on holding words is owed whatever the state (review round 3, M3).
+  const held = t.messages.find(isInterim);
+  if (held) throw new ThreadError('no_answer', 409, `Thread ${t.id}: his question ${JSON.stringify(clip(held.text, 120))} has only your holding words so far: give him its answer (the reply with its line) before this closes, or close on his own words asking for it (user_words).`);
   const lastIdx = t.messages.length - 1;
   const last = t.messages[lastIdx];
   // His Acknowledge kept it pending while its work ran (thread-ack.ts): his reaction to all said before it, until either wrote again.
@@ -1662,9 +1667,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // instead); a line's part is filed by its own turn (reply-part-answers.ts).
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(isInterim)) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
-    const waiting = new Set(next.messages.filter((m) => !m.answer).map((m) => m.id));
     const t0 = next;
-    next.messages = next.messages.map((m) => (isInterim(m) ? fileAnswer(m, said, { replace: true, fillsHeld: mayFillHeld(t0, m, waiting) }) : m));
+    next.messages = next.messages.map((m) => (isInterim(m) ? fileAnswer(m, said, { replace: true, fillsHeld: mayFillHeld(t0, m) }) : m));
   }
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
   if (opts.line && patch.line_done === true) next.doneAt = at;

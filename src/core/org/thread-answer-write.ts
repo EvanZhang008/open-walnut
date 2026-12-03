@@ -103,11 +103,10 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
   const changed: string[] = [];
   const threads = file.threads.map((t) => {
     let hit = false;
-    // The messages these answers are for: a holding one is filled only when it is one of them, or none is newer (mayFillHeld).
-    const answered = new Set(t.messages.filter((m) => answers.has(m.id)).map((m) => m.id));
+    // A holding answer is filled only while no newer message of his there still waits (mayFillHeld, read from the thread).
     const messages = t.messages.map((m) => {
       const a = answers.get(m.id);
-      const next = a ? fileAnswer(m, a, { ...opts, fillsHeld: isInterim(m) && mayFillHeld(t, m, answered) }) : m;
+      const next = a ? fileAnswer(m, a, { ...opts, fillsHeld: isInterim(m) && mayFillHeld(t, m) }) : m;
       if (next !== m) hit = true;
       return next;
     });

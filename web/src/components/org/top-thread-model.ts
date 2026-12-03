@@ -2,6 +2,7 @@
  * What the top of a chat shows of its task's Threads (experiment top_thread, TopThread.tsx), kept
  * apart from the component so the strip and the tests read it without React. Pure.
  */
+import './reads-nothing-switch';
 import type { ActionItem } from '@open-walnut/user-status';
 import { orderedForHim, threadCountLabel } from '@open-walnut/thread-view';
 import { HELD_BY_THREAD, groupThreads, threadsForHim, type WorkingTasks } from '@open-walnut/thread-groups';

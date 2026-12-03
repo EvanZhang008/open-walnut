@@ -67,7 +67,7 @@ import { THREAD_LIST_SOURCE, threadAnswerSource, threadOpenerSource, threadStand
 import { fullTime, timeAgo } from '@/utils/time';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
-import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-threads';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { titleSaysQuestion } from './thread-ask-model';
@@ -295,6 +295,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // His messages on holding words only: drawn among the entries as still waiting, never one to acknowledge.
   const holding = useMemo(() => (replyCard && !asked && !held && !known ? card.waiting.filter(isInterim) : []), [card, replyCard, asked, held, known]);
   const drawn = entries.length > 0 || holding.length > 0;
+  // What the card's Acknowledge sends: with a question on holding words, the answers drawn (an entry of
+  // his message among them), so the card stays; else every entry when there are several, or the close.
+  const ackPatch: OrgThreadPatch | null = holding.length
+    ? (entries.some((e) => e.ackId) ? { ack_answers: entries.map(ackSeenOfEntry) } : null)
+    : entries.length > 1 ? { ack_answers: entries.map(ackSeenOfEntry) } : { close: 'acked' };
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
@@ -458,7 +463,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* Acknowledged already: the AI places it (core/org/thread-known.ts), no second button. */}
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
-            {!letter && !known && showsAcknowledge(t) && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(entries.length > 1 ? { ack_answers: entries.map(ackSeenOfEntry) } : { close: 'acked' })}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
+            {/* A question of his still on holding words keeps the card open (review round 3, M3): Acknowledge reads the answers drawn, never closes. */}
+            {!letter && !known && showsAcknowledge(t) && ackPatch && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
             {onFollowUp && !letter ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
             ) : null}

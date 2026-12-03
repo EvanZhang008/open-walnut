@@ -17,6 +17,7 @@
  * them in (setDoneKindRead): the server's switch sync, the web's experiment flags. Pure and web-safe.
  */
 import type { ViewThread } from './thread-view.js';
+import { isInterim } from './thread-answer-facts.js';
 
 /** How long a done thread waits for him after its newest answer before it closes by itself. */
 export const DONE_DAY_MS = 24 * 3600_000;
@@ -33,11 +34,12 @@ export const doneGroupShown = (): boolean => read().counts && read().group;
 
 type DoneShape = Pick<ViewThread, 'messages' | 'replyAt' | 'doneAt'> & { state: string; closed?: unknown };
 
-/** The node said done on it, and nothing came since (no word of his, no newer summary). Pure. */
+/** The node said done on it, and nothing came since (no word of his, no newer summary), and no question of his is held. Pure. */
 export function doneKind(t: DoneShape): boolean {
   const at = t.doneAt;
   if (!at || t.closed || t.state !== 'answered') return false;
-  return !t.messages.some((m) => m.at > at) && !(t.replyAt && t.replyAt > at);
+  // A question of his on holding words is still owed (threads_reply_is_card, heldOpen): never finished.
+  return !t.messages.some((m) => m.at > at || isInterim(m)) && !(t.replyAt && t.replyAt > at);
 }
 
 /** Its newest answer: an answer under his message, its summary, or the done line itself. Pure. */

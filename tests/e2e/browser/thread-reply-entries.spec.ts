@@ -22,17 +22,20 @@
  *  8. A holding part (phase 2b): q1 answered, q2 only on holding words (a part from a line still at
  *     work, `interim`) on a card the node still works on, shown as overdue: q2 drawn as still
  *     waiting with the holding words, no Acknowledge on the card at work. On a card the node calls
- *     answered (review round 2, M1) the holding words are an earlier exchange: muted under Earlier,
- *     never waiting, the answered question the one entry. Seeded as the write side stores it
+ *     answered (review round 3, M3) the held question still waits, drawn beside the answered one;
+ *     the card is no finished one, and its Acknowledge reads the answer and leaves the card open
+ *     with the held question. Seeded as the write side stores it
  *     (`answer: { text, at, part: true, interim: true }`).
  *  9. The card above the chat at 1440, 1100 and 800 wide (review round 2, S2): no button cut at an
  *     edge, and a list with more below its end fades and offers Show all.
  *
  * Seeded: the part under each message of his is the write side's shape (a reply's part filed as the
  * answer under the messages it answered), written straight into the node's threads file before its
- * first read, until that side is merged. The switches are pinned on the page only (page-flags.ts),
- * but for case 7's real send, which turns them on in the server's config and puts them back. The
- * marked follow-ups of case 7's first thread are seeded in the shape that send writes.
+ * first read, until that side is merged. The switches are pinned on the page (page-flags.ts) and held
+ * on in the server's config for the whole spec (server-flags.ts holdServerFlags): the server reads a
+ * follow-up's reading-nothing mark only with the switch in force (review round 3, S3), so an
+ * Acknowledge of what the page drew needs the same reading there. The marked follow-ups of case 7's
+ * first thread are seeded in the shape that send writes.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -40,7 +43,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
-import { holdServerFlags } from './server-flags'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
 
@@ -50,6 +53,9 @@ const PROJECT = `Gate entries ${STAMP}`
 const shot = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/phase2`)
 const shot2 = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/round2`)
 const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card']
+/** The switches the server reads for the marks and the Acknowledge, held on for the spec. */
+const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
+let releaseServer: RestoreServerFlags | undefined
 const made: string[] = []
 const lead = { task: '', sid: '' }
 const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009' }
@@ -81,6 +87,7 @@ test.beforeAll(async ({ request }) => {
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
   const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  releaseServer = await holdServerFlags(request, walnutHome, SERVER_ON)
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   const m = (id: string, minAgo: number, text: string, answer?: [string, number]) => ({ id, at: at(minAgo), text, via: 'chat', ...(answer ? { answer: { text: answer[0], at: at(answer[1]) } } : {}) })
@@ -141,6 +148,7 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
+  await releaseServer?.(request)
   for (const id of made) await removeTask(request, id)
 })
 
@@ -362,7 +370,7 @@ test('ask, read, ask again: every answer stays an entry until he acknowledges it
   await shot(card, 'ask-read-ask-again-after-a1')
 })
 
-test('a holding part is no answer: on a card at work its question still waits; on an answered card it is an earlier exchange', async ({ page }) => {
+test('a holding part is no answer: its question still waits on a card at work and on an answered card, whose Acknowledge leaves it open', async ({ page }) => {
   const rail = await openLead(page)
   const card = cardIn(rail, T.holding)
   await expect(card).toBeVisible({ timeout: 30_000 })
@@ -381,21 +389,29 @@ test('a holding part is no answer: on a card at work its question still waits; o
   await card.scrollIntoViewIfNeeded()
   await shot2(card, 'holding-part-working')
 
-  // The node calls it answered: the holding words go under Earlier, muted, and nothing waits.
+  // The node calls it answered (review round 3, M3): the held question still waits beside the
+  // answered one, the card is no finished one, and its Acknowledge reads the answer and leaves it open.
   const done = cardIn(rail, T.heldDone)
   await expect(done).toBeVisible()
   await expect(entriesOf(done)).toHaveCount(1)
   await expect(entriesOf(done).nth(0)).toHaveAttribute('data-entry', 'tm-00000000e092')
-  await expect(done.getByTestId('org-thread-entry-holding')).toHaveCount(0)
+  const held = done.getByTestId('org-thread-entry-holding')
+  await expect(held).toHaveCount(1)
+  await expect(held.getByTestId('org-thread-message')).toContainText('How long are the hinge pins?')
+  await expect(held.getByTestId('org-thread-reply')).toHaveText(HOLD)
+  await expect(done.getByTestId('org-thread-state')).toHaveAttribute('data-group', 'read')
   await expect(done.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
-  await done.getByTestId('org-thread-history').click()
-  const earlier = done.locator('[data-testid="org-thread-exchange"][data-held]')
-  await expect(earlier).toHaveCount(1)
-  await expect(earlier).toContainText('How long are the hinge pins?')
-  await expect(earlier.getByTestId('org-thread-answer')).toHaveAttribute('data-known', 'true')
-  await expect(earlier).toContainText('while on it')
   await done.scrollIntoViewIfNeeded()
   await shot2(done, 'holding-part-answered')
+  await done.getByTestId('org-thread-ack').click()
+  await expect(entriesOf(done)).toHaveCount(0, { timeout: 15_000 })
+  await expect(done).toBeVisible()
+  await expect(done.getByTestId('org-thread-entry-holding')).toHaveCount(1)
+  // Nothing left to acknowledge but the held question: no Acknowledge, the card stays.
+  await expect(done.getByTestId('org-thread-ack')).toHaveCount(0)
+  await expect.poll(async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; closed?: unknown }>).find((x) => x.id === T.heldDone)?.closed ?? null, { timeout: 15_000 }).toBeNull()
+  await done.scrollIntoViewIfNeeded()
+  await shot2(done, 'holding-part-answered-acknowledged')
 })
 
 test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {

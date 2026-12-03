@@ -6,6 +6,7 @@
  * is the word it shows. What it waits on, where it moved or which task asks it is said on the card's
  * own lines under the head (Moved to, Asked in, the Acknowledged line). Pure.
  */
+import './reads-nothing-switch';
 import { groupLabel, threadGroupOf, type GroupedThread, type ThreadGroup, type WorkingTasks } from '@open-walnut/thread-groups';
 import './done-kind-switch';
 import './at-work-switch';

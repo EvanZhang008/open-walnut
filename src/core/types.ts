@@ -4373,6 +4373,13 @@ export interface SessionRecord {
    * report written mid-turn. Absent on a record written before 2026-12-02: the op stands.
    */
   turnEnds?: { last: string; prev?: string };
+  /**
+   * threads_reply_is_card: when his newest message that this session's last ended turn read was
+   * filed (org/reply-turn-read.ts), so after a restart the next turn starts at what that turn read,
+   * never at when it ended. Written only by a turn's end with the switch in force, read only with it.
+   * Additive: absent on older records (the start is unknown) and never read by an older release.
+   */
+  threadsReadAt?: string;
   /** When a person last typed into this session's chat (console, phone, CLI; never a letter's answer):
    *  the user's presence in it (org/user-away.ts). */
   chatInputAt?: string;

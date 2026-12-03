@@ -158,7 +158,7 @@ export interface OrgThreadPatch {
   /** With ack_answer: the answer's time as the card drew it, so an answer filed in its place since is refused (409 thread_changed), never read unseen. */
   ack_answer_at?: string;
   /** "Acknowledge all": exactly the entries drawn, each his message (tm-...) or "opener"/"description" with its time as drawn. */
-  ack_answers?: Array<{ id: string; at?: string }>;
+  ack_answers?: Array<{ id: string; at: string }>;
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;

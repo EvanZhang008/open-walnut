@@ -36,7 +36,7 @@ import { awayAfterMs } from './away-after.js';
 import { heldWhy, type EndedTask } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, readAfter, summaryAt, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
+import { exchangesOf, heldOpen, isInterim, readAfter, summaryAt, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
 import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
@@ -112,7 +112,8 @@ export const OPEN_WORD_MS = 60 * 60_000;
  * none waits. Pure.
  */
 export function beforeHisOpenWord(file: ThreadsFile, now: number): string | undefined {
-  const first = hisChatMessages(file).find((m) => !m.answer && now - Date.parse(m.at) < OPEN_WORD_MS);
+  // A message on holding words still waits for its answer too (threads_reply_is_card, heldOpen).
+  const first = hisChatMessages(file).find((m) => (!m.answer || isInterim(m)) && now - Date.parse(m.at) < OPEN_WORD_MS);
   return first ? new Date(Date.parse(first.at) - 1).toISOString() : undefined;
 }
 
@@ -157,7 +158,8 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
   if (held === 'watch') return 'watched';
   if (held === 'acknowledged') return 'acknowledged';
   if (held === 'letter' || held === 'ask' || held === 'choice' || x?.askedIn) return 'decision';
-  if (held || t.messages.some((m) => uncheckedJoin(m, opts.now))) return 'unanswered';
+  // A question of his on holding words is owed whatever the state (threads_reply_is_card, heldOpen): never settled.
+  if (held || t.messages.some((m) => uncheckedJoin(m, opts.now) || heldOpen(t, m))) return 'unanswered';
   const linked = (t.tasks ?? []).filter((id) => id !== file.taskId);
   if (opts.tasks && linked.some((id) => { const k = opts.tasks!.get(id); return k?.phase !== 'COMPLETE' || k.user_status?.state === 'needs'; })) return 'running';
   return answerUnseen(t, file);

@@ -23,7 +23,12 @@ export type AnswerAck<M extends ViewMessage> =
 
 export type AckRefusal = 'no_message' | 'no_answer' | 'already_read' | 'thread_changed';
 
-/** One answer he read: his message it answers (tm-...), or a node entry ("opener", "description"), and its time as his card drew it. */
+/**
+ * One answer he read: his message it answers (tm-...), or a node entry ("opener", "description"),
+ * and its time as his card drew it. The card route requires `at` from him (review round 3, S2: an
+ * ack with no time read an answer filed in its place since); a node's own ack_answer may leave it
+ * out, being held to his reaction since instead (threads-model.ts updateThread).
+ */
 export interface AckSeen { id: string; at?: string }
 
 /** At most this many answers in one ack_answers. */
@@ -52,10 +57,10 @@ export function ackAnswerOn<M extends ViewMessage>(t: ViewThread<M> & { id?: str
 }
 
 /** The answers a patch acknowledges: `ack_answer` (with `ack_answer_at`, what he saw) and `ack_answers`; none when it names none. */
-export function ackSeenOf(p: { ack_answer?: string; ack_answer_at?: string; ack_answers?: ReadonlyArray<AckSeen | string> }): AckSeen[] | null {
+export function ackSeenOf(p: { ack_answer?: string; ack_answer_at?: string; ack_answers?: ReadonlyArray<AckSeen> }): AckSeen[] | null {
   const out: AckSeen[] = [];
   if (p.ack_answer !== undefined) out.push({ id: p.ack_answer, ...(p.ack_answer_at !== undefined ? { at: p.ack_answer_at } : {}) });
-  for (const s of p.ack_answers ?? []) out.push(typeof s === 'string' ? { id: s } : { id: s.id, ...(s.at !== undefined ? { at: s.at } : {}) });
+  for (const s of p.ack_answers ?? []) out.push({ id: s.id, ...(s.at !== undefined ? { at: s.at } : {}) });
   return p.ack_answer !== undefined || p.ack_answers !== undefined ? out : null;
 }
 
@@ -64,18 +69,25 @@ const MESSAGE_ID = /^tm-[a-f0-9]{6,32}$/;
 const NODE_ENTRIES: ReadonlySet<string> = new Set(['opener', 'description']);
 const ISO = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 
-/** `ack_answers` as sent (an array of tm- ids or { id, at }), or null when it is not one. */
-export function parseAckAnswers(v: unknown): AckSeen[] | null {
+/**
+ * `ack_answers` as sent, or null when it is not one: 1 to ACK_ANSWERS_MAX items, each `{ id, at }`,
+ * `at` the time his card drew (an ISO time; a node entry the card drew with no time: ""). A bare id,
+ * or an item with no `at`, is refused (review round 3, S2). Pure.
+ */
+export function parseAckAnswers(v: unknown): Array<Required<AckSeen>> | null {
   if (!Array.isArray(v) || !v.length || v.length > ACK_ANSWERS_MAX) return null;
-  const out: AckSeen[] = [];
+  const out: Array<Required<AckSeen>> = [];
   for (const x of v) {
-    const id = typeof x === 'string' ? x : x && typeof x === 'object' ? (x as { id?: unknown }).id : undefined;
-    const at = x && typeof x === 'object' ? (x as { at?: unknown }).at : undefined;
-    if (typeof id !== 'string' || !(MESSAGE_ID.test(id) || NODE_ENTRIES.has(id)) || (at !== undefined && !ISO(at))) return null;
-    out.push({ id, ...(at !== undefined ? { at: at as string } : {}) });
+    if (!x || typeof x !== 'object') return null;
+    const { id, at } = x as { id?: unknown; at?: unknown };
+    if (typeof id !== 'string' || !(MESSAGE_ID.test(id) || NODE_ENTRIES.has(id)) || !(ISO(at) || (at === '' && NODE_ENTRIES.has(id)))) return null;
+    out.push({ id, at: at as string });
   }
   return out;
 }
+
+/** An ack_answer_at as sent: the answer's ISO time as his card drew it. Pure. */
+export const ackAtValid = (v: unknown): v is string => ISO(v);
 
 export type AnswersAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answers: Array<{ text: string; at: string }>; last: boolean; skipped: Array<{ id: string; code: AckRefusal }> }
@@ -120,6 +132,18 @@ export function ackClosesCard(t: { state?: string; closed?: unknown }, acked: An
 /** `seen` read now would close `t` (ackClosesCard). Pure. */
 export function ackAnswersLeave<M extends ViewMessage>(t: ViewThread<M> & { id?: string; state?: string; closed?: unknown }, seen: readonly AckSeen[], at: string = new Date().toISOString()): boolean {
   return ackClosesCard(t, ackAnswersOn(t, seen, at) as AnswersAck<ViewMessage>);
+}
+
+/**
+ * His Acknowledge of the whole card (`close: "acked"`) when a question of his there still holds only
+ * holding words (threads_reply_is_card, review round 3, M3): the answers the card draws, as it draws
+ * them (each entry's message and time), so they are read and the card stays open, the question owed.
+ * Null when no question of his is held (the close goes on as before); empty when the card draws no
+ * answer of his to read. Pure.
+ */
+export function heldCardAck<M extends ViewMessage>(t: ViewThread<M>, shared: ReadonlySet<string> = NONE): AckSeen[] | null {
+  if (!t.messages.some(isInterim)) return null;
+  return (cardView(t, shared, { reply: true }).entries ?? []).flatMap((e) => (e.ackId ? [{ id: e.ackId, at: e.at }] : []));
 }
 
 /**

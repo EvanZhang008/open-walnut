@@ -22,11 +22,13 @@ import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-
 import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { heldOpen, isInterim } from './thread-answer-facts.js';
+import { readsNothing } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { heldOpen, isInterim } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
-export { replyIsCardIn } from './thread-reply-view.js';
+export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
+export { readsNothing, setReadsNothingRead } from './reads-nothing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
@@ -86,7 +88,7 @@ export interface ViewMessage {
 /** What the view reads of a thread. */
 export interface ViewThread<M extends ViewMessage = ViewMessage> {
   messages: M[];
-  /** Its state, where the reader has it: a holding answer waits only while the node works on it (heldOpen). */
+  /** Its state, where the reader has it (a holding answer waits whatever it is: heldOpen). */
   state?: string;
   known?: { through: string; at?: string; by?: string };
   /** The user's last reaction on this subject, retained when its message is split out. */
@@ -253,11 +255,11 @@ export function readsAsReaction(m: Pick<ViewMessage, 'joined'>): boolean {
  * the summary): his word there (readsAsReaction), and not one filed as reading nothing
  * (`readsNothing`, threads-model.ts readsNothingNow: with threads_reply_is_card in force, a follow-up
  * that is not a plain reaction; 2026-12-03, the user, paraphrased: q1, q2, q3 typed apart show a1, a2,
- * a3, each to acknowledge or act on, never only the last). The mark is read whatever the switch:
- * data written before it existed has none and reads as before. Pure.
+ * a3, each to acknowledge or act on, never only the last). The mark is read only while the switch is
+ * in force (reads-nothing.ts): data written before it, or read with it off, reads as before. Pure.
  */
 export function readsWhatCameBefore(m: Pick<ViewMessage, 'joined' | 'readsNothing'>): boolean {
-  return readsAsReaction(m) && m.readsNothing !== true;
+  return readsAsReaction(m) && !readsNothing(m);
 }
 
 /** A join is checked within this time by the node's status answers; past it, his words show on the card unchecked (never as a reaction). */
@@ -387,8 +389,8 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   const shown = cardMessages(whole);
   const t = shown === whole.messages ? whole : { ...whole, messages: shown };
   const exchanges = exchangesOf(t);
-  // With the reply option a holding part is no reply yet while the node works on the thread: his
-  // message still waits (heldOpen); on a thread it calls answered or done it is an earlier exchange.
+  // With the reply option a holding part is no reply yet, whatever the thread's state: his message
+  // still waits (heldOpen), on a card the node calls answered or done too (review round 3, M3).
   const holds = (x: ThreadExchange<M>) => !!opts.reply && heldOpen(t, x);
   let lastSaid = -1;
   exchanges.forEach((x, i) => { if ((x.answer && !holds(x)) || x.opener) lastSaid = i; });
@@ -671,7 +673,9 @@ export interface ThreadOverdue {
  * (thread-recheck.ts), with at least a day between quiet checks. A linked task's deadline permits
  * one check in the day before it. OVERDUE_SHOW_MS later the card uses the same rule.
  * Answered waits on his reaction,
- * pending is the node's call and a snoozed thread is put aside: none is ever overdue. Null when not due yet.
+ * pending is the node's call and a snoozed thread is put aside: none is ever overdue, unless a question
+ * of his there holds only holding words (threads_reply_is_card, heldOpen: owed whatever the state,
+ * review round 3, M3). Null when not due yet.
  */
 export function threadOverdue(t: ViewThread & { state: string }, now: number = Date.now(), deadline?: string): ThreadOverdue | null {
   // The task's own ask on it keeps the ask's own clock (needs-recheck.ts), never a second one.
@@ -679,7 +683,9 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
   // His message joined only for its timing keeps the card's state, so its clock is the reply one (review 2026-11-23).
   const tail = t.messages[t.messages.length - 1];
   const joinedWaits = !!tail && uncheckedJoin(tail, now) && !tail.answer && (t.state === 'answered' || t.state === 'pending');
-  const why = t.state === 'new' || t.state === 'working' || joinedWaits ? 'reply' : t.state === 'needs' ? 'needs' : null;
+  // threads_reply_is_card: a question of his on holding words is owed whatever the card's state (heldOpen), so it keeps the reply clock.
+  const heldWaits = t.state !== 'needs' && t.messages.some((m) => heldOpen(t, m));
+  const why = t.state === 'new' || t.state === 'working' || joinedWaits || heldWaits ? 'reply' : t.state === 'needs' ? 'needs' : null;
   // A thread waiting on him for a decision letter: the letter's own 4-hour check asks its task (sessions/letter-recheck.ts).
   if (!why || (why === 'needs' && t.letter && !t.letter.done && !t.letter.off)) return null;
   let last = t.opener?.at ?? '';

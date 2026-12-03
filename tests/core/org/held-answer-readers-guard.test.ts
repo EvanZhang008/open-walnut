@@ -1,0 +1,121 @@
+/**
+ * Guard, the class of review round 3's M3 (threads_reply_is_card): an answer under a message of his
+ * may be only holding words ("on it"), which are no answer. A reader that decides something from a
+ * message's answer being there (`!m.answer`, `!!m.answer`, `m.answer?.text`, `if (m.answer)`,
+ * `m.answer && ...`, a ternary or a `??` on it), in any form and in any loop, is found from the source by the
+ * function it is in, never from a list of today's callers. Each one either asks the held fact in the
+ * same function (heldOpen, waitsForAnswer, isInterim or mayFillHeld), or is listed below with why
+ * holding words are right as "an answer is there" for what it decides (the node said something, a
+ * time, a read mark, the stored shape). A new reader fails until it is one or the other.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = path.resolve(__dirname, '../../..')
+function walk(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel, out) } else if (/\.tsx?$/.test(e.name) && !e.name.endsWith('.d.ts')) out.push(rel)
+  }
+  return out
+}
+/** The code that keeps or draws threads and his messages. */
+const THREAD_CODE = /^(src\/core\/org\/|src\/ops\/org-|src\/core\/sessions\/status-|web\/src\/components\/org\/)/
+const FILES = [...walk('src'), ...walk('web/src')].filter((f) => THREAD_CODE.test(f))
+/** Comments out, line breaks kept. */
+const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ''))
+  .replace(/^\s*\/\/.*$/gm, '')
+
+/** A decision from the answer being there, however it is written. */
+const PRESENCE = /!!?\w+\.answer\b(?![.?\w])|\w+\.answer\?\.text\b|if \(\w+\.answer\)|\w+\.answer &&|\w+\.answer \?(?!\.)|\w+\.answer\)\s*\?/
+/** The held fact, asked in the same function (called, or passed by name: `.find(isInterim)`). */
+const HELD = /\b(?:heldOpen|waitsForAnswer|isInterim|mayFillHeld)\b/
+const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/
+const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*=|interface\b|type\b)/
+
+/** `file > function` of every presence reader, and whether that function asks the held fact. */
+function readers(): Map<string, boolean> {
+  const out = new Map<string, boolean>()
+  for (const f of FILES) {
+    const lines = code(f).split('\n')
+    lines.forEach((line, i) => {
+      if (!PRESENCE.test(line)) return
+      let fn = '(top level)', start = 0
+      for (let j = i; j >= 0; j--) { const m = DECL.exec(lines[j]!); if (m) { fn = m[1] ?? m[2]!; start = j; break } }
+      let end = lines.length
+      // The function ends at its closing brace in the first column, or where the next one starts.
+      for (let k = i + 1; k < lines.length; k++) if (lines[k]!.startsWith('}')) { end = k + 1; break } else if (NEXT_DECL.test(lines[k]!)) { end = k; break }
+      const key = `${f} > ${fn}`
+      out.set(key, (out.get(key) ?? false) || HELD.test(lines.slice(start, end).join('\n')))
+    })
+  }
+  return out
+}
+
+/** Readers for which holding words are rightly "an answer is there", each with why. */
+const NOT_OWED: Record<string, string> = {
+  'src/core/org/card-full.ts > answeredFace': 'the words an unread entry shows under the summary: holding words are words the node said',
+  'src/core/org/reflection/candidates.ts > threadCandidates': 'a reflection signal quotes what the node said; it decides nothing about his question',
+  'src/core/org/reflection/context.ts > threadLater': 'the reflection reads what the node said later, holding words included',
+  'src/core/org/reflection/context.ts > threadTurns': 'the reflection replays the exchange as it was, holding words included',
+  'src/core/org/reflection/pipeline.ts > languageFinding': 'a reflection finding quotes the answer it is about',
+  'src/core/org/reply-card.ts > sawMessage': 'a message with any answer was seen by the node: holding words are proof it read it',
+  'src/core/org/reply-earlier.ts > replyEarlierOf': 'an earlier result is not kept twice when an answer already shows its words',
+  'src/core/org/thread-answer-ack.ts > legacyReadMarks': 'an old known mark gives read times to the answers it covered; the held fact is asked when reading (ackAnswerOn)',
+  'src/core/org/thread-answer-off.ts > carryAnswer': 'one message from two copies keeps the answer either holds, holding marks and all',
+  'src/core/org/thread-answer-off.ts > normalizedAnswerOff': 'the stored shape of a mark that took a reply off',
+  'src/core/org/thread-answer-refs.ts > expandAnswerRefs': 'the database reads an answer back whole, holding marks and all',
+  'src/core/org/thread-answer-refs.ts > storedMessages': 'the database keeps an answer by reference, holding marks and all',
+  'src/core/org/thread-answered-check.ts > answerCandidates': 'an answer filed after the reply judged means a newer word stands: the check never goes over it',
+  'src/core/org/thread-answered-check.ts > readByNode': 'the node read his question when it wrote anything under it, holding words included',
+  'src/core/org/thread-answers.ts > pendingBySession': 'which messages still wait for the chat\'s whole reply to be read: a holding part is a part, which the whole reply never replaces',
+  'src/core/org/thread-answers.ts > resolveOnce': 'the same: the chat\'s whole reply is read only for messages with no answer',
+  'src/core/org/thread-capture.ts > threadsTidyOf': 'he reacted to what the node said: holding words are words he could react to',
+  'src/core/org/thread-ended.ts > answerUnread': 'an answer he has not read keeps a card open: unread holding words keep it too (the conservative side)',
+  'src/core/org/thread-join-check.ts > nodeWord': 'the node\'s newest words on a thread, for the join check\'s reading',
+  'src/core/org/thread-one-matter.ts > earlierResultOf': 'an earlier result is not kept twice when an answer already shows its words',
+  'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
+  'src/core/org/thread-reply-view.ts > replyDescription': 'the newest words the node said, as the description candidate; cardView keeps a holding part out of the entries',
+  'src/core/org/thread-seen-check.ts > nodeWordTimes': 'the times the node spoke, for the seen check',
+  'src/core/org/thread-seen-check.ts > timingOnlyWords': 'the words the seen check asks about: what the node said, holding words included',
+  'src/core/org/thread-settle-run.ts > newestAnswerAt': 'the time of the newest thing the node said, for the sweep\'s bound',
+  'src/core/org/thread-settle.ts > answerUnseen': 'answers he has not reacted to, for a shared answer or a proof unseen: waitsOnHim asks the held fact first',
+  'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule reads the exchanges after waitsOnHim, which keeps every card with a held question',
+  'src/core/org/thread-summary-stop.ts > nodeWordAt': 'the time of the node\'s newest word, for a summary gone stale',
+  'src/core/org/thread-view.ts > exchangesOf': 'groups his messages by the answer under them; whether one is owed is cardView\'s, which asks the held fact',
+  'src/core/org/thread-view.ts > newsAt': 'the time of the newest thing on the card',
+  'src/core/org/thread-view.ts > sharedAnswers': 'a part (holding or not) is never shared: the check skips it by its part mark',
+  'src/core/org/thread-view.ts > summaryOwed': 'an answer newer than the summary, for a summary gone stale',
+  'src/core/org/thread-view.ts > supersededBySummary': 'whether a summary covers an answer: holding words are words a summary may cover',
+  'src/core/org/threads-model.ts > afterAllSaid': 'his message came after everything the node said, holding words included',
+  'src/core/org/threads-model.ts > markSeen': 'a read mark on what the node said',
+  'src/core/org/threads-model.ts > nodeWordOf': 'the node\'s newest word before a message, for his reaction to it',
+  'src/core/org/threads-model.ts > normalizeMessage': 'the stored shape of an answer',
+  'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
+  'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
+  'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
+  'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message with any answer bounds what a status line may speak for',
+  'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: holding words are words he could read',
+  'web/src/components/org/thread-triage.ts > awaitsTriage': 'the node said something since: the card is no longer pending triage',
+}
+
+describe('every reader of a message\'s answer in the thread code asks the held fact or says why it need not', () => {
+  it('found from the source, by function', () => {
+    const all = readers()
+    const plain = [...all].filter(([, held]) => !held).map(([k]) => k).sort()
+    expect(plain.filter((k) => !NOT_OWED[k]), 'a new reader of m.answer: ask heldOpen/waitsForAnswer/isInterim there, or list it with why').toEqual([])
+    expect(Object.keys(NOT_OWED).filter((k) => !plain.includes(k)), 'listed but no longer a plain reader: take it off').toEqual([])
+    // The readers that ask the held fact, found the same way (at least the rule's own readers).
+    expect([...all].filter(([, held]) => held).map(([k]) => k)).toEqual(expect.arrayContaining([
+      'src/core/org/thread-view.ts > cardView', 'src/core/org/thread-view.ts > threadOverdue', 'src/core/org/thread-answered-check.ts > answerOne',
+    ]))
+    for (const why of Object.values(NOT_OWED)) expect(why.length).toBeGreaterThan(20)
+  })
+
+  it('the scan finds a reader however it is written', () => {
+    for (const s of ['if (!m.answer) return', 'xs.some((m) => !!m.answer)', 'const t = m.answer?.text', 'if (m.answer) n++', 'm.answer && go()', 'return m.answer ? 1 : 0', 'const w = x.answer ?? x.opener', 'for (const m of ms) if (!m.answer) n++']) expect(PRESENCE.test(s), s).toBe(true)
+    for (const s of ['m.answer.at', 'const { answer } = m', 'm.answer?.at']) expect(PRESENCE.test(s), s).toBe(false)
+  })
+})
