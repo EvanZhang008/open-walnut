@@ -47,8 +47,10 @@ import { ThreadSentWords } from './ThreadSentWords';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import { useLeaveCard } from './useLeaveCard';
 
-export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, foldable = true, approvals }: {
+export function PoppedThreadCard({ node, backing, name, t, state, now, snoozed, listed, foldable = true, approvals }: {
   node: string;
+  /** The node that may back its own threads (backingNode), as every list passes it; a thread of a task below is never backed by it. */
+  backing?: string;
   /** The name of the node whose Threads list it (the hover of its origin line). */
   name: string;
   t: OrgThread; state: OrgThreadsState; now: number;
@@ -66,7 +68,7 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
   // One key per reply: a retry of the same send is filed once (threads-model.ts fileMessage).
   const key = useRef<{ text: string; key: string } | null>(null);
   const owner = t.owner!;
-  const badge = threadBadge(t, listed, now, useAtWork(), node);
+  const badge = threadBadge(t, listed, now, useAtWork(), backing);
   const origin = threadOrigin(t, name);
   const { group } = badge;
   const until = snoozed ? t.snoozed?.until : undefined;

@@ -17,11 +17,12 @@ import { useAtWork } from './at-work-hooks';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import { ThreadIdMark } from './ThreadIdMark';
 
-export function MergedThreadRow({ t, node, name, tasks, now, listed = true, foldable = true }: {
-  t: OrgThread; node: string | undefined; name: string; tasks: ReadonlyArray<{ id: string; title: string }>; now: number; listed?: boolean; foldable?: boolean;
+export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = true, foldable = true }: {
+  /** `backing`: the node that may back its own threads (backingNode), as every list passes it. */
+  t: OrgThread; node: string | undefined; backing?: string; name: string; tasks: ReadonlyArray<{ id: string; title: string }>; now: number; listed?: boolean; foldable?: boolean;
 }) {
   const openThread = useOpenThread();
-  const badge = threadBadge(t, listed, now, useAtWork(), node);
+  const badge = threadBadge(t, listed, now, useAtWork(), backing);
   const fold = useThreadFold(t, badge.group, foldable);
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
   const into = t.mergedInto!;

@@ -472,11 +472,11 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   const cardId = useId();
   if (useLeftNow(state, t.id, cardId)) return null;
   // A merged thread's record: one quiet line with where it went, nothing to act on (MergedThreadRow.tsx).
-  if (t.closed && t.mergedInto) return <MergedThreadRow t={t} node={owner?.id} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} />;
+  if (t.closed && t.mergedInto) return <MergedThreadRow t={t} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} />;
   return (
     <ThreadCardId.Provider value={cardId}>
       {t.owner && owner
-        ? <PoppedThreadCard node={owner.id} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
+        ? <PoppedThreadCard node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} />}
     </ThreadCardId.Provider>
   );
