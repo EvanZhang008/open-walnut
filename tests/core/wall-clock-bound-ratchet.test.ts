@@ -60,7 +60,9 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('runs.push(performance.now() - t0)\nexpect(runs[2]).toBeLessThan(8)')).toBe(1)
     expect(seen('const h = monitorEventLoopDelay({ resolution: 5 })\nexpect(h.max / 1e6).toBeLessThan(50)')).toBe(1)
     expect(seen('const dials = (k) => calls.length\nexpect(dials(k)).toBeLessThanOrEqual(4)')).toBe(0)
-    expect(seen('const h = monitorEventLoopDelay({})\nconst idle = monitorEventLoopDelay({})\nexpect(h.max / 1e6).toBeLessThan(idle.max / 1e6 + 50)')).toBe(0)
+    // A histogram beside another as its idle control: under bun both are one object, compared with itself.
+    expect(seen('const h = monitorEventLoopDelay({})\nconst idle = monitorEventLoopDelay({})\nexpect(h.max / 1e6).toBeLessThan(idle.max / 1e6 + 50)')).toBe(1)
+    expect(seen('const h = monitorEventLoopDelay({})\nconst base = await timeBase(work)\nexpect(h.max / 1e6).toBeLessThan(10 * base)')).toBe(1)
     // A pass timed on the same machine, a lower bound, a count, and a fake clock are fine.
     expect(seen('const base = await timeBase(work)\nconst found = performance.now() - t0\nexpect(found).toBeLessThan(40 * base)')).toBe(0)
     expect(seen('const base = await timeBase(work)\nconst limit = 40 * base\nconst took = Date.now() - t0\nexpect(took).toBeLessThan(limit)')).toBe(0)
@@ -69,6 +71,13 @@ describe('no test holds wall clock under a fixed number', () => {
     expect(seen('expect(calls.length).toBeLessThan(3)')).toBe(0)
     expect(seen('expect(Math.abs(after.a - after.c)).toBeLessThan(3)')).toBe(0)
     expect(seen('expect(Date.now() - t0).toBeLessThan(1_000) // wall-clock-ok: vi.useFakeTimers drives Date.now here')).toBe(0)
+  })
+
+  it('every monitorEventLoopDelay() is one object under bun, so no histogram can be another\'s control', async () => {
+    const { monitorEventLoopDelay } = await import('node:perf_hooks')
+    // Node gives each call its own histogram; bun (1.4.4) one shared object. The check above flags
+    // every bound on a histogram, so a test reads the loop's hold with loopHoldMs (wall-clock-cures.ts).
+    if (process.versions.bun) expect(monitorEventLoopDelay({ resolution: 5 })).toBe(monitorEventLoopDelay({ resolution: 5 }))
   })
 
   it('no test file holds one', () => {

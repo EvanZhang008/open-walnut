@@ -5,6 +5,7 @@
 // No top-level `vitest` import: Playwright specs import never() and timeBase() from here, and
 // loading vitest under Playwright's runner throws (both define the jest matchers symbol).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { threadCpuMs } from './thread-cpu.js'
 
 /** The real timer, taken as this module loads: a poll here still runs while a test fakes setTimeout or spies on it. */
 const realSetTimeout = globalThis.setTimeout
@@ -219,13 +220,6 @@ export function loopHoldMs(): { stop: () => number } {
   return { stop: () => { running = false; beat(); return worst } }
 }
 
-/** This thread's CPU clock in ms (process.threadCpuUsage), or undefined where the runtime lacks it. */
-function threadCpuMs(): number | undefined {
-  const threadCpu = (process as unknown as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage
-  if (typeof threadCpu !== 'function') return undefined
-  const t = threadCpu.call(process)
-  return (t.user + t.system) / 1000
-}
 
 /**
  * The delays of every timer `work` arms, and how it settled. A step bounded by a deadline the test

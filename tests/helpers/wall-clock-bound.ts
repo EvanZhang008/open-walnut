@@ -130,8 +130,7 @@ export function wallClockBounds(src: string): WallClockBound[] {
   }
   const loopDelays = new Set<string>()
   for (const [name, expr] of assigns) if (/\bmonitorEventLoopDelay\(/.test(expr)) loopDelays.add(name)
-  // A loop delay histogram measured here (an idle control) is a pass timed on this machine too.
-  const timed = (n: string) => measured.has(n) || bases.has(n) || loopDelays.has(n)
+  const timed = (n: string) => measured.has(n) || bases.has(n)
   // A name made from a timed span is timed too (`const limit = 40 * base`), to a fixpoint. A bare
   // clock read is a stamp, not a span: `const by = Date.now() + 5_000` is a fixed deadline.
   for (let grew = true; grew;) {
@@ -140,13 +139,18 @@ export function wallClockBounds(src: string): WallClockBound[] {
       if (!bases.has(name) && namesIn(expr).some(timed)) { bases.add(name); grew = true }
     }
   }
+  // A loop delay histogram (`h.max`, `h.mean`, `h.percentile(99)`). Under bun every
+  // monitorEventLoopDelay() is one shared object (bun 1.4.4: `a === b`), so a histogram set beside
+  // another as its idle control is compared with itself and always passes (2026-12-03,
+  // task-replica-host-target); beside a fixed number it is wall clock. Either way it bounds nothing.
+  const readsLoopDelay = (expr: string) => [...expr.matchAll(/([A-Za-z_$][\w$]*)\.(?:max|mean|min|percentile|stddev)\b/g)].some(([, n]) => loopDelays.has(n))
   const isElapsed = (subject: string) => {
     // The last name of the subject, a call's empty parentheses aside (`lag.ms()`).
     const last = /([A-Za-z_$][\w$]*)\s*(?:\(\))?\s*(?:\)|!)*\s*$/.exec(subject)?.[1] ?? ''
     // `at[0] - t0`, `fire.atMs - slot`: a stamp this file kept, or an `at` field, on either side.
     const stampSides = [...subject.matchAll(/([\w$.[\]]+)\s*-\s*([\w$.[\]]+)/g)].some(([, x, y]) =>
       [x, y].some((side) => stamps.has(side.replace(/\[.*$|\..*$/, '')) || /\.(?:at|atMs)$/.test(side)))
-    const loopDelay = [...subject.matchAll(/([A-Za-z_$][\w$]*)\.(?:max|mean|percentile)\b/g)].some(([, n]) => loopDelays.has(n))
+    const loopDelay = readsLoopDelay(subject)
     const listed = [...subject.matchAll(/\.\.\.([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)\s*\[/g)].some(([, x, y]) => measured.has(x ?? y))
     return CLOCK_DELTA.test(subject) || STAMP_DELTA.test(subject) || stampSides || measured.has(subject) || measured.has(last) || SPAN_FIELD.test(last) || loopDelay || listed
   }
@@ -175,7 +179,8 @@ export function wallClockBounds(src: string): WallClockBound[] {
         at += lines[i - k].length + 1
       }
       const bound = argAt(joined, at + upper[0].length)
-      hit = isSpan(plain(noStrings(subjectBefore(joined, at)))) && isFixed(bound === null ? null : plain(bound))
+      const subject = plain(noStrings(subjectBefore(joined, at)))
+      hit = (isSpan(subject) && isFixed(bound === null ? null : plain(bound))) || readsLoopDelay(subject) || (bound !== null && readsLoopDelay(bound))
     }
     const asBoolean = BOOLEAN_BOUND.exec(text)
     if (!hit && asBoolean) hit = isSpan(plain(asBoolean[1].trim())) && isFixed(plain(asBoolean[2].trim()))
