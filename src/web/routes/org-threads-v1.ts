@@ -81,6 +81,7 @@ import type { ReplyTurn } from '../../core/org/thread-question.js'
 import { fileRefusal } from '../../core/org/thread-one-matter.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
+import { ACK_ANSWERS_MAX, parseAckAnswers } from '../../core/org/thread-answer-ack.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -613,7 +614,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const { by, source } = await callerOf(req)
   const mergeInto = await mergeIntoNow(task.id, str(b, 'merge_into'))
   const patch: ThreadPatch = {}
-  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name'] as const) {
+  for (const k of ['title', 'ask', 'reply', 'state', 'close', 'known', 'ack_answer', 'ack_answer_at', 'snooze', 'user_kind', 'user_kind_why', 'user_kind_words', 'user_kind_about', 'design_review', 'same_ask_reason', 'ask_owner', 'user_words', 'place', 'place_why', 'since_you_wrote', 'decision', 'separate_reason', 'answer_off', 'branch_of', 'branch_name'] as const) {
     const v = str(b, k)
     if (v !== undefined) (patch as Record<string, unknown>)[k] = v
   }
@@ -631,6 +632,12 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (b.reopen === true) patch.reopen = true
   // Checked by the one reader of a choice's options (core/org/thread-options.ts).
   if (b.options !== undefined) patch.options = b.options
+  // Several answers he read, each as his card drew it (core/org/thread-answer-ack.ts; threads_reply_is_card).
+  if (b.ack_answers !== undefined) {
+    const seen = parseAckAnswers(b.ack_answers)
+    if (!seen) throw new RouteError(400, 'bad_request', `ack_answers must be 1 to ${ACK_ANSWERS_MAX} of his message ids (tm-...), each a string or { "id": "tm-...", "at": "<the answer's time as drawn>" }.`)
+    patch.ack_answers = seen
+  }
   // `pin` is the watch's older name (2026-11-03 to 11-23): a page or a phone from then still sends it.
   const watch = b.watch !== undefined ? b.watch : b.pin
   if (typeof watch === 'boolean') patch.watch = watch
@@ -682,7 +689,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}) })
   }
   if (!thread && titleKeptNote) thread = (await readThreads(task.id)).threads.find((t) => t.id === id)
-  if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, ack_answer, close, reopen, snooze, watch, watch_at or merge_into.')
+  if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, ack_answer, ack_answers, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
   res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}) })

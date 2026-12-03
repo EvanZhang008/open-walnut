@@ -25,7 +25,7 @@ import {
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
-import { ackAnswerOn } from './thread-answer-ack.js';
+import { ackAnswersOn, ackSeenOf } from './thread-answer-ack.js';
 import { sharedAnswers } from './thread-view.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
@@ -519,14 +519,21 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   return { replaced, elsewhere, judged, matter };
 }
 
-/** `rest` with `ack_answer` turned into `close: 'acked'` when that answer is the last unread entry of an answered thread; an id the thread does not answer is refused here. */
+/**
+ * `rest` with its acknowledged answers (ack_answer, ack_answers) turned into `close: 'acked'` when
+ * they are the last unread entries of an answered thread (his Acknowledge of the card); one the thread does not answer, or one
+ * filed anew since he saw it, is refused here (only when none of them can be read).
+ */
 async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at: string): Promise<void> {
   const file = await readThreads(taskId);
   const cur = file.threads.find((t) => t.id === id);
-  if (!cur || rest.ack_answer === undefined) return;
-  const acked = ackAnswerOn(cur, rest.ack_answer, at, sharedAnswers(file.threads));
+  const seen = ackSeenOf(rest);
+  if (!cur || !seen) return;
+  const acked = ackAnswersOn(cur, seen, at, sharedAnswers(file.threads));
   if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
-  if (acked.last && cur.state === 'answered' && !cur.closed && !rest.close) { delete rest.ack_answer; rest.close = 'acked'; }
+  if (acked.last && !acked.skipped.some((s) => s.code === 'thread_changed') && cur.state === 'answered' && !cur.closed && !rest.close) {
+    delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; rest.close = 'acked';
+  }
 }
 
 /**
@@ -549,7 +556,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   if (placing?.to === 'closed') rest.close = 'acked';
   // One answer read (thread-answer-ack.ts): the last unread entry of an answered thread is his
   // Acknowledge of the card, through that path below (and a node's, through every close check).
-  if (rest.ack_answer !== undefined) await ackLastIsClose(taskId, id, rest, at);
+  if (rest.ack_answer !== undefined || rest.ack_answers !== undefined) await ackLastIsClose(taskId, id, rest, at);
   let owner: ThreadAskOwner | null | undefined;
   if (ownerId !== undefined) {
     if (typeof ownerId !== 'string') throw new ThreadError('bad_input', 400, 'ask_owner must be a task id, or "" to take it off.');
@@ -608,9 +615,9 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // time (thread-seen-check.ts). A close his Acknowledge placed is no such claim. One that quotes
   // him is: where the claim is refused, the quote closes the thread only when those words ask for a
   // close, and only then do they move under it (a thanks about another answer, quoted, did both).
-  const seenCheck = by !== 'human' && !placing && (rest.known !== undefined || rest.close || rest.ack_answer !== undefined) ? await import('./thread-seen-check.js') : null;
+  const seenCheck = by !== 'human' && !placing && (rest.known !== undefined || rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) ? await import('./thread-seen-check.js') : null;
   const unseen = seenCheck ? await seenCheck.unseenClaims(taskId, [id]) : undefined;
-  const closeAsked = seenCheck && unseen?.has(id) && (rest.close || rest.ack_answer !== undefined) && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
+  const closeAsked = seenCheck && unseen?.has(id) && (rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
   const branched: string[] = [];
   const thread = await mutateThreads(taskId, (cur) => {

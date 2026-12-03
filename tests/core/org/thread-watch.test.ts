@@ -204,6 +204,10 @@ describe('thread write fields', () => {
   const LINE_ONLY = new Set(['line_done', 'words_over', 'reply_is', 'latest'])
   // `branch_was` is the Undo toast's own (web useThreadLayerMove.ts: who hung it there, put back), read by the route, never an op's.
   const UNDO_ONLY = new Set(['branch_was'])
+  // What the card drew (threads_reply_is_card: the answer times of `ack_answer_at`, the entries of
+  // `ack_answers`), sent by the page and the phone, read by the route; the op keeps `ack_answer` alone
+  // so its loaded schema stays small (thread-op-size.test.ts).
+  const CARD_ONLY = new Set(['ack_answer_at', 'ack_answers'])
   const fields = [...block.matchAll(/^\s{2}([a-z_]+)\?:/gm)].map((m) => m[1]).filter((k) => !LINE_ONLY.has(k))
   it('lists the fields', () => {
     expect(fields).toEqual(expect.arrayContaining(['watch', 'watch_at', 'snooze', 'close', 'reopen', 'known']))
@@ -220,7 +224,7 @@ describe('thread write fields', () => {
   it('the op offers every field', async () => {
     const { getOp } = await import('../../../src/ops/index.js')
     const input = getOp('thread_update')!.input as Record<string, unknown>
-    const missing = fields.filter((k) => !Object.hasOwn(input, k) && !UNDO_ONLY.has(k))
+    const missing = fields.filter((k) => !Object.hasOwn(input, k) && !UNDO_ONLY.has(k) && !CARD_ONLY.has(k))
     expect(missing).toEqual([])
   })
 })

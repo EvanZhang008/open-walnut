@@ -83,10 +83,10 @@ describe('a node\'s claim that he reacted is read against his words, wherever it
     expect(patch.indexOf('unseenClaims(')).toBeLessThan(patch.indexOf('mutateThreads('))
     // Every known mark and every close of a node, one that quotes his words too.
     // A node's ack_answer (one answer read, thread-answer-ack.ts) is the same claim.
-    expect(patch).toMatch(/by !== 'human' && !placing && \(rest\.known !== undefined \|\| rest\.close \|\| rest\.ack_answer !== undefined\) \? await import\('\.\/thread-seen-check\.js'\)/)
+    expect(patch).toMatch(/by !== 'human' && !placing && \(rest\.known !== undefined \|\| rest\.close \|\| rest\.ack_answer !== undefined \|\| rest\.ack_answers !== undefined\) \? await import\('\.\/thread-seen-check\.js'\)/)
     expect(patch).not.toMatch(/!rest\.user_words/)
     // On a refused claim his quoted words move under the thread, and close it, only when they ask for a close.
-    expect(patch).toMatch(/unseen\?\.has\(id\) && \(rest\.close \|\| rest\.ack_answer !== undefined\) && rest\.user_words \? \(await seenCheck\.closeAsked\(taskId, rest\.user_words, id\)\) === true/)
+    expect(patch).toMatch(/unseen\?\.has\(id\) && \(rest\.close \|\| rest\.ack_answer !== undefined \|\| rest\.ack_answers !== undefined\) && rest\.user_words \? \(await seenCheck\.closeAsked\(taskId, rest\.user_words, id\)\) === true/)
     expect(patch).toMatch(/if \(carryLang && closeAsked !== false\) cur = carryHisWords\(/)
     const lines = fs.readFileSync(path.join(SRC, 'core/sessions/status-threads.ts'), 'utf8')
     const apply = lines.slice(lines.indexOf('export async function applyThreadLines('))
