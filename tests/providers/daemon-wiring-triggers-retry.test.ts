@@ -111,8 +111,11 @@ describe('walnut-trigger', () => {
     const tickStart = standaloneSrc.indexOf('function tickTriggers(')
     expect(tickStart).toBeGreaterThan(-1)
     const tickBody = standaloneSrc.slice(tickStart, standaloneSrc.indexOf('\n}', tickStart))
-    // Overlap is SKIPPED, never queued — a slow check must not build a backlog.
-    expect(tickBody).toMatch(/entry\.running \|\| entry\.nextRunAtMs > now/)
+    // Overlap is SKIPPED, never queued — a slow check must not build a backlog. The tick starts its
+    // due checks through startDueChecks (within a start budget), which leaves out a running one.
+    expect(tickBody).toMatch(/startDueChecks\(armedTriggers\.values\(\), now,/)
+    const dueStart = standaloneSrc.indexOf('export function startDueChecks')
+    expect(standaloneSrc.slice(dueStart, standaloneSrc.indexOf('\n}', dueStart))).toMatch(/!e\.running && e\.nextRunAtMs <= now/)
     const cleanupStart = standaloneSrc.indexOf('function cleanup(')
     const cleanupBody = standaloneSrc.slice(cleanupStart, standaloneSrc.indexOf('\n}', cleanupStart))
     // cleanup stops it through stopTriggers, which clears the timer.

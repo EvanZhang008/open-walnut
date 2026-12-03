@@ -213,8 +213,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     entry.running = true
     triggerChecksRunning.add(entry)
     const startedAt = Date.now()
-    // The check's spawn runs synchronously in this call (before any await): the tick's start budget
-    // (startDueChecks) measures it. An await before runCheckProcess would make that budget a no-op.
+    // The check's spawn runs synchronously in this call, before it yields: the tick's start budget
+    // (startDueChecks) measures it. Yielding before runCheckProcess would make that budget a no-op.
     // A configure that lands mid-run may have disarmed this trigger. The run is
     // discarded then: the server no longer knows this id, so the fire would name a
     // stranger, and the persisted state would be a stale write racing whatever a
