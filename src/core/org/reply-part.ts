@@ -6,10 +6,15 @@
  * it) is the description, whole, with its internal lines out (as the chat shows it:
  * stripTurnMarker), up to REPLY_PART_MAX, when:
  *  - the turn answered a message of his in that thread (hisInTurn), or
- *  - the line says the matter's result is in (answered, done);
+ *  - the line says the matter's result is in (answered, done), or
+ *  - a working or waiting line's part says more than that someone is on it (thread-answer-facts.ts
+ *    bareHold, the same measured rule that decides whether held words are for him; 2026-12-03, three
+ *    replies of 321 to 543 characters above such lines went on no card, which kept an older and much
+ *    shorter text than the chat);
  * a decision line's part is its description when it gives no summary (reply-card.ts withPartSummary).
- * A working or waiting line in a turn with no message of his there moves only the state and the
- * latest line: a reply about something else never becomes that thread's description.
+ * A working or waiting line whose part is bare holding words, in a turn with no message of his
+ * there, moves only the state and the latest line. Such a part answers no message of his, so it
+ * brings the card into his sight by nothing of its own (thread-view.ts hasUnreadReply).
  *
  * A line's `summary` (a session that still holds the older rule) becomes the latest line when the
  * line gives none, with a part; with no part (a reply made of lines only) the summary is the
@@ -25,7 +30,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { cutEnd } from '../text-cut.js';
 import { THREAD_ANSWER_MAX, type OrgThread, type ThreadMessage } from './threads-model.js';
-import { isInterim } from './thread-answer-facts.js';
+import { bareHold, isInterim } from './thread-answer-facts.js';
 import type { StatusThreadLine } from '../sessions/status-thread-line.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
@@ -44,7 +49,8 @@ const endsMatter = (state: string | undefined): boolean => state === 'answered' 
 
 /**
  * What a state line writes with the switch on. `hisTurn`: the turn answered a message of his in this
- * thread (hisInTurn). `max`: the cap of a summary as the description (a lines-only reply). Pure.
+ * thread (hisInTurn); with none, a working or waiting line's part is the description only when it is
+ * not bare holding words (bareHold). `max`: the cap of a summary as the description (a lines-only reply). Pure.
  */
 export function partWords(c: Pick<CardTag, 'state' | 'summary' | 'latest' | 'part'>, hisTurn: boolean, max: number): PartWords {
   const part = replyPartText(c.part);
@@ -55,7 +61,7 @@ export function partWords(c: Pick<CardTag, 'state' | 'summary' | 'latest' | 'par
     return { ...(progress ? { progress } : {}), ...(c.latest ? { latest: c.latest } : {}), ...(summary && progress && progress.length < summary.length ? { cut: summary.length } : {}) };
   }
   const latest = c.latest ?? summary;
-  if (!hisTurn && !endsMatter(c.state)) return latest ? { latest } : {};
+  if (!hisTurn && !endsMatter(c.state) && bareHold(part)) return latest ? { latest } : {};
   const progress = part.slice(0, cutEnd(part, REPLY_PART_MAX));
   return { progress, part: true, ...(latest ? { latest } : {}), ...(progress.length < part.length ? { cut: part.length } : {}) };
 }

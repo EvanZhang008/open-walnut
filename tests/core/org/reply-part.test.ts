@@ -18,7 +18,9 @@ import { cardLines, type ReplySaw } from '../../../src/core/org/reply-card.js'
 import { needsPatch } from '../../../src/core/org/reply-card-decision.js'
 import { readCardTags } from '../../../src/lib/card-tag.js'
 import { listForQuestion, planThreadWrites, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
-import { openNotWaiting } from '../../../src/core/org/thread-view.js'
+import { hasUnreadReply, openNotWaiting, shownToHim } from '../../../src/core/org/thread-view.js'
+import { bareHold } from '../../../src/core/org/thread-answer-facts.js'
+import { descriptionOf } from '../../../src/core/org/thread-reply-view.js'
 import { partWords, statusLineWords } from '../../../src/core/org/reply-part.js'
 import { emptyThreads, fileMessage, setAnswers, updateThread, ThreadError, THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { widthUnits, LATEST_MAX } from '../../../src/lib/thread-latest.js'
@@ -110,6 +112,36 @@ describe('with the switch on, the reply is the card', () => {
     const t = writeLines(f, out).threads.find((x) => x.id === fence)!
     expect(t).toMatchObject({ reply: 'Two metres keeps the deer out.', latest: 'Posts arrive next week' })
     expect(t.replyIs).toBeUndefined()
+  })
+
+  it('a working or waiting line whose words say more than that it is on it: they are the description, the earlier one kept; bare words leave it', () => {
+    // 2026-12-03: replies of 321 to 543 characters above working and waiting lines, in turns with no
+    // message of his there, went on no card while the card kept an older, shorter text.
+    setThreadsKept(true); replyIsCard()
+    let f = twoThreads()
+    const fence = f.threads[0].id
+    f = updateThread(f, fence, { state: 'working', reply: 'Pricing the posts at four shops.' }, BY, at(2)).file
+    const SUBSTANCE = `${'The north shop has oak posts at four pounds each and delivers on Thursday; the south shop has larch at three but only next month. '.repeat(3)}I am holding the north order until the wire arrives.`
+    expect(SUBSTANCE.length).toBeGreaterThan(380)
+    expect(bareHold(SUBSTANCE)).toBe(false)
+    const out = lines(f, `${SUBSTANCE}\n<walnut-card thread="${fence}" state="working" latest="Posts: the north shop, Thursday"/>`)
+    expect(out.fields.threads?.[0]).toMatchObject({ id: fence, state: 'working', progress: SUBSTANCE, part: true })
+    const t = writeLines(f, out).threads.find((x) => x.id === fence)!
+    expect(t).toMatchObject({ state: 'working', replyIs: 'reply', latest: 'Posts: the north shop, Thursday', replyEarlier: 'Pricing the posts at four shops.' })
+    expect(descriptionOf(t)).toBe(SUBSTANCE)
+    // It answers no message of his: the card stays out of his sight, as its state puts it.
+    expect(hasUnreadReply(t)).toBe(false)
+    expect(shownToHim(t)).toBe(false)
+    expect(partWords({ state: 'waiting', part: SUBSTANCE }, false, 240)).toMatchObject({ progress: SUBSTANCE, part: true })
+    // Bare holding words: the state and the latest line only, the description as it was.
+    const BARE = 'On it, checking the four shops now.'
+    expect(bareHold(BARE)).toBe(true)
+    const bare = lines(f, `${BARE}\n<walnut-card thread="${fence}" state="working" latest="Checking the shops"/>`)
+    expect(bare.fields.threads?.[0].progress).toBeUndefined()
+    const kept = writeLines(f, bare).threads.find((x) => x.id === fence)!
+    expect(kept).toMatchObject({ reply: 'Pricing the posts at four shops.', latest: 'Checking the shops' })
+    expect(kept.replyIs).toBeUndefined()
+    expect(partWords({ state: 'waiting', part: BARE }, false, 240)).toEqual({})
   })
 
   it('a line\'s summary with words above it is the latest line; with none (a lines-only reply) it is the description as before', () => {

@@ -15,6 +15,7 @@
  *  - answerShareable: a whole reply may be "one reply to this and another thread"; a part never.
  *  - answerForHim: the answer has words for him to read: written as a reply's part (with the switch
  *    on, so older answers never count), not a hand-off row, and not bare holding words.
+ *  - bareHold: words above a working or waiting line that only say someone is on it (measured).
  *  - typedByHim: the message is words he typed (not a letter's, not an agent's reply in his place).
  *  - unreadReplyOf: an exchange holds such words under his typed message and he has not read them.
  */
@@ -73,6 +74,16 @@ export function mayFillHeld(t: { state?: string; messages: ReadonlyArray<HisMess
  */
 export const BARE_HOLD_MAX = 120;
 
+/**
+ * Words above a working or waiting line that only say someone is on it (BARE_HOLD_MAX). The one
+ * reading of "bare holding words" for both its readers: whether an answer under his message is words
+ * for him (answerForHim), and whether a part becomes its thread's description when the turn answered
+ * no message of his there (reply-part.ts partWords). Pure.
+ */
+export function bareHold(text: string | undefined): boolean {
+  return Array.from((text ?? '').trim()).length < BARE_HOLD_MAX;
+}
+
 /** An answer as answerForHim reads it. `handedTo`: a row that only says it was handed on (written by the hand-off change). */
 interface AnswerWords { text?: string; part?: boolean; interim?: boolean; handedTo?: unknown }
 
@@ -84,7 +95,7 @@ interface AnswerWords { text?: string; part?: boolean; interim?: boolean; handed
  */
 export function answerForHim(a: AnswerWords | undefined): boolean {
   if (!a || a.part !== true || a.handedTo !== undefined) return false;
-  return a.interim !== true || Array.from((a.text ?? '').trim()).length >= BARE_HOLD_MAX;
+  return a.interim !== true || !bareHold(a.text);
 }
 
 /** Words he typed: not a letter's answer, not a reply an agent sent in his place (ThreadDelivery.by). Pure. */
