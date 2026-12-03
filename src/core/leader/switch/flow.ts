@@ -222,6 +222,24 @@ export function readTargetState(standbyDir: string, switchId: string): TargetSta
 export const SOURCE_FINAL = new Set<SourceStep>(['done', 'rolled-back'])
 export const TARGET_FINAL = new Set<TargetStep>(['done', 'rolled-back'])
 
+/** The env word that opens the test knobs of a switch (where a job dies, the ledger control, a pause): set only by a rehearsal's launchers and a test. */
+export const TEST_KNOBS_ENV = 'WALNUT_LEADER_SWITCH_TEST_KNOBS'
+
+/** The env words of a switch job that change its control flow, each read through gatedKnob (source-job.ts): a rehearsal sets TEST_KNOBS_ENV beside any of them. */
+export const SWITCH_JOB_KNOB_VARS = ['WALNUT_LEADER_SWITCH_KILL_AT', 'WALNUT_LEADER_SWITCH_SKIP_LEDGER_REWRITE', 'WALNUT_LEADER_SWITCH_PAUSE_AFTER_FIRST_BATCH_MS'] as const
+
+/**
+ * A test knob's value, when the test gate is open in `env` (WALNUT_LEADER_SWITCH_TEST_KNOBS=1); otherwise nothing, and
+ * one warning line naming the knob: a machine whose env carries a knob by accident (a job started from a rehearsal's
+ * shell) runs its switch on, never kills it part way.
+ */
+export function gatedKnob<T>(env: NodeJS.ProcessEnv, knob: string, value: T | undefined, warn: (line: string) => void): T | undefined {
+  if (value === undefined) return undefined
+  if (env[TEST_KNOBS_ENV] === '1') return value
+  warn(`ignoring the test knob ${knob}: it takes effect only with ${TEST_KNOBS_ENV}=1 in this job's env`)
+  return undefined
+}
+
 /** Tests only: the job dies here as a crash would (SIGKILL: no cleanup runs). `killAt` may name several, comma-separated (one per job). */
 export function killPoint(killAt: string | undefined, name: string): void {
   if (killAt !== undefined && killAt.split(',').includes(name)) process.kill(process.pid, 'SIGKILL')

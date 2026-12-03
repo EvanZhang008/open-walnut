@@ -33,6 +33,12 @@ const READS = [
   'src/web/routes/leader-switch.ts',
 ]
 
+/**
+ * Walnut's own code that holds the name once, as a constant (flow.ts TEST_KNOBS_ENV), and reads it from a job's env
+ * (the two switch jobs take their env as a parameter, so they read `env[TEST_KNOBS_ENV]`, never process.env directly).
+ */
+const READS_BY_CONSTANT = ['src/core/leader/switch/flow.ts']
+
 /** A line that sets the knob: an assignment, an env object's field, a shell export. Never a comparison. */
 const SETTING = new RegExp(`${KNOB}['"]?\\]?\\s*(?::|=(?!=)|\\?\\?=)`)
 
@@ -40,7 +46,9 @@ const isComment = (line: string) => /^\s*(\*|\/\/|\/\*|#)/.test(line)
 
 function namingFiles(): string[] {
   const out = execFileSync('git', ['grep', '-l', '-I', '--untracked', '-F', KNOB], { cwd: ROOT, encoding: 'utf8' })
-  return out.split('\n').filter((f) => f && !f.startsWith('tests/') && !f.includes('node_modules/'))
+  // A file that names it only in comments (a doc line saying what the knob does) holds no knob.
+  const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').some((l) => !isComment(l) && l.includes(KNOB))
+  return out.split('\n').filter((f) => f && !f.startsWith('tests/') && !f.includes('node_modules/') && code(f))
 }
 
 function settingLines(file: string): string[] {
@@ -51,7 +59,7 @@ describe('the leader-switch test knobs are set only by the rehearsal', () => {
   const files = namingFiles()
 
   it('every file that names them is listed: a rehearsal launcher sets them, Walnut only reads them', () => {
-    expect(files.filter((f) => !SETS.includes(f) && !READS.includes(f)), `name ${KNOB} only in a rehearsal launcher (scripts/leader-switch/) or read it in Walnut's code, and list the file here`).toEqual([])
+    expect(files.filter((f) => !SETS.includes(f) && !READS.includes(f) && !READS_BY_CONSTANT.includes(f)), `name ${KNOB} only in a rehearsal launcher (scripts/leader-switch/) or read it in Walnut's code, and list the file here`).toEqual([])
   })
 
   it('no file of Walnut\'s own, and nothing that starts a real Walnut, sets them', () => {
@@ -65,6 +73,19 @@ describe('the leader-switch test knobs are set only by the rehearsal', () => {
       const reads = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').filter((l) => !isComment(l) && l.includes(KNOB))
       expect(reads.length, f).toBeGreaterThan(0)
       for (const l of reads) expect(l, f).toMatch(new RegExp(`process\\.env\\.${KNOB} [!=]== '1'`))
+    }
+  })
+
+  it('the constant\'s file reads it as on only when exactly \'1\', and no file of src/ sets it', () => {
+    for (const f of READS_BY_CONSTANT) {
+      const lines = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').filter((l) => !isComment(l) && l.includes('[TEST_KNOBS_ENV]') && !/^export const TEST_KNOBS_ENV\b/.test(l))
+      expect(lines.length, f).toBeGreaterThan(0)
+      for (const l of lines) expect(l, f).toMatch(/\[TEST_KNOBS_ENV\] [!=]== '1'/)
+    }
+    const users = execFileSync('git', ['grep', '-l', '-I', '--untracked', '-F', 'TEST_KNOBS_ENV', '--', 'src'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
+    for (const f of users) {
+      const sets = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').filter((l) => !isComment(l) && /\[?TEST_KNOBS_ENV\]?\s*(:|=(?!=))/.test(l) && !/^export const TEST_KNOBS_ENV\b/.test(l))
+      expect(sets, `${f} sets the test gate: only a rehearsal launcher in scripts/leader-switch/ may`).toEqual([])
     }
   })
 

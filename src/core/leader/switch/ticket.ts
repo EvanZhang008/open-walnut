@@ -81,7 +81,7 @@ export interface SwitchTicket {
   /** The new leader starts no commit after this (commit_window_s from the handover). */
   commitDeadline: string
   issuedAt: string
-  /** Tests only: where the target job dies (WALNUT_LEADER_SWITCH_KILL_AT of the source job), and the ledger control. */
+  /** Tests only: where the target job dies (WALNUT_LEADER_SWITCH_KILL_AT of the source job), and the ledger control. The target job honours it only with WALNUT_LEADER_SWITCH_TEST_KNOBS=1 in its env (flow.ts gatedKnob). */
   test?: { killAt?: string; skipLedgerRewrite?: boolean }
   /** An automatic takeover's ticket, which this machine wrote for itself (takeover.ts): no final mark comes, `handover` is the gone machine's record. */
   takeover?: import('./takeover.js').TakeoverInfo

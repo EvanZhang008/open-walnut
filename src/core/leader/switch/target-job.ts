@@ -31,7 +31,7 @@ import {
   type CheckReport, type CheckParts, type FinalMark, type SwitchTicket,
 } from './ticket.js'
 import {
-  StayPut, StepFailed, SwitchRefused, TARGET_FINAL, accountHomes, commitOutcome, committedRecord, freeBytes, handoverStanding, heldMessage, killPoint, listUnsettledSends, readTargetState, stepLogger, takeBackMs, targetCancelName, waitDoorsOpen,
+  StayPut, StepFailed, SwitchRefused, TARGET_FINAL, accountHomes, commitOutcome, committedRecord, freeBytes, gatedKnob, handoverStanding, heldMessage, killPoint, listUnsettledSends, readTargetState, stepLogger, takeBackMs, targetCancelName, waitDoorsOpen,
   type TargetState, type TargetStep,
 } from './flow.js'
 import { notesAccessOf, writeSwitchNote, type NotesAccess } from './switch-notes.js'
@@ -283,8 +283,10 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
   const side = o.side ?? new LocalSide(self)
   // The trial server a hold left serving this machine's witness door: stopped before the job goes on.
   if (heldAtStart) await side.stopServer()
-  const diesAt = o.diesAt ?? ((name: string) => killPoint(s.test?.killAt, name))
-  const skipLedger = s.test?.skipLedgerRewrite === true
+  // Tests only: the ticket's knobs count only with WALNUT_LEADER_SWITCH_TEST_KNOBS=1 in this job's env (else a log line).
+  const killAt = gatedKnob(env, 'the ticket test.killAt', s.test?.killAt, out)
+  const skipLedger = gatedKnob(env, 'the ticket test.skipLedgerRewrite', s.test?.skipLedgerRewrite === true ? true : undefined, out) === true
+  const diesAt = o.diesAt ?? ((name: string) => killPoint(killAt, name))
   const save = stepLogger(s, (x) => writeSwitchFile(o.standbyDir, targetStateName(x.id), x), out)
   const notes = o.notes !== undefined ? o.notes : await notesAccessOf(configHome(o.standbyDir, s.targetHome), env).catch(() => null)
   const note = (step: string, why?: string) => notes ? writeSwitchNote(notes, { switchId: s.id, machine: s.to, step, ...(why ? { why } : {}) }).catch(() => 0) : Promise.resolve(0)

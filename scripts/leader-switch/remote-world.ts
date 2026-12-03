@@ -58,7 +58,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import YAML from 'yaml'
-import { makeMachine, REPO, stopLeftovers, type Machine } from './world.js'
+import { makeMachine, REPO, stopLeftovers, withTestKnobs, type Machine } from './world.js'
 import { windowEnv, writeAppDir } from '../../tests/helpers/replica-cluster.js'
 import { startSilentLinkProxy, type SilentLinkProxy } from '../../tests/helpers/silent-link-proxy.js'
 import { makeLoopbackCert, startTlsFront, type LoopbackCert, type TlsFront } from '../../tests/helpers/loopback-tls.js'
@@ -592,7 +592,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       io: ioOf,
       side,
       api,
-      cli: (x, args, env = {}) => ioOf(x).op('cli', x.home, args, env),
+      cli: (x, args, env = {}) => ioOf(x).op('cli', x.home, args, withTestKnobs(env)),
       async byHand(x, label, timeoutMs = 120_000) {
         const io = ioOf(x)
         const r = await io.op('byHandStart', x, label)

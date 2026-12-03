@@ -18,7 +18,7 @@ import { isRemoteWitness, machineByHome, machineById, readHomeSwitchConfig, type
 import { majorityAnswered, makeWitnessReader, type WitnessReading } from './witness-reader.js'
 import { alive, processStartMark, sameProcess } from '../../trial-start/process.js'
 import {
-  SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, killPoint, lateCancelWords, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
+  SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, gatedKnob, killPoint, lateCancelWords, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
   type SourceStep, type StartedBy, type SwitchState, type TargetState, type WitnessesBehindWait,
 } from './flow.js'
 import { notesAccessOf, readSwitchNotes, writeSwitchNote, type NotesAccess } from './switch-notes.js'
@@ -192,10 +192,13 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
   const target = machineById(settings, s.to)
   if (!self || !target) throw new SwitchRefused(`machine ${!self ? s.from : s.to} is not in leader_switch.machines`)
   const side = o.side ?? new LocalSide(self)
-  const killAt = env.WALNUT_LEADER_SWITCH_KILL_AT
-  // Tests only: where a job or server dies, the ledger control, a pause in the final batch (a writer lands in it).
-  const pause = Number(env.WALNUT_LEADER_SWITCH_PAUSE_AFTER_FIRST_BATCH_MS)
-  const handoverTest = { ...(killAt ? { killAt } : {}), ...(env.WALNUT_LEADER_SWITCH_SKIP_LEDGER_REWRITE === '1' ? { skipLedgerRewrite: true } : {}) }
+  // Tests only, and only with WALNUT_LEADER_SWITCH_TEST_KNOBS=1 in this job's env: where a job or server dies, the
+  // ledger control, a pause in the final batch (a writer lands in it). Without it each knob is ignored, with a log line.
+  const killAt = gatedKnob(env, 'WALNUT_LEADER_SWITCH_KILL_AT', env.WALNUT_LEADER_SWITCH_KILL_AT || undefined, out)
+  const pauseRaw = Number(env.WALNUT_LEADER_SWITCH_PAUSE_AFTER_FIRST_BATCH_MS)
+  const pause = gatedKnob(env, 'WALNUT_LEADER_SWITCH_PAUSE_AFTER_FIRST_BATCH_MS', pauseRaw > 0 ? pauseRaw : undefined, out) ?? 0
+  const skipLedger = gatedKnob(env, 'WALNUT_LEADER_SWITCH_SKIP_LEDGER_REWRITE', env.WALNUT_LEADER_SWITCH_SKIP_LEDGER_REWRITE === '1' ? true : undefined, out)
+  const handoverTest = { ...(killAt ? { killAt } : {}), ...(skipLedger ? { skipLedgerRewrite: true } : {}) }
   const stopTest = { ...(killAt ? { killAt } : {}), ...(pause > 0 ? { pauseAfterFirstBatchMs: pause } : {}) }
   const diesAt = o.diesAt ?? ((name: string) => killPoint(killAt, name))
   // A new switch writes nothing until its preflight passed: a refusal changes nothing on disk.

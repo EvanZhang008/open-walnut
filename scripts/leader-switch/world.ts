@@ -13,10 +13,16 @@ import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
 import { LocalSide } from '../../src/core/leader/switch/side.js'
 import { setUpLocalWitnesses } from '../../src/core/leader/switch/local-witnesses.js'
+import { SWITCH_JOB_KNOB_VARS, TEST_KNOBS_ENV } from '../../src/core/leader/switch/flow.js'
 import type { LocalWitnessPlace, MachinePlace } from '../../src/core/leader/switch/settings.js'
 import { spawnJournalPath } from '../../src/providers/external-session-scan-core.js'
 import { previousKeepRoot } from '../../src/providers/local-daemon-replace.js'
 import { taskDirRoot } from '../../src/lib/task-dir.js'
+
+/** `env` for a switch command of a rehearsal: a test knob in it opens the gate (TEST_KNOBS_ENV=1) for that command's jobs. */
+export function withTestKnobs(env: Record<string, string>): Record<string, string> {
+  return SWITCH_JOB_KNOB_VARS.some((k) => env[k] !== undefined) ? { ...env, [TEST_KNOBS_ENV]: '1' } : env
+}
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -140,7 +146,7 @@ export function makeWorld(root: string, opts: { portA: number; portB: number; in
     cli(home, args, env = {}) {
       return new Promise((resolve) => {
         const child = spawn(process.execPath, [path.join(REPO, 'src/cli.ts'), ...args], {
-          env: { ...process.env, OPEN_WALNUT_HOME: home, ...env },
+          env: { ...process.env, OPEN_WALNUT_HOME: home, ...withTestKnobs(env) },
           stdio: ['ignore', 'pipe', 'pipe'],
         })
         let out = ''
