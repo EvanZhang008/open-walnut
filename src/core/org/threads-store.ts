@@ -220,15 +220,17 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // switch, and the rules that bring a card back into his sight still run.
   const folds: { ended: FoldEnd[] } = { ended: [] };
   mutate = withFoldsKept(mutate, folds, decisionOneCardKnown() ? decisionOneCardNow() : null);
+  // A move of a thread's state that gives no latest line takes the old one off, whatever door moved
+  // it (thread-latest-write.ts latestFollowsState): run on what every mutation made, the wrappers' too.
+  const made = mutate;
+  mutate = (cur) => { const r = made(cur); return { ...r, file: latestFollowsState(cur, r.file) }; };
   const step = (read: ThreadsFile): ThreadsFile => {
     // ask_threads off: the threads no reader sees are unknown to the write too, and kept as they are
     // (ask-threads.ts askThreadsWriteView). Guard: tests/core/org/ask-threads-view-guard.test.ts.
     const { view, back } = askThreadsWriteView(read);
     // A summary from before replyAt gets its time before anything else moves (stampLegacyReplyAt).
     const cur = stampLegacyReplyAt(view);
-    const made = mutate(cur);
-    // A move of a thread's state that gives no latest line takes the old one off, whatever door moved it (thread-latest-write.ts).
-    const res = { ...made, file: latestFollowsState(cur, made.file) };
+    const res = mutate(cur);
     out = res.out;
     entered = enteredNeeds(cur, res.file);
     // threads_reply_tag: a decision id names the decision only while the thread asks it (thread-popup-rules.ts).

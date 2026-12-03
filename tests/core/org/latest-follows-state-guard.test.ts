@@ -45,7 +45,8 @@ describe('the latest line follows the state at every door', () => {
 
   it('the store\'s write step runs the rule on what each mutation made, and nothing else writes the threads', () => {
     const store = code('src/core/org/threads-store.ts')
-    expect(store).toMatch(/const made = mutate\(cur\);\s*const res = \{ \.\.\.made, file: latestFollowsState\(cur, made\.file\) \};/)
+    // The last wrapper of the mutation, so the joins and folds the wrappers make are under it too; the step then runs it.
+    expect(store).toMatch(/const made = mutate;\s*mutate = \(cur\) => \{ const r = made\(cur\); return \{ \.\.\.r, file: latestFollowsState\(cur, r\.file\) \}; \};[\s\S]*?const step = \(read: ThreadsFile\): ThreadsFile => \{[\s\S]*?const res = mutate\(cur\);/)
     const body = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('\nfunction reportJoinsDue('))
     for (const call of [/\bupdateJsonFile(?:<[^>]*>)?\(/g, /\bdbMutateThreads\(/g]) {
       const n = (t: string) => t.match(call)?.length ?? 0
