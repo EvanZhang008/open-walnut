@@ -192,9 +192,12 @@ extension's Settings, reached from the key's popover in the side panel or the to
   your window and the view shows only to someone looking at that task (2026-12-03: a step asked
   of the user with nothing in front of him): one approval reaches you wherever Walnut is open (the
   card, the system notification, the phone), whatever the Approvals switch says, naming the tab's
-  own site and the agent's line. **Approve** is your Take over; **Deny** tells the agent you did
-  not sign in; it is withdrawn when the ask ends another way, and a tab that asks again and again
-  rings three times an hour at most, counting only rings you did not take up (`src/core/browser-control/sign-in-ring.ts` `askPerson`, the
+  own site (the address Walnut read from the browser, never one the agent gives; none read, none
+  named) and, last and marked as the agent's own words, its line as one plain line. **Approve**
+  is your Take over; **Deny** tells the agent you did not sign in; it is withdrawn when the ask
+  ends another way. A tab that asks again and again rings three times an hour at most, and a task
+  six times over all its tabs, counting only rings you did not take up; an ask that did not ring
+  tells the agent so (`rung: false`), so it never points you to a notification that was not sent (`src/core/browser-control/sign-in-ring.ts` `askPerson`, the
   one place a sign-in ask is made). The sign-in stays in your browser, so the task's
   later runs are signed in. A page that refuses this browser's sign-in, such as Google's "This
   browser or app may not be secure", is recognized in the act's answer (`hand_off`,

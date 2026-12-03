@@ -20,7 +20,7 @@ import { bus } from '../event-bus.js'
 import { keptMap } from '../kept-asks.js'
 import { log } from '../../logging/index.js'
 import { siteKey } from '../vault/url-match.js'
-import { askSignIn, endSignIn, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
+import { askSignIn, endSignIn, markRung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
 import { ownerChanged, tabOwner } from './hub.js'
 import type { ApprovalRequester, ApprovalView } from '../approvals/types.js'
 
@@ -33,6 +33,8 @@ const prompts = keptMap<Prompt>('browser-passkey-prompts')
  * sign-ins they answer rings for each.
  */
 export const PROMPTS_PER_HOUR = 3
+/** And one task, over all its tabs, this often (a tab closed and opened again is a new tab). */
+export const OWNER_PROMPTS_PER_HOUR = 6
 /** The tabs whose approval is being made right now (a moment each; nothing to keep across a restart). */
 const ringing = new Set<string>()
 const HOUR = 60 * 60_000
@@ -44,7 +46,15 @@ function sweep(now = Date.now()): void {
 
 const sameTab = (p: Prompt, o: { owner: string; device: string; tab: number }) => p.owner === o.owner && p.device === o.device && p.tab === o.tab
 
-/** The words the person reads on the approval. `note`: the agent's own line on what to sign in to. */
+/** The agent's line as one plain line: a page it read can have written it, so nothing in it ends the quote or starts a line of its own. */
+function oneLine(note: string): string {
+  return note.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/["\u201c\u201d\u201e\u00ab\u00bb]/g, '\'').replace(/\s+/g, ' ').trim().slice(0, 300)
+}
+
+/**
+ * The words the person reads on the approval. `site`: the tab's own address, never a name an agent
+ * or a page gave. `note`: the agent's own line on what to sign in to, last and marked as its words.
+ */
 export function signInWords(o: { kind?: 'passkey'; site?: string; note?: string; taskTitle?: string; browser?: string }): { what: string; detail: string } {
   const site = o.site || 'a site'
   const who = o.taskTitle ? `"${o.taskTitle.slice(0, 60)}"` : 'a Walnut agent'
@@ -67,9 +77,9 @@ export function signInWords(o: { kind?: 'passkey'; site?: string; note?: string;
     what: `Take over ${tab} to sign in for ${who}`.slice(0, 300),
     detail: [
       `${task} needs you to sign in on ${site} yourself, a step only you can take (a code to your phone, a QR scan, a check). The page is in a tab of the agent's, behind your window.`,
-      ...(o.note ? [`The agent says: "${o.note.slice(0, 300)}"`] : []),
       `${where}. Sign in there, then ${done}.`,
       deny,
+      ...(o.note && oneLine(o.note) ? [`The agent's own words, not Walnut's: "${oneLine(o.note)}"`] : []),
     ].join('\n'),
   }
 }
@@ -79,9 +89,9 @@ export interface AskInput {
   device: string
   tab: number
   kind?: 'passkey'
-  /** The tab's own address as its browser reads it: the site the person is told, never a name from a page. */
+  /** The tab's own address as its browser reads it: the only site the person's card names (none read, the card names none). */
   host?: string
-  /** The site as the agent named it, shown on the task's Browser view when the tab's address is not known. */
+  /** The site as the agent named it: on the task's Browser view and in the agent's answers only. */
   site?: string
   note?: string
   browser?: string
@@ -92,10 +102,12 @@ export interface AskInput {
 /**
  * The person is asked to sign in on this tab: its sign-in ask (made before this returns; an open
  * one there is the same ask) and the approval that rings them (once per ask). `rang` settles when
- * the approval is made, or was not.
+ * the approval is made (true, also when one already asks for it) or was not (false: too often, or
+ * the store in trouble; the Browser view still asks, and the agent is told nobody was rung).
  */
-export function askPerson(input: AskInput): { ask: SignInAsk; rang: Promise<void> } {
+export function askPerson(input: AskInput): { ask: SignInAsk; rang: Promise<boolean> } {
   sweep()
+  const had = openAsk(input.device, input.tab, input.owner)
   // On the ask (the Browser view's words, the agent's answers): the site as the agent named it, as before; the card names the tab's own address.
   const site = input.site ?? input.host
   // The site a later step is compared with (its registrable name: a sign-in moves between its own hosts).
@@ -104,27 +116,39 @@ export function askPerson(input: AskInput): { ask: SignInAsk; rang: Promise<void
     owner: input.owner, device: input.device, tab: input.tab,
     ...(input.kind ? { kind: input.kind } : {}), ...(site ? { site } : {}), ...(input.note ? { note: input.note } : {}), ...(page ? { page } : {}),
   })
-  return { ask, rang: ring(input, ask) }
+  return { ask, rang: ring(input, ask, had?.id !== ask.id) }
 }
 
-async function ring(input: AskInput, ask: SignInAsk): Promise<void> {
-  const mine = [...prompts.values()].filter((p) => sameTab(p, input))
-  if (mine.some((p) => !p.ended)) return
-  if (mine.filter((p) => !p.took && Date.now() - p.at < HOUR).length >= PROMPTS_PER_HOUR) {
-    log.web.info('browser sign-in ask: rang this tab often enough, the Browser view still asks', { device: input.device, owner: input.owner, tab: input.tab })
-    return
+/** `fresh`: the ask was made just now (none was open on the tab). */
+async function ring(input: AskInput, ask: SignInAsk, fresh: boolean): Promise<boolean> {
+  const open = [...prompts.values()].filter((p) => sameTab(p, input) && !p.ended)
+  if (open.length) {
+    // A card left by an ask that is gone (swept after its hour, with nothing to end it), or one that
+    // asks for the wrong thing (the agent asked for a sign-in, and the page now asks for a passkey):
+    // withdrawn, uncounted, and the person is asked for what the tab needs now.
+    const stale = fresh || (ask.kind === 'passkey' && open.every((p) => p.kind !== 'passkey'))
+    if (!stale) { markRung(ask.id); return true }
+    withdraw(input, fresh ? 'The tab is past that step' : 'The page asks for your passkey now', true)
+  }
+  const now = Date.now()
+  const unanswered = [...prompts.values()].filter((p) => !p.took && now - p.at < HOUR && p.owner === input.owner)
+  if (unanswered.filter((p) => sameTab(p, input)).length >= PROMPTS_PER_HOUR || unanswered.length >= OWNER_PROMPTS_PER_HOUR) {
+    log.web.info('browser sign-in ask: rang often enough, the Browser view still asks', { device: input.device, owner: input.owner, tab: input.tab, inTab: unanswered.filter((p) => sameTab(p, input)).length, ofTask: unanswered.length })
+    return false
   }
   // A tab asking twice in a moment rings once.
   const slot = `${input.device}:${input.tab}:${input.owner}`
-  if (ringing.has(slot)) return
+  if (ringing.has(slot)) return true
   ringing.add(slot)
   try {
     const store = await import('../approvals/store.js')
     const requester = await input.requester()
-    // The ask ended while that was read (they took the tab over): nothing to ring for.
-    if (!openAsk(input.device, input.tab, input.owner)) return
-    // What they read is the ask as it stands (a passkey's ask on a tab the agent asked for first is the passkey's).
-    const words = signInWords({ kind: ask.kind, site: input.host ?? ask.site, note: ask.note, taskTitle: requester.taskTitle, browser: input.browser })
+    // The ask as it stands now (it ended while that was read: nothing to ring for; a passkey's ask
+    // on a tab the agent asked for first is the passkey's).
+    const cur = openAsk(input.device, input.tab, input.owner)
+    if (!cur) return false
+    ask = cur
+    const words = signInWords({ kind: ask.kind, site: input.host, note: ask.note, taskTitle: requester.taskTitle, browser: input.browser })
     const made = await store.createApproval({
       what: words.what, detail: words.detail, detailRole: 'summary',
       // A step only the person's hands can take, whatever the Approvals switch says: no "stop asking me".
@@ -132,19 +156,23 @@ async function ring(input: AskInput, ask: SignInAsk): Promise<void> {
       // Open until they answer; it is withdrawn when the ask ends another way.
       timeoutMs: HOUR, untilBack: true, requester, ...(input.testRun ? { testRun: input.testRun } : {}),
     })
-    const site = input.host ?? ask.site
+    const site = input.host
     prompts.set(made.approval.id, { owner: input.owner, device: input.device, tab: input.tab, at: Date.now(), ...(site ? { site } : {}), ...(ask.kind ? { kind: ask.kind } : {}) })
     log.web.info('browser sign-in ask: the person is asked', { device: input.device, owner: input.owner, tab: input.tab, site, kind: ask.kind ?? 'sign-in', approvalId: made.approval.id })
     // The ask ended while the approval was made: withdrawn like any other.
-    if (!openAsk(input.device, input.tab, input.owner)) withdraw(input, 'The tab is past that step')
+    if (!openAsk(input.device, input.tab, input.owner)) { withdraw(input, 'The tab is past that step'); return false }
+    markRung(ask.id)
+    return true
   } catch (err) {
     // Too many asks open, or the store in trouble: the Browser view still asks.
     log.web.warn('browser sign-in ask: the approval was not made', { device: input.device, owner: input.owner, tab: input.tab, error: err instanceof Error ? err.message : String(err) })
+    return false
   } finally {
     ringing.delete(slot)
   }
 }
 
+/** `took`: the person took it up, or the card was replaced: not one of the rings the hourly limit counts. */
 function withdraw(o: { owner: string; device: string; tab: number }, reason: string, took = false): void {
   for (const [id, p] of prompts) {
     if (p.ended || !sameTab(p, o)) continue
@@ -176,8 +204,6 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
     return
   }
   if (a.status !== 'approved') return
-  p.took = true
-  prompts.changed()
   if (tabOwner(p.device, p.tab) !== p.owner) {
     log.web.info('browser sign-in ask: approved, but the tab is no longer the task\'s', { device: p.device, owner: p.owner, tab: p.tab })
     return
@@ -188,6 +214,8 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
     log.web.warn('browser sign-in ask: the take-over failed', { device: p.device, owner: p.owner, tab: p.tab, error: err instanceof Error ? err.message : String(err) })
     return false
   })
+  // A ring they took up is not one the hourly limit counts.
+  if (took) { p.took = true; prompts.changed() }
   log.web.info('browser sign-in ask: approved', { device: p.device, owner: p.owner, tab: p.tab, took })
   ownerChanged(p.owner)
   void import('../approvals/store.js').then((s) => s.noteAskerRead(a.id)).catch(() => undefined)

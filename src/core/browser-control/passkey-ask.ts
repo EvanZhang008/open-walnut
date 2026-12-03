@@ -35,11 +35,11 @@ export const HAND_OFFS = {
   passkey_needs_person: 'passkey-ask.ts',
 } as const
 
-/** What the agent is told on every answer in that tab while the ask is open. */
-export function passkeyNote(site: string | undefined): string {
+/** What the agent is told on every answer in that tab while the ask is open. `rung`: the person got Walnut's notification for it. */
+export function passkeyNote(site: string | undefined, rung = true): string {
   const at = site ? ` (${site})` : ''
   return `This page${at} asks for a passkey (Touch ID, a security key or the person's phone). Only the person can give it, and the browser shows that prompt only in a tab in front of them: nothing has shown to them yet, so do not tell them to press Touch ID now. `
-    + 'Walnut has asked them already (a notification, and Take over in this task\'s Browser view) and holds the page\'s request for a few minutes: the prompt shows the moment they take the tab over, and later than that they press the page\'s own "Try again" once they have the tab. '
+    + `${rung ? 'Walnut has asked them already (a notification, and Take over in this task\'s Browser view)' : 'Walnut asks them in this task\'s Browser view (Take over); it sent them no notification this time, so your line in the chat is how they hear of it'} and holds the page\'s request for a few minutes: the prompt shows the moment they take the tab over, and later than that they press the page\'s own "Try again" once they have the tab. `
     + 'Do not click the page\'s "Try again" and do not act in this tab meanwhile. Tell them in one line which site needs their passkey and that Take over brings the prompt up, then wait for them.'
 }
 
@@ -47,7 +47,7 @@ export function passkeyNote(site: string | undefined): string {
  * The page in this tab asked for a passkey while the person was not looking at it. `host`: the
  * tab's own address as its browser reads it, never a name the page gave.
  */
-export function askPasskey(input: Omit<AskInput, 'kind' | 'site' | 'note'>): { ask: SignInAsk; rang: Promise<void> } {
+export function askPasskey(input: Omit<AskInput, 'kind' | 'site' | 'note'>): { ask: SignInAsk; rang: Promise<boolean> } {
   return askPerson({ ...input, kind: 'passkey' })
 }
 
@@ -64,5 +64,5 @@ export function passkeyHandOffOf(device: string, tab: number, owner: string, url
     ownerChanged(owner)
     return null
   }
-  return { why: 'passkey_needs_person', site: a.site ?? a.page ?? '', note: passkeyNote(a.site ?? a.page), next: 'request_sign_in', request: a.id }
+  return { why: 'passkey_needs_person', site: a.site ?? a.page ?? '', note: passkeyNote(a.site ?? a.page, a.rung === true), next: 'request_sign_in', request: a.id }
 }

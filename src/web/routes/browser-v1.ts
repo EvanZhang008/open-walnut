@@ -881,6 +881,9 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
       ...(facts?.browser ? { browser: facts.browser } : {}), requester: () => requesterFor(at.owner),
     })
     a = asked.ask
+    // A moment for the ring, so this answer can say whether the person was told.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([asked.rang, new Promise((resolve) => { timer = setTimeout(resolve, Math.max(0, Math.min(3000, at.left - 8000))) })]).finally(() => clearTimeout(timer))
     h.ownerChanged(at.owner)
     log.web.info('browser asks the person to sign in', { device: at.device, owner: at.owner, tab: at.tab, site })
   }
@@ -891,11 +894,13 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
     const facts = h.viewOf(at.owner).tabs.find((t) => t.device === at.device && t.tab === at.tab)
     return { browser: at.label, tab: at.tab, signIn: now.end.why, ...(now.end.why === 'done' ? { done: true } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}) }
   }
+  // Whether the person got Walnut's notification (sign-in-ring.ts): never said when it was not sent.
+  const told = now.rung ? 'Walnut asked them (a notification, and Take over in the task\'s Browser view)' : 'the task\'s Browser view asks them (Take over); Walnut sent no notification this time, so tell them in your chat'
   res.status(202).json({
-    status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, ...(now.site ? { site: now.site } : {}), ...(now.kind ? { kind: now.kind } : {}),
+    status: 'needs_ok', code: 'sign_in_waiting', request: now.id, tab: at.tab, rung: now.rung === true, ...(now.site ? { site: now.site } : {}), ...(now.kind ? { kind: now.kind } : {}),
     error: now.kind === 'passkey'
-      ? `Waiting for the person to take the tab over and use their passkey${now.site ? ` on ${now.site}` : ''}: Walnut asked them (a notification, and Take over in the task's Browser view), and the passkey prompt shows once they take it over`
-      : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: Walnut asked them (a notification, and Take over in the task's Browser view; then they sign in and press Done)`,
+      ? `Waiting for the person to take the tab over and use their passkey${now.site ? ` on ${now.site}` : ''}: ${told}, and the passkey prompt shows once they take it over`
+      : `Waiting for the person to sign in${now.site ? ` to ${now.site}` : ''} themselves: ${told}; then they sign in and press Done`,
   })
   return undefined
 }

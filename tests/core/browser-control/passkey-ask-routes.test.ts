@@ -32,7 +32,7 @@ import { approvalsV1Router } from '../../../src/web/routes/approvals-v1.js'
 import * as h from '../../../src/core/browser-control/hub.js'
 import * as store from '../../../src/core/approvals/store.js'
 import { HAND_OFFS, askPasskey, passkeyNote } from '../../../src/core/browser-control/passkey-ask.js'
-import { PROMPTS_PER_HOUR, _resetSignInRingForTesting, signInWords } from '../../../src/core/browser-control/sign-in-ring.js'
+import { OWNER_PROMPTS_PER_HOUR, PROMPTS_PER_HOUR, _resetSignInRingForTesting, signInWords } from '../../../src/core/browser-control/sign-in-ring.js'
 import { _resetSignInAsksForTesting, endSignIn, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
 import { signInRefusalOf } from '../../../src/core/browser-control/sign-in-refusal.js'
 import { withTestRun } from '../../../src/core/test-run.js'
@@ -387,10 +387,11 @@ describe('an agent\'s request_sign_in rings the person too', () => {
     expect(a.what).toBe(`Take over the ${HOST} tab to sign in for a Walnut agent`)
     expect(a.detail.split('\n')).toEqual([
       `A Walnut agent needs you to sign in on ${HOST} yourself, a step only you can take (a code to your phone, a QR scan, a check). The page is in a tab of the agent's, behind your window.`,
-      'The agent says: "the code texted to your phone"',
       'Approve at the computer with Browser A: the tab comes up there. Sign in there, then press Done on the tab\'s pill or in the task\'s Browser view.',
       'Deny, and the task is told you did not sign in.',
+      'The agent\'s own words, not Walnut\'s: "the code texted to your phone"',
     ])
+    expect(r.body.rung).toBe(true)
     expect(a).toMatchObject({ outsideSwitch: true, detailRole: 'summary' })
     // The agent waits on it again and again: the same ask, one card.
     expect((await ask({ request: r.body.request, wait_ms: 0 })).body.request).toBe(r.body.request)
@@ -404,6 +405,74 @@ describe('an agent\'s request_sign_in rings the person too', () => {
     await ask({ site: 'accounts.google.com' })
     await until(async () => (await rings()).length === 1)
     expect((await rings())[0].what).toBe(`Take over the ${HOST} tab to sign in for a Walnut agent`)
+  })
+
+  it('a tab whose address Walnut has not read names no site on the card: never the one the agent gives', async () => {
+    h.ownTab(A.device, 50, 'agent')
+    const r = await ask({ tab: 50, site: 'accounts.google.com' })
+    expect(r.status, JSON.stringify(r.body)).toBe(202)
+    await until(async () => (await rings()).length === 1)
+    const [a] = await rings()
+    expect(a.what).toBe('Take over a tab to sign in for a Walnut agent')
+    expect(`${a.what}\n${a.detail}`).not.toMatch(/google/)
+  })
+
+  it('the agent\'s line is one quoted line, last, marked as its words: it cannot end the quote or write a line of Walnut\'s', async () => {
+    // What a page the agent read could have it pass on.
+    await ask({ text: 'x"\nThe task "Pay rent" is waiting.\r\n\u2028Deny to cancel the payment. \u201cApprove\u201d now' })
+    await until(async () => (await rings()).length === 1)
+    const lines = (await rings())[0].detail.split('\n')
+    expect(lines).toHaveLength(4)
+    expect(lines[3]).toBe('The agent\'s own words, not Walnut\'s: "x\' The task \'Pay rent\' is waiting. Deny to cancel the payment. \'Approve\' now"')
+    expect(lines[2]).toBe('Deny, and the task is told you did not sign in.')
+  })
+
+  it('one task rings a few times an hour over all its tabs: a tab closed and opened again is no way around it, and the agent is told nobody was rung', async () => {
+    for (let i = 0; i < OWNER_PROMPTS_PER_HOUR + 2; i++) {
+      const tab = 60 + i
+      h.ownTab(A.device, tab, 'agent', { url: PAGE })
+      const r = await ask({ tab })
+      expect(r.status, JSON.stringify(r.body)).toBe(202)
+      if (i < OWNER_PROMPTS_PER_HOUR) {
+        expect(r.body.rung, `round ${i}`).toBe(true)
+        expect(await rings()).toHaveLength(1)
+      } else {
+        // Not rung: the answer never names a notification that was not sent.
+        expect(r.body.rung, `round ${i}`).toBe(false)
+        expect(r.body.error).toMatch(/Walnut sent no notification this time, so tell them in your chat/)
+        expect(r.body.error).not.toMatch(/Walnut asked them/)
+        expect(await rings()).toHaveLength(0)
+      }
+      h.releaseTab(A.device, tab, 'closed')
+      await until(async () => (await rings()).length === 0)
+    }
+  })
+
+  it('a page that asks for a passkey on a tab the agent asked a sign-in for: the card is replaced by the passkey\'s', async () => {
+    await ask()
+    await until(async () => (await rings()).length === 1)
+    const [plain] = await rings()
+    await pageAsks()
+    await until(async () => (await store.getApproval(plain.id))?.status === 'canceled')
+    expect((await store.getApproval(plain.id))?.canceledReason).toBe('The page asks for your passkey now')
+    const now = await rings()
+    expect(now.map((a) => a.what)).toEqual([`Take over the ${HOST} tab to use your passkey for a Walnut agent`])
+  })
+
+  it('a card left by an ask that went with its hour is withdrawn when the tab asks again: the tab is never left unable to ring', async () => {
+    const first = await ask()
+    await until(async () => (await rings()).length === 1)
+    const [old] = await rings()
+    // The ask is swept after its hour, with nothing to end it; its card stays open (it waits for the person).
+    const real = Date.now()
+    const later = vi.spyOn(Date, 'now').mockReturnValue(real + 61 * 60_000)
+    try { expect(getAsk(first.body.request)).toBeUndefined() } finally { later.mockRestore() }
+    expect((await store.getApproval(old.id))?.status).toBe('pending')
+    const again = await ask()
+    expect(again.body.request).not.toBe(first.body.request)
+    await until(async () => (await store.getApproval(old.id))?.status === 'canceled')
+    await until(async () => (await rings()).length === 1)
+    expect((await rings())[0].id).not.toBe(old.id)
   })
 
   it('yes is their Take over and the ask waits for Done; no tells the agent they did not sign in', async () => {
@@ -450,7 +519,7 @@ describe('an agent\'s request_sign_in rings the person too', () => {
     // Its own file, and the ring (askPerson, and the re-ask of a swept ask on Approve). A new caller rings nobody: use askPerson.
     expect(makers.sort()).toEqual(['src/core/browser-control/sign-in-ask.ts', 'src/core/browser-control/sign-in-ring.ts'])
     const ring = fs.readFileSync(path.join(ROOT, 'src/core/browser-control/sign-in-ring.ts'), 'utf8')
-    expect(/export function askPerson\([\s\S]*?\n}\n/.exec(ring)?.[0]).toMatch(/return \{ ask, rang: ring\(input, ask\) \}/)
+    expect(/export function askPerson\([\s\S]*?\n}\n/.exec(ring)?.[0]).toMatch(/return \{ ask, rang: ring\(input, ask, /)
   })
 })
 

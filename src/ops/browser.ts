@@ -64,12 +64,14 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
       }
     }
     if (body.code === 'sign_in_waiting') {
+      // `rung: false`: Walnut sent the person no notification this time (sign-in-ring.ts), so none is named.
+      const where = body.rung === false ? 'in the Browser view of this task' : 'on Walnut\'s notification, or in the Browser view of this task'
       return {
         outcome: String(body.error ?? 'Waiting for the person to sign in themselves.'),
         // A passkey shows only once they have the tab (passkey-ask.ts): never "press Touch ID" before that.
         next: `${body.kind === 'passkey'
-          ? 'Tell the person in one line which site needs their passkey and that Take over (on Walnut\'s notification, or in the Browser view of this task) brings its prompt up; do not tell them to press Touch ID before they have taken the tab over.'
-          : 'Tell the person in one line what to sign in to and that Take over (on Walnut\'s notification, or in the Browser view of this task) brings the tab up.'} Then call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000 until it answers done.`,
+          ? `Tell the person in one line which site needs their passkey and that Take over (${where}) brings its prompt up; do not tell them to press Touch ID before they have taken the tab over.`
+          : `Tell the person in one line what to sign in to and that Take over (${where}) brings the tab up.`} Then call request_sign_in again with request "${String(body.request ?? '')}" and wait_ms 25000 until it answers done.`,
       }
     }
     if (body.code === 'fresh_sign_in_needs_ok') {

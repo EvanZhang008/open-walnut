@@ -38,6 +38,8 @@ export interface SignInAsk {
   kind?: 'passkey'
   /** The site (registrable domain) the tab was on when a passkey ask was made: gone to another, the ask is over. */
   page?: string
+  /** The person was rung for it (sign-in-ring.ts); absent, only the task's Browser view asks, and the agent is told so. */
+  rung?: true
   at: number
   end?: { why: SignInEnd; at: number }
 }
@@ -87,6 +89,14 @@ export function askSignIn(o: { owner: string; device: string; tab: number; site?
   }
   asks.set(a.id, a)
   return a
+}
+
+/** The person was rung for this ask (sign-in-ring.ts): what the agent is told says so from now on. */
+export function markRung(id: string): void {
+  const a = asks.get(id)
+  if (!a || a.rung) return
+  a.rung = true
+  asks.changed()
 }
 
 export function getAsk(id: string): SignInAsk | undefined {
