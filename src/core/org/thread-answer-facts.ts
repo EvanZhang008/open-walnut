@@ -16,7 +16,7 @@
  *  - answerForHim: the answer has words for him to read: written as a reply's part (with the switch
  *    on, so older answers never count), not a hand-off row, and not bare holding words.
  *  - bareHold: words above a working or waiting line that only say someone is on it (measured).
- *  - typedByHim: the message is words he typed (not a letter's, not an agent's reply in his place).
+ *  - personsReply: a reply he wrote himself, not one an agent sent in his place (ThreadDelivery.by).
  *  - unreadReplyOf: an exchange holds such words under his typed message and he has not read them.
  */
 import { readsAsPlainReaction } from './plain-reaction.js';
@@ -98,9 +98,13 @@ export function answerForHim(a: AnswerWords | undefined): boolean {
   return a.interim !== true || !bareHold(a.text);
 }
 
-/** Words he typed: not a letter's answer, not a reply an agent sent in his place (ThreadDelivery.by). Pure. */
-export function typedByHim(m: { via?: string; delivery?: { by?: string } }): boolean {
-  return m.via !== 'letter' && (!m.delivery?.by || m.delivery.by === 'human');
+/**
+ * A reply he wrote himself (no agent's `by`, ThreadDelivery.by): it goes as his own message, is never
+ * dropped for a close (thread-reply.ts), and only it can be answered with words for him
+ * (unreadReplyOf). The one rule; threads-model.ts re-exports it. Pure.
+ */
+export function personsReply(m: { delivery?: { by?: string } }): boolean {
+  return !m.delivery?.by || m.delivery.by === 'human';
 }
 
 /**
@@ -112,7 +116,7 @@ export function typedByHim(m: { via?: string; delivery?: { by?: string } }): boo
  * (tests/core/org/unread-reply-readers-guard.test.ts). Pure.
  */
 export function unreadReplyOf(x: { messages: ReadonlyArray<{ via?: string; delivery?: { by?: string } }>; answer?: AnswerWords; known: boolean }): boolean {
-  return !x.known && answerForHim(x.answer) && x.messages.some(typedByHim);
+  return !x.known && answerForHim(x.answer) && x.messages.some((m) => m.via !== 'letter' && personsReply(m));
 }
 
 /**

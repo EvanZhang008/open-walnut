@@ -24,11 +24,11 @@ import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { heldOpen, isInterim } from './thread-answer-facts.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { readsNothing } from './reads-nothing.js';
-import { heldOpen, isInterim, typedByHim, unreadReplyOf } from './thread-answer-facts.js';
+import { heldOpen, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
 import { readsNothing, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
-export { BARE_HOLD_MAX, answerForHim, heldOpen, isInterim, typedByHim, unreadReplyOf } from './thread-answer-facts.js';
+export { BARE_HOLD_MAX, answerForHim, heldOpen, isInterim, unreadReplyOf } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
 export { readsNothing, setReadsNothingRead } from './reads-nothing.js';
@@ -87,7 +87,7 @@ export interface ViewMessage {
   arrivedAt?: string;
   /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery); `by`: an agent sent it in his place. */
   delivery?: { state: string; seen?: string; by?: string };
-  /** Where it came from (threads-model.ts ThreadVia): a letter's answer is not words he typed (typedByHim). */
+  /** Where it came from (threads-model.ts ThreadVia): a letter's answer is not words he typed (unreadReplyOf). */
   via?: string;
 }
 
@@ -621,7 +621,7 @@ export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: st
  */
 export function hasUnreadReply(t: ViewThread & { closed?: unknown }, opts: { onCard?: boolean } = {}, now: number = Date.now()): boolean {
   if (!replyCardRead() || t.closed) return false;
-  return exchangesOf({ ...t, messages: cardMessages(t, now) }).some((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && typedByHim(m))));
+  return exchangesOf({ ...t, messages: cardMessages(t, now) }).some((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && personsReply(m))));
 }
 
 /** The reaction receipt survives splitting out the follow-up; older files infer it from his messages. */

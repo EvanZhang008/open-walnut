@@ -86,11 +86,12 @@ import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
-import { isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
+import { isInterim, mayFillHeld, personsReply, waitsForAnswer } from './thread-answer-facts.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
-export { answerShareable } from './thread-answer-facts.js';
+// A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
+export { answerShareable, personsReply } from './thread-answer-facts.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
@@ -227,11 +228,6 @@ export interface ThreadDelivery {
 /** His reply has not reached the owner's session yet. */
 export function deliveryOpen(m: Pick<ThreadMessage, 'delivery'>): boolean {
   return m.delivery?.state === 'pending' || m.delivery?.state === 'claimed';
-}
-
-/** A reply he wrote himself (no agent's `by`): it goes as his own message, and is never dropped for a close. */
-export function personsReply(m: Pick<ThreadMessage, 'delivery'>): boolean {
-  return !m.delivery?.by || m.delivery.by === 'human';
 }
 
 /**
