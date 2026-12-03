@@ -58,6 +58,7 @@ const READ_BEFORE: Record<string, string> = {
   'src/core/org/thread-view.ts > threadReactionAt': 'the newest receipt on the thread: what summaryUnread, the settled rule and the related pairs read as his reading',
   'src/core/org/threads-model.ts > preserveReaction': 'the receipt written down before a merge, split or move takes his messages elsewhere',
   'src/core/org/threads-model.ts > checkClose': 'a node closes on his acknowledgement only when it read what the node said before it',
+  'src/core/org/thread-answered-check.ts > answerCandidates': 'a judged answer may be judged again only while no message of his since says he read it',
 }
 
 /** He wrote again on the thread: his word, a receipt or not. */

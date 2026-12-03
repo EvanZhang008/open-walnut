@@ -81,7 +81,7 @@ export function nextRepeats(t: OrgThread, o: ThreadOverdue, shared: ReadonlySet<
  */
 export function quietWorking(d: DueThread, shared: ReadonlySet<string>): boolean {
   return d.overdue.why === 'reply' && !d.overdue.deadline && d.thread.state === 'working'
-    && !d.overdue.unanswered && !hasUnseenAnswer(d.thread, shared);
+    && !d.overdue.unanswered && !d.overdue.holding && !hasUnseenAnswer(d.thread, shared);
 }
 
 /**
@@ -144,6 +144,8 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number): str
       return `- ${t.id} ${q(t.title)}: waits on him with nothing new since ${ago}${o.deadline ? `; a linked task is due ${o.deadline}` : ''}. Check it still stands without asking him again. If nothing changed, leave the thread unchanged; do not rewrite its summary just to change a checked time. Only update it for real news, or close it when evidence shows it no longer needs him.`;
     }
     // Walnut keeps the threads from the status answer (threads-kept.ts): the line is the write.
+    // threads_reply_is_card: his question holds only the node's holding words ("on it"): it still waits for its answer.
+    if (o.holding) return `- ${t.id} ${q(t.title)}: his question has only your holding words so far (state ${t.state}, nothing new since ${ago}). Give him its result now: the reply with its line, answered with the result (waiting if a team has it).`;
     if (threadsKeptNow()) {
       return o.unanswered
         ? `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (in ${STATUS_QUESTION}) sets its summary and state (waiting if a team has it); a decision for him is thread_update into needs.`

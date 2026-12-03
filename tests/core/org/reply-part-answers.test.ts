@@ -11,6 +11,8 @@ import { readCardTags } from '../../../src/lib/card-tag.js'
 import { answerShareable, emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { markAnswered } from '../../../src/core/org/thread-answered-check.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
+import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack.js'
+import { overdueLine, OVERDUE_SHOW_MS, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, min)).toISOString()
 const BY = 'task:lead-1' as const
@@ -236,6 +238,23 @@ describe('a holding part is not the answer (phase 2c)', () => {
     expect(msgs(answered, id)[0].answer).toEqual({ text: RESULT, at: at(15), part: true, sid: 'lead-session' })
     // His own edit of the card is no answer.
     expect(msgs(updateThread(f, id, { state: 'answered', reply: RESULT }, 'human', at(15)).file, id)[0].answer?.text).toBe(HOLD)
+  })
+
+  it('his Acknowledge of a held question waits for the result, and acknowledges the result once it replaced the holding words', () => {
+    const { f, id } = held()
+    const q = msgs(f, id)[0].id
+    expect(ackAnswerOn(f.threads[0], q, at(15))).toMatchObject({ ok: false, code: 'no_answer' })
+    const next = fileParts(f, `${RESULT}\n<walnut-card thread="${id}" state="answered"/>`, T2)
+    const ack = ackAnswerOn(next.threads.find((t) => t.id === id)!, q, at(25))
+    expect(ack).toMatchObject({ ok: true, answer: { text: RESULT, at: at(20) }, last: true })
+  })
+
+  it('the overdue reminder on a held question says it still waits for its answer', () => {
+    const { f, id } = held()
+    const t = updateThread(f, id, { state: 'working' }, BY, at(10), undefined, { line: true }).thread
+    const late = Date.parse(at(10)) + REPLY_DUE_MS + OVERDUE_SHOW_MS + 60_000
+    expect(threadOverdue(t, late)).toMatchObject({ why: 'reply', unanswered: false, holding: true })
+    expect(overdueLine(t, 'Garden lead', late)).toMatch(/^Your question still waits for Garden lead's answer/)
   })
 
   it('the answered check reads a holding answer as still waiting and puts its judged reply there', () => {

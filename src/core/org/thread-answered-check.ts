@@ -52,7 +52,7 @@ import { quotedEvidence, verdictWord } from './judge-line.js';
 import { inReplyTurn, ownQuestionOf, type ReplyTurn } from './thread-question.js';
 import { titledForAll } from './thread-one-reply.js';
 import { answerHolds, answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
-import { snoozedNow } from './thread-view.js';
+import { readsWhatCameBefore, snoozedNow } from './thread-view.js';
 import { ackHoldsResult } from './thread-known.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { answerOfRow, isReplyRow, ROW_BEFORE_MS, rowMatches, type AnswerRow } from './thread-answers.js';
@@ -181,7 +181,8 @@ function judgedUnseen(t: OrgThread, q: ThreadMessage, replyAt: string, hisLastAt
 export function answerCandidates(file: ThreadsFile, replyAt: string, nowMs: number = Date.now(), spoken: ReadonlySet<string> = new Set(), turn?: ReplyTurn): AnswerCandidate[] {
   const out: AnswerCandidate[] = [];
   let hisLastAt = '';
-  for (const t of file.threads) for (const m of t.messages) if (m.at > hisLastAt) hisLastAt = m.at;
+  // A message filed as reading nothing (readsWhatCameBefore) is no sign he read the judged answer.
+  for (const t of file.threads) for (const m of t.messages) if (m.at > hisLastAt && readsWhatCameBefore(m)) hisLastAt = m.at;
   for (const t of file.threads) {
     if (t.closed || movedAway(t) || snoozedNow(t, nowMs) || ackHoldsResult(t) || spoken.has(t.id)) continue;
     const question = ownQuestionOf(t);

@@ -648,6 +648,11 @@ export interface ThreadOverdue {
   unanswered: boolean;
   /** With `unanswered`: when he wrote that message (the notice's age is his message's, never the node's last write). */
   hisAt?: string;
+  /**
+   * Not `unanswered`, but a message of his holds only a holding part (isInterim, threads_reply_is_card):
+   * his question still waits for its answer, and the reminder says so.
+   */
+  holding?: true;
   /** A linked task is due within a day: one check before it, even after a prior quiet check. */
   deadline?: string;
 }
@@ -693,7 +698,8 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
   const due = Math.max(at, Number.isFinite(checked) ? checked : at) + (why === 'reply' ? REPLY_DUE_MS : NEEDS_QUIET_MS);
   if (!Number.isFinite(at) || now < due) return null;
   const standing = replyStanding(t);
-  return { why, since: last, dueAt: new Date(due).toISOString(), showAt: new Date(due + OVERDUE_SHOW_MS).toISOString(), unanswered: standing.unanswered, ...(standing.unanswered ? { hisAt: standing.hisAt } : {}) };
+  const holding = !standing.unanswered && t.messages.some(isInterim);
+  return { why, since: last, dueAt: new Date(due).toISOString(), showAt: new Date(due + OVERDUE_SHOW_MS).toISOString(), unanswered: standing.unanswered, ...(standing.unanswered ? { hisAt: standing.hisAt } : {}), ...(holding ? { holding: true as const } : {}) };
 }
 
 /**
@@ -704,7 +710,7 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
 function overdueShown<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string>, now: number): boolean {
   const o = threadOverdue(t, now);
   if (!o || o.why !== 'reply' || now < Date.parse(o.showAt)) return false;
-  return o.unanswered || hasUnseenAnswer(t, shared);
+  return o.unanswered || !!o.holding || hasUnseenAnswer(t, shared);
 }
 
 /** An answer or first post of the node's on the thread he has not seen (one shared with another thread never counts). */
@@ -717,7 +723,7 @@ export function overdueLine(t: ViewThread & { state: string }, name: string, now
   const o = threadOverdue(t, now, deadline);
   if (!o || now < Date.parse(o.showAt)) return null;
   const woke = t.recheck && t.recheck.since === o.since && !t.recheck.pending ? ` \u00b7 Walnut reminded ${name} ${fmt(t.recheck.at)}` : '';
-  const head = o.deadline ? `A linked task is due ${fmt(o.deadline)}` : o.why === 'needs' ? `Nothing new from ${name} on this` : `${o.unanswered ? 'No reply' : 'Nothing new'} from ${name}`;
+  const head = o.deadline ? `A linked task is due ${fmt(o.deadline)}` : o.why === 'needs' ? `Nothing new from ${name} on this` : o.holding ? `Your question still waits for ${name}'s answer` : `${o.unanswered ? 'No reply' : 'Nothing new'} from ${name}`;
   return `${head} \u00b7 last activity ${fmt(o.since)}${woke}`;
 }
 
