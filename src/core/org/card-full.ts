@@ -81,16 +81,17 @@ const REFERENT_GAP = [
   'something the card says is not known yet or asks him to name.',
 ];
 /**
- * A card that asks him: a name his decision turns on that the card brings in and never says what it is
- * (2026-12-03: two cards he asked "what is ...?" of named a role, a guard and a rule by its number, read
- * whole every time). Never a name he used himself, nor a tool of his everyday work whose step the card
- * says (review of round 3: a merge command of his own tooling was asked about).
+ * A card that asks him: a name his decision turns on that the card never explains (2026-12-03: two cards
+ * he asked "what is ...?" of named a role, a guard and a rule by its number, read whole every time).
+ * Kept this wide on purpose (review of round 3, 10 runs a card): leaving out names new to him, his own
+ * quoted words and his everyday tools cut a false refusal of a tool of his own (2 to 0 in 10) but lost
+ * one of the two catches (10 to 4); a middle wording lost the other (9 to 5).
  */
 const UNEXPLAINED_GAP = [
-  'Also a gap: a name the card brings in that his decision turns on and never says what it is or does: a role or permission, a',
-  'rule or item by its number ("rule 7"), a bare ticket id, a guard, script or tool new to him. Not this gap: a name in his own',
-  'words quoted on the card (he used it himself), a tool of his everyday work when the card says what the step does, a well-known',
-  'service or technical term, or anything the card says what it is or does.',
+  'Also a gap: a name his decision turns on that the card uses and never explains, so he cannot tell what it is or does: a role',
+  'or permission name, a rule or item by its number ("rule 7"), a guard, script or tool of the work, another team\'s account kind,',
+  'an abbreviation, a bare ticket id. Not this gap: a well-known service or technical term, or a package, account, review or',
+  'system the card says what it is or does.',
 ];
 /** Never gaps on either kind of card. */
 const OWN_PARTS = 'the assistant\'s own parts and agents (Main, a lead, a VP, Threads, a task named by its title)';

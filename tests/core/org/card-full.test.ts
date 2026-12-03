@@ -115,26 +115,21 @@ describe('the rules', () => {
     // A card that asks him: a count his choice turns on is a gap beside written-out buttons too.
     expect(FULL_ASK_RULES).toMatch(/On a card that asks him, a count of what his choice turns on .* is this gap too, even when the choices are written out/)
     expect(FULL_ANSWERED_RULES).not.toMatch(/what his choice turns on/)
-    // Sent on every read: 4,931 and 3,284 bytes on 2026-12-02; 5,564 and 3,624 on 2026-12-03 (the classes of round 3), 5,598 after its review.
+    // Sent on every read: 4,931 and 3,284 bytes on 2026-12-02; 5,564 and 3,624 on 2026-12-03 (the classes of round 3).
     expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(5_600)
     expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(3_650)
   })
 
   it('round 3: a name the decision turns on, never explained, is a gap of a card that asks him only; the older note is never one', () => {
     // Each stands once, in the rules of its own kind of card.
-    expect(FULL_ASK_RULES.split('never says what it is or does').length - 1).toBe(1)
-    expect(FULL_ANSWERED_RULES).not.toMatch(/never says what it is or does/)
-    // Narrowed after the review: never a name he used himself, nor his everyday tool whose step the card says.
-    expect(FULL_ASK_RULES).toMatch(/Not this gap: a name in his own words quoted on the card/)
-    expect(FULL_ASK_RULES).toMatch(/a tool of his everyday work when the card says what the step does/)
-    expect(FULL_ASK_RULES).not.toMatch(/an abbreviation/)
+    expect(FULL_ASK_RULES.split('never explains').length - 1).toBe(1)
+    expect(FULL_ANSWERED_RULES).not.toMatch(/never explains/)
     expect(FULL_ANSWERED_RULES.split('older words the summary replaced').length - 1).toBe(1)
     expect(FULL_ASK_RULES).not.toMatch(/older words the summary replaced/)
     // The measured set: each wrong class of 2026-12-02 as a card that reads whole, and the new gap with its control.
     for (const cls of ['own', 'meta', 'earlier', 'word'] as const) expect(FULL_CASES.some((c) => c.gap === cls && c.kind === 'answered' && c.expect === 'WHOLE'), cls).toBe(true)
     expect(FULL_CASES.filter((c) => c.gap === 'v' && c.kind === 'ask' && c.expect === 'MISSING').length).toBeGreaterThanOrEqual(2)
     expect(FULL_CASES.some((c) => /explained/.test(c.name) && c.kind === 'ask' && c.expect === 'WHOLE' && !c.gap)).toBe(true)
-    for (const name of [/his own words/, /everyday tool/]) expect(FULL_CASES.some((c) => name.test(c.name) && c.kind === 'ask' && c.expect === 'WHOLE' && !c.gap), String(name)).toBe(true)
   })
 
   it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {
