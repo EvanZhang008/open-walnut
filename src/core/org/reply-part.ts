@@ -75,19 +75,26 @@ export function doneLines<C extends Pick<CardTag, 'part' | 'summary'>>(cards: re
 }
 
 /**
- * A line of the status answer with the switch on: its words are the latest line, never the
- * description, except an answered or done line on a card that holds no description and no answer
- * since his last message (its words are then the description, as before). Pure.
+ * A line of the status answer with the switch on (review round 1, S1). A working or waiting line's
+ * words are the latest line, never the description. An answered or done line on a thread whose
+ * description this very turn's part wrote (partThisTurn) keeps that part, its words the latest line;
+ * on any other thread its words are the description, as with the switch off (the same caps and news
+ * mark: the line goes on as a status line does), and their cut the latest line. `op`: the turn the
+ * answer is about (reply-card-op.ts answerBound; `since`, the end of the turn before). Pure.
  */
-export function statusLineWords(t: Pick<OrgThread, 'reply' | 'messages'>, line: StatusThreadLine): StatusThreadLine {
+export function statusLineWords(t: PartThread, line: StatusThreadLine, op?: { since?: string }): StatusThreadLine {
   if (!line.progress || line.part) return line;
-  if (endsMatter(line.state) && !t.reply?.trim() && !answeredSinceHim(t)) return line;
+  if (endsMatter(line.state) && !partThisTurn(t, op)) return { ...line, latest: line.progress };
   const { progress, ...rest } = line;
   return { ...rest, latest: progress };
 }
 
-/** An answer came after his last message (or he wrote nothing and an answer is there). Pure. */
-function answeredSinceHim(t: Pick<OrgThread, 'messages'>): boolean {
-  const last = t.messages[t.messages.length - 1];
-  return !!last?.answer;
+type PartThread = Pick<OrgThread, 'replyIs' | 'replyAt' | 'lineReplyAt'>;
+/**
+ * The thread's description is a part of the reply a card line wrote in the turn after `op.since`
+ * (none known: any part a line wrote counts as this turn's, the conservative side: the part stays). Pure.
+ */
+export function partThisTurn(t: PartThread, op?: { since?: string }): boolean {
+  if (t.replyIs !== 'reply' || !t.replyAt || t.lineReplyAt !== t.replyAt) return false;
+  return !op?.since || t.replyAt > op.since;
 }

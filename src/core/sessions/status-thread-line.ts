@@ -403,7 +403,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   for (const given of lines) {
     const found = file.threads.find((x) => x.id === given.id);
     // threads_reply_is_card: a status answer's words are the latest line, never the description (org/reply-part.ts).
-    const line = replyIsCard && side && found ? statusLineWords(found, given) : given;
+    const line = replyIsCard && side && found ? statusLineWords(found, given, op) : given;
     const note = (why: LineReason, room?: number, lost?: true) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress), ...(room !== undefined ? { room } : {}), ...(lost ? { lost } : {}) });
     if (!found) { note('no_thread'); continue; }
     if (movedSince(found, line.upTo)) { note('he_wrote_since'); continue; }
