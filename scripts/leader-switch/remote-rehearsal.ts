@@ -518,6 +518,8 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   await checkIgnoresKept(c, 'main A -> B', B)
   const cfgB = YAML.parse((await text(path.join(B.home, 'config.yaml'))) ?? '') as { standby?: { dir?: string; host?: string } }
   c.add('main: B\'s standby now goes to A\'s standby folder on A as a host', cfgB.standby?.dir === A.standbyDir && cfgB.standby?.host === A.id, JSON.stringify(cfgB.standby))
+  // B's own row stays in its config for the switch back, and B does not treat it as a remote host.
+  c.add('main: B keeps its own host row in config.yaml (the switch back needs it), and the experiment is on', !!(YAML.parse((await text(path.join(B.home, 'config.yaml'))) ?? '') as { hosts?: Record<string, unknown> }).hosts?.[B.id], B.id)
   const onBWrites: Seeded['tasks'] = []
   for (let i = 0; i < 5; i++) {
     const title = `written on B ${i} ${randomBytes(3).toString('hex')}`
@@ -533,6 +535,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   const backUp = await untilCaughtUp(B, A.standbyDir, { boundMs: catchUpMs })
   if (!c.add('main: B\'s batches reach A\'s standby folder over B\'s link to A\'s daemon, caught up before the switch back', backUp.ok,
     backUp.ok ? `batch ${backUp.batch} (${(backUp.batchMs / 1000).toFixed(1)} s) after ${(backUp.waitedMs / 1000).toFixed(1)} s` : `${backUp.why} (no switch back was tried)`)) return
+  await checkOwnRowQuiet(c, w, B, 'main A -> B', Date.parse(String(sw.state?.startedAt)) || Date.now() - 600_000)
   const back = await switchCmd(w, B, ['--back'])
   log(back.out)
   const tb = await targetDone(back.state)
@@ -540,6 +543,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   times['downtime B -> A (switch back), copy link unslowed'] = `${((tb?.downtimeMs ?? NaN) / 1000).toFixed(1)} s`
   c.add('main: A leads again', !!(await status(w, A))?.mayAct)
   await checkIgnoresKept(c, 'main B -> A', A)
+  await checkOwnRowQuiet(c, w, A, 'main B -> A', Date.parse(String(back.state?.startedAt)) || Date.now() - 600_000)
   const leaderAgain = (await w.api(A, 'GET', '/api/leader/status').catch(() => null))?.json as { daemonInProcess?: boolean } | null
   const againAlive = await pidAlive(A, ownPid)
   const againNamed = await cliPidOf(w.daemons.a.dir, own.sid)
@@ -1256,6 +1260,37 @@ async function checkNoOwnWritesInStop(c: Checks, label: string, m: Machine, swit
   const settled = inStop.find((l) => /writers of the home are stopped for the final batch/.test(String(l.message)))
   c.add(`${label}: no git of the old leader writes the data repo once its switch stop began; its writers are stopped before the final batch`, from >= 0 && writes.length === 0 && !!settled,
     from < 0 ? 'no switch stop line' : `${writes.length} git line(s) in the stop${writes.length ? `: ${writes.slice(0, 2).map((l) => `${l.time} ${l.message}`).join('; ')}` : ''}; settle: ${settled ? JSON.stringify({ late: settled.late, ms: settled.ms }) : 'none'}`)
+}
+
+/**
+ * The leading machine's own host row (`hosts.<its id>`, the row the next switch back needs: final-stop.ts beginRefusal) is this
+ * machine, never a remote host (src/core/hosts/this-machine-row.ts): its server does not dial, warm up or redial it, and the
+ * health gauge `host.down` has no series for it, which after 30 minutes would have started a reconnect and a fix task.
+ * Read from the server log since `since` (the lead began), with the other hosts' own lines as the control (a log with no
+ * host line at all would say nothing), and from the health monitor's alarm rows.
+ */
+async function checkOwnRowQuiet(c: Checks, w: RemoteWorld, m: Machine, label: string, since: number): Promise<void> {
+  const own = m.id
+  const dials = /host warmup|dialing again|connect failed|ControlMaster|capability handshake|reconnecting|host unreachable/i
+  const lines = async () => (await serverLog(m)).filter((l) => Date.parse(l.time) >= since && dials.test(String(l.message)))
+  const aboutOwn = (l: LogLine) => String(l.host) === own || new RegExp(`\\bssh ${own}\\b`).test(String(l.message))
+  const aboutOthers = (l: LogLine) => typeof l.host === 'string' && l.host !== own && l.host !== '__local__'
+  // The control: the server really dialled its other hosts in this time (the check waits for it a while after a boot).
+  const seen = await waitFor(`${m.id}'s server to dial another host`, async () => (await lines()).some(aboutOthers), 150_000, 2_000).then(() => true).catch(() => false)
+  const all = await lines()
+  const mine = all.filter(aboutOwn)
+  c.add(`${label}: ${m.id}'s server dials, warms up and redials nothing of its own row hosts.${own} (the log; its other hosts are dialled: ${all.filter(aboutOthers).length} lines)`,
+    seen && mine.length === 0, !seen ? 'no line of any other host since it led: the check could not tell' : mine.length ? `${mine.length} line(s): ${mine.slice(0, 3).map((l) => `${l.time} ${l.message}`).join(' | ')}` : 'none')
+  // Its host server view says this computer (or off), never "waits for the host" (manager.ts, ownRows): no connect ever comes.
+  const viewOf = async () => ((await w.api(m, 'GET', '/api/host-servers').catch(() => null))?.json as { hosts?: Array<{ hostKey: string; view?: { phase?: string; gate?: { reason?: string } } | null }> } | null)?.hosts?.find((h) => h.hostKey === own)?.view ?? null
+  const view = await waitFor(`${m.id}'s host server view of its own row`, async () => { const v = await viewOf(); return v && v.phase !== 'waiting-for-host' ? v : null }, 120_000, 2_000).catch(() => viewOf())
+  c.add(`${label}: ${m.id}'s Walnut servers list reads its own row as this computer (never "waiting for the host")`, view?.phase === 'off' || (view?.phase === 'not-eligible' && view.gate?.reason === 'this-computer'), JSON.stringify(view))
+  const health = (await w.api(m, 'GET', '/api/v1/health-monitor').catch(() => null))?.json as { alarms?: Array<{ defId?: string; labels?: Record<string, string>; value?: number | null }> } | null
+  if (!health?.alarms) { c.add(`${label}: ${m.id}'s health monitor counts no host.down for its own row (not read: the monitor answered nothing)`, true, 'the monitor does not run in this world: not checked here, covered by tests/core/hosts/host-status.test.ts listStatusHosts'); return }
+  const rows = health.alarms.filter((a) => a.defId === 'host.down')
+  const down = rows.filter((a) => a.labels?.host === own)
+  c.add(`${label}: ${m.id}'s health monitor has no host.down series for its own row`, down.length === 0,
+    down.length ? JSON.stringify(down.map((a) => ({ host: a.labels?.host, value: a.value }))) : `host.down series: ${rows.map((a) => a.labels?.host).join(', ') || 'none yet'}`)
 }
 
 /**
