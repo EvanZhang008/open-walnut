@@ -316,6 +316,20 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
     expect(packHookArgs(['claude', '-p'])).toEqual(['claude', '-p'])
   })
 
+  // 2026-12-03: the built template outgrew one string, and three test files that handed a daemon the
+  // template as built (which the Mac never sends) broke on main. A test that gives a daemon a template
+  // puts it in a form the Mac sends, through hook-files.ts.
+  it('a test that hands a daemon a built template sends it as the Mac does, never as built', () => {
+    const root = path.resolve(import.meta.dirname, '..')
+    const files = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => /\.test\.ts$/.test(f)).map((f) => path.join(root, f))
+    const hands = /\.setTemplate\(|leader\.spawnTemplate/
+    const builds = /\bbuild(Host|Routine)SpawnTemplate\b/
+    const sends = /\b(hookArgsFor|packHookArgs|compactHookArgs)\(/
+    const handing = files.filter((f) => { const text = fs.readFileSync(f, 'utf8'); return hands.test(text) && builds.test(text) })
+    expect(handing.length).toBeGreaterThanOrEqual(4)
+    expect(handing.filter((f) => !sends.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f))).toEqual([])
+  })
+
   // The packed form must be the same hook: each long hook of a template, run plain and packed under
   // every shell here, on a call it lets through and on calls a guard refuses. MACHINE SAFETY: a hook
   // only reads its stdin; the commands below are data in that JSON, and the PATH holds no real tools

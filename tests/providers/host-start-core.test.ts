@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHostStart, type HostStart } from '../../src/providers/host-start-core.js'
-import { compactHookArgs } from '../../src/providers/hook-files.js'
+import { compactHookArgs, packHookArgs } from '../../src/providers/hook-files.js'
 import { buildHostSpawnTemplate, buildRoutineSpawnTemplate, hostRoutineModes, hostAskModes } from '../../src/providers/spawn-template.js'
 import { START_TASK_TOKEN } from '../../src/providers/trigger-clock-core.js'
 
@@ -33,8 +33,14 @@ function make(): HostStart {
   })
 }
 
-function template(o: { bypassAllowed?: boolean; agents?: Record<string, { allowedTools?: string[]; tools?: string[] }> } = {}) {
+/** A built template as the Mac sends it to a daemon that takes its hooks in the one settings string (hook-files.ts hookArgsFor): the long hooks packed. As built, that string is over the 120 KB a template string may hold. */
+const inline = <T extends { argv: unknown[] }>(t: T): T => ({ ...t, argv: packHookArgs(t.argv) })
+
+function builtTemplate(o: { bypassAllowed?: boolean; agents?: Record<string, { allowedTools?: string[]; tools?: string[] }> } = {}) {
   return buildHostSpawnTemplate({ home: HOME, hostKey: 'marina', cwd: dir, bypassAllowed: o.bypassAllowed, env: {}, now, ...(o.agents ? { agents: o.agents } : {}) })
+}
+function template(o: Parameters<typeof builtTemplate>[0] = {}) {
+  return inline(builtTemplate(o))
 }
 
 function fields(over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -437,7 +443,7 @@ describe('a start kept on disk until its session record is (a daemon death in be
 describe('a routine run (planRoutine, clock-host-start-v1)', () => {
   const RSID = 'dddddddd-4444-4444-8444-000000000001'
   function routineTemplate() {
-    return buildRoutineSpawnTemplate({ home: HOME, hostKey: 'marina', env: {}, now })
+    return inline(buildRoutineSpawnTemplate({ home: HOME, hostKey: 'marina', env: {}, now }))
   }
   function run(over: Record<string, unknown> = {}) {
     return {
@@ -571,7 +577,7 @@ describe('a template with hook texts (hook-files-v1) is never read by a daemon f
     const hs = make()
     hs.setTemplate(HOME, template())
     expect(names()).toEqual(['spawn-template-k1.json'])
-    const t = compact(template())
+    const t = compact(builtTemplate())
     expect(t.argv).toContain('--walnut-hook-file')
     hs.setTemplate(HOME, t)
     hs.setTemplate(HOME, compact(buildRoutineSpawnTemplate({ home: HOME, hostKey: 'marina', env: {}, now })), 'routine')

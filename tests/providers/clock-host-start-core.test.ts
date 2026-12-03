@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createClockHostStart, type ClockHostStartDeps } from '../../src/providers/clock-host-start-core.js'
+import { hookArgsFor } from '../../src/providers/hook-files.js'
 import { createHostStart, type HostStart } from '../../src/providers/host-start-core.js'
 import { buildRoutineSpawnTemplate } from '../../src/providers/spawn-template.js'
 import { START_TASK_TOKEN, type ClockStartSpec } from '../../src/providers/trigger-clock-core.js'
@@ -85,7 +86,9 @@ beforeEach(() => {
   workDir = path.join(dir, 'repo')
   fs.mkdirSync(workDir)
   hostStart = createHostStart({ fs, path, dir, keyOf: () => 'k1', now: () => SLOT, log: () => {}, busy: () => 0 })
-  hostStart.setTemplate(HOME, buildRoutineSpawnTemplate({ home: HOME, hostKey: 'marina', env: {}, now: SLOT }), 'routine')
+  // As the Mac pushes it (spawn-template.ts pushRoutineSpawnTemplate): its long hooks as files, the form a daemon that starts routine runs reads.
+  const template = buildRoutineSpawnTemplate({ home: HOME, hostKey: 'marina', env: {}, now: SLOT })
+  hostStart.setTemplate(HOME, { ...template, argv: hookArgsFor({ hasCapability: () => true }, template.argv) }, 'routine')
   calls = []
   logs = []
   journal = { sessions: new Set(), taskOk: true, sessionOk: true, room: true }
