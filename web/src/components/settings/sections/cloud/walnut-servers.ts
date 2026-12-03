@@ -91,8 +91,9 @@ export function walnutServerRows(i: WalnutServersInput): WalnutServerRow[] {
     line: `${elsewhere ? 'The main Walnut: your tasks, notes and sessions live there.' : 'The main Walnut: your tasks, notes and sessions live here, and every other server keeps a copy.'}${addressOf(selfCarrier)}`,
     short: 'main',
     dot: 'done',
-    // Not this computer (the main Walnut moved): its row in Remote Hosts says where it runs.
-    ...(elsewhere ? { href: `#${hostRowId(LOCAL_ROW)}` } : {}),
+    // Not this computer (the main Walnut moved): its row in Remote Hosts says where it runs; the row whose server
+    // carries the tunnel when its own host row does (its tunnel's settings live there, HostServersGroup.tsx).
+    ...(selfCarrier ? { href: `#${hostRowId(selfCarrier.hostKey)}` } : elsewhere ? { href: `#${hostRowId(LOCAL_ROW)}` } : {}),
   }];
   if (i.companion || i.companionError) {
     rows.push({

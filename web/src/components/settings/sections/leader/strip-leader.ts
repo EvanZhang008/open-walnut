@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useEvent } from '@/hooks/useWebSocket';
-import { fetchLeaderHosts, type LeaderHostsFacts } from '@/api/leader-hosts';
+import { fetchLeaderHosts, lastLeaderHostsFacts, type LeaderHostsFacts } from '@/api/leader-hosts';
 import type { HostServerEntry } from '../host-servers-status';
 import type { StripLeader } from '../cloud/walnut-servers';
 import { elsewhereName, firstCopyGoing } from './leader-hosts-model';
@@ -29,7 +29,8 @@ export function stripLeader(f: LeaderHostsFacts | null, labels: Record<string, s
 }
 
 export function useStripLeader(hosts: readonly HostServerEntry[] | null): StripLeader | null {
-  const [facts, setFacts] = useState<LeaderHostsFacts | null>(null);
+  // The window's last answer first (Remote Hosts read it moments ago), then this pane's own read.
+  const [facts, setFacts] = useState<LeaderHostsFacts | null>(() => lastLeaderHostsFacts());
   const load = useLeanCallback(async () => {
     try {
       setFacts(await fetchLeaderHosts());

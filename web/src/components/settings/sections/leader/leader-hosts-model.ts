@@ -156,7 +156,9 @@ export function hostsLine(f: LeaderHostsFacts, n: Names): HostsLine | null {
       return { word: 'Not connected', tone: 'warn', text: `Your main Walnut runs on ${n.localWords}. No copy goes to ${where} until it connects.`, help: s.lastFailure ? reasonText(s.lastFailure.reason, s.host, where) : calm };
     }
     if (s.underWay) {
-      const sent = s.underWay.applying ? 'it is being applied there' : s.underWay.sentBytes ? `${sizeText(s.underWay.sentBytes)} sent so far` : 'starting';
+      // Under way, nothing there yet (a batch marks itself under way before it reaches the host): starting, not sending.
+      if (!firstCopyGoing(s)) return { word: 'Starting', tone: 'live', text: `Starting the first copy to ${where}: nothing has reached it yet.`, help: calm };
+      const sent = s.underWay.applying ? 'it is being applied there' : `${sizeText(s.underWay.sentBytes ?? 0)} sent so far`;
       return { word: 'Sending', tone: 'live', text: `Sending the first copy to ${where}: ${sent}.`, help: calm };
     }
     if (s.lastFailure) return { word: 'Copy stopped', tone: 'error', text: `The first copy to ${where} stopped. ${cap(n.localWords)} runs as usual.`, help: reasonText(s.lastFailure.reason, s.host, where) };
@@ -207,7 +209,7 @@ export function rowBits(f: LeaderHostsFacts, row: { alias: string; local: boolea
   if (waits) state = 'no copy goes there until it connects';
   else if (isStandby && s) {
     if (s.held) state = s.behindS === null ? 'standby copy' : `standby copy ${ago(s.behindS)} behind`;
-    else if (s.underWay) state = 'sending the first copy';
+    else if (s.underWay) state = firstCopyGoing(s) ? 'sending the first copy' : 'starting the first copy';
     else if (s.lastFailure) state = 'first copy stopped';
     else state = 'standby copy not sent yet';
   }

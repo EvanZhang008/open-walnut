@@ -97,6 +97,12 @@ describe('the old leader\'s row before it dials in', () => {
     expect(hostsLine(failed, n)).toMatchObject({ word: 'Copy stopped', tone: 'error', help: 'The copy was refused: no space left.' });
   });
 
+  it('a first batch that started and has not reached the host yet: starting, never sending', () => {
+    const started = after({ standby: standby((k) => { k.started(AT); }) });
+    expect(rowBits(started, home, n)).toMatchObject({ tag: 'standby', state: 'starting the first copy' });
+    expect(hostsLine(started, n)).toMatchObject({ word: 'Starting', text: 'Starting the first copy to Home Mac: nothing has reached it yet.' });
+  });
+
   it('once connected: the copy as it is (sending, then held)', () => {
     // The host answered: the batch under way sends its chunks (the out of reach of the last batch is not cleared yet).
     const sending = after({ standby: standby((k, sent) => { outOfReach(k); k.started(AT); sent({ stagedBytes: 7e9, sentBytes: 6.4 * 1024 ** 3 }); }) });
@@ -141,6 +147,8 @@ describe('"Your Walnut runs on" after a switch', () => {
     const withTunnel = walnutServerRows({ companion: null, hosts: [carrying, homeMac], tunnelTitle: 'Tunnel', leader });
     expect(withTunnel.map((r) => r.id)).toEqual(['this-mac', 'host:home-mac']);
     expect(withTunnel[0]!.line).toMatch(/^The main Walnut: your tasks, notes and sessions live there\. Tunnel opens this Walnut at walnut\.example\.net/);
+    // Its link goes to the row whose server carries the tunnel: that row holds the tunnel's settings.
+    expect(withTunnel[0]!.href).toBe('#rh-host-cloud-box');
   });
 
   it('at the main Walnut\'s machine, the experiment off, or no answer: the line as it was', () => {

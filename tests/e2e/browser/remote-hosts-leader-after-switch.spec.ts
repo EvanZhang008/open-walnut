@@ -148,12 +148,17 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     // Phones & Cloud: Alpha box is main, a link to its row; Beta box is copying.
     await page.getByTestId('settings-nav-devices').click()
     const main = page.getByTestId('walnut-server-this-mac')
+    // Drawn first with the window's last answer: never "This Mac" while its own read is on its way.
+    await main.waitFor({ state: 'attached' })
+    expect(await main.textContent()).toContain('Alpha box')
     await expect(main).toContainText('Alpha box')
     await expect(main).toContainText('main')
     await expect(page.getByTestId('walnut-server-host:downbox')).toContainText('copying')
     await shot(page, '04-strip', page.getByTestId('walnut-servers'))
     await hold(page)
     await main.click()
+    await local.waitFor({ state: 'attached' })
+    expect(await local.textContent()).not.toMatch(/This (?:computer|Mac)/)
     await expect(page.getByTestId('settings-nav-remote-hosts')).toHaveAttribute('aria-current', /page|true/)
     await expect(local).toBeInViewport()
     await hold(page)

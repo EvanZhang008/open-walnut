@@ -233,9 +233,22 @@ export interface TakenOverFacts {
   byHand: boolean;
 }
 
-export function fetchLeaderHosts(): Promise<LeaderHostsFacts> {
+/** The facts this window read last, by any part of it (Remote Hosts, Phones & Cloud): null before the first answer. */
+let lastRead: LeaderHostsFacts | null = null;
+
+/**
+ * The last answer of GET /api/leader-hosts in this window: a part that opens names the main Walnut's machine from it
+ * at once (never "This Mac" first when it runs elsewhere), until its own read answers.
+ */
+export function lastLeaderHostsFacts(): LeaderHostsFacts | null {
+  return lastRead;
+}
+
+export async function fetchLeaderHosts(): Promise<LeaderHostsFacts> {
   // An older server has no such route: 404 is expected there, not an error to log.
-  return apiGet<LeaderHostsFacts>('/api/leader-hosts', undefined, { timeoutMs: 15_000, quietStatuses: [404], priority: 'low' });
+  const f = await apiGet<LeaderHostsFacts>('/api/leader-hosts', undefined, { timeoutMs: 15_000, quietStatuses: [404], priority: 'low' });
+  lastRead = f;
+  return f;
 }
 
 export function startLeaderCheck(host: string): Promise<{ check: ReadinessCheck }> {

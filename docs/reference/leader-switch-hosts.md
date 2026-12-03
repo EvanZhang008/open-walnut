@@ -41,8 +41,10 @@ copy while it is not connected and holds nothing: no Standby tag, its line adds 
 and the Hosts line says "Not connected: Your main Walnut runs on Alpha box. No copy goes to Beta box until it
 connects.", with the last batch's reason in its help (`waitsForHost`: the runner says out of reach only when a batch
 ended so, and the next one has sent nothing until the host answers); once it dials in, the copy as usual ("sending the
-first copy"). The same holds before a switch for a standby host that is down; a batch that failed with the host
-answering says Copy stopped. Phones & Cloud's "Your Walnut runs on"
+first copy"; a batch under way that has not reached the host yet says "Starting the first copy ... nothing has
+reached it yet"). The same holds before a switch for a standby host that is down; a batch that failed with the host
+answering says Copy stopped. A part that opens (Remote Hosts, Phones & Cloud) names the machine from the window's last
+answer at once (`lastLeaderHostsFacts`), never "This Mac" first while its own read is on its way. Phones & Cloud's "Your Walnut runs on"
 (`strip-leader.ts`) names the main Walnut by its machine there, a link to its row (its own host row, `here.host`, is
 that row, never a second one), and the old leader "copying" while the first copy goes to it (the batches after it say
 nothing there; a retry waiting for the link is no copying). An older server (no `atCaller`): `canAct` false says it, as before. Known gap: the new leader may

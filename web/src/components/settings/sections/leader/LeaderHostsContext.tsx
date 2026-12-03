@@ -7,7 +7,7 @@
  * `{ on: false }` and every row stays as it is.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { fetchLeaderCheck, fetchLeaderHosts, startLeaderCheck, type LeaderHostsFacts, type ReadinessCheck } from '@/api/leader-hosts';
+import { fetchLeaderCheck, fetchLeaderHosts, lastLeaderHostsFacts, startLeaderCheck, type LeaderHostsFacts, type ReadinessCheck } from '@/api/leader-hosts';
 import { log } from '@/utils/log';
 import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
@@ -166,7 +166,8 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
     closeDetailsRef.current?.();
   }, [away]);
 
-  const elsewhere = elsewhereName(facts, labels);
+  // Before this page's first answer, the window's last one names the machine (Phones & Cloud read it moments ago).
+  const elsewhere = elsewhereName(facts ?? lastLeaderHostsFacts(), labels);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
   const names = useMemo<Names>(() => makeNames(labels, elsewhere), [labels, elsewhere, platform]);
   const value = useMemo<LeaderHostsValue>(
@@ -179,7 +180,8 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
 /** The name of the server's own machine row when the caller is not at it (elsewhereName), else null: the row keeps its own. */
 export function useLeaderLocalName(): string | null {
   const ctx = useContext(Ctx);
-  return ctx?.facts && elsewhereName(ctx.facts, {}) !== null ? ctx.names.local : null;
+  const f = ctx?.facts ?? lastLeaderHostsFacts();
+  return ctx && f && elsewhereName(f, {}) !== null ? ctx.names.local : null;
 }
 
 /** The page's leader facts, or null outside Remote Hosts (or before its first read). */
