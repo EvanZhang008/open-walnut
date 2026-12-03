@@ -176,7 +176,7 @@ async function companionCarries(w: RemoteWorld): Promise<boolean> {
   return !!r && 'primaryHeard' in r
 }
 
-/** One answer of the companion to a phone's read of the Hosts page (GET /api/leader-hosts), as it came. */
+/** One answer of the companion to a phone's read of the Hosts page (GET /api/leader-hosts), as it came (`t`: when). */
 interface PhoneRead { t: number; status: number; on?: boolean; canAct?: boolean; away: boolean; state?: string; leader?: string; gone?: boolean; stale?: boolean; keeps?: boolean }
 
 /**
@@ -186,9 +186,10 @@ interface PhoneRead { t: number; status: number; on?: boolean; canAct?: boolean;
  * itself from the notes B's watch left at its witness (w-k): what it says must be what the watch said, and with A killed
  * it says A's permission ran out while B's watch counted.
  */
-function phoneAway(w: RemoteWorld): { stop(): Promise<PhoneRead[]>; forward(): Promise<string> } {
+function phoneAway(w: RemoteWorld): { stop(): Promise<PhoneRead[]>; forward(): Promise<string>; answered(n: number, ms: number): Promise<boolean> } {
   const reads: PhoneRead[] = []
   let on = true
+  let told = () => {}
   // The companion's forward to the Mac as it says it (GET /api/leader): why a read was answered on the box.
   const forward = async () => {
     const r = await fetch(`http://127.0.0.1:${w.companion.port}/api/leader`, { headers: { authorization: `Bearer ${w.companion.tokens.mac}` }, signal: AbortSignal.timeout(10_000) })
@@ -199,16 +200,23 @@ function phoneAway(w: RemoteWorld): { stop(): Promise<PhoneRead[]>; forward(): P
   const loop = (async () => {
     firstForward = await forward()
     while (on) {
-      const t = Date.now()
       const r = await fetch(`http://127.0.0.1:${w.companion.port}/api/leader-hosts`, { headers: { authorization: `Bearer ${w.companion.tokens.phone}` }, signal: AbortSignal.timeout(10_000) })
         .then(async (x) => ({ status: x.status, json: await x.json().catch(() => null) as any }))
         .catch(() => null)
+      // The time it was answered: a read sent before the fault and answered after it is not one A answered.
+      const t = Date.now()
       const a = r?.json?.away
-      if (r) reads.push({ t, status: r.status, on: r.json?.on, canAct: r.json?.canAct, away: !!a, ...(a ? { state: a.watch?.state, leader: a.watch?.leader, gone: a.watch?.gone, stale: a.stale, keeps: a.keeps } : {}) })
+      if (r) { reads.push({ t, status: r.status, on: r.json?.on, canAct: r.json?.canAct, away: !!a, ...(a ? { state: a.watch?.state, leader: a.watch?.leader, gone: a.watch?.gone, stale: a.stale, keeps: a.keeps } : {}) }); told() }
       await sleep(1_000)
     }
   })()
-  return { stop: async () => { on = false; await loop; return reads }, forward: async () => `at the start ${firstForward}; now ${await forward()}` }
+  // Whether `n` reads were answered within `ms`: the fault waits for them, so the reads while A answers are there to judge.
+  const answered = async (n: number, ms: number) => {
+    const end = Date.now() + ms
+    while (reads.length < n && on && Date.now() < end) await new Promise<void>((r) => { told = r; setTimeout(r, 1_000) })
+    return reads.length >= n
+  }
+  return { stop: async () => { on = false; await loop; return reads }, forward: async () => `at the start ${firstForward}; now ${await forward()}`, answered }
 }
 
 /** The states B's watch said, in its log's order (`<time>  <state>: <why>`, commands/leader.ts runLeaderWatch). */
@@ -219,7 +227,8 @@ function watchStates(text: string): string[] {
 function phoneChecks(c: Checks, label: string, fault: TakeoverFault, w: RemoteWorld, reads: PhoneRead[], watchText: string, faultAt: number, forward: string, carries: boolean): void {
   const said = watchStates(watchText)
   const away = reads.filter((r) => r.away)
-  const before = reads.filter((r) => r.t < faultAt)
+  // Answered by the fault's own moment: the wait for the phone's reads ends on an answer, and the fault can start in that same ms.
+  const before = reads.filter((r) => r.t <= faultAt)
   const shown = [...new Set(away.filter((r) => !r.stale).map((r) => `${r.state} ${r.leader ?? '-'} ${r.gone ?? '-'}`))]
   const summary = `${reads.length} reads (${before.length} before the fault), ${away.length} answered by the companion from the watch's notes; fresh ones: [${shown.join('; ')}]; the watch said: [${[...new Set(said)].join(', ')}]; statuses ${[...new Set(reads.map((r) => r.status))].join(', ')}`
   if (carries) {
@@ -300,9 +309,15 @@ export async function rehearseRemoteTakeover(root: string, c: Checks, fault: Tak
     }
     const stage: TakeoverStage = {
       a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l, t) => w.byHand(m, l, t),
-      watchB: async () => { watchOnB = await watch.watch(); carries = await companionCarries(w); phone = phoneAway(w); await startWalk(); return watchOnB },
+      watchB: async () => {
+        watchOnB = await watch.watch(); carries = await companionCarries(w); phone = phoneAway(w); await startWalk()
+        // A watch already watching lets the fault come at once: the phone's first reads come before it (a loaded host
+        // answers a read in seconds; 2026-12-03 cut and sleep had none before the fault). Not there in time: the check says so.
+        if (!await phone.answered(2, 60_000)) opts.log(`${label}: the phone had fewer than 2 reads answered within 60 s; the fault comes anyway`)
+        return watchOnB
+      },
       beforeFault: session.before,
-      afterFault: () => { faultAt = Date.now(); faulted() },
+      afterFault: (_f, at) => { faultAt = at; faulted() },
       whileGone: async (f) => {
         bLeads()
         if (walk) await walk

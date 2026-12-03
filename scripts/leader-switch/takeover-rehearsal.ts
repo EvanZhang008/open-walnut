@@ -126,8 +126,8 @@ export interface TakeoverStage {
   watchB?(): Promise<WatchOnB>
   /** The world's own setup while A leads, before the scenario's batch wait (a session in A's data home). */
   beforeFault?(fault: TakeoverFault): Promise<void>
-  /** Told the moment the fault was made (a phone's walk waits for it, remote-takeover.ts); returns at once. */
-  afterFault?(fault: TakeoverFault): void
+  /** Told once the fault was made, with when it was made (`at`: a kill's is 2 s before this call); returns at once. */
+  afterFault?(fault: TakeoverFault, at: number): void
   /** The world's own checks once B leads, while A is still killed, cut off or asleep. */
   whileGone?(fault: TakeoverFault): Promise<void>
   /** The world's own checks at the end, while B leads and A's standby still runs. */
@@ -201,7 +201,7 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
     if (fault === 'cut') await ioA.op('write', cutFile(A), `cut at ${new Date(t0).toISOString()}\n`)
     if (fault === 'sleep') await ioA.op('signal', pidA, 'SIGSTOP')
     log(`${label}: fault at ${new Date(t0).toISOString()}`)
-    s.afterFault?.(fault)
+    s.afterFault?.(fault, t0)
     if (fault === 'cut') {
       // A runs on and loses its lease by its own clock: its doors close.
       const closed = await waitFor('A to lose its lease', async () => ((await status(s, A))?.mayAct === false ? Date.now() - t0 : null), s.validMs + 30_000).catch(() => NaN)
