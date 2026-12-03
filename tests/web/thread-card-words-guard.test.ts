@@ -188,22 +188,28 @@ describe('thread card words', () => {
     // And only behind its switch: every mount in OrgThreads sits under `replyCard &&`, read from the experiment.
     const org = read(path.join(ORG, 'OrgThreads.tsx'))
     expect(org).toMatch(/const replyCard = replyIsCardIn\(useExperimentalFlags\(\)\)/)
-    const mounts = org.split('\n').filter((l) => /<ThreadReplyDescription\b/.test(l))
+    // The card's body (thread-reply-body.tsx: entries or the description) is its one mount there.
+    const mounts = org.split('\n').filter((l) => /<ThreadReplyBody\b/.test(l))
     expect(mounts.length).toBeGreaterThan(0)
     // Every mount in the web, in any file: each sits inside a `{replyCard && ...}` expression of its
     // file (the switch in force there), and only a file that reads replyCard may mount it at all. The
     // card's entries (phase 2, thread-reply-entries.tsx) draw one box each: that file is a reply-card
     // part itself, its component mounted only behind the switch (below).
     const ENTRIES_FILE = 'components/org/thread-reply-entries.tsx'
+    // The body (review round 2, S9) is a reply-card part too: it mounts the box and the entries, and
+    // is mounted only behind the switch, by every card (the node's own, a thread of a task below).
+    const BODY_FILE = 'components/org/thread-reply-body.tsx'
     const mountsOf = (name: string) => walkTsx(WEB).flatMap((file) => {
       const src = read(file)
       return [...src.matchAll(new RegExp(`<${name}\\b`, 'g'))].map((m) => ({ file: path.relative(WEB, file), src, at: m.index! }))
     })
     const boxes = mountsOf('ThreadReplyDescription')
-    expect(boxes.map((m) => m.file), 'the scan found no mount: the matcher broke').toContain('components/org/OrgThreads.tsx')
+    expect(boxes.map((m) => m.file), 'the scan found no mount: the matcher broke').toContain(BODY_FILE)
     expect(boxes.map((m) => m.file)).toContain(ENTRIES_FILE)
-    const mountsIn = [...boxes.filter((m) => m.file !== ENTRIES_FILE), ...mountsOf('ThreadReplyEntries')]
-    expect(mountsIn.map((m) => m.file), 'the entries are mounted by the card').toContain('components/org/OrgThreads.tsx')
+    const parts = new Set([ENTRIES_FILE, BODY_FILE])
+    const mountsIn = [...boxes, ...mountsOf('ThreadReplyEntries'), ...mountsOf('ThreadReplyBody')].filter((m) => !parts.has(m.file))
+    expect(mountsIn.map((m) => m.file), 'the body is mounted by the card').toContain('components/org/OrgThreads.tsx')
+    expect(mountsIn.map((m) => m.file), 'and by a thread of a task below').toContain('components/org/PoppedThreadCard.tsx')
     // The rule itself, on made-up sources: inside the expression, after it, and with no switch at all.
     const mount = '<ThreadReplyDescription text={d} />'
     for (const [src, ok] of [[`{replyCard && d ? (<>${mount}</>) : null}`, true], [`{replyCard && <p />}\n${mount}`, false], [`{d && ${mount}}`, false]] as const) {
@@ -221,8 +227,10 @@ describe('thread card words', () => {
     expect(drawers).toEqual(['components/org/thread-reply-entries.tsx'])
     // Mounted once, in the thread card every surface draws through (OrgThreads.tsx ThreadItem: the
     // Threads view, Threads only and the card above the chat), from the card view's own entries.
+    // Through the one body (thread-reply-body.tsx), which every card mounts.
+    expect(tags(read(path.join(ORG, 'thread-reply-body.tsx')), 'ThreadReplyEntries')).toHaveLength(1)
     const org = read(path.join(ORG, 'OrgThreads.tsx'))
-    const mounts = tags(org, 'ThreadReplyEntries')
+    const mounts = tags(org, 'ThreadReplyBody')
     expect(mounts).toHaveLength(1)
     expect(mounts[0]!.text).toMatch(/entries=\{entries\}/)
     expect(org).toMatch(/card\.entries/)
@@ -230,7 +238,7 @@ describe('thread card words', () => {
     expect(read(path.join(WEB, 'components/sessions/ThreadsOnlyView.tsx')), 'Threads only draws the Threads view itself').toMatch(/<OrgThreads\b/)
     // Its own Acknowledge goes through the card's one leave path (useLeaveCard.ts), naming its answer.
     const entries = read(path.join(ORG, 'thread-reply-entries.tsx'))
-    expect(entries).toMatch(/leave\.patch\(\{ ack_answer: /)
+    expect(entries).toMatch(/leave\.patch\(\{ ack_answers: \[ackSeenOfEntry\(e\)\] \}\)/)
     expect(entries).not.toMatch(/state\.update\(|patchOrgThread\(/)
   })
 

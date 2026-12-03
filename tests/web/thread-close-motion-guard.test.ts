@@ -238,7 +238,8 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(code).toMatch(/const motion = useExperimental\('threads_close_motion'\)/)
     expect(code.match(/noteOwnLeave\(threadId, motion\)/g)?.length).toBe(3)
     expect(code.match(/noteOwnLeave\(/g)?.length).toBe(3)
-    expect(code).toMatch(/if \(patchLeaves\(patch\)\) noteOwnLeave\(threadId, motion\)/)
+    // The card's row goes with the patch: "Acknowledge all" leaves only when it reads every entry left (thread-left.ts patchLeaves).
+    expect(code).toMatch(/if \(patchLeaves\(patch, state\.threads\?\.find\(\(t\) => t\.id === threadId\)\)\) noteOwnLeave\(threadId, motion\)/)
   })
 
   it('stays behind its own switch, off by default and never turned on by every experiment', () => {

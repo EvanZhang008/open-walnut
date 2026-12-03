@@ -22,7 +22,7 @@
  * threads_close_motion): its row is a card the list's run finds (CARD_ROWS), and his answer and
  * Acknowledge go through useLeaveCard (tests/web/thread-close-motion-guard.test.ts CARD_KINDS).
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { draftKey } from '@/utils/drafts';
@@ -46,6 +46,12 @@ import { ThreadOptions } from './OrgInlineAnswer';
 import { ThreadSentWords } from './ThreadSentWords';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import { useLeaveCard } from './useLeaveCard';
+import { ThreadReplyBody } from './thread-reply-body';
+import { cardView, isInterim, replyIsCardIn } from '@open-walnut/thread-view';
+import { useExperimentalFlags } from '@/hooks/useExperimental';
+
+/** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
+const NO_SHARED: ReadonlySet<string> = new Set();
 
 export function PoppedThreadCard({ node, backing, name, t, state, now, snoozed, listed, foldable = true, approvals }: {
   node: string;
@@ -75,6 +81,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, now, snoozed, 
   // A thread holding its task's own ask (core/org/thread-report-ask.ts): its question, what the task's
   // own card says under it, then the thread's own summary.
   const detail = t.heldAsk ? [t.heldAsk.more, t.heldAsk.reply].filter((x) => x?.trim()).join('\n\n') : t.reply;
+  // threads_reply_is_card in force: the body the node's own cards draw (thread-reply-body.tsx), never the raw summary.
+  const replyCard = replyIsCardIn(useExperimentalFlags());
+  const card = useMemo(() => (replyCard && !t.heldAsk ? cardView(t, NO_SHARED, { reply: true }) : null), [t, replyCard]);
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
   // holds it; then forgotten, so a message split or moved away later never comes back from here.
   const [sent, setSent] = useState<OrgThreadMessage | null>(null);
@@ -124,7 +133,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, now, snoozed, 
           <ThreadIdMark id={t.id} node={node} />
         </>)}
         question={<AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />}
-        detail={detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
+        detail={replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
+          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={owner.title} now={now} state={state} leave={leave} ackEach={false} decision={t.state === 'needs'} />
+          : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
           {until && <SnoozedUntil until={until} now={now} />}
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{owner.title} is not running now: your reply is kept and goes to it when it is back.</p>}

@@ -25,7 +25,7 @@ import {
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
-import { ackAnswersOn, ackSeenOf } from './thread-answer-ack.js';
+import { ackAnswersOn, ackClosesCard, ackSeenOf } from './thread-answer-ack.js';
 import { sharedAnswers } from './thread-view.js';
 import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
@@ -531,7 +531,7 @@ async function ackLastIsClose(taskId: string, id: string, rest: ThreadPatch, at:
   if (!cur || !seen) return;
   const acked = ackAnswersOn(cur, seen, at, sharedAnswers(file.threads));
   if (!acked.ok) throw new ThreadError(acked.code, acked.status, acked.message);
-  if (acked.last && !acked.skipped.some((s) => s.code === 'thread_changed') && cur.state === 'answered' && !cur.closed && !rest.close) {
+  if (ackClosesCard(cur, acked) && !rest.close) {
     delete rest.ack_answer; delete rest.ack_answer_at; delete rest.ack_answers; rest.close = 'acked';
   }
 }

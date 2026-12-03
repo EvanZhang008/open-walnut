@@ -15,7 +15,7 @@ import { afterPaint } from '@/utils/after-paint';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { leftByHimAt } from './leave-motion-parts';
 import { withRecord } from './thread-row-merge';
-import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
+import { ackAnswerOn, ackAnswersOn, ackClosesCard } from '../../../../src/core/org/thread-answer-ack';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
 
 export interface OrgThreadsState {
@@ -82,7 +82,13 @@ function optimistic(t: OrgThread, patch: OrgThreadPatch): OrgThread {
   }
   if (patch.reopen) { const { closed: _c, ...rest } = t; return { ...rest, updatedAt: at }; }
   // One answer read (threads_reply_is_card): the server's own rule (core/org/thread-answer-ack.ts), drawn now.
-  if (patch.ack_answer) { const acked = ackAnswerOn(t, patch.ack_answer, at); return acked.ok ? { ...t, messages: acked.messages } : t; }
+  if (patch.ack_answer) { const acked = ackAnswerOn(t, patch.ack_answer, at, undefined, patch.ack_answer_at); return acked.ok ? { ...t, messages: acked.messages } : t; }
+  if (patch.ack_answers) {
+    const acked = ackAnswersOn(t, patch.ack_answers, at);
+    if (!acked.ok) return t;
+    // Every entry left read on an answered card: it closes as his Acknowledge does (the server's ackClosesCard).
+    return ackClosesCard(t, acked) ? { ...t, messages: acked.messages, closed: { how: 'acked', at, by: 'human' }, updatedAt: at } : { ...t, messages: acked.messages };
+  }
   // A move under a parent or out (threads_layers): drawn at once, the server's own record follows on the read.
   if (patch.branch_of !== undefined) {
     const { branchOf: _b, ...rest } = t;
@@ -429,7 +435,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     if (!taskId) return false;
     // Only this thread changes, so a refused write undoes only itself (never another card's).
     const node = nodeOf(taskId);
-    const leaves = leaveAtOnce ? patchLeaves(patch) : null;
+    const leaves = leaveAtOnce ? patchLeaves(patch, node.read?.find((t) => t.id === threadId)) : null;
     // His Acknowledge or Snooze: its card goes in this frame, the list's redraw and the write a frame later.
     const mark = leaves ? markLeft(taskId, threadId, leaves, (t) => optimistic(t, patch), card) : undefined;
     if (mark) await afterPaint();
@@ -450,7 +456,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       const saved = await patchOrgThread(taskId, threadId, patch);
       // Saved: the change is part of the list now, so nothing draws back while the read is out. An
       // Acknowledge the server kept open (its work still runs: pending, experiment ack_means_known) is drawn as it answered.
-      const kept = patch.close && saved && !saved.closed && saved.id === threadId ? saved : null;
+      const kept = (patch.close || patch.ack_answers) && saved && !saved.closed && saved.id === threadId ? saved : null;
       if (node.pending.get(threadId) === patch && node.read) node.read = node.read.map((t) => (t.id === threadId ? (kept ? keptOpen(t, kept) : optimistic(t, patch)) : t));
       done();
       redraw(taskId);

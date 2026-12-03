@@ -35,6 +35,13 @@ import '@/styles/thread-reply-entries.css';
 
 /** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
 const FROM_LABEL: Record<string, string> = { mail: 'Mail', task: 'A task', letter: 'A letter', trigger: 'A trigger', node: 'Its own finding' };
+/**
+ * What he saw of an entry, for ack_answers: his message it answers (or the node entry's kind) and the
+ * time the card drew, so an answer filed in its place since is refused, never read unseen
+ * (core/org/thread-answer-ack.ts ackAnswersOn).
+ */
+export const ackSeenOfEntry = (e: Pick<CardEntry, 'ackId' | 'kind' | 'at'>): { id: string; at?: string } => ({ id: e.ackId ?? e.kind, ...(e.at ? { at: e.at } : {}) });
+
 export const fromLabel = (o: { from: string; ref?: string }): string => `${FROM_LABEL[o.from] ?? FROM_LABEL.node}${o.ref ? `: ${o.ref}` : ''}`;
 
 /** One message of his as the conversation numbers it: its number, the Follow up mark, his words, Split out. */
@@ -120,7 +127,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
             <div className="org-thread-entry-meta">
               <span className="org-thread-entry-by" title={e.at ? fullTime(e.at) : undefined}>{name}{e.at ? ` · ${when(e.at, now)}` : ''}</span>
               {/* Only on a card whose result is in (thread-card-actions.ts): a card still at work has Follow up alone. */}
-              {ack && showsAcknowledge(t) && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answer: e.ackId! })}>Acknowledge</button>}
+              {ack && showsAcknowledge(t) && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ackSeenOfEntry(e)] })}>Acknowledge</button>}
             </div>
           </li>
         );

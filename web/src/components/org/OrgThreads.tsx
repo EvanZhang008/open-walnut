@@ -108,9 +108,10 @@ import { useLeaveMotion } from './useLeaveMotion';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
 import { ThreadDupRecord } from './ThreadDupRecord';
-import { AnswerIsDescription, ThreadLatest, ThreadReplyDescription, ThreadYouAsked } from './thread-reply-card';
+import { AnswerIsDescription, ThreadLatest, ThreadYouAsked } from './thread-reply-card';
+import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
-import { ThreadMessageRow, ThreadReplyEntries, fromLabel } from './thread-reply-entries';
+import { ackSeenOfEntry, ThreadMessageRow, fromLabel } from './thread-reply-entries';
 import { answerIsDescription } from '../../../../src/core/org/thread-reply-view';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
@@ -193,15 +194,17 @@ function Exchange({ x, t, name, state, now, shared, description }: { x: ThreadEx
       </li>
     );
   }
+  // Holding words on a thread whose result is in (heldOpen false): an earlier exchange, muted, no news.
+  const held = isInterim(x);
   return (
-    <li className="org-thread-exchange" data-testid="org-thread-exchange" data-n={x.n} data-known={x.known ? 'true' : 'false'}>
+    <li className={`org-thread-exchange${held ? ' is-held' : ''}`} data-testid="org-thread-exchange" data-n={x.n} data-known={x.known ? 'true' : 'false'} {...(held ? { 'data-held': '' } : {})}>
       {x.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={x.n + i} t={t} state={state} />)}
       {x.answer && description && answerIsDescription(x.answer.text, description, false) ? (
         // threads_reply_is_card: the description above is this answer, so its words are not drawn twice.
         // Only the same words: a reply that holds the description and more (its part for another thread) reads whole here.
         <AnswerIsDescription by={name} at={x.answer.at} now={now} />
       ) : x.answer ? (
-        <Answer text={x.answer.text} about={x.answer.about} at={x.answer.at} by={shared ? `${name} \u00b7 one reply to this and another thread` : name} known={x.known} now={now} source={threadAnswerSource(x.answer)} />
+        <Answer text={x.answer.text} about={x.answer.about} at={x.answer.at} by={held ? `${name} \u00b7 while on it` : shared ? `${name} \u00b7 one reply to this and another thread` : name} known={x.known || held} now={now} source={threadAnswerSource(x.answer)} />
       ) : (
         <EmptyState size="row" title={closed ? 'No answer' : `${name} has not answered yet`} testId="org-thread-unanswered" />
       )}
@@ -380,13 +383,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       )}
       {known && !deciding && <KnownBlock t={t} tasks={tasks} name={name} />}
       {replyCard && hisFirst && !asked && !held && !known && <ThreadYouAsked ask={hisFirst} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
-      {replyCard && drawn ? (
-        <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={entries.length > 1 || needs || holding.length > 0} decision={needs} />
-      ) : replyCard && desc && !asked && !held && !known ? (<>
-        {/* The reply is the card: the newer of the node's reply and its newest answer, whole, in a box of about 12 lines. */}
-        <ThreadReplyDescription text={desc.text} earlier={desc.earlier} source={desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t)} />
-        {desc.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
-      </>) : !asked && !held && !known && (card.summary.by === 'node'
+      {replyCard && (drawn || (desc && !asked && !held && !known)) ? (
+        // The body every card draws the same (thread-reply-body.tsx): its entries, or its description.
+        <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entries.length > 1 || needs || holding.length > 0} decision={needs} />
+      ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
           <CardWords testId="org-thread-reply"><AgentText text={card.summary.text} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>
@@ -458,7 +458,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* Acknowledged already: the AI places it (core/org/thread-known.ts), no second button. */}
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
-            {!letter && !known && showsAcknowledge(t) && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
+            {!letter && !known && showsAcknowledge(t) && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(entries.length > 1 ? { ack_answers: entries.map(ackSeenOfEntry) } : { close: 'acked' })}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
             {onFollowUp && !letter ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
             ) : null}

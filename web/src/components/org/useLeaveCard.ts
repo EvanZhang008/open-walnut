@@ -60,7 +60,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       return ok;
     },
     patch: (patch) => {
-      if (patchLeaves(patch)) noteOwnLeave(threadId, motion);
+      if (patchLeaves(patch, state.threads?.find((t) => t.id === threadId))) noteOwnLeave(threadId, motion);
       return state.update(threadId, patch, card);
     },
     answer: (said) => {

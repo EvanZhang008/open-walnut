@@ -109,6 +109,20 @@ export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: st
 }
 
 /**
+ * The acknowledge read everything left on `t`, an answered card, and nothing he saw was filed anew:
+ * it closes as his Acknowledge of the card does (the store, threads-store.ts ackLastIsClose; the web
+ * draws it leaving at once, thread-left.ts patchLeaves). Pure.
+ */
+export function ackClosesCard(t: { state?: string; closed?: unknown }, acked: AnswersAck<ViewMessage>): boolean {
+  return acked.ok && acked.last && !acked.skipped.some((s) => s.code === 'thread_changed') && t.state === 'answered' && !t.closed;
+}
+
+/** `seen` read now would close `t` (ackClosesCard). Pure. */
+export function ackAnswersLeave<M extends ViewMessage>(t: ViewThread<M> & { id?: string; state?: string; closed?: unknown }, seen: readonly AckSeen[], at: string = new Date().toISOString()): boolean {
+  return ackClosesCard(t, ackAnswersOn(t, seen, at) as AnswersAck<ViewMessage>);
+}
+
+/**
  * A known mark written before answers carried their own read time stands for them only while no
  * message has one (thread-view.ts exchangesOf `marked`): the answers it covers get their read time
  * first, so one answer read now never makes the others news again (threads-model.ts preserveReaction).

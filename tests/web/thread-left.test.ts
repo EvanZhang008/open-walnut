@@ -168,6 +168,19 @@ describe('thread-left, pure', () => {
     expect(patchLeaves({ watch: true })).toBeNull()
     expect(patchLeaves({ reopen: true })).toBeNull()
   })
+  it('"Acknowledge all" takes the card out only when it reads every entry left on an answered card (review round 2, S1)', () => {
+    const two = {
+      id: 'th-pond', state: 'answered', title: 'Pond', createdAt: '2026-12-01T07:50:00.000Z', updatedAt: '2026-12-01T07:55:00.000Z',
+      messages: [
+        { id: 'tm-aaaaaa', at: '2026-12-01T07:50:00.000Z', text: 'How deep?', answer: { text: 'About 1.2 metres.', at: '2026-12-01T07:51:00.000Z', part: true } },
+        { id: 'tm-bbbbbb', at: '2026-12-01T07:52:00.000Z', text: 'And the liner?', readsNothing: true, answer: { text: 'A 1 mm liner.', at: '2026-12-01T07:53:00.000Z', part: true } },
+      ],
+    } as unknown as OrgThread
+    const both = [{ id: 'tm-aaaaaa', at: '2026-12-01T07:51:00.000Z' }, { id: 'tm-bbbbbb', at: '2026-12-01T07:53:00.000Z' }]
+    expect(patchLeaves({ ack_answers: both }, two)).toBe('ack')
+    expect(patchLeaves({ ack_answers: both.slice(0, 1) }, two)).toBeNull()
+    expect(patchLeaves({ ack_answers: both })).toBeNull()
+  })
   it('a row still as he saw it keeps its mark; a changed or missing one is overtaken', () => {
     const m = leftMark(answered(), 'follow-up', (t) => ({ ...t, state: 'working' }), Date.parse('2026-12-01T08:01:00.000Z'))
     const marks = new Map([[ID, m]])

@@ -16,6 +16,7 @@
  */
 import { changedForHimAt, listedForHim } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
+import { ackAnswersLeave } from '../../../../src/core/org/thread-answer-ack';
 
 /** What he did on the card: words of his (a Follow up, a reply on a card waiting on him, a choice
  *  clicked, an answer to the ask the card holds), an Acknowledge, a Snooze. */
@@ -40,9 +41,14 @@ export interface LeftMark {
 /** How long a mark holds at most when the server never shows his action: then the server wins. */
 export const LEFT_HOLD_MS = 20_000;
 
-/** A patch of his that takes a card out of his sight: an Acknowledge, a Snooze to a time (an unsnooze, a watch or a reopen does not). Pure. */
-export function patchLeaves(patch: OrgThreadPatch): LeaveHow | null {
+/**
+ * A patch of his that takes a card out of his sight: an Acknowledge, a Snooze to a time (an unsnooze,
+ * a watch or a reopen does not), or "Acknowledge all" (`ack_answers`) that reads every entry left on
+ * `row` (the server's own rule, core/org/thread-answer-ack.ts ackAnswersLeave). Pure.
+ */
+export function patchLeaves(patch: OrgThreadPatch, row?: OrgThread): LeaveHow | null {
   if (patch.close) return 'ack';
+  if (patch.ack_answers && row && ackAnswersLeave(row, patch.ack_answers)) return 'ack';
   if (patch.snooze) return 'snooze';
   return null;
 }
