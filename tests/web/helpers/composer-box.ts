@@ -57,7 +57,15 @@ export function composerHarness<P extends { onSend?: unknown }>(deps: () => BoxD
     Object.defineProperty(doc, 'activeElement', { configurable: true, get: () => el })
     return () => { delete (doc as unknown as { activeElement?: unknown }).activeElement }
   }
-  async function wait(ms: number) { await deps().act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+  /**
+   * Move the FAKE clock on by `ms` and run what came due (the box's debounced save, a send's
+   * settle), inside act: exact, and no real time passes. Never a sleep: it refuses to run unless
+   * the test turned fake timers on (tests/core/fixed-sleep-wait-guard.test.ts).
+   */
+  async function advanceClock(ms: number) {
+    if (!vi.isFakeTimers()) throw new Error('advanceClock needs vi.useFakeTimers(): it moves the fake clock, it never sleeps')
+    await deps().act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  }
   async function settle(d: ReturnType<typeof deferred>, ok: boolean) { await deps().act(async () => { d.resolve(ok); await d.promise }) }
-  return { box, focusOn, wait, settle }
+  return { box, focusOn, advanceClock, settle }
 }
