@@ -43,6 +43,7 @@ import { isHandledFailure, isRepeatAnswer } from './handled-failure.js'
 import { registerBurstContext } from '../../core/observability/memory-ledger.js'
 import { isLongPoll } from '../../core/usage-watch/normalize.js'
 import { recordRequestUse } from '../../core/usage-watch/request-record.js'
+import { watchStream } from './stream-answer.js'
 import { answerName } from './answer-name.js'
 import { countedOnMac } from '../v1-forward/counted-on-mac.js'
 import { MCP_TOOL_HEADER, noteMcpToolRequest } from '../../core/sessions/loaded-tools.js'
@@ -219,6 +220,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   res.setHeader('X-Request-Id', reqId)
 
   const start = Date.now()
+  const streamed = watchStream(res, start)
   inFlight.set(reqId, { method: req.method, path: (req.originalUrl ?? '').split('?')[0] ?? '', start })
   // A compressed answer has no content-length: the socket's own count says what went out
   // (one request at a time on an HTTP/1.1 connection).
@@ -313,8 +315,13 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     // would land a 14,400,000ms sample in the histogram every dashboard reads as
     // "this route is slow", so a stream's lifetime gets its own series and the
     // latency series keeps meaning what it says.
-    const isStream = String(res.getHeader('content-type') ?? '').startsWith('text/event-stream')
+    // A streamed answer (NDJSON lines, an audio stream: stream-answer.ts) is timed to its first
+    // piece, the moment its caller learned how the request went; a feed (SSE) is a wait.
+    const stream = streamed.kind()
+    const isStream = stream !== null
     if (isStream) meta.stream = true
+    const firstPieceMs = stream === 'answer' ? streamed.firstPieceMs() : null
+    if (firstPieceMs !== null) meta.firstPieceMs = firstPieceMs
     // A 503 that says the machine its answer lives on is away: a reader of this log tells it from
     // a failure of the route by this field (a count of `→ 5xx` lines took a day of them for 190
     // server errors of one polled plugin route, 2026-11-28).
@@ -331,9 +338,13 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // A client that left before any answer was sent is a hang-up, not a wait: past the slow line its
       // route held it (usage-watch/record.ts recordHttp). One that left an answer under way (a video
       // seeking, a cancelled download) stays a wait.
-      recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, duration, { waits: isStream || isLongPoll(url) || (aborted && res.headersSent), hungUp: aborted && !res.headersSent, hostUnreachable: isHostUnreachableAnswer(res) })
+      // A streamed answer is timed to its first piece even when its caller left after it; a caller
+      // that left before it is a hang-up, as one that left before any answer of an ordinary request.
+      const noPiece = stream === 'answer' && firstPieceMs === null
+      recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, firstPieceMs ?? duration, { waits: stream === 'feed' || isLongPoll(url) || (aborted && res.headersSent && stream !== 'answer'), hungUp: aborted && (!res.headersSent || noPiece), hostUnreachable: isHostUnreachableAnswer(res) })
     }
-    observe(isStream ? 'http.sse' : 'http.request', duration, {
+    // A feed's lifetime has its own series; a streamed answer's latency is its first piece.
+    observe(stream === 'feed' ? 'http.sse' : 'http.request', stream === 'answer' ? (firstPieceMs ?? duration) : duration, {
       route: routeGroup,
       method,
       status: String(Math.floor(status / 100) * 100), // 200/300/400/500 buckets
