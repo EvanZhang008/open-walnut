@@ -285,6 +285,35 @@ describe('a trigger fire across an automatic takeover with the old leader killed
     expect(verdict.ok, verdict.detail).toBe(true)
   }, 90_000)
 
+  it('a plain restart of the same machine mid-delivery: the restarted server, whose store never recorded the fire, delivers the replay once under the next op id', async () => {
+    const id = await triggerOnAWithCopyOnB()
+    // The store as the restarted server reads it: the old process died before it recorded the fire.
+    await fsp.cp(path.dirname(cronStore('machine-a')), path.dirname(cronStore('machine-a-again')), { recursive: true })
+    const a = await lead('machine-a')
+    acksLost = true
+    holdRuns = true
+    fireOn('machine-a', id, 1)
+    await until('A to deliver the fire', () => delivered['machine-a']!.length === 1)
+    // A planned stop with the delivery under way: its op is left with no outcome (runtime.ts stop lists it unknown).
+    await a.stop()
+    holdRuns = false
+    release?.()
+    await until('A\'s lane to end', () => !fireLaneBusy(id))
+    acksLost = false
+
+    const again = await lead('machine-a')
+    on = 'machine-a'
+    cron.service = service('machine-a-again')
+    handleTriggerEvent('clouddev', fire(id, 1, true))
+    await until('the restarted A to settle the replay', () => acks['machine-a']!.length > 0 && !fireLaneBusy(id), 30_000)
+    // Delivered again from this machine's own data, under the fire's message id (its session queue keeps one row).
+    expect(delivered['machine-a']).toEqual([fireMessageId(id, 'e1', [1]), fireMessageId(id, 'e1', [1])])
+    const lines = triggerLines(readMayAct(home('machine-a')))
+    expect(lines.some((l) => l.opId === opIdOf(id, 1) && l.mayAct === false)).toBe(true)
+    expect(lines.some((l) => l.opId === opIdOf(id, 1, 2) && l.why === 'send')).toBe(true)
+    expect(again.mayAct()).toBe(true)
+  }, 90_000)
+
   it('with the takeover off nothing registers: the fire asks the door as before, and B delivers the replay of its copy', async () => {
     const id = await triggerOnAWithCopyOnB()
     const a = await lead('machine-a', {}, [])

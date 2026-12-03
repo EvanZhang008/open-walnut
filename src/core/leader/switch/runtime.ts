@@ -520,10 +520,10 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
      * 'unknown' (an earlier holder registered it and never reported), 'sent', 'not-sent', or
      * 'sending' (this process began it).
      */
-    const refuse = (reason: string, opState?: string): never => {
+    const refuse = (reason: string, opState?: string, earlierRun?: boolean): never => {
       appendMayAct(home, { machine: me, event: 'door', mayAct: false, kind, opId, why: reason })
       const err = new PermitNotHeld(opId, reason)
-      if (opState) Object.assign(err, { opKnown: true, opState })
+      if (opState) Object.assign(err, { opKnown: true, opState }, earlierRun ? { opEarlierRun: true } : {})
       throw err
     }
     observe()
@@ -536,7 +536,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     const known = readOpOutcomes(home).get(opId)
     if (known) refuse(`op ${opId} is ${known.state} already (the data says so): never sent again`, known.state)
     const st = h.client.opStatus(opId)
-    if (st === 'unknown') refuse(`op ${opId} was registered by an earlier holder and never reported: never sent again (walnut leader status lists it)`, 'unknown')
+    if (st === 'unknown') refuse(`op ${opId} was registered by an earlier holder and never reported: never sent again (walnut leader status lists it)`, 'unknown', h.client.opOfEarlierRun(opId))
     if (st === 'sent' || st === 'not-sent' || st === 'sending') refuse(`op ${opId} is ${st} already at the witnesses: never sent again`, st === 'sending' && reportedUnknown.has(opId) ? 'unknown' : st)
     if (st === 'free' || st === 'pending') {
       let refused: { id: string; status: string }[] = []

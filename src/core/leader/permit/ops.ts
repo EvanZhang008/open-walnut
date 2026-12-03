@@ -195,13 +195,33 @@ export class OpBook {
     this.wantRegister.clear()
   }
 
-  /** What the next proposal carries, or undefined when nothing is waiting. */
+  /**
+   * What the next proposal carries, or undefined when nothing is waiting: at most MAX_OPS_PER_RECORD ids (a witness
+   * refuses a record with more, so a backlog over it would be refused on every renew), registrations first (a send
+   * waits for one), then outcomes. What is left rides the proposals after it (chosen drops only what a record carried).
+   */
   changes(): OpChanges | undefined {
     const c: OpChanges = {}
-    if (this.wantRegister.size) c.register = [...this.wantRegister]
-    if (this.wantSent.size) c.sent = [...this.wantSent]
-    if (this.wantNotSent.size) c.notSent = [...this.wantNotSent]
+    let room = MAX_OPS_PER_RECORD
+    const take = (from: Set<string>): string[] | undefined => {
+      if (!from.size || room <= 0) return undefined
+      const ids = [...from].slice(0, room)
+      room -= ids.length
+      return ids
+    }
+    const register = take(this.wantRegister)
+    const sent = take(this.wantSent)
+    const notSent = take(this.wantNotSent)
+    if (register) c.register = register
+    if (sent) c.sent = sent
+    if (notSent) c.notSent = notSent
     return c.register || c.sent || c.notSent ? c : undefined
+  }
+
+  /** Whether `id` was registered by an earlier process of this machine (its id, another nonce) and has no outcome. */
+  earlierRunOf(id: string): boolean {
+    const e = this.known.get(id)
+    return !!e && e.state === 'registered' && e.by === this.self.by && e.nonce !== this.self.nonce
   }
 
   /** A record of ours that carried `c` reached the majorities it needs. */

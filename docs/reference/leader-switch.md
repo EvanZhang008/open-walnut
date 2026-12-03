@@ -3057,11 +3057,16 @@ line that the slot ran, and its successor, which the witnesses let run it, runs 
 A trigger's fire registers the same way (`<trigger>:<epoch>:<seq>`, `cron/trigger-apply.ts applyTriggerFired`),
 each fire of a batch on its own: the daemon replays a fire whose ack never reached it (the old leader killed after
 it delivered), and the new leader's copy has no record of it, so the op id is what keeps it from a second delivery.
-A fire whose op is known is set aside: recorded and acked, never delivered. A try that failed before its work was
-out is reported not sent, and the next try takes the fire's next op id (`#2`, `#3`, ...), so a failing delivery is
-still retried, here or on the new leader. A try whose work may be out (its 2 minute deadline passed, its message
-still being stored) reports nothing: this server's retry goes on under the same op id and message id, and a later
-holder sets it aside (listed as outcome unknown). With the takeover on, the claim, the delivery's backstop, the
+A fire whose op another machine began is set aside: recorded as that machine's run and acked, never delivered. A
+try that failed before its work was out is reported not sent, and the next try takes the fire's next op id (`#2`,
+`#3`, ...; a kept fire's copy names its next one, `opTry`), so a failing delivery is still retried, here or on the new
+leader. A try whose work may be out (its 2 minute deadline passed, its message still being stored) reports nothing:
+this server's retry goes on under the same op id and message id, and another machine sets it aside (listed as
+outcome unknown). An op an earlier process of the same machine began and never reported (a restart in the middle
+of a try) is passed for the next id: the fire went out, if at all, from this machine's own data, whose session queue
+keeps one row of the fire's message id. One try begins at most 50 fires (the rest wait, unacked or kept), and a
+proposal carries at most 200 op ids (`permit/ops.ts changes`; the rest ride the next renews), so a backlog never
+makes a record the witnesses refuse. With the takeover on, the claim, the delivery's backstop, the
 owed fires' sweep and a Run of a check ask the doors' query, which writes no line, so the begin is the fire's one
 door. With the takeover off nothing registers and the doors check as before.
 

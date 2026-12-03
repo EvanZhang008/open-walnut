@@ -104,7 +104,7 @@ export const OUTWARD_DOORS: readonly OutwardDoor[] = [
   { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'claimFire', onRefusal: "returns a 'wait' verdict: not claimed, not acked, the daemon replays it. With the automatic takeover on it asks the query (outwardDoorsOpen), no line that the fire passed: its begin is its door" },
   { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'deliverFires', onRefusal: 'nothing runs and nothing is acked: the daemon replays it. With the automatic takeover on it asks the query (outwardDoorsOpen): its begin is its door' },
   { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'sweepOwedFires', onRefusal: 'nothing runs: the fires stay kept on the trigger (owedFires) for the next lap of a server that may deliver. With the automatic takeover on it asks the query (outwardDoorsOpen): its begin is its door' },
-  { kind: 'trigger-fire', file: 'core/cron/trigger-apply.ts', fn: 'applyTriggerFired', opIds: true, onRefusal: "only with the automatic takeover on (registersOps): each fire begins op <trigger>:<epoch>:<seq> (#<try> from the second try on) before it is delivered, its one door. No begin taken: the running marker goes, nothing is delivered or acked, the daemon replays it. A known op (the old leader began it, or ended it) sets the fire aside: recorded and acked, never delivered twice; one that ended 'not-sent' is tried under the next id" },
+  { kind: 'trigger-fire', file: 'core/cron/trigger-apply.ts', fn: 'applyTriggerFired', opIds: true, onRefusal: "only with the automatic takeover on (registersOps): each fire begins op <trigger>:<epoch>:<seq> (#<try> from the second try on) before it is delivered, its one door. No begin taken: the running marker goes, nothing is delivered or acked, the daemon replays it. A known op (another machine began it, or ended it) sets the fire aside: recorded and acked, never delivered twice; one that ended 'not-sent', or that an earlier process of this machine began and never reported, is tried under the next id. At most FIRE_OPS_PER_TRY fires a try" },
   { kind: 'trigger-arm', file: 'providers/daemon-connection.ts', fn: 'pushTriggersOnce', onRefusal: 'sends no set; every host is pushed again once the doors open' },
   { kind: 'trigger-arm', file: 'providers/service-set-move-checks.ts', fn: 'dropWalnutScope', onRefusal: 'throws before the shared daemon is told anything; the service set move gives up this try, releases its hold and looks again later' },
   { kind: 'plugin-jobs', file: 'providers/service-set-move-checks.ts', fn: 'dropWalnutScope', onRefusal: 'throws before the shared daemon is told anything; the service set move gives up this try, releases its hold and looks again later' },
@@ -674,4 +674,13 @@ export function knownOpState(err: unknown): KnownOpState | null {
   const e = err as { opKnown?: unknown; opState?: unknown }
   if (e.opKnown !== true) return null
   return e.opState === 'sent' || e.opState === 'not-sent' || e.opState === 'sending' ? e.opState : 'unknown'
+}
+
+/**
+ * A begin refused as 'unknown' whose op an earlier process of this same machine registered (doors.ts knownOpState):
+ * that process stopped or died with it begun. Its work, if it went out, went out from this machine's own data, which
+ * a sender that dedups by its own key there (a trigger fire's message id in the session queue) can tell.
+ */
+export function knownOpOfEarlierRun(err: unknown): boolean {
+  return knownOpState(err) === 'unknown' && (err as { opEarlierRun?: unknown }).opEarlierRun === true
 }

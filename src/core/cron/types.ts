@@ -7,7 +7,11 @@ import type { SubsystemLogger } from '../../logging/index.js';
 import type { MachineFaultKind, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
 
 /** A fire the server keeps until it is delivered (CronJobState.owedFires): the daemon's event, without a host delivery. */
-export type OwedFire = Omit<TriggerFiredEvent, 'host'>;
+/**
+ * A fire the server keeps itself. `opTry`: with the leader switch's automatic takeover on, the try its next delivery
+ * registers its op id under (cron/trigger-apply.ts triggerFireOpId), so a later holder starts there.
+ */
+export type OwedFire = Omit<TriggerFiredEvent, 'host'> & { opTry?: number };
 
 // ── Schedule: three kinds ──
 

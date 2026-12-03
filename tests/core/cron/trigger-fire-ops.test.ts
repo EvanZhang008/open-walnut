@@ -25,7 +25,7 @@ import { fireLaneBusy, handleTriggerEvent, handleTriggerFired } from '../../../s
 import { setTriggerDaemonLookupForTest } from '../../../src/core/routines/trigger-daemon.js'
 import { fireMessageId, type TriggerFiredEvent } from '../../../src/providers/trigger-check-core.js'
 import { setOutwardDoorChecker, setOutwardSender, setRegisteredOpKinds, type KnownOpState } from '../../../src/core/leader/switch/doors.js'
-import { triggerFireOpId } from '../../../src/core/cron/trigger-apply.js'
+import { FIRE_OPS_PER_TRY, triggerFireOpId } from '../../../src/core/cron/trigger-apply.js'
 
 let counter = 0
 let delivered: string[]
@@ -56,12 +56,14 @@ async function until(cond: () => boolean, ms = 10_000): Promise<void> {
 }
 
 /** The permit as the runtime is to the doors: its checker (open), and its ledger, where `known` ops refuse. */
-function permit(known: Record<string, KnownOpState | 'no-majority'> = {}, kinds: Array<'cron-fire' | 'trigger-fire'> = ['cron-fire', 'trigger-fire']): void {
+function permit(known: Record<string, KnownOpState | 'no-majority' | 'unknown-earlier-run'> = {}, kinds: Array<'cron-fire' | 'trigger-fire'> = ['cron-fire', 'trigger-fire']): void {
   setOutwardDoorChecker((kind, opId) => { asked.push(`${kind} ${opId}`) }, () => true)
   setOutwardSender({
     begin: async (_kind, opId) => {
       const k = known[opId]
       if (k === 'no-majority') throw Object.assign(new Error('no majority took the op id'), { name: 'PermitNotHeld' })
+      // Registered by an earlier process of this machine, never reported (runtime.ts beginSend, opEarlierRun).
+      if (k === 'unknown-earlier-run') throw Object.assign(new Error(`op ${opId} was registered by an earlier holder`), { name: 'PermitNotHeld', opKnown: true, opState: 'unknown', opEarlierRun: true })
       if (k) throw Object.assign(new Error(`op ${opId} is ${k} already`), { name: 'PermitNotHeld', opKnown: true, opState: k })
       begun.push(opId)
     },
@@ -194,6 +196,63 @@ describe('a trigger fire with the automatic takeover on', () => {
     expect(delivered).toEqual([fireMessageId(id, 'e1', [1])])
     expect(reported).toEqual([`${id}:e1:1 sent`])
     expect(acks).toEqual([1])
+  })
+
+  it('an op an earlier process of this machine began and never reported (a restart mid-try) goes on under the next id', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    permit({ [`${id}:e1:1`]: 'unknown-earlier-run' })
+    await fires(id, [fire(id, 1)])
+    expect(begun).toEqual([`${id}:e1:1#2`])
+    // The same message id as the first try's: the session queue on this machine's data keeps one row of it.
+    expect(delivered).toEqual([fireMessageId(id, 'e1', [1])])
+    expect(acks).toEqual([1])
+  })
+
+  it('a try under an op an earlier try holds (its work may be out) that fails reports nothing: never not-sent', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    permit({ [`${id}:e1:1`]: 'sending' })
+    failNext = 1
+    await fires(id, [fire(id, 1)])
+    expect(delivered).toEqual([])
+    expect(reported).toEqual([])
+    expect(acks).toEqual([])
+  })
+
+  it('a try begins at most FIRE_OPS_PER_TRY fires; the rest are held, unacked, for the replay', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    permit()
+    const many = Array.from({ length: FIRE_OPS_PER_TRY + 7 }, (_, i) => fire(id, i + 1))
+    await batch(many)
+    expect(begun).toHaveLength(FIRE_OPS_PER_TRY)
+    expect(delivered).toHaveLength(1)
+    expect(acks.sort((a, b) => a - b)).toEqual(many.slice(0, FIRE_OPS_PER_TRY).map((e) => e.seq))
+    // The daemon replays what it still holds: those are delivered now, and the delivered ones are duplicates.
+    await batch(many)
+    expect(begun).toHaveLength(FIRE_OPS_PER_TRY + 7)
+    expect(delivered).toHaveLength(2)
+    expect(new Set(acks).size).toBe(FIRE_OPS_PER_TRY + 7)
+  })
+
+  it('a fire kept after its fast tries carries its next op try, so a later holder starts there', async () => {
+    const s = service()
+    cron.service = s
+    const id = await watchRoutine(s)
+    const known: Record<string, KnownOpState> = {}
+    permit(known)
+    for (let i = 1; i <= 3; i++) {
+      failNext = 1
+      await fires(id, [fire(id, 1, i > 1 ? { replay: true } as never : {})])
+      known[i === 1 ? `${id}:e1:1` : `${id}:e1:1#${i}`] = 'not-sent'
+    }
+    expect(begun).toEqual([`${id}:e1:1`, `${id}:e1:1#2`, `${id}:e1:1#3`])
+    const j = await stored(s, id)
+    expect(j.state.owedFires?.map((o) => [o.seq, o.opTry])).toEqual([[1, 4]])
   })
 
   it('a begin the witnesses did not take delivers nothing, acks nothing, counts no try, and reports the batch\'s begun fires not sent', async () => {

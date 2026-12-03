@@ -226,6 +226,11 @@ export class PermitClient {
     return this.ops.status(opId)
   }
 
+  /** Whether an op with no outcome ('unknown' here) was registered by an earlier process of this same machine. */
+  opOfEarlierRun(opId: string): boolean {
+    return this.ops.earlierRunOf(opId)
+  }
+
   /** Ops registered by another machine or an earlier process with no outcome: never resent, to be checked by the user. */
   unresolvedOps(): OpEntry[] {
     return this.ops.unresolved()

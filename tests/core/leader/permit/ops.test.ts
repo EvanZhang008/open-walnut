@@ -8,9 +8,10 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_PERMIT_PARAMS, OpBook, PermitNotHeld, PermitWitness, applyOps, createFilePermitStore, decodeStored, encodeStored, genesisConfigId, judge,
+  DEFAULT_PERMIT_PARAMS, MAX_OPS_PER_RECORD, OpBook, PermitNotHeld, PermitWitness, applyOps, createFilePermitStore, decodeStored, encodeStored, genesisConfigId, judge,
   registrationConflict, type HeldOp, type PermitRecord, type WitnessState,
 } from '../../../../src/core/leader/permit/index.js'
+import { opChangesError } from '../../../../src/core/leader/permit/ops.js'
 import { CALM, World, pilot, type MachineNode } from './sim.js'
 
 const P = DEFAULT_PERMIT_PARAMS
@@ -153,6 +154,29 @@ describe("a machine's book of op ids", () => {
     b.learn([{ id: 'x', state: 'registered', by: 'A', nonce: 'n1' }])
     expect(b.status('x')).toBe('unknown')
     expect(b.unresolved().map((e) => e.id)).toEqual(['x'])
+    // ...though it can tell that it was this machine's (a sender that dedups in its own data may go on under a new id).
+    expect(b.earlierRunOf('x')).toBe(true)
+    b.learn([{ id: 'y', state: 'registered', by: 'B', nonce: 'n1' }, { id: 'z', state: 'sent', by: 'A', nonce: 'n1' }])
+    expect([b.earlierRunOf('y'), b.earlierRunOf('z'), b.earlierRunOf('free')]).toEqual([false, false, false])
+  })
+
+  // A witness refuses a record with more than MAX_OPS_PER_RECORD op ids (opChangesError): a backlog of outcomes over it
+  // (a trigger's kept fires, reported at once) was carried whole by every renew, refused every time, and the lease ran out.
+  it('a proposal carries at most MAX_OPS_PER_RECORD op ids, registrations first; the rest ride the next ones', () => {
+    const b = new OpBook({ by: 'A', nonce: 'n1' }, () => 0, P.opRetainMs)
+    const ids = Array.from({ length: 230 }, (_, i) => `op-${i}`)
+    for (const id of ids) b.askOutcome(id, true)
+    b.askRegister(['new-send'])
+    const first = b.changes()!
+    expect(first.register).toEqual(['new-send'])
+    expect(first.sent).toHaveLength(MAX_OPS_PER_RECORD - 1)
+    expect(opChangesError(first)).toBeNull()
+    b.chosen(first)
+    const second = b.changes()!
+    expect(second.register).toBeUndefined()
+    expect(second.sent).toEqual(ids.slice(MAX_OPS_PER_RECORD - 1))
+    b.chosen(second)
+    expect(b.changes()).toBeUndefined()
   })
 })
 
