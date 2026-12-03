@@ -47,7 +47,8 @@ const doorImport = new RegExp(`(?:\\.\\./)+(?:${DOORS.map((d) => d.replace(/[/-]
 
 /** Route files whose handlers run under the scope, and the code that shows it. */
 const WRAPPED: Record<string, RegExp> = {
-  'src/web/routes/org-threads-v1.ts': /function route\(fn[^\n]*\) \{\s*return \(req: Request, res: Response\) => \{\s*withCallerAnswerBy\(req\.headers, \(\) => fn\(req, res\)\)/,
+  // A few lines may come first (the answer's own shaping: card-full-told.ts withoutFullTold), as in board-v1.ts.
+  'src/web/routes/org-threads-v1.ts': /function route\(fn[^\n]*\) \{\s*return \(req: Request, res: Response\) => \{[\s\S]{0,300}?\n\s*withCallerAnswerBy\(req\.headers, \(\) => fn\(req, res\)\)/,
   'src/web/routes/board-v1.ts': /export function route\(fn: Handler\) \{[\s\S]{0,200}?await withCallerAnswerBy\(req\.headers, \(\) => fn\(req, res\)\)/,
   'src/web/routes/human-inbox-v1.ts': /async function guard\(\s*req: Request,[\s\S]*?withCallerAnswerBy\(req\.headers, fn\)/,
   'src/web/routes/task-v1.ts': /withCallerAnswerBy\(req\.headers, \(\) => setTaskReport\(/,
