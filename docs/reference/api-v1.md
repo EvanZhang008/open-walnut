@@ -1858,8 +1858,10 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   reply longer than that is its head there (cut at a line or sentence end, with an ellipsis), and
   `replyWhole` carries it whole (up to 16,000). A result the reply replaced before he saw it rides
   beside it as `replyEarlier` (its head, at most 400 characters), and `reply` ends with it as the
-  "Earlier on this card" note it always had. A new description with no `latest` of its own
-  removes the old one. A read with `answer_max` (the phone's) leaves `replyWhole` out. An older
+  "Earlier on this card" note it always had. `replyKey` is a short digest of the `reply` those two
+  were written beside: when it does not match `reply` (a write by an older version), read them as
+  absent. A new description, or a new state, with no `latest` of its own removes the old one. A
+  read with `answer_max` (the phone's) leaves `replyWhole` out of every row it lists. An older
   client ignores all of them and shows `reply` as the summary it always was.
 - `GET /api/v1/tasks/:id/threads/:thread` → `200 { task_id, thread }`: one thread whole (a
   Conversation opened after a cut read); `404 no_thread`.
