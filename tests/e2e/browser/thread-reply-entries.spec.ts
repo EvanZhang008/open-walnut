@@ -1,0 +1,248 @@
+/**
+ * The card is the conversation (experiment threads_reply_is_card, phase 2;
+ * web/src/components/org/thread-reply-entries.tsx, src/core/org/thread-card-entries.ts): every
+ * question of his whose answer he has not reacted to is drawn with its own answer whole, oldest
+ * first, each with its own Acknowledge; no separate description over them; the conversation folds
+ * only what is not drawn above ("Earlier").
+ *
+ *  1. Three questions typed apart, each answered by its own reply's part: three entries in order,
+ *     the long one clamped with Show all, the description inside the last; "Acknowledge all · 3".
+ *  2. One reply that spoke for two threads, filed as each thread's part: each card shows its own
+ *     words, never the other's, and no "one reply to this and another thread".
+ *  3. A thread waiting on his decision with an unread earlier answer: that answer has its own
+ *     Acknowledge; the ask and its choices stay.
+ *  4. The card above the chat draws the same entries.
+ *  5. Acknowledge on the middle entry: it goes under Earlier, the others stay, nothing above it
+ *     moves, the thread stays answered (also after a reload). Acknowledge all: the card leaves.
+ *  6. Dark, and 800 wide.
+ *
+ * Seeded: the part under each message of his is the write side's shape (a reply's part filed as the
+ * answer under the messages it answered), written straight into the node's threads file before its
+ * first read, until that side is merged. The switches are pinned on the page only (page-flags.ts).
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome, seedColumns } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { pinPageFlags } from './page-flags'
+import { CHROMIUM_SILENT } from './pw-silence'
+import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Gate entries ${STAMP}`
+const shot = shotTo(`${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/replydesc/shots/phase2`)
+const ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card']
+const made: string[] = []
+const lead = { task: '', sid: '' }
+const T = { three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004' }
+
+const ROWS = Array.from({ length: 16 }, (_, i) => `| Gate ${i + 1} | ${i % 3 ? 'hinges fine' : 'new hinges'} | ${i % 2 ? 'north field' : 'south field'} |`).join('\n')
+const A1 = 'Two gates need new hinges: the north gate and the gate by the barn. The others swing true.'
+const A2 = 'The farm shop has the heavy hinges in stock and delivers on Thursdays; an order after Wednesday waits a week.'
+const A3 = ['**Ordered:** ten heavy hinges and one latch, for Thursday.', '', 'Every gate as it stands:', '', '| Gate | State | Where |', '| --- | --- | --- |', ROWS, '', 'The latch is for the north field gate, which the wind opens.'].join('\n')
+const GATES = 'Gates: the hinges are ordered for Thursday.'
+const PAINT = 'Paint: both green tins came this morning, and the shop kept the receipt.'
+const EARLY = 'The south field gates were found open on Monday; the hinges looked worn.'
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+test.use({ viewport: { width: 1440, height: 900 }, launchOptions: { args: CHROMIUM_SILENT, ignoreDefaultArgs: ['--hide-scrollbars'] } })
+
+const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
+const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  const now = Date.now()
+  const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  const m = (id: string, minAgo: number, text: string, answer?: [string, number]) => ({ id, at: at(minAgo), text, via: 'chat', ...(answer ? { answer: { text: answer[0], at: at(answer[1]) } } : {}) })
+  const threads = [
+    {
+      // Typed apart before the first answer came; each answered by its own reply's part; the last part is the description.
+      id: T.three, title: `Hinges for the gates ${STAMP}`, titled: true, state: 'answered', createdAt: at(300), updatedAt: at(250),
+      reply: A3, replyAt: at(250), replyIs: 'reply', latest: 'Result: hinges and a latch ordered', latest_at: at(250),
+      messages: [m('tm-00000000e011', 300, 'Which gates need new hinges?', [A1, 290]), m('tm-00000000e012', 299, 'Where do we get them, and when?', [A2, 270]), m('tm-00000000e013', 298, 'Then order them, and a latch for the north gate.', [A3, 250])],
+    },
+    // One reply spoke for both: each thread's message carries its own part.
+    { id: T.gates, title: `Gate order ${STAMP}`, titled: true, state: 'answered', createdAt: at(200), updatedAt: at(180), reply: GATES, replyAt: at(180), replyIs: 'reply', messages: [m('tm-00000000e021', 200, 'Did the gate order go out?', [GATES, 180])] },
+    { id: T.paint, title: `Fence paint ${STAMP}`, titled: true, state: 'answered', createdAt: at(199), updatedAt: at(180), reply: PAINT, replyAt: at(180), replyIs: 'reply', messages: [m('tm-00000000e031', 199, 'And did the paint come?', [PAINT, 180])] },
+    {
+      // Waiting on his decision, with an answer of before it he has not read.
+      id: T.needs, title: `Barn roof ${STAMP}`, titled: true, state: 'needs', createdAt: at(150), updatedAt: at(100),
+      ask: 'Repair the barn roof now or after the harvest?', reply: 'Repair now or after the harvest? I recommend now: two tiles are loose and rain is due.', replyAt: at(100),
+      options: [{ id: 'op-now', label: 'Repair now', recommended: true }, { id: 'op-later', label: 'After the harvest' }],
+      messages: [m('tm-00000000e041', 150, 'How bad is the barn roof?', [EARLY, 140])],
+    },
+  ]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: lead.task })
+  await expect.poll(async () => (lead.sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+})
+
+async function openLead(page: Page): Promise<Locator> {
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, ON)
+  await loadHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
+  const detail = page.getByTestId('org-detail')
+  await expect(detail).toHaveAttribute('data-key', rowKey(PROJECT))
+  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
+  return page.getByTestId('org-rail')
+}
+
+const entriesOf = (card: Locator) => card.getByTestId('org-thread-entry')
+
+test('three questions asked apart: three entries in order, each answer whole, the description inside the last', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  const rail = await openLead(page)
+  const card = cardIn(rail, T.three)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(entriesOf(card)).toHaveCount(3)
+  expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e011', 'tm-00000000e012', 'tm-00000000e013'])
+  // His words, numbered, then the answer whole in its box.
+  await expect(entriesOf(card).nth(0).getByTestId('org-thread-message')).toContainText('Which gates need new hinges?')
+  await expect(entriesOf(card).nth(0).getByTestId('org-thread-reply')).toHaveText(A1)
+  await expect(entriesOf(card).nth(1).getByTestId('org-thread-reply')).toHaveText(A2)
+  // The long one clamped with Show all, like the reply box of phase 1.
+  const third = entriesOf(card).nth(2)
+  await expect(third.getByTestId('org-thread-desc')).toHaveClass(/is-folded/)
+  await expect(third.getByTestId('org-thread-desc-more')).toHaveText(/^Show all \(\d+ more lines\)$/)
+  // No description apart: every box is an entry's, and nothing of the conversation is left to fold.
+  await expect(card.getByTestId('org-thread-desc')).toHaveCount(3)
+  await expect(card.locator('[data-testid="org-thread-desc"]:not([data-testid="org-thread-entry"] *)')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-unread-toggle')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-asked')).toHaveCount(0)
+  // Each its own quiet Acknowledge; the card's own reads Acknowledge all.
+  await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(3)
+  await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 3')
+  await card.scrollIntoViewIfNeeded()
+  await shot(card, 'three-entries')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
+  const meta = entriesOf(card).nth(0).locator('.org-thread-entry-by')
+  const dark = { meta: await contrastOf(meta), words: await contrastOf(entriesOf(card).nth(0).getByTestId('org-thread-reply').locator('p').first()) }
+  console.log('dark contrast, entries', JSON.stringify(dark))
+  expect(dark.meta).toBeGreaterThanOrEqual(4.5)
+  expect(dark.words).toBeGreaterThanOrEqual(7)
+  await shot(card, 'three-entries-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  expect(await contrastOf(meta)).toBeGreaterThanOrEqual(4.5)
+  // 800 wide: the same entries, nothing over its neighbour.
+  await page.setViewportSize({ width: 800, height: 900 })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await card.scrollIntoViewIfNeeded()
+  const boxes = await entriesOf(card).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right } }))
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.top).toBeGreaterThanOrEqual(boxes[i - 1]!.bottom - 1)
+  const cardRight = (await card.boundingBox())!
+  for (const b of boxes) expect(b.right).toBeLessThanOrEqual(cardRight.x + cardRight.width + 1)
+  await shot(card, 'three-entries-800')
+  expect(errors).toEqual([])
+})
+
+test('one reply for two threads: each card its own part, no shared label', async ({ page }) => {
+  const rail = await openLead(page)
+  for (const [id, own, other] of [[T.gates, GATES, PAINT], [T.paint, PAINT, GATES]] as const) {
+    const card = cardIn(rail, id)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(entriesOf(card)).toHaveCount(1)
+    await expect(card.getByTestId('org-thread-reply')).toHaveText(own)
+    await expect(card).not.toContainText(other)
+    await expect(card).not.toContainText('one reply to this and another thread')
+    // One entry: the card's own Acknowledge, as before.
+    await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+    await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
+  }
+  await cardIn(rail, T.gates).scrollIntoViewIfNeeded()
+  await shot(rail.locator('[data-testid="org-thread-list"], [data-testid="org-thread-groups"]').first(), 'two-threads-one-reply')
+})
+
+test('a decision with an unread earlier answer: that answer is acknowledged alone, the ask and its choices stay', async ({ page }) => {
+  const rail = await openLead(page)
+  const card = cardIn(rail, T.needs)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(entriesOf(card)).toHaveCount(2)
+  const first = entriesOf(card).nth(0)
+  await expect(first.getByTestId('org-thread-reply')).toHaveText(EARLY)
+  await expect(first.getByTestId('org-thread-entry-ack')).toHaveCount(1)
+  // The question's own entry is answered by its choices, not acknowledged.
+  await expect(entriesOf(card).nth(1).getByTestId('org-thread-entry-ack')).toHaveCount(0)
+  await expect(card.getByRole('button', { name: /Repair now/ })).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  await shot(card, 'decision-before')
+  await first.getByTestId('org-thread-entry-ack').click()
+  await expect(entriesOf(card)).toHaveCount(1)
+  await expect(card).toHaveAttribute('data-state', 'needs')
+  await expect(card.getByRole('button', { name: /Repair now/ })).toBeVisible()
+  await expect(card.getByRole('button', { name: /After the harvest/ })).toBeVisible()
+  await expect(card.getByTestId('org-thread-history')).toContainText('Earlier')
+  await shot(card, 'decision-after')
+})
+
+test('the card above the chat draws the same entries', async ({ page }) => {
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, [...ON, 'top_thread'])
+  await seedColumns(page, [lead.sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${lead.sid}"]`)
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  const chip = panel.getByTestId('session-threads-chip')
+  if (await chip.isVisible().catch(() => false) && (await chip.getAttribute('aria-pressed')) === 'true') await chip.click()
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toHaveAttribute('data-thread-id', /th-/, { timeout: 30_000 })
+  for (let i = 0; i < 6 && (await top.getAttribute('data-thread-id')) !== T.three; i++) await top.getByTestId('top-thread-next').click()
+  await expect(top).toHaveAttribute('data-thread-id', T.three)
+  const card = top.getByTestId('org-thread')
+  await expect(entriesOf(card)).toHaveCount(3)
+  // The list gives way inside the top, scrolling itself; the chat's room is kept.
+  const fit = await top.evaluate((el) => ({ runsOver: el.scrollHeight > el.clientHeight + 1, list: getComputedStyle(el.querySelector('[data-testid="org-thread-entries"]')!).overflowY }))
+  expect(fit.runsOver).toBe(false)
+  expect(['auto', 'scroll']).toContain(fit.list)
+  await shot(top, 'chat-top-entries')
+})
+
+test('Acknowledge on the middle entry: it goes under Earlier, the others stay, nothing above moves; then Acknowledge all', async ({ page, request }) => {
+  const rail = await openLead(page)
+  const card = cardIn(rail, T.three)
+  await expect(entriesOf(card)).toHaveCount(3, { timeout: 30_000 })
+  await card.scrollIntoViewIfNeeded()
+  const firstAt = Math.round((await entriesOf(card).nth(0).boundingBox())!.y)
+  await entriesOf(card).nth(1).getByTestId('org-thread-entry-ack').click()
+  await expect(entriesOf(card)).toHaveCount(2)
+  expect(await entriesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-entry')))).toEqual(['tm-00000000e011', 'tm-00000000e013'])
+  expect(Math.round((await entriesOf(card).nth(0).boundingBox())!.y)).toBe(firstAt)
+  await expect(card).toHaveAttribute('data-state', 'answered')
+  await expect(card.getByTestId('org-thread-history')).toHaveText(/^Earlier · 1 message$/)
+  await expect(card.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 2')
+  await shot(card, 'after-middle-ack')
+  // The server has it: read again, the same.
+  await expect.poll(async () => {
+    const t = ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; closed?: unknown; messages: Array<{ id: string; readAt?: string }> }>).find((x) => x.id === T.three)!
+    return { closed: !!t.closed, read: t.messages.filter((m) => m.readAt).map((m) => m.id) }
+  }).toEqual({ closed: false, read: ['tm-00000000e012'] })
+  // Earlier holds it, whole.
+  await card.getByTestId('org-thread-history').click()
+  await expect(card.getByTestId('org-thread-messages').locator('[data-message-id="tm-00000000e012"]')).toBeVisible()
+  await expect(card.getByTestId('org-thread-messages')).toContainText('The farm shop has the heavy hinges in stock')
+  await card.getByTestId('org-thread-history').click()
+  // Acknowledge all: the card leaves, the thread closes as his Acknowledge always did.
+  await card.getByTestId('org-thread-ack').click()
+  await expect(cardIn(rail, T.three)).toHaveCount(0, { timeout: 15_000 })
+  await expect.poll(async () => {
+    const t = ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Array<{ id: string; closed?: { how: string }; ackedAt?: string }>).find((x) => x.id === T.three)
+    return t ? (t.closed?.how ?? (t.ackedAt ? 'acked-at-work' : 'open')) : 'gone'
+  }).not.toBe('open')
+})
