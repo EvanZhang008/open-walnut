@@ -22,3 +22,7 @@
    gave way inside an entry could not shrink the entry with it (a column's height is its content's),
    so a second scrollbar stood beside the list's (2026-12-03). */
 .top-thread-list > .org-thread > .org-thread-entries { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
+
+/* A question of his handed on (core/org/thread-handed-on.ts): who has it, in the quiet line's words; the task's name a step stronger. */
+.org-thread-entry-handed { font-size: var(--font-size-xs); color: var(--fg-muted); min-width: 0; }
+.org-thread-entry-handed-to { color: var(--fg-secondary); }

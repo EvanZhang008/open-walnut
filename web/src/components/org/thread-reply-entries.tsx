@@ -15,7 +15,9 @@
  *   a holding row       his message whose answer is only holding words (a part from a line still at
  *                       work: thread-view.ts isInterim): his words, the holding words in the box,
  *                       "Still waiting for its answer · working on it"; no Acknowledge of its own
- *                       and not counted in "Acknowledge all · N"
+ *                       and not counted in "Acknowledge all · N". A reply that handed his request
+ *                       on (handedTo, core/org/thread-handed-on.ts) shows who has it in place of
+ *                       that line, never both: "Waiting for the result, with" the tasks' titles
  *
  * Each entry has its own quiet Acknowledge whenever the card is open and the card's own key does not
  * already read it alone (`ackEach`, thread-card-actions.ts entryAcks): with more than one drawn,
@@ -31,6 +33,7 @@
  * carries the chevron of the card's other opening lines, and the card's Earlier fold gives way to it
  * (OrgThreads.tsx), the room going to the answer's lines (2026-12-03 review).
  */
+import type { Task } from '@open-walnut/core';
 import type { CardEntry, ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
@@ -100,7 +103,20 @@ function rowsOf(entries: readonly CardEntry<OrgThreadMessage>[], holding: readon
   return rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r.at && b.r.at && a.r.at !== b.r.at ? a.r.at.localeCompare(b.r.at) : a.i - b.i)).map(({ r }) => r);
 }
 
-export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, decision, compact }: {
+/**
+ * His message handed on: who has it, by the titles the card's own task chips show (the chips stay
+ * the card's, under it: never drawn twice). A task not loaded here reads "a task".
+ */
+function HandedTo({ ids, tasks }: { ids: readonly string[]; tasks: readonly Task[] }) {
+  const names = ids.map((id) => tasks.find((x) => x.id === id)?.title ?? 'a task');
+  return (
+    <span className="org-thread-entry-handed" data-testid="org-thread-entry-handed" data-task-ids={ids.join(' ')}>
+      Waiting for the result{names.length ? <>, with <span className="org-thread-entry-handed-to">{[...new Set(names)].join(', ')}</span></> : null}
+    </span>
+  );
+}
+
+export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, decision, compact, tasks = [] }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   /** His messages whose answer is only holding words (card view `waiting`, thread-view.ts isInterim). */
   holding?: readonly ThreadExchange<OrgThreadMessage>[];
@@ -110,6 +126,8 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   decision: boolean;
   /** Drawn compact (the card above a chat): the newest entry alone, and a line that opens the card whole. */
   compact?: { onShowAll: () => void };
+  /** The tasks loaded here, for the titles of who has a question handed on. */
+  tasks?: readonly Task[];
 }) {
   const newestOnly = !!compact && entries.length > 1;
   const rows = newestOnly ? rowsOf(entries.slice(-1), []) : rowsOf(entries, holding);
@@ -124,13 +142,16 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
       {rows.map((row) => {
         if ('holding' in row) {
           const h = row.holding;
+          const handed = h.answer!.handedTo;
           return (
-            <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id}>
+            <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} {...(handed ? { 'data-handed': '' } : {})}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
               <div className="org-thread-entry-meta">
-                <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span> · working on it · {when(h.answer!.at, now)}</span>
+                {handed
+                  ? <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}><HandedTo ids={handed} tasks={tasks} /> · {when(h.answer!.at, now)}</span>
+                  : <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}><span className="org-thread-entry-waits" data-testid="org-thread-entry-waits">Still waiting for its answer</span> · working on it · {when(h.answer!.at, now)}</span>}
               </div>
             </li>
           );

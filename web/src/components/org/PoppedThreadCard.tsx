@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { draftKey } from '@/utils/drafts';
+import type { Task } from '@open-walnut/core';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { replyOnOrgThread, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
 import { log } from '@/utils/log';
@@ -53,13 +54,15 @@ import { useExperimentalFlags } from '@/hooks/useExperimental';
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
 
-export function PoppedThreadCard({ node, backing, name, t, state, now, snoozed, listed, foldable = true, approvals }: {
+export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals }: {
   node: string;
   /** The node that may back its own threads (backingNode), as every list passes it; a thread of a task below is never backed by it. */
   backing?: string;
   /** The name of the node whose Threads list it (the hover of its origin line). */
   name: string;
   t: OrgThread; state: OrgThreadsState; now: number;
+  /** The tasks loaded here: a question handed on names who has it by their titles. */
+  tasks?: readonly Task[];
   /** It is put aside now: it says until when, with Unsnooze. */
   snoozed: boolean;
   /** His view lists it now (listedForHim): its group. */
@@ -134,7 +137,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, now, snoozed, 
         </>)}
         question={<AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />}
         detail={replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
-          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={owner.title} now={now} state={state} leave={leave} ackEach={false} decision={t.state === 'needs'} />
+          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={owner.title} now={now} state={state} leave={leave} ackEach={false} decision={t.state === 'needs'} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
           {until && <SnoozedUntil until={until} now={now} />}

@@ -20,6 +20,8 @@ export interface OrgThreadMessage {
     text: string; at: string; about?: string[]; clipped?: boolean; from?: 'letter'; sid?: string; host?: string; judged?: true
     /** A reply's part, this thread's own words; `interim`: holding words of a line still at work (src/core/org/thread-view.ts isInterim). */
     part?: boolean; interim?: boolean
+    /** Beside `interim`: the reply handed his request on, to these tasks (src/core/org/thread-handed-on.ts); empty when none is known. */
+    handedTo?: string[]
   };
   readAt?: string;
   /** Filed as reading nothing before it: a follow-up is no receipt for the answers above it (src/core/org/thread-view.ts readsWhatCameBefore). */

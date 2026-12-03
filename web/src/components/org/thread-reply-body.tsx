@@ -6,6 +6,7 @@
  * popped card drew the raw summary, so one card read two ways). Null when it has neither.
  */
 import type { CardEntry, SummaryLine, ThreadExchange } from '@open-walnut/thread-view';
+import type { Task } from '@open-walnut/core';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -14,7 +15,7 @@ import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { threadAnswerSource, threadSummarySource } from './thread-text-source';
 
-export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, decision, compact }: {
+export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, leave, ackEach, decision, compact, tasks }: {
   t: OrgThread; entries: readonly CardEntry<OrgThreadMessage>[]; holding: readonly ThreadExchange<OrgThreadMessage>[];
   /** The card view's summary when it is the description, whole (cardView with the reply option). */
   desc: SummaryLine<OrgThreadMessage> | null;
@@ -25,9 +26,11 @@ export function ThreadReplyBody({ t, entries, holding, desc, name, now, state, l
   decision: boolean;
   /** Drawn compact (the card above a chat): the newest entry alone (thread-reply-entries.tsx). */
   compact?: { onShowAll: () => void };
+  /** The tasks loaded here: a question handed on names who has it by their titles. */
+  tasks?: readonly Task[];
 }) {
   if (entries.length > 0 || holding.length > 0) {
-    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={ackEach} decision={decision} {...(compact ? { compact } : {})} />;
+    return <ThreadReplyEntries t={t} entries={entries} holding={holding} name={name} now={now} state={state} leave={leave} ackEach={ackEach} decision={decision} tasks={tasks} {...(compact ? { compact } : {})} />;
   }
   if (!desc) return null;
   // A note the older writers left inside the description is its earlier note, folded under it (U3).
