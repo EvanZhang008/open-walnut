@@ -17,7 +17,7 @@ import { BACKEND_BOOT_GRACE_MS, backendReportStands, leaderRunsBackend, type Bac
 import { backendNamedUnconfirmed, backendRecordNamesAny, backendRecordOf, backendWroteSecretOn, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { backendExperimentOn, loaderPlaceability, placesOf, readPlacedBackends, type BackendPlacementConfig } from './backend-places.js'
 import { createHandoverGate, reported, type HandoverStage, type SessionLink } from './backend-handover-gate.js'
-import { machineInWalnut, machineLinkOf } from './backend-machine-link.js'
+import { machineInWalnut, machineLinkOf, machineRows } from './backend-machine-link.js'
 import type { SilenceHeld } from './backend-handover.js'
 
 export interface LeaderBackendRunnerDeps {
@@ -66,7 +66,9 @@ export interface LeaderBackendRunnerDeps {
   /** Whether a machine is still one of Walnut's (backend-handover-gate.ts inWalnut); absent: every machine is. */
   inWalnut?(hostKey: string): boolean
   /** The plugin backends the spec a host's daemon last took named, and when (backend-handover-gate.ts delivered); absent: a respec that resolved delivered it. */
-  delivered?(hostKey: string): { at: number; named: readonly string[] } | null
+  delivered?(hostKey: string): { at: number; asOf?: number; named: readonly string[] } | null
+  /** The other rows of a host's machine (backend-handover-gate.ts rowsOf); absent: each row is a machine of its own. */
+  rowsOf?(hostKey: string): readonly string[]
 }
 
 export interface LeaderBackendRunner {
@@ -129,6 +131,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf, log: deps.log, linkOf: deps.linkOf,
     ...(deps.inWalnut ? { inWalnut: deps.inWalnut } : {}),
     ...(deps.delivered ? { delivered: deps.delivered } : {}),
+    ...(deps.rowsOf ? { rowsOf: deps.rowsOf } : {}),
     specNamed: (host) => specNamed.get(host) ?? '', away: (id) => away.has(id), look: () => { void look() },
   })
 
@@ -436,6 +439,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     // One of Walnut's while any row of that machine is: a row still on dials it again, and the machine hears this leader there.
     inWalnut: (hostKey) => machineInWalnut(hostKey, rows, (key) => labels === null || (Object.hasOwn(labels, key) && labels[key]?.enabled !== false)),
     delivered: (hostKey) => hosts.hostServerBackendsTaken(hostKey),
+    rowsOf: (hostKey) => machineRows(hostKey, rows),
   })
   // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).
   const graceEnd = bootHeld.size ? setTimeout(() => { void lookThenMaybeStop() }, BACKEND_BOOT_GRACE_MS + 1_000) : null

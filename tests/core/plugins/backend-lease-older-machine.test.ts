@@ -38,7 +38,7 @@ describe('an older machine cut off while the leader restarts', () => {
     expect(m.runner.fellBack('p')).toBeNull()
     // Said as what it waits for, never as a time it will not keep.
     expect(m.runner.silenceHeld('h')).toBe('unasked')
-    expect(m.runner.elsewhere('p')).toMatch(/It is not run here until Home PC answers: Walnut there may be an older one, which starts it again by itself when it comes back\. If Home PC is gone for good, remove it or turn it off in Settings > Remote Hosts\./)
+    expect(m.runner.elsewhere('p')).toMatch(/It is not run here until Home PC answers: Walnut there may be an older one, which starts it again by itself when it comes back\. If Home PC is gone for good, remove it or turn it off in Settings > Remote Hosts, with any other row of that machine\./)
     expect(m.runner.elsewhere('p')).not.toMatch(/3 minutes/)
     m.rejoin()
     await run(m, 200)
@@ -132,7 +132,7 @@ describe('an older machine the plugin moves away from, cut off before the spec t
     m.placed.delete('p')
     await run(m, 300)
     expect(m.leaderRuns.has('p')).toBe(false)
-    expect(m.runner.elsewhere('p')).toMatch(/Walnut on Home PC may be an older one, which starts it again by itself when it comes back, so only its answer ends the wait, or removing it in Settings > Remote Hosts/)
+    expect(m.runner.elsewhere('p')).toMatch(/only its answer ends the wait: Walnut on Home PC may be an older one, which starts it again by itself when it comes back/)
     expect(m.runner.handoverStage('p')).toMatchObject({ stage: 'confirming', unasked: ['Home PC'] })
     m.rejoin()
     await run(m, 200)

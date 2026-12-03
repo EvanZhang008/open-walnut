@@ -157,23 +157,30 @@ describe('the replica spec and placed plugin backends', () => {
   it('what the daemon took: both lists after a configure it answered, unchanged by a reconcile while the host is away', async () => {
     let clock = 1_000
     settings = { ...settings, pluginBackends: ['calendar'], pluginBackendsOwn: ['mail'] }
-    const m = createHostServerManager({ ...deps(), now: () => clock })
+    // Reading the settings takes a moment: the spec's content is as of when the read began.
+    const m = createHostServerManager({ ...deps(), now: () => clock, settingsOf: async () => { const at = settings; clock += 1; return at } })
     expect(m.backendsTaken('devbox')).toBeNull()
     const host = replicaHost()
     await m.connected(host)
-    expect(m.backendsTaken('devbox')).toEqual({ at: 1_000, named: ['calendar', 'mail'] })
+    expect(m.backendsTaken('devbox')).toEqual({ at: 1_001, asOf: 1_000, named: ['calendar', 'mail'] })
     // Away: the reconcile resolves, nothing reaches the host, and the record still names what the daemon holds.
     host.connected = false
     m.disconnected('devbox')
     settings = { ...settings, pluginBackends: [], pluginBackendsOwn: [] }
     clock = 2_000
     await m.reconcile('devbox', { soft: true })
-    expect(m.backendsTaken('devbox')).toEqual({ at: 1_000, named: ['calendar', 'mail'] })
+    expect(m.backendsTaken('devbox')).toEqual({ at: 1_001, asOf: 1_000, named: ['calendar', 'mail'] })
     // Back: its configure carries the spec with neither.
     host.connected = true
     clock = 3_000
     await m.connected(host)
-    expect(m.backendsTaken('devbox')).toEqual({ at: 3_000, named: [] })
+    expect(m.backendsTaken('devbox')).toEqual({ at: 3_001, asOf: 3_000, named: [] })
+    // Turned off: the daemon answers the stop, and holds no spec at all.
+    settings = { ...settings, pluginBackends: ['calendar'], enabled: false }
+    clock = 4_000
+    await m.reconcile('devbox')
+    expect(m.backendsTaken('devbox')).toMatchObject({ named: [] })
+    expect(m.backendsTaken('devbox')!.at).toBeGreaterThanOrEqual(4_000)
   })
 
   // Each list is named by what the program is, not by whether the merge happened to return a new object:

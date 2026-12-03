@@ -421,7 +421,7 @@ export function reconcileHostServer(hostKey: string): Promise<void> {
  * resolved does not say a spec reached the host (one not connected, or a setup that failed, resolves too). Null while no
  * manager runs or before any configure there.
  */
-export function hostServerBackendsTaken(hostKey: string): { at: number; named: string[] } | null {
+export function hostServerBackendsTaken(hostKey: string): { at: number; asOf: number; named: string[] } | null {
   return manager?.backendsTaken(hostKey) ?? null
 }
 

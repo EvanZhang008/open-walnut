@@ -96,7 +96,7 @@ describe('Runs on while a machine it waits for has not said it asks first', () =
     }))
     expect(v.help.text).toBe('Starting on home-pc: it has not answered yet. It is not run here until home-pc answers.')
     expect(v.help.text.length).toBeLessThanOrEqual(120)
-    expect(v.details).toContain('Walnut on home-pc may be an older one, which starts Acme Relay again by itself when it comes back, so Walnut waits for its answer. If home-pc is gone for good, remove it or turn it off in Settings > Remote Hosts.')
+    expect(v.details).toContain('Walnut on home-pc may be an older one, which starts Acme Relay again by itself when it comes back, so Walnut waits for its answer. If home-pc is gone for good, remove it or turn it off in Settings > Remote Hosts, with any other row of that machine.')
   })
 
   it('coming back here while it waits for such a machine: never "nothing to do", and the details say how to end the wait', () => {
@@ -105,6 +105,6 @@ describe('Runs on while a machine it waits for has not said it asks first', () =
       runsHereNow: false, handover: { stage: 'confirming', waitingOn: ['home-pc'], silent: false, unasked: ['home-pc'] },
     }))
     expect(v.help.text).toBe('Waiting for home-pc to confirm it stopped. It starts here on cloud-box next.')
-    expect(v.details).toContain('If home-pc is gone for good, remove it or turn it off in Settings > Remote Hosts.')
+    expect(v.details).toContain('If home-pc is gone for good, remove it or turn it off in Settings > Remote Hosts, with any other row of that machine.')
   })
 })

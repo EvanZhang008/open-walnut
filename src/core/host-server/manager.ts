@@ -163,11 +163,14 @@ export function createHostServerManager(deps: ManagerDeps) {
    */
   const configured = new Map<string, { command: string; args: string[] }>()
   /**
-   * Per host, the plugin backends the spec its daemon last took named (both lists), and when (this server's clock): what a
+   * Per host, the plugin backends the spec its daemon last took named (both lists), when it answered, and as of when the
+   * settings it was built from were read (this server's clock): what a
    * handover counts a drop as delivered by (plugins/backend-handover-gate.ts `delivered`). Only a configure the daemon
    * answered sets it: a reconcile of a host that is not connected, or a setup that failed, resolves without one.
    */
-  const backendsTaken = new Map<string, { at: number; named: string[] }>()
+  const backendsTaken = new Map<string, { at: number; asOf: number; named: string[] }>()
+  /** When the settings a spec was built from were read (its content is as of then; `backendsTaken` asOf). */
+  const specAsOf = new WeakMap<object, number>()
   /** Per host running an older build than this Mac's: why (the view's `notice`). */
   const notices = new Map<string, string>()
   /** The spawn template each host's daemon process holds, by hash (kept across a reconnect to the same process). */
@@ -470,7 +473,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     configured.set(hostKey, { command: spec.command, args: [...spec.args] })
     const given = (spec.settings ?? {}) as { pluginBackends?: unknown; pluginBackendsOwn?: unknown }
     const listed = (v: unknown): string[] => (Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : [])
-    backendsTaken.set(hostKey, { at: deps.now(), named: [...listed(given.pluginBackends), ...listed(given.pluginBackendsOwn)] })
+    backendsTaken.set(hostKey, { at: deps.now(), asOf: specAsOf.get(spec) ?? deps.now(), named: [...listed(given.pluginBackends), ...listed(given.pluginBackendsOwn)] })
     set(hostKey, { daemon: reply.status as HostServerStatus, daemonEpoch, program: programOf(hostKey, reply.status as HostServerStatus) })
     const link = links.get(hostKey) ?? {}
     link.spec = spec
@@ -721,6 +724,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     // Only the daemon's own word ends being another name: a link that is down or an ask that failed
     // keeps the last keeper, so a reconnect never decides the machine's mode from this row's own view.
     if (answered) keeperOf.delete(hostKey)
+    const settingsAt = deps.now()
     const settings = await deps.settingsOf(hostKey)
     // Read while this server began to stop (its plugins going): what they say is not the person's.
     if (await deps.frozen?.()) return
@@ -808,7 +812,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         const canRun = runsPluginBackends(p)
         const named = canRun ? backends : []
         const ownNamed = canRun ? ownBackends : []
-        return {
+        const spec = {
           v: 1, home: deps.home, walnutId: await deps.walnutId(),
           command: p.command, args: p.args, cwd: p.cwd, env: runs.env,
           ...(p.fallback ? { fallback: p.fallback } : {}),
@@ -822,6 +826,8 @@ export function createHostServerManager(deps: ManagerDeps) {
             ...switchWordsFor(readState()[hostKey], p),
           },
         }
+        specAsOf.set(spec, settingsAt)
+        return spec
       }
       // A newer build of this Mac waits while the program that works there reports (update-hold.ts):
       // the host keeps it, with the settings of now, and nothing is sent.
@@ -1010,7 +1016,9 @@ export function createHostServerManager(deps: ManagerDeps) {
       const state = (st?.status as HostServerStatus | undefined)?.state
       if (state && state !== 'off') {
         if (await deps.frozen?.()) return false
-        await host.send('server.configure', { home: deps.home, spec: null }, 15_000).catch(() => undefined)
+        const reply = await host.send('server.configure', { home: deps.home, spec: null }, 15_000).catch(() => undefined)
+        // Its daemon holds no spec now: no plugin runs there, and none starts again from what it kept.
+        if (reply?.ok === true) backendsTaken.set(hostKey, { at: deps.now(), asOf: deps.now(), named: [] })
         log.session.info('host server: turned off, stopped on the host', { host: hostKey })
       }
     }
@@ -1291,9 +1299,9 @@ export function createHostServerManager(deps: ManagerDeps) {
     },
     view: (hostKey: string): HostServerView => ({ ...view(hostKey) }),
     /** The plugin backends the spec `hostKey`'s daemon last took named, and when; null before any configure there. */
-    backendsTaken: (hostKey: string): { at: number; named: string[] } | null => {
+    backendsTaken: (hostKey: string): { at: number; asOf: number; named: string[] } | null => {
       const t = backendsTaken.get(hostKey)
-      return t ? { at: t.at, named: [...t.named] } : null
+      return t ? { at: t.at, asOf: t.asOf, named: [...t.named] } : null
     },
     followerFact,
     /** Ask the host server to start its tunnel again now (a new retry count in its settings). */

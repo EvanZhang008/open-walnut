@@ -61,8 +61,10 @@ describe('a machine\'s rows taken together', () => {
     const rows = deps(pool)
     expect(machineInWalnut('home-pc-ssh', rows, (k) => k === 'home-pc')).toBe(true)
     expect(machineInWalnut('home-pc-ssh', rows, (k) => k === 'olddev')).toBe(false)
-    // Removed: its key is gone from the config, the recorded twin still names the other row.
-    expect(machineInWalnut('gone', deps({}, { gone: ['home-pc'] }), (k) => k === 'home-pc')).toBe(true)
+    // Removed while still pooled: its last daemon process names the row still on.
+    expect(machineInWalnut('gone', deps({ gone: conn({ open: false, downSince: 1 }, 'd'), 'home-pc': conn({ open: false, downSince: 2 }, 'd') }), (k) => k === 'home-pc')).toBe(true)
+    // Removed and no longer pooled, with no twin recorded for it: nothing names its machine's other row (a known gap).
+    expect(machineInWalnut('gone', deps({ 'home-pc': conn({ open: false, downSince: 2 }, 'd') }), (k) => k === 'home-pc')).toBe(false)
   })
 })
 
@@ -134,6 +136,66 @@ describe('the gate, with only another row of the machine up', () => {
         expect(gate.fellBack('p'), phase).toBeNull()
         expect(gate.silenceHeld('h'), phase).toBe('link-up')
       }
+    } finally {
+      _forgetBackendRecordForTesting()
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('the gate reads the drop and the stop under every row of the machine', () => {
+  it('a stop the machine confirms under its other row (the placed row reports no more) ends the wait; under the placed row alone it never would', async () => {
+    const os = await import('node:os')
+    const { createHandoverGate } = await import('../../../src/core/plugins/backend-handover-gate.js')
+    const { noteBackendNamed, _forgetBackendRecordForTesting } = await import('../../../src/core/plugins/backend-record.js')
+    for (const rowsKnown of [true, false]) {
+      _forgetBackendRecordForTesting()
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'machine-rows-stop-'))
+      try {
+        // Named to the row `h` before a restart; picked back here. The machine's server is set up under its other row `h2`
+        // (the keeper), which took a spec without the plugin and then reported it runs none.
+        noteBackendNamed('p', 'h', home)
+        const views: Record<string, unknown> = {
+          h: { phase: 'off', program: 'replica', server: null },
+          h2: { phase: 'running', program: 'replica', lastReportAt: 2_000, server: { pluginBackends: {}, pluginBackendsApplied: [] } },
+        }
+        const gate = createHandoverGate({
+          strict: () => true, view: (k) => views[k] as never, now: () => 3_000, home, specNamed: () => '', away: () => true, look: () => {},
+          delivered: (k) => (k === 'h2' ? { at: 1_000, asOf: 900, named: [] } : null),
+          ...(rowsKnown ? { rowsOf: (k: string) => (k === 'h' ? ['h2'] : ['h']) } : {}),
+        })
+        gate.gate(new Map())
+        expect(gate.stageOf('p'), `rows known: ${rowsKnown}`).toEqual(rowsKnown ? null : expect.objectContaining({ stage: 'confirming' }))
+      } finally {
+        _forgetBackendRecordForTesting()
+        fs.rmSync(home, { recursive: true, force: true })
+      }
+    }
+  })
+
+  it('a spec built from settings read before the plugin was named, answered after: no drop until one built after lands', async () => {
+    const os = await import('node:os')
+    const { createHandoverGate } = await import('../../../src/core/plugins/backend-handover-gate.js')
+    const { _forgetBackendRecordForTesting } = await import('../../../src/core/plugins/backend-record.js')
+    _forgetBackendRecordForTesting()
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'machine-asof-'))
+    try {
+      let now = 1_000
+      let taken: { at: number; asOf: number; named: string[] } | null = null
+      const fresh = () => ({ phase: 'running', program: 'replica', lastReportAt: now, server: { pluginBackends: {}, pluginBackendsApplied: [] } })
+      const gate = createHandoverGate({ strict: () => true, view: () => fresh() as never, now: () => now, home, specNamed: () => '', away: () => true, look: () => {}, delivered: () => taken })
+      gate.named('h', new Set(['p']), new Set())
+      // Named at 1 000; a configure whose settings were read at 900 (before) is answered at 1 500 without it.
+      now = 1_500; taken = { at: 1_500, asOf: 900, named: [] }
+      gate.named('h', new Set(), new Set(['p']))
+      now = 2_000
+      gate.gate(new Map())
+      expect(gate.stageOf('p')).toEqual(expect.objectContaining({ stage: 'confirming' }))
+      // One built after the drop lands: the next report confirms the stop.
+      now = 2_500; taken = { at: 2_500, asOf: 1_600, named: [] }
+      now = 3_000
+      gate.gate(new Map())
+      expect(gate.stageOf('p')).toBeNull()
     } finally {
       _forgetBackendRecordForTesting()
       fs.rmSync(home, { recursive: true, force: true })

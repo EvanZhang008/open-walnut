@@ -262,7 +262,8 @@ export async function machines(o: MachinesOptions = {}) {
      * The leader's server starts again: a new runner with this leader's record on disk, nothing in memory. What its loader
      * holds at boot is what the record keeps; the plugin is not run here until that runner says so.
      */
-    restartLeader: () => { _forgetBackendRecordForTesting(); leaderRuns.clear(); linkUpHere = cut.kind === 'none'; runner = buildRunner() },
+    // Its host-server manager starts again too: nothing taken is known until its next configure there.
+    restartLeader: () => { _forgetBackendRecordForTesting(); leaderRuns.clear(); linkUpHere = cut.kind === 'none'; taken = null; owed = true; runner = buildRunner() },
     /** Only the placed row's link is cut (its polls and specs stop); the other row still carries the leader's frames. */
     cutRow: () => { cut = { kind: 'row', at: t.now, closeAt: t.now } },
     closeOtherRow: () => { otherRowDownAt = t.now },

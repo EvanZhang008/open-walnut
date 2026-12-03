@@ -45,7 +45,12 @@ export interface HandoverGateDeps {
    * drop is delivered by. A respec that resolved says nothing of it: a host that is not connected, or a setup that failed,
    * resolves too. Absent (a gate with no host-server manager behind it): a respec that resolved delivered its spec.
    */
-  delivered?(hostKey: string): { at: number; named: readonly string[] } | null
+  delivered?(hostKey: string): { at: number; asOf?: number; named: readonly string[] } | null
+  /**
+   * The other rows Walnut reaches that machine's daemon under (backend-machine-link.ts machineRows): one daemon holds one spec
+   * and one server whichever row set it up (only the keeper row does), so its drop and its stop show on any of them.
+   */
+  rowsOf?(hostKey: string): readonly string[]
 }
 
 /**
@@ -143,6 +148,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
   /** Whether `host` asks before it starts a plugin again: its report in this process, else the record of an earlier one. */
   const asksKnown = (host: string): boolean => asksSeen.get(host) ?? backendHostAsked(host, d.home)
   const leaseMs = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
+  /** `host` and the other rows of its machine. */
+  const machineKeys = (host: string): string[] => [host, ...(d.rowsOf?.(host) ?? []).filter((k) => k !== host)]
   function watch(host: string): void {
     const view = d.view(host)
     const now = d.now()
@@ -184,8 +191,11 @@ export function createHandoverGate(d: HandoverGateDeps) {
   function noteDelivered(host: string, id: string): void {
     const key = `${host}\0${id}`
     if (!d.delivered) return
-    const taken = d.delivered(host)
-    const at = taken && !taken.named.includes(id) && taken.at >= (namedAskAt.get(key) ?? -Infinity) ? taken.at : undefined
+    // The spec the machine holds is the one its daemon took last, under whichever row; one built from settings read before
+    // the last spec naming the plugin was asked for may land after it and says nothing of the drop (it counts from its answer).
+    let taken: { at: number; asOf?: number; named: readonly string[] } | null = null
+    for (const row of machineKeys(host)) { const t = d.delivered(row); if (t && (!taken || t.at > taken.at)) taken = t }
+    const at = taken && !taken.named.includes(id) && (taken.asOf ?? taken.at) >= (namedAskAt.get(key) ?? -Infinity) ? taken.at : undefined
     if (at === undefined) { droppedAt.delete(key); return }
     if (droppedAt.get(key) === at) return
     droppedAt.set(key, at)
@@ -275,7 +285,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
           const key = `${host}\0${id}`
           watch(host)
           noteDelivered(host, id)
-          if (stopConfirmed(d.view(host), id, droppedAt.get(key), (v) => reported(v, d.now()))) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home, { forget: true }); continue }
+          // A fresh report of its replica under any row of the machine (the placed row may report no more: turned off, or not the keeper).
+          if (machineKeys(host).some((row) => stopConfirmed(d.view(row), id, droppedAt.get(key), (v) => reported(v, d.now())))) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home, { forget: true }); continue }
           // Out of reach for the lease and the margin: it stopped the plugin by itself (replica/plugin-backends.ts), and a
           // machine that comes back finds its spec no longer names it.
           if (silenceCounts(id, host)) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home); d.log?.('info', 'plugin backend: a machine did not answer for the lease, its plugin counts as stopped', { pluginId: id, host }); continue }
