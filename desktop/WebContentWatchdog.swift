@@ -208,6 +208,7 @@ final class WebContentWatchdog {
 
         lastSample = sample
         lastFields = fields
+        state.noteSample(at: now, wakeGap: policy.wakeGap)
         if breakdowns.due(level: level, now: now) { logBreakdown(pid: pid, level: level, fields: fields) }
         decide(sample: sample, level: level, fields: fields, policy: policy, now: now)
     }

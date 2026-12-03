@@ -95,6 +95,12 @@ struct WebContentPolicy {
     var idleForStaleBundle: TimeInterval = 300
     /// A fresh page legitimately spikes while it boots and hydrates.
     var minProcessAge: TimeInterval = 300
+    /// Samples this far apart had the Mac asleep between them (the timer does not fire in sleep).
+    var wakeGap: TimeInterval = 600
+    /// After such a gap nothing is judged for this long: the page catches up on the rendering it
+    /// missed and its malloc spikes for about half a minute (2026-12-03 22:57Z: 1094 to 2564 MB
+    /// on waking, a forced reload at 3617 MB, 1958 MB right after it). One sample later (60 s) it is.
+    var settleAfterWake: TimeInterval = 45
     var maxRecyclesPerHour = 3
     /// A reload in place still loading after this long is given up on: the page gets a new process.
     var reloadDeadline: TimeInterval = 60
@@ -180,6 +186,8 @@ struct WebContentPolicy {
         } else {
             return .hold
         }
+        // The first sample after the Mac slept reads the page mid catch-up: judge the next one.
+        if let woke = state.wokeAt, now.timeIntervalSince(woke) < settleAfterWake { return .suppressed(reason, why: "just_woke") }
         // A page loaded again in its process spikes while it boots, like a new process.
         if state.pageAge(sample.processAge, now: now) < minProcessAge { return .suppressed(reason, why: "process_too_young") }
         // A page that already had its memory reload gets a new process (replacesProcess), but under
@@ -238,6 +246,15 @@ struct WebContentWatchdogState {
     /// This page process already had its one memory reload in place: the next memory recycle
     /// swaps the process (WebContentPolicy.replacesProcess). A deploy's reload does not count.
     private(set) var memoryReloaded = false
+    /// When a sample came after a gap of wakeGap or more (the Mac slept): see WebContentPolicy.settleAfterWake.
+    private(set) var wokeAt: Date?
+    private var lastSampleAt: Date?
+
+    /// One sample taken now: a gap of `wakeGap` or more since the last one marks a wake.
+    mutating func noteSample(at now: Date, wakeGap: TimeInterval) {
+        if let last = lastSampleAt, now.timeIntervalSince(last) >= wakeGap { wokeAt = now }
+        lastSampleAt = now
+    }
 
     /// How long the page now shown has been loading and growing: since its process started,
     /// or since it was last loaded again in that process.

@@ -179,15 +179,38 @@ struct WebContentPolicyTests {
             precondition(once.update(level: .critical, verdict: held, now: now.addingTimeInterval(spike)), "a new process starts fresh")
         }
 
+        // 2026-12-03 22:57Z: the first sample after the Mac slept an hour read 3617 MB (malloc 1094 to
+        // 2564 MB while the page caught up) and forced a reload; right after it the page was 1958 MB.
+        // That sample is never judged; the next one, a minute later, is.
+        do {
+            var woke = WebContentWatchdogState()
+            let t0 = now
+            for m in 0..<3 { woke.noteSample(at: t0.addingTimeInterval(Double(m) * 60), wakeGap: policy.wakeGap) }
+            precondition(woke.wokeAt == nil, "samples a minute apart are no wake")
+            let back = t0.addingTimeInterval(120 + 3_600)
+            woke.noteSample(at: back, wakeGap: policy.wakeGap)
+            precondition(policy.verdict(for: sample(3_617, age: 86_400, idle: 30), state: woke, now: back)
+                         == .suppressed(.footprintForced, why: "just_woke"), "no forced reload on the wake's own sample")
+            precondition(policy.verdict(for: sample(2_400, age: 86_400, idle: 30, visible: false), state: woke, now: back)
+                         == .suppressed(.footprint, why: "just_woke"), "off screen too: the size is the catch-up's")
+            var quiet = MemoryNoticeState()
+            precondition(!quiet.update(level: .critical, verdict: .suppressed(.footprintForced, why: "just_woke"), now: back), "no notice on it")
+            let next = back.addingTimeInterval(60)
+            woke.noteSample(at: next, wakeGap: policy.wakeGap)
+            precondition(policy.verdict(for: sample(3_617, age: 86_460, idle: 30), state: woke, now: next) == .recycle(.footprintForced),
+                         "a page still that big a minute later is judged as ever")
+            precondition(policy.verdict(for: sample(1_400, age: 86_460, idle: 30), state: woke, now: next) == .hold)
+        }
+
         // Guard for the whole class of holds: every reason a swap can be held for is
         // either one a pause or the process's age ends by itself (no notice), or one
         // only the person ends (the notice), or the one wait for the window to go off screen: after
         // its one memory reload a page on screen waits for its new process with no notice, because
         // a swap on screen leaves its graphics on kernel_task (2026-12-03 04:13Z: +2081 MB) and the
         // notice's Reload Page would not help. A new reason must be put on one side.
-        let endsByItself: Set<String> = ["user_active", "process_too_young"]
+        let endsByItself: Set<String> = ["user_active", "process_too_young", "just_woke"]
         let waitsForWindow: Set<String> = ["swap_waits_hidden"]
-        let allHolds = ["user_active", "process_too_young", "rate_limited", "unsaved_work", "page_no_answer", "swap_waits_hidden"]
+        let allHolds = ["user_active", "process_too_young", "just_woke", "rate_limited", "unsaved_work", "page_no_answer", "swap_waits_hidden"]
         for why in allHolds {
             let sides = [endsByItself.contains(why), MemoryNoticeState.needsPerson.contains(why), waitsForWindow.contains(why)]
             precondition(sides.filter { $0 }.count == 1, "hold \(why) is on no side or on two")
