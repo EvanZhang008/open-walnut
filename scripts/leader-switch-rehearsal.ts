@@ -86,6 +86,8 @@ const work = path.resolve(root, new Date().toISOString().replace(/[:.]/g, '-'))
 fs.mkdirSync(work, { recursive: true })
 
 let failed = 0
+// Set when a production self-update began during the part (rule A): the part ends void (exit 4), unless a check failed.
+let voidedBy = ''
 const print = (c: Check) => {
   if (!c.ok) failed++
   console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.name}${c.detail ? `  (${c.detail})` : ''}`)
@@ -125,7 +127,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   const fakeDir = flag('--real-fake')
   if (!host && !fakeDir) return null
   const { makeRealWorld, RealRefused } = await import('./leader-switch/real-world.js')
-  const { knownWrittenPatterns, updateShapePatterns } = await import('./leader-switch/production-watch.js')
+  const { knownWrittenPatterns, updateShapePatterns, UPDATE_BEGAN_REASON } = await import('./leader-switch/production-watch.js')
   const { FakeTransport, SshTransport } = await import('./leader-switch/transport.js')
   const repo = path.resolve(import.meta.dirname, '..')
   const git = (a: string[]) => { try { return execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim() } catch { return '' } }
@@ -251,6 +253,9 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
         // The host's own components (--real-known-written) are listed apart in written-since.txt; any other file stops here.
         const u = world.writtenUnknown()
         print({ name: `real: this account wrote nothing on ${transport.label} since the preflight outside its Walnut dirs but the host's own known components (written-since.txt)`, ok: u.length === 0, detail: u.length ? `${u.length} of unknown source: ${u.slice(0, 4).join(' | ')}` : path.join(evidence, 'written-since.txt') })
+        // An update's own files with no update judged: the update began (rule A), the part is void, not failed.
+        const began = world.updateBegan()
+        if (began.length) { voidedBy = `${UPDATE_BEGAN_REASON} (${began.length} file(s), e.g. ${began[0]}; written-since.txt)`; console.log(`VOIDED  ${voidedBy}`) }
       }
       const tf = world.tunnelFailures()
       print({ name: `real: every tunnel the run asked for opened`, ok: tf.length === 0, detail: tf.length ? tf.slice(0, 4).join(' | ') : 'all (tunnels.txt)' })
@@ -377,9 +382,10 @@ finish()
 
 function finish(): never {
   makeWritable(work)
-  if (!failed && !has('--keep')) fs.rmSync(work, { recursive: true, force: true })
-  console.log(failed ? `${failed} check(s) FAILED; evidence in ${work} (writable, remove it with rm -rf)` : `all checks passed; ${has('--keep') ? `evidence in ${work}` : `work dir ${work} removed (--keep keeps it)`}`)
-  process.exit(failed ? 1 : 0)
+  const voided = !failed && voidedBy !== ''
+  if (!failed && !voided && !has('--keep')) fs.rmSync(work, { recursive: true, force: true })
+  console.log(failed ? `${failed} check(s) FAILED; evidence in ${work} (writable, remove it with rm -rf)` : voided ? `VOID, not passed: ${voidedBy}; evidence in ${work}` : `all checks passed; ${has('--keep') ? `evidence in ${work}` : `work dir ${work} removed (--keep keeps it)`}`)
+  process.exit(failed ? 1 : voided ? 4 : 0)
 }
 
 /**

@@ -93,6 +93,21 @@ export function sortWritten(out: string, known: readonly RegExp[], update?: { sh
 
 
 /**
+ * What the files written there say once the run is over. An update's own files with no update judged (the daemon is
+ * replaced only after the run ended, so no process change was seen) are evidence that a production self-update
+ * began: the part is void under rule A, never a fail. A file of unknown source stays one (it fails the part), and so
+ * does an update's file when an update was judged and was not the production's own (aborted).
+ */
+export const UPDATE_BEGAN_REASON = 'a production self-update began during this part (its files appeared, the daemon was not yet replaced): void, not a fail'
+export function judgeWritten(w: Written, update: { voided: boolean } | null): { unknown: string[]; updateBegan: string[] } {
+  const unknown = [...w.unknown, ...w.notes]
+  if (update?.voided) return { unknown, updateBegan: [] }
+  if (!update) return { unknown, updateBegan: [...w.update] }
+  return { unknown: [...unknown, ...w.update.map((f) => `${f} (an update's file, with no update judged one)`)], updateBegan: [] }
+}
+
+
+/**
  * The shape of the production's own update (the patterns are a host fact, outside this repo: `--real-production-update
  * <file>`). One `<kind> <glob>` a line (`#` starts a note):
  *   script  <glob>   the updater's shell script (run as `<sh> <script>`);

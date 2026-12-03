@@ -34,7 +34,7 @@ import { describeMachine, REPO } from './world.js'
 import { AgentIO, registerMachineRoot } from './machine-io.js'
 import { linkBound, noteClockAtStart } from './clocks.js'
 import { shq, type ShResult, type Transport } from './transport.js'
-import { compareSnapshots, judgeUpdate, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
+import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
@@ -140,6 +140,8 @@ export interface RealWorld extends RemoteWorld {
   update: () => UpdateResult | null
   /** After stop: every file this account wrote there whose source is not known (knownWritten), and a list that is partial: each one a failure. */
   writtenUnknown: () => string[]
+  /** After stop: an update's own files seen with no update judged (judgeWritten): the part is void, not failed. */
+  updateBegan: () => string[]
   /** The fake transport only: this process's own reads and writes of B's files (none: every one goes through the agent). */
   localAccess: () => string[]
   /** The ports B's processes listened on, sampled every minute and at the stop: how many samples, and each one not on loopback. */
@@ -460,7 +462,7 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
       stop: stopThere,
     }
     const w = await buildRemoteWorld(root, opts, place)
-    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? [...written.unknown, ...written.notes, ...(updateResult?.voided ? [] : written.update.map((f) => `${f} (an update's file, with no update judged one)`))] : ['(written-since did not run)']), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures] })
+    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? judgeWritten(written, updateResult).unknown : ['(written-since did not run)']), updateBegan: () => (written ? judgeWritten(written, updateResult).updateBegan : []), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures] })
   } catch (err) {
     await stopThere()
     throw err

@@ -17,7 +17,7 @@ import { FakeTransport, MAX_SOCKET_PATH, SshTransport, shq, startRelay } from '.
 import { AgentIO, LOCAL, ioAt, registerMachineRoot } from '../../scripts/leader-switch/machine-io.js'
 import { judgeFacts, parseFacts, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
 import { placesOutside } from '../../scripts/leader-switch/machine-ops.js'
-import { classifyProcs, compareSnapshots, judgeUpdate, knownWrittenPatterns, newNamesOf, parseSnapshot, productionKeys, sortWritten, updateShapePatterns, type UpdateCtx } from '../../scripts/leader-switch/production-watch.js'
+import { classifyProcs, compareSnapshots, judgeUpdate, judgeWritten, knownWrittenPatterns, newNamesOf, parseSnapshot, productionKeys, sortWritten, updateShapePatterns, UPDATE_BEGAN_REASON, type UpdateCtx } from '../../scripts/leader-switch/production-watch.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
@@ -179,6 +179,51 @@ describe('a production self-update during the run (production-watch.ts judgeUpda
   })
   it('refuses a shape file with a line not of its kinds or not a plain glob under /tmp/', () => {
     for (const bad of ['file /var/tmp/x', 'file /tmp/../x', 'file /tmp/x?', 'file /tmp/{a}/x', 'file /tmp/**/x', 'other /tmp/x', 'file /tmp/x extra', 'file']) expect(() => updateShapePatterns(bad), bad).toThrow()
+  })
+})
+
+describe('an update seen only in its files (judgeWritten): void under rule A, never a fail', () => {
+  const shape = updateShapePatterns('script /tmp/wu-update.*/update.sh\nfile /tmp/wu-update.*/chunk_*\n')
+  const ctx: UpdateCtx = { uid: '1000', before: new Map() }
+  const chunks = Array.from({ length: 42 }, (_, i) => `f /tmp/wu-update.r626/chunk_${String(i).padStart(4, '0')}`)
+  /** The check before the fix (real-world.ts writtenUnknown): an update's file with no update judged was unknown source. */
+  const oldUnknown = (w: ReturnType<typeof sortWritten>, u: { voided: boolean } | null) => [...w.unknown, ...w.notes, ...(u?.voided ? [] : w.update.map((f) => `${f} (an update's file, with no update judged one)`))]
+
+  it('its own files only, no update judged (daemon replaced after the run): void, nothing unknown', () => {
+    const w = sortWritten(chunks.join('\n'), [], { shape, ctx })
+    expect(w.update).toHaveLength(42)
+    const j = judgeWritten(w, null)
+    expect(j.unknown).toEqual([])
+    expect(j.updateBegan).toHaveLength(42)
+    expect(UPDATE_BEGAN_REASON).toMatch(/^a production self-update began during this part .*void, not a fail$/)
+  })
+  it('red control: the old check called the same 42 files unknown (a FAIL)', () => {
+    const w = sortWritten(chunks.join('\n'), [], { shape, ctx })
+    expect(oldUnknown(w, null)).toHaveLength(42)
+    expect(judgeWritten(w, null).unknown).not.toEqual(oldUnknown(w, null))
+  })
+  it('its files plus a file of unknown source: that file stays unknown (FAIL), and only it', () => {
+    const w = sortWritten([...chunks, 'f /tmp/stranger.log'].join('\n'), [], { shape, ctx })
+    const j = judgeWritten(w, null)
+    expect(j.unknown).toEqual(['/tmp/stranger.log'])
+    expect(j.updateBegan).toHaveLength(42)
+  })
+  it('a written-since note or a non-file stays unknown with an update seen too', () => {
+    const w = sortWritten([...chunks, 'l /tmp/wu-update.r626/link', 'written-since: could not list /x'].join('\n'), [], { shape, ctx })
+    expect(judgeWritten(w, null).unknown).toEqual(['/tmp/wu-update.r626/link (type l)', 'written-since: could not list /x'])
+  })
+  it('no update files: unchanged (known source apart, unknown listed, nothing void)', () => {
+    const w = sortWritten('f /tmp/a-1.log\nf /tmp/other.log', knownWrittenPatterns('/tmp/a-*.log'), { shape, ctx })
+    expect(judgeWritten(w, null)).toEqual({ unknown: ['/tmp/other.log'], updateBegan: [] })
+    expect(judgeWritten(sortWritten('', []), null)).toEqual({ unknown: [], updateBegan: [] })
+  })
+  it('an update judged: the voided one owns its files; an aborted one leaves them unknown, as before', () => {
+    const w = sortWritten(chunks.slice(0, 2).join('\n'), [], { shape, ctx })
+    expect(judgeWritten(w, { voided: true })).toEqual({ unknown: [], updateBegan: [] })
+    const j = judgeWritten(w, { voided: false })
+    expect(j.updateBegan).toEqual([])
+    expect(j.unknown).toEqual(oldUnknown(w, { voided: false }))
+    expect(j.unknown).toHaveLength(2)
   })
 })
 
