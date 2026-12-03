@@ -229,18 +229,14 @@ final class ProjectFirstStartUITests: XCTestCase {
         openNewTask(app)
         let composer = composerFrame(app)
         XCTAssertTrue(element(app, "newTask.tiles").waitForExistence(timeout: 15), "no mode tiles")
-        // The page's scroll view: the one that holds the tiles.
-        let page = app.scrollViews.containing(.any, identifier: "newTask.tiles").firstMatch
-        /// Scrolls the page until `target` is hittable and clear of the composer.
+        // The page scrolls between the navigation bar and the composer, which stays put.
+        let band = listBand(app).lowerBound...(composer.minY - 1)
+        /// Scrolls the page until `target` lies whole above the composer (the closed-loop helper).
         func reach(_ target: XCUIElement, _ name: String) {
             XCTAssertTrue(target.waitForExistence(timeout: 15), "no \(name)")
-            var swipes = 0
-            while !(target.isHittable && target.frame.maxY <= composer.minY + 1) && swipes < 10 {
-                page.swipeUp()
-                swipes += 1
-            }
-            XCTAssertTrue(target.isHittable, "\(name) never became hittable")
-            XCTAssertLessThanOrEqual(target.frame.maxY, composer.minY + 1, "\(name) is under the composer")
+            XCTAssertTrue(scrollList(app, target, band: { band }) { distanceIntoBand($0, band, margin: 4) },
+                          "\(name) never came clear of the composer")
+            XCTAssertTrue(target.isHittable, "\(name) is not hittable")
         }
         let order = element(app, "newTask.placeOrder")
         reach(order, "the Recent / Most used switch")

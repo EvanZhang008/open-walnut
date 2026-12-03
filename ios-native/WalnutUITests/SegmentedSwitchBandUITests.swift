@@ -120,20 +120,16 @@ class SegmentedSwitchBandUITests: XCTestCase {
     }
 
     /// Scroll the new task page until `target` sits clear of the composer, with room for a tap 4 pt
-    /// past it: at the largest text sizes the places list is under the fold (the page scrolls, the
-    /// composer stays put); at the default size it already is, and nothing moves.
+    /// past it (the closed-loop helper): at the largest text sizes the places list is under the
+    /// fold (the page scrolls, the composer stays put); at the default size it already is, and
+    /// nothing moves.
     private func revealAboveComposer(_ target: XCUIElement, in app: XCUIApplication,
                                      file: StaticString = #filePath, line: UInt = #line) {
         let composer = element(app, "chat.composer")
         XCTAssertTrue(composer.waitForExistence(timeout: 15), "no composer on the new task page", file: file, line: line)
-        let page = app.scrollViews.containing(.any, identifier: "newTask.tiles").firstMatch
-        var swipes = 0
-        while !(target.isHittable && target.frame.maxY + 8 <= composer.frame.minY) && swipes < 10 {
-            page.swipeUp(velocity: .slow)
-            swipes += 1
-        }
-        XCTAssertLessThanOrEqual(target.frame.maxY + 8, composer.frame.minY,
-                                 "\(target.identifier) stays under the composer", file: file, line: line)
+        let band = listBand(app).lowerBound...(composer.frame.minY - 8)
+        XCTAssertTrue(scrollList(app, target, band: { band }) { distanceIntoBand($0, band, margin: 4) },
+                      "\(target.identifier) stays under the composer", file: file, line: line)
     }
 
     /// Tap `by` pt above (or below) the drawn switch, over segment `name`; that segment must be picked,
