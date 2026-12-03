@@ -9,6 +9,7 @@
  * Only the leader keeps them: the companion has no copy, so its reads are empty and its writes
  * refused, the way Board writes are.
  */
+import { latestFollowsState } from './thread-latest-write.js';
 import { oneCardOn } from './one-card.js';
 import { updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, readJsonFileShaped } from '../../utils/json-kept.js';
@@ -225,7 +226,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const { view, back } = askThreadsWriteView(read);
     // A summary from before replyAt gets its time before anything else moves (stampLegacyReplyAt).
     const cur = stampLegacyReplyAt(view);
-    const res = mutate(cur);
+    const made = mutate(cur);
+    // A move of a thread's state that gives no latest line takes the old one off, whatever door moved it (thread-latest-write.ts).
+    const res = { ...made, file: latestFollowsState(cur, made.file) };
     out = res.out;
     entered = enteredNeeds(cur, res.file);
     // threads_reply_tag: a decision id names the decision only while the thread asks it (thread-popup-rules.ts).

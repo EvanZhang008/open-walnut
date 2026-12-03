@@ -239,22 +239,7 @@ describe('the two titles', () => {
     expect(cleared.latest_at).toBeUndefined()
   })
 
-  it('a move of the state with no latest line clears it, at any door; one that gives a line keeps it (review round 1, S3)', () => {
-    replyIsCard()
-    let f = twoThreads()
-    const fence = f.threads[0].id
-    f = updateThread(f, fence, { state: 'needs', ask: 'Which wire for the fence?', options: ['Welded mesh', 'Chicken wire'], user_kind: 'spending', user_kind_why: 'it buys the wire', latest: 'Needs you: which wire' }, BY, at(6), undefined, { line: true }).file
-    expect(f.threads.find((x) => x.id === fence)!.latest).toBe('Needs you: which wire')
-    // He decided; a done line (the store's answered, marked done) with no latest of its own: "Needs you" never stays under Done.
-    const done = updateThread(f, fence, { state: 'answered', line_done: true }, BY, at(8), undefined, { line: true }).thread
-    expect(done.latest).toBeUndefined()
-    expect(done.latest_at).toBeUndefined()
-    const given = updateThread(f, fence, { state: 'answered', line_done: true, latest: 'Done: welded mesh ordered' }, BY, at(8), undefined, { line: true }).thread
-    expect(given.latest).toBe('Done: welded mesh ordered')
-    // A write that moves neither keeps it.
-    expect(updateThread(f, fence, { title: 'Orchard fence wire' }, 'human', at(8)).thread.latest).toBe('Needs you: which wire')
-  })
-
+  // A move of the state with no latest line clears it at every door: tests/core/org/latest-follows-state.test.ts.
   it('a card line\'s own latest line over the cap is written and told after the turn; a summary standing in for it is never told', () => {
     setThreadsKept(true); replyIsCard()
     const f = twoThreads()

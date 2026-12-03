@@ -1806,9 +1806,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Only a system reaction-close may reopen on actual news, never an explicit user close.
   if (!patch.close && next.closed?.reacted && (next.state === 'needs' || hasThreadNews(next))) delete next.closed;
   if (next.closed) delete next.options;
-  // The latest line says what is newest: a move of the state that gives no line of its own takes it
-  // off, as new words do (setReply), at every door; one that gives a line keeps it (review round 1, S3).
-  if (next.state !== cur.state && patch.latest === undefined) { delete next.latest; delete next.latest_at; }
+  // A line given with a move of the state is that state's line: its time moves with it, so the store's
+  // one rule for a state move keeps it (thread-latest-write.ts latestFollowsState, review round 1, S3).
+  if (patch.latest !== undefined && next.latest && next.state !== cur.state) next.latest_at = at;
   applyWatch(next, cur, patch, by, at);
   // Only its ask in other words: the thread is the decision, so nothing moved (no news, no new
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).

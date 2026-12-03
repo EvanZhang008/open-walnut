@@ -15,7 +15,7 @@
 import { cutToWidth, LATEST_MAX } from '../../lib/thread-latest.js';
 import { cutEnd, headOutOfMarkup } from '../text-cut.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import type { OrgThread, ThreadWriter } from './threads-model.js';
+import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 
 /** What a session is told when its second title for a thread was not written. */
 export const TITLE_KEPT = 'Walnut keeps the subject a thread was first given, so a new title is not written: put what is new in latest="..." (one short line), and the rest in the reply itself.';
@@ -66,4 +66,27 @@ export function onlyLatestMoved(cur: OrgThread, next: OrgThread): boolean {
   const b = next as unknown as Record<string, unknown>;
   const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((k) => !SKIP.has(k)));
   return [...keys].every((k) => a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
+}
+
+/**
+ * The latest line says what is newest under the state it was written with: a write that moves a
+ * thread's state and gives no line of its own takes the old one off, so a working or Done card never
+ * keeps a decision's "Needs you" line (review round 1, S3 and 1b). One rule for every door (a
+ * patch, his message filed in a thread, a moved copy meeting what was written meanwhile, a merge, a
+ * split), run on every write of the store (threads-store.ts mutateThreads); a write that gives a
+ * line with the move stamps it (updateThread), so a line whose time did not move with the state is
+ * the old one. A thread new to the file keeps what it came with. Off: no thread holds a latest line,
+ * so nothing changes. Pure.
+ */
+export function latestFollowsState(before: ThreadsFile, after: ThreadsFile): ThreadsFile {
+  const was = new Map(before.threads.map((t) => [t.id, t] as const));
+  let moved = false;
+  const threads = after.threads.map((t) => {
+    const b = was.get(t.id);
+    if (!t.latest || !b || b.state === t.state || t.latest_at !== b.latest_at) return t;
+    moved = true;
+    const { latest: _l, latest_at: _a, ...rest } = t;
+    return rest as OrgThread;
+  });
+  return moved ? { ...after, threads } : after;
 }
