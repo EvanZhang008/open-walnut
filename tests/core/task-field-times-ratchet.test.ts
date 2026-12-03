@@ -11,7 +11,7 @@ import path from 'node:path'
 
 const SRC = path.resolve(__dirname, '../../src/core/task-manager.ts')
 /** Whole-row copies that carry the writer's own field_at with the row. */
-const EXEMPT = new Set(['applyTaskReplicaRows'])
+const EXEMPT = new Set(['writeReplicaRows'])
 
 function enclosingFunction(src: string, at: number): { name: string; body: string } {
   const re = /\n(?:export )?(?:async )?function (\w+)/g

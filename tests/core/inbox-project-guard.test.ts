@@ -119,7 +119,10 @@ describe('layer 1: only the task store writes task rows, through taskToFullRow',
       while (start > 0 && !fnStart.test(lines[start]!)) start--;
       let end = i + 1;
       while (end < lines.length && !fnStart.test(lines[end]!)) end++;
-      return !/taskToFullRow\(|rowFingerprint\(/.test(lines.slice(start, end).join('\n'));
+      const fn = lines.slice(start, end).join('\n');
+      // A row MOVED (its stored values inserted again, unchanged) was bound when it was first written.
+      if (ROW_MOVERS.some((name) => fn.startsWith(`function ${name}(`))) return false;
+      return !/taskToFullRow\(|rowFingerprint\(/.test(fn);
     }).map((i) => `task-manager.ts:${i + 1}`);
     expect(unbound, 'bind the inserted row from taskToFullRow(task) (or rowFingerprint), which files an empty project in the Inbox').toEqual([]);
     // rowFingerprint itself is the full-row codec.
@@ -150,8 +153,13 @@ const CREATORS: Record<string, 'exercised' | 'replica-only' | 'shared-writer'> =
   writeStore: 'shared-writer',
   // A follower's copy of the leader's rows (applyTaskReplica): bound through rowFingerprint
   // (layer 1); a primary never runs it.
-  applyTaskReplicaRows: 'replica-only',
+  writeReplicaRows: 'replica-only',
+  // A follower moving rows of its copy to the end (the leader's order): their stored values, unchanged.
+  reappendRows: 'replica-only',
 };
+
+/** Functions that insert a stored row again unchanged (a move to the end), never a new or changed row. */
+const ROW_MOVERS = ['reappendRows'];
 
 describe('layer 2: every way to add a task is known and files an empty project in the Inbox', () => {
   it('names every function in task-manager.ts that adds a task', () => {

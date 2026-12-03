@@ -73,6 +73,7 @@ import { MERGE_EVENT_SOURCE } from './task-deleted-id.js';
 import { checkLaunchDefaultsPatch, checkLaunchDefaultsShape } from './sessions/project-launch-defaults.js';
 import { checkClaudePluginsOffPatch } from './sessions/claude-plugins-off.js';
 import { pointTaskAtSession } from './sessions/task-session-link.js';
+import { rowsToReappend } from './replication/task-replica-order.js';
 import { copyCallerCounter, registerMemoryHolder, sampledStringChars } from './observability/memory-ledger.js';
 import type { TaskMergedInto } from './event-types.js';
 import {
@@ -1035,6 +1036,9 @@ function keptRowsOf(unchanged: ReadonlySet<string>): ReadonlyMap<string, Task> |
  * currently has rows, copy the SQLite file aside first.
  */
 async function writeStore(store: TaskStore): Promise<void> {
+  // A replica's copy apply writes only the rows it moves (applyTaskReplica): a whole-store write there
+  // rewrote all ~8,500 rows of a host's copy every manifest round (2026-12-03).
+  if (taskReplicaApply.getStore()) throw new Error('writeStore: a replica copy apply never rewrites the whole store');
   const db = getDb()!;
   if (store.projects) store.projects = realizeUsedTestProjects(store.projects, store.tasks);
 
@@ -1183,56 +1187,7 @@ async function writeStore(store: TaskStore): Promise<void> {
     // them. commitRowShadow() below adopts it only once the commit succeeded.
     pendingRowShadow = { fingerprints: nextFingerprints, order: nextOrder };
 
-    // Project registry snapshot rewrite. Guarded on `!== undefined`: readStore
-    // OMITS the key when the table is empty, and a hand-built snapshot may not
-    // carry it at all — rewriting from `{}` in either case would erase the rows
-    // (incl. the order_index/metadata the v5 migration populated). Registry
-    // mutations (ensureProject/renameProject/setProjectMetadata) use targeted
-    // SQL instead of routing through here.
-    if (store.projects !== undefined) {
-      handle.prepare('DELETE FROM task_projects').run();
-      const projInsert = handle.prepare(
-        'INSERT INTO task_projects (name, source, order_index, metadata) VALUES (@name, @source, @order_index, @metadata)'
-      );
-      let idx = 0;
-      for (const [name, rec] of Object.entries(store.projects)) {
-        if (!name.trim()) continue; // Inbox never gets a row
-        projInsert.run({
-          name,
-          source: rec?.source ?? 'local',
-          order_index: rec?.order_index ?? idx,
-          metadata: rec?.metadata && Object.keys(rec.metadata).length > 0
-            ? JSON.stringify(rec.metadata)
-            : null,
-        });
-        idx += 1;
-      }
-    }
-
-    // Full-snapshot rewrite of the folder registry (mirrors task_projects).
-    // Membership lives on tasks.group_id; this table holds the folder records.
-    handle.prepare('DELETE FROM task_groups').run();
-    const groupInsert = handle.prepare(
-      'INSERT INTO task_groups (id, label, hidden, project, parent_id) VALUES (@id, @label, @hidden, @project, @parent_id)'
-    );
-    for (const [id, rec] of Object.entries(store.task_groups ?? {})) {
-      if (rec?.label) {
-        groupInsert.run({
-          id, label: rec.label, hidden: rec.hidden ? 1 : 0,
-          project: projectOrInbox(rec.project), parent_id: rec.parent_id ?? null,
-        });
-      }
-    }
-
-    // Full-snapshot rewrite of the custom-tier registry (mirrors task_groups).
-    // Array index is the persisted order.
-    handle.prepare('DELETE FROM custom_tiers').run();
-    const tierInsert = handle.prepare(
-      'INSERT INTO custom_tiers (id, label, order_index) VALUES (@id, @label, @order_index)'
-    );
-    (store.custom_tiers ?? []).forEach((tier, i) => {
-      if (tier?.id && tier?.label) tierInsert.run({ id: tier.id, label: tier.label, order_index: i });
-    });
+    writeRegistryTables(handle, store);
   });
 
   // Transaction committed — the staged row shadow now describes what's on disk.
@@ -1260,6 +1215,66 @@ async function writeStore(store: TaskStore): Promise<void> {
   } else {
     invalidateTaskStoreCache();
   }
+}
+
+/**
+ * Rewrite the registry tables (projects, folders, custom tiers) from a snapshot, inside the
+ * caller's transaction: writeStore's whole-store write, and a replica's copy of its leader's registry.
+ */
+function writeRegistryTables(
+  handle: Parameters<Parameters<typeof dbTransaction>[0]>[0],
+  reg: { projects?: TaskStore['projects']; task_groups?: TaskStore['task_groups']; custom_tiers?: TaskStore['custom_tiers'] },
+): void {
+  // Project registry snapshot rewrite. Guarded on `!== undefined`: readStore
+  // OMITS the key when the table is empty, and a hand-built snapshot may not
+  // carry it at all — rewriting from `{}` in either case would erase the rows
+  // (incl. the order_index/metadata the v5 migration populated). Registry
+  // mutations (ensureProject/renameProject/setProjectMetadata) use targeted
+  // SQL instead of routing through here.
+  if (reg.projects !== undefined) {
+    handle.prepare('DELETE FROM task_projects').run();
+    const projInsert = handle.prepare(
+      'INSERT INTO task_projects (name, source, order_index, metadata) VALUES (@name, @source, @order_index, @metadata)'
+    );
+    let idx = 0;
+    for (const [name, rec] of Object.entries(reg.projects)) {
+      if (!name.trim()) continue; // Inbox never gets a row
+      projInsert.run({
+        name,
+        source: rec?.source ?? 'local',
+        order_index: rec?.order_index ?? idx,
+        metadata: rec?.metadata && Object.keys(rec.metadata).length > 0
+          ? JSON.stringify(rec.metadata)
+          : null,
+      });
+      idx += 1;
+    }
+  }
+
+  // Full-snapshot rewrite of the folder registry (mirrors task_projects).
+  // Membership lives on tasks.group_id; this table holds the folder records.
+  handle.prepare('DELETE FROM task_groups').run();
+  const groupInsert = handle.prepare(
+    'INSERT INTO task_groups (id, label, hidden, project, parent_id) VALUES (@id, @label, @hidden, @project, @parent_id)'
+  );
+  for (const [id, rec] of Object.entries(reg.task_groups ?? {})) {
+    if (rec?.label) {
+      groupInsert.run({
+        id, label: rec.label, hidden: rec.hidden ? 1 : 0,
+        project: projectOrInbox(rec.project), parent_id: rec.parent_id ?? null,
+      });
+    }
+  }
+
+  // Full-snapshot rewrite of the custom-tier registry (mirrors task_groups).
+  // Array index is the persisted order.
+  handle.prepare('DELETE FROM custom_tiers').run();
+  const tierInsert = handle.prepare(
+    'INSERT INTO custom_tiers (id, label, order_index) VALUES (@id, @label, @order_index)'
+  );
+  (reg.custom_tiers ?? []).forEach((tier, i) => {
+    if (tier?.id && tier?.label) tierInsert.run({ id: tier.id, label: tier.label, order_index: i });
+  });
 }
 
 export interface AddTaskInput {
@@ -8317,10 +8332,12 @@ export async function taskStoreForReplica(): Promise<{ tasks: readonly Task[]; r
  * primary's exactly. `rows` replace whole rows (no phase guard, no merge: the
  * primary's row is the truth), `removeIds` go, `order` is the primary's store
  * order (rows it does not name keep their relative order after it), and
- * `registry` replaces projects, folders and custom tiers. Rows alone are
- * targeted SQL (an existing row keeps its place, a new one goes last); an order
- * or a registry is one whole-store write. A row SQLite refuses (a constraint)
- * is skipped and named in `skipped`. Never called on the primary.
+ * `registry` replaces projects, folders and custom tiers. All of it is targeted
+ * SQL in one transaction: an existing row keeps its place and a new one goes
+ * last, an order moves only the rows out of place to the end
+ * (replication/task-replica-order.ts), and a registry rewrites its own tables,
+ * never the task rows. A row SQLite refuses (a constraint) is skipped and named
+ * in `skipped`. Never called on the primary.
  */
 export async function applyTaskReplica(change: {
   rows?: readonly Task[];
@@ -8334,66 +8351,71 @@ export async function applyTaskReplica(change: {
 
 async function applyTaskReplicaNow(change: Parameters<typeof applyTaskReplica>[0]): Promise<{ written: number; removed: number; skipped: string[] }> {
   await ensureInit();
-  if (!change.order && !change.registry) return applyTaskReplicaRows(change.rows ?? [], change.removeIds ?? []);
+  const rows = change.rows ?? [];
+  const removeIds = change.removeIds ?? [];
   return withWriteLock(async () => {
-    const store = await readStore();
-    const byId = new Map(store.tasks.map((t) => [t.id, t]));
-    let written = 0;
-    let removed = 0;
-    for (const row of change.rows ?? []) {
-      byId.set(row.id, { ...row });
-      written++;
-    }
-    for (const id of change.removeIds ?? []) if (byId.delete(id)) removed++;
-    const tasks: Task[] = [];
-    const placed = new Set<string>();
-    const place = (id: string): void => {
-      const t = byId.get(id);
-      if (t && !placed.has(id)) { tasks.push(t); placed.add(id); }
-    };
-    for (const id of change.order ?? []) place(id);
-    for (const t of store.tasks) place(t.id);
-    for (const id of byId.keys()) place(id);
-    store.tasks = tasks;
-    if (change.registry) {
-      store.projects = change.registry.projects;
-      store.task_groups = change.registry.task_groups;
-      store.custom_tiers = change.registry.custom_tiers;
-    }
-    await writeStore(store);
-    return { written, removed, skipped: [] };
+    const out = { written: 0, removed: 0, skipped: [] as string[] };
+    let moved = 0;
+    dbTransaction((handle) => {
+      writeReplicaRows(handle, rows, removeIds, out);
+      // The leader's order: only the rows out of place move (task-replica-order.ts), never the whole store.
+      if (change.order) {
+        const current = handle.prepare('SELECT id FROM tasks ORDER BY rowid').pluck().all() as string[];
+        moved = reappendRows(handle, rowsToReappend(current, change.order));
+        // A leader permutation (or a row this side moved first) moves most rows: rare, and worth seeing.
+        if (moved > 100) log.task.info('applyTaskReplica: the order moved many rows', { moved, rows: current.length });
+      }
+      if (change.registry) writeRegistryTables(handle, change.registry);
+    });
+    // A moved row or a new registry changes what the cached snapshot holds beyond these rows' content.
+    if (moved > 0 || change.registry) invalidateRowShadow();
+    else patchStoreCacheRows([...rows.map((r) => r.id), ...removeIds]);
+    return out;
   });
 }
 
-/** applyTaskReplica's row-only path: O(rows sent), every column bound (an absent field is a clear). */
-// The trusted follower apply scope is the same for ordered and rows-only copies.
-function applyTaskReplicaRows(rows: readonly Task[], removeIds: readonly string[]): Promise<{ written: number; removed: number; skipped: string[] }> {
-  return withWriteLock(async () => {
-    let written = 0;
-    let removed = 0;
-    const skipped: string[] = [];
-    const cols = INSERT_COLS.filter((c) => c !== 'id');
-    dbTransaction((handle) => {
-      const exists = handle.prepare('SELECT 1 FROM tasks WHERE id = ?').pluck();
-      const update = handle.prepare(`UPDATE tasks SET ${cols.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`);
-      const insert = handle.prepare(`INSERT INTO tasks (${INSERT_COLS.join(', ')}) VALUES (${INSERT_COLS.map((c) => `@${c}`).join(', ')})`);
-      const del = handle.prepare('DELETE FROM tasks WHERE id = ?');
-      for (const row of rows) {
-        try {
-          const bound = boundRow(rowFingerprint(row));
-          if (exists.get(row.id)) update.run(bound);
-          else insert.run(bound);
-          written++;
-        } catch (err) {
-          skipped.push(row.id);
-          log.task.warn('applyTaskReplica: row refused', { id: row.id, err: err instanceof Error ? err.message : String(err) });
-        }
-      }
-      for (const id of removeIds) removed += del.run(id).changes;
-    });
-    patchStoreCacheRows([...rows.map((r) => r.id), ...removeIds]);
-    return { written, removed, skipped };
-  });
+/** A replica's row copies, inside the caller's transaction: O(rows sent), every column bound (an absent field is a clear). */
+function writeReplicaRows(
+  handle: Parameters<Parameters<typeof dbTransaction>[0]>[0],
+  rows: readonly Task[],
+  removeIds: readonly string[],
+  out: { written: number; removed: number; skipped: string[] },
+): void {
+  const cols = INSERT_COLS.filter((c) => c !== 'id');
+  const exists = handle.prepare('SELECT 1 FROM tasks WHERE id = ?').pluck();
+  const update = handle.prepare(`UPDATE tasks SET ${cols.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`);
+  const insert = handle.prepare(`INSERT INTO tasks (${INSERT_COLS.join(', ')}) VALUES (${INSERT_COLS.map((c) => `@${c}`).join(', ')})`);
+  const del = handle.prepare('DELETE FROM tasks WHERE id = ?');
+  for (const row of rows) {
+    try {
+      const bound = boundRow(rowFingerprint(row));
+      if (exists.get(row.id)) update.run(bound);
+      else insert.run(bound);
+      out.written++;
+    } catch (err) {
+      out.skipped.push(row.id);
+      log.task.warn('applyTaskReplica: row refused', { id: row.id, err: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  for (const id of removeIds) out.removed += del.run(id).changes;
+}
+
+/** Insert the named rows again, in order, so each takes the next highest rowid: the row's stored values, unchanged. */
+function reappendRows(handle: Parameters<Parameters<typeof dbTransaction>[0]>[0], ids: readonly string[]): number {
+  if (ids.length === 0) return 0;
+  const cols = (handle.prepare('PRAGMA table_info(tasks)').all() as Array<{ name: string }>).map((c) => c.name);
+  const select = handle.prepare(`SELECT ${cols.join(', ')} FROM tasks WHERE id = ?`);
+  const del = handle.prepare('DELETE FROM tasks WHERE id = ?');
+  const insert = handle.prepare(`INSERT INTO tasks (${cols.join(', ')}) VALUES (${cols.map((c) => `@${c}`).join(', ')})`);
+  let moved = 0;
+  for (const id of ids) {
+    const row = select.get(id) as Record<string, unknown> | undefined;
+    if (!row) continue;
+    del.run(id);
+    insert.run(row);
+    moved++;
+  }
+  return moved;
 }
 
 /** Rename a custom tier. Same label validation as create (excluding self). */

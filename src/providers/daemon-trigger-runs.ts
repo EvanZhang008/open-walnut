@@ -44,6 +44,39 @@ export interface DaemonTriggerRunsDeps {
   logMsg: DaemonLog
 }
 
+/**
+ * How long one tick of the trigger clock may spend starting checks. Each start is a child spawn the
+ * event loop waits on (25 to 60 ms each on a busy dev host, 2026-12-03), and every armed trigger is
+ * due at once after a restart: 117 of them held the loop 4.6 to 8.1 s in one tick, and every session
+ * read of that host waited behind it. The rest stay due and start on the next ticks (5 s apart).
+ */
+export const TRIGGER_TICK_START_BUDGET_MS = 200
+
+/**
+ * Start the due checks of one tick, the longest overdue first, until the tick has spent its budget.
+ * A trigger left over stays due (nothing about it changes) and is more overdue on the next tick, so
+ * it goes ahead of the ones that just ran: none waits for good.
+ */
+export function startDueChecks<T extends { running?: boolean; nextRunAtMs: number }>(
+  entries: Iterable<T>, now: number, start: (entry: T) => void,
+  budgetMs = TRIGGER_TICK_START_BUDGET_MS, clock: () => number = () => performance.now(),
+  /** Entries whose start spawns nothing (a clock routine's slot): started every tick, outside the budget. */
+  free: (entry: T) => boolean = () => false,
+): number {
+  const began = clock()
+  const due = [...entries].filter((e) => !e.running && e.nextRunAtMs <= now).sort((a, b) => a.nextRunAtMs - b.nextRunAtMs)
+  let started = 0
+  let spawned = 0
+  for (const entry of due) {
+    if (free(entry)) { start(entry); started++; continue }
+    if (spawned > 0 && clock() - began >= budgetMs) continue
+    spawned++
+    start(entry)
+    started++
+  }
+  return started
+}
+
 export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg } = deps
   const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
@@ -180,6 +213,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     entry.running = true
     triggerChecksRunning.add(entry)
     const startedAt = Date.now()
+    // The check's spawn runs synchronously in this call (before any await): the tick's start budget
+    // (startDueChecks) measures it. An await before runCheckProcess would make that budget a no-op.
     // A configure that lands mid-run may have disarmed this trigger. The run is
     // discarded then: the server no longer knows this id, so the fire would name a
     // stranger, and the persisted state would be a stale write racing whatever a
@@ -405,12 +440,11 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     // A stopping Demo starts no check, delivery or routine run, and replays nothing.
     if (demoQuiesce.fenced) return
     const now = Date.now()
-    for (const entry of armedTriggers.values()) {
-      if (entry.running || entry.nextRunAtMs > now) continue
+    startDueChecks(armedTriggers.values(), now, (entry) => {
       void runTrigger(entry).catch((err) => {
         logMsg('error', 'trigger run threw', { id: entry.def.id, error: (err as Error).message })
       })
-    }
+    }, TRIGGER_TICK_START_BUDGET_MS, undefined, (entry) => !!entry.def.clock)
     deliverUnclaimedFires(now)
     replayPendingFires(now)
     // The kept check reports a server has read since go from the trigger's file (one small write a
