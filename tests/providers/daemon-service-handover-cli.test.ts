@@ -144,11 +144,16 @@ describe('managed daemon update transport', () => {
   })
 
   it('gives up on a daemon that stays busy, as the busy refusal it is', async () => {
-    await setup((frame) => frame.cmd === 'hello' ? managedHello() : { ok: false, error: RELAYS })
-    const error = await requestDaemonServiceUpdate(runtime, state, { busyMs: 100, pauseMs: 20, note: () => {} }).catch((reason: Error) => reason)
+    // The wait's clock runs past its minute on the third busy answer (a fake clock: every ask before
+    // it met a wait still open, so asking again is the only way to the third), however slow each ask.
+    let refusals = 0
+    const now = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + (refusals >= 3 ? 120_000 : 0))
+    await setup((frame) => { if (frame.cmd === 'hello') return managedHello(); refusals++; return { ok: false, error: RELAYS } })
+    const error = await requestDaemonServiceUpdate(runtime, state, { busyMs: 60_000, pauseMs: 20, note: () => {} }).catch((reason: Error) => reason)
     expect(error).toBeInstanceOf(DaemonServiceUpdateRefusedError)
     expect((error as Error).message).toContain(RELAYS)
-    expect(frames.filter((frame) => frame.cmd === 'service.update').length).toBeGreaterThan(1)
+    expect(frames.filter((frame) => frame.cmd === 'service.update').length).toBe(3)
   })
 
   it('never asks again after any other refusal, or once the update may have started', async () => {
@@ -333,11 +338,15 @@ describe('daemon service handover CLI transport', () => {
   })
 
   it('gives up on a daemon that stays busy, with its reason and nothing pending', async () => {
-    await setup((frame) => frame.cmd === 'hello' ? hello() : { ok: false, error: BUSY })
-    const error = await requestDaemonServiceHandover(runtime, state, { busyMs: 100, pauseMs: 20, note: () => {} }).catch((reason: Error) => reason)
+    // As in the update's case: the wait's clock runs past its minute on the third busy answer.
+    let refusals = 0
+    const now = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + (refusals >= 3 ? 120_000 : 0))
+    await setup((frame) => { if (frame.cmd === 'hello') return hello(); refusals++; return { ok: false, error: BUSY } })
+    const error = await requestDaemonServiceHandover(runtime, state, { busyMs: 60_000, pauseMs: 20, note: () => {} }).catch((reason: Error) => reason)
     expect(error).not.toBeInstanceOf(DaemonServiceHandoverPendingError)
     expect((error as Error).message).toBe(BUSY)
-    expect(frames.filter((frame) => frame.cmd === 'service.handover').length).toBeGreaterThan(1)
+    expect(frames.filter((frame) => frame.cmd === 'service.handover').length).toBe(3)
   })
 
   it('never asks again once the daemon may have started the handover', async () => {

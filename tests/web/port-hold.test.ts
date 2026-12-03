@@ -112,11 +112,12 @@ describe('listenAttempt', () => {
   it('the same through listenAfterHold\'s retries', async () => {
     const port = await freePort()
     const holder = await listen(port)
-    setTimeout(() => { void close(holder) }, 200)
     const srv = net.createServer()
     const before = listeners(srv)
     let retries = 0
-    await listenAfterHold(() => listenAttempt(srv, port, '127.0.0.1'), { stepMs: 5, onRetry: (n) => { retries = n } })
+    // The holder lets go on the eleventh retry, not after a span of wall clock a busy machine
+    // fits fewer retries into: every one of those retries met the port still held.
+    await listenAfterHold(() => listenAttempt(srv, port, '127.0.0.1'), { stepMs: 5, onRetry: (n) => { retries = n; if (n === 11) void close(holder) } })
     expect(retries).toBeGreaterThan(10)
     expect(listeners(srv)).toEqual(before)
     await close(srv)

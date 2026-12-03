@@ -47,7 +47,7 @@ import { createDaemonCore } from '../../src/providers/daemon-core.js'
 import { foldLine, initialFoldState, assembleSnapshot, snapshotDiffers, type SessionSnapshot } from '../../src/providers/daemon-fold.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
-import { timeBase } from '../helpers/wall-clock-cures.js'
+import { timeOnProcess } from '../helpers/wall-clock-cures.js'
 
 const BUN = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
@@ -394,21 +394,30 @@ describe.skipIf(!BUN)('C1 snapshot wiring: real daemon, real tailer, real WS', (
       const settledSize = fs.statSync(path.join(STREAMS_DIR, settledSid + '.jsonl')).size
       expect(settledSize).toBeGreaterThan(2.5 * 1024 * 1024)
 
-      // The base: the same rebuild over a tenth of the lines, timed on this machine now (one fresh sid per pass).
+      // The base: the same rebuild over a tenth of the lines, timed in the daemon now (one fresh sid per pass).
       const smallSids = [0, 1, 2].map((i) => `snap-whale-small-${i}-${Date.now()}`)
       for (const sid of smallSids) appendLines(sid, [userLine('small turn'), ...flood.slice(0, 75), resultLine(), stateLine('idle')])
       let next = 0
-      const base = await timeBase(() => rpc(ws, { cmd: 'getState', sid: smallSids[next++] }))
+      const base = await timeOnProcess(daemonProc!.pid!, () => rpc(ws, { cmd: 'getState', sid: smallSids[next++] }))
 
-      const t0 = performance.now()
-      const res = await rpc(ws, { cmd: 'getState', sid: settledSid })
-      const elapsed = performance.now() - t0
+      // The whale side is timed the same way, best of three fresh sids. Both sides on the daemon's own
+      // CPU clock: a busy machine keeps the daemon waiting for a CPU, which its work never cost.
+      const twins = [1, 2].map((i) => `${settledSid}-twin-${i}`)
+      for (const sid of twins) appendLines(sid, [userLine('whale turn'), ...flood, resultLine(), stateLine('idle')])
+      let res: Record<string, unknown> = {}
+      const whales = [settledSid, ...twins]
+      let w = 0
+      const elapsed = await timeOnProcess(daemonProc!.pid!, async () => {
+        const got = await rpc(ws, { cmd: 'getState', sid: whales[w++] })
+        if (w === 1) res = got
+      })
       expect(res.ok).toBe(true)
       expect(res.exists).toBe(true)
       const snap = res.snapshot as SessionSnapshot
       expect(snap.cliState).toBe('dead') // disk-rebuild path: no live process
       expect(snap.turnActive).toBe(false) // result + trailing idle → settled
       expect(snap.v).toBe(settledSize)
+      console.log(`[snapshot-wiring] whale rebuild ${elapsed.toFixed(1)} ms, a tenth ${base.toFixed(1)} ms, ratio ${(elapsed / base).toFixed(1)}`)
       // Ten times the lines in under thirty times the time: linear, a load slows both alike.
       expect(elapsed, `whale rebuild took ${elapsed}ms, a tenth of it ${base}ms`).toBeLessThan(30 * base)
 

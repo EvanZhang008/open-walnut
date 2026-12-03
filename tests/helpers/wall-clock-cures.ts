@@ -4,7 +4,7 @@
  */
 // No top-level `vitest` import: Playwright specs import never() and timeBase() from here, and
 // loading vitest under Playwright's runner throws (both define the jest matchers symbol).
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 
 /** The real timer, taken as this module loads: a poll here still runs while a test fakes setTimeout or spies on it. */
 const realSetTimeout = globalThis.setTimeout
@@ -163,6 +163,38 @@ export async function timePerCall(fn: () => unknown, runs = 3, spanMs = 20): Pro
  */
 export function workClockMs(): number {
   return threadCpuMs() ?? performance.now()
+}
+
+/**
+ * The best of `runs` timings of `fn` on the CPU clock of another process (`pid`, such as a spawned
+ * daemon that does the work), summed over all its threads, its GC helpers included, from the
+ * scheduler's own count (/proc/<pid>/task/<tid>/schedstat, ns); the wall clock where there is no such
+ * file (macOS). A machine with every CPU busy keeps that process waiting for a CPU, which wall time
+ * counts and its work never cost (2026-12-03: a daemon's 3 MB rebuild took 7 ms idle and 99 ms with
+ * 48 spinners on 48 CPUs, against 1.4 and 3.2 ms for a tenth of it).
+ */
+export async function timeOnProcess(pid: number, fn: () => unknown, runs = 3): Promise<number> {
+  let best = Infinity
+  for (let i = 0; i < runs; i++) {
+    const cpu0 = processCpuMs(pid)
+    const t0 = performance.now()
+    await fn()
+    const cpu = processCpuMs(pid)
+    best = Math.min(best, cpu0 === undefined || cpu === undefined ? performance.now() - t0 : cpu - cpu0)
+  }
+  return Math.max(best, 1e-3)
+}
+
+function processCpuMs(pid: number): number | undefined {
+  try {
+    let ns = 0
+    for (const tid of readdirSync(`/proc/${pid}/task`)) {
+      try { ns += Number(readFileSync(`/proc/${pid}/task/${tid}/schedstat`, 'utf8').split(' ')[0]) } catch { /* a thread that ended */ }
+    }
+    return ns / 1e6
+  } catch {
+    return undefined
+  }
 }
 
 /** This thread's CPU clock in ms (process.threadCpuUsage), or undefined where the runtime lacks it. */
