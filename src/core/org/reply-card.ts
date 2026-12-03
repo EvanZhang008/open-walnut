@@ -51,7 +51,7 @@ import { settledByWalnut } from './thread-settle.js';
 import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { underAlready, underNow } from './thread-under.js';
-import { opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
+import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
 
 /** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads. */
@@ -194,11 +194,16 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (part?.cut) refused.push(refusal.cut(t.id, part.cut, part.part ? REPLY_PART_MAX : max ?? PROGRESS_MAX, t.id, part.part ? 'part' : 'summary'));
     else if (!part && max && c.summary && progress.length < c.summary.length) refused.push(refusal.cut(t.id, c.summary.length, max, t.id));
     // Its summary is the op's of this turn: the line takes no state and no words, and still speaks for it.
-    if (opWroteThisTurn(t, op)) {
+    // threads_reply_is_card, a line with the reply's part (review round 2, S5): the chat's words are the
+    // description, and the op's summary is kept as the short line (latest), never a second description.
+    const opWrote = opWroteThisTurn(t, op);
+    const opLatest = opWrote && part?.part ? opSummaryAsLatest(t) : undefined;
+    if (opWrote && !part?.part) {
       if (saysWhatStands(t, c.state!, progress)) opWon.push(t.id);
       else refused.push(refusal.yielded(c, !op?.since));
     } else {
-      threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(part?.latest ? { latest: part.latest } : {}) });
+      const latest = opLatest ?? part?.latest;
+      threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}) });
       // threads_reply_is_card: a latest line over the cap is written cut and told after the turn, never held.
       if (part) refused.push(...latestOver(c));
     }

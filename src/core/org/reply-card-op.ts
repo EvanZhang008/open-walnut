@@ -15,6 +15,7 @@
 import type { OrgThread } from './threads-model.js';
 import type { Described } from './thread-reply-view.js';
 import { descriptionNow } from './reply-is-card-switch.js';
+import { firstSentenceLatest } from '../../lib/thread-latest.js';
 import type { SessionRecord } from '../types.js';
 import { latestEnd, turnBegan } from '../sessions/turn-ends.js';
 
@@ -64,6 +65,15 @@ export function saysWhatStands(t: Pick<OrgThread, 'state'> & Described, state: s
 export function opWroteThisTurn(t: Pick<OrgThread, 'id' | 'reply' | 'replyAt' | 'lineReplyAt' | 'reply_sid'>, op?: TurnBound): boolean {
   if (!op || !t.reply || !t.replyAt || t.reply_sid !== op.sid || t.lineReplyAt === t.replyAt || lineWrote.has(`${t.id}@${t.replyAt}`)) return false;
   return !op.since || t.replyAt > op.since;
+}
+
+/**
+ * The summary the session's own thread_update wrote this turn, as the short line beside the reply's
+ * part (threads_reply_is_card, review round 2, S5): its first sentence, cut to the latest line's
+ * width (lib/thread-latest.ts). Pure.
+ */
+export function opSummaryAsLatest(t: Pick<OrgThread, 'reply'>): string | undefined {
+  return firstSentenceLatest(t.reply) || undefined;
 }
 
 /**

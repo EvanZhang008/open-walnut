@@ -132,14 +132,29 @@ describe('with the switch on, the reply is the card', () => {
   })
 })
 
-describe('the session\'s own thread_update in the same turn still stands', () => {
-  it('a line with its reply part yields to the op of its turn, as on main', () => {
+describe('the session\'s own thread_update in the same turn (review round 2, S5)', () => {
+  const OP = 'Larch Seeds delivers in a week within budget; Oak Seeds has more kinds at twice the cost.'
+  it('a line with its reply part: the part is the description, the op\'s summary the short line', () => {
     setThreadsKept(true); replyIsCard()
     let f = twoThreads()
     const seeds = f.threads[1].id
-    const OP = 'Larch Seeds delivers in a week within budget; Oak Seeds has more kinds at twice the cost.'
     f = updateThread(f, seeds, { state: 'answered', reply: OP }, BY, at(5), { sid: 'lead-session' }).file
     const read = readCardTags(`${LONG_REPLY}\n<walnut-card thread="${seeds}" state="answered"/>`, { reply: true })
+    const out = cardLines(f, read.cards, ALL, { sid: 'lead-session', since: at(3) }, undefined, TURN)
+    expect(out.refused.filter((r) => r.kind === 'yielded')).toEqual([])
+    expect(out.fields.threads?.[0]).toMatchObject({ id: seeds, part: true, latest: expect.any(String) })
+    const t = writeLines(f, out).threads.find((x) => x.id === seeds)!
+    expect(t.replyIs).toBe('reply')
+    expect(t.reply).not.toBe(OP)
+    expect(OP.startsWith(t.latest!.replace(/\u2026$/, ''))).toBe(true)
+  })
+
+  it('a line with no part (a lines-only reply) yields to the op of its turn, as on main', () => {
+    setThreadsKept(true); replyIsCard()
+    let f = twoThreads()
+    const seeds = f.threads[1].id
+    f = updateThread(f, seeds, { state: 'answered', reply: OP }, BY, at(5), { sid: 'lead-session' }).file
+    const read = readCardTags(`<walnut-card thread="${seeds}" state="answered" summary="Other words."/>`, { reply: true })
     const out = cardLines(f, read.cards, ALL, { sid: 'lead-session', since: at(3) }, undefined, TURN)
     expect(out.fields.threads).toBeUndefined()
     expect(out.refused).toEqual([expect.objectContaining({ kind: 'yielded', thread: seeds })])

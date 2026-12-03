@@ -78,6 +78,7 @@ const DESCRIPTIONS: Record<string, string> = {
   'src/core/org/reply-card-decision.ts openNewDecision': 'the new decision takes the patch needsPatch made; the one it leaves takes since="..." (what you did about his message), the line\'s own words for it',
   'src/core/sessions/status-thread-line.ts linePatch': 'a status line\'s words: a part as it is, any other through lineWords',
   'src/core/sessions/status-thread-line.ts lineSummary': 'a status line\'s words as the summary (the switch off), or composed above a result',
+  'src/core/sessions/status-thread-line.ts composeAbove': 'a status line\'s words composed above the card\'s result (aboveResult, lineSummary: never a part); found by its `{ reply }` shorthand',
   'src/core/sessions/status-thread-line.ts planThreadWrites': 'a status answer\'s lines after statusLineWords: a part marked as the reply, a close\'s words, any other through lineSummary',
 }
 
@@ -87,15 +88,38 @@ function descriptionsSet(): string[] {
   for (const file of lineModules()) {
     const src = read(file)
     // A key of an object (after `{` or `,`): never the word in a sentence ("the card lines of your reply:").
-    for (const m of src.matchAll(/(?<=[{,]\s*)reply\s*:(?!\s*string\b)\s*([^,}\n]+)/g)) {
+    // The key with a value, or the shorthand `{ reply }` (review round 2, S5: the first scan missed it).
+    for (const m of src.matchAll(/(?<=[{,]\s*)reply(?:\s*:(?!\s*string\b)\s*([^,}\n]+)|(?=\s*[,}]))/g)) {
       const lineStart = src.lastIndexOf('\n', m.index!) + 1
       const text = src.slice(lineStart, src.indexOf('\n', m.index!))
       if (/^\s*(\*|\/\/)/.test(text)) continue
-      if (/^(?:true|false|undefined|replyIsCard\w*(?:\(\))?|input\.|input\.settledOnly)/.test(m[1].trim())) continue
+      if (m[1] !== undefined && /^(?:true|false|undefined|replyIsCard\w*(?:\(\))?|input\.|input\.settledOnly)/.test(m[1].trim())) continue
       out.add(`${file} ${fnAt(src, m.index!)}`)
     }
   }
   return [...out]
+}
+
+/**
+ * The ops and routes that write a card's description (`reply`) from a caller's words: a session's own
+ * thread_update and thread_create, the page's edit. With threads_reply_is_card in force a session's
+ * own thread_update in the turn of a line with the reply's part is kept as the short line, the part
+ * stays the description (reply-card.ts cardLines, opSummaryAsLatest; review round 2, S5). Found by
+ * the field read from a body or an input (a key list, `reply:` or the shorthand), by file.
+ */
+const OP_WRITERS: Record<string, string> = {
+  'src/web/routes/org-threads-v1.ts': 'PATCH and POST read `reply` from the body: thread_update and thread_create, the phone and the page',
+  'src/ops/org-threads.ts': 'thread_update and thread_create offer `reply` and pass it to the route; the turn-end line keeps it as the short line beside a part',
+}
+const opFiles = (): string[] => [
+  ...fs.readdirSync('src/ops').filter((f) => /^org-.*\.ts$/.test(f) && f !== 'org-answer-shapes.ts').map((f) => `src/ops/${f}`),
+  ...fs.readdirSync('src/web/routes').filter((f) => /^org-thread.*\.ts$/.test(f)).map((f) => `src/web/routes/${f}`),
+]
+function opWritersSet(): string[] {
+  return opFiles().filter((f) => {
+    const src = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    return /'reply'(?=[^\n]*as const)|^\s*reply:\s*z\./m.test(src)
+  }).sort()
 }
 
 describe('class guard: a line\'s words become a description only through the reply-part rule', () => {
@@ -103,6 +127,11 @@ describe('class guard: a line\'s words become a description only through the rep
     const found = descriptionsSet()
     expect(found.filter((k) => !DESCRIPTIONS[k]), 'a new description written from a line: send it through reply-part.ts and name it here').toEqual([])
     expect(Object.keys(DESCRIPTIONS).filter((k) => !found.includes(k)), 'named, and no longer there').toEqual([])
+  })
+
+  it('every op and route that writes a description from a caller is named', () => {
+    expect(opWritersSet()).toEqual(Object.keys(OP_WRITERS).sort())
+    expect(body(read(`${ORG}/reply-card.ts`), 'cardLines')).toMatch(/const opLatest = opWrote && part\?\.part \? opSummaryAsLatest\(t\) : undefined;/)
   })
 
   it('every place a line\'s words go into a line is named, and none named is gone', () => {
