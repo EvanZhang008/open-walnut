@@ -1,0 +1,103 @@
+/**
+ * Guard, the class (threads_reply_is_card, phase 2b): "he reacted" means two things on one thread,
+ * and each reader of his messages there picks one on purpose (2026-12-03, the user, paraphrased:
+ * every follow-up's answer must be read, not only the last):
+ *
+ *   - he read what came before it (thread-view.ts readsWhatCameBefore): a receipt for the answers,
+ *     the first post and the summary before his message. A follow-up filed as reading nothing
+ *     (`readsNothing`, threads-model.ts readsNothingNow) is none.
+ *   - he wrote again on it (thread-view.ts readsAsReaction): his word there, a follow-up too, as
+ *     after his Acknowledge (a line's words since it are news again, it is no longer quiet).
+ *
+ * Read from the source: every call of either predicate under src/ and web/src/, and of
+ * threadReactionAt (the newest receipt, built on readsWhatCameBefore), is listed here by file and
+ * the function it is in, with its meaning; a new caller fails until it is placed on one side, and a
+ * caller listed here that is gone fails too.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = path.resolve(__dirname, '../../..')
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${e.name}`
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel, out) } else if (/\.tsx?$/.test(e.name)) out.push(rel)
+  }
+  return out
+}
+
+/** Comments out, line breaks kept, so a line number still names its function. */
+const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ''))
+  .replace(/^\s*\/\/.*$/gm, '')
+
+/** `file > function` of every call of `name(` outside its own definition. */
+function callers(name: string): string[] {
+  const out: string[] = []
+  const call = new RegExp(String.raw`\b${name}\(`)
+  for (const f of [...walk('src'), ...walk('web/src')]) {
+    const lines = code(f).split('\n')
+    lines.forEach((line, i) => {
+      if (!call.test(line) || new RegExp(String.raw`function ${name}\(`).test(line)) return
+      let fn = '(top level)'
+      for (let j = i; j >= 0; j--) {
+        const m = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/.exec(lines[j]!)
+        if (m) { fn = m[1] ?? m[2]!; break }
+      }
+      out.push(`${f} > ${fn}`)
+    })
+  }
+  return [...new Set(out)].sort()
+}
+
+/** He read what came before his message: a receipt. */
+const READ_BEFORE: Record<string, string> = {
+  'src/core/org/thread-view.ts > exchangesOf': 'the first post is known once he wrote after he could read it (opener), and an answer once a later message of his came after he could read it (later)',
+  'src/core/org/thread-view.ts > threadReactionAt': 'the newest receipt on the thread: what summaryUnread, the settled rule and the related pairs read as his reading',
+  'src/core/org/threads-model.ts > preserveReaction': 'the receipt written down before a merge, split or move takes his messages elsewhere',
+  'src/core/org/threads-model.ts > checkClose': 'a node closes on his acknowledgement only when it read what the node said before it',
+}
+
+/** He wrote again on the thread: his word, a receipt or not. */
+const WROTE_AGAIN: Record<string, string> = {
+  'src/core/org/thread-view.ts > readsWhatCameBefore': 'the receipt is his word first, and not a message filed as reading nothing',
+  'src/core/org/thread-view.ts > lineWordsSinceAck': 'a line\'s words since his Acknowledge are no news only while he wrote nothing on it since',
+  'src/core/org/thread-known.ts > quietSinceAck': 'his Acknowledge holds the card in Acknowledged only while he wrote nothing on it since',
+}
+
+/** Readers of the newest receipt (threadReactionAt), each a "he read it" by construction. */
+const RECEIPT_READERS: Record<string, string> = {
+  'src/core/org/thread-view.ts > summaryUnread': 'the summary is read when his receipt came after he could read it',
+  'src/core/org/threads-model.ts > recordReaction': 'a new receipt never moves the stored one back',
+  'src/core/org/thread-view.ts > supersededBySummary': 'a summary older than his receipt never covers an answer that came after it',
+  'src/core/org/thread-settle.ts > answerUnseen': 'the one check of every close Walnut makes: a summary he has not read, with proof not shown, keeps it',
+  'src/core/org/thread-settle.ts > settleVerdict': 'the settled rule: a summary he has not read is seen only in a turn he saw and wrote after',
+  'src/core/org/thread-subject-pairs.ts > seenThereAt': 'the related pairs: when he last showed he read the thread',
+}
+
+describe('each reader of his messages on a thread says which "he reacted" it means', () => {
+  it('every caller of readsWhatCameBefore is a receipt reader, listed with why', () => {
+    expect(callers('readsWhatCameBefore')).toEqual(Object.keys(READ_BEFORE).sort())
+  })
+
+  it('every caller of readsAsReaction counts his word, listed with why', () => {
+    expect(callers('readsAsReaction')).toEqual(Object.keys(WROTE_AGAIN).sort())
+  })
+
+  it('every reader of the newest receipt is listed, with why', () => {
+    expect(callers('threadReactionAt')).toEqual(Object.keys(RECEIPT_READERS).sort())
+  })
+
+  it('the receipt is built on readsWhatCameBefore, never on readsAsReaction alone', () => {
+    const view = code('src/core/org/thread-view.ts')
+    const body = /export function threadReactionAt\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(view)![1]!
+    expect(body).toMatch(/readsWhatCameBefore\(m\)/)
+    expect(body).not.toMatch(/readsAsReaction\(/)
+  })
+
+  it('each meaning is written down', () => {
+    for (const why of [...Object.values(READ_BEFORE), ...Object.values(WROTE_AGAIN), ...Object.values(RECEIPT_READERS)]) expect(why.length).toBeGreaterThan(20)
+  })
+})
