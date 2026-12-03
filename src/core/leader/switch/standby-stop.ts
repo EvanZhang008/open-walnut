@@ -103,6 +103,8 @@ let lastStop: StandbyStopResult | null = null
 let lastOff: TakeoverOffResult | null = null
 /** The record was read into the two above (once per process). */
 let loaded = false
+/** When either last changed (this process's clock): a page's read of the config from before it says nothing of it. */
+let changedAt = 0
 
 async function loadOnce(store: OffStore | undefined): Promise<void> {
   if (loaded || !store) return
@@ -113,6 +115,7 @@ async function loadOnce(store: OffStore | undefined): Promise<void> {
 }
 
 async function save(store: OffStore | undefined): Promise<void> {
+  changedAt = Date.now()
   await store?.write({ v: 1, offAt: takeoverOffAt, last: lastOff }).catch(() => {})
 }
 
@@ -123,10 +126,12 @@ export function lastStandbyStop(): StandbyStopResult | null {
 /**
  * GET /api/leader-hosts `takeoverOff`: whether the standby confirmed the takeover off, as last read back here.
  * `takeoverOn`: the config's now; on again (by hand), what an earlier turn-off read back says nothing any more.
+ * `readAt`: when the caller read that config; one read before the last turn-off ended (a page's read that overlapped
+ * the press) clears nothing.
  */
-export async function lastTakeoverOff(o: { record?: OffStore; takeoverOn?: boolean } = {}): Promise<TakeoverOffResult | null> {
+export async function lastTakeoverOff(o: { record?: OffStore; takeoverOn?: boolean; readAt?: number } = {}): Promise<TakeoverOffResult | null> {
   await loadOnce(o.record)
-  if (o.takeoverOn && !running && (lastOff || takeoverOffAt !== null)) {
+  if (o.takeoverOn && !running && (o.readAt === undefined || o.readAt > changedAt) && (lastOff || takeoverOffAt !== null)) {
     lastOff = null
     takeoverOffAt = null
     await save(o.record)
@@ -141,6 +146,7 @@ export function resetStandbyStopForTests(): void {
   lastStop = null
   lastOff = null
   loaded = false
+  changedAt = 0
 }
 
 const RUNNING = 'A stop of the standby copy or of its automatic takeover is running now: wait for it to end.'
@@ -152,6 +158,7 @@ const RUNNING = 'A stop of the standby copy or of its automatic takeover is runn
 async function offNow(d: StandbyStopDeps): Promise<boolean> {
   if (!d.takeoverOn()) return false
   takeoverOffAt = d.now()
+  changedAt = Date.now()
   try {
     await d.turnTakeoverOff()
   } finally {

@@ -84,7 +84,9 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   const read = useLeanCallback(async (): Promise<boolean> => {
     try {
       const f = await fetchLeaderHosts();
-      if (alive.current) { setFacts(f); setFailedSince(null); }
+      // Reads overlap (the timer's and a press's): one the server began before the facts drawn now is older, never
+      // drawn over them (within a minute: a server clock set back still reads).
+      if (alive.current) { setFacts((cur) => (cur?.at && f.at && f.at < cur.at && cur.at - f.at < 60_000 ? cur : f)); setFailedSince(null); }
       return true;
     } catch (err) {
       const status = (err as { status?: number })?.status;

@@ -235,6 +235,18 @@ describe('the turn-off kept beside the home', () => {
     expect(await lastTakeoverOff({ record: store })).toBeNull()
   })
 
+  it('a page\'s read of the config from before the turn-off ended (it overlapped the press) clears nothing', async () => {
+    const readBefore = Date.now() - 1
+    expect(await turnTakeoverOff(deps({ record: store }))).toMatchObject({ confirmed: false, code: 'not-yet' })
+    // That read still saw the takeover on: the turn-off and its record stay.
+    expect(await lastTakeoverOff({ record: store, takeoverOn: true, readAt: readBefore })).toMatchObject({ confirmed: false, code: 'not-yet' })
+    expect(file).toMatchObject({ offAt: NOW, last: { confirmed: false } })
+    // A read after it that finds it on (turned on again by hand): now it says nothing any more.
+    await new Promise((r) => setTimeout(r, 2))
+    expect(await lastTakeoverOff({ record: store, takeoverOn: true, readAt: Date.now() })).toBeNull()
+    expect(file).toEqual({ v: 1, offAt: null, last: null })
+  })
+
   it('a write that lands and then fails to say so still has only newer notes confirm it; a read back that throws is unanswered', async () => {
     const failing = deps({ record: store, turnTakeoverOff: async () => { takeover = false; throw new Error('the windows were not told') } })
     await expect(turnTakeoverOff(failing)).rejects.toThrow('the windows were not told')

@@ -25,7 +25,9 @@ export interface StandbyStop {
 export function refusalOf(err: unknown, name: string): StopRefusal {
   // No answer (the network, a timeout): whether the server stopped anything is not known.
   if (!(err instanceof ApiError)) return { kind: 'unknown', why: err instanceof Error ? err.message : String(err) };
-  const body = err.body && typeof err.body === 'object' ? err.body as { readBack?: unknown; step?: unknown; why?: unknown; takeoverTurnedOff?: unknown } : null;
+  const body = err.body && typeof err.body === 'object' ? err.body as { code?: unknown; readBack?: unknown; step?: unknown; why?: unknown; takeoverTurnedOff?: unknown } : null;
+  // A gateway's or a crashed route's answer (a 5xx with no code of Walnut's): not known either, never its raw words.
+  if (err.status >= 500 && typeof body?.code !== 'string') return { kind: 'unknown', why: err.message };
   if (typeof body?.readBack === 'string') {
     const step = typeof body.step === 'string' ? body.step : undefined;
     return {

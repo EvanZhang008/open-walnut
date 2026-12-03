@@ -393,7 +393,10 @@ With the experiment on, More settings starts with a "Main Walnut" group (`leader
   After a press the focus lands on Check again, or on the row's word once confirmed (never the help text). What a
   press answered stands in for the facts while the page cannot read them again (`withTurnOff`), a refused stop's
   too, and a press with no answer keeps the one before it; facts the server read after the answer (both by its clock)
-  win. Check again never reaches the config writer: a takeover on again by hand, before or while it reads its record,
+  win, and of two overlapping reads the older never draws over the newer. A read of the config the server began
+  before the turn-off ended (`lastTakeoverOff` `readAt`) clears nothing, so a page's read that overlapped the press
+  never drops the unconfirmed state or its record. A press's answer hands the focus on only when the key pressed went
+  disabled or away; a person who moved on meanwhile keeps it, and a 5xx with no code of Walnut's reads as not known. Check again never reaches the config writer: a takeover on again by hand, before or while it reads its record,
   answers `takeover_on`. A main Walnut from before `takeoverOff` says the turn-off only in a refused stop
   (`standbyStop.takeoverTurnedOff`): read the same, not confirmed (`lastTurnOff`). The moment it went off and the last answer, a stop's too, are kept beside the home
   (`local/leader-switch/takeover-off.json`, this machine's own, written after each step, the moment before the config

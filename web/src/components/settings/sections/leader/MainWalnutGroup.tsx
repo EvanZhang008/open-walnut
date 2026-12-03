@@ -28,17 +28,19 @@ export function MainWalnutGroup() {
   const standbyName = standbyHost ? ctx?.names.host(standbyHost) ?? standbyHost : 'the standby';
   const off = useTakeoverOff(standbyHost, standbyName);
   if (!ctx?.facts?.on) return null;
-  // A press keeps the focus where it can (the switch while it stays on, Check again while it is there); once the
-  // switch went off and disabled, it lands on Check again, or on the row's word once confirmed (focus-landed.ts).
-  const landAfter = () => requestAnimationFrame(() => {
-    const sw = document.getElementById('rh-main-takeover-switch') as HTMLButtonElement | null;
-    if (sw && !sw.disabled && document.activeElement === sw) return;
+  // A press keeps the focus where it can (the switch while it stays on, Check again while it is there); only once the
+  // key pressed went disabled or away does it land, on Check again, or on the row's word once confirmed
+  // (focus-landed.ts). A person who moved on while it asked keeps the focus where they put it.
+  const landAfter = (from: Element | null) => requestAnimationFrame(() => {
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== from) return;
+    if (now === from && from instanceof HTMLElement && from.isConnected && !(from as HTMLButtonElement).disabled) return;
     const again = document.querySelector<HTMLElement>('[data-testid="rh-main-takeover-check"]');
-    if (again && document.activeElement === again) return;
     if (!focusLanded(again)) focusLanded(document.getElementById('rh-main-takeover-word'));
   });
-  const turnOff = () => void off.turnOff().then(landAfter);
-  const checkAgain = () => void off.checkAgain().then(landAfter);
+  const press = (run: () => Promise<void>) => { const from = document.activeElement; void run().then(() => landAfter(from)); };
+  const turnOff = () => press(off.turnOff);
+  const checkAgain = () => press(off.checkAgain);
   const facts = withTurnOff(ctx.facts, off.result);
   const { names } = ctx;
   // The away answer carries the standby's last check only: these settings are the main Walnut's, read on it.

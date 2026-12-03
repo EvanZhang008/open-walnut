@@ -37,6 +37,10 @@ class LeaderStub {
   /** After a press, the page's reads of its facts fail (the server busy, the link down). */
   readsFailAfterPress = false
   pressed = false
+  /** The next read of the facts is held (its facts taken when it came) until `release()`: a read that overlaps a press. */
+  holdNext = false
+  holding = false
+  release: (() => void) | null = null
   readAt = 0
   checkedAt = 0
   facts(): Json {
@@ -62,6 +66,13 @@ class LeaderStub {
       const p = new URL(req.url()).pathname
       if (req.method() === 'GET' && p === '/api/leader-hosts') {
         if (this.readsFailAfterPress && this.pressed) return route.fulfill(json(503, { error: 'busy' }))
+        if (this.holdNext) {
+          this.holdNext = false
+          const facts = this.facts()
+          this.holding = true
+          await new Promise<void>((r) => { this.release = r })
+          return route.fulfill(json(200, facts))
+        }
         return route.fulfill(json(200, this.facts()))
       }
       if (req.method() === 'POST' && p === '/api/leader-hosts/setup/takeover-off') {
@@ -246,5 +257,38 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await expect(page.getByTestId('rh-main-takeover-standby')).toContainText('Taking over')
     await expect(error).toHaveCount(0)
     await hold(page)
+  })
+
+  test('a read the page began before the press and answered after it never draws over what the press answered', async ({ page, request }) => {
+    const stub = new LeaderStub()
+    await stub.install(page)
+    await openFixturePane(page, request)
+    await openMore(page)
+    const word = page.getByTestId('rh-main-takeover-word')
+    await expect(word).toHaveText('On')
+    // The page's own timer read (every 15 s) is held, its facts taken while the takeover was on.
+    stub.holdNext = true
+    await expect.poll(() => stub.holding, { timeout: 30_000 }).toBe(true)
+    await page.getByTestId('rh-main-takeover').getByRole('switch').click()
+    await expect(word).toHaveText('Still active')
+    stub.release?.()
+    await page.waitForTimeout(1_000)
+    await expect(word).toHaveText('Still active')
+    await expect(page.getByTestId('rh-main-takeover-switch')).not.toBeChecked()
+  })
+
+  test('a person who moved on while it asked keeps the focus where they put it', async ({ page, request }) => {
+    const stub = new LeaderStub()
+    await stub.install(page)
+    await openFixturePane(page, request)
+    await openMore(page)
+    await page.getByTestId('rh-main-takeover').getByRole('switch').click()
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Asking')
+    // While it asks (1.2 s here), the person opens the witness details.
+    const toggle = page.getByTestId('rh-main-witness-details-toggle')
+    await toggle.focus()
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
+    await page.waitForTimeout(300)
+    await expect(toggle).toBeFocused()
   })
 })

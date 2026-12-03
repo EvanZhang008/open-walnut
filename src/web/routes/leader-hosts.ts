@@ -81,7 +81,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     standbyStop: (await import('../../core/leader/switch/standby-stop.js')).lastStandbyStop(),
     takeoverOff: await (async () => {
       const m = await import('../../core/leader/switch/standby-stop.js')
-      return m.lastTakeoverOff({ record: m.takeoverOffStore(WALNUT_HOME), takeoverOn: !!settings?.takeover })
+      return m.lastTakeoverOff({ record: m.takeoverOffStore(WALNUT_HOME), takeoverOn: !!settings?.takeover, readAt: now })
     })(),
   }
 }
