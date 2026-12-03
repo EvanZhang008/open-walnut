@@ -101,7 +101,8 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           return (
             <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
-              <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
+              {/* Holding words replace no result he read: no earlier note goes with them (the card's goes with an entry). */}
+              <ThreadReplyDescription text={h.answer!.text.trim()} earlier={undefined} source={threadAnswerSource(h.answer!)} />
               <div className="org-thread-entry-meta">
                 <span className="org-thread-entry-by" title={fullTime(h.answer!.at)}>{name} · working on it · {when(h.answer!.at, now)}</span>
               </div>
