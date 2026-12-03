@@ -34,7 +34,7 @@ import {
 import { GLOBAL_SKILLS_DIR, IS_EPHEMERAL, MEMORY_DIR, WALNUT_HOME } from '../../constants.js';
 import { notesRoot } from '../notes/note-paths.js';
 import { searchableNote } from '../notes/vault-files.js';
-import { isCompanion, isFollower } from '../server-role.js';
+import { isFollower } from '../server-role.js';
 import { log } from '../../logging/index.js';
 import { utilityQosForkExec } from '../../lib/background-qos.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
@@ -747,7 +747,7 @@ export const PERSON_WORDS_SEEN_META_KEY = 'person-words-seen-at';
  * The boot catch-up of his words: requeue the tasks whose file of his words was written since the
  * last catch-up began (every one when there is no valid record), and record when this one began
  * only once each of them has synced. A boot cut short keeps the old record, so the next boot takes
- * them again; a minute of slack covers an mtime behind the clock. A companion keeps no such files
+ * them again; a minute of slack covers an mtime behind the clock. A follower keeps no such files
  * and records nothing.
  */
 export function createPersonWordsCatchUp(index: SearchIndex): {
@@ -767,7 +767,8 @@ export function createPersonWordsCatchUp(index: SearchIndex): {
   return {
     async begin(requeue) {
       try {
-        if (isCompanion()) return;
+        // Only the leader keeps his words (user-asks.ts): a follower records nothing.
+        if (isFollower()) return;
         let raw: string | null = null;
         try { raw = index.readHostMeta(PERSON_WORDS_SEEN_META_KEY); } catch { /* unreadable: take every file */ }
         const seenAt = raw === null ? NaN : Number(raw);

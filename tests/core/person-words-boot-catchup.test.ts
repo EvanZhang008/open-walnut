@@ -11,11 +11,11 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
-const role = vi.hoisted(() => ({ companion: false }));
+const role = vi.hoisted(() => ({ follower: false }));
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-person-words-catchup'));
 vi.mock('../../src/core/server-role.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/core/server-role.js')>()),
-  isCompanion: () => role.companion,
+  isFollower: () => role.follower,
 }));
 
 import { WALNUT_HOME } from '../../src/constants.js';
@@ -50,7 +50,7 @@ async function boot(index: SearchIndex, syncAll = true): Promise<string[]> {
 }
 
 beforeEach(async () => {
-  role.companion = false;
+  role.follower = false;
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(dir(), { recursive: true });
   for (const id of ids) await fsp.writeFile(path.join(dir(), `${id}.json`), JSON.stringify({ taskId: id, asks: [] }));
@@ -101,8 +101,8 @@ describe('the boot catch-up of his words', () => {
     expect(await boot(throwing)).toHaveLength(3);
   });
 
-  it('a companion takes nothing and records nothing', async () => {
-    role.companion = true;
+  it('a follower takes nothing and records nothing', async () => {
+    role.follower = true;
     const index = fakeIndex();
     expect(await boot(index)).toEqual([]);
     expect(index.meta.has(PERSON_WORDS_SEEN_META_KEY)).toBe(false);
