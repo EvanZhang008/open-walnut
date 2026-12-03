@@ -23,7 +23,7 @@ export function LeaderHostsLine() {
   const ctx = useLeaderHosts();
   // Check again: the reading's time when it was pressed, while it reads, then whether a newer one came.
   const [checking, setChecking] = useState(false);
-  const [sameAs, setSameAs] = useState<number | null>(null);
+  const [again, setAgain] = useState<{ before: number | null; ok: boolean } | null>(null);
   if (!ctx?.facts) return null;
   const f = ctx.facts;
   // Where the leader is away the follower's facts have nothing else; then a switch under way (or just ended, until
@@ -38,10 +38,15 @@ export function LeaderHostsLine() {
   const checkAgain = async () => {
     const before = readAt;
     setChecking(true);
-    setSameAs(null);
-    try { await ctx.refresh(); } finally { setChecking(false); }
-    setSameAs(before);
+    setAgain(null);
+    let ok = false;
+    try { ok = await ctx.refresh(); } finally { setChecking(false); }
+    setAgain({ before, ok });
   };
+  // What the last Check again found: the read failed, or the same reading came back.
+  const againWords = checking || !again ? null
+    : !again.ok ? `Could not read again${readAt !== null ? `: this is still the reading from ${clock(readAt)}` : ''}.`
+      : again.before !== null && again.before === readAt ? `No newer reading yet: this is still the one from ${clock(again.before)}.` : null;
   return (
     <span className={`rh-leader-hosts${line.block ? ' rh-leader-hosts--block' : ''}`} data-testid="rh-leader-hosts">
       <span className="rh-leader-hosts-state" role="status" data-testid="rh-leader-hosts-state">
@@ -52,9 +57,7 @@ export function LeaderHostsLine() {
       {line.action === 'check-again' && (
         <span className="rh-leader-hosts-action">
           <SettingsButton onClick={() => void checkAgain()} disabled={checking} data-testid="rh-leader-check-again">{checking ? 'Checking...' : 'Check again'}</SettingsButton>
-          {!checking && sameAs !== null && sameAs === readAt && (
-            <span className="rh-leader-hosts-help" role="status" data-testid="rh-leader-check-same">No newer reading yet: this is still the one from {clock(sameAs)}.</span>
-          )}
+          {againWords && <span className="rh-leader-hosts-help" role="status" data-testid="rh-leader-check-same">{againWords}</span>}
         </span>
       )}
       {line.action === 'recovery' && <span className="rh-leader-hosts-action"><RecoveryKey /></span>}

@@ -47,9 +47,8 @@ import '@/styles/host-status.css';
 import '@/styles/host-fleet.css';
 import '@/styles/remote-hosts.css';
 import { EmptyState } from '@/components/common/EmptyState';
-import { LeaderHostsProvider } from './leader/LeaderHostsContext';
+import { LeaderHostsProvider, useLeaderAway } from './leader/LeaderHostsContext';
 import { LeaderHostsGroup } from './leader/LeaderHostsLine';
-import { useLeaderAway } from './leader/LeaderHostsContext';
 import '@/styles/leader-hosts.css';
 
 interface Props {

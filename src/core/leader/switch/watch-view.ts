@@ -15,12 +15,18 @@ import { parseSwitchNote, WATCH_NOTE_ID, type SwitchNote } from './witness-wire.
 /**
  * Past this age the newest note no longer counts as the watch's reading: two of its unchanged turns, a round of the
  * takeover-off watch (60 s), and two minutes for the two machines' clocks (the note's time is the standby's, the age is
- * counted on this machine's clock).
+ * counted on this machine's clock; WATCH_NOTE_AHEAD_MS below bounds the other way).
  */
 export const WATCH_NOTE_STALE_MS = 2 * WATCH_NOTE_EVERY_MS + 60_000 + 2 * 60_000
 
 /** How long the read may take before the page answers without it. */
 const READ_WAIT_MS = 2_000
+
+/**
+ * The two machines' clocks may differ by this much (the stale bound allows it): a note dated further ahead of this
+ * machine's clock is from a clock that is wrong, never fresh, and never the newest while a note on a right clock is there.
+ */
+export const WATCH_NOTE_AHEAD_MS = 2 * 60_000
 
 /** The newest watch note of one standby machine, as this server read it. */
 export interface AwayWatch {
@@ -67,7 +73,7 @@ async function keptWitnesses(root: string, walnutId: string): Promise<string[]> 
  * Walnut whose witnesses this machine keeps, only when it keeps one Walnut's; of several, it cannot tell which is the
  * reader's and reads none (`walnuts` says how many), never another Walnut's note.
  */
-export async function readWatchNotes(root: string, walnutId: string | null): Promise<{ keeps: boolean; watch: AwayWatch | null; walnuts?: number }> {
+export async function readWatchNotes(root: string, walnutId: string | null, now: number = Date.now()): Promise<{ keeps: boolean; watch: AwayWatch | null; walnuts?: number }> {
   let dirs: string[]
   if (walnutId) dirs = await keptWitnesses(root, walnutId)
   else {
@@ -76,7 +82,9 @@ export async function readWatchNotes(root: string, walnutId: string | null): Pro
     if (kept.length > 1) return { keeps: true, watch: null, walnuts: kept.length }
     dirs = kept[0] ?? []
   }
+  // The newest on a clock within WATCH_NOTE_AHEAD_MS of this one; one dated further ahead only when there is no other.
   let newest: AwayWatch | null = null
+  let ahead: AwayWatch | null = null
   for (const dir of dirs) {
     const raw = await fs.promises.readFile(path.join(dir, WITNESS_NOTES_FILE), 'utf8').catch(() => '')
     let notes: unknown[] = []
@@ -84,10 +92,12 @@ export async function readWatchNotes(root: string, walnutId: string | null): Pro
     for (const x of Array.isArray(notes) ? notes : []) {
       const n = parseSwitchNote(x)
       const a = n && n.switchId === WATCH_NOTE_ID ? toAway(n) : null
-      if (a && (!newest || a.at > newest.at)) newest = a
+      if (!a) continue
+      if (a.at - now > WATCH_NOTE_AHEAD_MS) { if (!ahead || a.at > ahead.at) ahead = a; continue }
+      if (!newest || a.at > newest.at) newest = a
     }
   }
-  return { keeps: dirs.length > 0, watch: newest }
+  return { keeps: dirs.length > 0, watch: newest ?? ahead }
 }
 
 /** The away facts of this server now: its witness root, its Walnut (null: any kept here), read within READ_WAIT_MS. */
@@ -96,11 +106,12 @@ export async function awayFacts(o: { root: string; walnutId: string | null; now?
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), READ_WAIT_MS); timer.unref?.() })
   try {
-    const got = await Promise.race([(o.read ?? readWatchNotes)(o.root, o.walnutId).catch((err: unknown) => ({ failed: err instanceof Error ? err.message : String(err) })), late])
+    const got = await Promise.race([(o.read ?? readWatchNotes)(o.root, o.walnutId, now()).catch((err: unknown) => ({ failed: err instanceof Error ? err.message : String(err) })), late])
     const readAt = now()
     if (got === 'late') return { readAt, keeps: false, watch: null, stale: true, unread: `the witness notes here did not read within ${READ_WAIT_MS / 1000} s` }
     if ('failed' in got) return { readAt, keeps: false, watch: null, stale: true, unread: got.failed }
     if (got.walnuts) return { readAt, keeps: true, watch: null, stale: true, unread: `it keeps witnesses of ${got.walnuts} Walnuts and cannot tell which one is yours` }
-    return { readAt, keeps: got.keeps, watch: got.watch, stale: !got.watch || readAt - got.watch.at > WATCH_NOTE_STALE_MS }
+    const w = got.watch
+    return { readAt, keeps: got.keeps, watch: w, stale: !w || readAt - w.at > WATCH_NOTE_STALE_MS || w.at - readAt > WATCH_NOTE_AHEAD_MS }
   } finally { clearTimeout(timer) }
 }

@@ -15,6 +15,7 @@
  *   request_get, open_items, the caller (`/me`, which every write op resolving its own task reads)
  *   walnut_status, the instance; trigger_list (the triggers this host runs, follower.triggers)
  *   op_result, transfer_get, task_dir, the start check: this server's own records
+ *   the Hosts page's main Walnut: the standby watch's notes at this machine's witness (leader-hosts.ts)
  * Search, notes, memory, skills, the inbox, the org, folders and every setting are not here: the
  * leader keeps them (no_copy). tests/replica/copyless-reads.test.ts holds every away read op to it.
  *
@@ -40,6 +41,9 @@ const SLICE_READS: readonly RegExp[] = [
   /^\/api\/v1\/(?:status|instance)$/,
   /^\/api\/(?:v1\/)?routines$/,
   /^\/api\/v1\/(?:op-calls|transfers)\/[^/]+$/,
+  // The Hosts page's main Walnut (routes/leader-hosts.ts): it reads this machine's witness root, never a store, and
+  // answers the row's own needs_leader with the experiment off.
+  /^\/api\/leader-hosts$/,
 ]
 
 /** What the slice holds, by id (core/unstored-rows.ts sliceHolds). */

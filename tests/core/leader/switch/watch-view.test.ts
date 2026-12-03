@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { awayFacts, readWatchNotes, WATCH_NOTE_STALE_MS } from '../../../../src/core/leader/switch/watch-view.js'
+import { awayFacts, readWatchNotes, WATCH_NOTE_AHEAD_MS, WATCH_NOTE_STALE_MS } from '../../../../src/core/leader/switch/watch-view.js'
 import { WATCH_NOTE_EVERY_MS } from '../../../../src/core/leader/switch/watch-note.js'
 import { WATCH_NOTE_ID } from '../../../../src/core/leader/switch/witness-wire.js'
 
@@ -77,6 +77,18 @@ describe('awayFacts', () => {
     expect(await at(WATCH_NOTE_STALE_MS + 1)).toMatchObject({ keeps: true, stale: true, watch: { at: T } })
     // No note at all is never fresh.
     expect(await awayFacts({ root: path.join(root, 'none'), walnutId: WALNUT, now: () => T })).toMatchObject({ keeps: false, stale: true, watch: null })
+  })
+
+  it('a note dated ahead of this clock past WATCH_NOTE_AHEAD_MS is never fresh, and never the newest beside one on a right clock', async () => {
+    witness('w1', [note(T + WATCH_NOTE_AHEAD_MS + 30 * 60_000, { machine: 'fast-clock' })])
+    const at = (ms: number) => awayFacts({ root, walnutId: WALNUT, now: () => T + ms })
+    expect(await at(0)).toMatchObject({ stale: true, watch: { machine: 'fast-clock' } })
+    // A second standby's note on a right clock wins, and is fresh.
+    witness('w2', [note(T - 60_000, { machine: 'right-clock' })])
+    expect(await at(0)).toMatchObject({ stale: false, watch: { machine: 'right-clock' } })
+    // Ahead by the bound or less is fresh.
+    witness('w3', [note(T + WATCH_NOTE_AHEAD_MS, { machine: 'a-little-ahead' })])
+    expect(await at(0)).toMatchObject({ stale: false, watch: { machine: 'a-little-ahead' } })
   })
 
   it('a read that fails or does not end in time answers unread, with no note', async () => {

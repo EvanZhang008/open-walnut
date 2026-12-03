@@ -522,10 +522,13 @@ describe('the standby\'s watch', () => {
     reads = 0
     const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
     // The record runs out (its hold, a few seconds): the note says so, and the takeover is off.
-    await until('the note to say the leader is gone', () => { states.add(watch.status().state); return watchNote('w1')?.gone === true }, 20_000, () => ({ status: watch.status(), note: watchNote('w1') }))
+    await until('every witness\'s note to say the leader is gone', () => { states.add(watch.status().state); return ['w1', 'w2', 'w3'].every((w) => watchNote(w)?.gone === true) }, 20_000, () => ({ status: watch.status(), note: watchNote('w1') }))
     await moreRounds(4)
     states.add(watch.status().state)
     watch.stop()
+    // A note write in flight at the stop lands (it is never awaited by the round): wait for the files to settle.
+    let last = ''
+    await until('the notes to settle', () => { const now = JSON.stringify(['w1', 'w2', 'w3'].map(watchNote)); const same = now === last; last = now; return same }, 10_000)
     expect([...states]).toEqual(['off'])
     expect(watch.status().why).toMatch(/takeover is off/)
     expect(reads).toBeGreaterThanOrEqual(4)
@@ -541,6 +544,20 @@ describe('the standby\'s watch', () => {
     expect(fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.startsWith('takeover-')) : []).toEqual([])
     expect(readTakeovers(home('machine-a'))).toEqual([])
     expect(fs.existsSync(switchFolder(home('machine-a')))).toBe(false)
+  }, 30_000)
+
+  it('a watch the leader\'s config does not name (another machine id) neither reads nor leaves a note', async () => {
+    fs.writeFileSync(path.join(home('machine-b'), 'auth.json'), JSON.stringify({ devices: [], instanceId: '0123456789abcdef0123456789abcdef' }))
+    await leaderCopied(false)
+    await crashedLeader('machine-b')
+    const f = path.join(root, 'z.id'); fs.writeFileSync(f, 'machine-z\n')
+    reads = 0
+    const watch = startTakeoverWatch({ standbyDir: standby('machine-a'), env: { WALNUT_MACHINE_ID_FILE: f }, everyMs: 250, now: fast, read, start: async () => ({ ok: true }) })!
+    await rounds(watch, 4)
+    watch.stop()
+    expect(watch.status().state).toBe('off')
+    expect(reads).toBe(0)
+    for (const w of settings.witnesses) expect(fs.existsSync(path.join(w.dir, NOTES_FILE))).toBe(false)
   }, 30_000)
 
   it('with the experiment off in the leader\'s data it neither reads nor leaves a note', async () => {

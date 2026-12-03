@@ -321,9 +321,12 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   const set = (s: Omit<TakeoverWatchStatus, 'at'>) => { status = { ...s, at: new Date().toISOString() } }
   /** stop() ends the clock; a round already running checks this before it writes or starts anything. */
   const live = () => !stopped
-  // What this round read (for its note), and whether it read only for the note (the takeover off).
+  // What this round read (for its note), whether it read only for the note (the takeover off), and whether the leader's
+  // config names this machine and this standby folder (a watch it does not name leaves no note: another watch of this
+  // machine may be the one it names, and its note is the one under this machine's name).
   let seen: WatchSeen | null = null
   let takeoverOff = false
+  let placed = true
   const noter = o.noter ?? createWatchNoter({
     me, log, live,
     access: async () => (await import('./switch-notes.js')).notesAccessOf(copyHomeOf(standbyDir), env),
@@ -333,6 +336,7 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   const round = async (): Promise<number> => {
     seen = null
     takeoverOff = false
+    placed = true
     // A home another machine took over: what it wrote after the copy that machine started from is saved apart once
     // that copy's record reached this standby's copy (takeover-tail.ts), whatever the setting says now.
     if (o.home && readMarker(o.home)?.takeover) await captureTails({ home: o.home, standbyDir, me, log, live })
@@ -348,11 +352,19 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
     const settings = copyCfg.flag ? copyCfg.settings : null
     const t = settings?.takeover
     const every = Math.max(250, Math.min(o.everyMs ?? DEFAULT_EVERY_MS, t ? Math.floor(t.afterMs / 4) : DEFAULT_EVERY_MS))
+    // Whether the leader's config names this machine, with this folder as its standby_dir (why not, when it does not).
+    const misplaced = (s: LeaderSwitchSettings): string | null => {
+      const target = machineById(s, me)
+      if (!target) return `this machine (${me}) is not one of leader_switch.machines in the leader's config`
+      if (path.resolve(target.standbyDir) !== standbyDir) return `the leader's config names ${target.standbyDir} as this machine's standby_dir, not ${standbyDir}`
+      return null
+    }
     if (!settings || !t) {
       gone = null
       set({ state: 'off', why: 'leader_switch.takeover is off in the leader\'s config (as the standby copy has it)' })
+      placed = !!settings && misplaced(settings) === null
       // The experiment on and the takeover off: one read a round, only for the note (read only; nothing counted or begun).
-      if (settings && live()) {
+      if (settings && placed && live()) {
         takeoverOff = true
         try {
           const reading = await (o.read ?? reader.readForTakeover)(settings, me, await copyWalnutId(standbyDir))
@@ -361,9 +373,9 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
       }
       return o.everyMs ?? OFF_EVERY_MS
     }
-    const target = machineById(settings, me)
-    if (!target) { gone = null; set({ state: 'off', why: `this machine (${me}) is not one of leader_switch.machines in the leader's config` }); return every }
-    if (path.resolve(target.standbyDir) !== standbyDir) { gone = null; set({ state: 'off', why: `the leader's config names ${target.standbyDir} as this machine's standby_dir, not ${standbyDir}` }); return every }
+    const notHere = misplaced(settings)
+    if (notHere) { gone = null; placed = false; set({ state: 'off', why: notHere }); return every }
+    const target = machineById(settings, me)!
     // A watch stopped while this round ran reads nothing more (the read opens a client the stop closed).
     if (!live()) return 0
     // As the Walnut whose copy this is: a machine with no home of it has no id of its own.
@@ -423,7 +435,7 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
         .then((next) => {
           running = null
           // The round's verdict, for a phone where the leader is away; never awaited, never part of the judgement.
-          try { noter.leave(status, seen, takeoverOff) } catch { /* a note is never the watch's business */ }
+          try { if (placed) noter.leave(status, seen, takeoverOff) } catch { /* a note is never the watch's business */ }
           schedule(next > 0 ? Math.max(250, next - (Date.now() - began)) : next)
         })
       running = ran

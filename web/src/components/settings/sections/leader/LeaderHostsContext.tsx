@@ -36,8 +36,8 @@ export interface LeaderHostsValue {
   setupOpen: string | null;
   /** Open a host's setup; from its Details, the Details close (the panel takes their place under the row). */
   openSetup: (host: string | null, o?: { fromDetails?: boolean }) => void;
-  /** Read the page's facts again now. */
-  refresh: () => Promise<void>;
+  /** Read the page's facts again now: false when the read failed (the facts shown are the last ones). */
+  refresh: () => Promise<boolean>;
   /** This page's reads fail since then (the server stopped for a switch, or the link is down); null while they answer. */
   failedSince: number | null;
   /** The ended switch whose view was closed (it shows again only for a new switch). */
@@ -81,15 +81,17 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   // "This Mac" or "This computer" follows the platform the server names.
   const platform = useServerPlatform();
 
-  const read = useLeanCallback(async () => {
+  const read = useLeanCallback(async (): Promise<boolean> => {
     try {
       const f = await fetchLeaderHosts();
       if (alive.current) { setFacts(f); setFailedSince(null); }
+      return true;
     } catch (err) {
       const status = (err as { status?: number })?.status;
       if (status === 404 && alive.current) setGone(true);
       else if (alive.current) setFailedSince((t) => t ?? Date.now());
       log.debug('leader-hosts', 'read failed', { error: err instanceof Error ? err.message : String(err), status: status ?? null });
+      return false;
     }
   }, []);
 
@@ -163,14 +165,14 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
 }
 
 /** The page's leader facts, or null outside Remote Hosts (or before its first read). */
+export function useLeaderHosts(): LeaderHostsValue | null {
+  return useContext(Ctx);
+}
+
 /**
  * The page holds a follower's answer while the main Walnut is away (the cloud companion's, api/leader-hosts.ts
  * `away`): it reads only, so Add host and every row's action and menu are not drawn (design section 11).
  */
 export function useLeaderAway(): boolean {
   return !!useLeaderHosts()?.facts?.away;
-}
-
-export function useLeaderHosts(): LeaderHostsValue | null {
-  return useContext(Ctx);
 }

@@ -70,9 +70,10 @@ export function awayLine(f: LeaderHostsFacts, n: Names, now = Date.now()): AwayL
   if (short(w) || !w.leader) return cantVerify(a, n, now);
   const source = `as of ${clock(w.at)}, from ${standbyWatch}`;
   if (!w.gone) {
-    // The witnesses still name a live leader: only this server cannot reach it.
+    // The witnesses still name a live leader: only this page cannot read it (it is away from this server, or this
+    // server did not carry the read to it: routes/leader-hosts.ts).
     const runs = leader ? `Your main Walnut runs on ${leader}` : 'Your main Walnut still leads';
-    return { word: 'Not reached', tone: 'muted', action: 'check-again', help: null, text: `${runs}, ${source}. This server cannot reach it right now.` };
+    return { word: 'Not reached', tone: 'muted', action: 'check-again', help: null, text: `${runs}, ${source}. This page cannot read it directly right now.` };
   }
   const head = `No leader confirmed ${source}: ${leaderOwn} permission ran out`;
   if (w.state === 'off') return { word: 'No leader', tone: 'error', action: 'check-again', help: null, text: `${head}; the automatic takeover is off.` };

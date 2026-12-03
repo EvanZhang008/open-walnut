@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createWatchNoter, TAKEOVER_OFF_WHY, watchNoteOf, WATCH_NOTE_EVERY_MS, type WatchSeen } from '../../../../src/core/leader/switch/watch-note.js'
+import { COUNT_EVERY_MS, createWatchNoter, OFF_HERE_WHY, TAKEOVER_OFF_WHY, watchNoteOf, WATCH_NOTE_EVERY_MS, type WatchSeen } from '../../../../src/core/leader/switch/watch-note.js'
 import { parseSwitchNote, WATCH_NOTE_ID, WATCH_NOTE_STEPS, WATCH_WHY_MAX, NOTE_WHY_MAX, type SwitchNote } from '../../../../src/core/leader/switch/witness-wire.js'
 import { forgetLocalWitnesses, serveSwitchNote, setUpLocalWitnesses, NOTES_FILE } from '../../../../src/core/leader/switch/local-witnesses.js'
 import type { NotesAccess } from '../../../../src/core/leader/switch/switch-notes.js'
@@ -34,6 +34,15 @@ describe('watchNoteOf', () => {
   it('with the takeover off it says so as an observation: state off, its own reason, the leader and the answers, no count', () => {
     const n = watchNoteOf('machine-a', status('off', { why: 'leader_switch.takeover is off', goneForMs: 5 }), seen(true), true)
     expect(n).toEqual({ switchId: WATCH_NOTE_ID, machine: 'machine-a', step: 'off', why: TAKEOVER_OFF_WHY, leader: 'machine-b', gone: true, answered: 3, of: 3, needed: 2 })
+  })
+
+  it('carries no folder of this machine: an off in fixed words, any path in a reason cut', () => {
+    const misplaced = watchNoteOf('machine-a', status('off', { why: 'the leader\'s config names /Users/someone/walnut/standby as this machine\'s standby_dir, not /srv/standby' }), null, false)
+    expect(misplaced.why).toBe(OFF_HERE_WHY)
+    const given = watchNoteOf('machine-a', status('given-up', { why: 'the copy at /var/lib/walnut/standby/copy moved, and ~/x/y too; a person decides' }), seen(true), false)
+    expect(given.why).toBe('the copy at <a folder> moved, and <a folder> too; a person decides')
+    expect(watchNoteOf('machine-a', status('watching', { why: 'machine machine-b still holds the write permission: record 4 and/or 5' }), seen(false), false).why)
+      .toBe('machine machine-b still holds the write permission: record 4 and/or 5')
   })
 
   it('a reason past the watch\'s bound is cut to it, and every note it makes parses at a witness', () => {
@@ -72,6 +81,7 @@ describe('parseSwitchNote with watch notes', () => {
 })
 
 describe('createWatchNoter', () => {
+  const THREE = { ...ACCESS, places: [{ id: 'w1', dir: '/w1' }, { id: 'w2', dir: '/w2' }, { id: 'w3', dir: '/w3' }] } as NotesAccess
   function noter(o: { took?: number | (() => Promise<number>); access?: NotesAccess | null; live?: () => boolean } = {}) {
     let t = 0
     const writes: Array<Omit<SwitchNote, 'at'>> = []
@@ -101,6 +111,38 @@ describe('createWatchNoter', () => {
     n.leave(status('gone', { goneForMs: 12_000 }), seen(true), false); await settle(n)
     expect(writes).toHaveLength(3)
     expect(writes[2]).toMatchObject({ step: 'gone', goneForMs: 12_000 })
+  })
+
+  it('a write some witness did not take is tried once more at the next round, then not before the next change or turn', async () => {
+    let took = 2
+    const { n, writes, at } = noter({ access: THREE, took: () => Promise.resolve(took) })
+    n.leave(status('gone'), seen(true), false); await settle(n)
+    n.leave(status('gone'), seen(true), false); await settle(n)
+    n.leave(status('gone'), seen(true), false); await settle(n)
+    expect(writes).toHaveLength(2)
+    // The turn: written, and once more after it when a witness still did not take it.
+    at(WATCH_NOTE_EVERY_MS)
+    n.leave(status('gone'), seen(true), false); await settle(n)
+    n.leave(status('gone'), seen(true), false); await settle(n)
+    expect(writes).toHaveLength(4)
+    // All took it: no retry.
+    took = 3
+    n.leave(status('started'), seen(true), false); await settle(n)
+    n.leave(status('started'), seen(true), false); await settle(n)
+    expect(writes).toHaveLength(5)
+  })
+
+  it('a change of the answer count alone is left at most every COUNT_EVERY_MS', async () => {
+    const { n, writes, at } = noter()
+    n.leave(status('watching'), seen(false, 3, 3), false); await settle(n)
+    n.leave(status('watching'), seen(false, 2, 3), false); await settle(n)
+    expect(writes).toHaveLength(1)
+    at(COUNT_EVERY_MS)
+    n.leave(status('watching'), seen(false, 2, 3), false); await settle(n)
+    expect(writes.map((w) => w.answered)).toEqual([3, 2])
+    // Any other change goes at once.
+    n.leave(status('gone'), seen(true, 2, 3), false); await settle(n)
+    expect(writes).toHaveLength(3)
   })
 
   it('one write at a time: a round that ends while the last note is still on its way leaves none', async () => {

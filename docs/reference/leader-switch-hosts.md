@@ -251,9 +251,11 @@ answers as before (`{ on: false }`).
   witness it reaches by ways a and b, as a switch note under the reserved id `watch` (`witness-wire.ts`
   `WATCH_NOTE_ID`): its state, the machine the witnesses name, whether that machine's permission ran out at a
   majority, how long the watch has counted it gone, how many witnesses answered of how many. Never a key, the config
-  or anything of the home. On a change, else every 5 minutes; one write at a time, never awaited by the round; a note
-  no witness took is said once in the log and tried again only at the next change or turn. Nothing while the copy's
-  config has the experiment off. With the experiment on and `leader_switch.takeover` off the watch still reads every
+  or anything of the home: an `off` says so in fixed words, any path in a reason is cut, and a watch the leader's
+  config does not name (this machine, this standby folder) neither reads nor leaves a note. On a change, else every 5
+  minutes, a change of the answer count alone at most every 30 s; one write at a time, never awaited by the round; a
+  write some witness did not take is tried once more at the next round; one no witness took is said once in the log.
+  Nothing while the copy's config has the experiment off. With the experiment on and `leader_switch.takeover` off the watch still reads every
   60 s, only for the note: read only (no proposal, grant or renew), nothing counted, its state stays `off`, and the note
   says "the automatic takeover is off". A witness takes the watch's fields only under that id, and under it only a
   watch's state, so no switch job writes as the watch; every switch reads its own id's notes only. An older witness
@@ -264,16 +266,21 @@ answers as before (`{ on: false }`).
   the follower answers `{ on: true, canAct: false, away }`: the newest watch note at its witness root, of its Walnut
   only (a host replica's `WALNUT_WALNUT_ID`; the companion, whose own id is not the leader's, reads the one Walnut whose
   witnesses it keeps, and with several's reads none and cannot verify), read within 2 s, and whether it is stale (past 13 minutes: two
-  unchanged turns of the watch, one 60 s round, and two minutes for the two clocks). Off, a host replica answers the
+  unchanged turns of the watch, one 60 s round, and two minutes for the two clocks; a note dated more than two minutes
+  ahead of this server's clock is stale too, and never the newest beside one on a right clock). A host that keeps no
+  copy (`WALNUT_COPIES=none`) answers it the same way (`copyless-reads.ts`); a host's own calls keep the row's
+  `needs_leader` (`localAway`). Off, a host replica answers the
   row's own 503 `needs_leader` (`fleet_needs_mac`), byte for byte the dispatcher's (`dispatch.ts sendNeedsLeader`).
   Its other routes stay `needs-leader`.
 - **The line** (`away-model.ts`): "No leader" only from a fresh reading of a majority whose leader's permission ran
   out, said as the watch's reading with its time ("No leader confirmed as of 10:02 AM, from cloud-box's standby watch:
   home-mac's permission ran out; the automatic takeover is off."). "Not reached" when the witnesses still name a live
-  leader, "Switching" once the takeover started, else "Can't verify the leader" with the time of the last reading. A
+  leader ("This page cannot read it directly right now": the leader is away from this server, or this server did not
+  carry the read, e.g. `cloud_bridge.backup_leader: false` on the Mac), "Switching" once the takeover started, else
+  "Can't verify the leader" with the time of the last reading. A
   machine id (32 hex, what a setup from this page writes) names no one: the line says "the standby" and "your main
-  Walnut". The one key is Check again ("No newer reading yet" when the same reading comes back). Read only: no row key,
-  no Add host.
+  Walnut". The one key is Check again ("No newer reading yet" when the same reading comes back, "Could not read again"
+  when the read failed). Read only: no row key, no Add host.
 - **Taken over** (`hosts-view.ts takenOverOf`): on the new leader's own page, after an automatic takeover made it lead
   and while that is the last change of leader (a week at most): "This Mac took over from cloud-box at 10:04 AM.
   Changes after 10:02 AM may be missing." with View recovery details (Settings > Walnut Health).

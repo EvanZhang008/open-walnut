@@ -174,8 +174,9 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   { method: 'GET', pattern: '/api/leader', away: 'needs-leader', why: 'fleet_needs_mac' },
   //   which machine is the main Walnut, its standby copy and the witnesses, and a readiness check (routes/leader-hosts.ts)
   // Away, the page's facts from the standby watch's notes at this server's witness (routes/leader-hosts.ts, watch-view.ts),
-  // with the experiment switchable_leader on; off, the route answers this row's needs_leader as before.
-  { method: 'GET', pattern: '/api/leader-hosts', away: 'read' },
+  // with the experiment switchable_leader on; off, the route answers this row's needs_leader as before. This host's own
+  // calls (never forwarded, dispatch.ts) keep the row's needs_leader as before: an agent here asks the leader itself.
+  { method: 'GET', pattern: '/api/leader-hosts', away: 'read', localAway: 'needs-leader', why: 'fleet_needs_mac' },
   { method: 'GET', pattern: '/api/leader-hosts/*', away: 'needs-leader', why: 'fleet_needs_mac' },
   { method: 'WRITE', pattern: '/api/leader-hosts/*', away: 'needs-leader', why: 'fleet_needs_mac' },
   //   every host's connect state (this replica has no ssh pool: every host would read idle),

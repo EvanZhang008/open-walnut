@@ -80,12 +80,21 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
   }
 }
 
-/** The automatic takeover that made this home the leader, as the page says it (hosts-view.ts takenOverOf). */
+/**
+ * The automatic takeover that made this home the leader, as the page says it (hosts-view.ts takenOverOf): only the last
+ * change of leader's record is read, and only when it made this machine lead.
+ */
 async function takenOver(machine: string | null, now: number): Promise<import('../../core/leader/switch/hosts-view.js').TakenOverFacts | null> {
-  const [{ takenOverOf }, { readHistory }, { readTakeovers }] = await Promise.all([
+  const [{ takenOverOf }, { readHistory }, { takeoverDir }, fsp, path] = await Promise.all([
     import('../../core/leader/switch/hosts-view.js'), import('../../core/leader/switch/records.js'), import('../../core/leader/switch/takeover-job.js'),
+    import('node:fs/promises'), import('node:path'),
   ])
-  return takenOverOf({ history: readHistory(WALNUT_HOME), takeovers: readTakeovers(WALNUT_HOME), machine, now })
+  const history = readHistory(WALNUT_HOME)
+  const last = history.at(-1)
+  if (!last || !machine || last.to !== machine) return null
+  const record = await fsp.readFile(path.join(takeoverDir(WALNUT_HOME, last.switchId), 'takeover.json'), 'utf8')
+    .then((t) => JSON.parse(t) as import('../../core/leader/switch/takeover-job.js').TakeoverRecord, () => null)
+  return takenOverOf({ history, takeovers: record?.v === 1 && record.id === last.switchId ? [record] : [], machine, now })
 }
 
 /**

@@ -34,7 +34,7 @@ describe('awayLine', () => {
   })
 
   it('a leader the witnesses still name reads Not reached; a takeover under way reads Switching, with or without its leader', () => {
-    expect(line(away(watch({ state: 'watching', gone: false })))).toMatchObject({ word: 'Not reached', tone: 'muted', text: `Your main Walnut runs on home-mac, as of ${clock(AT)}, from cloud-box's standby watch. This server cannot reach it right now.` })
+    expect(line(away(watch({ state: 'watching', gone: false })))).toMatchObject({ word: 'Not reached', tone: 'muted', text: `Your main Walnut runs on home-mac, as of ${clock(AT)}, from cloud-box's standby watch. This page cannot read it directly right now.` })
     expect(line(away(watch({ state: 'started' }))).text).toBe(`As of ${clock(AT)}, cloud-box's standby watch says it is taking over from home-mac.`)
     const bare: AwayWatch = { machine: 'cloud-box', state: 'started', at: AT }
     expect(line(away(bare))).toMatchObject({ word: 'Switching', text: `As of ${clock(AT)}, cloud-box's standby watch says it is taking over.` })
