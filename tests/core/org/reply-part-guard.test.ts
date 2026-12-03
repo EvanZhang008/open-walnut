@@ -67,7 +67,44 @@ function wordsSet(): string[] {
   return [...out]
 }
 
+/**
+ * Each place in the line modules that writes a card's description (`reply:` in a patch), however the
+ * line's field it comes from is named (a summary, a part, since, the words of a close), by `file fn`,
+ * with the rule it goes through (review round 1, S7: the first guard saw only `progress`).
+ */
+const DESCRIPTIONS: Record<string, string> = {
+  'src/core/org/reply-card-decision.ts needsPatch': 'a decision line: an older-rule line\'s summary, else its part marked as the reply (the part from partWords\' caller, or the turn\'s words: reply-card-earlier.ts), else the decisions',
+  'src/core/org/reply-card-decision.ts applyCloseCard': 'a close on his words: only an older-rule line\'s own summary; the words above a close are the chat about it, never its description',
+  'src/core/org/reply-card-decision.ts openNewDecision': 'the new decision takes the patch needsPatch made; the one it leaves takes since="..." (what you did about his message), the line\'s own words for it',
+  'src/core/sessions/status-thread-line.ts linePatch': 'a status line\'s words: a part as it is, any other through lineWords',
+  'src/core/sessions/status-thread-line.ts lineSummary': 'a status line\'s words as the summary (the switch off), or composed above a result',
+  'src/core/sessions/status-thread-line.ts planThreadWrites': 'a status answer\'s lines after statusLineWords: a part marked as the reply, a close\'s words, any other through lineSummary',
+}
+
+/** Every `reply:` written into a patch in the line modules, by `file fn` (option bags such as `{ reply: true }` and a turn's input are not descriptions). */
+function descriptionsSet(): string[] {
+  const out = new Set<string>()
+  for (const file of lineModules()) {
+    const src = read(file)
+    // A key of an object (after `{` or `,`): never the word in a sentence ("the card lines of your reply:").
+    for (const m of src.matchAll(/(?<=[{,]\s*)reply\s*:(?!\s*string\b)\s*([^,}\n]+)/g)) {
+      const lineStart = src.lastIndexOf('\n', m.index!) + 1
+      const text = src.slice(lineStart, src.indexOf('\n', m.index!))
+      if (/^\s*(\*|\/\/)/.test(text)) continue
+      if (/^(?:true|false|undefined|replyIsCard\w*(?:\(\))?|input\.|input\.settledOnly)/.test(m[1].trim())) continue
+      out.add(`${file} ${fnAt(src, m.index!)}`)
+    }
+  }
+  return [...out]
+}
+
 describe('class guard: a line\'s words become a description only through the reply-part rule', () => {
+  it('every place a line module writes a description is named, and none named is gone', () => {
+    const found = descriptionsSet()
+    expect(found.filter((k) => !DESCRIPTIONS[k]), 'a new description written from a line: send it through reply-part.ts and name it here').toEqual([])
+    expect(Object.keys(DESCRIPTIONS).filter((k) => !found.includes(k)), 'named, and no longer there').toEqual([])
+  })
+
   it('every place a line\'s words go into a line is named, and none named is gone', () => {
     const found = wordsSet()
     expect(found.length).toBeGreaterThan(3)
