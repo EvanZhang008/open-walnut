@@ -92,11 +92,11 @@ describe('every answer filed under a message goes through the rule that keeps a 
     const model = code('src/core/org/threads-model.ts')
     expect(model).toMatch(/const over = !was \? false : was\.part \? !!was\.interim && \(!!a\.part \|\| !!opts\.replace\) : !!opts\.replace \|\| !!a\.part;/)
     // A summary that answers the thread goes under the holding answers only, through the rule.
-    expect(model).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(answerHolds\(m\) \? fileAnswer\(m, said, \{ replace: true \}\) : m\)\);/)
+    expect(model).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(holdingAnswer\(m\) \? fileAnswer\(m, said, \{ replace: true \}\) : m\)\);/)
     // The answered check reads a holding answer as still waiting, and never goes over a real part.
-    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| answerHolds\(m\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
+    expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| holdingAnswer\(m\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
     // The turn's end files a part under the messages a holding part answered too.
-    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && answerHolds\(m\)\)/)
+    expect(code('src/core/org/reply-part-answers.ts')).toMatch(/now\.has\(m\.id\) \|\| \(m\.via !== 'letter' && holdingAnswer\(m\)\)/)
     expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.m\.answer, /)
   })
 

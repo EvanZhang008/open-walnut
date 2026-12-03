@@ -51,7 +51,7 @@ import { readTurnMarker } from '../../lib/turn-end-marker.js';
 import { quotedEvidence, verdictWord } from './judge-line.js';
 import { inReplyTurn, ownQuestionOf, type ReplyTurn } from './thread-question.js';
 import { titledForAll } from './thread-one-reply.js';
-import { answerHolds, answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { holdingAnswer, answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { readsWhatCameBefore, snoozedNow } from './thread-view.js';
 import { ackHoldsResult } from './thread-known.js';
 import { answerMayAttach } from './thread-answer-off.js';
@@ -358,7 +358,7 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   const followed = (a: ThreadAnswer) => t.messages.some((x) => x.at > a.at && x.at < answer.at && !questions.has(x.id));
   // Never under a message the node took this reply off (thread-answer-off.ts), nor over a reply's real
   // part; one whose part only held the work still waits for its answer (threads-model.ts fileAnswer).
-  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || answerHolds(m) || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
+  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || holdingAnswer(m) || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
   if (!ids.length) return null;
   const judged: ThreadAnswer = { ...answer, judged: true };
   const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true }).file;

@@ -1795,9 +1795,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   else if (HIDDEN_STATES.has(cur.state) && next.reply !== undefined && next.reply !== cur.reply) next.state = 'answered';
   // A summary that answers the thread (answered or needs, new words) goes under his messages a holding
   // part answered (fileAnswer); a line's part is filed by its own turn (reply-part-answers.ts).
-  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(answerHolds)) {
+  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some(holdingAnswer)) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
-    next.messages = next.messages.map((m) => (answerHolds(m) ? fileAnswer(m, said, { replace: true }) : m));
+    next.messages = next.messages.map((m) => (holdingAnswer(m) ? fileAnswer(m, said, { replace: true }) : m));
   }
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
   if (opts.line && patch.line_done === true) next.doneAt = at;
@@ -2404,7 +2404,7 @@ export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: 
 }
 
 /** A message whose answer only held the work (ThreadAnswer.interim): it still waits for its answer. Pure. */
-export function answerHolds(m: Pick<ThreadMessage, 'answer'>): boolean {
+export function holdingAnswer(m: Pick<ThreadMessage, 'answer'>): boolean {
   return !!m.answer?.part && !!m.answer.interim;
 }
 

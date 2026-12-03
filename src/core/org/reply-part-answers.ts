@@ -26,7 +26,7 @@
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
-import { answerHolds, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
+import { holdingAnswer, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow } from './reply-card-decision.js';
 
@@ -54,7 +54,7 @@ export function partAnswers(
     if (!text || !t || t.closed || t.movedTo) continue;
     // His messages this turn answered, and every earlier one whose answer only held the work: one exchange.
     const now = new Set(turnMessages(t, turn, (m) => saw(t, m)).map((m) => m.id));
-    const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && answerHolds(m))).map((m) => m.id);
+    const messages = t.messages.filter((m) => now.has(m.id) || (m.via !== 'letter' && holdingAnswer(m))).map((m) => m.id);
     if (!messages.length) continue;
     done.add(t.id);
     const kept = text.slice(0, cutEnd(text, REPLY_PART_MAX));
