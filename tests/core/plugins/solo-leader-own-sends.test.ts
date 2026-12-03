@@ -172,6 +172,7 @@ describe('as before', () => {
 const DIRECT_BEGINS: Record<string, string> = {
   'src/core/plugins/outward-send.ts': 'withOutwardSend itself: on a solo leader it counts in leaderSendCounter, the routes\' own counter',
   'src/core/cron/timer.ts': 'a routine\'s fire, the leader\'s own work: no plugin placed on another machine makes it',
+  'src/core/cron/trigger-apply.ts': 'a trigger\'s fire, the leader\'s own work (a daemon\'s fire delivered into a task): no plugin placed on another machine makes it',
   'src/integrations/mail/sends.ts': 'a mail send keeps one op id on every machine (pluginSendOpId), counted by the permit; on a solo leader the machine runs mail with its own data (replica/plugin-backends.ts own mode starts empty, carryPluginData is only for the machine that led before), so the leader holds no row of a mail sent there',
 }
 
