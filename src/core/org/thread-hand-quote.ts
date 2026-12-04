@@ -7,8 +7,8 @@
  * server's brake: a hand-off that names no thread but QUOTES a whole message of his, still waiting
  * on one of the caller's threads, lists the task on that thread at the send and marks it
  * (OrgThread.handQuoted); after the caller's turn, once its own reply's lines (or, with none for
- * the thread, the turn's answered check) are written, the thread is handed on as if it had been named (thread-handoff-run.ts handOne, the named path) when the
- * turn left it to the task (quoteSettleDecision), and stays listed otherwise
+ * the thread, the turn's answered check) are written, the thread is handed on as if it had been
+ * named (thread-handoff-run.ts handOne, the named path) when the turn left it to the task (quoteSettleDecision), and stays listed otherwise
  * (thread-hand-quote-settle.ts). Nothing moves before the caller's own reply is read: a lead that
  * answers him itself and quotes him to a helper keeps its answer, and words sent to two tasks list both.
  *
@@ -26,11 +26,18 @@ import { experimentCache } from '../experimental-cache.js';
 import { widthUnits } from '../../lib/thread-latest.js';
 import { hisOwnMessage, isInterim } from './thread-answer-facts.js';
 import { awaitingMessages } from './thread-handoff.js';
+import { eachQuestionOn } from './thread-question.js';
 import type { HandQuoteMark, OrgThread, ThreadMessage } from './threads-model.js';
 
 const flag = experimentCache('threads_hand_quoted');
-/** The experiment, read from the config now (the hand-off runs in a route). */
-export const handQuotedOn = flag.on;
+/**
+ * The experiment, read from the config now (the hand-off runs in a route): in effect only with
+ * threads_each_question on too. Its answered check (thread-answered-check.ts) is what keeps a thread
+ * whose sender answered him in plain words with no card line; without it such a thread would move.
+ */
+export async function handQuotedOn(): Promise<boolean> {
+  return (await flag.on()) && (await eachQuestionOn());
+}
 
 /**
  * A message of his narrower than this never takes a thread (a wide character counts 2: CJK, kana,

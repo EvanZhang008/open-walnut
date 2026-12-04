@@ -212,6 +212,9 @@ describe('work handed on with no thread named still puts the task on his card (t
     const ended = card.slice(at(card, 'export function turnEndedWith(', 'turnEndedWith'))
     expect(at(ended, 'settleQuotedAtTurnEnd(', 'the turn end settles')).toBeGreaterThan(at(ended, 'await applyReplyCards(', 'the lines are written first'))
     expect(code(read('src/core/org/thread-follow.ts'))).toContain('.settleStaleQuoted(')
+    // One reader of the switch, and it needs threads_each_question too (its answered check keeps a plain answer).
+    expect(code(read('src/core/org/thread-hand-quote.ts'))).toMatch(/return \(await flag\.on\(\)\) && \(await eachQuestionOn\(\)\);/)
+    expect(callersOf('experimentCache').filter((f) => read(f).includes("experimentCache('threads_hand_quoted')"))).toEqual(['src/core/org/thread-hand-quote.ts'])
     // The switch first: with it off, a turn end reads no thread file for this rule.
     const settleSrc = code(read('src/core/org/thread-hand-quote-settle.ts'))
     const body = settleSrc.slice(at(settleSrc, 'async function settle(', 'the settle'))

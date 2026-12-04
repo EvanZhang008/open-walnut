@@ -66,14 +66,17 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
     for (const { thread, marks: all } of taken) {
       const old = all.filter((m) => expired(m, nowMs));
       // One row per thread whose mark aged out: it stays listed, nothing moves by it.
-      if (old.length) log.task.info('org threads: quoted hand-off mark expired', { taskId, thread: thread.id, quotedTo: [...new Set(old.map((m) => m.task))], byQuote: true });
+      if (old.length) {
+        log.task.info('org threads: quoted hand-off mark expired', { taskId, thread: thread.id, quotedTo: [...new Set(old.map((m) => m.task))], byQuote: true });
+      }
       const marks = all.filter((m) => !expired(m, nowMs));
       if (!marks.length) continue;
       const d = quoteSettleDecision(thread, marks);
       const target = d.move ? p.byId.get(d.task) : undefined;
       const out: HandOffResult = { moved: [], linked: [] };
       if (d.move && target) {
-        await handOne({ from, target, p, to: follow.handOffTo(from, target, p), writer: `task:${from.id}`, oneId, named: true, tellFrom: true }, thread, out);
+        const to = follow.handOffTo(from, target, p);
+        await handOne({ from, target, p, to, writer: `task:${from.id}`, oneId, named: true, tellFrom: true }, thread, out);
         n += out.moved.length;
       }
       // One row per thread settled: ids and the reason only, never his words.
@@ -123,7 +126,8 @@ export async function settleStaleQuoted(nowMs: number): Promise<number> {
   if (!(await handQuotedOn())) return 0;
   const store = await import('./threads-store.js');
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
-  const stale = (m: HandQuoteMark): boolean => expired(m, nowMs) || (nowMs - Date.parse(m.at) >= QUOTE_SETTLE_AFTER_MS && !(m.sid && sessionRunner.isTurnRunning(m.sid)));
+  const inTurn = (m: HandQuoteMark): boolean => !!m.sid && sessionRunner.isTurnRunning(m.sid);
+  const stale = (m: HandQuoteMark): boolean => expired(m, nowMs) || (nowMs - Date.parse(m.at) >= QUOTE_SETTLE_AFTER_MS && !inTurn(m));
   let n = 0;
   for (const node of await store.listThreadNodes()) {
     const file = await store.readThreads(node);

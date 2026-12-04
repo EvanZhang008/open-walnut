@@ -10,7 +10,7 @@
  *                "Sweep the orchard shed" (Threads on)
  *   Walnut VP  - "Book the cider press" (another lead's team), "Label the cider bottles" (Threads on)
  *
- *   1. off: today's guess, and the turn end changes nothing;
+ *   1. off: today's guess, and the turn end changes nothing; on with "each question" off: the same;
  *   2. the production order: his burst opens two threads, the lead quotes both to one task, its reply
  *      gives holding lines: both are on the task after the turn end, gone from the lead; a second turn
  *      end moves nothing more;
@@ -51,6 +51,8 @@ import { fileThreadMessage, readThreads, setThreadAnswers, threadTaskIds } from 
 import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
 import { handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff.js'
 import { oneIdNow } from '../../src/core/org/thread-one-id.js'
+import { eachQuestionNow } from '../../src/core/org/thread-question.js'
+import { handQuotedOn } from '../../src/core/org/thread-hand-quote.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { QUOTE_MARK_MAX_MS, QUOTE_SETTLE_AFTER_MS } from '../../src/core/org/thread-hand-quote-settle.js'
@@ -101,9 +103,10 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
 
-async function flags(quoted: boolean): Promise<void> {
-  expect((await api('PUT', '/api/config', { experimental: { threads_one_id: true, threads_hand_quoted: quoted, threads_reply_tag: true, threads_kept_by_walnut: true } })).status).toBe(200)
-  await vi.waitFor(() => { expect(oneIdNow()).toBe(true); expect(replyTagNow()).toBe(true); expect(threadsKeptNow()).toBe(true) }, { timeout: 30_000, interval: 100 })
+/** `each`: threads_each_question, which the experiment needs (its answered check keeps a plain-words answer). */
+async function flags(quoted: boolean, each = true): Promise<void> {
+  expect((await api('PUT', '/api/config', { experimental: { threads_one_id: true, threads_hand_quoted: quoted, threads_each_question: each, threads_reply_tag: true, threads_kept_by_walnut: true } })).status).toBe(200)
+  await vi.waitFor(() => { expect(oneIdNow()).toBe(true); expect(replyTagNow()).toBe(true); expect(threadsKeptNow()).toBe(true); expect(eachQuestionNow()).toBe(each) }, { timeout: 30_000, interval: 100 })
 }
 
 /** His message in a lead's chat, filed on its Threads as Walnut files what he types. */
@@ -200,6 +203,21 @@ describe('switch off', () => {
     await vi.waitFor(async () => { expect((await on(filed.id)).state).toBe('working') }, { timeout: 30_000, interval: 200 })
     expect(await copiesOf(filed.id)).toEqual({ open: [vp.taskId], closed: [] })
     await answerAll()
+  }, 60_000)
+
+  it('on, with "each question" off: exactly as the switch off (no answered check could keep a plain answer)', async () => {
+    await flags(true, false)
+    expect(await handQuotedOn()).toBe(false)
+    const filed = await hisWords('Please wax the cider barrels before the frost.', walnut)
+    const sent = await send(bottles.taskId, 'He asked: "Please wax the cider barrels before the frost." It is yours.', walnut)
+    expect(sent.status).toBe(202)
+    expect(sent.json.thread_handoff).toEqual({ moved: [], linked: [{ id: filed.id, title: filed.title, guessed: { was: [] } }] })
+    expect((await on(filed.id, walnut)).handQuoted).toBeUndefined()
+    expect((queued.get(bottles.sid) ?? []).find((m) => m.includes('wax the cider barrels'))).not.toContain('This work is')
+    turnEnds(walnut, `Passed to the bottles task.\n\n${working(filed.id)}`)
+    await vi.waitFor(async () => { expect((await on(filed.id, walnut)).state).toBe('working') }, { timeout: 30_000, interval: 200 })
+    expect(await copiesOf(filed.id)).toEqual({ open: [walnut.taskId], closed: [] })
+    await answerAll(walnut)
   }, 60_000)
 })
 

@@ -305,7 +305,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_hand_quoted',
     name: 'Work handed on with your words takes their thread',
-    description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named (with "One thread across a hand-off" on, to a task of its team that keeps Threads under the same id). A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits. "Every experiment on" does not turn this on: it moves your cards, and its effect is measured alone, so it keeps its own switch.',
+    description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named (with "One thread across a hand-off" on, to a task of its team that keeps Threads under the same id). It needs "Each question is its own thread" on and does nothing without it. A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits. "Every experiment on" does not turn this on: it moves your cards, and its effect is measured alone, so it keeps its own switch.',
     summary: 'Work a lead hands on quoting your waiting message takes that message\'s thread with it, as if the thread was named.',
     default: false,
     ownSwitchOnly: true,
