@@ -33,6 +33,7 @@ import type { ReplicaWrite } from './dispatch.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
 import type { TierBody } from './away-reads.js'
 import { applyVoiceReply } from '../core/sessions/voice-reply.js'
+import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
 import { PIN_TIER_POLICY, migrateFocusTier } from '../core/types.js'
 
 /** The built-in Focus tiers (task-v1.ts BUILTIN_TIERS): a tier write names one of them or a custom tier. */
@@ -167,7 +168,8 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     if (message === undefined || !message.trim()) return refusalAnswer('bad_request', 'text must be a non-empty string')
     // A voice-mode send asks for a spoken answer, as on the Mac (session-send-v1.ts).
     const words = b.voice === true ? applyVoiceReply(message.trim()) : message
-    return port.send(w, sid, words, typeof b.messageId === 'string' ? b.messageId : undefined)
+    const threadId = followUpThreadOf(b.threadId)
+    return port.send(w, sid, words, typeof b.messageId === 'string' ? b.messageId : undefined, threadId ? { threadId } : undefined)
   }
   const permission: Handler = async (req, w, _actor, p) => {
     const sid = p.id!

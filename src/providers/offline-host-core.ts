@@ -228,7 +228,12 @@ export type OfflineRecord =
    */
   | { seq: number; at: number; online?: true; kind: 'row'; row: OfflineRequestRow; score?: OfflineReplyScore }
   | { seq: number; at: number; online?: true; kind: 'settle'; requestId: string; status: 'replied'; score?: OfflineReplyScore }
-  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string }
+  /**
+   * A person's message while no server leads (`fromSessionId` ''): `words` as the session got them and
+   * the `threadId` a Follow up named, so the server files them in the node's Threads when it drains
+   * (org/delivered-send-filing.ts). An older server reads the record without them.
+   */
+  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string }
   /**
    * `base`: the copy's updated_at for that task when the write was queued (the server's clock).
    * `trigger`: for a trigger created, paused, resumed or deleted here, the trigger as this host
@@ -255,7 +260,8 @@ export type OfflineRecord =
    * server claimed (deliverTrigger). The server's record still says stopped:
    * it looks at the session again and takes the running CLI back.
    */
-  | { seq: number; at: number; online?: true; kind: 'resume'; sid: string; taskId?: string; messageId: string }
+  /** `words`/`threadId`: a person's message that resumed it (as on `delivery`). */
+  | { seq: number; at: number; online?: true; kind: 'resume'; sid: string; taskId?: string; messageId: string; words?: string; threadId?: string }
 
 /**
  * Journal v2 kinds (offline-journal-core.ts). New names on purpose: an old Mac's drain
@@ -3740,7 +3746,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    */
   /** A person's message being delivered now, by home, session and message id (a retry waits for it). */
   const humanInFlight = new Map<string, Promise<GatewayResult>>()
-  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown): Promise<GatewayResult> {
+  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, thread?: unknown): Promise<GatewayResult> {
     try {
       if (!slices.get(home)) return fail('not_found', 'this host holds no copy for that Walnut')
       if (!sessionOf(home, sid)) return fail('not_found', 'no session of that Walnut with that id on this host')
@@ -3748,6 +3754,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // host server alone, host-server/alone-api.ts): its Walnut blocks are Walnut's.
       const body = typeof text === 'string' ? text.trim() : ''
       if (!body) return fail('bad_request', 'text must be a non-empty string')
+      // His words and his Follow up's thread ride the record: the server files them in its Threads.
+      const heard = { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread } : {}) }
       // An ACP session is never resumed here as a CLI: the server's ACP worker delivers it.
       if (sessionOf(home, sid)?.acp) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
       if (!liveHere(home, sid)) {
@@ -3760,7 +3768,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const taskId = sessionOf(home, sid)?.taskId ?? ''
         const resumed = await resumeWithTaskRouting(home, sid, body, mid, taskId, true)
         if (!resumed.ok) return fail('not_running', `this session is stopped and could not be started again here: ${resumed.reason}`)
-        append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid })
+        append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid, ...heard })
         deps.log('info', 'offline host: a person\'s message resumed a stopped session while no server leads', { home, sid, taskId, messageId: mid })
         return ok({ delivered: true, resumed: true, targetSessionId: sid, messageId: mid })
       }
@@ -3788,7 +3796,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const run = (async (): Promise<GatewayResult> => {
         const delivered = await deliverWithTaskRouting(home, sid, body, mid, { person: true })
         if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
-        append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid })
+        append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard })
         deps.log('info', 'offline host: a person wrote to a session while no server leads', { home, to: sid, messageId: mid })
         return ok({ delivered: true, targetSessionId: sid, messageId: mid })
       })()

@@ -98,6 +98,16 @@ describe('deliverHuman', () => {
     expect(recs[0]).toMatchObject({ kind: 'delivery', fromSessionId: '', toSessionId: LIVE, messageId: 'qm-alone-1' })
   })
 
+  it('keeps his words and his Follow up\'s thread on the record, for the server\'s Threads; a value that is no thread id is not kept', async () => {
+    const h = harness()
+    await h.host.deliverHuman(HOME, LIVE, 'and the roses', 'qm-alone-th1', 'th-0a1b2c3d4e5f')
+    await h.host.deliverHuman(HOME, LIVE, 'plain words', 'qm-alone-th2', 'th-NOT')
+    const recs = h.host.drain(HOME).records
+    expect(recs[0]).toMatchObject({ kind: 'delivery', messageId: 'qm-alone-th1', words: 'and the roses', threadId: 'th-0a1b2c3d4e5f' })
+    expect(recs[1]).toMatchObject({ kind: 'delivery', messageId: 'qm-alone-th2', words: 'plain words' })
+    expect('threadId' in recs[1]).toBe(false)
+  })
+
   it('gives a message id of another shape a fresh one', async () => {
     const h = harness()
     const r = await h.host.deliverHuman(HOME, LIVE, 'hi', 'not an id')

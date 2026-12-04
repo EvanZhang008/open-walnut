@@ -64,7 +64,7 @@ function rig(delivered: string[] = [], opts: { journal?: Partial<OfflineJournalD
   ] })
   const reqLink = async (_cmd: string, params: Record<string, unknown>) => {
     const r = _cmd === 'follower.op' ? host.handleFollower(JHOME, params as never)
-      : _cmd === 'follower.send' ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId)
+      : _cmd === 'follower.send' ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId, params.threadId)
       : { ok: false as const, error: { code: 'not_found', message: 'no such command here' } }
     return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error.message, errorKind: r.error.code, ...(r.error.detail !== undefined ? { detail: r.error.detail } : {}) }
   }
@@ -219,6 +219,20 @@ describe('away routes: what a person\'s write becomes', () => {
     // A list's own order is no away write at all (the table: list_order_needs_mac).
     expect(classify('PATCH', '/api/tasks/reorder')).toMatchObject({ away: 'needs-leader', why: 'list_order_needs_mac' })
     expect(classify('PATCH', '/api/v1/tasks/reorder')).toMatchObject({ away: 'needs-leader', why: 'list_order_needs_mac' })
+  })
+
+  it('a Follow up sent away keeps its words and thread on the delivery record, for the leader\'s Threads', async () => {
+    const delivered: string[] = []
+    const r = rig(delivered)
+    const res = await request(r.app).post(`/api/v1/sessions/${SID_A}/messages`).set(auth).send({ text: 'and the hedge too', threadId: 'th-0a1b2c3d4e5f' })
+    expect(res.status).toBe(202)
+    // A value that is no thread id is ignored, never refused.
+    expect((await request(r.app).post(`/api/v1/sessions/${SID_A}/messages`).set(auth).send({ text: 'odd thread', threadId: 'not-a-thread' })).status).toBe(202)
+    expect(delivered).toEqual(['and the hedge too', 'odd thread'])
+    const [first, second] = r.records().filter((x) => x.kind === 'delivery') as Array<Record<string, unknown>>
+    expect(first).toMatchObject({ words: 'and the hedge too', threadId: 'th-0a1b2c3d4e5f' })
+    expect(second).toMatchObject({ words: 'odd thread' })
+    expect('threadId' in second).toBe(false)
   })
 
   it('a send to this host\'s session goes to the daemon; to a Mac session it needs the Mac; a Board post journals', async () => {

@@ -899,7 +899,7 @@ async function applyTaken(
   const owned = held?.owner ? held : null;
   try {
     if (V1_KINDS.has(record.kind)) {
-      await applyRecord(host, record, batch.baseline, batch.result, batch.unapplied);
+      await applyRecord(host, record, batch.baseline, batch.result, batch.unapplied, batch.offset);
     } else {
       // A v1 record of this task later in the drain (an old Mac led between the two, R25)
       // judges "a newer edit" against the task as it was before this drain wrote to it:
@@ -1046,6 +1046,7 @@ async function applyRecord(
   baseline: Map<string, number>,
   result: HandoverResult,
   unapplied: Unapplied[],
+  offset = 0,
 ): Promise<void> {
   switch (record.kind) {
     case 'row': {
@@ -1063,6 +1064,8 @@ async function applyRecord(
       return;
     }
     case 'delivery': {
+      // A person's message while no server led: his words are filed in the node's Threads now.
+      if (record.fromSessionId === '' && typeof record.words === 'string') await fileHostDelivery(record.toSessionId, record, offset);
       // A delivery the host led with the instruction notice: the session is told.
       if (typeof record.routingTold === 'string') {
         const { noteInstructionNoticeToldByHost } = await import('./sessions/instruction-notice.js');
@@ -1190,6 +1193,8 @@ async function applyRecord(
       return;
     }
     case 'resume': {
+      // A person's message that started it again: filed as a delivery's is.
+      if (typeof record.words === 'string') await fileHostDelivery(record.sid, record, offset);
       // The host started a stopped session again to hand it a trigger fire no
       // server claimed (the fire itself is recorded from the trigger's replay).
       // Our record still says stopped; handover() has the connection look at it.
@@ -1269,6 +1274,15 @@ function v2Scope(record: V2Record): { sessionId?: string; taskId?: string } {
   const sid = actor && actor.kind === 'session' ? actor.sid : undefined;
   const taskId = v2TaskIdOf(record);
   return { ...(sid ? { sessionId: sid } : {}), ...(taskId ? { taskId } : {}) };
+}
+
+/** A person's words a host delivered while no server led, filed in the node's Threads (org/delivered-send-filing.ts). */
+async function fileHostDelivery(sessionId: string, record: { messageId: string; at: number; words?: string; threadId?: string }, offset: number): Promise<void> {
+  const { followUpThreadOf } = await import('./org/thread-follow-up-intent.js');
+  const thread = followUpThreadOf(record.threadId);
+  const { fileDeliveredSend } = await import('./org/delivered-send-filing.js');
+  const out = await fileDeliveredSend({ sessionId, messageId: record.messageId, text: record.words ?? '', at: record.at + offset, ...(thread ? { threadId: thread } : {}) });
+  log.session.info('offline handover: a person\'s message a host delivered is filed in its Threads', { sessionId, messageId: record.messageId, thread: thread ?? null, chars: (record.words ?? '').length, out });
 }
 
 async function taskOfSession(sid: string): Promise<string | undefined> {

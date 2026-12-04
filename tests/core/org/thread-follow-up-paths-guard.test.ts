@@ -89,6 +89,11 @@ type Skip =
   | { journals: true }
   /** Not a person's chat send, or none can name a thread: `why`. */
   | { none: string }
+  /**
+   * The host's daemon records the words (and the thread `passes` hands it) on its journal record,
+   * which the leader files when it drains (offline-host-core.ts deliverHuman, offline-handover.ts).
+   */
+  | { daemon: true; passes: RegExp | null }
   /** Not carried yet: `why` (a follow-up owes it). */
   | { owed: string }
 
@@ -104,8 +109,9 @@ const HOST_CALLS: Record<string, Skip> = {
 }
 const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
   // follower.send: a host replica's own away write, and a host server alone.
-  'src/replica/write-port.ts': { owed: 'the daemon\'s delivery record keeps no words or thread yet' },
-  'src/host-server/alone-api.ts': { owed: 'the daemon\'s delivery record keeps no words or thread yet' },
+  'src/replica/write-port.ts': { daemon: true, passes: /call\('follower\.send', \{[^}]*threadId: opts\.threadId/ },
+  // The host server's own page has no thread cards: its words are filed from the record, by Walnut's pick.
+  'src/host-server/alone-api.ts': { daemon: true, passes: null },
 }
 
 function checkSkips(table: Record<string, Skip>, found: string[], what: string): void {
@@ -113,6 +119,7 @@ function checkSkips(table: Record<string, Skip>, found: string[], what: string):
   expect(Object.keys(table).filter((f) => !found.includes(f)), `listed but no longer calling ${what}: drop them`).toEqual([])
   for (const [file, how] of Object.entries(table)) {
     if ('journals' in how) expect(read(file), `${file} (${what}) journals each delivery`).toMatch(/noteSentWithoutLeader\(/)
+    if ('daemon' in how && how.passes) expect(read(file), `${file} (${what}) hands the daemon the thread`).toMatch(how.passes)
   }
 }
 
@@ -165,6 +172,16 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     checkSkips(DIRECT_CALLS, filesCalling(/\bdeliverDirectToHost\(/).filter((f) => f !== 'src/core/sessions/direct-host-send.ts'), 'deliverDirectToHost')
     checkSkips(HOST_CALLS, filesCalling(/\bsendViaHost\(/).filter((f) => f !== 'src/core/session-channel/companion-host-ops.ts'), 'sendViaHost')
     checkSkips(FOLLOWER_SEND_CALLS, filesCalling(/call\('follower\.send'/), 'follower.send')
+    // The daemon keeps his words and the thread on both records a person's message writes, and the
+    // follower's entry hands it the thread; the leader files both kinds when it drains.
+    const core = read('src/providers/offline-host-core.ts')
+    const human = core.slice(core.indexOf('async function deliverHuman('))
+    expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
+    expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
+    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, cmd\.threadId\)/)
+    const handover = read('src/core/offline-handover.ts')
+    expect(handover).toMatch(/case 'delivery': \{[\s\S]{0,300}fileHostDelivery\(/)
+    expect(handover).toMatch(/case 'resume': \{[\s\S]{0,300}fileHostDelivery\(/)
   })
 
   it('the phone announces the thread before it sends, under the same message id (older daemons drop the frame\'s field)', () => {

@@ -316,6 +316,49 @@ describe('runOfflineHandover', () => {
     expect(delivered.slice(again)).toHaveLength(0)
   })
 
+  it('a person\'s message a host delivered while no server led is filed in the lead\'s Threads, under his Follow up\'s thread', async () => {
+    // offline-host-core.ts deliverHuman keeps his words and the thread on the record; an older host's record has neither.
+    process.env.WALNUT_THREAD_JOIN_SECS = '0'
+    process.env.WALNUT_THREAD_REOPEN_SECS = '0'
+    try {
+      const { ensureProjectLead } = await import('../../src/core/org/org-store.js')
+      const threads = await import('../../src/core/org/threads-store.js')
+      const lead = (await ensureProjectLead('Orchard')).id
+      const S = '0c4a2d11-0005-4005-8005-000000000005'
+      await createSessionRecord(S, lead, 'Orchard', '/work', { host: 'devbox', title: 'Orchard lead' })
+      const opened = await threads.fileThreadMessage(lead, { text: 'Prune the apple trees', via: 'chat', at: new Date(Date.now() - 600_000).toISOString() })
+      await threads.patchThread(lead, opened.thread.id, { state: 'answered', reply: 'Pruned them.' }, `task:${lead}`)
+      const sentAt = Date.now() - 60_000
+      let drained = 0
+      const send = async (cmd: string) => {
+        if (cmd !== 'offline.drain') return { ok: true, remaining: 0 }
+        if (drained++) return { ok: true, records: [] }
+        return { ok: true, records: [
+          { seq: 1, at: sentAt, kind: 'delivery', fromSessionId: '', toSessionId: S, messageId: 'qm-alone-orchard1', words: 'the pears too', threadId: opened.thread.id },
+          { seq: 2, at: sentAt + 1000, kind: 'resume', sid: S, taskId: lead, messageId: 'qm-alone-orchard2', words: 'Order new stakes' },
+          // An older host's record: no words, nothing filed, as before.
+          { seq: 3, at: sentAt + 2000, kind: 'delivery', fromSessionId: '', toSessionId: S, messageId: 'qm-alone-orchard3' },
+        ], more: false }
+      }
+      await runOfflineHandover({ hostKey: 'devbox', send } as never)
+      const list = (await threads.readThreads(lead)).threads
+      const t = list.find((x) => x.id === opened.thread.id)!
+      expect(t.messages.at(-1)).toMatchObject({ via: 'follow-up', text: 'the pears too', at: new Date(sentAt).toISOString() })
+      expect(t.state).toBe('working')
+      expect(list.find((x) => x.messages.some((m) => m.text === 'Order new stakes'))!.messages).toEqual([expect.objectContaining({ via: 'chat' })])
+      expect(list).toHaveLength(2)
+      // Drained again (the Mac crashed before its ack): one message each.
+      drained = 0
+      await runOfflineHandover({ hostKey: 'devbox', send } as never)
+      const again = (await threads.readThreads(lead)).threads
+      expect(again.flatMap((x) => x.messages).filter((m) => m.text === 'the pears too')).toHaveLength(1)
+      expect(again.flatMap((x) => x.messages).filter((m) => m.text === 'Order new stakes')).toHaveLength(1)
+    } finally {
+      delete process.env.WALNUT_THREAD_JOIN_SECS
+      delete process.env.WALNUT_THREAD_REOPEN_SECS
+    }
+  })
+
   it("a host's replayed delivery is the program's by the sender it recorded, complete or not", async () => {
     // core/sessions/plugin-run.ts programRunDelivery: `external` (a job online) is the program's in any
     // program run; no sender ('', follower.send) is the program's in a plugin's run only; a session's is

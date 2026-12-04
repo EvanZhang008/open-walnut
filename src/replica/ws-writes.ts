@@ -21,6 +21,7 @@ import { mintOpId, type ReplicaWrite, type ReplicaWriteResult } from './dispatch
 import { rpcAway } from './ws-rpc-table.js'
 import type { PortAnswer, WritePort } from './write-port.js'
 import { leaderWords } from '../core/replication/needs-leader.js'
+import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
 
 const TRIES = 3
 const TIMEOUT_MS = 5_000
@@ -100,7 +101,8 @@ export function wsWrites(deps: WsWritesDeps): (method: string, payload: unknown,
         if (Array.isArray(p.images) && p.images.length) throw new Error('needs_leader: images_need_mac')
         const text = typeof p.message === 'string' ? p.message : typeof p.text === 'string' ? p.text : ''
         const w = linkWrite(deps, opId)
-        return rpcResult(await deps.port.send(w, sid, text, typeof p.messageId === 'string' ? p.messageId : undefined))
+        const threadId = followUpThreadOf(p.threadId)
+        return rpcResult(await deps.port.send(w, sid, text, typeof p.messageId === 'string' ? p.messageId : undefined, threadId ? { threadId } : undefined))
       })()
     }
     return null

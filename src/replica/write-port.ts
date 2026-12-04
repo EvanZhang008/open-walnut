@@ -258,7 +258,7 @@ export interface WritePort {
    * escaped as the Mac's queue escapes it; `framed`: text already in its sender's envelope
    * (a local call's, away-starts.ts) goes as it is.
    */
-  send(w: ReplicaWrite, sid: string, text: string, messageId?: string, opts?: { framed?: boolean }): Promise<PortAnswer>
+  send(w: ReplicaWrite, sid: string, text: string, messageId?: string, opts?: { framed?: boolean; threadId?: string }): Promise<PortAnswer>
   /** A person's answer to that session's prompt: `follower.permission`. */
   permission(w: ReplicaWrite, sid: string, answer: Record<string, unknown>): Promise<PortAnswer>
   /** A paired device revoked while away: `device_revoke` (applied to this replica's device copy by the caller). */
@@ -441,7 +441,8 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       const body = opts?.framed || typed.startsWith('/') || splitHinted(typed, [voiceReplyBlock()]) ? typed : escapeHintTags(typed)
       // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
       await attachJudgeFirst(sid, 'write-port.send')
-      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId) })
+      // The Follow up's thread rides the daemon's record of it, for the leader's Threads (an older daemon drops it).
+      const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId } : {}) })
       if (r.kind === 'answered') return { answered: true }
       if (r.kind === 'refused') return refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
       log('info', 'replica: a message went to a session on this host while the Mac is away', { sessionId: sid, messageId: r.reply.messageId, opId: w.opId })
