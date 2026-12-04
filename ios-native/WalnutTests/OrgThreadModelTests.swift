@@ -359,11 +359,11 @@ final class OrgThreadModelTests: XCTestCase {
     }
     // MARK: - The groups (server core/org/thread-groups.ts), in the user's own words
 
-    /// The seven groups the server draws by, with the words the web shows: never To read, Known
-    /// or a Done that means closed.
-    func testTheGroupsAreTheServersSevenInHisWords() {
-        XCTAssertEqual(OrgThreadModel.Group.allCases.map(\.rawValue), ["needs", "read", "working", "waiting", "known", "done", "archived"])
-        XCTAssertEqual(OrgThreadModel.Group.allCases.map(\.label), ["Needs you", "Done", "Working", "Waiting", "Acknowledged", "Closed", "Archived"])
+    /// The eight groups the server draws by, with the words the web shows: never To read, Known
+    /// or a Done that means closed (`finished` is the done kind's own Done, OrgThreadDoneKind).
+    func testTheGroupsAreTheServersEightInHisWords() {
+        XCTAssertEqual(OrgThreadModel.Group.allCases.map(\.rawValue), ["needs", "read", "working", "waiting", "known", "finished", "done", "archived"])
+        XCTAssertEqual(OrgThreadModel.Group.allCases.map(\.label), ["Needs you", "Done", "Working", "Waiting", "Acknowledged", "Done", "Closed", "Archived"])
     }
 
     /// The page's default, as the web's (FOR_HIM_GROUPS, FOLDED_GROUPS): Needs you and Done open,
@@ -372,7 +372,7 @@ final class OrgThreadModelTests: XCTestCase {
     func testNeedsYouAndDoneAreOpenAndEveryOtherGroupIsFolded() throws {
         XCTAssertEqual(OrgThreadModel.openGroups, [.needs, .read])
         let folded = OrgThreadRevealModel.Fold.allCases.map(\.group)
-        XCTAssertEqual(folded, [.working, .waiting, .known, .done, .archived])
+        XCTAssertEqual(folded, [.working, .waiting, .known, .finished, .done, .archived])
         XCTAssertEqual(OrgThreadModel.openGroups + folded, OrgThreadModel.Group.allCases, "each group open or folded, once, in order")
         // The open cards go under their head: Needs you first, the rest under Done, each in its own order.
         let open = OrgThreadModel.sections([

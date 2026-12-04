@@ -236,10 +236,12 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     // One main action: an approval's Review; a thread's Acknowledge, only on a card with no choices.
     expect(ask.match(/\.walnut\(\.primary/g)).toHaveLength(1);
     expect(ask).toMatch(/Button\("Review"\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(\.primary, size: \.small\)\)/);
-    expect(card.match(/\.walnut\(\.primary/g)).toHaveLength(1);
-    expect(card).toMatch(/onEdit\(\.acknowledge\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(\.primary, size: \.small/);
+    // The card's own key sends what OrgThreadEntries.cardAck says (the close, or "Acknowledge all · N");
+    // a done thread's (OrgThreadDoneKind) is the quiet one, as on the web: never a second blue key.
+    expect(card.match(/\.walnut\((?:quiet \? \.secondary : )?\.primary/g)).toHaveLength(1);
+    expect(card).toMatch(/onEdit\(cardAck\.edit\)[^\n]*\n\s*\.buttonStyle\(\.walnut\(quiet \? \.secondary : \.primary, size: \.small/);
     // A card in progress or on its way has Follow up alone (OrgThreadTriage.showsAcknowledge, 2026-12-01).
-    expect(card).toMatch(/else if !known && !waitsOnHim && OrgThreadTriage\.showsAcknowledge\(t\) \{/);
+    expect(card).toMatch(/else if !known && !waitsOnHim && OrgThreadTriage\.showsAcknowledge\(t\),\s*let cardAck = OrgThreadEntries\.cardAck\(entries\) \{/);
     expect(card).toMatch(/if waitsOnHim, canFollowUp, !choices\.isEmpty \{/);
     // The tools on the last line are the family's quiet tool.
     // A Menu drawn small grows its own frame to a finger (walnutMenuTouch, WalnutTouchTarget.swift).

@@ -48,6 +48,9 @@ extension OrgThreadModel {
         case .edit(.ackAnswer(let id, let answerAt)):
             // That one answer reads at once, the rest stay; a card with nothing left closes, as the server does.
             return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at, keptForReply: keptForReply)
+        case .edit(.ackAnswers(let seen)):
+            // "Acknowledge all": exactly the entries drawn read at once; a card with nothing left closes.
+            return OrgThreadEntries.afterAckAnswers(t, seen: seen, now: at, keptForReply: keptForReply)
         case .edit(.ackHeld(let id, let answerAt)):
             // Those holding words read, the question still waits: the card goes back with its work.
             return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at, held: true, keptForReply: keptForReply)
@@ -68,6 +71,8 @@ extension OrgThreadModel {
             t.pinned = nil
         case .edit(.reopen):
             t.closed = nil
+            // The server ends the node's done with a reopen (threads-model.ts): the ordinary answered kind again.
+            t.doneAt = nil
             t.updatedAt = at
             t.shown = nil
             t.counted = nil
@@ -90,19 +95,21 @@ extension OrgThreadModel {
     /// on him, a decision or a result unread): its own word where it sent one (`counted`), else, from
     /// an older server or after a change of his the phone made, the phone's rule: in his view and his
     /// to answer or read (needs or answered), or an answer he has not reacted to.
-    static func countedForHim(_ t: OrgThread, shared: Set<String>, now: Date) -> Bool {
+    /// `doneKinds`: the finished kind's switches; with threads_close_settled on a done thread counts for nothing.
+    static func countedForHim(_ t: OrgThread, shared: Set<String>, now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> Bool {
         if t.closed != nil || snoozedNow(t, now: now) { return false }
         if let counted = t.counted { return counted }
-        return inView(t, shared: shared, now: now)
+        if OrgThreadDoneKind.finished(t, doneKinds) { return false }
+        return inView(t, shared: shared, now: now, doneKinds: doneKinds)
     }
 
     /// The counts the server derives into the node's `user_status.threads` from these threads
     /// (thread-groups.ts threadCounts): how many wait on him, how many of those are Needs you, the
     /// watched ones among them, and the thread the row names (the newest waiting on him, else the
     /// newest watch, else the newest counted).
-    static func counts(_ threads: [OrgThread], now: Date) -> WalnutThreadCounts {
+    static func counts(_ threads: [OrgThread], now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> WalnutThreadCounts {
         let shared = sharedAnswers(threads)
-        let lit = threads.filter { countedForHim($0, shared: shared, now: now) }
+        let lit = threads.filter { countedForHim($0, shared: shared, now: now, doneKinds: doneKinds) }
         let needs = lit.filter { $0.state == "needs" }
         let watched = lit.filter(watchedNow).sorted { (watch($0)?.at ?? "") > (watch($1)?.at ?? "") }
         let newest = { (list: [OrgThread]) in list.max { $0.updatedAt < $1.updatedAt } }
@@ -115,9 +122,9 @@ extension OrgThreadModel {
     /// Only a status the server counts Threads into is predicted (an Org node's): `counted` says
     /// so, also for a status a prediction already took every count away from.
     static func status(_ status: WalnutUserStatus?, withThreadsOf list: [OrgThread], counted: Bool,
-                       now: Date) -> WalnutUserStatus? {
+                       now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> WalnutUserStatus? {
         guard var s = status, counted else { return status }
-        let c = counts(list, now: now)
+        let c = counts(list, now: now, doneKinds: doneKinds)
         s.threads = c.shown > 0 ? c : nil
         return s
     }

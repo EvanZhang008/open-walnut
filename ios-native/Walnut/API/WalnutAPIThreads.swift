@@ -156,6 +156,11 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// experiment ack_means_known; server core/org/thread-known.ts). `ackDone`: when nothing held it.
     var ackedAt: String? = nil
     var ackDone: String? = nil
+    /// His Acknowledge read a result (false: it read none); when a status line last moved its state,
+    /// and the summary a line wrote (server thread-view.ts lineWordsSinceAck reads all three).
+    var ackedResult: Bool? = nil
+    var lineState: String? = nil
+    var lineReplyAt: String? = nil
     /// Where it went from Acknowledged: `to` "working", "waiting" or "closed", `by` "node" (the AI)
     /// or "walnut" (the rule, after 10 minutes), and why. Absent: not placed yet, or an older server.
     struct AckPlaced: Codable, Equatable { let to: String; let by: String; let at: String; var why: String? = nil }
@@ -169,6 +174,9 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// Pending triage (`OrgThreadTriage`). When the agent last wrote its summary.
     var forNow: String? = nil
     var replyAt: String? = nil
+    /// The node's status line said done on his own request (server thread-done-kind.ts): finished,
+    /// nothing for him to look at, while no word came since (`OrgThreadDoneKind.doneKind`).
+    var doneAt: String? = nil
     /// A merged record: the thread it was merged into, and when (server thread-merged-record.ts).
     struct MergedInto: Codable, Equatable { let id: String; let at: String; var title: String? = nil; var by: String? = nil }
     var mergedInto: MergedInto? = nil
@@ -252,6 +260,9 @@ enum OrgThreadEdit: Equatable {
     /// He read the holding words under his message `id` that say more than that someone is on it
     /// (`ack_answers`, one item): only their read mark is written, the question still waits.
     case ackHeld(id: String, at: String)
+    /// "Acknowledge all": exactly the entries the card drew, each his message (`tm-`) or the node's
+    /// own entry ("opener", "description") with its time as drawn (`ack_answers`).
+    case ackAnswers([OrgThreadAckSeen])
 
     var body: [String: AnyEncodable] {
         switch self {
@@ -266,9 +277,22 @@ enum OrgThreadEdit: Equatable {
             if let name { body["branch_name"] = AnyEncodable(name) }
             return body
         case .ackAnswer(let id, let at): return ["ack_answer": AnyEncodable(id), "ack_answer_at": AnyEncodable(at)]
-        case .ackHeld(let id, let at): return ["ack_answers": AnyEncodable([["id": id, "at": at]])]
+        case .ackHeld(let id, let at): return Self.ackAnswersBody([OrgThreadAckSeen(id: id, at: at)])
+        case .ackAnswers(let seen): return Self.ackAnswersBody(seen)
         }
     }
+
+    /// `ack_answers` as the server reads it (core/org/thread-answer-ack.ts parseAckAnswers): each `{ id, at }`.
+    private static func ackAnswersBody(_ seen: [OrgThreadAckSeen]) -> [String: AnyEncodable] {
+        ["ack_answers": AnyEncodable(seen.map { ["id": $0.id, "at": $0.at] })]
+    }
+}
+
+/// One answer he read, as his card drew it (server thread-answer-ack.ts AckSeen): his message it
+/// answers (`tm-...`) or a node entry's kind ("opener", "description"), and its time as drawn.
+struct OrgThreadAckSeen: Equatable {
+    let id: String
+    let at: String
 }
 
 /// A value of any Encodable type, so one dictionary body can mix strings and booleans.

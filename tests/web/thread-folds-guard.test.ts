@@ -74,9 +74,9 @@ describe('every Threads group has its place: open or folded', () => {
     const foldId: Record<string, string> = { done: 'closed' }
     const folds = /enum Fold: String, CaseIterable, Equatable \{\s*case ([a-z, ]+)\n/.exec(read(IOS_FOCUS))
     expect(folds, 'OrgThreadRevealModel.Fold').not.toBeNull()
-    // `finished` (a done thread's own Done, threads_done_group) is the web's only: the phone groups
-    // by the stored state from /api/v1, where a done thread reads answered (its Done).
-    expect(folds![1].split(/,\s*/)).toEqual(FOLDED_GROUPS.filter((g) => g !== 'finished').map((g) => foldId[g] ?? g))
+    // `finished` (a done thread's own Done, threads_done_group) folds on the phone too: it reads the
+    // done kind off the thread (OrgThreadDoneKind.swift) and draws the fold only with the switch on.
+    expect(folds![1].split(/,\s*/)).toEqual(FOLDED_GROUPS.map((g) => foldId[g] ?? g))
     expect(ios).toContain('ForEach(OrgThreadModel.openGroups, id: \\.self)')
     expect(ios).toContain('ForEach(Fold.allCases, id: \\.self)')
     // No row of jump chips over the list either (the web's filter row's twin).

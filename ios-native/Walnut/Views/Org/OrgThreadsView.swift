@@ -51,8 +51,12 @@ struct OrgThreadsView: View {
     /// His kept folds, read from the phone's store until this view took them in (no closed flash).
     private var kept: Set<String> {
         if keptLoaded { return keptFolds }
-        return foldMemoryKey.map { Set(UserDefaults.standard.stringArray(forKey: $0) ?? []) } ?? []
+        return Set(UserDefaults.standard.stringArray(forKey: keptKey) ?? [])
     }
+    /// Where his taps on folds are kept: every fold, for the task, under `foldMemoryKey` (Threads
+    /// only); elsewhere only the finished kind's Done, under the web's `threads.showDone` key.
+    private var keptKey: String { foldMemoryKey ?? OrgThreadDoneKind.foldKey }
+    private func keeps(_ fold: Fold) -> Bool { foldMemoryKey != nil || fold == .finished }
     /// When a merged record leaves Pending triage, the page draws again (`OrgThreadTriage.nextEnd`).
     @State private var triageNow: Date?
     /// The approvals ("<node>/<approval id>") whose thread's fold was opened for them already: a
@@ -87,6 +91,8 @@ struct OrgThreadsView: View {
     /// Threads with parents (experiment threads_layers): a branch's card names its parent in one line.
     private var layersOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.experimentID) }
     private var layersAutoOn: Bool { ServerClientSettings.shared.isOn(OrgThreadLayers.autoExperimentID) }
+    /// The finished kind's switches (threads_close_settled, threads_done_group): its own folded Done, Done reading To review.
+    private var doneKinds: OrgThreadDoneKind.Switches { OrgThreadDoneKind.Switches(ServerClientSettings.shared.isOn) }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private typealias Fold = OrgThreadRevealModel.Fold
@@ -99,17 +105,18 @@ struct OrgThreadsView: View {
         }
     }
 
-    /// A fold as his tap opens and closes it: kept for the task under `foldMemoryKey`.
+    /// A fold as his tap opens and closes it, kept where `keeps` says (`keptKey`). The finished
+    /// kind's Done keeps his tap everywhere, folded at first (the web's `threads.showDone`).
     private func foldBinding(_ fold: Fold) -> Binding<Bool> {
         let key = "\(store.taskId)/\(fold.rawValue)"
         return Binding(
-            get: { openFolds.contains(key) || kept.contains(fold.rawValue) },
+            get: { openFolds.contains(key) || (keeps(fold) && kept.contains(fold.rawValue)) },
             set: { on in
                 if on { openFolds.insert(key) } else { openFolds.remove(key) }
-                guard let memory = foldMemoryKey else { return }
+                guard keeps(fold) else { return }
                 if !keptLoaded { keptFolds = kept; keptLoaded = true }
                 if on { keptFolds.insert(fold.rawValue) } else { keptFolds.remove(fold.rawValue) }
-                UserDefaults.standard.set(keptFolds.sorted(), forKey: memory)
+                UserDefaults.standard.set(keptFolds.sorted(), forKey: keptKey)
             }
         )
     }
@@ -125,14 +132,14 @@ struct OrgThreadsView: View {
             content(now: now)
         }
         .task(id: foldMemoryKey) {
-            if let memory = foldMemoryKey { keptFolds = Set(UserDefaults.standard.stringArray(forKey: memory) ?? []); keptLoaded = true }
+            keptFolds = Set(UserDefaults.standard.stringArray(forKey: keptKey) ?? []); keptLoaded = true
         }
     }
 
     @ViewBuilder
     private func content(now: Date) -> some View {
         let all = store.threads ?? []
-        let sections = OrgThreadModel.sections(all, now: now)
+        let sections = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds)
         let shared = OrgThreadModel.sharedAnswers(all)
         let broughtNone = OrgThreadRevealModel.broughtNone(
             threads: store.threads, sections: sections, serverCount: store.shownCount, nodeCount: nodeShown)
@@ -673,7 +680,7 @@ struct OrgThreadsView: View {
     /// The head of a group always open (Needs you, Done): its name and its count, never a button.
     private func groupHead(_ g: OrgThreadModel.Group, count: Int) -> some View {
         HStack(spacing: 6) {
-            Text(g.label)
+            Text(g.label(doneKinds))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
             Text("\(count)")
@@ -708,7 +715,7 @@ struct OrgThreadsView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Text(f.group.label)
+                    Text(f.group.label(doneKinds))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -753,7 +760,7 @@ struct OrgThreadsView: View {
 
     /// `waiting`: the approvals waiting on cards the folds below hold (`approvalFolds`).
     private func emptyText(_ s: OrgThreadModel.Sections, waiting: Int) -> some View {
-        let quiet = !s.working.isEmpty || !s.waiting.isEmpty || !s.snoozed.isEmpty || !s.known.isEmpty
+        let quiet = !s.working.isEmpty || !s.waiting.isEmpty || !s.snoozed.isEmpty || !s.known.isEmpty || !s.finished.isEmpty
         return VStack(alignment: .leading, spacing: 6) {
             Text(OrgThreadApprovalsModel.emptyTitle(quiet: quiet, waiting: waiting))
                 .font(.headline)
@@ -836,9 +843,11 @@ struct OrgThreadCard: View {
     private var known: Bool { OrgThreadModel.isKnown(t) && !replyAfterAck }
     /// He acknowledged it and a reply came since that he has not read: the server lists it for him
     /// (`group` "read"), and it draws that reply, not the Acknowledged lines.
-    private var replyAfterAck: Bool { OrgThreadModel.isKnown(t) && OrgThreadModel.group(t, inView: inView, now: now) == .read }
+    private var replyAfterAck: Bool { OrgThreadModel.isKnown(t) && OrgThreadModel.group(t, inView: inView, now: now, doneKinds: doneKinds) == .read }
     /// "The reply is the card" is in force (experiment threads_reply_is_card): the card draws each answer whole.
     private var replyIsCard: Bool { OrgThreadEntries.inForce(ServerClientSettings.shared.isOn) }
+    /// The finished kind's switches (`OrgThreadDoneKind`): its group and Done's word.
+    private var doneKinds: OrgThreadDoneKind.Switches { OrgThreadDoneKind.Switches(ServerClientSettings.shared.isOn) }
     /// With it on and the card open: its unread answers each with its own key, and the questions still waiting.
     private var entries: OrgThreadEntries.Body? {
         guard replyIsCard, !closed, !known, t.askedIn == nil else { return nil }
@@ -848,7 +857,7 @@ struct OrgThreadCard: View {
     /// One line under the title saying what is newest (the server's `latest`), with the switch on.
     private var latestLine: String? { replyIsCard ? OrgThreadEntries.latestLine(t) : nil }
     /// His view lists it (the server's `shown`): an answered one reads Done, else Waiting / Snoozed.
-    private var inView: Bool { OrgThreadModel.inView(t, shared: shared, now: now) }
+    private var inView: Bool { OrgThreadModel.inView(t, shared: shared, now: now, doneKinds: doneKinds) }
 
     var body: some View {
         if compact && !expanded && !startsOpen {
@@ -861,7 +870,7 @@ struct OrgThreadCard: View {
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
     private var rowLine: String {
         if snoozed, let sn = t.snoozed { return "Snoozed until \(OrgThreadModel.backAt(sn.until, now: now))" }
-        return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now)) · \(timeAgo)"
+        return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)) · \(timeAgo)"
     }
 
     private var compactRow: some View {
@@ -1147,7 +1156,7 @@ struct OrgThreadCard: View {
 
     private var stateText: some View {
         // A watched thread wears the eye beside its state, in its own group and in Watching.
-        (watched ? Text("\(Image(systemName: "eye.fill")) \(Text(verbatim: OrgThreadTriage.tagLabel(t, inView: inView, now: now)))") : Text(OrgThreadTriage.tagLabel(t, inView: inView, now: now)))
+        (watched ? Text("\(Image(systemName: "eye.fill")) \(Text(verbatim: OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)))") : Text(OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)))
             .font(.caption.weight(.semibold))
             .foregroundStyle(t.state == "needs" && !closed ? Theme.needsText : .secondary)
     }
@@ -1171,7 +1180,7 @@ struct OrgThreadCard: View {
     /// The group's dot, as the web's GROUP_DOT (thread-badge.ts): only Needs you asks for him.
     private var stateColor: Color {
         if closed { return .secondary }
-        var g = OrgThreadModel.group(t, inView: inView, now: now)
+        var g = OrgThreadModel.group(t, inView: inView, now: now, doneKinds: doneKinds)
         // Kept for him for a reply he has not read: the dot of where its work stands, as its word.
         if g == .read, let s = t.stands.flatMap(OrgThreadModel.Group.init(rawValue:)), s == .working || s == .waiting { g = s }
         switch g {
@@ -1313,15 +1322,16 @@ struct OrgThreadCard: View {
                     .disabled(busy)
                     .accessibilityIdentifier("org.thread.reopen")
             }
-        } else if !known && !waitsOnHim && OrgThreadTriage.showsAcknowledge(t) {
-            // Acknowledged already: the AI places it (server thread-known.ts), no second button. A card
-            // still on its way has Follow up alone; a question on holding words, each answer's own key.
-            if entries?.holding.isEmpty != false && OrgThreadTriage.showsAcknowledge(t) {
-                Button { onEdit(.acknowledge) } label: { actionLabel("Acknowledge", fullWidth: wide) }
-                    .buttonStyle(.walnut(.primary, size: .small, fullWidth: wide))
-                    .disabled(busy)
-                    .accessibilityIdentifier("org.thread.ack")
-            }
+        } else if !known && !waitsOnHim && OrgThreadTriage.showsAcknowledge(t),
+                  let cardAck = OrgThreadEntries.cardAck(entries) {
+            // Acknowledged already: the AI places it (server thread-known.ts), no second button; a card on
+            // its way has Follow up alone. Several answers read at once ("Acknowledge all · N"), a held
+            // question keeps the card open; a done thread's key is the quiet one (web OrgThreads.tsx).
+            let quiet = OrgThreadDoneKind.finished(t, doneKinds)
+            Button { onEdit(cardAck.edit) } label: { actionLabel(cardAck.label, fullWidth: wide) }
+                .buttonStyle(.walnut(quiet ? .secondary : .primary, size: .small, fullWidth: wide))
+                .disabled(busy)
+                .accessibilityIdentifier("org.thread.ack")
         }
     }
 

@@ -184,8 +184,9 @@ final class OrgThreadsStore {
             // Once its status carried counts, the server counts this node: a prediction of none
             // left (no `threads` at all) must still be counted up again.
             if row.userStatus?.threads != nil { self.counted = true }
+            // A done thread counts for nothing with threads_close_settled on (OrgThreadDoneKind).
             return OrgThreadModel.status(row.userStatus, withThreadsOf: self.threads ?? [], counted: self.counted,
-                                         now: AppClock.now())
+                                         now: AppClock.now(), doneKinds: OrgThreadDoneKind.Switches(ServerClientSettings.shared.isOn))
         }
     }
 
@@ -462,7 +463,8 @@ final class OrgThreadsStore {
     }
 
     private func tellWhereItWent(_ threadId: String) {
-        if let text = OrgThreadModel.movedNotice(threadId, threads: threads ?? [], now: AppClock.now()) {
+        if let text = OrgThreadModel.movedNotice(threadId, threads: threads ?? [], now: AppClock.now(),
+                                                 doneKinds: OrgThreadDoneKind.Switches(ServerClientSettings.shared.isOn)) {
             notice = Notice(text: text, threadId: threadId)
         }
     }

@@ -74,11 +74,10 @@ describe('every group has its place on each surface, in his words', () => {
 
   it('the phone has the same groups, ids and words', () => {
     const model = read('ios-native/Walnut/Views/Org/OrgThreadModel.swift')
-    // `finished` (a done thread's own group) is the web's only: the phone groups by the stored
-    // state, where a done thread reads answered (tests/web/thread-folds-guard.test.ts).
-    const phone = THREAD_GROUPS.filter((g) => g !== 'finished')
-    expect(model).toContain(`case ${phone.join(', ')}`)
-    for (const g of phone) expect(model, g).toContain(`case .${g}: return "${THREAD_GROUP_LABELS[g]}"`)
+    // Every group, `finished` too: the phone reads a done thread's kind off the thread
+    // (OrgThreadDoneKind.swift) and draws its own Done with the switches on.
+    expect(model).toContain(`case ${THREAD_GROUPS.join(', ')}\n`)
+    for (const g of THREAD_GROUPS) expect(model, g).toContain(`case .${g}: return "${THREAD_GROUP_LABELS[g]}"`)
     // Its folds' ids, in the server's order: tests/web/thread-folds-guard.test.ts.
   })
 })
