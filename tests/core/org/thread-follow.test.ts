@@ -5,6 +5,8 @@
  * are in tests/e2e/thread-follow.test.ts.
  */
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { moveTargetOf, orgNodesAbove, orgPlaces, ownerNodeOf, ownersKey, planThreadFollows, handOffLine, type FollowTask } from '../../../src/core/org/thread-follow.js'
 import { addMovedMessages, emptyThreads, enteredNeeds, fileMessage, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, updateThread, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
 
@@ -85,6 +87,43 @@ describe('which threads move (planThreadFollows)', () => {
     expect(planThreadFollows([{ node: marina, threads: [marked] }], p, { quoteHeld: true })).toEqual([])
     expect(planThreadFollows([{ node: marina, threads: [marked] }], p)).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
     expect(planThreadFollows([{ node: marina, threads: [threadListing(['t1'])] }], p, { quoteHeld: true })).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
+  })
+
+  /**
+   * A thread a quoted hand-off's settle kept on the lead that answered him (`quoteKept`, review
+   * 2026-12-04, C3): each reason the rule moves a lead's thread, enumerated from the source, against
+   * a kept thread. A new reason fails until it is listed with what a kept thread does there.
+   */
+  describe('a thread the quoted settle kept: every reason the rule moves a thread', () => {
+    const REASONS: Record<string, string> = {
+      'handed its project over to': 'the lead itself closed and another VP took its project: the kept thread goes too (its holder is gone)',
+      'its work': 'its listed tasks all work in one other lead\'s team: a kept thread stays, until that work moves on since the keep',
+    }
+    it('the reasons are these, read from the source', () => {
+      const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../../src/core/org/thread-follow.ts'), 'utf8')
+      const body = src.slice(src.indexOf('export function planThreadFollows('), src.indexOf('export function moveEnd('))
+      const pushes = [...body.matchAll(/moves\.push\(\{[\s\S]*?why: ([^\n]*)/g)].map((m) => m[1])
+      expect(pushes).toHaveLength(Object.keys(REASONS).length)
+      expect(pushes.map((w) => Object.keys(REASONS).find((k) => w.includes(k)))).toEqual(Object.keys(REASONS))
+    })
+    const p = (t1: FollowTask) => orgPlaces([main, marina, walnut, t1])
+    const atWalnut = task('t1', { project: 'Walnut' })
+    const kept: OrgThread = { ...threadListing(['t1']), quoteKept: { owners: ownersKey(['t1'], p(atWalnut)), at: at(3) } }
+    it('its work in another lead\'s team: it stays; once that work moves on, it follows; with the switch off it moves as before', () => {
+      expect(planThreadFollows([{ node: marina, threads: [kept] }], p(atWalnut), { quoteHeld: true })).toEqual([])
+      const third: FollowTask = { ...walnut, id: 'lead-third', project: 'Third', org_leads: [] }
+      const later = orgPlaces([main, marina, walnut, third, task('t1', { project: 'Third' })])
+      expect(planThreadFollows([{ node: marina, threads: [kept] }], later, { quoteHeld: true })).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: third.id }) })])
+      expect(planThreadFollows([{ node: marina, threads: [kept] }], p(atWalnut))).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
+    })
+    it('its lead handed its project over: it goes with the others', () => {
+      const oldLead = { ...marina, id: 'lead-old', project: 'Walnut-Idea', phase: 'COMPLETE' } as FollowTask
+      expect(planThreadFollows([{ node: oldLead, threads: [kept] }], orgPlaces([main, oldLead, walnut, atWalnut]), { quoteHeld: true }).map((m) => m.to.id)).toEqual([walnut.id])
+    })
+    it('a move clears it: the copy on the other node keeps no keep', () => {
+      const moved = moveThreadIn(emptyThreads(walnut.id), kept, { task: marina.id, title: 'Marina VP' }, 'agent', at(4))
+      expect(moved.thread.quoteKept).toBeUndefined()
+    })
   })
 
   it('never to a closed lead, never a closed thread', () => {

@@ -22,7 +22,7 @@ import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
   addMovedMessages, carryHisWords, closeAskOf, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
-  type HandQuoteMark,
+  type HandQuoteMark, type QuoteKept,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
@@ -340,6 +340,18 @@ export async function noteHandQuoted(taskId: string, threadId: string, mark: Han
   await mutateThreads(taskId, (cur) => ({
     file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId && !t.closed && !t.movedTo
       ? { ...t, handQuoted: [...(t.handQuoted ?? []).filter((m) => m.task !== mark.task), mark].slice(-HAND_QUOTE_MARKS_MAX) } : t)) },
+    out: undefined,
+  }));
+}
+
+/**
+ * A quoted hand-off's settle kept the thread on this node (OrgThread.quoteKept): the follow rule leaves
+ * it. Quiet: nothing he sees changed.
+ */
+export async function keepQuoted(taskId: string, threadId: string, kept: QuoteKept): Promise<void> {
+  if (isFollower()) return;
+  await mutateThreads(taskId, (cur) => ({
+    file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId && !t.closed && !t.movedTo ? { ...t, quoteKept: kept } : t)) },
     out: undefined,
   }));
 }

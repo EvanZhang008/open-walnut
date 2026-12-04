@@ -22,6 +22,10 @@
  *     older than QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own (dropStaleQuoted): no
  *     check is on record for it, so it moves nothing, and the thread stays listed.
  *
+ * A thread a settle leaves on the sender is kept there (OrgThread.quoteKept): the follow rule does not
+ * take it to the lead of a task it lists, which did not answer him, while that work stays where it
+ * was; a move (a named hand-off, a move by hand, a later quoted hand-off that settles as one) clears it.
+ *
  * A mark lives at most QUOTE_MARK_MAX_MS: an older one is dropped wherever it is read, with one log
  * row, and its thread stays listed. With the switch off nothing is read: a mark left from when it was
  * on stays as it is (unread) and nothing moves.
@@ -69,6 +73,9 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
     if (!from) return 0;
     const oneId = await oneIdOn();
     let n = 0;
+    // A thread the settle leaves on this node keeps there: the follow rule does not take it to the
+    // lead of a task it lists (OrgThread.quoteKept), until that work moves on or a hand-off moves it.
+    const keep = (t: OrgThread) => store.keepQuoted(taskId, t.id, { owners: follow.ownersKey(t.tasks, p), at: new Date(nowMs).toISOString() }).catch(() => {});
     for (const { thread, marks: all } of taken) {
       const old = all.filter((m) => expired(m, nowMs));
       // One row per thread whose mark aged out: it stays listed, nothing moves by it.
@@ -76,7 +83,7 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
         log.task.info('org threads: quoted hand-off mark expired', { taskId, thread: thread.id, quotedTo: [...new Set(old.map((m) => m.task))], byQuote: true });
       }
       const marks = all.filter((m) => !expired(m, nowMs));
-      if (!marks.length) continue;
+      if (!marks.length) { if (!thread.closed && !thread.movedTo) await keep(thread); continue; }
       const decided = quoteSettleDecision(thread, marks);
       // No verdict, no move: a thread no line spoke for goes on only once the check judged it.
       const unjudged = decided.move && !!judged && !judged.has(thread.id) && !(thread.was ?? []).some((id) => judged.has(id));
@@ -89,6 +96,7 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
         await handOne({ from, target, p, to, writer: `task:${from.id}`, oneId, named: true, tellFrom: true, quoted }, thread, out);
         n += out.moved.length;
       }
+      if (!d.move && d.stay !== 'gone') await keep(thread);
       // One row per thread settled: ids and the reason only, never his words.
       log.task.info('org threads: quoted hand-off settled', {
         taskId, thread: thread.id, quotedTo: [...new Set(marks.map((m) => m.task))], byQuote: true,

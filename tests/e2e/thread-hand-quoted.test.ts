@@ -383,13 +383,18 @@ describe('where the named path sends it at the turn end', () => {
     expect(t.state).toBe('answered')
     expect(t.tasks).toEqual([shed.taskId])
     expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
-    // The mark is off: the follow rule reads it as any thread again, and its answer goes wherever it does.
+    // The settle kept it on the lead that answered him: the follow rule leaves it there (review 2026-12-04, C3),
+    // though its one listed task works in the Orchard VP's team.
+    await vi.waitFor(async () => { expect((await on(a.id, walnut)).quoteKept).toBeDefined() }, { timeout: 30_000, interval: 200 })
     await runThreadFollowPass()
-    const open = (await copiesOf(a.id)).open
-    expect(open).toHaveLength(1)
-    const holder = open[0] === walnut.taskId ? walnut : vp
-    expect((await on(a.id, holder)).state).toBe('answered')
-    await answerAll(holder)
+    expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
+    expect((await on(a.id, walnut)).state).toBe('answered')
+    // Something new hands it on: the lead names it for the shed task, and it goes to that task's lead, the keep gone.
+    const named = await api<Sent>('POST', '/messages', { to: shed.taskId, title: 'The press', text: 'The press booking is yours now.', thread: a.id }, walnut.sid)
+    expect(named.status).toBe(202)
+    await vi.waitFor(async () => { expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [walnut.taskId] }) }, { timeout: 30_000, interval: 200 })
+    expect((await on(a.id, vp)).quoteKept).toBeUndefined()
+    await answerAll(vp)
   }, 60_000)
 })
 

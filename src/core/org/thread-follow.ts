@@ -167,7 +167,8 @@ const q = (s: string) => JSON.stringify(s);
  * `quoteHeld` (threads_hand_quoted on): a thread a quoted hand-off marked (OrgThread.handQuoted)
  * is left to its sender's turn end, which decides it as if named (thread-hand-quote-settle.ts):
  * listed by the send, it would otherwise go to the listed task's lead before the sender's reply
- * is read, and the move would drop the mark.
+ * is read, and the move would drop the mark. One that settle kept (OrgThread.quoteKept) stays
+ * too, until its tasks' work moves on since the keep.
  */
 export function planThreadFollows(nodes: ReadonlyArray<{ node: FollowTask; threads: readonly OrgThread[] }>, p: OrgPlaces, opts: { quoteHeld?: boolean } = {}): PlannedMove[] {
   const moves: PlannedMove[] = [];
@@ -181,6 +182,9 @@ export function planThreadFollows(nodes: ReadonlyArray<{ node: FollowTask; threa
         continue;
       }
       if (opts.quoteHeld && t.handQuoted?.length) continue;
+      // Kept by a quoted hand-off's settle (the lead answered him itself, or quoted him to several
+      // tasks): its tasks never pull it to their lead while their work is where it was then.
+      if (opts.quoteHeld && t.quoteKept && !workMovedSince(t.quoteKept.owners, p)) continue;
       const listed = (t.tasks ?? []).map((id) => p.byId.get(id)).filter((x): x is FollowTask => !!x);
       if (!listed.length || listed.some((x) => orgNodesAbove(x, p).has(node.id))) continue;
       const owners = [...new Map(listed.map((x) => ownerNodeOf(x, p)).filter((o): o is FollowTask => !!o).map((o) => [o.id, o] as const)).values()];
