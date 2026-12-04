@@ -235,6 +235,9 @@ describe('ratchet: the runner\'s read positions drop together', () => {
     const attach = src.indexOf('toldPastItsFile(told, streamEvidence, file, healed)')
     expect(attach, 'the attach checks the told line before it picks its floor').toBeGreaterThan(0)
     expect(src.slice(attach, attach + 700)).toContain('forgetToldLines(record.claudeSessionId)')
-    expect(attach).toBeLessThan(src.indexOf('let replay = judgedReplayFloor('))
+    // The floor's pick, however its binding is declared (a rename of the call still fails here).
+    const floor = src.search(/\b(?:const|let) replay = judgedReplayFloor\(/)
+    expect(floor, 'the attach picks its floor with judgedReplayFloor').toBeGreaterThan(0)
+    expect(attach).toBeLessThan(floor)
   })
 })
