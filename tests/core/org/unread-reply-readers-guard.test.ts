@@ -67,6 +67,7 @@ const DECIDING = new Map(SOURCES.filter((f) => DECIDING_CODE.test(f) && f !== FA
 
 /** Readers of the holding fact whose decision is not his sight, each with why. */
 const NOT_SIGHT: Record<string, string> = {
+  'src/core/org/card-face.ts > hisRowsOnCard': 'the card read: the rows of his the card draws (held rows too) are given to the check, which decides nothing of his sight',
   'src/core/org/reply-part-answers.ts > partAnswers': 'the writer: which messages a turn\'s part is filed under',
   'src/core/org/reply-part.ts > turnMessages': 'the writer: the messages a turn answers',
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',
