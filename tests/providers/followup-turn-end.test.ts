@@ -90,12 +90,12 @@ describe('a follow-up turn of the CLI\'s own ends with its words', () => {
     expect(results()).toHaveLength(1)
   })
 
-  it('while the user turn is withheld for a subagent still running: said; the follow-up that completes it sends the result only', () => {
+  it('while the user turn is withheld for a subagent still running: a reply with no card line is not said; the follow-up that completes it sends the result only', () => {
     const s = running()
     feed(s, [init(), started('agent-a', false), started('agent-b', false), said('Two helpers are on it.'), result('Two helpers are on it.')])
     expect(results()).toHaveLength(0)
-    // The user turn's own reply is said at its result, withheld (announceOwnEnd 'withheld').
-    expect(withheldEnds().map((e) => e.data)).toEqual([expect.objectContaining({ result: 'Two helpers are on it.', withheld: true })])
+    // The user turn's own reply holds no card line: its withheld end is not said, and the turn's later ends read it (announceOwnEnd 'withheld').
+    expect(withheldEnds()).toEqual([])
     feed(s, [finished('agent-a'), said(FOLLOWUP), followup(FOLLOWUP)])
     expect(settles().map((e) => e.data.result)).toEqual([FOLLOWUP])
     const LAST = `Both helpers are done: the beds are ready.\n\n${LINE}`
