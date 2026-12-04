@@ -5,7 +5,7 @@
  * on these reads before their lines were written.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { readAttachEvidence, readOnPastTailWindow, createReadOnBudget, judgedReplayFloor, EVIDENCE_TIMEOUT, type AttachEvidenceDeps, type PastTailWindowDeps, type StreamEvidence } from '../../src/providers/attach-evidence.js'
+import { readAttachEvidence, readOnPastTailWindow, createReadOnBudget, ON_DEMAND_ATTACH_EVIDENCE_MS, LEADER_READ_ON_MAX_OPEN, judgedReplayFloor, EVIDENCE_TIMEOUT, type AttachEvidenceDeps, type PastTailWindowDeps, type StreamEvidence } from '../../src/providers/attach-evidence.js'
 
 const record = { claudeSessionId: 'sid-1', host: 'devbox', cwd: '/w', consumedOffset: 42 }
 const fold = { fold: { turnEnded: true }, fileSize: 10 } as unknown as StreamEvidence
@@ -193,7 +193,7 @@ describe('readOnPastTailWindow: a read-on past a tail window with no turn anchor
     const fold = vi.fn(async () => folded)
     const r = await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot }, pastDeps({ fold }))
     expect(r?.evidence).toBe(folded)
-    expect(slot).toHaveBeenCalledWith(3_000_000)
+    expect(slot).toHaveBeenCalledWith(3_000_000, undefined)
     expect(fold).toHaveBeenCalledWith('sid-2', null, file, 100, expect.any(AbortSignal))
     expect(released).not.toHaveBeenCalled()
   })
@@ -217,7 +217,7 @@ describe('readOnPastTailWindow: a read-on past a tail window with no turn anchor
       stopped = () => resolve('fold-cancelled')
       signal.addEventListener('abort', () => { expect(b.released).not.toHaveBeenCalled() })
     }))
-    expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: b.slot, budgetMs: 20 }, pastDeps({ fold: late }))).toBeNull()
+    expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: b.slot, deadlineAt: Date.now() + 20 }, pastDeps({ fold: late }))).toBeNull()
     expect((late.mock.calls[0]![4] as AbortSignal).aborted, 'the late fold is cancelled').toBe(true)
     expect(b.released, 'its slot held while it still reads').not.toHaveBeenCalled()
     stopped()
@@ -225,5 +225,49 @@ describe('readOnPastTailWindow: a read-on past a tail window with no turn anchor
     const fold = vi.fn(async () => folded)
     expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: async () => null }, pastDeps({ fold }))).toBeNull()
     expect(fold).not.toHaveBeenCalled()
+  })
+
+  it('an on-demand attach: the stat, the slot wait and the fold all end at its one deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      const at = <T>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms))
+      const run = (over: Partial<PastTailWindowDeps>, slot: (span: number, deadlineAt?: number) => Promise<(() => void) | null>) => {
+        const start = Date.now()
+        const out = readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot, deadlineAt: start + ON_DEMAND_ATTACH_EVIDENCE_MS }, pastDeps({ now: () => Date.now(), ...over }))
+        return { start, out }
+      }
+      // A slow stat: no slot asked, no fold, done at the deadline.
+      const fold = vi.fn(async () => folded)
+      const slot = vi.fn(async () => (() => {}))
+      const a = run({ stat: () => at(ON_DEMAND_ATTACH_EVIDENCE_MS + 3_000, file), fold }, slot)
+      await vi.advanceTimersByTimeAsync(ON_DEMAND_ATTACH_EVIDENCE_MS)
+      expect(await a.out).toBeNull()
+      expect(slot).not.toHaveBeenCalled()
+      expect(fold).not.toHaveBeenCalled()
+      // A stat of 2 s and a full slot table: the slot waits only what is left, and no fold starts.
+      const full = createReadOnBudget()
+      for (let i = 0; i < LEADER_READ_ON_MAX_OPEN; i++) await full.take(1)
+      const b = run({ stat: () => at(2_000, file), fold }, (span, deadlineAt) => full.take(span, deadlineAt! - Date.now()))
+      let bDone: unknown = 'pending'
+      void b.out.then((v) => { bDone = v })
+      await vi.advanceTimersByTimeAsync(ON_DEMAND_ATTACH_EVIDENCE_MS - 1)
+      expect(bDone, 'still within the one budget').toBe('pending')
+      await vi.advanceTimersByTimeAsync(2)
+      expect(bDone, 'ended at the deadline, not 2 s + a 5 s wait').toBeNull()
+      expect(fold).not.toHaveBeenCalled()
+      // A stat of 1 s, a slot at once and a slow fold: cancelled at the deadline, not 1 s + a fresh 5 s.
+      const released = vi.fn()
+      const slow = vi.fn((_s: string, _h: unknown, _f: unknown, _w: number, signal: AbortSignal) => new Promise<StreamEvidence>((r) => signal.addEventListener('abort', () => r('fold-cancelled'))))
+      const c = run({ stat: () => at(1_000, file), fold: slow }, async () => released)
+      let cDone: unknown = 'pending'
+      void c.out.then((v) => { cDone = v })
+      await vi.advanceTimersByTimeAsync(ON_DEMAND_ATTACH_EVIDENCE_MS - 1)
+      expect(cDone).toBe('pending')
+      await vi.advanceTimersByTimeAsync(2)
+      expect(cDone).toBeNull()
+      expect((slow.mock.calls[0]![4] as AbortSignal).aborted).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(released, 'its slot back once the fold stopped').toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
   })
 })

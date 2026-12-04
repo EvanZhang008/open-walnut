@@ -324,7 +324,7 @@ export function createReadOnBudget(maxOpen = LEADER_READ_ON_MAX_OPEN, defaultWai
   }
 }
 
-/** How long a leader's read-on waits for its fold past a tail window with no anchor (readOnPastTailWindow) on a startup attach. */
+/** How long a leader's read-on waits for its fold past a tail window with no anchor (readOnPastTailWindow) on a startup attach (an on-demand one has its attach's one deadline). */
 export const LEADER_READ_ON_FOLD_MS = 5_000
 
 export interface PastTailWindowDeps {
@@ -358,6 +358,11 @@ const PAST_DEPS: PastTailWindowDeps = {
  * LEADER_READ_ON_MAX_OPEN stretches in flight); a step that never comes back is bounded by the
  * link's own request timeout.
  *
+ * `deadlineAt`: an on-demand attach's one deadline (a send waits on it: ON_DEMAND_ATTACH_EVIDENCE_MS
+ * from the attach's start, the evidence included). The stat, the slot wait and the fold all end
+ * there; the step that runs out names itself in the row. A startup attach has none: its stat waits
+ * as the evidence's read does, and its fold LEADER_READ_ON_FOLD_MS.
+ *
  * Null: today's attach, and one row says why. Nothing after the watermark (it is at the file's end:
  * an idle session) is an info row; every other refusal skipped something and is a warn, the stretch
  * over the cap with its span.
@@ -365,7 +370,7 @@ const PAST_DEPS: PastTailWindowDeps = {
 export async function readOnPastTailWindow(
   record: Pick<SessionRecord, 'claudeSessionId' | 'host' | 'streamEpoch'>,
   watermark: number,
-  opts: { maxBytes: number; slot: (span: number) => Promise<(() => void) | null>; budgetMs?: number },
+  opts: { maxBytes: number; slot: (span: number, deadlineAt?: number) => Promise<(() => void) | null>; deadlineAt?: number },
   deps: PastTailWindowDeps = PAST_DEPS,
 ): Promise<{ evidence: Exclude<StreamEvidence, string>; release: () => void } | null> {
   const sessionId = record.claudeSessionId
@@ -376,7 +381,10 @@ export async function readOnPastTailWindow(
     })
     return null
   }
-  const file = await deps.stat(sessionId, host).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+  const statRead = Promise.resolve().then(() => deps.stat(sessionId, host)).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+  const stat = await until(statRead, opts.deadlineAt, deps.now)
+  if (!stat.done) return skip('stat-timeout', { onDemand: true })
+  const file = stat.value
   if (typeof file === 'string') return skip('stat', { error: file })
   if (watermark === file.size) {
     log.session.info('attachToExisting: nothing after the watermark to read on from', { sessionId, floor: watermark, fileSize: file.size })
@@ -393,15 +401,15 @@ export async function readOnPastTailWindow(
     })
     return null
   }
-  const release = await opts.slot(span)
+  const release = await opts.slot(span, opts.deadlineAt)
   if (!release) return null // readOnSlot logged it
   const cancel = new AbortController()
   const read = Promise.resolve().then(() => deps.fold(sessionId, host, file, watermark, cancel.signal)).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
-  const r = await until(read, deps.now() + (opts.budgetMs ?? LEADER_READ_ON_FOLD_MS), deps.now)
+  const r = await until(read, opts.deadlineAt ?? deps.now() + LEADER_READ_ON_FOLD_MS, deps.now)
   if (!r.done) {
     cancel.abort()
     void read.then(release)
-    return skip('fold-timeout', { span, waitedMs: opts.budgetMs ?? LEADER_READ_ON_FOLD_MS })
+    return skip('fold-timeout', { span, ...(opts.deadlineAt !== undefined ? { onDemand: true } : { waitedMs: LEADER_READ_ON_FOLD_MS }) })
   }
   if (typeof r.value === 'string') {
     release()

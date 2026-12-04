@@ -75,14 +75,20 @@ let openCatchUps = 0
  * at once; one more waits its turn for a while (attach-evidence.ts createReadOnBudget).
  */
 const readOnBudget = createReadOnBudget()
-/** A slot for one more read-on of `span` bytes, or null with one log row (the attach is then today's). */
-async function readOnSlot(sessionId: string | null, span: number): Promise<(() => void) | null> {
+/**
+ * A slot for one more read-on of `span` bytes, or null with one log row (the attach is then today's).
+ * `deadlineAt`: an on-demand attach's one deadline (ON_DEMAND_ATTACH_EVIDENCE_MS from its start):
+ * the wait ends there, never later than LEADER_READ_ON_WAIT_MS.
+ */
+async function readOnSlot(sessionId: string | null, span: number, deadlineAt?: number): Promise<(() => void) | null> {
+  const waitMs = deadlineAt === undefined ? LEADER_READ_ON_WAIT_MS : Math.max(0, Math.min(LEADER_READ_ON_WAIT_MS, deadlineAt - Date.now()))
   const waiting = readOnBudget.reading >= LEADER_READ_ON_MAX_OPEN
-  if (waiting) log.session.info('attachToExisting: a read-on waits for one of the open ones to end', { sessionId, span, reading: readOnBudget.reading, waiting: readOnBudget.waiting })
-  const release = await readOnBudget.take(span)
+  if (waiting) log.session.info('attachToExisting: a read-on waits for one of the open ones to end', { sessionId, span, reading: readOnBudget.reading, waiting: readOnBudget.waiting, waitMs })
+  const release = await readOnBudget.take(span, waitMs)
   if (!release) {
     log.session.warn('attachToExisting: no read-on slot came back in time: future lines only, as before', {
-      sessionId, span, reading: readOnBudget.reading, maxOpen: LEADER_READ_ON_MAX_OPEN, bytesOpen: readOnBudget.bytes, waitedMs: LEADER_READ_ON_WAIT_MS,
+      sessionId, span, reading: readOnBudget.reading, maxOpen: LEADER_READ_ON_MAX_OPEN, bytesOpen: readOnBudget.bytes, waitedMs: waitMs,
+      ...(deadlineAt !== undefined ? { step: 'slot', onDemand: true } : {}),
     })
   }
   return release
@@ -4342,6 +4348,9 @@ export class ClaudeCodeSession {
     // waiting on an on-demand attach gives them one short budget, after which the
     // attach goes on as if the host had not answered.
     const costSeeded = !!record.pid && record.costWatermarkPid === record.pid
+    // An on-demand attach (a send waits on it) has one deadline for every optional host step before
+    // it attaches: the evidence, and a read-on's stat, slot wait and fold (ON_DEMAND_ATTACH_EVIDENCE_MS).
+    const attachDeadlineAt = opts?.evidenceBudgetMs !== undefined ? Date.now() + opts.evidenceBudgetMs : undefined
     const evidence = await readAttachEvidence(record, {
       needCost: !costSeeded,
       ...(opts?.evidenceBudgetMs !== undefined ? { budgetMs: opts.evidenceBudgetMs } : {}),
@@ -4423,8 +4432,8 @@ export class ClaudeCodeSession {
     if (leaderReadsOn && streamEvidence === 'tail-window-exhausted') {
       const past = await readOnPastTailWindow(record, session._consumedOffset, {
         maxBytes: LEADER_READ_ON_MAX_BYTES,
-        slot: (span) => readOnSlot(record.claudeSessionId, span),
-        ...(opts?.evidenceBudgetMs !== undefined ? { budgetMs: opts.evidenceBudgetMs } : {}),
+        slot: (span, deadlineAt) => readOnSlot(record.claudeSessionId, span, deadlineAt),
+        ...(attachDeadlineAt !== undefined ? { deadlineAt: attachDeadlineAt } : {}),
       })
       if (past) { streamEvidence = past.evidence; readOnHeld = past.release }
     }
@@ -4484,7 +4493,7 @@ export class ClaudeCodeSession {
     // A fold past the tail window took its slot already, and gives it back when no read-on follows.
     if (!replay) readOnHeld?.()
     const slot = replay && leaderReadsOn && typeof streamEvidence !== 'string'
-      ? readOnHeld ?? await readOnSlot(record.claudeSessionId, streamEvidence.fileSize - replay.floor) : undefined
+      ? readOnHeld ?? await readOnSlot(record.claudeSessionId, streamEvidence.fileSize - replay.floor, attachDeadlineAt) : undefined
     if (slot === null) replay = null
     const judgedFloor = replay?.floor ?? null
     // No fold of the stream to read on from (a read that failed or timed out): future lines only, as
