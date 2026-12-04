@@ -209,6 +209,7 @@ import { initQuiet, keepQuietThroughShutdown, releaseUnclaimedPluginHolds, stopQ
 import { hooksRouter } from './routes/hooks.js'
 import { addNotification as addFeedNotification, upsertNotification as upsertFeedNotification, resolvePermissionNotification, recoverNotifications, expireOwnCardsOfUnloadedPlugins, dismissedConditionKeys } from '../core/notifications/store.js'
 import { createRecoveryTransitionTracker } from '../core/notifications/recovery-transition.js'
+import { createSessionErrorCards } from '../core/notifications/session-error-cards.js'
 import { humanizeErrorNotification } from '../core/notifications/humanize.js'
 import type { NeedsYou } from '../core/notifications/audience.js'
 import { withOriginNote } from '../core/notifications/origin.js'
@@ -501,7 +502,13 @@ async function writeRecovery(keys: string[], asOf: number, attempt: number): Pro
  * session, and the entry is dropped again on the recovery edge (`forget`) — so
  * this can't grow into a per-session-id leak over a long-running server.
  */
-const sessionErrorTracker = createRecoveryTransitionTracker()
+const sessionErrorCards = createSessionErrorCards({
+  taskOfSession: async (sid) => {
+    const { getSessionByClaudeId } = await import('../core/session-tracker.js')
+    return (await getSessionByClaudeId(sid))?.taskId ?? null
+  },
+  publishRecovery: (keys) => publishRecovery(keys),
+})
 
 /**
  * Fires publishRecovery(['git']) on the failing→healthy edge of the auto-commit
@@ -540,59 +547,22 @@ function observeLocalDaemonReady(): void {
   if (localDaemonTracker.observe(LOCAL_DAEMON_RECOVERY_KEY, false)) void publishRecovery([LOCAL_DAEMON_RECOVERY_KEY])
 }
 
-/** The condition id for a session's error family. */
-function sessionRecoveryKey(sessionId: string): string {
-  return `session:${sessionId}`
-}
-
 /**
- * A session's turn completed cleanly → retire its error cards.
- *
- * Called from the `session:result` handler on a NON-error result. Cheap by
- * construction: an isFailing() Map.get for a session that never failed, and only
- * a real failing→healthy edge reaches the store. The task key rides along because
- * 'transport start failed' knows only a taskId (the session it was starting never
- * existed), so its card is keyed `task:<id>` and would otherwise never retire.
+ * A session's turn completed cleanly, or its task moved on → retire its error cards
+ * (core/notifications/session-error-cards.ts). Called from the `session:result` handler on a
+ * NON-error result and on task completion; no-ops for a session that never failed.
  */
 function recoverSessionErrors(sessionId: string | undefined, taskId: string | undefined, opts: { taskMovedOn?: boolean } = {}): void {
-  const keys: string[] = []
-  if (sessionId && sessionErrorTracker.isFailing(sessionRecoveryKey(sessionId))) {
-    sessionErrorTracker.forget(sessionRecoveryKey(sessionId))
-    keys.push(sessionRecoveryKey(sessionId))
-  }
-  // The task's work went on without the session that failed (a clean turn in another
-  // of its sessions, or the task completed): that session's error is over too.
-  // 2026-11-05: cards of sessions killed while they booted stayed after their tasks
-  // ran again elsewhere, since only the dead session's own next result retired them.
-  if (taskId && opts.taskMovedOn) {
-    for (const sid of failingSessionsByTask.get(taskId) ?? []) {
-      if (sid === sessionId) continue
-      if (sessionErrorTracker.isFailing(sessionRecoveryKey(sid))) {
-        sessionErrorTracker.forget(sessionRecoveryKey(sid))
-        keys.push(sessionRecoveryKey(sid))
-      }
-    }
-    failingSessionsByTask.delete(taskId)
-  } else if (taskId && sessionId) {
-    failingSessionsByTask.get(taskId)?.delete(sessionId)
-  }
-  if (taskId && sessionErrorTracker.isFailing(`task:${taskId}`)) {
-    sessionErrorTracker.forget(`task:${taskId}`)
-    keys.push(`task:${taskId}`)
-  }
-  if (keys.length > 0) void publishRecovery(keys)
+  sessionErrorCards.recover(sessionId, taskId, opts)
 }
 
 /**
- * Publish a session-scoped error AND mark the session failing, so the next clean
- * result recovers it. One helper rather than two lines at each of the two publish
- * sites, because forgetting the tracker half would leave a card that can never be
- * retired — exactly the class of bug this round is closing.
+ * Publish a session-scoped error AND mark it failing, tied to its task, so the next clean result
+ * or the task moving on retires it. The task is read from the session's record when the producer
+ * left it out (a parked delivery's error carries only its session), so the card names its task and
+ * the task's completion retires it.
  */
-/** Sessions with a live error card, by their task: the task moving on retires them (recoverSessionErrors). */
-const failingSessionsByTask = new Map<string, Set<string>>()
-
-function publishSessionErrorNotification(input: {
+async function publishSessionErrorNotification(input: {
   title: string
   body: string
   dedupScope: string
@@ -600,15 +570,10 @@ function publishSessionErrorNotification(input: {
   taskId?: string
 }): Promise<boolean> {
   const key = input.sessionId
-    ? sessionRecoveryKey(input.sessionId)
+    ? sessionErrorCards.keyOf(input.sessionId)
     : input.taskId ? `task:${input.taskId}` : undefined
-  if (key) sessionErrorTracker.observe(key, true)
-  if (input.sessionId && input.taskId) {
-    const set = failingSessionsByTask.get(input.taskId) ?? new Set<string>()
-    set.add(input.sessionId)
-    failingSessionsByTask.set(input.taskId, set)
-  }
-  return publishErrorNotification({ ...input, ...(key ? { recoveryKey: key } : {}) })
+  const taskId = key ? await sessionErrorCards.markFailing(key, input.taskId) : input.taskId
+  return publishErrorNotification({ ...input, ...(taskId ? { taskId } : {}), ...(key ? { recoveryKey: key } : {}) })
 }
 
 /**
@@ -1874,7 +1839,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // session's next clean result like a hand-published Session Error does:
       // recoverSessionErrors only publishes for a key this tracker saw fail.
       onConditionRaised: (key) => {
-        if (key.startsWith('session:') || key.startsWith('task:')) sessionErrorTracker.observe(key, true)
+        if (key.startsWith('session:') || key.startsWith('task:')) void sessionErrorCards.markFailing(key)
         else if (key === 'git' || key === REPO_SIZE_RECOVERY_KEY) gitRecoveryTracker.observe(key, true)
         else if (key === LOCAL_DAEMON_RECOVERY_KEY) localDaemonTracker.observe(key, true)
       },
@@ -5479,15 +5444,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         // recovery signal, so its keys are armed too (dismissed-conditions.ts).
         const seeded = [...new Set([...await unresolvedErrorRecoveryKeys(), ...await dismissedConditionKeys()])]
         // And which task each session card belongs to, so its task moving on retires it.
-        for (const { taskId, sessionId } of await unresolvedSessionErrorsByTask()) {
-          const set = failingSessionsByTask.get(taskId) ?? new Set<string>()
-          set.add(sessionId)
-          failingSessionsByTask.set(taskId, set)
-        }
+        for (const { taskId, sessionId } of await unresolvedSessionErrorsByTask()) sessionErrorCards.link(taskId, sessionId)
         if (seeded.length > 0) {
           seedFailingRoutes(seeded)
           for (const key of seeded) {
-            if (key.startsWith('session:') || key.startsWith('task:')) sessionErrorTracker.observe(key, true)
+            if (key.startsWith('session:') || key.startsWith('task:')) void sessionErrorCards.markFailing(key)
             else if (key === 'git' || key === REPO_SIZE_RECOVERY_KEY) gitRecoveryTracker.observe(key, true)
             else if (key === LOCAL_DAEMON_RECOVERY_KEY) localDaemonTracker.observe(key, true)
           }
