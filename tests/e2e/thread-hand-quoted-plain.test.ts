@@ -32,17 +32,20 @@ import { oneIdNow } from '../../src/core/org/thread-one-id.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
 import type { HandOffResult } from '../../src/core/org/thread-handoff.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, errorTurnEnds, filedUnder, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea2d7'
 const HELPER_SID = '5e55104a-0000-4000-8000-0000000ea2d8'
 const STATUS = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the orchard week.'
 const ANSWER = 'The north fence leans because two posts rotted at the base; the helper replaces them on Thursday.'
 const HOLDING = 'I passed the fence to the helper task; it reports back once it has looked at the posts.'
+/** The planner did his request itself, in plain words. */
+const DID = 'I stacked the empty crates behind the barn myself this morning, all twelve of them.'
 
 /** The model's stand-ins: a reply holding the answer's words answers the one question listed; holding words answer none. */
-const judge = async (input: string): Promise<string> => (input.includes('two posts rotted') ? 'ANSWERED: 1' : 'NONE')
-const confirm = async (input: string): Promise<string> => (input.includes('two posts rotted') ? '"two posts rotted at the base" => YES' : '"-" => NO')
+const judge = async (input: string): Promise<string> => (input.includes('two posts rotted') || input.includes('stacked the empty crates behind the barn myself') ? 'ANSWERED: 1' : 'NONE')
+const confirm = async (input: string): Promise<string> => (input.includes('two posts rotted') ? '"two posts rotted at the base" => YES'
+  : input.includes('stacked the empty crates behind the barn myself') ? '"I stacked the empty crates behind the barn myself" => YES' : '"-" => NO')
 
 let helper = ''
 
@@ -154,15 +157,81 @@ describe('no verdict, no move: the check judged nothing for that thread (review 
     expect((await holders(id)).helper).toBeUndefined()
   }, 60_000)
 
-  it('his words ask no question (a request): the check reads no question of his there, so it stays on the sender, listed', async () => {
-    const id = await holdingTurn('Please stack the empty crates behind the barn.', [judge, confirm])
-    expect(await holders(id)).toMatchObject({ planner: { closed: false, tasks: [helper], marked: false } })
-    expect((await holders(id)).helper).toBeUndefined()
-  }, 60_000)
-
   it('no model to ask (background AI off): the thread stays on the sender, the helper listed', async () => {
     const id = await holdingTurn('Could you sweep the apple loft before Monday?', [null, null])
     expect(await holders(id)).toMatchObject({ planner: { closed: false, tasks: [helper], marked: false } })
     expect((await holders(id)).helper).toBeUndefined()
+    // The lead decided nothing there: nothing pins it against the follow rule (review 2026-12-04, M1).
+    expect((await readThreads(flow.taskId)).threads.find((t) => t.id === id)?.quoteKept).toBeUndefined()
   }, 60_000)
+})
+
+/**
+ * The check reads his quoted words themselves, whatever their shape or turn (review 2026-12-04, M1):
+ * a request, a later message of an existing thread, a message of an earlier turn. Before, it judged
+ * only a thread's opening question of the same turn, and every other quote stayed on the lead.
+ */
+describe('his quoted words are judged themselves', () => {
+  /** The answer filed under his message `text` on `node`'s copy of thread `id`. */
+  async function answerOf(id: string, text: string, node: string): Promise<HeldAnswer | undefined> {
+    return (await readThreads(node)).threads.find((t) => t.id === id && !t.closed)?.messages.find((m) => m.text === text)?.answer as HeldAnswer | undefined
+  }
+  const moved = async (id: string) => { await vi.waitFor(async () => { expect((await holders(id)).planner).toMatchObject({ closed: true, marked: false }) }, { timeout: 15_000, interval: 100 }) }
+
+  it('a request with holding words and no card line: it goes to the helper, the holding words never his answer', async () => {
+    const REQ = 'Please stack the empty crates behind the barn.'
+    await say(REQ)
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0])
+    expect((await handOn(`He wrote: "${REQ}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
+    flow.statusAnswer = STATUS
+    await questionAfter(await turnEnds(rows, HOLDING))
+    await moved(id)
+    expect(await answerOf(id, REQ, helper)).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
+  }, 60_000)
+
+  it('a request the lead did itself in plain words: it stays on the lead, answered, the helper listed', async () => {
+    const REQ = 'Please stack the empty crates behind the barn wall today.'
+    await say(REQ)
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0])
+    expect((await handOn(`Check my count later. He wrote: "${REQ}"`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
+    flow.statusAnswer = STATUS
+    await questionAfter(await turnEnds(rows, DID))
+    await vi.waitFor(async () => { expect((await holders(id)).planner?.marked).toBe(false) }, { timeout: 15_000, interval: 100 })
+    expect((await holders(id)).planner).toMatchObject({ closed: false, state: 'answered', tasks: [helper] })
+    expect(await answerOf(id, REQ, flow.taskId)).toMatchObject({ text: DID, judged: true })
+  }, 60_000)
+
+  it('a later message of an existing thread: that message is read, and the thread goes to the helper', async () => {
+    const FIRST = 'Could you check the cellar door hinges by the press?'
+    const LATER = 'Also please oil the cellar door lock while you are there.'
+    await say(FIRST)
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0])
+    flow.statusAnswer = STATUS
+    await questionAfter(await turnEnds(rows, 'Looking at the cellar door hinges now; I report what I find there.'))
+    await say(LATER, id)
+    const later = await cliTakes()
+    expect((await handOn(`He wrote: "${LATER}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
+    await questionAfter(await turnEnds(later, HOLDING))
+    await moved(id)
+    expect(await answerOf(id, LATER, helper)).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
+  }, 90_000)
+
+  it('his words of an earlier turn that got no answer, quoted in a turn a notice started: read, and the thread goes to the helper', async () => {
+    const REQ = 'Please paint the cider shed door green before the fair.'
+    await say(REQ)
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0])
+    flow.statusAnswer = STATUS
+    // That turn ended on the engine's error line: nothing answered him, and his words still wait.
+    await questionAfter(await errorTurnEnds(rows, 'API Error: 529 Overloaded', { isError: false }))
+    expect((await handOn(`He wrote: "${REQ}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
+    await questionAfter(await noticeTurnEnds('<walnut-message kind="notification" from="Walnut: subtask" outcome="done">The paint arrived.</walnut-message>', HOLDING))
+    await moved(id)
+    // On the helper's card, his words still wait: no reply of that turn was filed as his answer.
+    expect((await holders(id)).helper).toBeDefined()
+    expect((await answerOf(id, REQ, helper))?.judged).toBeUndefined()
+  }, 90_000)
 })

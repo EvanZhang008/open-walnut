@@ -38,6 +38,17 @@
  * threads_reply_tag switch off there is no turn bound, as before card lines. An answer this check
  * wrote is open to a later reply of the same turn only (`rejudge` obeys the same bound).
  *
+ * His words a quoted hand-off of the turn named (threads_hand_quoted; thread-hand-quote.ts): a thread
+ * the turn's sender marked by quoting him, and no line of it spoke for, is read too, by the message
+ * quoted, whatever its shape (a request, not only a question) or turn (a later message of an older
+ * thread, words of an earlier turn), so its settle has a verdict on his own words (2026-12-04, review
+ * M1: only a thread's opening question of the same turn was read, and every other quote stayed on the
+ * lead). It joins the same list call (first, so the cap never leaves it out) and the same second read,
+ * under the same deadline: a turn that quoted him and wrote no line costs at most one list call more
+ * when no question of his was in the turn, and a second read per one named. A question of his the
+ * turn already reads is read as before (its other callers and counts do not change). The verdict is
+ * kept per message (TurnVerdict.messages).
+ *
  * Bounds: one call per reply (a reply judged once per node), at most LIST_MAX questions in its list
  * (the questions still waiting first, newest first, then the answers this check wrote that a later
  * reply may still replace, JUDGED_REOPEN_MS; the cap cuts those first), the reply cut to
@@ -147,8 +158,12 @@ export function turnReply(rows: readonly AnswerRow[], endedAtMs: number): number
   return -1;
 }
 
-/** A thread his question opened, and that question; `rejudge`: the thread reads answered by this check, and a later reply may replace that answer (judgedUnseen). */
-export interface AnswerCandidate { thread: OrgThread; question: ThreadMessage; rejudge: boolean }
+/**
+ * A thread his question opened, and that question; `rejudge`: the thread reads answered by this check,
+ * and a later reply may replace that answer (judgedUnseen); `quoted`: his words a quoted hand-off of
+ * the turn named (quotedCandidates), `question` the first of them.
+ */
+export interface AnswerCandidate { thread: OrgThread; question: ThreadMessage; rejudge: boolean; quoted?: true }
 
 /** The states he does not see (thread-groups.ts folds them): a reply may answer such a thread. */
 const OUT_OF_SIGHT: ReadonlySet<OrgThread['state']> = new Set(['new', 'working', 'pending']);
@@ -203,6 +218,46 @@ export function answerCandidates(file: ThreadsFile, replyAt: string, nowMs: numb
   return out.sort((a, b) => Number(a.rejudge) - Number(b.rejudge) || b.question.at.localeCompare(a.question.at));
 }
 
+/** Whose turn's quoted hand-offs the check reads: the sender's session, and the turn's end (the marks it made by then). */
+export interface QuotedBy { sid: string; upTo: string }
+
+/**
+ * The threads a quoted hand-off of the turn marked (OrgThread.handQuoted: a mark of `by.sid`, or of no
+ * session named, made by the turn's end), open and here, no line of the node spoke for since the reply
+ * (`spoken`), still out of his sight (new, working, waiting: a line's answered, needs or done already
+ * decides the settle), and nothing of his newer than the reply: each with the first of his quoted
+ * messages still on it that came before the reply. Pure.
+ */
+export function quotedCandidates(file: ThreadsFile, replyAt: string, by: QuotedBy, spoken: ReadonlySet<string> = new Set()): AnswerCandidate[] {
+  const out: AnswerCandidate[] = [];
+  for (const t of file.threads) {
+    if (!t.handQuoted?.length || t.closed || movedAway(t) || spoken.has(t.id) || !OUT_OF_SIGHT.has(t.state) || t.doneAt) continue;
+    const ids = new Set(t.handQuoted.filter((m) => (!m.sid || m.sid === by.sid) && m.at <= by.upTo).flatMap((m) => m.messages));
+    const question = t.messages.find((m) => ids.has(m.id) && m.at < replyAt);
+    if (!question || t.messages.some((m) => m.at > replyAt)) continue;
+    out.push({ thread: t, question, rejudge: false, quoted: true });
+  }
+  return out;
+}
+
+/**
+ * Every thread one reply of the turn may answer: his questions (answerCandidates, as before) and,
+ * with `by`, his quoted words on the threads no question of his already puts in the list
+ * (quotedCandidates), those first. Pure.
+ */
+export function turnCandidates(file: ThreadsFile, replyAt: string, nowMs: number, spoken: ReadonlySet<string>, turn: ReplyTurn | undefined, by: QuotedBy | undefined): AnswerCandidate[] {
+  const asked = answerCandidates(file, replyAt, nowMs, spoken, turn);
+  if (!by) return asked;
+  const quoted = quotedCandidates(file, replyAt, by, spoken).filter((c) => !asked.some((a) => a.thread.id === c.thread.id));
+  return [...quoted, ...asked];
+}
+
+/** His messages one candidate's read covers: its question, and the last later word of his the model read beside it. Pure. */
+function shownIds(c: AnswerCandidate): string[] {
+  const later = [...c.thread.messages].reverse().find((m) => m.at > c.question.at && m.text.trim());
+  return later ? [c.question.id, later.id] : [c.question.id];
+}
+
 /**
  * The candidates the node had read when it wrote the reply at `replyIndex` of `rows`: his question's
  * own row sits before it, or an answer from the chat is on it already. A question he sent mid-turn
@@ -210,7 +265,8 @@ export function answerCandidates(file: ThreadsFile, replyAt: string, nowMs: numb
  */
 export function readByNode(cands: readonly AnswerCandidate[], rows: readonly AnswerRow[], replyIndex: number): AnswerCandidate[] {
   const before = rows.slice(0, Math.max(0, replyIndex));
-  return cands.filter((c) => (!!c.question.answer && c.question.answer.from !== 'letter') || before.some((r) => rowMatches(r, c.question)));
+  // His quoted words: the node quoted them, so it had read them.
+  return cands.filter((c) => c.quoted || (!!c.question.answer && c.question.answer.from !== 'letter') || before.some((r) => rowMatches(r, c.question)));
 }
 
 /** The reply's key: the same words at the same time are one reply. Pure. */
@@ -316,9 +372,9 @@ export interface AnsweredWrite { marked: string | null; merged: string[]; left: 
  * two threads. The kept thread is then titled by every question it holds (titledForAll). Nothing
  * changes when no thread is left to write. Pure.
  */
-export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[], answer: ThreadAnswer, at: string, since: string, spoken: ReadonlySet<string> = new Set(), turn?: ReplyTurn): { file: ThreadsFile; out: AnsweredWrite } {
+export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[], answer: ThreadAnswer, at: string, since: string, spoken: ReadonlySet<string> = new Set(), turn?: ReplyTurn, by?: QuotedBy): { file: ThreadsFile; out: AnsweredWrite } {
   const none: AnsweredWrite = { marked: null, merged: [], left: [] };
-  const named = answerCandidates(file, answer.at, Date.parse(at), spoken, turn)
+  const named = turnCandidates(file, answer.at, Date.parse(at), spoken, turn, by)
     .filter((c) => threadIds.includes(c.thread.id) && !(c.thread.replyAt && c.thread.replyAt > since))
     .sort((a, b) => a.question.at.localeCompare(b.question.at));
   if (!named.length) return { file, out: none };
@@ -462,11 +518,18 @@ type TurnEnded = ReplyTurn | Promise<ReplyTurn | undefined>;
 
 /**
  * What one check found for its turn: how many threads it marked answered, and `read`, the threads it
- * reached a verdict on: his question read beside the turn's reply (or a reply with no prose at all),
- * answered or not. A thread not in it was not judged (not run, no model, failed, timed out, not a
- * candidate): a quoted hand-off never moves on that (thread-hand-quote-settle.ts).
+ * reached a verdict on: his question (or his quoted words) read beside the turn's reply (or a reply
+ * with no prose at all), answered or not; `messages`, his messages that verdict covers (the question,
+ * and his last later word the model read beside it). A message not in it was not judged (not run, no
+ * model, failed, timed out, not a candidate): a quoted hand-off never moves on that
+ * (thread-hand-quote-settle.ts).
  */
-export interface TurnVerdict { marked: number; read: string[] }
+export interface TurnVerdict { marked: number; read: string[]; messages: string[] }
+
+/** The check reached a verdict on these candidates: kept by thread and by message. */
+function judgedOn(v: TurnVerdict, cands: readonly AnswerCandidate[]): void {
+  for (const c of cands) { v.read.push(c.thread.id); v.messages.push(...shownIds(c)); }
+}
 
 async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number, ended: TurnEnded | undefined, v: TurnVerdict): Promise<number> {
   const deadline = Date.now() + checkDeadlineMs;
@@ -491,7 +554,9 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   if (tagged && !turn) return 0;
   // No question of his of that turn out of his sight: no transcript read, no call (most turns end here).
   const endedAt = new Date(turnEndedMs + END_SLACK_MS).toISOString();
-  const open = answerCandidates(await store.readThreads(taskId), endedAt, Date.now(), new Set(), turn);
+  // And his words a quoted hand-off of this turn named (threads_hand_quoted: none is marked with it off).
+  const by: QuotedBy = { sid: sessionId, upTo: new Date(turnEndedMs).toISOString() };
+  const open = turnCandidates(await store.readThreads(taskId), endedAt, Date.now(), new Set(), turn, by);
   if (!open.length) return 0;
   const earliest = open.reduce((a, c) => (c.question.at < a ? c.question.at : a), open[0].question.at);
   const rowsFrom = new Date(Math.max(Date.parse(earliest) - ROW_BEFORE_MS, turnEndedMs - LOOK_BACK_MS)).toISOString();
@@ -502,18 +567,18 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const prose = row ? replyProse(row.text) : null;
   if (!row) return 0;
   // The turn's reply says nothing worth judging (short, only an acknowledgement): no answer, a verdict.
-  if (!prose) { v.read.push(...open.map((c) => c.thread.id)); return 0; }
+  if (!prose) { judgedOn(v, open); return 0; }
   // The threads a line of the node spoke for since this reply are the node's (lines-spoken.ts), read again at the write.
   const { linesSpokenSince } = await import('./lines-spoken.js');
   // A line written at or after the reply is the node's word on it (its own turn's lines come after its reply).
   const replyMs = Date.parse(row.timestamp);
-  const all = readByNode(answerCandidates(await store.readThreads(taskId), row.timestamp, Date.now(), linesSpokenSince(taskId, replyMs), turn), rows, at);
+  const all = readByNode(turnCandidates(await store.readThreads(taskId), row.timestamp, Date.now(), linesSpokenSince(taskId, replyMs), turn, by), rows, at);
   if (!all.length || judgedBefore(taskId, replyKey(row))) return 0;
   const listed = all.slice(0, LIST_MAX);
   if (all.length > listed.length) log.task.debug('thread answered check: more questions wait than one list holds', { taskId, listed: listed.length, waiting: all.length - listed.length });
   const { named, ms, read: listRead } = await judge(listed, prose, taskId);
   // A verdict on every question the list call read and did not name; none when it gave no verdict line.
-  if (listRead) v.read.push(...listed.filter((_, i) => !named.includes(i + 1)).map((c) => c.thread.id));
+  if (listRead) judgedOn(v, listed.filter((_, i) => !named.includes(i + 1)));
   // Each question the list call named is read once more, alone beside the reply: only a confirmed one is written.
   const asked = named.map((n) => listed[n - 1]);
   // Within what is left of the check's time: past it nothing is confirmed and nothing written.
@@ -525,7 +590,7 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const now = new Date().toISOString();
   // A summary the node wrote after its status answer was stored (its next turn's thread_update) stays.
   const done = ids.length && Date.now() <= deadline ? await store.writeThreadsFor(taskId, (cur) => {
-    const r = markAnsweredGroup(cur, ids, answer, now, new Date(storedAtMs).toISOString(), linesSpokenSince(taskId, replyMs), turn);
+    const r = markAnsweredGroup(cur, ids, answer, now, new Date(storedAtMs).toISOString(), linesSpokenSince(taskId, replyMs), turn, by);
     const kind = r.out.merged.length ? 'merged' as const : 'updated' as const;
     return { file: r.file, out: r.out, ...(r.out.marked ? { changed: { kind, threadId: r.out.marked } } : {}) };
   }) : null;
@@ -536,7 +601,8 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const unread = asked.map((c) => c.thread.id).filter((id) => !read.has(id));
   const late = asked.length > 0 && (!sure || (ids.length > 0 && !done));
   // The second read's NO is a verdict; its YES is one once written (the thread it was written to, and those merged into it).
-  v.read.push(...(sure?.no ?? []).map((c) => c.thread.id), ...(done?.marked ? [done.marked, ...done.merged] : []));
+  const written = done?.marked ? [done.marked, ...done.merged] : [];
+  judgedOn(v, [...(sure?.no ?? []), ...(sure?.yes ?? []).filter((c) => written.includes(c.thread.id))]);
   log.task.info('org threads: answered check', { taskId, sessionId, candidates: listed.length, named: asked.map((c) => c.thread.id), refused, unread, ...(late ? { late: true } : {}), marked: done?.marked ?? null, merged: done?.merged ?? [], left: done?.left ?? [], ms, confirmMs: sure?.ms ?? 0 });
   return done?.marked ? 1 : 0;
 }
@@ -547,15 +613,16 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
  * what it found (TurnVerdict: a check that failed reached no verdict).
  */
 export function checkTurnVerdict(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number = Date.now(), turn?: TurnEnded): Promise<TurnVerdict> {
-  const v: TurnVerdict = { marked: 0, read: [] };
+  const v: TurnVerdict = { marked: 0, read: [], messages: [] };
   const prev = tails.get(taskId) ?? Promise.resolve();
   const run = prev.then(() => checkOnce(taskId, sessionId, turnEndedMs, storedAtMs, turn, v)).then((n) => { v.marked = n; }).catch((err) => {
     v.read = [];
+    v.messages = [];
     log.task.warn('org threads: answered check failed, nothing changed', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });
   });
   tails.set(taskId, run);
   void run.finally(() => { if (tails.get(taskId) === run) tails.delete(taskId); });
-  return run.then(() => ({ marked: v.marked, read: [...new Set(v.read)] }));
+  return run.then(() => ({ marked: v.marked, read: [...new Set(v.read)], messages: [...new Set(v.messages)] }));
 }
 
 /** checkTurnVerdict, answering how many threads it marked answered. */

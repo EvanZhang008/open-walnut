@@ -111,10 +111,10 @@ describe('the node\'s own line wins over the answered check for its reply', () =
   it('the check reads the record at its list and at its write', () => {
     const src = read('src/core/org/thread-answered-check.ts')
     const body = src.slice(src.indexOf('async function checkOnce('), src.indexOf('export function checkTurnAnswers('))
-    expect(body).toMatch(/readByNode\(answerCandidates\([^;]*linesSpokenSince\(taskId, replyMs\), turn\)/)
-    expect(body).toMatch(/markAnsweredGroup\(cur, ids, [^;]*linesSpokenSince\(taskId, replyMs\), turn\)/)
+    expect(body).toMatch(/readByNode\(turnCandidates\([^;]*linesSpokenSince\(taskId, replyMs\), turn, by\)/)
+    expect(body).toMatch(/markAnsweredGroup\(cur, ids, [^;]*linesSpokenSince\(taskId, replyMs\), turn, by\)/)
     const group = src.slice(src.indexOf('export function markAnsweredGroup('), src.indexOf('export function markAnswered('))
-    expect(group).toMatch(/answerCandidates\(file, answer\.at, Date\.parse\(at\), spoken, turn\)/)
+    expect(group).toMatch(/turnCandidates\(file, answer\.at, Date\.parse\(at\), spoken, turn, by\)/)
   })
 
   // 2026-11-30, production: a reply was attached to a vague question of seven days before, in another thread.
@@ -127,18 +127,23 @@ describe('the node\'s own line wins over the answered check for its reply', () =
     expect(body).toMatch(/const turn = tagged \? await ended : undefined;/)
     expect(src).not.toMatch(/turnThatEnded/)
     // Each call's arguments, by its parentheses.
+    // Each call's arguments, by its parentheses: his questions bound to the turn, his quoted words to
+    // the marks this session made by the turn's end (review 2026-12-04, M1).
     const calls: Array<{ at: number; args: string }> = []
-    for (let i = body.indexOf('answerCandidates('); i >= 0; i = body.indexOf('answerCandidates(', i + 1)) {
+    for (const fn of ['answerCandidates(', 'turnCandidates(']) for (let i = body.indexOf(fn); i >= 0; i = body.indexOf(fn, i + 1)) {
       let depth = 0
-      let j = i + 'answerCandidates'.length
+      let j = i + fn.length - 1
       for (; j < body.length; j++) { if (body[j] === '(') depth++; if (body[j] === ')' && --depth === 0) break }
-      calls.push({ at: i, args: body.slice(i + 'answerCandidates('.length, j) })
+      calls.push({ at: i, args: body.slice(i + fn.length, j) })
     }
     expect(calls.length).toBeGreaterThanOrEqual(2)
     for (const c of calls) {
       expect(c.at, c.args).toBeGreaterThan(gate)
-      expect(c.args, c.args).toMatch(/, turn$/)
+      expect(c.args, c.args).toMatch(/, turn(, by)?$/)
     }
+    expect(body).toMatch(/const by: QuotedBy = \{ sid: sessionId, upTo: new Date\(turnEndedMs\)\.toISOString\(\) \};/)
+    const tc = src.slice(src.indexOf('export function turnCandidates('), src.indexOf('function shownIds('))
+    expect(tc).toMatch(/const asked = answerCandidates\(file, replyAt, nowMs, spoken, turn\);/)
     expect(body.indexOf('rowsSince(')).toBeGreaterThan(gate)
   })
 })

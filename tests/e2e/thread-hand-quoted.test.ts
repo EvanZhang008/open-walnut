@@ -339,6 +339,8 @@ describe('what the lead\'s own turn says wins', () => {
     expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
     expect((await on(a.id)).handQuoted).toBeUndefined()
     expect((await on(a.id)).tasks).toEqual([fence.taskId])
+    // The lead decided nothing there: nothing pins it (review 2026-12-04, M1).
+    expect((await on(a.id)).quoteKept).toBeUndefined()
     await answerAll()
   }, 60_000)
 })
@@ -414,6 +416,12 @@ describe('a restart between the send and the turn end', () => {
     // The turn end that comes after all settles nothing.
     turnEnds(walnut, 'Done.')
     expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
+    // No status answer was stored for that turn, so nothing judged it and nothing pins it (review
+    // 2026-12-04, M1): a later named hand-off takes it, as on main.
+    expect((await on(a.id, walnut)).quoteKept).toBeUndefined()
+    expect((await api<Sent>('POST', '/messages', { to: bottles.taskId, title: 'Labels', text: 'The label pick is yours.', thread: a.id }, walnut.sid)).status).toBe(202)
+    await vi.waitFor(async () => { expect(await copiesOf(a.id)).toEqual({ open: [bottles.taskId], closed: [walnut.taskId] }) }, { timeout: 30_000, interval: 200 })
+    await answerAll(bottles)
     await answerAll(walnut)
   }, 60_000)
 })

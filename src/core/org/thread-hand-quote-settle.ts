@@ -12,19 +12,23 @@
  *     turnEndedWith), a thread a line of the sender spoke for since the send (lines-spoken.ts: a
  *     state line, a merge line, a decision): the line is the sender's word on it;
  *  2. a thread no line spoke for waits for that turn's answered check (sessions/status-question.ts,
- *     after the turn's status answer is stored: org/thread-answered-check.ts checkTurnVerdict), and
- *     moves only on its verdict: the check read his quoted message beside the turn's reply and found
- *     no answer (a plain-words answer it reads makes the thread answered, and it stays). A thread the
- *     check reached no verdict on (it did not run, had no model, failed, timed out, or did not look
- *     at that thread) stays listed (`stay: 'unjudged'`): no verdict, no move;
+ *     after the turn's status answer is stored: org/thread-answered-check.ts checkTurnVerdict), which
+ *     reads his quoted messages themselves, whatever their shape or turn, and it moves only on that
+ *     verdict: the check read a quoted message beside the turn's reply and found no answer (a
+ *     plain-words answer, or the thing done, makes the thread answered, and it stays). A thread none
+ *     of whose quoted messages got a verdict (the check did not run, had no model, failed or timed
+ *     out) stays listed (`stay: 'unjudged'`): no verdict, no move;
  *  3. a turn that never got either (a restart, a crash, no status answer stored, a sender that is no
  *     session any more): the thread follow pass (thread-follow.ts runThreadFollowPass) drops a mark
  *     older than QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own (dropStaleQuoted): no
  *     check is on record for it, so it moves nothing, and the thread stays listed.
  *
- * A thread a settle leaves on the sender is kept there (OrgThread.quoteKept): the follow rule does not
- * take it to the lead of a task it lists, which did not answer him, while that work stays where it
- * was; a move (a named hand-off, a move by hand, a later quoted hand-off that settles as one) clears it.
+ * A thread the sender decided to keep is kept there (OrgThread.quoteKept): it answered him, asked him,
+ * or quoted him to several tasks. The follow rule does not take it to the lead of a task it lists
+ * while that work stays where it was; a move (a named hand-off, a move by hand, a later quoted
+ * hand-off that settles as one) clears it. A thread that stays for no decision of the sender's (no
+ * verdict, or only an expired mark) is not kept: a follow, a named hand-off or his next message work
+ * on it as before the feature (2026-12-04, review M1).
  *
  * A mark lives at most QUOTE_MARK_MAX_MS: an older one is dropped wherever it is read, with one log
  * row, and its thread stays listed. With the switch off nothing is read: a mark left from when it was
@@ -33,7 +37,7 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { HandQuoteMark, OrgThread } from './threads-model.js';
-import type { QuoteSettle } from './thread-hand-quote.js';
+import type { QuoteSettle, QuoteStay } from './thread-hand-quote.js';
 import { AWAITING_MAX_MS, type HandOffResult } from './thread-handoff.js';
 
 /** A mark the turn-end hook left this long is settled by the follow pass (the hook runs within seconds of a turn end). */
@@ -45,14 +49,18 @@ export const QUOTE_SETTLE_AFTER_MS = 5 * 60_000;
  */
 export const QUOTE_MARK_MAX_MS = AWAITING_MAX_MS;
 
+/** The stays the sender decided (QuoteSettle): only these keep the thread on it (OrgThread.quoteKept). */
+const KEPT: ReadonlySet<QuoteStay> = new Set(['answered', 'asks', 'several']);
+
 /** The mark is past its longest life at `nowMs` (an unreadable time counts as past). */
 const expired = (m: HandQuoteMark, nowMs: number): boolean => !(nowMs - Date.parse(m.at) <= QUOTE_MARK_MAX_MS);
 
 /**
  * Settle the marks `pick` chooses on `taskId`'s threads (and any past its longest life). Returns how
- * many threads moved. `judged`: the threads a check reached a verdict on (TurnVerdict.read); given, a
- * thread moves only when it is one of them (by its id or one merged into it), else it stays
- * `unjudged`. With the switch off it reads nothing and the marks stay. Never throws.
+ * many threads moved. `judged`: his messages a check reached a verdict on (TurnVerdict.messages);
+ * given, a thread moves only when one of the messages its marks quote is among them (a message keeps
+ * its id through a merge), else it stays `unjudged`. With the switch off it reads nothing and the
+ * marks stay. Never throws.
  */
 async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean, nowMs = Date.now(), judged?: ReadonlySet<string>): Promise<number> {
   try {
@@ -73,8 +81,9 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
     if (!from) return 0;
     const oneId = await oneIdOn();
     let n = 0;
-    // A thread the settle leaves on this node keeps there: the follow rule does not take it to the
-    // lead of a task it lists (OrgThread.quoteKept), until that work moves on or a hand-off moves it.
+    // A thread the sender decided to keep (it answered, asked, or quoted several tasks) stays on this node:
+    // the follow rule does not take it to the lead of a task it lists (OrgThread.quoteKept), until that
+    // work moves on or a hand-off moves it. No verdict and an expired mark decide nothing: no keep.
     const keep = (t: OrgThread) => store.keepQuoted(taskId, t.id, { owners: follow.ownersKey(t.tasks, p), at: new Date(nowMs).toISOString() }).catch(() => {});
     for (const { thread, marks: all } of taken) {
       const old = all.filter((m) => expired(m, nowMs));
@@ -83,10 +92,10 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
         log.task.info('org threads: quoted hand-off mark expired', { taskId, thread: thread.id, quotedTo: [...new Set(old.map((m) => m.task))], byQuote: true });
       }
       const marks = all.filter((m) => !expired(m, nowMs));
-      if (!marks.length) { if (!thread.closed && !thread.movedTo) await keep(thread); continue; }
+      if (!marks.length) continue;
       const decided = quoteSettleDecision(thread, marks);
       // No verdict, no move: a thread no line spoke for goes on only once the check judged it.
-      const unjudged = decided.move && !!judged && !judged.has(thread.id) && !(thread.was ?? []).some((id) => judged.has(id));
+      const unjudged = decided.move && !!judged && !marks.some((m) => m.messages.some((id) => judged.has(id)));
       const d: QuoteSettle = unjudged ? { move: false, stay: 'unjudged' } : decided;
       const target = d.move ? p.byId.get(d.task) : undefined;
       const out: HandOffResult = { moved: [], linked: [] };
@@ -96,7 +105,7 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
         await handOne({ from, target, p, to, writer: `task:${from.id}`, oneId, named: true, tellFrom: true, quoted }, thread, out);
         n += out.moved.length;
       }
-      if (!d.move && d.stay !== 'gone') await keep(thread);
+      if (!d.move && KEPT.has(d.stay)) await keep(thread);
       // One row per thread settled: ids and the reason only, never his words.
       log.task.info('org threads: quoted hand-off settled', {
         taskId, thread: thread.id, quotedTo: [...new Set(marks.map((m) => m.task))], byQuote: true,
@@ -129,8 +138,8 @@ export async function settleQuotedAtTurnEnd(task: Pick<Task, 'id'>, sessionId: s
 
 /**
  * The answered check of the turn of `sessionId` that ended at `turnEndedMs` has run: settle every mark
- * that turn made. `judged`: the threads it reached a verdict on (TurnVerdict.read); only those may
- * move, a plain-words answer it read now on the thread.
+ * that turn made. `judged`: his messages it reached a verdict on (TurnVerdict.messages); only a thread
+ * with a quoted one among them may move, a plain-words answer it read now on the thread.
  */
 export async function settleQuotedAfterAnswers(taskId: string, sessionId: string, turnEndedMs: number, judged: readonly string[]): Promise<number> {
   return settle(taskId, (_t, m) => madeBy(m, sessionId) && Date.parse(m.at) <= turnEndedMs, Date.now(), new Set(judged));

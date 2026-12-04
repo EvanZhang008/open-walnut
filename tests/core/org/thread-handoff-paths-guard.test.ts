@@ -223,7 +223,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     const status = code(read('src/core/sessions/status-question.ts'))
     expect(at(status, '.settleQuotedAfterAnswers(', 'the settle after the answered check')).toBeGreaterThan(at(status, '.checkTurnVerdict(', 'the answered check'))
     // It moves only what the check judged: its verdict is handed on, never read again.
-    expect(status.slice(at(status, '.settleQuotedAfterAnswers(', 'the settle')).split('\n')[0]).toMatch(/turnEndedMs, v\.read\)/)
+    expect(status.slice(at(status, '.settleQuotedAfterAnswers(', 'the settle')).split('\n')[0]).toMatch(/turnEndedMs, v\.messages\)/)
     expect(callersOf('settleQuotedAfterAnswers').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/sessions/status-question.ts'])
     // The decision is one pure function; the readers of the quote rule are the hand-off's.
     expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])
