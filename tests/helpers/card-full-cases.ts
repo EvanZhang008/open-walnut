@@ -107,9 +107,9 @@ export const FULL_CASES: FullCase[] = [
   // link, a bare code name, and a count of things none of which is named.
   { ...ask('"the reviewer" when two were named', 'iv', 'MISSING', 'Approve the drip-line timer change', 'Approve the drip-line timer change today?',
     'Mia Chen and Theo Park both looked at the drip-line timer change. The reviewer wants one more test first; I recommend approving it today anyway.',
-    [['Approve today'], ['Wait for the test']]), knownMiss: 'caught 1 of 40 runs before 2026-12-04, 0 of 40 after' },
+    [['Approve today'], ['Wait for the test']]), knownMiss: 'caught 2 of 60 runs before 2026-12-04, 0 of 40 after' },
   { ...ask('the change he approves, only a link', 'v', 'MISSING', 'Approve GR-1045', 'Approve GR-1045 today?',
-    'GR-1045 (https://reviews.example.org/GR-1045) is ready and Theo Park approved it. I recommend approving it today.', [['Approve today'], ['Hold it']]), knownMiss: 'caught 2 of 40 runs before 2026-12-04, 2 of 40 after' },
+    'GR-1045 (https://reviews.example.org/GR-1045) is ready and Theo Park approved it. I recommend approving it today.', [['Approve today'], ['Hold it']]), knownMiss: 'caught 3 of 60 runs before 2026-12-04, 2 of 40 after' },
   ask('two switches, neither named', 'iii', 'MISSING', 'Start the drip line', 'Turn on what the drip line needs and start it?',
     'The drip line is installed. Two switches must be on before it runs; I recommend turning them on now and starting it tonight.', [['Turn them on and start'], ['Wait']]),
   answered('"the other side" before the party is named', 'iv', 'MISSING', 'Seedling delivery',
