@@ -208,8 +208,8 @@ describe('useThreadFold', () => {
   const t = { id: 't1', heldAsk: undefined, ask_id: undefined } as unknown as Parameters<typeof useThreadFold>[0]
   type TF = ReturnType<typeof useThreadFold>
   let got: TF
-  const Probe = ({ b, focused, hints, on = true }: { b: ThreadBadge; focused?: boolean; hints?: { triage?: boolean; approval?: boolean }; on?: boolean }) => { got = useThreadFold(t, b, on, { focused, hints }); return null }
-  const at = async (b: ThreadBadge, more: { focused?: boolean; hints?: { triage?: boolean; approval?: boolean }; on?: boolean } = {}): Promise<TF> => { await act(async () => { root!.render(h(Probe, { b, ...more })) }); return got }
+  const Probe = ({ b, focused, place, on = true }: { b: ThreadBadge; focused?: boolean; place?: { triage?: boolean; approval?: boolean }; on?: boolean }) => { got = useThreadFold(t, b, on, { focused, place }); return null }
+  const at = async (b: ThreadBadge, more: { focused?: boolean; place?: { triage?: boolean; approval?: boolean }; on?: boolean } = {}): Promise<TF> => { await act(async () => { root!.render(h(Probe, { b, ...more })) }); return got }
   const waitingUnread = badge('read', { label: 'Waiting', stands: 'waiting' })
 
   it('off: every card starts open and the signature is its group, as before', async () => {
@@ -224,7 +224,7 @@ describe('useThreadFold', () => {
     expect(await at(waitingUnread)).toMatchObject({ folded: true, byDefault: true, byState: true })
     expect((await at(badge('needs'))).folded).toBe(false)
     expect((await at(badge('read'))).folded).toBe(false)
-    expect((await at(badge('waiting'), { hints: { approval: true } })).folded).toBe(false)
+    expect((await at(badge('waiting'), { place: { approval: true } })).folded).toBe(false)
   })
 
   it('on: news on a Waiting card keeps his choice; a card that comes to need him opens, and one back in Waiting folds', async () => {
@@ -274,6 +274,6 @@ describe('every kind of thread card folds through the one fold', () => {
   })
 
   it('the list tells each card where it is drawn (Pending triage, an approval waiting on it)', () => {
-    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/foldHints=\{\{ triage: triageIds\.has\(t\.id\), approval: waiting\.has\(t\.id\) \}\}/)
+    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/foldPlace=\{\{ triage: triageIds\.has\(t\.id\), approval: waiting\.has\(t\.id\) \}\}/)
   })
 })

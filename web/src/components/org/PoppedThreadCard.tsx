@@ -46,7 +46,7 @@ import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { ThreadSentWords } from './ThreadSentWords';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
-import type { FoldHints } from './thread-fold-default';
+import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { ThreadReplyBody } from './thread-reply-body';
@@ -56,7 +56,7 @@ import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
 
-export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldHints, focused = false }: {
+export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false }: {
   node: string;
   /** The node that may back its own threads (backingNode), as every list passes it; a thread of a task below is never backed by it. */
   backing?: string;
@@ -74,7 +74,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   /** The approvals its work waits on (ThreadApprovals.tsx), answered here too. */
   approvals?: ReactNode;
   /** Where the list draws it, for the fold its word starts with (thread-fold-default.ts). */
-  foldHints?: FoldHints;
+  foldPlace?: FoldPlace;
   /** A chat's thread link just opened it (thread-focus.ts): a folded card opens. */
   focused?: boolean;
 }) {
@@ -126,7 +126,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const shownFailure = failed ?? leave.failure?.why ?? null;
   // Its ×: one line in this list, the thread as it is (it never acknowledges, snoozes or closes it).
   // A chat's thread link opens it only where cards start folded by their word (off: as before).
-  const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, hints: foldHints });
+  const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, place: foldPlace });
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (

@@ -15,20 +15,20 @@ import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFol
 import { useExperimental } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
 import type { ThreadBadge } from './thread-badge';
-import { cardStartsFolded, foldGroupOf, type FoldHints } from './thread-fold-default';
+import { cardStartsFolded, foldGroupOf, type FoldPlace } from './thread-fold-default';
 
 /**
  * The card's fold, kept per thread until its group, its held ask or the decision it asks changes
  * (useAskFold drops it then, so a thread back in Needs you with a new question opens). A card the
  * user opened from a chat's thread link (`focused`) opens too, so its focus mark shows on the card.
  * With threads_fold_by_state on, a card with no choice of his starts as its word's rule says
- * (`hints`: where the list draws it); `line`: a card that is one line already (a merged record)
+ * (`place`: where the list draws it); `line`: a card that is one line already (a merged record)
  * never starts folded. `byState` tells the card its folded line says the news.
  */
-export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, hints, line = false }: { focused?: boolean; hints?: FoldHints; line?: boolean } = {}) {
+export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false }: { focused?: boolean; place?: FoldPlace; line?: boolean } = {}) {
   const byState = useExperimental('threads_fold_by_state');
   const group = byState ? foldGroupOf(badge) : badge.group;
-  const starts = byState ? !line && cardStartsFolded(badge, hints) : undefined;
+  const starts = byState ? !line && cardStartsFolded(badge, place) : undefined;
   const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts);
   const { folded, show } = fold;
   useEffect(() => { if (focused && folded) show(); }, [focused, folded, show]);

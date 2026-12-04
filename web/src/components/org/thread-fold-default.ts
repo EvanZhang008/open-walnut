@@ -47,11 +47,11 @@ export const CARD_STARTS: Readonly<Record<CardWord, 'open' | 'folded'>> = {
  * Where the list draws a card, beyond its word: in Pending triage (its group keeps the cards as they
  * were), or with an approval waiting on it (ThreadApprovals.tsx: such a card is never folded away).
  */
-export interface FoldHints { triage?: boolean; approval?: boolean }
+export interface FoldPlace { triage?: boolean; approval?: boolean }
 
 /** Whether a card with this word starts folded where it is drawn. Pure. */
-export function cardStartsFolded(b: ThreadBadge, hints: FoldHints = {}): boolean {
-  if (hints.triage || hints.approval) return false;
+export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}): boolean {
+  if (place.triage || place.approval) return false;
   return CARD_STARTS[cardWord(b)] === 'folded';
 }
 
