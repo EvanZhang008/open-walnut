@@ -31,6 +31,19 @@ vi.mock('../../src/core/sessions/session-send-core.js', async (importOriginal) =
   },
 }))
 
+// A Threads filing that throws, for chosen message ids only (the handover files best effort).
+const filingFaults = vi.hoisted(() => ({ throwFor: new Set<string>() }))
+vi.mock('../../src/core/org/delivered-send-filing.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/org/delivered-send-filing.js')>()
+  return {
+    ...real,
+    fileDeliveredSend: async (...a: Parameters<typeof real.fileDeliveredSend>) => {
+      if (filingFaults.throwFor.has(a[0].messageId)) throw new Error('the thread store is locked (injected)')
+      return real.fileDeliveredSend(...a)
+    },
+  }
+})
+
 // A host write the server never answers, for chosen task ids only (the backoff and
 // give-up cases); every other replay goes to the real op executor.
 const opFaults = vi.hoisted(() => ({ unreachable: new Set<string>() }))
@@ -369,6 +382,40 @@ describe('runOfflineHandover', () => {
       delete process.env.WALNUT_THREAD_JOIN_SECS
       delete process.env.WALNUT_THREAD_REOPEN_SECS
     }
+  })
+
+  it('a Threads filing that throws neither fails the record nor skips its own effects: the task reopens, the next record applies', async () => {
+    const { ensureProjectLead } = await import('../../src/core/org/org-store.js')
+    const threads = await import('../../src/core/org/threads-store.js')
+    const lead = (await ensureProjectLead('Vineyard')).id
+    const S = '0c4a2d11-0006-4006-8006-000000000006'
+    await createSessionRecord(S, lead, 'Vineyard', '/work', { host: 'devbox', title: 'Vineyard lead' })
+    const worker = await newTask('Tie the vines', { project: 'Vineyard' })
+    const W = '0c4a2d11-0007-4007-8007-000000000007'
+    await createSessionRecord(W, worker, 'Vineyard', '/work', { host: 'devbox', title: 'Tie the vines' })
+    await api('POST', `/api/v1/tasks/${worker}/complete`)
+    filingFaults.throwFor.add('qm-alone-vine1')
+    const acked: number[] = []
+    let drained = 0
+    const send = async (cmd: string, p?: Record<string, unknown>) => {
+      // v1 acks up to a seq (offline.ack upTo), v2 by seqs.
+      if (cmd === 'offline.ack') { acked.push(typeof p?.upTo === 'number' ? p.upTo : Math.max(...((p?.seqs as number[]) ?? [0]))); return { ok: true, remaining: 0 } }
+      if (cmd !== 'offline.drain') return { ok: true, remaining: 0 }
+      if (drained++) return { ok: true, records: [] }
+      return { ok: true, records: [
+        { seq: 1, at: Date.now() - 2000, kind: 'delivery', fromSessionId: '', toSessionId: W, messageId: 'qm-alone-vine1', words: 'use the soft twine' },
+        { seq: 2, at: Date.now() - 1000, kind: 'resume', sid: S, taskId: lead, messageId: 'qm-alone-vine2', words: 'Order more posts' },
+      ], more: false }
+    }
+    try {
+      await runOfflineHandover({ hostKey: 'devbox', send } as never)
+    } finally {
+      filingFaults.throwFor.delete('qm-alone-vine1')
+    }
+    expect(Math.max(...acked), 'both records acked: the throw held nothing').toBe(2)
+    // The delivery's own effect ran: his message reopened the completed task, as online.
+    expect((await task(worker)).phase).not.toBe('COMPLETE')
+    expect((await threads.readThreads(lead)).threads.flatMap((x) => x.messages).filter((m) => m.text === 'Order more posts')).toHaveLength(1)
   })
 
   it("a host's replayed delivery is the program's by the sender it recorded, complete or not", async () => {

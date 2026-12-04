@@ -11,7 +11,8 @@
  *   - no thread named: filed by Walnut's pick, at the time it was sent (not the drain's);
  *   - the companion's voice block is not his words;
  *   - one record per message id, and a redrain (the Mac crashed before its ack) is one message;
- *   - the record leaves the companion once the Mac took it; a session the Mac does not know is skipped;
+ *   - the record leaves the companion once the Mac took it; a session the Mac does not know yet is
+ *     asked again (its record may come with the host's journal) and given up past the backoff;
  *   - an older Mac (its drain does not name the kind) gets no record: nothing is written;
  *   - a task that is no Org node keeps it as an ask it owes an answer (sessions/user-asks.ts), once;
  *   - only the person's words: an agent's send is not saved, and a record without the mark is not filed;
@@ -329,12 +330,34 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     }
   })
 
-  it('a session the Mac does not know is skipped and leaves the companion', async () => {
-    const before = JSON.stringify(await leadThreads())
-    await companion.sent.noteSentWithoutLeader({ sessionId: 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee', messageId: 'qm-mobile-sd0000000004', text: 'not ours', madeAt: Date.now(), how: 'direct', person: true })
-    const result = await mac.drain.drainCompanionJournalNow()
-    expect(result).toMatchObject({ failed: 0 })
+  it('a session the Mac does not know yet is asked again, and filed once its record arrives', async () => {
+    const LATE = 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee'
+    await companion.sent.noteSentWithoutLeader({ sessionId: LATE, messageId: 'qm-mobile-sd0000000004', text: 'weed the path', madeAt: Date.now(), how: 'direct', person: true })
+    // A backoff longer than this case: the retry below is the one the reset lets through.
+    mac.handover._setHandoverBackoffForTesting([60_000, 60_000])
+    const first = await mac.drain.drainCompanionJournalNow()
+    expect(first.failed).toBeGreaterThan(0)
+    expect(directRecords(), 'kept for the next drain, never acked with his words dropped').toHaveLength(1)
+    // The host's journal names the session (its record reaches the Mac apart from the companion's).
+    const edging = (await mac.tasks.addTask({ title: 'Edge the lawn', project: 'Garden' })).task.id
+    await mac.sessions.createSessionRecord(LATE, edging, 'Garden', '/tmp', { title: 'Edge the lawn' })
+    // The next drain (the backoff's wait cut short here) files it.
+    mac.handover._resetOfflineHandoverForTesting()
+    mac.handover._setHandoverBackoffForTesting([1, 1])
+    expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
     expect(directRecords()).toEqual([])
+    // Filed for that task (no Org node: its ask, sessions/user-asks.ts).
+    expect((await mac.asks.readUserAsks(edging)).asks.filter((a) => a.text === 'weed the path')).toHaveLength(1)
+  })
+
+  it('a session truly gone ends in the give-up: the record leaves, nothing is filed', async () => {
+    const before = JSON.stringify(await leadThreads())
+    await companion.sent.noteSentWithoutLeader({ sessionId: '99999999-5555-4555-8555-999999999999', messageId: 'qm-mobile-sd0000000012', text: 'nobody holds this', madeAt: Date.now(), how: 'direct', person: true })
+    // The backoff here is two retries of 1 ms (beforeAll): the third failure gives it up.
+    await vi.waitFor(async () => {
+      await mac.drain.drainCompanionJournalNow()
+      expect(directRecords()).toEqual([])
+    }, { timeout: 10_000, interval: 20 })
     expect(JSON.stringify(await leadThreads())).toBe(before)
   })
 

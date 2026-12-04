@@ -1276,13 +1276,24 @@ function v2Scope(record: V2Record): { sessionId?: string; taskId?: string } {
   return { ...(sid ? { sessionId: sid } : {}), ...(taskId ? { taskId } : {}) };
 }
 
-/** A person's words a host delivered while no server led, filed in the node's Threads (org/delivered-send-filing.ts). */
+/**
+ * A person's words a host delivered while no server led, filed in the node's Threads
+ * (org/delivered-send-filing.ts). Best effort: the record's own effects (the instruction notice,
+ * a retired lead's note, the resume take-back) run whatever happens here, so a filing that throws
+ * is logged by ids and never fails or holds the record. The host delivers only to a session it
+ * holds, which its own journal named before this record, so the session is known here.
+ */
 async function fileHostDelivery(sessionId: string, record: { messageId: string; at: number; words?: string; threadId?: string }, offset: number): Promise<void> {
-  const { followUpThreadOf } = await import('./org/thread-follow-up-intent.js');
-  const thread = followUpThreadOf(record.threadId);
-  const { fileDeliveredSend } = await import('./org/delivered-send-filing.js');
-  const out = await fileDeliveredSend({ sessionId, messageId: record.messageId, text: record.words ?? '', at: record.at + offset, ...(thread ? { threadId: thread } : {}) });
-  log.session.info('offline handover: a person\'s message a host delivered is filed in its Threads', { sessionId, messageId: record.messageId, thread: thread ?? null, chars: (record.words ?? '').length, out });
+  const ids = { sessionId, messageId: record.messageId, chars: (record.words ?? '').length };
+  try {
+    const { followUpThreadOf } = await import('./org/thread-follow-up-intent.js');
+    const thread = followUpThreadOf(record.threadId);
+    const { fileDeliveredSend } = await import('./org/delivered-send-filing.js');
+    const out = await fileDeliveredSend({ sessionId, messageId: record.messageId, text: record.words ?? '', at: record.at + offset, ...(thread ? { threadId: thread } : {}) });
+    log.session.info('offline handover: a person\'s message a host delivered is filed in its Threads', { ...ids, thread: thread ?? null, out });
+  } catch (err) {
+    log.session.warn('offline handover: a person\'s message a host delivered was not filed in its Threads', { ...ids, error: err instanceof Error ? err.name : 'error' });
+  }
 }
 
 async function taskOfSession(sid: string): Promise<string | undefined> {

@@ -27,6 +27,9 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   const { fileDeliveredSend } = await import('../org/delivered-send-filing.js');
   const out = await fileDeliveredSend({ sessionId, messageId, text, at, ...(thread ? { threadId: thread } : {}) });
+  // The companion's journal drains apart from the host's, which may not have named the session to
+  // this leader yet: asked again by the drain's backoff, and given up past it (a session truly gone).
+  if (out === 'unknown-session') throw new Error('the session this message went to is not known here yet');
   log.session.info('offline handover: a send the companion delivered is filed in its Threads', {
     host: ctx.hostKey, seq: record.seq, opId: record.opId, sessionId, messageId, thread: thread ?? null, chars: text.length, out,
   });

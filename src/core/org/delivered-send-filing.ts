@@ -28,11 +28,15 @@ export interface DeliveredSend {
   at: number;
 }
 
-/** 'filed' (or already filed), 'none' when the session is unknown here or nothing in it is filed. */
-export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' | 'none'> {
+/**
+ * 'filed' (or already filed); 'unknown-session' when this leader does not know the session (yet: its
+ * record may come with another journal); 'none' when its task is gone or nothing in it is filed.
+ */
+export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' | 'none' | 'unknown-session'> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(input.sessionId);
-  if (!record?.taskId) return 'none';
+  if (!record) return 'unknown-session';
+  if (!record.taskId) return 'none';
   const { listTasksByIds } = await import('../task-manager.js');
   const task = (await listTasksByIds([record.taskId]))[0] as Task | undefined;
   if (!task) return 'none';
