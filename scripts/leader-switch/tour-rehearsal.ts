@@ -5,16 +5,22 @@
  *
  *   1. Remote Hosts: A is the main Walnut, B the standby copy;
  *   2. B's menu, "Move main Walnut here...": the readiness check ends ready;
- *   3. "Switch to B...", the confirm: the switch starts; the rehearsal asks its cancel through the route Request
+ *   3. "Switch to B...", the confirm (the downtime, then what moves, stays on its host, is to confirm and needs
+ *      attention, from the server's plan): the switch starts; the rehearsal asks its cancel through the route Request
  *      cancellation calls, at its handover (under a second here, shorter than a click; the key's own click is the stub
  *      spec's, remote-hosts-leader-switch.spec.ts); the window reads Cancelled, A leads on;
  *   4. the readiness check again, then a switch to B the command started, stopped right after its handover (its kill
  *      point): the window shows it under B's row with its steps; "Recheck and resume" clicked: it goes on, the page
- *      says what it last heard while A stops, then A's console stands on its address and the same window reads B;
- *   5. the old window after the switch: B named as the main Walnut (never "This computer"), B's own host row folded
- *      into its row ("Reached from other machines");
- *   6. the automatic takeover (turned on at B by the rehearsal, after a ready check of A; A's watch running): turned
- *      off from the window, read back from A's watch; the window says it cannot turn it back on;
+ *      says what it last heard while A stops, and how long Walnut has been down, counted each second; then A's
+ *      console stands on its address and the same window reads B;
+ *   5. the old window after the switch: B named as the main Walnut (never "This computer"); "Switched" under Hosts
+ *      with the downtime, what moved under B's row, closed; B's own host row folded into its row ("Reached from other
+ *      machines");
+ *   6. the automatic takeover (turned on at B by the rehearsal, after a ready check of A; A's watch running): its wait
+ *      changed from the window (saved, A still on the old value until its next verified copy, then in use there), its
+ *      copy limit changed with the answer dropped on its way back (the recording's one fault: the server saved it, the
+ *      window reads it back; that read held 3 s so the words can be read); then turned off from the window, read back
+ *      from A's watch; the window says it cannot turn it back on;
  *   7. A's standby copy stopped from A's Details, read back the same way;
  *   8. then a phone (390 x 844, a caller off the machine) reads the main Walnut's page, read only.
  *
@@ -135,12 +141,21 @@ export async function tour(k: TourKit, label: string): Promise<void> {
 
     // 3. Cancel once: started by clicks, the cancel asked at its handover through the route the key calls.
     let started: string | null = null
+    let confirm = ''
     let asked: Promise<void> = Promise.resolve()
     if (!await walk.step('3. Switch to ..., the confirm: it starts; the cancel asked at its handover; the window reads Cancelled', async () => {
       await p.getByTestId('rh-leader-switch').click()
       const dlg = p.getByRole('dialog')
       await dlg.waitFor({ state: 'visible', timeout: 10_000 })
+      const groups = (await dlg.locator('[data-testid^="rh-switch-confirm-"]').allInnerTexts()).map((g) => g.replace(/\s+/g, ' ').trim())
+      for (const want of [/^Moves Main and your routines/, /^Needs attention .*An agent that cannot move keeps working on /]) {
+        if (!groups.some((g) => want.test(g))) throw new Error(`the confirm misses ${want}: ${groups.join(' | ')}`)
+      }
+      confirm = groups.filter((g) => /^(Moves|Stays on its host|To confirm|Needs attention) /.test(g)).join(' | ')
       await walk.shot('03a-confirm')
+      await hold(GATE_MS)
+      await dlg.getByTestId('rh-switch-confirm-attention').scrollIntoViewIfNeeded()
+      await walk.shot('03a2-confirm-groups')
       await hold(GATE_MS)
       const posted = p.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/leader-hosts/switch', { timeout: 30_000 })
       await dlg.getByRole('button', { name: `Switch to ${B.id}`, exact: true }).click()
@@ -163,7 +178,7 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       await hold(GATE_MS)
       const ph = await phase(p)
       if (ph !== 'cancelled') throw new Error(`${ph}: ${await head(p)}`)
-      return `${started}: ${await head(p)}`
+      return `${started}: ${await head(p)}; the confirm's groups: ${confirm}`
     })) return
     await asked
     const cancelled = await ended(k, A.home, started ?? undefined)
@@ -199,6 +214,18 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       await hold()
       return await head(p)
     })) return
+    // The downtime (from the switch stop on, counted from this page's first failed read): said and counted each second
+    // while the page cannot read the new leader yet. It lasts only while A's console has not taken the address.
+    await walk.step('4c. while Walnut is down: how long, counted each second', async () => {
+      const downNow = () => p.evaluate(() => /Walnut has been down (\d+) (s|min)/.exec(document.body.innerText)?.[0] ?? null)
+      await p.waitForFunction(() => /Walnut has been down \d+ (s|min)/.test(document.body.innerText), null, { timeout: 60_000 })
+      const first = await downNow()
+      await walk.shot('04e-down')
+      await p.waitForTimeout(2_100)
+      const later = await downNow()
+      if (later && later === first) throw new Error(`not counted: ${first} then ${later}`)
+      return `${first} -> ${later ?? '(the page reads the new leader again)'}`
+    })
     const through = await ended(k, A.home, stopped.id)
     if (!c.add(`${label}: the switch resumed from the window goes through to ${B.id}`, through?.step === 'done', JSON.stringify(through).slice(0, 300))) return
     if (!await k.oneLeader(`${label} resumed`, B)) return
@@ -221,7 +248,34 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       await p.getByTestId('rh-leader-hosts').scrollIntoViewIfNeeded()
       await walk.shot('05a-after-switch')
       await hold(GATE_MS)
-      const name = text.split('\n')[0]!.trim()
+      return text.split('\n')[0]!.trim()
+    })) return
+
+    await walk.step('5a. Switched: the Hosts line with how long Walnut was down, what moved under the main Walnut\'s row; Close hides it', async () => {
+      const panel = p.getByTestId('rh-switched-panel')
+      for (let i = 0; i < 10 && !(await panel.isVisible().catch(() => false)); i++) { await refresh(walk); await p.waitForTimeout(3_000) }
+      const line = (await p.getByTestId('rh-leader-hosts').innerText()).replace(/\n/g, ' | ')
+      if (!/Switched/.test(line) || !/Walnut was down \d+ (s|min)/.test(line)) throw new Error(`the Hosts line: ${line}`)
+      await p.getByTestId('rh-leader-hosts').scrollIntoViewIfNeeded()
+      await walk.shot('05b-switched')
+      await hold()
+      await panel.scrollIntoViewIfNeeded()
+      await walk.shot('05c-what-moved')
+      await hold(GATE_MS)
+      const rows = (await p.getByTestId('rh-switched-rows').innerText()).replace(/\n/g, ' | ')
+      if (!/Moved/.test(rows)) throw new Error(`the rows: ${rows}`)
+      await p.getByTestId('rh-switched-close').click()
+      await panel.waitFor({ state: 'detached', timeout: 10_000 })
+      const after = (await p.getByTestId('rh-leader-hosts').innerText()).replace(/\n/g, ' | ')
+      if (/Switched/.test(after)) throw new Error(`still Switched: ${after}`)
+      await walk.shot('05d-switched-closed')
+      await hold()
+      return `${line}; ${rows}; closed: ${after}`
+    })
+
+    if (!await walk.step('5b. its Details: B\'s own host row folded into its row ("Reached from other machines")', async () => {
+      const local = walk.row('__local__')
+      const name = (await local.innerText()).split('\n')[0]!.trim()
       await local.getByRole('button', { name: `More for ${name}` }).click()
       await p.getByRole('menuitem', { name: 'Details' }).click()
       const reached = p.getByTestId('rh-details-part-reached')
@@ -229,10 +283,10 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       if ((await reached.getAttribute('aria-expanded')) !== 'true') await reached.click()
       await p.getByTestId('own-host-row').waitFor({ state: 'visible', timeout: 10_000 })
       await p.locator('[data-part="status"]').first().scrollIntoViewIfNeeded()
-      await walk.shot('05b-details-status')
+      await walk.shot('05e-details-status')
       await hold()
       await p.getByTestId('own-host-row').scrollIntoViewIfNeeded()
-      await walk.shot('05c-own-row-folded')
+      await walk.shot('05f-own-row-folded')
       await hold(GATE_MS)
       const status = (await p.locator('[data-part="status"]').first().innerText()).replace(/\n/g, ' | ')
       await local.getByRole('button', { name: `More for ${name}` }).click()
@@ -251,21 +305,77 @@ export async function tour(k: TourKit, label: string): Promise<void> {
     const on = await writeSection(k, B, { ...sb, takeover: { enabled: true, after_s: 600, max_behind_s: 300 } })
     if (!c.add(`${label}: the automatic takeover turned on at ${B.id} (its check ${verdict})`, on.status === 200, `${on.status} ${JSON.stringify(on.json).slice(0, 300)}`)) return
     watch = await k.startWatchOn(A)
-    await walk.step('6. More settings, Main Walnut: the takeover is on; turned off from the window, read back from the standby\'s watch; it cannot be turned on here', async () => {
+    const sw = p.getByTestId('rh-main-takeover-switch')
+    if (!await walk.step('6. More settings, Main Walnut: the takeover is on', async () => {
       const toggle = p.getByTestId('remote-hosts-more-toggle')
       if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-      const sw = p.getByTestId('rh-main-takeover-switch')
       for (let i = 0; i < 20 && !(await sw.isChecked().catch(() => false)); i++) { await refresh(walk); await p.waitForTimeout(3_000) }
       await p.getByTestId('rh-main-takeover').scrollIntoViewIfNeeded()
       await walk.shot('06a-takeover-on')
       await hold(GATE_MS)
+      return await p.getByTestId('rh-main-takeover-help').innerText()
+    })) return
+
+    await walk.step('6a. while it is on, its wait changed here (30 min): saved, the standby on the old value until its next verified copy, then in use there; the copy limit (15 min) with the answer dropped on its way back (the recording drops it after the server saved): the page reads it back', async () => {
+      const waitHelp = () => p.getByTestId('rh-main-limit-after-help').innerText().then((t) => t.trim())
+      await p.getByTestId('rh-main-limit-after').scrollIntoViewIfNeeded()
+      const was = await waitHelp()
+      await walk.shot('06b-limits')
+      await hold()
+      await p.getByTestId('rh-main-limit-after-1800').click()
+      await p.waitForFunction(() => /^Saved: 30 min\./.test(document.querySelector('[data-testid="rh-main-limit-after-help"]')?.textContent?.trim() ?? ''), null, { timeout: 30_000 })
+      const pending = await waitHelp()
+      await walk.shot('06c-wait-saved')
+      await hold(GATE_MS)
+      for (let i = 0; i < 24 && !/^Saved and in use on /.test(await waitHelp()); i++) {
+        if (i % 3 === 0) await k.caughtUp(`${label} wait in use ${i}`)
+        await refresh(walk)
+        await p.waitForTimeout(5_000)
+      }
+      const inUse = await waitHelp()
+      if (!/^Saved and in use on .+: 30 min\.$/.test(inUse)) throw new Error(`the wait: ${pending} then ${inUse}`)
+      await walk.shot('06d-wait-in-use')
+      await hold(GATE_MS)
+      // The one fault of the walk: the save reaches the server, its answer is dropped before the window reads it; the
+      // page's read back after it is held 3 s so "Couldn't confirm the save" can be read (a delay, not a stand-in).
+      const route = '**/api/leader-hosts/setup/takeover-limits'
+      const facts = /\/api\/leader-hosts(\?.*)?$/
+      let reached = 0
+      let slow = false
+      await p.route(facts, async (r) => {
+        if (slow && r.request().method() === 'GET') { slow = false; await new Promise((done) => setTimeout(done, 3_000)) }
+        await r.continue()
+      })
+      await p.route(route, async (r) => { const res = await r.fetch().catch(() => null); if (res) reached = res.status(); slow = true; await r.abort('failed') })
+      const alert = p.getByTestId('rh-main-walnut').getByRole('alert')
+      const behindHelp = p.getByTestId('rh-main-limit-behind-help')
+      let lostWords = ''
+      try {
+        await p.getByTestId('rh-main-limit-behind').scrollIntoViewIfNeeded()
+        await p.getByTestId('rh-main-limit-behind-900').click()
+        await alert.filter({ hasText: "Couldn't confirm the save" }).waitFor({ state: 'visible', timeout: 30_000 })
+        lostWords = (await alert.innerText()).trim()
+        await walk.shot('06e-save-not-confirmed')
+        await p.waitForFunction(() => /reading it back shows it saved/.test(document.querySelector('[data-testid="rh-main-limit-behind-help"]')?.textContent ?? ''), null, { timeout: 60_000 })
+      } finally { await p.unroute(route); await p.unroute(facts) }
+      if (await alert.count()) throw new Error(`an error stays after the read back: ${await alert.innerText()}`)
+      const readBack = (await behindHelp.innerText()).trim()
+      await walk.shot('06f-read-back')
+      await hold(GATE_MS)
+      const t = (await sectionOf(k, B)).takeover as Record<string, unknown> | undefined
+      if (t?.after_s !== 1_800 || t?.max_behind_s !== 900) throw new Error(`config.yaml: ${JSON.stringify(t)}`)
+      return `${was} -> ${pending} -> ${inUse}; the limit's answer dropped (the server answered ${reached}): "${lostWords}" then "${readBack}"; config.yaml takeover ${JSON.stringify(t)}`
+    })
+
+    await walk.step('6b. turned off from the window, read back from the standby\'s watch; it cannot be turned on here', async () => {
+      await p.getByTestId('rh-main-takeover').scrollIntoViewIfNeeded()
       const before = await p.getByTestId('rh-main-takeover-help').innerText()
       await sw.click()
       // The standby's watch reads the change when the next copy arrives (a write on the main Walnut, then its batch);
       // Check again asks the page to read its answer.
       const help = p.getByTestId('rh-main-takeover-help')
       for (let i = 0; i < 30 && !/^Off\b/.test((await help.innerText().catch(() => '')).trim()); i++) {
-        if (i === 1) await walk.shot('06b-turned-off-here')
+        if (i === 1) await walk.shot('06g-turned-off-here')
         if (i % 3 === 0) await k.caughtUp(`${label} takeover off ${i}`)
         const again = p.getByTestId('rh-main-walnut').getByRole('button', { name: 'Check again' })
         if (await again.isVisible().catch(() => false)) await again.click().catch(() => {})
@@ -274,7 +384,7 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       await p.waitForFunction(() => /^Off\b/.test(document.querySelector('[data-testid="rh-main-takeover-help"]')?.textContent?.trim() ?? ''), null, { timeout: 10_000 })
       if (await sw.isChecked()) throw new Error('still on')
       await p.getByTestId('rh-main-takeover').scrollIntoViewIfNeeded()
-      await walk.shot('06c-takeover-off')
+      await walk.shot('06h-takeover-off')
       await hold(GATE_MS)
       const places = JSON.stringify((await k.api(B, 'GET', '/api/leader-hosts')).json?.witnessPlaces)
       return `${before} -> ${await p.getByTestId('rh-main-takeover-help').innerText()}; ${(await p.getByTestId('rh-main-walnut').innerText()).split('\n').slice(0, 3).join(' | ')}; the witness places: ${places}`

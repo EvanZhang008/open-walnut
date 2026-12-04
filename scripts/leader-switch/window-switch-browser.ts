@@ -48,16 +48,18 @@ async function startByClicks(k: Walk, w: SwitchWalk, prefix: string): Promise<st
     await k.shot(`${prefix}1-ready`)
     return head
   })
-  await k.step('"Switch to ..." opens the confirm: the downtime measured, when a cancel still rolls it back, what moving back takes', async () => {
+  await k.step('"Switch to ..." opens the confirm: the downtime measured, what moves and what needs attention (the server\'s plan), when a cancel still rolls it back, what moving back takes', async () => {
     await p.getByTestId('rh-leader-switch').click()
     const dlg = p.getByRole('dialog')
     await dlg.waitFor({ state: 'visible', timeout: 10_000 })
     const text = await dlg.innerText()
-    for (const want of [/down 7 to 29 s with a small Walnut, 19 to 42 s with 20 GB/, /Request cancellation is offered until Walnut stops here and rolls it back/, /waits for a whole copy back here/]) {
-      if (!want.test(text)) throw new Error(`the confirm misses ${want}: ${text.slice(0, 400)}`)
+    for (const want of [/down 7 to 29 s with a small Walnut, 19 to 42 s with 20 GB/, /Moves Main and your routines/, /Leads and VPs follow one at a time/, /Needs attention .*An agent that cannot move keeps working on /, /Offered until Walnut stops here and rolls it back/, /waits for a whole copy back here/]) {
+      if (!want.test(text)) throw new Error(`the confirm misses ${want}: ${text.slice(0, 600)}`)
     }
     await k.shot(`${prefix}2-confirm`)
-    return text.split('\n').filter(Boolean).slice(0, 2).join(' | ')
+    // What the server's plan named, as the confirm shows it (its groups, one line each).
+    const groups = await p.locator('[data-testid^="rh-switch-confirm-"]').allInnerTexts()
+    return groups.filter((g) => /^(Moves|Stays on its host|To confirm|Needs attention) /.test(g)).join(' | ')
   })
   await k.step('the confirm\'s Switch starts it: the switch\'s view takes the check\'s place under the row', async () => {
     const posted = p.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/leader-hosts/switch', { timeout: 30_000 })
