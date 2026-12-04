@@ -170,9 +170,15 @@ Source job:
    host-follow.ts's steps through: `prepareOldMachineAsHost`, `pushNewLeaderDoors`,
    `configureOldMachineHostService`, and `announceSwitchStop` last before the record; after it
    `retellNetMembers` and `dropOwnDaemonDuties`; `undoHandoverHostSteps` when the handover does not happen
-   or is taken back). They read the new leader's `leader_switch.machines[].doors` (wss:// or https://) and this
-   machine's `host_key` (the name the new leader gives it in its `hosts`); with either missing, or the steps not
-   set (a trial start: a leader's permit sets them, `host-follow-steps.ts`), none runs. The host service listens on
+   or is taken back). They read this machine's `host_key` (the name the new leader gives it in its `hosts`) and the new
+   leader's `leader_switch.machines[].doors` (wss:// or https://); without the `host_key`, or with the steps not
+   set (a trial start: a leader's permit sets them, `host-follow-steps.ts`), none runs. A new leader that names
+   no doors (a Mac behind a NAT, which dials out) still gets this machine as a host: `prepareOldMachineAsHost`
+   and `pushNewLeaderDoors` are about a door and are left out, and `configureOldMachineHostService`, the
+   announcement, the retell and the drop run as with doors (the service keeps this machine's witness door and the
+   leader relay, which is how that new leader reaches `w-a` over its link to this machine's daemon once it has led;
+   its settings carry no `dialLeaderDoor`, so it dials no door, and with no credential file its dialer has
+   nothing to dial). The host service listens on
    a loopback port picked as the host-server manager picks one (random candidates in 41000 to 49999, the first
    free one, in the range `src/core/host-server/service-ports.ts` gives both; the same switch asked again keeps
    the port its record names, a record of another switch is not reused). The handover is noted as soon as its
@@ -2382,8 +2388,8 @@ evidence folder).
 
 `--remote --real <host> ... --only mac-shaped` (alone: it is a world of its own, and a real run makes one world) runs the
 `mac-shaped` scenario above with B on `<host>`, as a real Mac is: B keeps no witness and no host replica, names no door for
-hosts (`leader_switch.machines[machine-b].doors` is left out, so the handover's host steps do not run: `hosts do not follow
-this handover`), and **nothing is tunnelled to its server**: the driver reaches B's API through the agent's `http`
+hosts (`leader_switch.machines[machine-b].doors` is left out: the handover leaves no door credential and tells no door, but
+it still leaves the host service on A, and B reaches `w-a` through it once it leads), and **nothing is tunnelled to its server**: the driver reaches B's API through the agent's `http`
 operation (a request on B's own loopback), not through a tunnel. A, H (the other dev box, with its own daemon, service and
 bridge, keeping `w-h`) and the companion (`w-k`, the relay) stay in the dev container. B's tunnels are exactly: one `-L`, its
 daemon's (the copy link, the Mac's walnut-net route in production, dialed by A's server until A's stop), and five `-R`, the
