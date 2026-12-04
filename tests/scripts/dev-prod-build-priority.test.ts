@@ -28,7 +28,7 @@ const BUILDS = /"\$WEB_TSC" --noEmit|"\$VITE" build|run web:build|scripts\/build
 
 describe('a deploy build runs below the production server', () => {
   it('walnut_build_low sets the clamp on macOS and nice elsewhere, and refuses a clamp it does not know', () => {
-    const words = (qos?: string) => execFileSync('/bin/bash', ['-c', `. "${LIB}"; walnut_build_low 10; printf '%s\\n' "\${BUILD_LOW[@]}"`], {
+    const words = (qos?: string) => execFileSync('/bin/bash', ['-c', `. "${LIB}"; walnut_build_low 10 || exit 1; printf '%s\\n' "\${BUILD_LOW[@]}"`], {
       env: { ...process.env, ...(qos ? { WALNUT_BUILD_QOS: qos } : {}) }, encoding: 'utf-8',
     }).trim().split('\n')
     const mac = process.platform === 'darwin' && fs.existsSync('/usr/sbin/taskpolicy')
