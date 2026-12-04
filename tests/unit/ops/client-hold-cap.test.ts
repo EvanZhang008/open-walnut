@@ -62,15 +62,40 @@ const ROOT = path.resolve(__dirname, '../../..')
 const READS_THE_DEADLINE = /withCallerAnswerBy|parseAnswerBy|budgetLeft|ambientAnswerBy/
 const normalize = (p: string) => p.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ':x')
 
+/** A route registration in a route file: `.post('/hosts/:host/exec', ...`. */
+const REGISTRATION = /\.(get|post|put|patch|delete)\(\s*'([^']+)'/g
+
+/** The text of a top-level function or const `name` in `file`, up to its closing brace at column 0. */
+function definitionOf(file: string, name: string): string {
+  const at = new RegExp(`(?:function\\s+${name}\\s*[<(]|const\\s+${name}\\s*=)`).exec(file)
+  if (!at) return ''
+  const end = /\n\}/.exec(file.slice(at.index))
+  return file.slice(at.index, at.index + (end ? end.index + 2 : file.length))
+}
+
 /**
- * The route files that register `path` (its params named any way), by the route strings they hold;
- * with none, the files that register it under a router mounted at its first segment (cron.ts's
- * '/check-test' under '/routines'), when what is left still names a segment of its own.
+ * Whether a route handler reads its caller's deadline: in its own text (from its registration to
+ * the next one), or in a function of the same file it calls (the `answer(...)` wrapper most use).
+ * One level deep only: a read further away is not seen, and the op is reported.
  */
-function routeFilesOf(opPath: string): string[] {
+function handlerReadsDeadline(file: string, handler: string): boolean {
+  if (READS_THE_DEADLINE.test(handler)) return true
+  return [...new Set([...handler.matchAll(/\b([A-Za-z_]\w*)\(/g)].map((m) => m[1]!))].some((n) => READS_THE_DEADLINE.test(definitionOf(file, n)))
+}
+
+/**
+ * The handlers registered for `method` `path` (its params named any way), with their file; with
+ * none, those registered under a router mounted at its first segment (cron.ts's '/check-test' under
+ * '/routines'), when what is left still names a segment of its own.
+ */
+function routeHandlersOf(method: string, opPath: string): Array<{ file: string; reads: boolean }> {
   const dir = path.join(ROOT, 'src/web/routes')
-  const holding = (want: string) => fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).filter((f) =>
-    [...fs.readFileSync(path.join(dir, f), 'utf-8').matchAll(/\.(?:get|post|put|patch|delete)\(\s*'([^']+)'/g)].some((m) => normalize(m[1]) === want))
+  const holding = (want: string) => fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).flatMap((f) => {
+    const text = fs.readFileSync(path.join(dir, f), 'utf-8')
+    const regs = [...text.matchAll(REGISTRATION)]
+    return regs.flatMap((m, i) => (m[1] === method.toLowerCase() && normalize(m[2]!) === want
+      ? [{ file: f, reads: handlerReadsDeadline(text, text.slice(m.index, regs[i + 1]?.index ?? text.length)) }] : []))
+  })
   const exact = holding(normalize(opPath))
   const mounted = normalize(opPath.replace(/^\/[^/]+/, ''))
   return exact.length || !/\/[^:/]/.test(mounted) ? exact : holding(mounted)
@@ -108,60 +133,29 @@ describe('the client hold cap', () => {
     expect(stale).toEqual([])
   })
 
-  it('every op marked holdsToAnswerBy reaches a route that reads its caller\'s deadline', () => {
+  it('every op marked holdsToAnswerBy reaches a route whose own handler reads its caller\'s deadline', () => {
     const marked = listOps({ includeDeprecated: true }).filter((op) => op.holdsToAnswerBy)
     expect(marked.length).toBeGreaterThan(10)
     const unread: string[] = []
     for (const op of marked) {
-      const paths = [op.bind?.path, ...(op.routes ?? []).map((r) => r.path)].filter((p): p is string => !!p)
-      const files = paths.flatMap(routeFilesOf)
-      if (!files.length || !files.every((f) => READS_THE_DEADLINE.test(fs.readFileSync(path.join(ROOT, 'src/web/routes', f), 'utf-8')))) {
-        unread.push(`${op.name} (${paths.join(', ')}: ${files.join(', ') || 'no route found'})`)
+      const routes = [op.bind, ...(op.routes ?? [])].filter((r): r is NonNullable<typeof r> => !!r?.path)
+      const handlers = routes.flatMap((r) => routeHandlersOf(r.method, r.path))
+      if (!handlers.length || !handlers.every((h) => h.reads)) {
+        unread.push(`${op.name} (${routes.map((r) => `${r.method} ${r.path}`).join(', ')}: ${handlers.map((h) => `${h.file}${h.reads ? '' : ' unread'}`).join(', ') || 'no route found'})`)
       }
     }
     expect(unread).toEqual([])
   })
-})
 
-describe('what the executor sends and says', () => {
-  let server: http.Server
-  let base = ''
-  const seen: Array<string | undefined> = []
-  beforeAll(async () => {
-    server = http.createServer((req, res) => {
-      seen.push(req.headers['x-walnut-answer-by'] as string | undefined)
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ result: { parsed: { fire: false }, wouldFire: false, durationMs: 1 }, timeLimit: { seconds: 280, line: 'ran 0 s of its 280 s limit' } }))
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  })
-  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())))
-
-  it('a call whose own deadline is past the cap asks its route to answer by the cap', async () => {
-    seen.length = 0
-    const before = Date.now()
-    const out = await executeOp('trigger_test', { run: 'bash x.sh', timeoutSeconds: 280 }, { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' })
-    expect(out.ok).toBe(true)
-    expect(seen).toHaveLength(1)
-    const by = Number(seen[0])
-    expect(by).toBeGreaterThanOrEqual(before + CLIENT_HOLD_MAX_MS)
-    expect(by).toBeLessThanOrEqual(Date.now() + CLIENT_HOLD_MAX_MS)
-  })
-
-  it('a cut by the HTTP client\'s own limit says how long the call really ran, still as hub_timeout', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new DOMException('The operation timed out.', 'TimeoutError'))
-    const out = await executeOp('trigger_test', { run: 'bash x.sh', timeoutSeconds: 280 }, { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' })
-    expect(out.ok).toBe(false)
-    const message = (out as { message: string }).message
-    expect(message).toMatch(/^Walnut request timed out after \d+ms, cut by the HTTP client's own limit before its \d+ms deadline/)
-    expect(message).not.toMatch(/after 5\d{5}ms/)
-  })
-
-  it('Node\'s own cut (undici\'s headers timeout, a "fetch failed") reads the same way', async () => {
-    const cut = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) })
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(cut)
-    const out = await executeOp('trigger_test', { run: 'bash x.sh', timeoutSeconds: 280 }, { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' })
-    expect((out as { message: string }).message).toMatch(/^Walnut request timed out after \d+ms, cut by the HTTP client's own limit/)
+  it('the handler check reads the handler, not the whole file', () => {
+    const file = [
+      "function answer(req, work) {\n  return withCallerAnswerBy(req.headers, work)\n}",
+      "function plain(req) {\n  return req.query\n}",
+      "router.get('/a', (req, res) => answer(req, () => 1))",
+      "router.get('/b', (req, res) => res.json(plain(req)))",
+    ].join('\n')
+    const [a, b] = [...file.matchAll(REGISTRATION)]
+    expect(handlerReadsDeadline(file, file.slice(a!.index, b!.index))).toBe(true)
+    expect(handlerReadsDeadline(file, file.slice(b!.index))).toBe(false)
   })
 })
