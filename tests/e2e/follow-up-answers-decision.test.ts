@@ -20,6 +20,8 @@
  *     4. the letter is answered once with his words and nothing is delivered; the session is told in
  *        one quiet note held for its next message; a redrain is the same answer and the same note;
  *     5. late: words older than the node asking again leave the letter waiting, filed in their place;
+ *     5b. the node replied to his words with a working line while the leader was away: the drain still
+ *        answers the letter, whether the line came before the drain or after it;
  *     6. an agent's delivery keeps no words, and answers nothing;
  *     7. words that name pictures leave the letter waiting, a follow-up.
  *
@@ -278,6 +280,34 @@ describe('a host\'s delivery while no server led, drained here, answers the deci
     expect(await humanTurns(letter)).toEqual([])
     expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
     expect((await threadOf(letterThreadId(letter)))?.messages.map((m) => m.text)).toEqual(['Stake them like this'])
+  }, 60_000)
+
+  // The node's reply to his words, as the turn's end writes it on his card: a status line that moves it to working.
+  const nodeLine = (id: string, atMs: number) => writeThreadsFor(lead.taskId, (cur) => ({
+    file: updateThread(cur, id, { state: 'working', reply: 'Ordering ten saplings from the nursery now' }, `task:${lead.taskId}`, new Date(atMs).toISOString(), undefined, { line: true }).file, out: null,
+  }))
+
+  it('the node answered his words with a working line before the drain: the letter is still answered by them', async () => {
+    const letter = await decide('Order the cherry saplings now?')
+    const id = letterThreadId(letter)
+    const sentAt = Date.now()
+    await nodeLine(id, sentAt + 1000)
+    expect((await threadOf(id))?.state).toBe('working')
+    await hostDrain([{ seq: 1, at: sentAt, kind: 'delivery', fromSessionId: '', toSessionId: lead.sid, messageId: 'qm-alone-fuans00011', words: 'Order ten of the cherries', threadId: id }])
+    expect((await humanTurns(letter)).map((t) => t.text)).toEqual(['Order ten of the cherries'])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
+    expect(heldNotes().filter((n) => n.mid === 'qm-alone-fuans00011-answered')).toHaveLength(1)
+  }, 60_000)
+
+  it('the drain came first and the node\'s line after it: answered once, and the line does not take it back', async () => {
+    const letter = await decide('Order the plum saplings now?')
+    const id = letterThreadId(letter)
+    const sentAt = Date.now()
+    await hostDrain([{ seq: 1, at: sentAt, kind: 'delivery', fromSessionId: '', toSessionId: lead.sid, messageId: 'qm-alone-fuans00012', words: 'Order ten of the plums', threadId: id }])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
+    await nodeLine(id, Date.now() + 1000).catch(() => undefined)
+    expect((await humanTurns(letter)).map((t) => t.text)).toEqual(['Order ten of the plums'])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
   }, 60_000)
 
   it('an agent\'s delivery keeps no words on its record and answers nothing', async () => {

@@ -24,7 +24,8 @@
  *    reply frame, as the relay's own row (sessions/relayed-row.ts), never also as his plain words.
  *  - Words the session already has (`inSession`: delivered while no leader could take them): the
  *    letter is answered with them and records the delivery they had, never delivered again, only
- *    when the thread holds nothing newer than them (thread-late.ts answersAfterTheFact).
+ *    while the letter is live and nothing made them stale as its answer (a new ask, newer words of
+ *    his); the node's own reply to them does not (thread-late.ts answersAfterTheFact).
  * Called only through org/follow-up-answer.ts, the one judgment every arrival of a Follow up makes.
  */
 import { log } from '../../logging/index.js';
@@ -77,10 +78,10 @@ export async function answerLetterOnThread(input: {
     const s = input.inSession;
     // Words already on their way into the session, or relayed to it, are settled on the leader, where the letter is.
     if ((s || input.relayed) && isFollower()) return null;
-    // A thread still waiting answers (after the fact, only with nothing newer than his words); any
-    // other names its turn by the send's id or stays a follow-up.
-    const fresh = holdsLetter(t) && !input.confirmOnly
-      && (s?.sentAt === undefined || answersAfterTheFact(t, new Date(s.sentAt).toISOString(), input.clientId));
+    // A thread still waiting answers (after the fact, a letter still live that nothing made his words
+    // stale for: thread-late.ts answersAfterTheFact); any other names its turn by the send's id or stays a follow-up.
+    const fresh = !input.confirmOnly && (s?.sentAt === undefined
+      ? holdsLetter(t) : answersAfterTheFact(t, 'letter', new Date(s.sentAt).toISOString(), input.clientId));
     if (!fresh && !input.clientId) return null;
     const turn = {
       text: input.text,

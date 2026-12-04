@@ -20,7 +20,7 @@
  *
  * First, as every arrival of a Follow up does (org/follow-up-answer.ts): his words on a thread that
  * holds a live decision letter or Board choice answer it, with nothing delivered (they are in the
- * session), only when the thread holds nothing newer than them (thread-late.ts answersAfterTheFact),
+ * session), only while nothing made them stale as its answer (thread-late.ts answersAfterTheFact),
  * and are then not filed as a follow-up or an ask, as on the leader's own route; the session is told
  * which decision its words settled in a quiet note that rides its next message. Only a person's
  * words come here (the journal's mark, the host's kept words).

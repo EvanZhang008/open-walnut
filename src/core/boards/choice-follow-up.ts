@@ -18,8 +18,9 @@
  * Words the companion relayed (`relayed`): the Board's prompt goes as the relay's own row
  * (sessions/relayed-row.ts), as on the leader's route. Words the session already has (`inSession`, as for a letter:
  * org/letter-follow-up.ts): the choice is answered with them and nothing is delivered, never over an
- * answer the Board already has (`whileOpen`); after the fact (`sentAt`) only when the thread holds
- * nothing newer than them, and a redrain finds its own answer as the same one. Called only through
+ * answer the Board already has (`whileOpen`); after the fact (`sentAt`) only while the choice is live
+ * and nothing made them stale as its answer (thread-late.ts answersAfterTheFact), and a redrain finds
+ * its own answer as the same one. Called only through
  * org/follow-up-answer.ts.
  */
 import { log } from '../../logging/index.js';
@@ -68,11 +69,11 @@ export async function answerChoiceOnThread(input: {
     const late = s?.sentAt !== undefined ? new Date(s.sentAt).toISOString() : undefined;
     // After the fact, a choice that ended may be this send's own answer (a redrain): the Board says.
     const repeat = !!late && !!t?.choice?.done && !t.choice.off;
-    if (!t?.choice || (!holdsChoice(t) && !repeat)) return null;
-    if (late && !repeat) {
-      const { answersAfterTheFact } = await import('../org/thread-late.js');
-      if (!answersAfterTheFact(t, late, s?.messageId)) return null;
-    }
+    if (!t?.choice) return null;
+    // Live, the thread still waits on him; after the fact, the choice is live and nothing made his
+    // words stale as its answer (thread-late.ts answersAfterTheFact: the node's own writes do not).
+    const { answersAfterTheFact } = await import('../org/thread-late.js');
+    if (!repeat && !(late ? answersAfterTheFact(t, 'choice', late, s?.messageId) : holdsChoice(t))) return null;
     const pick = choiceWordsPick(input.text, t.choice);
     if (!pick) return null;
     if (repeat) {

@@ -4,7 +4,8 @@
  * letter; the letter is judged before the Board choice, and a card answer never answers a choice;
  * words already on their way into the session settle the decision with the delivery they had and
  * deliver nothing; the companion's voice block is not his words; after the fact, a decision asked
- * again, written on by the node, or answered by newer words of his is not answered by older ones
+ * again, opened after them, closed or ended, or answered by newer words of his is not answered by
+ * older ones, and the node's own writes after his words (its reply, a status line) do not count
  * (thread-late.ts answersAfterTheFact); a redrain finds its own Board answer and writes nothing.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -113,9 +114,11 @@ describe('answerFollowUp', () => {
     expect(await answerFollowUp({ ...base, threadId: CHOICE_TH, text: 'Blue', ...inSession(T0 + 5 * 60_000) })).toMatchObject({ kind: 'choice' })
   })
 
-  it('after the fact, never over something newer: asked again, written by the node, or newer words of his', async () => {
+  it('after the fact, never when something made his words stale: asked again, opened after them, closed, ended, or newer words of his', async () => {
     const sentAt = T0 + 5 * 60_000
-    for (const newer of [{ needsAt: at(7) }, { replyAt: at(7) }, { lineState: at(7) }, { createdAt: at(7) },
+    // Asked again: put in needs after them, or its card written again while it still waits on him.
+    for (const newer of [{ needsAt: at(7) }, { replyAt: at(7), reply: 'Straw or bark: which one?' }, { createdAt: at(7) }, { closed: { how: 'acked', at: at(7), by: 'human' } },
+      { letter: { id: 'lt-beans', task: 'lead-1', options: [], done: true }, choice: { ...choiceThread().choice, done: true, off: true } },
       { messages: [{ id: 'tm-1', at: at(8), text: 'Hold off for now', via: 'follow-up', key: 'qm-mobile-garden02' }] }]) {
       h.threads.set(LETTER_TH, letterThread(newer))
       h.threads.set(CHOICE_TH, choiceThread(newer))
@@ -130,7 +133,25 @@ describe('answerFollowUp', () => {
     // His own message under this send's id (filed by another way first) is no newer word of his.
     h.threads.set(LETTER_TH, letterThread({ messages: [{ id: 'tm-2', at: at(9), text: 'Release it', via: 'follow-up', key: 'qm-mobile-garden01' }] }))
     expect(await answerFollowUp({ ...base, threadId: LETTER_TH, text: 'Release it', ...inSession(sentAt) })).toMatchObject({ kind: 'letter' })
-    // The node's turn ending after his words is it reading them: still answered (the session's turn end is not compared here).
+  })
+
+  it('after the fact, the node\'s own writes after his words that move the card on do not make them late: its reply, a status line, another write', async () => {
+    const sentAt = T0 + 5 * 60_000
+    for (const own of [{ state: 'working', replyAt: at(7), reply: 'Ordering ten now' }, { state: 'working', lineState: at(7) }, { updatedAt: at(7), by: 'task:lead-1' },
+      { state: 'answered', lineState: at(7), replyAt: at(7), updatedAt: at(7), reply: 'Ordered ten' }]) {
+      h.threads.set(LETTER_TH, letterThread(own))
+      h.threads.set(CHOICE_TH, choiceThread(own))
+      h.reply.mockClear()
+      h.choose.mockClear()
+      expect(await answerFollowUp({ ...base, threadId: LETTER_TH, text: 'Release it', ...inSession(sentAt) }), JSON.stringify(own)).toMatchObject({ kind: 'letter' })
+      // A new turn, checked again under the letter's lock (an answer recorded meanwhile wins there).
+      expect(h.reply).toHaveBeenCalledWith('lt-beans', expect.objectContaining({ whileWaiting: true }), expect.anything())
+      expect(await answerFollowUp({ ...base, threadId: CHOICE_TH, text: 'Blue', ...inSession(sentAt) }), JSON.stringify(own)).toMatchObject({ kind: 'choice' })
+      expect(h.choose).toHaveBeenCalledWith('lead-1', 'gate-color', { option: 'blue' }, { kind: 'human' }, { inSession: true })
+    }
+    // Live (no sentAt), a thread the node moved out of needs is not waiting on him: a follow-up, as on the leader's route.
+    h.threads.set(LETTER_TH, letterThread({ state: 'working', lineState: at(7) }))
+    expect(await answerFollowUp({ ...base, threadId: LETTER_TH, text: 'Release it', ...inSession() })).toBeNull()
   })
 
   it('after the fact, a redrain: the choice it answered reads as its own and is not written again; another answer leaves a follow-up', async () => {

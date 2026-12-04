@@ -24,6 +24,7 @@
  * wrote within that error after it: a turn takes longer, so a card is never hidden or reopened by it.
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
+import { liveHeld, type HeldKind } from './held-thread-model.js';
 
 const after = (stamp: string | undefined, atMs: number): boolean => {
   if (!stamp) return false;
@@ -61,15 +62,22 @@ export function withLateMessage(t: OrgThread, m: ThreadMessage): OrgThread {
 
 /**
  * Whether his words of `at`, filed after the fact, still answer the decision thread `t` holds (a
- * letter, a Board choice: org/follow-up-answer.ts): nothing on it is newer than them. No write of the
- * node or Walnut after them (isLateFor, without the node's turn end: the node's turn after his words
- * is it reading them, which settles no decision), the thread not opened after them, and no other
- * message of his after them (his newer words stand; `key` is this send's own, on a redrain). Only
- * times of this leader's clock (above).
+ * letter, a Board choice: org/follow-up-answer.ts), on what would make them stale as an ANSWER, never
+ * on any newer write: the decision is still live on an open thread, and it was there before his words
+ * (the thread not opened after them); the node asked nothing again after them (it put the thread in
+ * needs after them, `needsAt`, or wrote its card again while it still waits on him, `replyAt` with the
+ * state `needs`: its ask stands, in its newer words); and he wrote nothing later on the thread (his
+ * newer words stand; `key` is this send's own, on a redrain). The node's other writes after his words
+ * (its reply to those very words moving the card on, a status line, its turn ending) are it acting on
+ * them and do not make them late (2026-12-04 review, S1: while the leader was away the node answered
+ * "K" with a working line, and the drain then left the letter open). An answer already recorded is the store's
+ * to refuse under its lock (the letter's `whileWaiting`, the Board's `whileOpen`). Only times of this
+ * leader's clock (above).
  */
-export function answersAfterTheFact(t: OrgThread, at: string, key?: string): boolean {
+export function answersAfterTheFact(t: OrgThread, kind: HeldKind, at: string, key?: string): boolean {
   const atMs = Date.parse(at);
   if (!Number.isFinite(atMs)) return false;
-  return !isLateFor(t, at) && !after(t.createdAt, atMs)
+  const asksAgain = after(t.needsAt, atMs) || (t.state === 'needs' && after(t.replyAt, atMs));
+  return liveHeld(t, kind) && !t.closed && !after(t.createdAt, atMs) && !asksAgain
     && !t.messages.some((m) => (key === undefined || m.key !== key) && after(m.at, atMs));
 }
