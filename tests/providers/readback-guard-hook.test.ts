@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { OUTWARD_KINDS } from '../../src/lib/readback-kinds.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
@@ -309,11 +310,13 @@ describe('readback check: what review found (2026-12-04)', () => {
     expect(s.stop('Pushed\u4e86')?.reason).toMatch(/"pushed"/)
   })
 
-  it('reads a command of one 60 KB word in well under the hook\'s time', () => {
+  it('reads a command of one 60 KB word about as fast as a short one (no rescan per character)', async () => {
     const s = session()
-    const t0 = Date.now()
-    s.bash(`echo ${'a'.repeat(60_000)}`)
-    expect(Date.now() - t0).toBeLessThan(2500)
+    // Compared with a short command timed on this machine now: a busy machine slows both alike,
+    // while a scan that grows with the square of the word (2026-12-04 review) takes 100x and more.
+    const base = await timeBase(() => s.bash('echo a'))
+    const took = await timeBase(() => s.bash(`echo ${'a'.repeat(60_000)}`))
+    expect(took).toBeLessThan(15 * base)
   })
 
   it('uses no state folder that is a link or another user\'s', () => {
@@ -357,10 +360,11 @@ describe('readback check: its settings', () => {
     expect(t.stop('This is because the job timed out.')?.decision).toBe('block')
   })
 
-  it('reads a huge tool answer in well under the hook\'s time', () => {
+  it('reads a huge tool answer about as fast as a short one', async () => {
     const s = session()
-    const t0 = Date.now()
     expect(s.post('Bash', { command: 'git push origin x' }, { stdout: 'x'.repeat(3_000_000) })).toMatch(/a push to a git remote/)
-    expect(Date.now() - t0).toBeLessThan(2500)
+    const base = await timeBase(() => s.post('Bash', { command: 'git push origin x' }, { stdout: 'x' }))
+    const took = await timeBase(() => s.post('Bash', { command: 'git push origin x' }, { stdout: 'x'.repeat(3_000_000) }))
+    expect(took).toBeLessThan(15 * base)
   })
 })
