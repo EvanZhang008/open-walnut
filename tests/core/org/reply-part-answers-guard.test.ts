@@ -69,6 +69,7 @@ const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answer-write.ts fileAnswer': 'the one rule',
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
   'src/core/org/thread-answer-off.ts carryAnswer': 'one message from two copies of a thread: the answer either copy holds, never a new one',
+  'src/core/org/thread-handed-on.ts heldAfterHandOff': 'a reply filed under his quoted message before a quoted hand-off settled, held as its words: handOffHold\'s rule and fields, never a judged answer',
   'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back with its source checked',
   'src/core/org/reflection/candidates.ts languageStep': 'a reflection signal quotes the answer; it is never stored on a message',
   'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored; it keeps the part mark',
@@ -209,7 +210,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
    * which notes nothing. A new door that gives a thread's work away must be listed here.
    */
   const HANDED_ON: Record<string, string> = {
-    'src/core/org/thread-handoff-run.ts handOffThread': 'task_create, task_send and task_start naming the thread, or hands_on for the threads listing the task',
+    'src/core/org/thread-handoff-run.ts holdForHandOff': 'every hand-off of a thread (handOne): task_create, task_send and task_start naming it, hands_on for the threads listing the task, a quoted hand-off settled',
     'src/web/routes/org-threads-v1.ts noteNodeHandOff': 'the node\'s own thread_update that adds or names a task, or sets the thread pending',
   }
   it('a hand-off is noted only in the listed places, and every task route that hands work on goes through handOffThread', () => {

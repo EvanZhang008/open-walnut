@@ -230,6 +230,45 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/thread-answer-facts.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/thread-report-ask.ts'])
   })
 
+  /**
+   * The class of 2026-12-03 (thread-handed-on.ts): a reply that only hands his request on must never
+   * read as his answer once the thread was handed on. Every path that moves a thread by a hand-off is
+   * enumerated here from the source (each runMove of kind 'hand', and each caller of handOne, the
+   * named path); each goes through holdForHandOff, the one place that holds such replies, before it
+   * moves or lists anything. A new mover fails until it does and is listed.
+   */
+  it('every path that moves a thread by a hand-off holds the replies under his waiting messages first, in one place', () => {
+    const run = code(read('src/core/org/thread-handoff-run.ts'))
+    const one = run.slice(at(run, 'export async function handOne(', 'handOne'), at(run, 'async function quotedHere(', 'after handOne'))
+    // Every move of kind 'hand' anywhere is in handOne (thread_move by hand writes moveThread itself: not a hand-off of work).
+    const MOVES: Record<string, string> = {
+      'src/core/org/thread-handoff-run.ts': 'handOne: the named path (a named thread, hands_on, a quoted hand-off settled)',
+      'src/core/org/thread-follow.ts': 'the follow rule, kind work: no hand-off of a turn',
+      'src/core/org/thread-one-id-view.ts': 'a finished task\'s ask going back to its node, kind work: no hand-off of a turn',
+    }
+    expect(callersOf('runMove').filter((f) => !f.startsWith('src/providers/')).sort()).toEqual(Object.keys(MOVES).sort())
+    const kinds = (f: string) => [...code(read(f)).matchAll(/runMove\([\s\S]*?, '(\w+)'\)/g)].map((m) => m[1])
+    expect([...new Set(kinds('src/core/org/thread-follow.ts'))]).toEqual(['work'])
+    expect([...new Set(kinds('src/core/org/thread-one-id-view.ts'))]).toEqual(['work'])
+    expect(run.slice(0, run.indexOf('export async function handOne(')).match(/runMove\(/g) ?? []).toEqual([])
+    // handOne holds first, before its first move, listing or link.
+    const hold = at(one, 'await holdForHandOff(c, t);', 'handOne holds first')
+    for (const later of ['runMove(', 'patchThread(', 'link()']) expect(hold, later).toBeLessThan(at(one, later, later))
+    // The callers of the named path: handOffThread (a named thread, hands_on) and the quoted settle, which hands its quoted messages on.
+    expect(callersOf('handOne').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-handoff-run.ts'])
+    const settle = code(read('src/core/org/thread-hand-quote-settle.ts'))
+    expect(settle.slice(at(settle, 'await handOne(', 'the settle hands on')).split('\n')[0]).toMatch(/\bquoted\b/)
+    // The one place: it notes a reply still to be filed, and holds one filed already for the quoted messages.
+    const place = run.slice(at(run, 'async function holdForHandOff(', 'holdForHandOff'), at(run, 'export async function handOne(', 'handOne'))
+    expect(place).toContain('noteHandedOn(t, [c.target.id])')
+    expect(place).toContain('holdHandedAnswers(c.from.id, t.id, c.quoted, [c.target.id])')
+    expect(callersOf('holdHandedAnswers').sort()).toEqual(['src/core/org/thread-handoff-run.ts', 'src/core/org/threads-store.ts'])
+    // Never over a judged answer, by handOffHold's own rule.
+    const handed = code(read('src/core/org/thread-handed-on.ts'))
+    const held = handed.slice(at(handed, 'export function heldAfterHandOff(', 'heldAfterHandOff'))
+    expect(held).toMatch(/a\.judged \|\| isInterim\(m\) \|\| !holdsHandOff\(t, m, a, to\)/)
+  })
+
   it('the guess runs only when no thread was named, lists the task on one thread, and never moves one or lists a node', () => {
     const src = code(read('src/core/org/thread-handoff-run.ts'))
     const hand = src.slice(at(src, 'export async function handOffThread(', 'handOffThread'), at(src, 'async function linkAwaiting(', 'linkAwaiting'))

@@ -28,6 +28,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { oneIdNow } from '../../src/core/org/thread-one-id.js'
+import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
 import type { HandOffResult } from '../../src/core/org/thread-handoff.js'
 import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
@@ -47,8 +48,9 @@ let helper = ''
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Orchard week planner', project: 'Orchard' })
   setAnsweredJudgeOverride(judge, confirm)
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_id: true, threads_hand_quoted: true })
-  await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true); expect(oneIdNow()).toBe(true) }, { timeout: 5000 })
+  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_id: true, threads_hand_quoted: true, threads_reply_is_card: true, threads_one_matter: true })
+  // Production's switches: one reply is the card (it needs one matter), so holding words read as such.
+  await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true); expect(oneIdNow()).toBe(true); expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
   // A helper of the planner's own team that keeps Threads; its session takes no row (the flow's runner takes none).
   helper = (await addTask({ title: 'Mend the orchard fence', project: 'Orchard', parent_task_id: flow.taskId })).task.id
   await createSessionRecord(HELPER_SID, helper, 'Orchard', WALNUT_HOME)
@@ -68,12 +70,13 @@ async function handOn(text: string): Promise<HandOffResult | undefined> {
   return ((await res.json()) as { thread_handoff?: HandOffResult }).thread_handoff
 }
 
-async function holders(id: string): Promise<{ planner?: { closed: boolean; state: string; tasks?: string[]; answer?: string; marked: boolean }; helper?: { state: string } }> {
+type HeldAnswer = { text: string; interim?: true; handedTo?: string[]; judged?: true }
+async function holders(id: string): Promise<{ planner?: { closed: boolean; state: string; tasks?: string[]; answer?: string; marked: boolean }; helper?: { state: string; answer?: HeldAnswer } }> {
   const mine = (await readThreads(flow.taskId)).threads.find((t) => t.id === id)
   const theirs = (await readThreads(helper)).threads.find((t) => t.id === id && !t.closed)
   return {
     ...(mine ? { planner: { closed: !!mine.closed, state: mine.state, ...(mine.tasks ? { tasks: mine.tasks } : {}), ...(mine.messages[0]?.answer ? { answer: mine.messages[0].answer.text } : {}), marked: !!mine.handQuoted?.length } } : {}),
-    ...(theirs ? { helper: { state: theirs.state } } : {}),
+    ...(theirs ? { helper: { state: theirs.state, ...(theirs.messages[0]?.answer ? { answer: theirs.messages[0].answer as HeldAnswer } : {}) } } : {}),
   }
 }
 
@@ -104,6 +107,10 @@ describe('the sender answers in plain words, with no card line for the thread', 
     await questionAfter(ended)
     // A move copies first, then closes the source.
     await vi.waitFor(async () => { expect((await holders(id)).planner).toMatchObject({ closed: true, marked: false }) }, { timeout: 15_000, interval: 100 })
-    expect((await holders(id)).helper).toBeDefined()
+    // His question still reads as waiting on the helper's card: the holding words the chat's read filed
+    // under it are the hand-off's words now (interim, with whom it is), never his answer.
+    const moved = (await holders(id)).helper
+    expect(moved?.answer).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
+    expect(moved?.answer?.judged).toBeUndefined()
   }, 60_000)
 })

@@ -345,6 +345,28 @@ export async function noteHandQuoted(taskId: string, threadId: string, mark: Han
 }
 
 /**
+ * A hand-off decided after his quoted messages' replies were filed (thread-handoff-run.ts holdForHandOff):
+ * those replies are its holding words now (thread-handed-on.ts heldAfterHandOff). Answers whether any changed.
+ */
+export async function holdHandedAnswers(taskId: string, threadId: string, ids: readonly string[], tasks: readonly string[]): Promise<boolean> {
+  if (isFollower() || !ids.length) return false;
+  const { heldAfterHandOff } = await import('./thread-handed-on.js');
+  const want = new Set(ids);
+  const changed = await mutateThreads(taskId, (cur) => {
+    let hit = false;
+    const threads = cur.threads.map((t) => {
+      if (t.id !== threadId || t.closed || t.movedTo) return t;
+      const next = heldAfterHandOff(t, want, tasks);
+      if (next !== t) hit = true;
+      return next;
+    });
+    return { file: hit ? { ...cur, threads } : cur, out: hit };
+  });
+  if (changed) emit({ taskId, kind: 'answered', threadId });
+  return changed;
+}
+
+/**
  * Takes off the quoted hand-off marks `pick` chooses, under the lock, and answers each thread they
  * were on (as it is after the take) with them: only one caller gets a mark, so a second turn end or
  * a pass running beside it settles nothing twice. Quiet.

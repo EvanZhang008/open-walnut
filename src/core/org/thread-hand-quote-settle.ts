@@ -76,7 +76,8 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
       const out: HandOffResult = { moved: [], linked: [] };
       if (d.move && target) {
         const to = follow.handOffTo(from, target, p);
-        await handOne({ from, target, p, to, writer: `task:${from.id}`, oneId, named: true, tellFrom: true }, thread, out);
+        const quoted = [...new Set(marks.flatMap((m) => m.messages))];
+        await handOne({ from, target, p, to, writer: `task:${from.id}`, oneId, named: true, tellFrom: true, quoted }, thread, out);
         n += out.moved.length;
       }
       // One row per thread settled: ids and the reason only, never his words.

@@ -63,10 +63,8 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     const oneId = !!input.threadId && await oneIdOn();
     // A thread named, or listing the task a request was handed on to, was given away on purpose: a
     // reply of this turn filed under his message waiting there is holding words, not his answer
-    // (thread-handed-on.ts). Never the guessed link below (linkAwaiting), nor a quoted thread
+    // (handOne's holdForHandOff). Never the guessed link below (linkAwaiting), nor a quoted thread
     // before the turn end: each keeps its chip only.
-    const { noteHandedOn } = await import('./thread-handed-on.js');
-    for (const t of picked) noteHandedOn(t, [target.id]);
     for (const t of picked) await handOne({ from, target, p, to, writer, oneId, named: !!named, ...(told ? { told } : {}) }, t, out);
     // threads_hand_quoted: none named, and the send or start hands work on with his words quoted.
     const quoted = !named && (input.asks || input.handsOn) ? await quotedHere(input, mine, open, target.id) : [];
@@ -96,6 +94,21 @@ export interface HandOneContext {
   told?: readonly string[];
   /** Tell the caller too (a hand-off it did not name: the quoted one settled at its turn end). */
   tellFrom?: boolean;
+  /** His messages a quoted hand-off quoted (thread-hand-quote-settle.ts): their replies were filed before it was decided. */
+  quoted?: readonly string[];
+}
+
+/**
+ * The one place a hand-off makes the replies under his waiting messages its holding words, never
+ * his answer (thread-handed-on.ts; 2026-12-03): noted for a reply still to be filed (noteHandedOn,
+ * which the filing door reads), and held now for a reply already filed under a message a quoted
+ * hand-off quoted (heldAfterHandOff: its turn's reply was read before the settle decided). Every
+ * hand-off that hands a thread on goes through it (handOne; guard: thread-handoff-paths-guard.test.ts).
+ */
+async function holdForHandOff(c: HandOneContext, t: OrgThread): Promise<void> {
+  const { noteHandedOn } = await import('./thread-handed-on.js');
+  noteHandedOn(t, [c.target.id]);
+  if (c.quoted?.length) await (await import('./threads-store.js')).holdHandedAnswers(c.from.id, t.id, c.quoted, [c.target.id]).catch(() => false);
 }
 
 /**
@@ -107,6 +120,8 @@ export interface HandOneContext {
 export async function handOne(c: HandOneContext, t: OrgThread, out: HandOffResult): Promise<void> {
   const { from, target, p, to, writer } = c;
   const store = await import('./threads-store.js');
+  // Before any move: the copy the target gets carries the replies held as this hand-off's words.
+  await holdForHandOff(c, t);
   const why = `${orgDisplayTitle(from as Task)} handed it to ${q(target.title)}`;
   const tellFrom = c.tellFrom === true;
   // threads_one_id: a thread named for a task of the caller's own team that keeps Threads goes to that task, same id.

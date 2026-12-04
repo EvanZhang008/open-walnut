@@ -9,7 +9,9 @@
  * Known by what the turn DID, never by reading its words. A hand-off is noted only where the node
  * itself gave the work away on purpose (review round 1, S2):
  *  - a task op naming the thread (task_create, task_send or task_start with `thread`, or `hands_on`
- *    for the threads that list the task: thread-handoff-run.ts handOffThread), never the guessed link
+ *    for the threads that list the task), or a quoted hand-off settled (threads_hand_quoted), each
+ *    through thread-handoff-run.ts holdForHandOff; the quoted one's reply was filed before it was
+ *    decided, so it is held after the fact (heldAfterHandOff); never the guessed link
  *    of a send that named none (linkAwaiting), which keeps its chip and notes nothing;
  *  - the node's own thread_update (by `task:<node>`, routes/org-threads-v1.ts) that adds or names a
  *    task, or that puts the thread in pending (S1: his Acknowledge, a snooze, Walnut's own park or a
@@ -134,4 +136,26 @@ export function handOffHold(t: Pick<OrgThread, 'state' | 'tasks' | 'lineState'>,
   const to = [...new Set(handed!.length ? handed! : t.tasks ?? [])].slice(0, HANDED_TO_MAX);
   // `handedTo` marks a hand-off's holding words, empty when no task is known (a thread the node set pending with none listed).
   return { ...a, interim: true, handedTo: to };
+}
+
+/**
+ * `t` with the replies under his messages `ids` that were filed before this hand-off was decided
+ * held as its words now (threads_hand_quoted: the turn's reply is read under his quoted message at the
+ * turn's end, and the hand-off settles after it, thread-hand-quote-settle.ts). The same rule and the
+ * same fields as handOffHold (holdsHandOff; `interim` with `handedTo`), so every reader sees one kind of
+ * holding words. Never an answer the answered check judged his answer (`judged`), a line's part, a
+ * letter's answer or holding words already. Switch off (threads_reply_is_card): `t` as given. Pure but
+ * for the switch.
+ */
+export function heldAfterHandOff(t: OrgThread, ids: ReadonlySet<string>, tasks: readonly string[]): OrgThread {
+  if (!replyIsCardNow() || !ids.size) return t;
+  const to = [...new Set(tasks.filter(Boolean))].slice(0, HANDED_TO_MAX);
+  let hit = false;
+  const messages = t.messages.map((m) => {
+    const a = m.answer;
+    if (!ids.has(m.id) || !a || a.judged || isInterim(m) || !holdsHandOff(t, m, a, to)) return m;
+    hit = true;
+    return { ...m, answer: { ...a, interim: true as const, handedTo: to } };
+  });
+  return hit ? { ...t, messages } : t;
 }
