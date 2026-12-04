@@ -137,6 +137,13 @@ export class RemoteJudgedSession {
   setCronArmedFromSnapshot(): void {}
   /** The palette's backfill (slash-commands.ts): the host's own runner keeps the CLI's list; this one reads it from `live`. */
   seedCliSlashCommands(): void {}
+  /**
+   * The reply-language check sent a reply back (sessions/reply-sent-back.ts): the turn window it
+   * trims (ClaudeCodeSession._turnTexts) is kept by the host's own runner, so nothing here holds it.
+   */
+  dropSentBack(): void {}
+  /** A dead snapshot's hand-back wait (start-recovery.ts): the host judges its own process's unread first line. */
+  hasUnreadFirstLine(): boolean { return false }
 
   // ── forwarded, answered by the host ──
   private target(): HostCallTarget { return this.kind === 'acp' ? 'acp' : 'session' }
