@@ -18456,7 +18456,8 @@ export class SessionRunner {
       const { getConfig } = await sessionPort().config.loadConfigManager()
       const resumeConfig2 = await getConfig()
       let resumeSshTarget: SshTarget | undefined
-      const resumeHost = targetSession.host
+      // A session on this machine's own host row resumes here (this-machine-row.ts startHostOf).
+      const resumeHost = startHostOf(resumeConfig2, targetSession.host) ?? null
       if (resumeHost) {
         try {
           if (resumeConfig2.hosts?.[resumeHost]) resumeSshTarget = linkTarget(resumeHost, resumeConfig2)

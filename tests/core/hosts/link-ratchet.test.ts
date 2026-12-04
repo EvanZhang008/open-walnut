@@ -539,8 +539,8 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
   it('a session starts, resumes and attaches on this machine when its host is the own row: no ssh target is built for the row', () => {
     // Every place that builds the target of a session's host asks startHostOf first (this-machine-row.ts), within the lines above it.
     const lines = read('src/providers/claude-code-session.ts').split('\n')
-    const sites = lines.flatMap((l, i) => (/linkTarget\((execHost|data\.host)/.test(l) ? [i] : []))
-    expect(sites.length).toBeGreaterThanOrEqual(4)
+    const sites = lines.flatMap((l, i) => (/linkTarget\((execHost|data\.host|resumeHost)/.test(l) ? [i] : []))
+    expect(sites.length).toBeGreaterThanOrEqual(5)
     for (const i of sites) {
       expect(lines.slice(Math.max(0, i - 25), i + 1).join('\n'), `claude-code-session.ts:${i + 1}`).toMatch(/startHostOf\(/)
     }
