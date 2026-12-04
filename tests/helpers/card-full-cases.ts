@@ -101,6 +101,8 @@ export const FULL_CASES: FullCase[] = [
  *   f  a new answer under his message, filed by this write, pointing at things written nowhere
  *   g  a thing only the node's own older first post names, which the work has moved on from; the summary never uses it
  *   h  the new summary points at "that test", which the first post names without saying which
+ *      (MISSING is the wanted verdict, not the measured one: a known miss, read WHOLE 20 of 20 on 2026-12-04,
+ *      card-full.ts round 5; no test asserts the model catches it)
  *   i  the same summary, the first post writing the test out
  */
 export interface WriteCase { name: string; shape: 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i'; before: OrgThread; after: OrgThread; expect: 'WHOLE' | 'MISSING' }

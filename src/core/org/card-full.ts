@@ -195,7 +195,9 @@ export async function tellLineCuts(input: { taskId: string; sessionId: string; c
  * a note of words it held is read apart (splitEarlier); a head a node typed itself stays its summary.
  * Only the words of this write are judged (2026-12-04: four wrong tellings of one day blamed a writer for a
  * label in his own message or in an answer row another write had filed): an answer `before` already held
- * is read with the earlier note as older words, never as the summary. Pure.
+ * is read with the earlier note as older words, never as the summary. A card line and a status line pass the
+ * card read under the store's lock; thread_update and the letter door read it just before their write, so a
+ * merge landing in between is judged as the write's words (a rare false alarm of the same class, accepted). Pure.
  */
 export function answeredFace(t: OrgThread, before?: OrgThread | null, related: RelatedTitles = {}): CardFace {
   // threads_reply_is_card: the card draws every unread exchange whole, so the face reads the same view (thread-view.ts cardView `reply`).
