@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, setAnswers, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { QUOTE_MIN_WIDTH, quoteForm, quotedThreads } from '../../../src/core/org/thread-hand-quote.js'
+import { QUOTE_MIN_WIDTH, quoteTokens, quotedThreads } from '../../../src/core/org/thread-hand-quote.js'
 import { awaitingMessages, awaitingThreads } from '../../../src/core/org/thread-handoff.js'
 
 const NODE = 'orchard-quote-node'
@@ -18,21 +18,28 @@ const ask = (f: ThreadsFile, text: string, minAgo: number, threadId?: string) =>
 const patched = (f: ThreadsFile, id: string, patch: Partial<OrgThread>): ThreadsFile => ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
 const taken = (f: ThreadsFile, text: string, target = TARGET) => quotedThreads({ threads: f.threads, text, nowMs: NOW, target }).map((t) => t.id)
 
-describe('the text as compared', () => {
-  it('quote marks, `>` prefixes, runs of white space and case are no difference', () => {
-    expect(quoteForm('> He wrote:\n>   "Mend the   north fence"\n> > before Friday')).toBe('he wrote: mend the north fence before friday')
-    // Curly and CJK corner quotes go the same way.
-    expect(quoteForm('\u201cMend the fence\u201d and \u300cpaint it\u300d')).toBe('mend the fence and paint it')
+describe('the text as the rule reads it', () => {
+  it('words lower case with their end marks off, quote marks and line edges apart; `>` prefixes, list markers and fenced code gone', () => {
+    const words = (text: string) => quoteTokens(text).map((x) => (x.k === 'w' ? x.t : x.k === 'q' ? '"' : '|')).join(' ')
+    expect(words('> He wrote:\n>   "Mend the   north fence."')).toBe('| he wrote | " mend the north fence " |')
+    expect(words('- \u300cpaint it\u300d, he said')).toBe('| " paint it " he said |')
+    expect(words('Log:\n```\nmend the fence\n```\nDone.')).toBe('| log | done |')
+    // An apostrophe inside a word stays in it; at a word's edge it is a quote mark.
+    expect(words("don't 'mend it'")).toBe("| don't \" mend it \" |")
   })
 })
 
 describe('a hand-off that quotes his waiting words takes their thread', () => {
-  it('his whole message in the handed text, quoted in any of the usual ways: its thread', () => {
+  it('his whole message standing as a quote in the handed text: its thread', () => {
     const a = ask(emptyThreads(NODE), 'Please mend the north fence before the frost.', 3)
     for (const text of [
       'He asked: "Please mend the north fence before the frost." It is yours.',
-      '> please mend the north fence\n> before the frost\n\nYours now.',
       'The user wrote \u201cPlease mend the north fence before the frost\u201d, please take it.',
+      'He wrote \u300cPlease mend the north fence before the frost\u300d.',
+      "He wrote 'please mend the north fence before the frost'. Yours.",
+      '> please mend the north fence\n> before the frost\n\nYours now.',
+      'His words:\nPlease mend the north fence before the frost\n\nYours now.',
+      'His asks:\n- Please mend the north fence before the frost.\n- Something else.',
     ]) expect(taken(a.file, text), text).toEqual([a.thread.id])
   })
 
@@ -89,10 +96,25 @@ describe('nothing is taken unless they are his words, whole, still waiting', () 
     }
   })
 
-  it('a partial quote is no quote, nor is his message inside a longer word', () => {
+  it('a partial quote is no quote', () => {
     expect(taken(base().file, 'He asked: "Please mend the north fence." It is yours.')).toEqual([])
-    const a = ask(emptyThreads(NODE), 'check the gate latch', 2)
-    expect(taken(a.file, 'Recheck the gate latches on every row.')).toEqual([])
+    expect(taken(base().file, 'He asked: "Please mend the north fence before the frost and paint it." Yours.')).toEqual([])
+  })
+
+  it('his words merely inside other text are no quote (2026-12-04 review: four cases that took a thread)', () => {
+    // The lead's own sentence for other work holds his short ask.
+    const en = ask(emptyThreads(NODE), 'Please check this again', 3)
+    expect(taken(en.file, 'New job for you: please check this again after the deploy finishes and report the numbers.')).toEqual([])
+    // Six CJK characters ("look at this again") inside a longer CJK sentence: CJK has no word edge.
+    const cjk = ask(emptyThreads(NODE), '\u518d\u770b\u4e00\u4e0b\u8fd9\u4e2a', 3)
+    expect(taken(cjk.file, '\u8bf7\u518d\u770b\u4e00\u4e0b\u8fd9\u4e2a\u6539\u52a8\u7684\u65e5\u5fd7')).toEqual([])
+    // ... and the same six in corner brackets is his quote.
+    expect(taken(cjk.file, '\u4ed6\u8bf4\uff1a\u300c\u518d\u770b\u4e00\u4e0b\u8fd9\u4e2a\u300d\u3002')).toEqual([cjk.thread.id])
+    // His words in a pasted log: a fenced code block is never a quote, even on a line of their own.
+    const log = ask(emptyThreads(NODE), 'Restart the irrigation pump at noon', 3)
+    expect(taken(log.file, 'Attaching the log for context:\n```\nrestart the irrigation pump at noon\n12:02 ok\n```\nYour job: fix the gate sensor.')).toEqual([])
+    // His words inside a longer paragraph of the lead's.
+    expect(taken(log.file, 'Earlier today we said restart the irrigation pump at noon and nobody did, so look at the timer.')).toEqual([])
   })
 
   it('his words on a closed thread, a moved one, or one answered already take nothing', () => {
