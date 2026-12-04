@@ -38,7 +38,7 @@ export function useLeaderRow(row: { alias?: string; local: boolean; name: string
   const bits = rowBits(ctx.facts, { alias, local: row.local }, ctx.names);
   if (!bits) return NONE;
   const tag = bits.tag === 'main'
-    ? <SettingsTag tone="accent" title="The leader: it keeps your tasks and runs Main">Your main Walnut</SettingsTag>
+    ? <SettingsTag tone="accent" title="The leader: it keeps your tasks and runs the CEO">Your main Walnut</SettingsTag>
     : bits.tag === 'standby'
       ? <SettingsTag title="It keeps a copy of your Walnut, ready to take over">Standby copy</SettingsTag>
       : null;

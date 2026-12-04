@@ -1,7 +1,7 @@
 # The main Walnut in Settings > Remote Hosts
 
 The [leader switch](./leader-switch.md) seen from the console: Settings > Remote Hosts says which machine is the main
-Walnut (the leader: it keeps the tasks and runs Main), which host keeps its standby copy and how far behind it is, what
+Walnut (the leader: it keeps the tasks and runs the CEO), which host keeps its standby copy and how far behind it is, what
 the witnesses say, and checks from a host's row whether the main Walnut could move there. Behind the experiment
 `switchable_leader`: with it off, `GET /api/leader-hosts` answers `{ on: false }`, its other routes are 404, and the
 page draws nothing of this (`tests/e2e/browser/remote-hosts-leader-off.spec.ts`; the every-button sweep fails on any

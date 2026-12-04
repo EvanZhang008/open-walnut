@@ -62,7 +62,7 @@ function reasonText(reason: string, host: string | null, name: string): string {
 /** How long a copy may be behind before the page says so: the switch's own limit for a recent batch (300 s). */
 export const COPY_BEHIND_S = 300;
 
-export const HELP_LINE = 'Your main Walnut is the leader: it keeps your tasks and runs Main. Move it from a host\'s ··· menu.';
+export const HELP_LINE = 'Your main Walnut is the leader: it keeps your tasks and runs the CEO. Move it from a host\'s ··· menu.';
 
 export function clock(ms: number): string {
   return clockTime(ms);
