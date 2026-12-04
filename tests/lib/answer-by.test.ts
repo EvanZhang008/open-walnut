@@ -15,7 +15,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-answer-by-test'))
 
-import { ANSWER_BY_HEADER, ambientAnswerBy, answerByHeader, parseAnswerBy, withAnswerBy } from '../../src/lib/answer-by.js'
+import { ANSWER_BY_HEADER, CLIENT_HOLD_MAX_MS, ambientAnswerBy, answerByHeader, parseAnswerBy, withAnswerBy } from '../../src/lib/answer-by.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
@@ -104,13 +104,16 @@ describe('the deadline scope', () => {
       const before = Date.now()
       expect((await executeOp('host_exec_list', { host: 'devbox' }, opts)).ok).toBe(true)
       const after = Date.now()
-      expect((await withAnswerBy(Date.now() + 14 * 60_000, () => executeOp('host_exec_list', { host: 'devbox' }, opts))).ok).toBe(true)
+      const scope = Date.now() + 14 * 60_000
+      expect((await withAnswerBy(scope, () => executeOp('host_exec_list', { host: 'devbox' }, opts))).ok).toBe(true)
       expect(seen[0]).toBe(String(by))
-      for (const v of seen.slice(1)) {
-        expect(Number(v)).toBeGreaterThanOrEqual(before + own - 1)
-        expect(Number(v)).toBeLessThanOrEqual(Date.now() + own)
-      }
+      // No scope: its own time.
+      expect(Number(seen[1])).toBeGreaterThanOrEqual(before + own - 1)
       expect(Number(seen[1])).toBeLessThanOrEqual(after + own)
+      // A caller that waits longer than the op's own time: the self-call waits with it (src/ops/self-call-deadline.ts),
+      // never past the scope nor past the longest hold a client allows.
+      expect(Number(seen[2])).toBeGreaterThanOrEqual(after + own - 1)
+      expect(Number(seen[2])).toBeLessThanOrEqual(Math.min(scope, Date.now() + CLIENT_HOLD_MAX_MS))
     } finally {
       server.close()
     }
