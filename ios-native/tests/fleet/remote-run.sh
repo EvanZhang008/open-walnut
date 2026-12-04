@@ -65,7 +65,7 @@ mkdir -p "$OUT"
 T0=$(date +%s); RUN_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
-UDID=""; REC_PID=""; STATUS=0; XCODE=""; RUNTIME_NAME=""; LENT=""
+UDID=""; REC_PID=""; STATUS=0; XCODE=""; RUNTIME_NAME=""; LENT=""; PLACE=""
 # The test counts and xcodebuild's own time (build and tests) from the result bundle's summary,
 # as JSON members
 # (empty without one). plutil, never python3: on a Mac without the Command Line Tools,
@@ -90,9 +90,14 @@ result() { # $1 = exit status, $2 = word
     n() { printf '%s' "$more" | sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p"; }
     echo "remote-run: $2: $(n passed) passed, $(n failed) failed, $(n skipped) skipped; $secs s in all (xcodebuild $(n xcodeSecs) s), $RUN_AT to $ended" >&2
   fi
-  printf 'FLEET_RESULT {"exit":%s,"state":"%s","out":"%s","bytes":%s,"udid":"%s","xcode":"%s","runtime":"%s","startedAt":"%s","endedAt":"%s","secs":%s%s}\n' "$1" "$2" "$RUN_DIR/out.tgz" "$bytes" "$UDID" "$XCODE" "$RUNTIME_NAME" "$RUN_AT" "$ended" "$secs" "$more"
+  printf 'FLEET_RESULT {"exit":%s,"state":"%s","out":"%s","bytes":%s,"udid":"%s","xcode":"%s","runtime":"%s","startedAt":"%s","endedAt":"%s","secs":%s,"place":"%s"%s}\n' "$1" "$2" "$RUN_DIR/out.tgz" "$bytes" "$UDID" "$XCODE" "$RUNTIME_NAME" "$RUN_AT" "$ended" "$secs" "$(printf '%s' "${PLACE:-}" | tr -d '"\\')" "$more"
 }
-refuse() { echo "remote-run: $2" >&2; result "$1" "$3"; exit "$1"; }
+# The queue place this run keeps (fleet_keep_place) stays only for a run sent away busy, which
+# tries again; a run that ends any other way takes it back (a run that took the lane already left
+# the queue then: the lease's acquire takes its name off).
+KEEP_PLACE=""
+place_gone() { [ -n "$KEEP_PLACE" ] || ! type fleet_leave_place >/dev/null 2>&1 || fleet_leave_place "$RUN_DIR"; return 0; }
+refuse() { echo "remote-run: $2" >&2; [ "$3" != busy ] || KEEP_PLACE=1; place_gone; result "$1" "$3"; exit "$1"; }
 
 # A tool the run needs. Never `xcrun` on a Mac without Xcode: that opens an install dialog.
 DEV=$(/usr/bin/xcode-select -p 2>/dev/null || true)
@@ -105,6 +110,21 @@ SIM_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/scripts/lib/sim-
 . "$SIM_LIB"
 . "$(dirname "${BASH_SOURCE[0]}")/mac-share.sh" || refuse 69 "the sent sources have no ios-native/tests/fleet/mac-share.sh" missing
 
+fleet_lent_lane "$HOME/.config/walnut/fleet.env" || refuse 64 "$FLEET_LENT_ERROR" failed
+# A voice, microphone or audio run runs on no Mac (2026-11-08, the CEO's rule: never where a person
+# sits; 2026-11-26, the Walnut VP: the user's Macs, a colleague's and any home computer never make a
+# sound, so no Mac is one that may, ~/.config/walnut/no-audio or not). Refused as failed, not busy:
+# no other Mac takes it either. GitHub Actions' iOS UI job runs these tests.
+if [ -n "$AUDIO_WHY" ]; then
+  refuse 64 "this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests" failed
+fi
+# A run that will ask the owner's queue for its lane keeps a place in that queue before anything
+# here can send it away, so every try until its turn is one the queue sees (mac-share.sh
+# fleet_keep_place); the caller takes the place back when the run gives up or runs elsewhere.
+if [ -z "$ASKED_UDID" ] && [ -n "$FLEET_LENT_LANE" ]; then
+  fleet_keep_place "$(basename "$RUN_DIR")" "$RUN_DIR"; PLACE=$FLEET_PLACE
+  [ -z "$PLACE" ] || echo "remote-run: lane $FLEET_LENT_LANE of this Mac's simulator queue: $PLACE" >&2
+fi
 CPUS=$(sysctl -n hw.ncpu)
 LOAD1=$(sysctl -n vm.loadavg | awk '{print $2}')
 # The load line is our own work's share of the load (scripts/lib/own-load.sh): processes we
@@ -126,14 +146,6 @@ DEPLOY=$(fleet_deploy_now)
 # Its person is on a call: a build and a booting simulator would compete with it.
 CALL=$(fleet_call_now)
 [ -z "$CALL" ] || refuse 75 "BUSY: a call is on this Mac ($CALL); try another Mac or later" busy
-fleet_lent_lane "$HOME/.config/walnut/fleet.env" || refuse 64 "$FLEET_LENT_ERROR" failed
-# A voice, microphone or audio run runs on no Mac (2026-11-08, the CEO's rule: never where a person
-# sits; 2026-11-26, the Walnut VP: the user's Macs, a colleague's and any home computer never make a
-# sound, so no Mac is one that may, ~/.config/walnut/no-audio or not). Refused as failed, not busy:
-# no other Mac takes it either. GitHub Actions' iOS UI job runs these tests.
-if [ -n "$AUDIO_WHY" ]; then
-  refuse 64 "this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests" failed
-fi
 # A Mac on hold starts no run, and one that keeps its nights quiet none from 22:00 to 08:00 Pacific
 # (2026-11-08, the user: a computer at home made sound at night): HOLD (its first line says why)
 # or NIGHT-QUIET beside its lent simulator queue, or ~/.config/walnut/hold and night-quiet.
@@ -167,6 +179,7 @@ echo $$ > "$LOCK_DIR/pid"
 
 STARTED=""   # set once this run started the simulator: only then is it shut down
 finish() {
+  place_gone
   [ -n "$REC_PID" ] && { kill -INT "$REC_PID" 2>/dev/null; wait "$REC_PID" 2>/dev/null; }
   [ -n "$STARTED" ] && /usr/bin/xcrun simctl shutdown "$STARTED" >/dev/null 2>&1
   rm -f "$LOCK_DIR/started"

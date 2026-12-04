@@ -27,7 +27,7 @@ interface Mac {
   ownThreads?: { ours: number; others: number }
   /** Its CPU busy share at each host_load call in turn (the last one repeats). */
   busySeq?: (number | null)[]
-  result?: { exit: number; state: string; xcode?: string; runtime?: string }
+  result?: { exit: number; state: string; xcode?: string; runtime?: string; place?: string }
   /** The fetch of out.tgz fails this many times first (a dropped answer from a loaded Mac), with this error. */
   fetchFails?: number; fetchError?: string
   /** The Mac's daemon was replaced after the first read: it no longer holds the job (unknown_job). */
@@ -114,7 +114,7 @@ if (op === 'host_exec_read') {
   const m = mac(args.host)
   const runNo = fs.existsSync(path.join(dir, 'run-' + args.host)) ? Number(fs.readFileSync(path.join(dir, 'run-' + args.host), 'utf8')) : 0
   const r = (m.resultSeq ? at(m.resultSeq, runNo) : m.result) || { exit: 0, state: 'passed' }
-  const tail = '** TEST ' + (r.exit ? 'FAILED' : 'SUCCEEDED') + ' **\\nFLEET_RESULT ' + JSON.stringify({ exit: r.exit, state: r.state, out: '/r/out.tgz', bytes: r.state === 'busy' ? 0 : 99, udid: 'U', xcode: r.xcode || '', runtime: r.runtime || '', startedAt: '2026-11-04T05:53:58Z', endedAt: '2026-11-04T06:00:56Z', secs: 418, ...(r.state === 'busy' ? {} : { passed: 41, failed: 0, skipped: 2, xcodeSecs: 397 }) }) + '\\n'
+  const tail = '** TEST ' + (r.exit ? 'FAILED' : 'SUCCEEDED') + ' **\\nFLEET_RESULT ' + JSON.stringify({ exit: r.exit, state: r.state, out: '/r/out.tgz', bytes: r.state === 'busy' ? 0 : 99, udid: 'U', xcode: r.xcode || '', runtime: r.runtime || '', startedAt: '2026-11-04T05:53:58Z', endedAt: '2026-11-04T06:00:56Z', secs: 418, ...(r.place ? { place: r.place } : {}), ...(r.state === 'busy' ? {} : { passed: 41, failed: 0, skipped: 2, xcodeSecs: 397 }) }) + '\\n'
   // The run ends while 2 more chunks of its log are still unread.
   if (args.offset === 0) out({ output: 'remote-run: simulator X\\n', nextOffset: 24, outputBytes: 24, running: true })
   if (m.jobGone) { process.stderr.write('walnut: unknown_job: no job ' + args.job_id + ' on this host (finished jobs are kept for an hour; the log file stays)'); process.exit(1) }
@@ -634,6 +634,33 @@ describe('ios-fleet-test.sh', () => {
     expect(r.calls.filter((c) => c.op === 'host_exec' && c.args.background).map((c) => c.args.host)).toEqual(['mac-mini'])
   })
 
+  it('a Mac whose simulator queue keeps the run\'s place: the place is asked for while the run waits and taken back when it gives up', () => {
+    // 2026-12-04: a fleet run never joined lane b's queue, so a task joined by hand and kept a
+    // trigger asking for it. The Mac half now joins (remote-run.sh, its result's "place"); here the
+    // Mac turns busy after the first try, so no try asks the queue and the wait keeps the place.
+    const bin = fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2, busySeq: [0.1, 0.9], result: { exit: 75, state: 'busy', place: 'QUEUED position 2 of 3 on lane b' } }], outTgz())
+    steppingClock(bin)
+    const r = run(['unit'], bin, SCRIPT, { IOS_FLEET_WAIT_SECS: '10', IOS_FLEET_WAIT_POLL_SECS: '0.1', IOS_FLEET_KEEP_SECS: '0' })
+    expect(r.status, r.stderr).toBe(75)
+    expect(r.stderr).toContain('this run keeps its place in its simulator queue (QUEUED position 2 of 3 on lane b)')
+    const fg = r.calls.filter((c) => c.op === 'host_exec' && !c.args.background).map((c) => (c.args.argv as string[])[2])
+    const keeps = fg.filter((a) => a.includes('fleet_keep_place'))
+    expect(keeps.length).toBeGreaterThanOrEqual(1)
+    expect(keeps[0]).toContain('fleet_lent_lane "$HOME/.config/walnut/fleet.env" && fleet_keep_place "${D##*/}" "$D"')
+    // Given up: the place goes back before the folder there.
+    expect(fg.at(-1)).toMatch(/fleet_leave_place "\$D"; rm -rf "\$HOME\/\.local\/state\/open-walnut\/tasks\/task-1\/ios-fleet\//)
+    expect(r.calls.filter((c) => c.op === 'host_exec' && c.args.background)).toHaveLength(1)
+  })
+
+  it('a Mac that answers busy with no place in a queue is never asked to keep one', () => {
+    const bin = fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2, busySeq: [0.1, 0.9], result: { exit: 75, state: 'busy' } }], outTgz())
+    steppingClock(bin)
+    const r = run(['unit'], bin, SCRIPT, { IOS_FLEET_WAIT_SECS: '3', IOS_FLEET_WAIT_POLL_SECS: '0.1', IOS_FLEET_KEEP_SECS: '0' })
+    expect(r.status, r.stderr).toBe(75)
+    expect(r.stderr).not.toContain('keeps its place')
+    expect(r.calls.filter((c) => c.op === 'host_exec' && JSON.stringify(c.args).includes('fleet_keep_place'))).toHaveLength(0)
+  })
+
   it('a named Mac busy with another run: the run waits for it and goes there once it is free', () => {
     const bin = fakeWalnut([{ host: 'mac-two', loadPerCpu: 0.2, resultSeq: [{ exit: 75, state: 'busy' }, { exit: 75, state: 'busy' }, { exit: 0, state: 'passed' }] }], outTgz())
     const r = run(['--host', 'mac-two', 'unit'], bin, SCRIPT, { IOS_FLEET_WAIT_SECS: '60' })
@@ -660,7 +687,7 @@ describe('ios-fleet-test.sh', () => {
     const clean = r.calls.filter((c) => c.op === 'host_exec' && !c.args.background)
     expect(clean).toHaveLength(1)
     expect(clean[0].args.host).toBe('mac-two')
-    expect((clean[0].args.argv as string[])[2]).toMatch(/^rm -rf "\$HOME\/\.local\/state\/open-walnut\/tasks\/task-1\/ios-fleet\/\d{8}T\d{6}Z-\d+"$/)
+    expect((clean[0].args.argv as string[])[2]).toMatch(/fleet_leave_place "\$D"; rm -rf "\$HOME\/\.local\/state\/open-walnut\/tasks\/task-1\/ios-fleet\/\d{8}T\d{6}Z-\d+"$/)
     for (const n of fs.readdirSync(path.join(taskDir, 'ios-fleet'))) {
       expect(fs.existsSync(path.join(taskDir, 'ios-fleet', n, 'src.tgz'))).toBe(false)
       expect(fs.existsSync(path.join(taskDir, 'ios-fleet', n, '.op-args.json'))).toBe(false)
@@ -835,6 +862,8 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
       '   esac',
       '   echo "ACQUIRED lane $SIM_LANE for $2 (holder pid $4)"; echo "BOOTED lane $SIM_LANE simulator a4dd19a8-bf72-4a5a-870a-6c8208c7dd0e (3s)" ;;',
       ' release) echo "RELEASED lane $SIM_LANE" ;;',
+      ' join) [ "${FAKE_QUEUE:-}" = nojoin ] && { echo "BAD name $2"; exit 2; }; echo "QUEUED position 2 of 2 on lane $SIM_LANE" ;;',
+      ' leave) echo "LEFT $2" ;;',
       'esac',
     ].join('\n') + '\n')
     return q
@@ -922,6 +951,52 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     expect(r.stdout.trim()).toBe('rc=2')
     expect(r.stderr).toContain('something broke')
     expect(fs.existsSync(path.join(lock, 'lease'))).toBe(false)
+  })
+
+  it('a run keeps a place in the lent queue under the name its lease asks with, and gives it back once', () => {
+    // 2026-12-04: fleet runs asked for lane b without joining, so behind any queued name each try
+    // was refused "QUEUED: <name> is next" and never got a place; tasks joined by hand and kept a
+    // trigger asking for them.
+    const q = fakeQueue()
+    const runDir = path.join(dir, 'run'); fs.mkdirSync(runDir)
+    const r = sh(`FLEET_LENT_QUEUE="${q}"; FLEET_LENT_LANE=b
+      fleet_keep_place "20261204T0751Z-1 ui" "${runDir}"; echo "place=$FLEET_PLACE"
+      fleet_leave_place "${runDir}"; fleet_leave_place "${runDir}"`)
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stdout.trim()).toBe('place=QUEUED position 2 of 2 on lane b')
+    expect(queueCalls()).toEqual(['b join fleet-20261204T0751Z-1-ui', 'b leave fleet-20261204T0751Z-1-ui'])
+    expect(fs.existsSync(path.join(runDir, 'queued'))).toBe(false)
+    // The name the lease asks with is the same one.
+    const lock = path.join(dir, 'lock'); fs.mkdirSync(lock)
+    sh(`FLEET_LENT_QUEUE="${q}"; FLEET_LENT_LANE=b; fleet_take_lent "20261204T0751Z-1 ui" "${lock}"`)
+    expect(queueCalls()[2]).toMatch(/^b acquire fleet-20261204T0751Z-1-ui --pid \d+$/)
+  })
+
+  it('a queue that refuses the join is no fault: no place is kept and nothing is left to take back', () => {
+    const q = fakeQueue()
+    const runDir = path.join(dir, 'run'); fs.mkdirSync(runDir)
+    const r = sh(`FLEET_LENT_QUEUE="${q}"; FLEET_LENT_LANE=b; fleet_keep_place run1 "${runDir}"; echo "rc=$? place=$FLEET_PLACE"; fleet_leave_place "${runDir}"`, '', { FAKE_QUEUE: 'nojoin' })
+    expect(r.stdout.trim()).toBe('rc=0 place=')
+    expect(queueCalls()).toEqual(['b join fleet-run1'])
+    // No lent lane: no queue is asked at all.
+    const n = sh(`FLEET_LENT_QUEUE=; FLEET_LENT_LANE=; fleet_keep_place run1 "${runDir}"; echo "place=$FLEET_PLACE"`)
+    expect(n.stdout.trim()).toBe('place=')
+    expect(queueCalls()).toHaveLength(1)
+  })
+
+  it('the Mac half keeps its place before anything there can send it away busy, and keeps it only when busy', () => {
+    // A source-order guard: every BUSY refusal (load, Simulator open, a deploy, a call, a hold, the
+    // night, another run, the queue itself) comes after the join, so each try is one the queue sees.
+    const src = fs.readFileSync(REMOTE, 'utf8').split('\n').filter((l) => !l.trim().startsWith('#'))
+    const keep = src.findIndex((l) => l.includes('fleet_keep_place '))
+    expect(keep).toBeGreaterThan(-1)
+    const busy = src.map((l, i) => (/refuse 75 /.test(l) ? i : -1)).filter((i) => i >= 0)
+    expect(busy.length).toBeGreaterThan(5)
+    for (const i of busy) expect(i, src[i]).toBeGreaterThan(keep)
+    expect(src.findIndex((l) => l.includes('fleet_take_lent '))).toBeGreaterThan(keep)
+    // Only a busy refusal keeps it; every other end (a refusal, a finished or stopped run) gives it back.
+    expect(src.find((l) => l.startsWith('refuse()'))).toContain('[ "$3" != busy ] || KEEP_PLACE=1; place_gone')
+    expect(src[src.findIndex((l) => l.startsWith('finish()')) + 1].trim()).toBe('place_gone')
   })
 
   it('the watchdog gives a lent lane back once the run is killed outright, and only then', () => {
@@ -1131,7 +1206,10 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     const src = fs.readFileSync(REMOTE, 'utf8')
     const at = (s: string) => src.indexOf(s)
     expect(at('CALL=$(fleet_call_now)')).toBeGreaterThan(0)
-    expect(at('fleet_lent_lane "$HOME/.config/walnut/fleet.env"')).toBeGreaterThan(at('CALL=$(fleet_call_now)'))
+    // The owner's file is read first (a run keeps its queue place before any BUSY check); the lease
+    // is asked for only after every check.
+    expect(at('fleet_lent_lane "$HOME/.config/walnut/fleet.env"')).toBeGreaterThan(0)
+    expect(at('elif [ -n "$FLEET_LENT_LANE" ]; then')).toBeGreaterThan(at('CALL=$(fleet_call_now)'))
     expect(at('elif [ -n "$FLEET_LENT_LANE" ]; then')).toBeGreaterThan(at('fleet_lent_lane "$HOME'))
     expect(at('simctl create')).toBeGreaterThan(at('elif [ -n "$FLEET_LENT_LANE" ]; then'))
     expect(src).toContain('if [ -z "$LENT" ] && /usr/bin/xcrun simctl boot "$UDID"')

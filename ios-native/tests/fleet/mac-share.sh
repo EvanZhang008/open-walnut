@@ -103,10 +103,41 @@ fleet_lent_lane() {
 #   1  the queue lends nothing now (someone holds the lane or is next, or the Mac must wait);
 #   2  anything else (the queue failed, booted another lane, a protected device): a setup fault.
 # walnut_sim_resolve sets its own EXIT trap: the caller sets its own again afterwards, either way.
+fleet_queue_name() { printf 'fleet-%s' "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-')"; }
+
+# fleet_keep_place <run name> <run dir>: join the lent lane's queue under the run's name, so a run
+# the Mac or the queue sends away (busy, someone ahead) keeps its place for its next try, and each
+# try counts as the waiter asking (the queue moves a head that has not asked for 15 minutes back).
+# Before 2026-12-04 a fleet run asked for the lease without joining: behind any queued name it was
+# refused "QUEUED: <name> is next" at every try and never got a place, so the tasks joined by hand
+# and kept a trigger asking for it. The place is written to <run dir>/queued ("<queue script>\n
+# <lane>\n<name>") for fleet_leave_place, which the caller runs when the run gives up or ends
+# elsewhere. Prints the queue's line (QUEUED position 2 of 3 ..., MAY ..., WAIT ...) into
+# FLEET_PLACE; a queue that refuses the join leaves FLEET_PLACE empty and is no fault here (the
+# lease asked for later says what is wrong). Never waits.
+fleet_keep_place() {
+  local n out
+  FLEET_PLACE=""
+  [ -n "$FLEET_LENT_QUEUE" ] && [ -n "$FLEET_LENT_LANE" ] || return 0
+  n=$(fleet_queue_name "$1")
+  out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" join "$n" 2>&1 </dev/null) || return 0
+  printf '%s\n%s\n%s\n' "$FLEET_LENT_QUEUE" "$FLEET_LENT_LANE" "$n" > "$2/queued"
+  FLEET_PLACE=$(printf '%s' "$out" | head -1)
+}
+# fleet_leave_place <run dir>: take the run's name out of the queue it joined (fleet_keep_place),
+# for a run that gives up or ran on another Mac. Idempotent; nothing when it joined none.
+fleet_leave_place() {
+  local q l n
+  [ -f "$1/queued" ] || return 0
+  { read -r q; read -r l; read -r n; } < "$1/queued"
+  [ -n "$q" ] && [ -f "$q" ] && [ -n "$n" ] && SIM_LANE="$l" bash "$q" leave "$n" >/dev/null 2>&1 </dev/null
+  rm -f "$1/queued"
+}
+
 fleet_take_lent() {
   local err rc=0
   WALNUT_SIM_QUEUE_SCRIPT=$FLEET_LENT_QUEUE; SIM_LANE=$FLEET_LENT_LANE
-  WALNUT_SIM_QUEUE_NAME="fleet-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-')"
+  WALNUT_SIM_QUEUE_NAME=$(fleet_queue_name "$1")
   printf '%s\n%s\n%s\n' "$$" "$FLEET_LENT_QUEUE" "$FLEET_LENT_LANE" > "$2/lease"
   err=$(mktemp "${TMPDIR:-/tmp}/fleet-lease.XXXXXX") || err=/dev/null
   walnut_sim_resolve 2>"$err" || rc=$?
