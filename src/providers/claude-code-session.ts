@@ -52,7 +52,7 @@ import { readUserSettingsEnv, slimChildSettingsArg } from './inline-subagent.js'
 import { isRouterAreaSession, routerAreaProfile, routerLaunchTools } from '../core/router/session-policy.js'
 import { idRefErrorStatus } from '../lib/id-ref.js'
 import { hasCardLine } from '../lib/card-tag.js'
-import { REPLY_MAX_CHARS } from '../core/session-hooks/derive/session.js'
+import { dropSentBackReplies, noteTurnReply } from '../core/session-hooks/derive/session.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
 import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_FAILED_MESSAGE, COMPACTION_STOPPED_DETAIL, COMPACTION_STOPPED_MESSAGE, compactedDetail, firstSightingOfLine } from '../core/stream/compaction-notice.js'
@@ -1013,9 +1013,13 @@ export class ClaudeCodeSession {
   private pid: number | null = null
   private fullText = ''
   /**
-   * The main lane's messages since this turn began or its last end said here, each whole, by message
-   * id: the same messages the turn-end hooks hand on as `replies` (derive/session.ts noteReply), so
-   * a withheld result is said when a card line is in any of them (announceOwnEnd).
+   * The main lane's messages since this turn began or its last end said here, in the window the
+   * turn-end hooks hand on as `replies` (derive/session.ts noteTurnReply: the same bound and the same
+   * cap), so a withheld result is said when a card line is in one of the messages the hooks will read
+   * (announceOwnEnd). A message the reply-language check sent back leaves it where that check runs in
+   * this process (dropSentBack: a session the leader runs). A host's runner never hears of it; a
+   * sent-back message that alone holds a line then makes an end said with no line to read, which
+   * leaves the card where the drain would (2026-12-04 review: no visible difference).
    */
   private _turnTexts = new Map<string, string>()
   /** Dedup set for streaming text/tool events — prevents replay duplicates.
@@ -2176,13 +2180,14 @@ export class ClaudeCodeSession {
     })
   }
 
+  /** The reply-language check sent these messages back: they leave this turn's window (_turnTexts). */
+  dropSentBack(msgIds: unknown): void {
+    dropSentBackReplies(this._turnTexts, msgIds)
+  }
+
   /** Emit one text delta of this session, and keep a main-lane one for this turn's messages (_turnTexts). */
   private _emitTextDelta(data: Omit<SessionTextDeltaEvent, 'sessionId' | 'taskId'>): void {
-    if (!data.parentToolUseId && data.replayed !== true && data.delta) {
-      const key = data.msgId || '_'
-      const cur = this._turnTexts.get(key) ?? ''
-      if (cur.length < REPLY_MAX_CHARS) this._turnTexts.set(key, (cur + data.delta).slice(0, REPLY_MAX_CHARS))
-    }
+    noteTurnReply(this._turnTexts, data)
     bus.emit(EventNames.SESSION_TEXT_DELTA, {
       sessionId: this.claudeSessionId,
       taskId: this.taskId,
@@ -13431,6 +13436,14 @@ export class SessionRunner {
     // A dead snapshot that beats the exit event: its hand-back waits for the runner's start-death offer.
     setUnreadFirstLineProbe((sid) => this.findSessionByClaudeId(sid)?.hasUnreadFirstLine() ?? false)
 
+    // A reply the reply-language check sent back leaves the turn's window of the session's runner too,
+    // as it leaves the hooks' (derive/session.ts dropSentBack), so both test the same messages.
+    bus.subscribe('session-runner-sent-back', (event) => {
+      if (event.name !== EventNames.SESSION_REPLY_SENT_BACK) return
+      const d = event.data as { sessionId?: unknown; msgIds?: unknown }
+      if (typeof d.sessionId === 'string') this.findSessionByClaudeId(d.sessionId)?.dropSentBack(d.msgIds)
+    }, { global: true, interest: [EventNames.SESSION_REPLY_SENT_BACK] })
+
     bus.subscribe('session-runner', async (event) => {
       // A session its host runs and judges: the host handles it (host-judged-runner.ts).
       const hostRouted = routeHostJudgedEvent(event)
@@ -13874,6 +13887,7 @@ export class SessionRunner {
       disconnectAllDaemons()
     }).catch(() => {})
     bus.unsubscribe('session-runner')
+    bus.unsubscribe('session-runner-sent-back')
   }
 
   /**
@@ -13924,6 +13938,7 @@ export class SessionRunner {
       this.sdkClient = null
     }
     bus.unsubscribe('session-runner')
+    bus.unsubscribe('session-runner-sent-back')
   }
 
   /**

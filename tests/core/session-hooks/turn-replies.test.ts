@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 import { EventNames } from '../../../src/core/event-bus.js'
-import { deriveSessionHookPoints, REPLY_MAX_CHARS, REPLIES_MAX } from '../../../src/core/session-hooks/derive/session.js'
+import { deriveSessionHookPoints, dropSentBackReplies, noteTurnReply, REPLY_MAX_CHARS, REPLIES_MAX } from '../../../src/core/session-hooks/derive/session.js'
 import { REPLY_PART_MAX } from '../../../src/core/org/reply-part.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000b001'
@@ -71,5 +71,17 @@ describe('the turn\'s messages at its end', () => {
     const got = s.end()!
     expect(got).toHaveLength(REPLIES_MAX)
     expect(got[0]).toBe('Words 1.')
+  })
+
+  it('one window for the hooks and the runner (noteTurnReply): main lane only, bounded in count and size, sent-back ids dropped', () => {
+    let m: Map<string, string> | undefined
+    expect(noteTurnReply(m, { delta: 'x', parentToolUseId: 'toolu-1' }), 'a helper\'s lane is not his reading').toBeUndefined()
+    expect(noteTurnReply(m, { delta: 'x', replayed: true })).toBeUndefined()
+    for (let i = 0; i < 200; i++) m = noteTurnReply(m, { delta: `Row ${i}. `, msgId: `m${i}` })
+    expect(m!.size).toBe(REPLIES_MAX)
+    m = noteTurnReply(m, { delta: 'y'.repeat(REPLY_MAX_CHARS + 50), msgId: 'm199' })
+    expect(m!.get('m199')!.length).toBe(REPLY_MAX_CHARS)
+    dropSentBackReplies(m, ['m199', 7])
+    expect(m!.has('m199')).toBe(false)
   })
 })

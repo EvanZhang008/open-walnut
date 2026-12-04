@@ -106,24 +106,40 @@ export const REPLIES_MAX = 12;
  */
 export const REPLY_MAX_CHARS = 18_000;
 
-/** Keep one main-lane text delta of the turn (subagent lanes and replays are not the user's reading). */
-function noteReply(state: SessionState, data: Record<string, unknown>): void {
-  if (data.parentToolUseId || data.replayed === true || typeof data.delta !== 'string' || !data.delta) return;
-  const replies = state.replies ?? (state.replies = new Map());
+/**
+ * Keep one main-lane text delta of a turn in `replies`, by message (subagent lanes and replays are
+ * not the user's reading): at most REPLIES_MAX messages, the oldest let go, each at most
+ * REPLY_MAX_CHARS. The one window of a turn's messages: the turn-end hooks hand it on (noteReply), and
+ * the runner tests a withheld end's card line over it (providers/claude-code-session.ts _turnTexts),
+ * so both read the same messages. Answers the map, made when the first message comes.
+ */
+export function noteTurnReply(replies: Map<string, string> | undefined, data: { parentToolUseId?: unknown; replayed?: unknown; delta?: unknown; msgId?: unknown }): Map<string, string> | undefined {
+  if (data.parentToolUseId || data.replayed === true || typeof data.delta !== 'string' || !data.delta) return replies;
+  const out = replies ?? new Map<string, string>();
   const key = typeof data.msgId === 'string' && data.msgId ? data.msgId : '_';
-  const cur = replies.get(key);
+  const cur = out.get(key);
   if (cur === undefined) {
-    if (replies.size >= REPLIES_MAX) replies.delete(replies.keys().next().value as string);
-    replies.set(key, data.delta.slice(0, REPLY_MAX_CHARS));
+    if (out.size >= REPLIES_MAX) out.delete(out.keys().next().value as string);
+    out.set(key, data.delta.slice(0, REPLY_MAX_CHARS));
   } else if (cur.length < REPLY_MAX_CHARS) {
-    replies.set(key, (cur + data.delta).slice(0, REPLY_MAX_CHARS));
+    out.set(key, (cur + data.delta).slice(0, REPLY_MAX_CHARS));
   }
+  return out;
 }
 
-/** Messages the reply-language check sent back (sessions/reply-sent-back.ts): never what the user saw. */
+/** Messages the reply-language check sent back (sessions/reply-sent-back.ts) leave a turn's window: never what the user saw. */
+export function dropSentBackReplies(replies: Map<string, string> | undefined, msgIds: unknown): void {
+  if (!replies || !Array.isArray(msgIds)) return;
+  for (const id of msgIds) if (typeof id === 'string') replies.delete(id);
+}
+
+/** Keep one main-lane text delta of the turn for its turn-end hooks (noteTurnReply). */
+function noteReply(state: SessionState, data: Record<string, unknown>): void {
+  state.replies = noteTurnReply(state.replies, data);
+}
+
 function dropSentBack(state: SessionState | undefined, msgIds: unknown): void {
-  if (!state?.replies || !Array.isArray(msgIds)) return;
-  for (const id of msgIds) if (typeof id === 'string') state.replies.delete(id);
+  dropSentBackReplies(state?.replies, msgIds);
 }
 
 /** The turn's visible messages, handed to its turn-end hooks once, then forgotten. */

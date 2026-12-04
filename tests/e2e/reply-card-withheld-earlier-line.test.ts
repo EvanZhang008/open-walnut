@@ -23,6 +23,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { WALNUT_HOME } from '../../src/constants.js'
 import { cliAnswers, cliTakes, filedUnder, flow, of, say, setTag, startFlow, stopFlow, stopHook } from '../helpers/reply-card-flow.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
+import { REPLIES_MAX } from '../../src/core/session-hooks/derive/session.js'
 
 const QUIET = 'FOR_USER_STATE: working\nFOR_USER_NOW: Seed bed work.'
 let seq = 0
@@ -141,4 +142,36 @@ describe('a withheld result whose card line is in an earlier message of its turn
     expect(settles.map((e) => e.source)).not.toContain('withheld-result')
     await vi.waitFor(async () => { expect((await thread(compost)).state, 'the held line is read at the drain').toBe('answered') }, { timeout: 10_000, interval: 200 })
   }, 90_000)
+
+  it('a line more messages back than the hooks keep: not said, and the drain reads as before (the window the hooks hand on)', async () => {
+    const sid = await freshTask()
+    const L = lines(sid)
+    await say('Are the seed trays watered?')
+    const rows = await cliTakes()
+    const trays = filedUnder(rows[0])
+    await cliAnswers(rows)
+    const settles = ends(sid)
+    const FIRST = `The seed trays are watered from below and the lids are back on.\n\n<walnut-card thread="${trays}" state="answered"/>`
+    const PLAIN = 'A helper is checking the cold frame now.'
+    const s = runner(sid)
+    const fill: Array<[number, string]> = Array.from({ length: REPLIES_MAX }, (_, i) => [30 + i, L.said(`Looking at bed ${i + 1}.`, `msg-f${i + 1}`)])
+    feedAt(s, [[10, L.init()], [12, L.started('agent-a')], [20, L.said(FIRST, 'msg-trays')], ...fill, [60, L.said(PLAIN, 'msg-plain')], [70, L.result(PLAIN)]])
+    await new Promise((r) => setTimeout(r, 1000))
+    expect(settles.map((e) => e.source), 'the line left the window: not said').toEqual([])
+    feedAt(s, [[80, L.finished('agent-a')], [90, L.said('The helper is done.', 'msg-done')], [100, L.followup('The helper is done.')]])
+    await vi.waitFor(() => { expect(settles.filter((e) => e.source === 'result')).toHaveLength(1) }, { timeout: 10_000, interval: 100 })
+    await settleStatusQuestion(sid, 10_000)
+    expect(settles.map((e) => e.source)).toEqual(['result'])
+  }, 90_000)
+
+  it('a turn of 200 messages keeps the hooks\' window of them, and a message sent back leaves it', () => {
+    const s = runner('5e55104a-0000-4000-8000-0000000f05ff')
+    const L = lines('5e55104a-0000-4000-8000-0000000f05ff')
+    feedAt(s, [[10, L.init()], ...Array.from({ length: 200 }, (_, i): [number, string] => [20 + i, L.said(`Row ${i + 1} is sown.`, `msg-r${i + 1}`)])])
+    const texts = (s as unknown as { _turnTexts: Map<string, string> })._turnTexts
+    expect(texts.size).toBe(REPLIES_MAX)
+    expect([...texts.keys()].at(-1)).toBe('msg-r200')
+    s.dropSentBack(['msg-r200'])
+    expect(texts.has('msg-r200')).toBe(false)
+  })
 })
