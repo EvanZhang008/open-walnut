@@ -47,7 +47,7 @@ import { awayLines, callerRunId, catalogAwayLines, dropRunId, lostRunLines, name
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { AFTER_WAKE_CALLER_GRACE_MS, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
-import { callStarted, recoverAcrossSleep } from './lost-call-follow.js'
+import { callStarted, recoverLostCall } from './lost-call-follow.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
 import { RESTART_MARK_FRESH_SECS, RESTART_MARK_NAME, RESTART_POLL_MS, RESTART_RIDE_MAX_MS, restartMarkFresh } from './daemon-restart-mark.js'
@@ -1112,7 +1112,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   }, GATEWAY_WAIT_NOTICE_MS) : undefined
   waitNotice?.unref?.()
   const socketTimeoutMs = line.timeoutMs
-  // When it went out: a call this machine slept under is followed and sent again under its id (lost-call-follow.ts).
+  // When it went out: what a lost call's resend measures the caller's wait from (lost-call-follow.ts).
   const startedAt = callStarted()
   try {
     resp = await requestRidingRestart(socketPath, line)
@@ -1126,13 +1126,16 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       unarmRun()
       resp = await requestRidingRestart(socketPath, lineFor())
     }
-    // Its answer lost while this machine slept under it (not a re-run the caller named): what it did, or the same call again under its id.
-    if (!resp.ok && resp.error.code === 'hub_timeout' && parsed.kind === 'tools.call' && !callIdNamed) {
-      const recovered = await recoverAcrossSleep(startedAt, callId, {
+    // Its answer lost: what it did, or, when nothing of it can apply twice, the same call again under
+    // its id within what is left of this call's wait (lost-call-follow.ts, the one rule).
+    if (!resp.ok && resp.error.code === 'hub_timeout' && parsed.kind === 'tools.call') {
+      const end = await recoverLostCall({
+        callId, startedAt, rerun: callIdNamed, readOnly: resp.error.readOnly === true, waitMs: waitMs ?? cliWaitMs(),
         read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: 'cli' }, ms)),
-        resend: () => requestRidingRestart(socketPath, lineFor()),
+        resend: (leftMs) => requestRidingRestart(socketPath, gatewayLineAgain(lineFor(), leftMs)),
+        ...(noticeToStderr() ? { note: (l: string) => { process.stderr.write(`walnut: ${l}\n`) } } : {}),
       })
-      if (recovered) resp = recovered
+      if (end) resp = end.resp
     }
   } catch (err) {
     if (err instanceof WalnutCliTimeoutError) {

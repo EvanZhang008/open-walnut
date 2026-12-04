@@ -72,6 +72,11 @@ export function sleptSince(mark: AwakeMark): boolean {
   return sleepIntervals(mark.wall, sleepLedgerNow()).length > 0
 }
 
+/** How long this machine was awake since `mark`, on the monotonic clock (a wall clock step moves none of it). */
+export function awakeSinceMs(mark: AwakeMark): number {
+  return Math.max(0, sleepLedgerMonoNow() - mark.mono)
+}
+
 /**
  * How much longer a wait of `ms` armed at `mark` must run: 0 when it has had its time, or when the
  * machine never slept in it (the caller's own timer judges that wait, as before). A wait slept

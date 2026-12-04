@@ -88,11 +88,11 @@ describe('every client sends a call id with tools.call', () => {
     const cli = read('src/providers/wn-cli.ts')
     expect(cli).toMatch(/name: parsed\.name,[\s\S]{0,200}callId: callId \|\| \(callId = newCallId\(\)\)/)
     const mcp = read('src/providers/walnut-mcp-stdio.ts')
-    // The call, its retry without the run id and its resend after a sleep (lost-call-follow.ts) carry
+    // The call, its retry without the run id and its resend under its id (lost-call-follow.ts) carry
     // the call's own id, and name the client whose surface the answer is held to (ops/answer.ts: a
     // call naming none gets the CLI's smaller cap) ... (with the client's cancel signal, so a
     // cancelled call is never sent late)
-    expect(mcp.match(/deps\.request\('tools\.call', (?:spilled \? \{ name, argsFile: spilled, callId, client: 'mcp' \} : )?\{ name, args, callId, client: 'mcp' \}(?:, undefined, signal)?\)/g)?.length).toBe(3)
+    expect(mcp.match(/deps\.request\('tools\.call', (?:spilled \? \{ name, argsFile: spilled, callId, client: 'mcp' \} : )?\{ name, args, callId, client: 'mcp' \}(?:, (?:undefined|leftMs), signal)?\)/g)?.length).toBe(3)
     // ... and the op_result read of a lost answer names that call, under an id of its own.
     expect(mcp).toMatch(/deps\.request\('tools\.call', \{ name: 'op_result', args: \{ call_id: callId \}, callId: newCallId\(\), client: 'mcp' \}(?:, ms)?\)/)
     expect(mcp.match(/deps\.request\('tools\.call'/g)?.length).toBe(4)

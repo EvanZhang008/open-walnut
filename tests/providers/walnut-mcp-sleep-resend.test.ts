@@ -91,7 +91,7 @@ describe('a call whose answer was lost across a sleep', () => {
     })
   }
 
-  it('is never sent again with no sleep under it: the loss is told as before', async () => {
+  it('a call that wrote is never sent again awake either: the loss is told as before', async () => {
     const c = clocks()
     const { sent, handle } = gateway(() => c.awake(20_000), { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 } })
     const result = await taskUpdate(handle)

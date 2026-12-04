@@ -185,6 +185,7 @@ import {
   SHIM_CORE_BASENAME,
   shimCoreNeedsCopy,
   gatewayApiAnswerOf,
+  gatewayReadOnlyOf,
   passesSilentLeader,
   readFallsToService,
   type GatewayErrorCode,
@@ -4927,7 +4928,10 @@ function relayAttemptEnded(relayId: number): void {
     return entry.respond(call.stoppedAnswer)
   }
   logMsg('info', 'gateway: primary timed out', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts })
-  entry.respond(gatewayError('hub_timeout', 'primary server timed out'))
+  // A read its server names read-only says so: its client sends it again under its id (lost-call-follow.ts).
+  const lost = gatewayError('hub_timeout', 'primary server timed out')
+  if (!lost.ok && call.readOnly) lost.error.readOnly = true
+  entry.respond(lost)
 }
 
 // A relay is answered by whom it went to: the trusted walnut client, or, for a
@@ -4953,7 +4957,7 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   }
   // A call handed to this host's own Walnut server (follower-gateway-core.ts): only its socket answers it.
   if (ws.data?.origin === 'follower') {
-    const taken = typeof relayId === 'number' ? followerGateway.settle(ws, relayId, followerGateway.responseOf({ result, error, errorCode, detail, api })) : 'stale'
+    const taken = typeof relayId === 'number' ? followerGateway.settle(ws, relayId, followerGateway.responseOf({ result, error, errorCode, detail, api, readOnly: cmd.readOnly })) : 'stale'
     if (taken === 'wrong_socket' || (taken === 'stale' && gatewayRelayPending.has(relayId as number))) return sendError(ws, id, 'gateway-result: not sent to this socket')
     return sendOk(ws, id, taken === 'stale' ? { stale: true } : {})
   }
@@ -5008,6 +5012,8 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
         code: (errorCode as GatewayErrorCode) || 'internal',
         message: error || 'gateway request failed',
         ...(api ? { api } : {}),
+        // A lost read, as its server names it (capability-router.ts lostSelfCallError).
+        ...gatewayReadOnlyOf(cmd.readOnly),
       },
     }
     if (detail !== undefined) {

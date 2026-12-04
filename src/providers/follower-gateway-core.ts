@@ -61,7 +61,7 @@ export const FOLLOWER_GATEWAY_CAPABILITY = 'follower-gateway-v1'
 export interface FollowerGatewayResponse {
   ok: boolean
   result?: Record<string, unknown>
-  error?: { code: string; message: string; detail?: unknown; retryAfterMs?: number; api?: unknown }
+  error?: { code: string; message: string; detail?: unknown; retryAfterMs?: number; api?: unknown; readOnly?: true }
 }
 
 /**
@@ -400,12 +400,14 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
   }
 
   /** A gateway-result's fields as the caller's answer. */
-  function responseOf(f: { result?: unknown; error?: unknown; errorCode?: unknown; detail?: unknown; api?: unknown }): FollowerGatewayResponse {
+  function responseOf(f: { result?: unknown; error?: unknown; errorCode?: unknown; detail?: unknown; api?: unknown; readOnly?: unknown }): FollowerGatewayResponse {
     if (f.result && typeof f.result === 'object' && !f.error) return { ok: true, result: f.result as Record<string, unknown> }
     const error: NonNullable<FollowerGatewayResponse['error']> = {
       code: typeof f.errorCode === 'string' && f.errorCode ? f.errorCode : 'internal',
       message: typeof f.error === 'string' && f.error ? f.error : 'gateway request failed',
       ...(f.api !== undefined ? { api: f.api } : {}),
+      // A lost read, as this host's server names it (capability-router.ts lostSelfCallError).
+      ...(f.readOnly === true ? { readOnly: true } : {}),
     }
     if (f.detail !== undefined) {
       error.detail = f.detail

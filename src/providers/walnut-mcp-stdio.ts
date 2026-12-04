@@ -33,7 +33,7 @@ import { awayLines, callerRunId, dropRunId, lostRunLines, neverSent, refusedRunI
 import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
-import { callStarted, followLostCall, resendAcrossSleep } from './lost-call-follow.js'
+import { callStarted, recoverLostCall } from './lost-call-follow.js'
 
 /** MCP protocol versions this server speaks; the first is offered when the client's is unknown. */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
@@ -120,6 +120,8 @@ export interface WalnutMcpDeps {
   answerDir?: string
   /** Overrides LOST_FOLLOW_MS (lost-call-follow.ts; tests). */
   lostFollowMs?: number
+  /** One line for this server's own log (its stderr, which the client keeps apart from the model's answer). */
+  log?: (line: string) => void
   /** The last whole list this session was given, kept across its processes (fileToolListCache). */
   listCache?: ToolListCache
   /** Overrides mcpListAnswerMs() (tests). */
@@ -427,11 +429,9 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     return reply
   }
 
-  /** What a call whose answer was lost did, read with op_result (lost-call-follow.ts). */
-  const followLost = (callId: string) => followLostCall(callId, {
-    read: (_id, ms) => deps.request('tools.call', { name: 'op_result', args: { call_id: callId }, callId: newCallId(), client: 'mcp' }, ms),
-    ...(deps.lostFollowMs !== undefined ? { followMs: deps.lostFollowMs } : {}),
-  })
+  /** The server's catalog names the op read-only (its row's `readonly`): a lost read is sent again at once. */
+  const listedReadOnly = (name: string): boolean => ((fullList ?? given ?? []) as Array<{ name?: unknown; annotations?: { readOnlyHint?: unknown } }>)
+    .some((t) => t.name === name && t.annotations?.readOnlyHint === true)
 
   /** One progress notification after GATEWAY_WAIT_NOTICE_MS, only for a call whose client gave a progressToken. */
   const waitingNotice = (meta: unknown): ReturnType<typeof setTimeout> | undefined => {
@@ -497,7 +497,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     // While the daemon holds the call for a server (a restart), a client that asked for progress
     // hears it is waiting. Out of band only: the model's answer never carries a notice.
     const notice = waitingNotice(params._meta)
-    // When it went out: a call this machine slept under is sent again under its id (resendAcrossSleep).
+    // When it went out: what a lost call's resend measures the caller's wait from (recoverLostCall).
     const startedAt = callStarted()
     try {
       // `client` lets the hub measure the answer as this server prints it (lib/tool-answer-size.ts).
@@ -517,14 +517,22 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         if (hubAnswered(resp)) tellNoAnswers()
         return { content: toolAnswerContent(resp.result, { op: name, dir: deps.answerDir }) }
       }
-      if (resp.error.code === 'hub_timeout' && !rerun) {
-        // The call may have run: what it did is the answer, a success included.
-        const followed = await followLost(callId)
-        // Ended unanswered while this machine slept under it: the same call again, under its id.
-        const again = followed?.kind === 'done' ? followed.resp
-          : await resendAcrossSleep(followed, startedAt, () => signal?.aborted ? Promise.reject(new Error('cancelled')) : deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, undefined, signal))
+      if (resp.error.code === 'hub_timeout') {
+        // The call may have run: what it did is the answer, a success included; or, when nothing of it
+        // can apply twice, the same call again under its id (lost-call-follow.ts, the one rule).
+        const end = await recoverLostCall({
+          callId, startedAt, rerun,
+          readOnly: resp.error.readOnly === true || listedReadOnly(name),
+          waitMs: deps.callWaitMs ?? MCP_CALL_WAIT_MS,
+          read: (_id, ms) => deps.request('tools.call', { name: 'op_result', args: { call_id: callId }, callId: newCallId(), client: 'mcp' }, ms),
+          ...(deps.lostFollowMs !== undefined ? { followMs: deps.lostFollowMs } : {}),
+          resend: (leftMs) => signal?.aborted ? Promise.reject(new Error('cancelled')) : deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, leftMs, signal),
+          ...(deps.log ? { note: deps.log } : {}),
+        })
+        const again = end?.resp
         if (again?.ok) return { content: toolAnswerContent(again.result, { op: name, dir: deps.answerDir }) }
-        if (again && !again.ok && followed?.kind === 'done') return toolError(again.error.message)
+        // It ran and failed: its own words, not a loss.
+        if (again && end?.kind === 'answered') return toolError(again.error.message)
         if (again) resp = again
       }
       const message = deps.formatError(resp.error).join('\n')
@@ -606,6 +614,7 @@ export function runWalnutMcpStdio(deps: WalnutMcpDeps): Promise<number> {
     ...deps,
     notify: (method) => write({ jsonrpc: '2.0', method }),
     progress: (params) => write({ jsonrpc: '2.0', method: 'notifications/progress', params }),
+    log: deps.log ?? ((line) => { process.stderr.write(`walnut mcp-server: ${line}\n`) }),
   })
   return new Promise<number>((resolve) => {
     let buf = ''

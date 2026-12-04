@@ -401,6 +401,17 @@ export interface GatewayError {
    * from its script's (trigger-check-core.ts machineFaultOf); older clients ignore it.
    */
   api?: GatewayApiAnswer;
+  /**
+   * The answer was lost (`hub_timeout`) and the op only reads, as the server names it (its op
+   * registry's `readonly`, or the readOps of its hello): the client sends it again under its call id
+   * without asking op_result first (lost-call-follow.ts). Older servers and daemons leave it out.
+   */
+  readOnly?: true;
+}
+
+/** A relay reply's `readOnly`: only the literal `true` counts (gatewayErrorReplyFields writes it). */
+export function gatewayReadOnlyOf(raw: unknown): { readOnly: true } | Record<string, never> {
+  return raw === true ? { readOnly: true } : {};
 }
 
 /** The HTTP answer of Walnut's API to a relayed op that failed. */
@@ -409,10 +420,11 @@ export interface GatewayApiAnswer { status: number; code?: string }
 /**
  * The error fields of a server's `gateway-result` for a relayed call that failed, built in one place
  * for every server that answers a host (daemon-connection.ts for the Mac's relay, backup-gateway.ts
- * for the companion's): the message, the code older daemons read, and the API's answer.
+ * for the companion's): the message, the code older daemons read, the API's answer, and whether the
+ * op only reads (a lost read's client sends it again).
  */
-export function gatewayErrorReplyFields(e: { code: string; message: string; api?: GatewayApiAnswer }): { error: string; errorCode: string; api?: GatewayApiAnswer } {
-  return { error: e.message, errorCode: e.code, ...(e.api ? { api: e.api } : {}) };
+export function gatewayErrorReplyFields(e: { code: string; message: string; api?: GatewayApiAnswer; readOnly?: true }): { error: string; errorCode: string; api?: GatewayApiAnswer; readOnly?: true } {
+  return { error: e.message, errorCode: e.code, ...(e.api ? { api: e.api } : {}), ...gatewayReadOnlyOf(e.readOnly) };
 }
 
 /** A relay reply's `api`, or undefined when it is missing or malformed (never trusted as more). */
