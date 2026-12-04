@@ -538,7 +538,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   if (!c.add('main: B\'s batches reach A\'s standby folder over B\'s link to A\'s daemon, caught up before the switch back', backUp.ok,
     backUp.ok ? `batch ${backUp.batch} (${(backUp.batchMs / 1000).toFixed(1)} s) after ${(backUp.waitedMs / 1000).toFixed(1)} s` : `${backUp.why} (no switch back was tried)`)) return
   await checkOwnRowQuiet(c, w, B, 'main A -> B', Date.parse(String(sw.state?.startedAt)) || Date.now() - 600_000)
-  await checkOwnRowTrigger(c, w, B, 'main A -> B', legacy)
+  const keptTrigger = await checkOwnRowTrigger(c, w, B, 'main A -> B', legacy)
   const back = await switchCmd(w, B, ['--back'])
   log(back.out)
   const tb = await targetDone(back.state)
@@ -547,6 +547,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   c.add('main: A leads again', !!(await status(w, A))?.mayAct)
   await checkIgnoresKept(c, 'main B -> A', A)
   await checkOwnRowQuiet(c, w, A, 'main B -> A', Date.parse(String(back.state?.startedAt)) || Date.now() - 600_000)
+  await checkOwnRowTriggerAfterBack(c, w, A, B, keptTrigger)
   const leaderAgain = (await w.api(A, 'GET', '/api/leader/status').catch(() => null))?.json as { daemonInProcess?: boolean } | null
   const againAlive = await pidAlive(A, ownPid)
   const againNamed = await cliPidOf(w.daemons.a.dir, own.sid)
@@ -1300,9 +1301,10 @@ async function legacyOwnRowTrigger(c: Checks, w: RemoteWorld, A: Machine, B: Mac
 /**
  * The checks stored on the leader's own host row after a switch fire: the row never connects, so only the push for `__local__`
  * arms them (trigger-push.ts checkHosts). (1) The trigger A set on B as a host before the switch, stored on the row as it was;
- * (2) a trigger B sets on its own row now, stored as a local one.
+ * (2) a trigger B sets on its own row now, stored with the row's name (never rewritten to `__local__`: after the switch back the
+ * row is B as A's host, and the trigger must stay on B's daemon). It is kept for the switch back (checkOwnRowTriggerAfterBack).
  */
-async function checkOwnRowTrigger(c: Checks, w: RemoteWorld, m: Machine, label: string, legacy: { id: string; go: string } | null): Promise<void> {
+async function checkOwnRowTrigger(c: Checks, w: RemoteWorld, m: Machine, label: string, legacy: { id: string; go: string } | null): Promise<{ id: string; go: string; log: string } | null> {
   const own = m.id
   const fires = async (id: string) => ((await w.api(m, 'GET', `/api/routines/${id}`).catch(() => null))?.json as { job?: { state?: { fireCount?: number }; check?: { host?: string } } } | null)?.job
   if (legacy) {
@@ -1317,20 +1319,52 @@ async function checkOwnRowTrigger(c: Checks, w: RemoteWorld, m: Machine, label: 
       c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
     }
   }
-  const what = `${label}: a trigger ${own} sets on its own row hosts.${own} is stored as a local one, armed on its own daemon, and fires`
+  const what = `${label}: a trigger ${own} sets on its own row hosts.${own} is stored with the row's name, armed on its own daemon, and fires`
   try {
     const task = await w.api(m, 'POST', '/api/tasks', { title: 'Own row trigger target', project: 'Rehearsal own row' })
     const taskId = task.json?.task?.id as string | undefined
-    if (!taskId) { c.add(what, false, `the task was not made: ${task.status}`); return }
+    if (!taskId) { c.add(what, false, `the task was not made: ${task.status}`); return null }
+    // Beside the machine's daemon, not in its home: the switch back rewrites the old leader's home.
+    const go = path.join(w.daemons.b.dir, 'own-row-back-go')
+    const log = path.join(w.daemons.b.dir, 'own-row-runs.log')
+    // Every run says which daemon ran it (its dir) in the log; the first item fires at once, the second once `go` exists (after the switch back).
+    const run = `echo "$WALNUT_DAEMON_DIR $(date +%s)" >> '${log}'; if [ -e '${go}' ]; then printf '%s\\n' '{"fire":true,"items":[{"id":"own-row-1","title":"own row item"},{"id":"own-row-back-1","title":"after the switch back"}]}'; else printf '%s\\n' '{"fire":true,"items":[{"id":"own-row-1","title":"own row item"}]}'; fi`
     const made = await w.api(m, 'POST', '/api/v1/routines/trigger', {
-      name: 'Own row trigger', host: own, session: taskId, every: '10s', prompt: 'Read the item.', description: 'Rehearsal: fires once for one new item on the leader\'s own host row.',
-      run: `printf '%s\\n' '{"fire":true,"items":[{"id":"own-row-1","title":"own row item"}]}'`,
+      name: 'Own row trigger', host: own, session: taskId, every: '10s', prompt: 'Read the item.', description: 'Rehearsal: fires for each new item on the leader\'s own host row.', run,
     })
     const job = made.json?.job as { id?: string; check?: { host?: string } } | undefined
-    if (made.status >= 300 || !job?.id) { c.add(what, false, `not created: ${made.status} ${JSON.stringify(made.json).slice(0, 200)}`); return }
+    if (made.status >= 300 || !job?.id) { c.add(what, false, `not created: ${made.status} ${JSON.stringify(made.json).slice(0, 200)}`); return null }
     const fired = await waitFor(`the trigger ${job.id} to fire`, async () => (((await fires(job.id!))?.state?.fireCount ?? 0) >= 1 ? true : null), 120_000, 2_000).then(() => true).catch(() => false)
-    c.add(what, fired && (job.check?.host === '__local__' || job.check?.host === undefined), fired ? `fired; stored on ${job.check?.host ?? '(local)'}` : 'it never fired in 120 s')
-    await w.api(m, 'DELETE', `/api/routines/${job.id}`).catch(() => null)
+    const stored = (await fires(job.id))?.check?.host
+    c.add(what, fired && stored === own, fired ? `fired; stored on ${stored ?? '(local)'}` : `it never fired in 120 s; stored on ${stored ?? '(local)'}`)
+    return { id: job.id, go, log }
+  } catch (err) {
+    c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
+    return null
+  }
+}
+
+/**
+ * The trigger B set on its own row stays on B's daemon after the switch back: B is A's host now, A's push arms it there, it
+ * fires for a new item, and every run since the switch back was run by B's daemon, none by A's.
+ */
+async function checkOwnRowTriggerAfterBack(c: Checks, w: RemoteWorld, A: Machine, B: Machine, kept: { id: string; go: string; log: string } | null): Promise<void> {
+  const what = `main B -> A: the trigger ${B.id} set on its own row stays armed on ${B.id}'s daemon after the switch back and fires there; ${A.id} runs none of it`
+  if (!kept) { c.add(what, false, 'the trigger was not made before the switch back'); return }
+  try {
+    const job = async () => ((await w.api(A, 'GET', `/api/routines/${kept.id}`).catch(() => null))?.json as { job?: { state?: { fireCount?: number }; check?: { host?: string } } } | null)?.job
+    const before = (await job())?.state?.fireCount ?? 0
+    const lines = async () => ((await text(kept.log)) ?? '').split('\n').filter(Boolean)
+    const seenBefore = (await lines()).length
+    const goAt = Date.now()
+    await write(kept.go, 'go\n')
+    const fired = await waitFor('the trigger to fire for the new item after the switch back', async () => (((await job())?.state?.fireCount ?? 0) > before ? true : null), 150_000, 2_000).then(() => true).catch(() => false)
+    const runs = (await lines()).slice(seenBefore).map((l) => l.split(' ')[0] ?? '')
+    const onB = runs.filter((d) => d === w.daemons.b.dir).length
+    const onA = runs.filter((d) => d === w.daemons.a.dir).length
+    const stored = (await job())?.check?.host
+    c.add(what, fired && stored === B.id && onB > 0 && onA === 0, `${fired ? 'fired' : 'never fired in 150 s'}; stored on ${stored}; ${runs.length} run(s) since: ${onB} by ${B.id}'s daemon, ${onA} by ${A.id}'s${runs.length && onB + onA === 0 ? ` (daemon dirs seen: ${[...new Set(runs)].join(', ')}; B's is ${w.daemons.b.dir}, A's ${w.daemons.a.dir})` : ''}${fired && onB + onA === 0 ? '' : `; go written at ${new Date(goAt).toISOString()}; the run log: ${(await lines()).map((l) => `${l.split(' ')[0]!.split('/').slice(-2).join('/')}@${new Date(Number(l.split(' ')[1]) * 1000).toISOString().slice(11, 19)}`).join(', ')}; state ${JSON.stringify((await job())?.state ?? null).slice(0, 700)}`}`)
+    await w.api(A, 'DELETE', `/api/routines/${kept.id}`).catch(() => null)
   } catch (err) {
     c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
   }
