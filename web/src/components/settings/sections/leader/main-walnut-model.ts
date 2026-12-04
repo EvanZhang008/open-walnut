@@ -7,11 +7,13 @@
  * The takeover switch: no window turns it on while a main Walnut it moved could not move back (the server refuses the
  * write, core/leader/switch/takeover-window.ts). One turned on in config.yaml the window at the main Walnut turns off
  * (POST /api/leader-hosts/setup/takeover-off): "Still active" until the standby confirms it will not start a takeover
- * ("Takeover started" when one was already under way), then "Off" with when it confirmed.
+ * ("Takeover started" when one was already under way), then "Off" with when it confirmed. While it is on, the same window
+ * changes its wait and copy limit (POST /api/leader-hosts/setup/takeover-limits): what is saved, and what the standby's
+ * copy still has until its next verified batch.
  */
-import type { LeaderHostsFacts, TakeoverOffResult } from '@/api/leader-hosts';
+import { TAKEOVER_AFTER_CHOICES_S, TAKEOVER_MAX_BEHIND_CHOICES_S, type LeaderHostsFacts, type TakeoverOffResult } from '@/api/leader-hosts';
 import type { NoticeTone } from '@/components/common/NoticeCard';
-import { ago, clock, witnessWhere, type Names } from './leader-hosts-model';
+import { ago, clock, listWords, witnessWhere, type Names } from './leader-hosts-model';
 import { readBackWords } from './standby-part-model';
 
 /** A reason inside a sentence: as written, one full stop. */
@@ -28,11 +30,6 @@ export interface WitnessDetail {
 }
 
 export interface MainWitnesses { line: string; tone: 'warn' | null; details: WitnessDetail[] }
-
-/** "cloud-box, spare-box and the Cloud companion". */
-function andList(names: string[]): string {
-  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
 
 export function mainWitnesses(f: LeaderHostsFacts, n: Names): MainWitnesses {
   const places = f.witnessPlaces ?? [];
@@ -61,7 +58,7 @@ export function mainWitnesses(f: LeaderHostsFacts, n: Names): MainWitnesses {
   if (w.error && !w.naming) return { line: `Could not be read: ${reason(w.error)}`, tone: 'warn', details };
   if (w.naming === w.of && w.of > 0) {
     const names = places.map((p) => witnessWhere(p.id, f, n).name);
-    return { line: `${w.of} of ${w.of} answer: on ${andList(names)}.`, tone: null, details };
+    return { line: `${w.of} of ${w.of} answer: on ${listWords(names)}.`, tone: null, details };
   }
   return { line: `${w.naming} of ${w.of} confirm ${n.localWords}, as it reads them at ${clock(w.at)}; ${w.need} are needed.`, tone: w.naming < w.need ? 'warn' : null, details };
 }
@@ -154,6 +151,45 @@ export function takeoverRow(f: LeaderHostsFacts, n: Names): TakeoverRow {
   return off('Off. Turning it on from this window comes later; config.yaml and the command line do it now.');
 }
 
+export interface TakeoverLimitRow {
+  key: 'after' | 'behind';
+  label: string;
+  help: string;
+  /** Saved in config.yaml (seconds), and the page's choices. */
+  value: number;
+  choices: readonly number[];
+  /** What the standby's copy still has, while it differs from what is saved ("Uses 10 min"); null: the same, or not known. */
+  inUse: number | null;
+}
+
+/** A number of minutes as the page says it. */
+export const minutesText = (s: number): string => (s % 60 === 0 ? `${s / 60} min` : `${Math.round(s / 6) / 10} min`);
+
+/**
+ * The takeover's wait and copy limit while it is on (the design's section 10): what is saved, and what the standby's
+ * copy still has until its next verified batch (core/leader/switch/takeover-limits.ts takeoverInUse); null while off.
+ */
+export function takeoverLimitRows(f: LeaderHostsFacts, n: Names): TakeoverLimitRow[] | null {
+  const t = f.section?.takeover ?? null;
+  if (!t) return null;
+  const host = f.standby?.host ?? null;
+  const standby = host ? n.host(host) : null;
+  const use = f.section?.takeoverInUse;
+  const row = (key: TakeoverLimitRow['key'], label: string, value: number, had: number | null | undefined, choices: readonly number[]): TakeoverLimitRow => {
+    const saved = minutesText(value);
+    // A folder on this machine has no other machine to tell; an older server says nothing of the copy.
+    if (!standby || use === undefined || use === null) return { key, label, value, choices, inUse: null, help: `Saved: ${saved}.` };
+    // Not known what the copy has: a save of the page's not taken yet says when it will be; else nothing is claimed.
+    if (had === undefined || had === null) return { key, label, value, choices, inUse: null, help: use.savedAt !== null ? `Saved: ${saved}. ${standby} takes it from its next verified copy.` : `Saved: ${saved}.` };
+    if (had === value) return { key, label, value, choices, inUse: null, help: `Saved and in use on ${standby}: ${saved}.` };
+    return { key, label, value, choices, inUse: had, help: `Saved: ${saved}. ${standby} still uses ${minutesText(had)} until its next verified copy.` };
+  };
+  return [
+    row('after', 'Wait before takeover', t.afterS, use?.standby?.afterS, TAKEOVER_AFTER_CHOICES_S),
+    row('behind', 'Copy behind by at most', t.maxBehindS, use?.standby?.maxBehindS, TAKEOVER_MAX_BEHIND_CHOICES_S),
+  ];
+}
+
 export const WHEN_IT_ACTS = 'All three: most witnesses agree the permission ran out, for the whole wait, and the copy is fresh enough.';
 
 export function whatEndsPermission(n: Names): string {
@@ -163,7 +199,7 @@ export function whatEndsPermission(n: Names): string {
 /** More settings' summary: Main Walnut joins it while the experiment is on. */
 export function moreSummary(o: { main: boolean; relay: boolean; away?: boolean }): string {
   const parts = [o.main && 'Main Walnut', o.relay && 'relay', 'secrets'].filter(Boolean) as string[];
-  const head = andList(parts);
+  const head = listWords(parts);
   // While the main Walnut is away a host's Details do not open (the page reads only).
   return `${head[0]!.toUpperCase()}${head.slice(1)}. ${o.away ? 'Read only while your main Walnut is away.' : 'A host\'s own settings are in its Details.'}`;
 }

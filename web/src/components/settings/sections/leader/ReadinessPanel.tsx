@@ -17,7 +17,7 @@ import { focusLanded } from '@/utils/focus-landed';
 import { DetailsPart } from '../DetailsPart';
 import { checkHead, readinessRowWords, sentence } from './leader-hosts-model';
 import { useLeaderHosts } from './LeaderHostsContext';
-import { switchConfirm } from './switch-model';
+import { switchConfirm } from './switch-plan-model';
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -41,8 +41,17 @@ export function ReadinessPanel({ host, name, onClosed }: { host: string; name: s
   const canStart = ready && facts.canAct === true && !!offer && offer.refusal === null;
   const start = async () => {
     if (!c || starting) return;
-    const w = switchConfirm(c, name, names);
-    const ok = await confirm({ title: w.title, message: <div className="rh-switch-confirm">{w.lines.map((l) => <p key={l}>{l}</p>)}</div>, confirmLabel: w.confirmLabel, cancelLabel: 'Not now' });
+    const w = switchConfirm(facts, c, name, names);
+    const ok = await confirm({
+      title: w.title,
+      message: (
+        <div className="rh-switch-confirm" data-testid="rh-switch-confirm">
+          {w.rows.map((r) => <p key={r.key} data-testid={`rh-switch-confirm-${r.key}`}><strong>{r.label}</strong> {r.text}</p>)}
+        </div>
+      ),
+      confirmLabel: w.confirmLabel,
+      cancelLabel: 'Not now',
+    });
     if (!ok) return;
     setStarting(true);
     setStartError(null);

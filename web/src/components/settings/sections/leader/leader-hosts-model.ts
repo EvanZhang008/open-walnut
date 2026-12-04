@@ -83,6 +83,8 @@ export function ago(s: number): string {
 }
 
 export const cap = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+/** "a, b and c": one list in the page's words (every leader view uses this one). */
+export const listWords = (items: readonly string[]): string => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 export const sentence = (s: string) => { const t = cap(s.trim()); return /[.!?]$/.test(t) ? t : `${t}.`; };
 
 /**

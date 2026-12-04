@@ -45,6 +45,8 @@ export interface WindowSwitchFacts {
   cancelTooLate: string | null
   /** The job's last line. */
   last: { step: string; at: string; note?: string } | null
+  /** When the old leader's server began its switch stop (flow.ts SwitchState.stoppedAt): Walnut is down from then. */
+  stoppedAt: string | null
 }
 
 /** The home's switch record and the pid holding its job's lock, as they read now. */
@@ -64,6 +66,7 @@ export async function factsOf(home: string, st: SwitchState | null, holder: numb
   return {
     id: st.id, to: st.to, step: st.step, running: holder !== null, cancellable: !committed && CANCELLABLE.has(st.step), committed, handover: st.handover ?? null, cancelAsked,
     startedAt: st.startedAt, startedBy: st.startedBy ?? null, rollbackWhy: st.rollbackWhy ?? null, refused, cancelTooLate: st.cancelTooLate ?? null, last: st.log.at(-1) ?? null,
+    stoppedAt: st.stoppedAt ?? null,
   }
 }
 

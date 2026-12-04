@@ -29,6 +29,8 @@ class AfterSwitch {
   turnedOffAt = 0
   /** The same facts as a phone reads them (it acts on nothing). */
   phone = false
+  /** The result of the switch that made Alpha box lead (core/leader/switch/switch-plan.ts `switched`). */
+  switched = false
   facts() {
     const now = Date.now()
     return {
@@ -46,6 +48,13 @@ class AfterSwitch {
       hosts: { downbox: { machine: 'm-a', role: 'standby', switchTarget: true }, devbox: { machine: 'm-b', role: null, switchTarget: false } },
       check: null, switch: null, switchOffer: null, switchResume: null, switchNeeds: null, standbyStop: null,
       takeoverOff: this.turnedOffAt ? { confirmed: false, host: 'downbox', at: this.turnedOffAt, code: 'no-note', why: NO_NOTE, turnedOff: true } : null,
+      switched: this.switched ? {
+        id: 's-after', from: 'm-a', fromHost: 'downbox', ledAt: new Date(now - 120_000).toISOString(), downtimeMs: 14_200,
+        sessions: { moved: 4, ended: [{ title: 'Scratch', why: 'its folder is outside the data folder' }], hosts: ['downbox'] },
+        agents: { moved: 2, of: 3, waiting: 1, stayed: [] },
+        plugins: [{ id: 'mail', name: 'Mail', group: 'moves', host: null }, { id: 'notes', name: 'Notes', group: 'confirm', host: 'downbox', automatic: true }],
+        copyBack: { host: 'downbox', state: 'waits', unreachable: true },
+      } : null,
     }
   }
   async install(page: Page) {
@@ -243,6 +252,43 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await expect(page.getByTestId('rh-main-takeover-switch')).toBeDisabled()
     await shot(page, '05-phone', page.getByTestId('rh-main-walnut'))
     await hold(page)
+    expect(errors).toEqual([])
+  })
+
+  test('just after the switch: Switched under Hosts, what moved under the main row, until it is closed', async ({ page, request }) => {
+    const start = Date.now()
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    const stub = new AfterSwitch()
+    stub.switched = true
+    await stub.install(page)
+    await openFixturePane(page, request, { folded: true, serverMachine: 'Alpha box' })
+    const line = page.getByTestId('rh-leader-hosts')
+    await expect(line).toContainText('Switched')
+    await expect(line).toContainText(new RegExp(String.raw`Your main Walnut runs on Alpha box since \d{1,2}:\d{2}\s?[AP]M\. Walnut was down 14 s\.`))
+    const result = page.getByTestId('rh-switched-panel')
+    await expect(page.getByTestId('rh-switched-title')).toHaveText(/^Switched to Alpha box at \d{1,2}:\d{2}\s?[AP]M$/)
+    // It came by itself, no press opened it: the focus stays where the person had it.
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="rh-switched-panel"]'))).toBe(false)
+    console.log(`video-mark ${Date.now() - start}`)
+    await expect(page.getByTestId('rh-switched-moves')).toContainText('Main and your routines (4 sessions in the data folder); the Mail plugin runs here now. Leads and VPs: 2 of 3 moved, 1 still moving.')
+    await expect(page.getByTestId('rh-switched-moves')).toContainText('Moving')
+    await expect(page.getByTestId('rh-switched-stays')).toContainText('Sessions on Beta box.')
+    await expect(page.getByTestId('rh-switched-confirm')).toContainText('The Notes plugin is placed on Beta box by Automatic; it runs here until Beta box reports it running.')
+    await expect(page.getByTestId('rh-switched-attention')).toContainText('Scratch ended: its folder is outside the data folder; its transcript stays on Beta box. Copying back starts when Beta box reconnects.')
+    await expect(page.getByTestId('rh-switched-attention')).toContainText('2 items')
+    await expect(page.getByTestId('rh-switched-agents')).toHaveAttribute('href', '/settings#cloud')
+    await result.scrollIntoViewIfNeeded()
+    await shot(page, '06-switched', result)
+    await hold(page)
+    // Close only hides it: the line says what is true now again, and the result stays closed.
+    await page.getByTestId('rh-switched-close').click()
+    await expect(result).toHaveCount(0)
+    await expect(line).not.toContainText('Switched')
+    await expect(line).toContainText('Your main Walnut runs on Alpha box.')
+    await page.getByTestId('settings-nav-remote-hosts').click()
+    await expect(page.getByTestId('rh-switched-panel')).toHaveCount(0)
     expect(errors).toEqual([])
   })
 })

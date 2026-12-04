@@ -23,8 +23,11 @@ const CALLERS: Record<string, { calls: number; why: string }> = {
   'src/web/routes/host-servers.ts': { calls: 3, why: 'PUT /:hostKey and its two retries (option 1, note 11: which hosts run a Walnut)' },
 }
 
-/** The setup routes the console may use: the takeover turned off and the standby stop (changing automatic takeover). */
-const SETUP_CONSOLE_ROUTES = ['/stop', '/takeover-off']
+/**
+ * The setup routes the console may use: the automatic takeover's settings (turned off, its wait and copy limit while it
+ * is on: option 1's "This window can change them now"; never turned on) and the standby stop.
+ */
+const SETUP_CONSOLE_ROUTES = ['/stop', '/takeover-limits', '/takeover-off']
 
 /** A file's code without its comments. */
 function code(file: string): string {
@@ -50,7 +53,7 @@ describe('the old leader\'s console acts only for the leader switch\'s own keys'
     expect(found).toEqual(Object.fromEntries(Object.entries(CALLERS).map(([f, c]) => [f, c.calls])))
   })
 
-  it('only the takeover turned off and the standby stop let the console into the setup routes', () => {
+  it('only the takeover\'s settings and the standby stop let the console into the setup routes', () => {
     const src = code(path.join(SRC, 'web/routes/leader-hosts-setup.ts'))
     const routes = [...src.matchAll(/leaderHostsSetupRouter\.post\('([^']+)'/g)]
     expect(routes.length).toBeGreaterThan(SETUP_CONSOLE_ROUTES.length)

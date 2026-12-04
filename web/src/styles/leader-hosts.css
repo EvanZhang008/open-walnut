@@ -45,6 +45,8 @@
 /* The confirm before a leader switch: its sentences as short paragraphs. */
 .rh-switch-confirm p { margin: 0 0 8px; }
 .rh-switch-confirm p:last-child { margin-bottom: 0; }
+/* Each part's name runs in before its sentence (the design's confirm: Moves, Stays on its host, To confirm, ...). */
+.rh-switch-confirm strong { font-weight: 600; margin-right: 4px; }
 
 /* Why a running switch keeps a host's Walnut on (HostServersGroup, leader/row-locks.ts): its own line under the state. */
 .rh-leader-held-note {

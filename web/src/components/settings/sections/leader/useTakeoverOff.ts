@@ -61,7 +61,8 @@ export function useTakeoverOff(host: string | null, name: string): TakeoverOff {
       // A press with no answer keeps what an earlier one answered: the page still could not read it again.
       setResult((prev) => (read ? null : got ?? prev));
       if (lost) {
-        const what = kind === 'check' ? `Couldn't confirm with ${name}: Walnut did not answer` : 'Walnut did not answer, so it is not known whether it turned off';
+        // The design's words for a save with no answer: never "not saved"; the switch shows what reading it back found.
+        const what = kind === 'check' ? `Couldn't confirm with ${name}: Walnut did not answer` : 'Couldn\'t confirm the save: Walnut did not answer';
         setError(read
           ? `${what}. The ${kind === 'check' ? 'row' : 'switch'} shows what Walnut says now.`
           : `${what}, and the page could not read it again.`);

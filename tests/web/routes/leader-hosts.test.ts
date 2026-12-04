@@ -41,6 +41,18 @@ vi.mock('../../../src/core/replication/kinds/config.js', async (importOriginal) 
   readConfigCopy: async () => (copyFlags ? { experimental: copyFlags } : null),
 }));
 
+// The confirm's lists and the result after a switch (switch-plan-read.ts) as a test sets them: who gets them read, and
+// what a slow or failing read leaves; left unset, the real readers.
+const plan = vi.hoisted(() => ({ switchPlanOf: null as null | (() => Promise<unknown>), switchedOf: null as null | (() => Promise<unknown>), planCalls: 0 }));
+vi.mock('../../../src/core/leader/switch/switch-plan-read.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/core/leader/switch/switch-plan-read.js')>();
+  return {
+    ...real,
+    switchPlanOf: (o: Parameters<typeof real.switchPlanOf>[0]) => { plan.planCalls++; return plan.switchPlanOf ? plan.switchPlanOf() : real.switchPlanOf(o); },
+    switchedOf: (o: Parameters<typeof real.switchedOf>[0]) => (plan.switchedOf ? plan.switchedOf() : real.switchedOf(o)),
+  };
+});
+
 import express from 'express';
 import request from 'supertest';
 import { WALNUT_HOME } from '../../../src/constants.js';
@@ -89,6 +101,33 @@ beforeEach(async () => {
 afterEach(() => {
   resetReadinessForTests();
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true });
+});
+
+describe('/api/leader-hosts: the confirm\'s lists and the result after a switch', () => {
+  afterEach(() => { plan.switchPlanOf = null; plan.switchedOf = null; plan.planCalls = 0; });
+
+  it('the confirm\'s lists only for a caller who may act: never read for a phone', async () => {
+    await on();
+    plan.switchPlanOf = async () => ({ host: 'cloud-box', checkId: 'c1', plugins: [], sessions: { hosts: [], here: 0 } });
+    plan.switchedOf = async () => null;
+    const person = (await request(app()).get('/api/leader-hosts')).body;
+    expect([person.canAct, person.switchPlan?.checkId]).toEqual([true, 'c1']);
+    plan.planCalls = 0;
+    const phone = (await request(app()).get('/api/leader-hosts').set(PHONE)).body;
+    expect([phone.canAct, phone.switchPlan]).toEqual([false, null]);
+    expect(plan.planCalls).toBe(0);
+  });
+
+  it('a read slower than its deadline, or one that fails, leaves its part out and the page still answers', async () => {
+    await on();
+    plan.switchPlanOf = () => new Promise(() => {});
+    plan.switchedOf = async () => { throw new Error('stand-in'); };
+    const t0 = Date.now();
+    const r = await request(app()).get('/api/leader-hosts');
+    expect(r.status).toBe(200);
+    expect([r.body.switchPlan, r.body.switched]).toEqual([null, null]);
+    expect(Date.now() - t0).toBeLessThan(8_000);
+  }, 20_000);
 });
 
 describe('/api/leader-hosts', () => {

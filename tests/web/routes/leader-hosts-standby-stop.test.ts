@@ -148,7 +148,7 @@ describe('POST /api/leader-hosts/setup/takeover-off', () => {
     expect((await request(app()).get('/api/leader-hosts').set({ ...PHONE, 'x-test-device': 'evan-phone' })).body.canAct).toBe(false)
   })
 
-  it('the console reaches only the takeover and the stop: every other setup route stays this machine\'s', async () => {
+  it('the console reaches only the takeover\'s settings and the stop: every other setup route stays this machine\'s', async () => {
     const atConsole = { ...PHONE, 'x-test-device': 'console-machine-b', 'x-test-console': 'machine-b' }
     const before = fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')
     for (const route of ['/setup', '/setup/check', '/setup/restart', '/setup/witnesses', '/setup/copy', '/setup/undo']) {
@@ -192,5 +192,58 @@ describe('POST /api/leader-hosts/setup/takeover-off', () => {
   it('confirmed for another host than the one keeping the copy: 409 standby_moved, nothing read or written', async () => {
     const r = await takeoverOff({}, { host: 'spare-box' })
     expect([r.status, r.body.code, h.reads, stored().leader_switch.takeover.enabled]).toEqual([409, 'standby_moved', 0, true])
+  })
+})
+
+describe('POST /api/leader-hosts/setup/takeover-limits', () => {
+  const limits = (headers: Record<string, string> = {}, body: Record<string, unknown> = {}) => request(app()).post('/api/leader-hosts/setup/takeover-limits').set(headers).send(body)
+  const atConsole = { ...PHONE, 'x-test-device': 'console-machine-b', 'x-test-console': 'machine-b' }
+  beforeEach(async () => { await updateConfig({ leader_switch: { ...stored().leader_switch, takeover: TAKEOVER_ON } } as never) })
+
+  it('not there with the experiment off; a phone and a session are refused; nothing is written', async () => {
+    await updateConfig({ experimental: { switchable_leader: false } } as never)
+    expect((await limits({}, { afterS: 1_800 })).status).toBe(404)
+    await updateConfig({ experimental: { switchable_leader: true } } as never)
+    expect([(await limits(PHONE, { afterS: 1_800 })).status, (await limits({ ...PHONE, 'x-test-device': 'evan-phone' }, { afterS: 1_800 })).body.code]).toEqual([403, 'not_on_this_machine'])
+    expect((await limits(SESSION, { afterS: 1_800 })).body.code).toBe('person_at_this_machine')
+    expect(stored().leader_switch.takeover).toEqual(TAKEOVER_ON)
+  })
+
+  it('the person here, and at the old leader\'s console, save the wait and the limit: config.yaml has them, the rest as it was', async () => {
+    const was = stored()
+    const r = await limits({}, { afterS: 1_800 })
+    expect([r.status, r.body.saved, r.body.changed]).toEqual([200, { afterS: 1_800, maxBehindS: 300 }, true])
+    expect(stored().leader_switch.takeover).toEqual({ enabled: true, after_s: 1_800, max_behind_s: 300 })
+    const c = await limits(atConsole, { maxBehindS: 60 })
+    expect([c.status, c.body.saved]).toEqual([200, { afterS: 1_800, maxBehindS: 60 }])
+    expect(stored().leader_switch.takeover).toEqual({ enabled: true, after_s: 1_800, max_behind_s: 60 })
+    // Nothing else of config.yaml changed.
+    const now = stored()
+    now.leader_switch.takeover.after_s = was.leader_switch.takeover.after_s
+    now.leader_switch.takeover.max_behind_s = was.leader_switch.takeover.max_behind_s
+    expect(now).toEqual(was)
+    // The page reads what is saved; the standby's copy holds no batch here, so no value is claimed for it, and the
+    // save waits for its next copy.
+    const page = (await request(app()).get('/api/leader-hosts')).body
+    expect(page.section.takeover).toEqual({ afterS: 1_800, maxBehindS: 60 })
+    expect(page.section.takeoverInUse).toEqual({ standby: null, savedAt: expect.any(Number) })
+  })
+
+  it('a value off the choices: 400; the takeover off: 409 takeover_off, and turning it on is never this route', async () => {
+    expect([(await limits({}, { afterS: 601 })).status, (await limits({}, { afterS: 601 })).body.code]).toEqual([400, 'bad_value'])
+    await updateConfig({ leader_switch: { ...stored().leader_switch, takeover: { ...TAKEOVER_ON, enabled: false } } } as never)
+    const off = await limits({}, { afterS: 300 })
+    expect([off.status, off.body.code]).toEqual([409, 'takeover_off'])
+    expect(stored().leader_switch.takeover).toEqual({ ...TAKEOVER_ON, enabled: false })
+  })
+
+  it('the takeover turned off between the read and the write: the writer, under the config lock, writes nothing', async () => {
+    const { productionTakeoverLimitsDeps } = await import('../../../src/core/leader/switch/takeover-limits.js')
+    const deps = await productionTakeoverLimitsDeps(WALNUT_HOME)
+    expect(deps.current()).toEqual({ afterS: 600, maxBehindS: 300 })
+    await updateConfig({ leader_switch: { ...stored().leader_switch, takeover: { ...TAKEOVER_ON, enabled: false } } } as never)
+    const text = fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')
+    expect(await deps.write({ afterS: 1_800, maxBehindS: 60 })).toBe(false)
+    expect(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).toBe(text)
   })
 })

@@ -14,6 +14,8 @@ import { holdsStandby, rowLocks, type RowLocks } from './row-locks';
 import { ReadinessPanel } from './ReadinessPanel';
 import { SetupPanel } from './SetupPanel';
 import { SwitchPanel } from './SwitchPanel';
+import { SwitchedPanel } from './SwitchedPanel';
+import { switchedShown } from './switch-plan-model';
 import { switchEnded, switchShown, switchView } from './switch-model';
 
 export interface LeaderRowParts {
@@ -41,7 +43,7 @@ export function useLeaderRow(row: { alias?: string; local: boolean; name: string
       ? <SettingsTag title="It keeps a copy of your Walnut, ready to take over">Standby copy</SettingsTag>
       : null;
   // A switch to this row: its view under the row while it runs; once it ended, until closed or a check is opened.
-  const sv = switchView(ctx.facts, ctx.names, { failedSince: ctx.failedSince });
+  const sv = switchView(ctx.facts, ctx.names, { failedSince: ctx.failedSince, now: ctx.now ?? undefined });
   const mine = !!sv && sv.host === alias;
   const live = !!sv && !switchEnded(sv);
   const item = bits.item && live && bits.item.key === 'leader-move'
@@ -62,7 +64,8 @@ export function useLeaderRow(row: { alias?: string; local: boolean; name: string
     },
   }] : [];
   const shown = mine && (live || (ctx.open !== alias && switchShown(sv!, ctx.facts.switch?.id, ctx.dismissedSwitch)));
-  const panel = row.local ? null
+  // After a switch to this machine: its result under the main Walnut's row (the local one), until closed.
+  const panel = row.local ? (bits.tag === 'main' && switchedShown(ctx.facts, ctx.closedSwitched) ? <SwitchedPanel switched={ctx.facts.switched} onClosed={backToMore} /> : null)
     : shown ? <SwitchPanel view={sv!} name={row.name} onClosed={backToMore} />
     : ctx.open === alias ? <ReadinessPanel host={alias} name={row.name} onClosed={backToMore} />
     : ctx.setupOpen === alias ? <SetupPanel host={alias} name={row.name} onClosed={backToMore} />

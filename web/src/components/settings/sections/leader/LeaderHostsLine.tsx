@@ -18,6 +18,7 @@ import { awayLine, takenOverLine, type AwayLine } from './away-model';
 import { clock, hostsLine } from './leader-hosts-model';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { switchShown, switchView } from './switch-model';
+import { switchedLine, switchedShown } from './switch-plan-model';
 
 export function LeaderHostsLine() {
   const ctx = useLeaderHosts();
@@ -27,12 +28,15 @@ export function LeaderHostsLine() {
   if (!ctx?.facts) return null;
   const f = ctx.facts;
   // Where the leader is away the follower's facts have nothing else; then a switch under way (or just ended, until
-  // closed) says so first; then a takeover that made this home the leader.
+  // closed) says so first, then one that made this machine lead (until its result is closed); then a takeover that made
+  // this home the leader.
   const away = awayLine(f, ctx.names);
-  const view = away ? null : switchView(f, ctx.names, { failedSince: ctx.failedSince });
+  const view = away ? null : switchView(f, ctx.names, { failedSince: ctx.failedSince, now: ctx.now ?? undefined });
   const sv = view && switchShown(view, f.switch?.id, ctx.dismissedSwitch) ? view : null;
+  // Just after a switch to this machine: "Switched", until its result under the main row is closed (or a day).
+  const done = !away && !sv && switchedShown(f, ctx.closedSwitched) ? switchedLine(f.switched, ctx.names) : null;
   const line: AwayLine | null = away ?? (sv ? { word: sv.word, tone: sv.tone, text: sv.text, help: null }
-    : hostsLine(f, ctx.names));
+    : done ? { ...done, help: null } : hostsLine(f, ctx.names));
   // After an automatic takeover, under the page's own line (which still says what is true now), for its week.
   const recovery = away ? null : takenOverLine(f, ctx.names);
   if (!line && !recovery) return null;

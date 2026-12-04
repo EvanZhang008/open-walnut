@@ -63,6 +63,8 @@ export interface LeaderHostsFacts {
     ok: boolean; problem?: string; relayCommit: boolean; takeover: { afterS: number; maxBehindS: number } | null
     /** Why a window may not turn the automatic takeover on (takeover-window.ts), or null. */
     takeoverRefusal: import('./takeover-window.js').TakeoverWindowRefusal | null
+    /** What the standby's copy has of the takeover's wait and limit (takeover-limits.ts), while it is on. */
+    takeoverInUse?: import('./takeover-limits.js').TakeoverInUse | null
   }
   /** This server: its machine id, whether it is the main Walnut, and its permission. */
   /** `host`: this machine's own host row, when the config has one (the new leader after a switch is a host of the old one's
@@ -90,6 +92,10 @@ export interface LeaderHostsFacts {
   standbyStop?: import('./standby-stop.js').StandbyStopResult | null
   /** The automatic takeover's last read back after this server turned it off (standby-stop.ts lastTakeoverOff). */
   takeoverOff?: import('./standby-stop.js').TakeoverOffResult | null
+  /** The confirm's lists for the last ready check's host (switch-plan.ts), for a caller who may start a switch. */
+  switchPlan?: import('./switch-plan.js').SwitchPlanFacts | null
+  /** On the new leader: the switch by hand that made it lead, for SWITCHED_SHOWN_MS (switch-plan.ts). */
+  switched?: import('./switch-plan.js').SwitchedFacts | null
 }
 
 /** An automatic takeover this home led after (takeover-job.ts TakeoverRecord), as the page says it. */

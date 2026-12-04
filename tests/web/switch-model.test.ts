@@ -7,9 +7,9 @@
  * another reason, refused by its job, and what the page last heard once its reads fail. Neutral stand-in names.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { LeaderHostsFacts, ReadinessCheck, WindowSwitch } from '../../web/src/api/leader-hosts';
+import type { LeaderHostsFacts, WindowSwitch } from '../../web/src/api/leader-hosts';
 import type { Names } from '../../web/src/components/settings/sections/leader/leader-hosts-model';
-import { SHOW_ENDED_MS, SWITCH_STEPS, switchConfirm, switchEnded, switchShown, switchView } from '../../web/src/components/settings/sections/leader/switch-model';
+import { SHOW_ENDED_MS, SWITCH_STEPS, switchEnded, switchShown, switchView } from '../../web/src/components/settings/sections/leader/switch-model';
 
 const ORIGINAL_TZ = process.env.TZ;
 beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
@@ -177,17 +177,39 @@ describe('which switch the page shows (its row and the Hosts line, one rule)', (
   });
 });
 
-describe('the confirm before a start', () => {
-  it('the downtime the rehearsals measured, the sessions, when a cancel still rolls it back, and what moving back takes', () => {
-    const check: ReadinessCheck = { id: 'c1', host: 'cloud-box', machine: 'm-b', startedAt: AT - 60_000, finishedAt: AT - 30_000, verdict: 'ready', rows: [{ key: 'sessions', state: 'ready', facts: { moves: 2, ends: [{ title: 'Nightly digest', why: 'mid-turn' }] } }] };
-    const w = switchConfirm(check, 'cloud-box', names);
-    expect(w.title).toBe('Switch your main Walnut to cloud-box?');
-    expect(w.confirmLabel).toBe('Switch to cloud-box');
-    expect(w.lines).toEqual([
-      'Walnut stops on this Mac and starts on cloud-box from its copy. In rehearsals between two machines it was down 7 to 29 s with a small Walnut, 19 to 42 s with 20 GB.',
-      'Sessions: 2 move to cloud-box. 1 ends: Nightly digest.',
-      'Request cancellation is offered until Walnut stops here and rolls it back; one that comes as it stops can be too late, and this page then says Not cancelled.',
-      'Moving back to this Mac later waits for a whole copy back here, verified, and a new readiness check.',
-    ]);
+describe('how long Walnut has been down', () => {
+  // The design's section 5: "step 5 of 8. Walnut has been down 7 s." From the switch stop on this server no longer
+  // answers: the page counts from its first failed read once the switch was at its stop (step 3 on), or from the
+  // record's stop when a server says it.
+  it('reads failing from step 3: counted from the first failed read, and the page ticks', () => {
+    const v = view(sw({ step: 'stop-source', cancellable: false, last: { step: 'stop-source', at: '2026-12-02T05:42:58.000Z' } }), { at: AT - 7_000 }, { failedSince: AT - 7_000 })!;
+    expect([v.phase, v.downSince]).toEqual(['no-update', AT - 7_000]);
+    expect(v.text).toBe('Reconnecting. Last update 7 s ago: step 3 of 5. Walnut has been down 7 s. This page shows what it last heard.');
+  });
+
+  it('reads failing before the stop (step 2): no downtime is claimed, the link may be what is down', () => {
+    const v = view(sw(), { at: AT - 12_000 }, { failedSince: AT - 5_000 })!;
+    expect([v.phase, v.downSince]).toEqual(['no-update', null]);
+    expect(v.text).not.toMatch(/down/);
+  });
+
+  it('the record\'s stop, when a server says it: counted from it, in minutes past one', () => {
+    const stoppedAt = new Date(AT - 3 * 60_000).toISOString();
+    const v = view(sw({ step: 'wait-target', running: false, cancellable: false, stoppedAt, last: { step: 'wait-target', at: stoppedAt } }))!;
+    expect([v.phase, v.downSince]).toEqual(['stopped', AT - 3 * 60_000]);
+    expect(v.text).toBe('The switch to cloud-box stopped at step 4 of 5. Walnut has been down 3 min.');
+  });
+
+  it('stopped after the commit: the new leader may run, so only since when this machine stopped', () => {
+    const stoppedAt = new Date(AT - 90_000).toISOString();
+    const v = view(sw({ step: 'wait-target', running: false, cancellable: false, committed: true, stoppedAt, last: { step: 'wait-target', at: stoppedAt } }))!;
+    expect(v.phase).toBe('stopped-committed');
+    expect(v.text).toMatch(/ Walnut on this Mac stopped 2 min ago\.$/);
+    expect(v.text).not.toMatch(/has been down/);
+  });
+
+  it('a switch that ended says no downtime', () => {
+    const v = view(sw({ step: 'rolled-back', running: false, cancellable: false, rollbackWhy: 'cancelled by hand' }), {}, { failedSince: AT - 5_000 })!;
+    expect(v.text).not.toMatch(/down/);
   });
 });

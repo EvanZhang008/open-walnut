@@ -66,7 +66,16 @@ class LeaderStub {
       this.posts.push(p)
       if (p === '/api/leader-hosts/check') {
         const check = this.readyCheck()
-        this.set({ check, switchOffer: { host: 'devbox', refusal: null } })
+        // The confirm's lists of the same check (core/leader/switch/switch-plan.ts): one plugin of each group.
+        const switchPlan = {
+          host: 'devbox', checkId: check.id, sessions: { hosts: ['devbox'], here: 2 },
+          plugins: [
+            { id: 'mail', name: 'Mail', group: 'moves', host: null },
+            { id: 'browser', name: 'Browser', group: 'stays', host: 'devbox' },
+            { id: 'notes', name: 'Notes', group: 'confirm', host: null, automatic: true },
+          ],
+        }
+        this.set({ check, switchOffer: { host: 'devbox', refusal: null }, switchPlan })
         return json(route, 200, { check })
       }
       if (p === '/api/leader-hosts/switch') {
@@ -108,8 +117,13 @@ test.describe('Settings > Remote Hosts: a leader switch from the window', () => 
     const dlg = page.getByRole('dialog')
     await expect(dlg).toContainText('Switch your main Walnut to Alpha box?')
     await expect(dlg).toContainText('down 7 to 29 s with a small Walnut, 19 to 42 s with 20 GB')
-    await expect(dlg).toContainText('Sessions: 1 moves to Alpha box.')
-    await expect(dlg).toContainText('Request cancellation is offered until Walnut stops here and rolls it back')
+    // The design's four groups (section 4), from the check's plan.
+    await expect(page.getByTestId('rh-switch-confirm-moves')).toHaveText('Moves Main and your routines (1 session in the data folder); the Mail plugin, which runs here. Leads and VPs follow one at a time.')
+    await expect(page.getByTestId('rh-switch-confirm-stays')).toHaveText('Stays on its host Sessions on Alpha box; 2 sessions of other tasks on this Mac; the Browser plugin, which runs on Alpha box.')
+    await expect(page.getByTestId('rh-switch-confirm-confirm')).toHaveText('To confirm The Notes plugin: Automatic would place it on this Mac after the switch. Where it runs shows once this Mac reports it.')
+    await expect(page.getByTestId('rh-switch-confirm-attention')).toHaveText('Needs attention An agent that cannot move keeps working on this Mac.')
+    await expect(page.getByTestId('rh-switch-confirm-after')).toContainText("This window shows Alpha box's Walnut. Copying back starts when this Mac reconnects")
+    await expect(dlg).toContainText('Offered until Walnut stops here and rolls it back')
     await page.screenshot({ path: test.info().outputPath('01-confirm.png') })
     await dlg.getByRole('button', { name: 'Switch to Alpha box', exact: true }).click()
     await expect(dlg).toHaveCount(0)

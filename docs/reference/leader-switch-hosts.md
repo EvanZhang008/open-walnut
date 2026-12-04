@@ -92,7 +92,7 @@ Walnut is at home (Phones & Cloud's "on the same Wi-Fi ... reaches Alpha box dir
 session this machine runs (agent parity: no route refuses a session for being one), or, after a switch, the person at
 the old leader's window through its console (the device the handover minted for a machine of `leader_switch.machines`,
 marked so in its record, no session, no automation; [the old leader's console](./leader-switch-console.md#who-the-console-is-to-the-new-leader)).
-The console reaches the check, the switch's start, resume and cancel, the takeover turned off, the standby stop,
+The console reaches the check, the switch's start, resume and cancel, the takeover turned off, its wait and copy limit, the standby stop,
 `PUT /api/config`'s `leader_switch` and a host's own Walnut (`/api/host-servers`); the other setup routes stay this
 machine's (`tests/web/leader-console-callers-ratchet.test.ts` lists them). A session through the console stays out of these keys
 and reads only (it names itself, `x-walnut-caller-sid`): only the person's window is let in, and the main Walnut's
@@ -288,9 +288,53 @@ whose job has not taken its lock yet), a readiness check of the same host and ma
 it. A start that collides with a command's start is refused by the job's lock; the window shows that refusal as the
 job wrote it and never starts again by itself.
 
-The confirm says the downtime as the rehearsals measured it between two machines ([Downtime](./leader-switch.md#downtime):
-7 to 29 s with a small home, 19 to 42 s with 20 GB), the sessions the check found moving and ending, that Request
-cancellation rolls it back until the witnesses accept the new leader, and that moving back waits for a whole copy back.
+The confirm (`switch-plan-model.ts switchConfirm`, one labelled line each) says the downtime as the rehearsals measured
+it between two machines ([Downtime](./leader-switch.md#downtime): 7 to 29 s with a small home, 19 to 42 s with 20 GB),
+then [what moves](#what-moves) in four groups, this machine afterwards, that moving back waits for a whole copy back,
+and that Request cancellation rolls it back until Walnut stops here.
+
+### What moves
+
+`GET /api/leader-hosts` `switchPlan` (`core/leader/switch/switch-plan.ts`, read by `switch-plan-read.ts`), only for the
+person who may act and only for a finished check whose verdict is ready, kept per check for a minute; each read has a
+3 s deadline and a failed one leaves the plan out (the confirm then says only what the check found). The confirm uses
+the plan only when it is of the same check (`checkId`).
+
+- **Moves**: Main and your routines, with the sessions in the data folder the check counted; each plugin that is on,
+  runs a backend and runs on the leader now (`plugins/backend-places.ts whereBackendRuns`). "Leads and VPs follow one
+  at a time."
+- **Stays on its host**: the hosts whose daemons run live sessions, this machine's own live sessions outside the data
+  folder ("2 sessions of other tasks on this Mac"), and each plugin a host runs, by that host.
+- **To confirm**: a plugin placed on a host that does not run it yet, and, with `plugin_backend_on_host` on, a plugin
+  Automatic would place on this machine once the target leads (`placePlugin` with the target as the leader and this
+  machine as the one that led before).
+- **Needs attention**: the sessions the check found ending, with why, and "An agent that cannot move keeps working on
+  this Mac."
+
+### While it runs: how long Walnut has been down
+
+Once the switch stops Walnut here (step 3 of 5 on), the view says "Walnut has been down N s", counted every second
+from when this page first failed to read (the source job writes `stoppedAt` into its record only after its final
+mark; a record that has it wins), in the Switching, No update and stopped lines. The standby page says the same from
+the record's `stoppedAt` ([On the standby page](#on-the-standby-page-after-the-switch-stop)).
+
+### After the switch: Switched
+
+On the new leader, `GET /api/leader-hosts` `switched` (`switch-plan-read.ts switchedOf`): the last switch by hand that
+made this machine lead (`records.ts` history; a takeover is `takenOver`'s), for a day. The Hosts line says "Switched:
+Your main Walnut runs on This Mac since 10:04 AM. Walnut was down 12 s." (the target job's `downtimeMs`), and under
+the main Walnut's row a part "Switched to This Mac at 10:04 AM" lists:
+
+- **Moved**: Main and your routines with the sessions it moved (each row's `leaderSwitch` stamp), the plugins that run
+  here now, and the leads and VPs (`org/agents-follow.ts`: "3 of 4 moved, 1 still moving"; pill Moving or Done).
+- **Stayed on its host**: the hosts that run live sessions, and the plugins a host runs.
+- **To confirm**: a plugin placed on a host that does not run it yet ("it runs here until home-pc reports it running",
+  pill Runs here).
+- **Needs attention**: the sessions it ended (their transcripts stay on the old machine), the agents that stayed, and
+  "Copying back starts when <old machine> reconnects." while no copy back has landed (pill "N items").
+
+Close hides it for that switch, kept per page (`usePageView` `leader.switchedClosed`); "Agent move progress" opens
+Phones & Cloud. With the experiment off, none of it is read.
 
 Then the switch's view takes the check's place under the row (`switch-model.ts`, `SwitchPanel.tsx`), and the Hosts line
 is the switch's: Switching (starting, step N of 5, rolling back), Waits for you (stopped before or after the commit),
@@ -339,6 +383,7 @@ home's `config.yaml` does not read.
 | The standby reads | It shows | Keys |
 |---|---|---|
 | the job's lock held | Switching: its step now; no action needed, and the status command | none |
+| (any of these, once the record has `stoppedAt`) | "Walnut has been down N s", counted every second | as the row says |
 | a key's command runs, its job not holding the lock yet | Switching: asked; past 30 s, the status command too | none while it runs (`busy`) |
 | the switch's record does not read | the status command | none |
 | the marker says handed over (the hand-off ran) | the command to finish it | none: both refused, `handed_over` |
@@ -453,7 +498,7 @@ With the experiment on, More settings starts with a "Main Walnut" group (`leader
   The word is always a NoticeStatus: muted for what the config says ("On", "In config.yaml", "Not available"), no
   green before the standby confirmed. A standby copy in a folder here, or none, has no other machine to take over:
   confirmed at once. Not confirmed is the row's state, not an error; a press with no answer says so in the row's
-  error line ("Walnut did not answer, so it is not known whether it turned off. ..."; for Check again "Couldn't
+  error line (the design's "Couldn't confirm the save: Walnut did not answer. ..."; for Check again "Couldn't
   confirm with cloud-box: Walnut did not answer. ..."), the switch keeps the focus. On, the help says what the window
   may do: "On: cloud-box takes over 10 min after your main Walnut is gone. You can turn it off here, but not back on."
   After a press the focus lands on Check again, or on the row's word once confirmed (never the help text). What a
@@ -474,6 +519,21 @@ With the experiment on, More settings starts with a "Main Walnut" group (`leader
   row does not wait on them, and draws no "Restart needed" the design had.
 - **When it would act** and **What ends the permission**: the three conditions together, and quitting Walnut or
   shutting the machine down among the ways the permission ends.
+- **The wait and the copy limit** (`takeover-limits.ts`, `useTakeoverLimits.ts`, `POST
+  /api/leader-hosts/setup/takeover-limits`), while the takeover is on: "Wait before takeover" (5, 10 or 30 min) and
+  "Copy behind by at most" (1, 5 or 15 min), each a segmented choice, for whoever may turn it off (the person at
+  the main Walnut, or at the old leader's window through its console; 403 `person_at_this_machine` for a session).
+  The write is `leader_switch.takeover.after_s` and `max_behind_s` only; the route refuses a value not among the
+  choices (400 `bad_value`), the takeover off (409 `takeover_off`: turning it on stays config.yaml's) and a switch
+  under way (409 `switch_under_way`). The standby's watch reads both from its copy's config each round, so the help
+  says where they are in use: "Saved and in use on cloud-box: 10 min.", or "Saved: 30 min. cloud-box still uses 10 min
+  until its next verified copy." (the record beside the home, `local/leader-switch/takeover-limits.json`, keeps what
+  the copy had before the first save it had not taken and each save since: a batch between two saves names the
+  earlier one; a hand edit after the copy's batch, no batch yet, or the copy's state not read yet: not known), or when
+  it is not known, "Saved: N." (nothing claimed of the copy; "... takes it from its next verified copy." while a save
+  of the page is still to be taken). A save with no answer says "Couldn't confirm the save:
+  Walnut did not answer. Reading the setting back...", reads the page again: saved, the error goes and the help says
+  so until the next read; not saved, what Walnut has saved now, with Retry, dropped if the value changes elsewhere.
 
 The server brake (`core/leader/switch/takeover-window.ts`): `PUT /api/config` refuses (409 `takeover_one_way`) a
 write that turns the takeover on, by `leader_switch.takeover.enabled` or by turning the experiment on over it, while
@@ -485,8 +545,8 @@ off nothing changes. Turning the experiment on over a takeover config.yaml alrea
 so ("Turn it off there first"). A test run's flags are its own copy (`experimental-prefs.ts`) and are never refused.
 The command line and config.yaml are unchanged. The facts carry the reason (`section.takeoverRefusal`), and the row
 says it ("Not available until Check readiness on cloud-box finds a way back to this Mac."). This rule is the
-coordinator's, not yet the user's. Turning it on from the window and changing the two numbers come later; with the way
-back there the row says so.
+coordinator's, not yet the user's. Turning it on from the window comes later; with the way back there the row says
+so. The two numbers change from the window only while it is on (above).
 
 ## Tests
 
@@ -494,7 +554,14 @@ back there the row says so.
   rows, the verdict, the witness cache, the copy's progress.
 - `tests/web/routes/leader-hosts.test.ts`: off, roles, who may act, each refusal, one at a time.
 - `tests/web/leader-hosts-model.test.ts`: every word the page says; `tests/web/main-walnut-model.test.ts`: Main
-  Walnut's; `tests/web/switch-model.test.ts`: a switch's.
+  Walnut's (the wait and limit too); `tests/web/switch-model.test.ts`: a switch's (the downtime too);
+  `tests/web/switch-plan-model.test.ts`: the confirm's groups and the Switched part.
+- `tests/core/leader/switch/switch-plan.test.ts` and `switch-plan-read.test.ts`: each plugin's group before and after,
+  the sessions that stay, the switch's own sessions and agents, the result shown a day and never for a takeover.
+  `takeover-limits.test.ts` and `tests/web/routes/leader-hosts-standby-stop.test.ts`: the wait and limit's refusals,
+  the write, what the standby still uses. `tests/e2e/browser/remote-hosts-leader-switch.spec.ts` (the confirm's groups),
+  `remote-hosts-leader-after-switch.spec.ts` (Switched, closed) and `remote-hosts-leader-takeover-off.spec.ts` (the
+  wait and limit, a lost answer read back) by clicks.
 - `tests/core/leader/switch/window-switch.test.ts`, `tests/web/routes/leader-hosts-switch.test.ts`: the start's gate,
   the facts of the job's record (and of a start with none yet, or a refusal before it), the cancel refused once it only
   goes forward, the resume's gate, the env cleaned, the label. `tests/core/leader/switch/takeover-window.test.ts` and `tests/web/routes/config.test.ts`: the takeover's
@@ -559,5 +626,5 @@ back there the row says so.
 
 ## Not built yet
 
-- Turning the automatic takeover on from the window (refused while the way back is one-way), and its two numbers.
+- Turning the automatic takeover on from the window (refused while the way back is one-way).
 - The standby's own page after a takeover.

@@ -18,8 +18,10 @@ import { SettingsGroup, SettingsRow } from '../../SettingsSection';
 import { SettingsButton } from '../../inputs/SettingsButton';
 import { ToggleSwitch } from '../../inputs/ToggleSwitch';
 import { useLeaderHosts } from './LeaderHostsContext';
-import { WHEN_IT_ACTS, mainWitnesses, takeoverRow, whatEndsPermission, withTurnOff } from './main-walnut-model';
+import { SegmentedControl } from '../../inputs/SegmentedControl';
+import { WHEN_IT_ACTS, mainWitnesses, minutesText, takeoverLimitRows, takeoverRow, whatEndsPermission, withTurnOff, type TakeoverLimitRow } from './main-walnut-model';
 import { useTakeoverOff } from './useTakeoverOff';
+import { useTakeoverLimits, type TakeoverLimitsSave } from './useTakeoverLimits';
 
 export function MainWalnutGroup() {
   const ctx = useLeaderHosts();
@@ -27,6 +29,7 @@ export function MainWalnutGroup() {
   const standbyHost = ctx?.facts?.standby?.host ?? null;
   const standbyName = standbyHost ? ctx?.names.host(standbyHost) ?? standbyHost : 'the standby';
   const off = useTakeoverOff(standbyHost, standbyName);
+  const limits = useTakeoverLimits();
   if (!ctx?.facts?.on) return null;
   // A press keeps the focus where it can (the switch while it stays on, Check again while it is there); only once the
   // key pressed went disabled or away does it land, on Check again, or on the row's word once confirmed
@@ -139,6 +142,51 @@ export function MainWalnutGroup() {
       )}
       <SettingsRow label="When it would act" help={WHEN_IT_ACTS} data-testid="rh-main-when" />
       <SettingsRow label="What ends the permission" help={whatEndsPermission(names)} data-testid="rh-main-ends" />
+      {/* While it is on, the window at the main Walnut changes the wait and the limit (never turns it on). */}
+      {t.on && takeoverLimitRows(facts, names)?.map((r) => (
+        <LimitRow key={r.key} row={r} save={limits} canChange={!!t.canTurnOff} />
+      ))}
     </SettingsGroup>
+  );
+}
+
+/** One of the takeover's two numbers: what is saved and what the standby's copy has, and the choice while it may change. */
+function LimitRow({ row, save, canChange }: { row: TakeoverLimitRow; save: TakeoverLimitsSave; canChange: boolean }) {
+  const busy = save.busy?.key === row.key;
+  const err = save.error?.key === row.key ? save.error.text : null;
+  // A save with no answer: once read back, Retry only while what is saved is still not what was asked (the hook
+  // clears it once the facts show it saved, and says so in the help).
+  const lost = save.retry?.key === row.key ? save.retry : null;
+  const confirmed = !!lost && !save.readingBack && row.value === lost.value;
+  const error = confirmed ? null : err;
+  const note = save.confirmed?.key === row.key ? save.confirmed.text : null;
+  const options = row.choices.map((c) => ({ value: String(c), label: minutesText(c), testId: `rh-main-limit-${row.key}-${c}` }));
+  return (
+    <SettingsRow
+      label={row.label}
+      data-testid={`rh-main-limit-${row.key}`}
+      data-limit-value={row.value}
+      help={<span data-testid={`rh-main-limit-${row.key}-help`}>{busy ? `Saving ${minutesText(save.busy!.value)}...` : note ? `${note} ${row.help}` : row.help}</span>}
+      error={error ?? undefined}
+      control={
+        <span className="rh-main-takeover-control">
+          {row.inUse !== null && <NoticeStatus tone="live" whole>{`Uses ${minutesText(row.inUse)}`}</NoticeStatus>}
+          {canChange ? (
+            <SegmentedControl
+              aria-label={row.label}
+              size="sm"
+              value={row.choices.includes(row.value) ? String(row.value) : null}
+              options={options}
+              disabled={!!save.busy || save.readingBack}
+              onChange={(v) => { void save.save(row.key, Number(v)); }}
+              data-testid={`rh-main-limit-${row.key}-choice`}
+            />
+          ) : <span className="rh-main-takeover-word" data-testid={`rh-main-limit-${row.key}-value`}>{minutesText(row.value)}</span>}
+          {lost && !confirmed && !save.readingBack && canChange && (
+            <SettingsButton data-testid={`rh-main-limit-${row.key}-retry`} holdFocus onClick={() => { void save.save(lost.key, lost.value); }}>Retry</SettingsButton>
+          )}
+        </span>
+      }
+    />
   );
 }

@@ -161,6 +161,8 @@ export interface WindowSwitch {
   /** The job's own refusal, as it wrote it: nothing changed. */
   refused: string | null;
   last: { step: string; at: string; note?: string } | null;
+  /** When the old leader's server began its switch stop: Walnut is down from then (older servers: absent). */
+  stoppedAt?: string | null;
 }
 
 /** Whether the window offers a start (or, before a switch's commit, a resume) on a host: null, or why not. */
@@ -174,6 +176,8 @@ export interface LeaderHostsFacts {
     ok: boolean; problem?: string; relayCommit: boolean; takeover: { afterS: number; maxBehindS: number } | null;
     /** Why this window may not turn the automatic takeover on (core/leader/switch/takeover-window.ts); absent from an older server. */
     takeoverRefusal?: 'no-standby' | 'unchecked' | 'one-way' | null;
+    /** What the standby's copy has of the wait and limit while the takeover is on: `standby` null when not known; `savedAt` a page's save it has not taken yet (absent from an older server). */
+    takeoverInUse?: { standby: TakeoverLimits | null; savedAt: number | null } | null;
   };
   /** `host`: this server's own host row, if the config has one; `atCaller`: the caller sits at this server's machine
    * (absent from an older server: `canAct` said it). */
@@ -197,6 +201,33 @@ export interface LeaderHostsFacts {
   /** The last stop of the standby copy asked of this server since it started (core/leader/switch/standby-stop.ts). */
   standbyStop?: StandbyStopResult | null;
   takeoverOff?: TakeoverOffResult | null;
+  /** The confirm's lists for the last ready check's host (core/leader/switch/switch-plan.ts); absent from an older server. */
+  switchPlan?: SwitchPlanFacts | null;
+  /** On the new leader: the switch by hand that made it lead, for a day (switch-plan.ts); absent from an older server. */
+  switched?: SwitchedFacts | null;
+}
+
+/** Where a plugin goes in a switch: with the main Walnut, staying on its host, or to confirm once a host reports it. */
+export interface PluginPlan { id: string; name: string; group: 'moves' | 'stays' | 'confirm'; /** null: this machine. */ host: string | null; automatic?: true }
+
+export interface SwitchPlanFacts {
+  host: string;
+  checkId: string;
+  plugins: PluginPlan[];
+  /** Live sessions that stay: the hosts running them, and how many run on this machine outside the data folder. */
+  sessions: { hosts: string[]; here: number };
+}
+
+export interface SwitchedFacts {
+  id: string;
+  from: string;
+  fromHost: string | null;
+  ledAt: string;
+  downtimeMs: number | null;
+  sessions: { moved: number; ended: Array<{ title: string; why: string }>; hosts: string[] };
+  agents: { moved: number; of: number; waiting: number; stayed: Array<{ title: string; why: string }> } | null;
+  plugins: PluginPlan[];
+  copyBack: { host: string | null; state: 'waits' | 'sending' | 'landed'; unreachable: boolean } | null;
 }
 
 /** The standby watch's newest note one server read (core/leader/switch/watch-view.ts AwayWatch); times in ms. */
@@ -313,6 +344,17 @@ export function stopStandbyCopy(host: string | null): Promise<StandbyStopResult>
  */
 export function turnTakeoverOff(host: string | null, o: { check?: boolean } = {}): Promise<TakeoverOffResult> {
   return apiPost<TakeoverOffResult>('/api/leader-hosts/setup/takeover-off', { host, ...(o.check ? { check: true } : {}) });
+}
+
+export interface TakeoverLimits { afterS: number; maxBehindS: number }
+
+/** The page's choices (core/leader/switch/takeover-limits.ts). */
+export const TAKEOVER_AFTER_CHOICES_S = [300, 600, 1800] as const;
+export const TAKEOVER_MAX_BEHIND_CHOICES_S = [60, 300, 900] as const;
+
+/** Change the automatic takeover's wait and/or copy limit (only while it is on: 409 takeover_off). */
+export function saveTakeoverLimits(l: Partial<TakeoverLimits>): Promise<{ saved: TakeoverLimits; savedAt: number | null; changed: boolean }> {
+  return apiPost<{ saved: TakeoverLimits; savedAt: number | null; changed: boolean }>('/api/leader-hosts/setup/takeover-limits', l, { timeoutMs: 20_000 });
 }
 
 /** Start the switch to a host row's machine: only on a ready readiness check of it from the last 10 minutes (else 409 with its code). */

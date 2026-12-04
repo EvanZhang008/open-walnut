@@ -43,11 +43,17 @@ class LeaderStub {
   release: (() => void) | null = null
   readAt = 0
   checkedAt = 0
+  /** The wait and the limit config.yaml has, what the standby's copy has, and how the next save's answer goes. */
+  limits = { afterS: 600, maxBehindS: 300 }
+  copyHas = { afterS: 600, maxBehindS: 300 }
+  /** `saved`: the save lands, its answer is dropped; `lost`: dropped before it lands. */
+  limitsAnswer: 'ok' | 'saved' | 'lost' = 'ok'
+  limitsPosts: unknown[] = []
   facts(): Json {
     const now = Date.now()
     return {
       on: true, canAct: true, at: now,
-      section: { ok: true, relayCommit: false, takeover: this.state === 'on' ? { afterS: 600, maxBehindS: 300 } : null, takeoverRefusal: 'one-way' },
+      section: { ok: true, relayCommit: false, takeover: this.state === 'on' ? { ...this.limits } : null, takeoverRefusal: 'one-way', takeoverInUse: this.state === 'on' ? { standby: { ...this.copyHas }, savedAt: null } : null },
       here: { machine: 'm-a', name: 'home-mac', leads: true, permit: { state: 'leading', mayAct: true, remainingMs: 55_000 } },
       standby: { host: 'devbox', dir: '/srv/standby', held: { batch: 3, takenAt: new Date(now).toISOString() }, landedAt: now - 2_000, behindS: 12 },
       witnesses: { answered: 3, of: 3, need: 2, naming: 3, unconfirmed: [], at: now },
@@ -74,6 +80,17 @@ class LeaderStub {
           return route.fulfill(json(200, facts))
         }
         return route.fulfill(json(200, this.facts()))
+      }
+      if (req.method() === 'POST' && p === '/api/leader-hosts/setup/takeover-limits') {
+        const body = req.postDataJSON() as { afterS?: number; maxBehindS?: number }
+        this.limitsPosts.push(body)
+        await new Promise((r) => setTimeout(r, 600))
+        const answer = this.limitsAnswer
+        this.limitsAnswer = 'ok'
+        if (answer === 'lost') return route.abort('failed')
+        this.limits = { afterS: body.afterS ?? this.limits.afterS, maxBehindS: body.maxBehindS ?? this.limits.maxBehindS }
+        if (answer === 'saved') return route.abort('failed')
+        return route.fulfill(json(200, { saved: this.limits, savedAt: Date.now(), changed: true }))
       }
       if (req.method() === 'POST' && p === '/api/leader-hosts/setup/takeover-off') {
         const body = req.postDataJSON() as { host?: unknown; check?: unknown } | null
@@ -208,7 +225,7 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     console.log(`video-mark ${Date.now() - start}`)
     await page.getByTestId('rh-main-takeover').getByRole('switch').click()
     const error = page.getByTestId('rh-main-takeover').locator('xpath=following-sibling::*[1][@role="alert"]')
-    await expect(error).toHaveText('Walnut did not answer, so it is not known whether it turned off. The switch shows what Walnut says now.')
+    await expect(error).toHaveText("Couldn't confirm the save: Walnut did not answer. The switch shows what Walnut says now.")
     // The stand-in wrote nothing: the page reads it on, the switch never moved and keeps the focus, and tries again.
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('On')
     await expect(page.getByTestId('rh-main-takeover-switch')).toBeChecked()
@@ -290,5 +307,73 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
     await page.waitForTimeout(300)
     await expect(toggle).toBeFocused()
+  })
+
+  test('while on: the wait and the limit change here; the standby uses the old value until its next copy; a save with no answer reads back first', async ({ page, request }) => {
+    const start = Date.now()
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    const stub = new LeaderStub()
+    await stub.install(page)
+    await openFixturePane(page, request)
+    await openMore(page)
+    const wait = page.getByTestId('rh-main-limit-after')
+    const behind = page.getByTestId('rh-main-limit-behind')
+    await wait.scrollIntoViewIfNeeded()
+    await expect(page.getByTestId('rh-main-limit-after-help')).toHaveText('Saved and in use on Alpha box: 10 min.')
+    await expect(page.getByTestId('rh-main-limit-behind-help')).toHaveText('Saved and in use on Alpha box: 5 min.')
+    await expect(page.getByTestId('rh-main-limit-after-600')).toHaveAttribute('aria-checked', 'true')
+    await shot(page, '06-limits', page.getByTestId('rh-main-walnut'))
+    console.log(`video-mark ${Date.now() - start}`)
+
+    // 30 min: saved; the copy still has 10 min, said beside it.
+    await page.getByTestId('rh-main-limit-after-1800').click()
+    await expect(page.getByTestId('rh-main-limit-after-help')).toHaveText('Saved: 30 min. Alpha box still uses 10 min until its next verified copy.')
+    await expect(page.getByTestId('rh-main-limit-after-1800')).toHaveAttribute('aria-checked', 'true')
+    await expect(wait).toContainText('Uses 10 min')
+    expect(stub.limitsPosts).toEqual([{ afterS: 1800 }])
+    await shot(page, '07-limits-pending', page.getByTestId('rh-main-walnut'))
+    await hold(page)
+    // Its next copy carried it: in use there (read again on a reload).
+    stub.copyHas = { ...stub.limits }
+    await page.reload()
+    await page.getByTestId('settings-nav-remote-hosts').click().catch(() => {})
+    await openMore(page)
+    await expect(page.getByTestId('rh-main-limit-after-help')).toHaveText('Saved and in use on Alpha box: 30 min.')
+    await expect(wait).not.toContainText('Uses')
+
+    // A save that landed but whose answer was lost: read back first, then said saved in the help, no error, no Retry.
+    stub.limitsAnswer = 'saved'
+    await page.getByTestId('rh-main-limit-behind-60').click()
+    await expect(behind).toHaveAttribute('data-limit-value', '60')
+    await expect(page.getByTestId('rh-main-limit-behind-help')).toHaveText('Walnut did not answer the save; reading it back shows it saved. Saved: 1 min. Alpha box still uses 5 min until its next verified copy.')
+    await expect(page.getByTestId('rh-main-walnut').getByRole('alert')).toHaveCount(0)
+    await expect(page.getByTestId('rh-main-limit-behind-retry')).toHaveCount(0)
+    await hold(page)
+    // One lost before it landed: "Couldn't confirm the save", the choice as read back, and Retry.
+    stub.limitsAnswer = 'lost'
+    await page.getByTestId('rh-main-limit-behind-900').click()
+    await expect(page.getByTestId('rh-main-walnut').getByRole('alert')).toHaveText("Couldn't confirm the save: Walnut did not answer. The choice shows what Walnut has saved now.")
+    await expect(page.getByTestId('rh-main-limit-behind-60')).toHaveAttribute('aria-checked', 'true')
+    await shot(page, '08-limits-unconfirmed', page.getByTestId('rh-main-walnut'))
+    await hold(page)
+    await page.getByTestId('rh-main-limit-behind-retry').click()
+    await expect(page.getByTestId('rh-main-limit-behind-900')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('rh-main-walnut').getByRole('alert')).toHaveCount(0)
+    expect(stub.limitsPosts).toEqual([{ afterS: 1800 }, { maxBehindS: 60 }, { maxBehindS: 900 }, { maxBehindS: 900 }])
+    // Lost again, then changed elsewhere before Retry: the page's next read drops the Retry and its error.
+    stub.limitsAnswer = 'lost'
+    await page.getByTestId('rh-main-limit-behind-60').click()
+    await expect(page.getByTestId('rh-main-limit-behind-retry')).toBeVisible()
+    stub.limits = { ...stub.limits, maxBehindS: 300 }
+    await expect(page.getByTestId('rh-main-limit-behind-300')).toHaveAttribute('aria-checked', 'true', { timeout: 25_000 })
+    await expect(page.getByTestId('rh-main-limit-behind-retry')).toHaveCount(0)
+    await expect(page.getByTestId('rh-main-walnut').getByRole('alert')).toHaveCount(0)
+
+    // Turned off: the rows go (turning it on, and its numbers, stay config.yaml's).
+    await page.getByTestId('rh-main-takeover').getByRole('switch').click()
+    await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
+    await expect(wait).toHaveCount(0)
+    expect(errors).toEqual([])
   })
 })

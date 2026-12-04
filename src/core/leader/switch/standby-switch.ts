@@ -66,6 +66,10 @@ export interface StandbyRecovery {
   command: string | null
   /** When the witnesses were read for this (ms), or null. */
   readAt: number | null
+  /** When this home's server stopped for the switch (ms): Walnut is down since then. Null before the stop or unknown. */
+  downSince: number | null
+  /** Past the commit (accepted, or handed over): the new leader may run, so the page says only since when this computer stopped. */
+  downCommitted: boolean
   /** The last line of the command a key started, once it ended without going through. */
   ended: string | null
   /** Phase, step and keys: the page loads again when it changes. */
@@ -109,9 +113,11 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
   const { marker, facts: f, host: t } = i
   if (marker.torn || marker.takeover) return null
   const of = SWITCH_STEPS.length
-  const base = { switchId: marker.switchId, to: marker.to, host: t, readAt: i.live?.at ?? null, ended: null as string | null }
-  const view = (v: Omit<StandbyRecovery, 'switchId' | 'to' | 'host' | 'readAt' | 'ended' | 'key'> & { ended?: string | null }): StandbyRecovery => {
-    const out = { ...base, ...v, ended: v.ended ?? null }
+  // The switch stop's moment, as the record has it (flow.ts SwitchState.stoppedAt): the downtime runs from it.
+  const stopped = f?.id === marker.switchId && f.stoppedAt ? Date.parse(f.stoppedAt) : NaN
+  const base = { switchId: marker.switchId, to: marker.to, host: t, readAt: i.live?.at ?? null, ended: null as string | null, downSince: Number.isFinite(stopped) ? stopped : null }
+  const view = (v: Omit<StandbyRecovery, 'switchId' | 'to' | 'host' | 'readAt' | 'ended' | 'key' | 'downSince' | 'downCommitted'> & { ended?: string | null }): StandbyRecovery => {
+    const out = { ...base, ...v, ended: v.ended ?? null, downCommitted: v.phase === 'handed-over' || v.phase === 'stopped-committed' }
     return { ...out, key: [out.phase, f?.step ?? '', out.keys.join('+'), out.ended ? 'ended' : '', out.command ?? '', i.command && !i.command.exit ? 'asked' : ''].join('|') }
   }
   if (!f || f.id !== marker.switchId) {

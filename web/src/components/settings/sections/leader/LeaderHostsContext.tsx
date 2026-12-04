@@ -9,6 +9,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchLeaderCheck, fetchLeaderHosts, lastLeaderHostsFacts, startLeaderCheck, type LeaderHostsFacts, type ReadinessCheck } from '@/api/leader-hosts';
 import { log } from '@/utils/log';
+import { usePageView } from '@/utils/view-memory';
 import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -40,12 +41,19 @@ export interface LeaderHostsValue {
   refresh: () => Promise<boolean>;
   /** This page's reads fail since then (the server stopped for a switch, or the link is down); null while they answer. */
   failedSince: number | null;
+  /** The page's clock (ms) while Walnut is down for a switch: it moves each second (the downtime is said); else null. */
+  now: number | null;
   /** The ended switch whose view was closed (it shows again only for a new switch). */
   dismissedSwitch: string | null;
   dismissSwitch: (id: string | null) => void;
+  /** The switch whose result ("Switched", under the main Walnut's row) was closed; kept with the page's view. */
+  closedSwitched: string | null;
+  closeSwitched: (id: string) => void;
 }
 
 const Ctx = createContext<LeaderHostsValue | null>(null);
+
+const isStringOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
 
 /**
  * The page's names for the machines. A phone or a browser elsewhere is not "this computer": there the main Walnut's
@@ -70,6 +78,7 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   const [checkError, setCheckError] = useState<string | null>(null);
   const [failedSince, setFailedSince] = useState<number | null>(null);
   const [dismissedSwitch, dismissSwitch] = useState<string | null>(null);
+  const [closedSwitched, closeSwitched] = usePageView<string | null>('remote-hosts', 'leader.switchedClosed', null, isStringOrNull);
   // Set in the effect itself, so a second mount (StrictMode's in a dev build) reads again.
   const alive = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -104,6 +113,18 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   useEffect(() => {
     void read();
   }, [read]);
+  // While Walnut is down for a switch (its stop is recorded, or the reads fail from the stop on), the downtime the page
+  // says moves each second.
+  const sw = facts?.switch;
+  const down = !!sw && sw.step !== 'done' && sw.step !== 'rolled-back' && (failedSince !== null || !!sw.stoppedAt);
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!down) return undefined;
+    setTick(Date.now());
+    const t = setInterval(() => setTick(Date.now()), 1_000);
+    return () => clearInterval(t);
+  }, [down]);
+  const now = down ? tick : null;
   useEffect(() => {
     if (gone || (facts && !facts.on)) return undefined;
     const t = setInterval(() => {
@@ -171,8 +192,8 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
   const names = useMemo<Names>(() => makeNames(labels, elsewhere), [labels, elsewhere, platform]);
   const value = useMemo<LeaderHostsValue>(
-    () => ({ facts, names, open, setOpen, check, checkError, setupOpen, openSetup, refresh: read, failedSince, dismissedSwitch, dismissSwitch }),
-    [facts, names, open, setOpen, check, checkError, setupOpen, openSetup, read, failedSince, dismissedSwitch],
+    () => ({ facts, names, open, setOpen, check, checkError, setupOpen, openSetup, refresh: read, failedSince, now, dismissedSwitch, dismissSwitch, closedSwitched, closeSwitched }),
+    [facts, names, open, setOpen, check, checkError, setupOpen, openSetup, read, failedSince, now, dismissedSwitch, closedSwitched, closeSwitched],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

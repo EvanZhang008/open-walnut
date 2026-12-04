@@ -96,7 +96,7 @@ export async function windowSwitchFacts(home: string): Promise<WindowSwitchFacts
 
 /** A window's start with no record of its job: starting while the job runs, else the refusal it wrote before its exit. */
 function beganFacts(id: string, b: Began, live: boolean): WindowSwitchFacts {
-  const base = { id, to: b.to, committed: false, handover: null, cancellable: false, cancelAsked: false, startedAt: new Date(b.at).toISOString(), startedBy: b.by, cancelTooLate: null, last: null }
+  const base = { id, to: b.to, committed: false, handover: null, cancellable: false, cancelAsked: false, startedAt: new Date(b.at).toISOString(), startedBy: b.by, cancelTooLate: null, last: null, stoppedAt: null }
   if (live) return { ...base, step: 'preflight', running: true, rollbackWhy: null, refused: null }
   const why = b.refusal ?? (b.exited ? (b.exited.error ? `the switch job could not run: ${b.exited.error}` : `the switch job ended (code ${b.exited.code ?? b.exited.signal})`)
     : 'the switch job did not take its lock or report how it ended')

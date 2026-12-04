@@ -20,6 +20,7 @@
  * row's needs_leader, as the dispatcher answers it.
  */
 import os from 'node:os'
+import path from 'node:path'
 import { Router, type Request } from 'express'
 import { WALNUT_HOME } from '../../constants.js'
 import { isOnLeaderMachine, isOnThisMachine } from '../middleware/this-machine.js'
@@ -60,15 +61,22 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
   const raw = readHomeConfigRaw(WALNUT_HOME)
   const setupFacts = await import('../../core/leader/switch/setup-facts.js')
   const setup = await setupFacts.setupView({ canAct, hasSections: raw.leader_switch != null || raw.standby != null })
-  const { takeoverWindowRefusal } = await import('../../core/leader/switch/takeover-window.js')
+  const [{ takeoverWindowRefusal }, limits] = await Promise.all([import('../../core/leader/switch/takeover-window.js'), import('../../core/leader/switch/takeover-limits.js')])
+  const saved = limits.limitsOf(settings?.takeover ?? null)
+  // What the standby's copy has of the takeover's wait and limit: what is saved once it took a batch after the change.
+  const takeoverInUse = saved ? limits.takeoverInUse({
+    saved, record: await limits.takeoverLimitsStore(WALNUT_HOME).read().catch(() => null), copyTakenAt: limits.takenAtOf(copy),
+    configChangedAt: await (await import('node:fs/promises')).stat(path.join(WALNUT_HOME, 'config.yaml')).then((st) => st.mtimeMs, () => null),
+  }) : null
   return {
     on: true,
     canAct,
     at: now,
     section: {
       ok: !!settings, ...(cfg.problem ? { problem: cfg.problem } : {}), relayCommit: !!settings?.relayCommit,
-      takeover: settings?.takeover ? { afterS: Math.round(settings.takeover.afterMs / 1000), maxBehindS: Math.round(settings.takeover.maxBehindMs / 1000) } : null,
+      takeover: saved,
       takeoverRefusal: takeoverWindowRefusal({ standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, check: readinessCheck() }),
+      takeoverInUse,
     },
     here: { machine, name: os.hostname().split('.')[0] ?? '', host: ownHostRow(settings, machine, config.hosts as Record<string, unknown> | undefined), label: ownMachineLabelOf(config as never, { machine }), atCaller: isOnThisMachine(req), leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs, ...(permit.lostTo ? { lostTo: permit.lostTo } : {}) } : null },
     standby,
@@ -81,12 +89,29 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     takenOver: await takenOver(machine, now),
     switchNeeds: (await (await import('../../core/leader/switch/switch-host-needs.js')).switchHostNeedsNow(WALNUT_HOME, config.hosts ?? {}, config.experimental))?.needs ?? null,
     standbyStop: (await import('../../core/leader/switch/standby-stop.js')).lastStandbyStop(),
+    // The confirm's lists (only for a caller who may start one) and, on the new leader, the switch that made it lead.
+    ...await planFacts({ canAct, machine, settings, copy: standby ? { host: standby.host ?? null, held: copy?.held, underWay: copy?.underWay, unreachable: copy?.unreachable } : null, experimental: config.experimental }),
     takeoverOff: await (async () => {
       const m = await import('../../core/leader/switch/standby-stop.js')
       return m.lastTakeoverOff({ record: m.takeoverOffStore(WALNUT_HOME), takeoverOn: !!settings?.takeover, readAt: now })
     })(),
   }
 }
+
+/** switch-plan-read.ts's two reads, each within its deadline: a read that fails or is slow leaves its part out. */
+async function planFacts(o: { canAct: boolean; machine: string | null; settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings | null; copy: Parameters<typeof import('../../core/leader/switch/switch-plan-read.js').switchedOf>[0]['copy']; experimental: unknown }) {
+  const [read, { readinessCheck }, { experimentalEnabled }, { withDeadline }, { log }] = await Promise.all([
+    import('../../core/leader/switch/switch-plan-read.js'), import('../../core/leader/switch/readiness.js'), import('../../core/experimental.js'),
+    import('../../lib/with-deadline.js'), import('../../logging/index.js'),
+  ])
+  const guard = <T>(what: string, p: Promise<T | null>) => withDeadline(p.catch((err: unknown) => { log.web.warn(`leader hosts: the ${what} was not read`, { error: err instanceof Error ? err.message : String(err) }); return null }), PLAN_DEADLINE_MS, () => null)
+  const [switchPlan, switched] = await Promise.all([
+    o.canAct ? guard('switch plan', read.switchPlanOf({ home: WALNUT_HOME, check: readinessCheck(), experiment: (n) => experimentalEnabled(o.experimental as never, n) })) : Promise.resolve(null),
+    guard('switched facts', read.switchedOf({ home: WALNUT_HOME, machine: o.machine, settings: o.settings, copy: o.copy })),
+  ])
+  return { switchPlan, switched }
+}
+const PLAN_DEADLINE_MS = 3_000
 
 /**
  * The automatic takeover that made this home the leader, as the page says it (hosts-view.ts takenOverOf): only the last

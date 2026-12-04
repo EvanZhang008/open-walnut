@@ -10,7 +10,7 @@
  * Nothing with the experiment off, on a server that is not the main Walnut, or for a host neither holds.
  */
 import type { HostNeed, LeaderHostsFacts } from '@/api/leader-hosts';
-import type { Names } from './leader-hosts-model';
+import { listWords, type Names } from './leader-hosts-model';
 
 export interface RowLocks {
   /** Why Edit waits (null: it does not). */
@@ -31,9 +31,6 @@ export function witnessWords(id: string): string {
   return `witness ${n ? n[1] : id}`;
 }
 
-export function listWords(items: string[]): string {
-  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
-}
 
 export function needLocks(need: HostNeed, name: string, target: string | null): RowLocks {
   const kept = listWords(need.witnesses.map(witnessWords));

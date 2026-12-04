@@ -12,7 +12,8 @@ import { SettingsRow } from '../../SettingsSection';
 import { SettingsButton } from '../../inputs/SettingsButton';
 import { focusLanded } from '@/utils/focus-landed';
 import { useLeaderHosts } from './LeaderHostsContext';
-import { holdsStandby, listWords, witnessWords } from './row-locks';
+import { holdsStandby, witnessWords } from './row-locks';
+import { listWords } from './leader-hosts-model';
 import { refusalLine } from './standby-part-model';
 import { useStandbyStop } from './useStandbyStop';
 

@@ -8,7 +8,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LeaderHostsFacts } from '../../web/src/api/leader-hosts';
 import type { Names } from '../../web/src/components/settings/sections/leader/leader-hosts-model';
-import { WHEN_IT_ACTS, lastTurnOff, mainWitnesses, moreSummary, takeoverRow, whatEndsPermission, withTurnOff } from '../../web/src/components/settings/sections/leader/main-walnut-model';
+import { TAKEOVER_AFTER_CHOICES_S, TAKEOVER_MAX_BEHIND_CHOICES_S } from '../../web/src/api/leader-hosts';
+import * as server from '../../src/core/leader/switch/takeover-limits';
+import { WHEN_IT_ACTS, lastTurnOff, mainWitnesses, minutesText, moreSummary, takeoverLimitRows, takeoverRow, whatEndsPermission, withTurnOff } from '../../web/src/components/settings/sections/leader/main-walnut-model';
 
 const ORIGINAL_TZ = process.env.TZ;
 beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
@@ -172,5 +174,55 @@ describe('the rules and the summary', () => {
     expect(moreSummary({ main: false, relay: false })).toBe('Secrets. A host\'s own settings are in its Details.');
     expect(moreSummary({ main: true, relay: true })).toBe('Main Walnut, relay and secrets. A host\'s own settings are in its Details.');
     expect(moreSummary({ main: true, relay: false })).toBe('Main Walnut and secrets. A host\'s own settings are in its Details.');
+  });
+});
+
+describe('the takeover\'s wait and copy limit while it is on', () => {
+  // The design's section 10: what is saved, and what the standby still uses until its next verified copy.
+  const n: Names = { local: 'This Mac', localWords: 'this Mac', host: (a) => (a === 'cloud-box' ? 'Cloud box' : a) };
+  const on = (inUse: unknown, over: Partial<LeaderHostsFacts> = {}): LeaderHostsFacts => ({
+    on: true, canAct: true, at: 1,
+    section: { ok: true, relayCommit: false, takeover: { afterS: 1_800, maxBehindS: 300 }, takeoverInUse: inUse as never },
+    standby: { host: 'cloud-box', dir: '/srv/standby', behindS: 12 }, ...over,
+  });
+
+  it('off: no rows', () => {
+    expect(takeoverLimitRows({ on: true, section: { ok: true, relayCommit: false, takeover: null } }, n)).toBeNull();
+  });
+
+  it('saved and taken by the copy', () => {
+    const rows = takeoverLimitRows(on({ standby: { afterS: 1_800, maxBehindS: 300 }, savedAt: null }), n)!;
+    expect(rows.map((r) => [r.label, r.help, r.inUse, r.value])).toEqual([
+      ['Wait before takeover', 'Saved and in use on Cloud box: 30 min.', null, 1_800],
+      ['Copy behind by at most', 'Saved and in use on Cloud box: 5 min.', null, 300],
+    ]);
+    expect(rows[0]!.choices).toEqual([300, 600, 1_800]);
+    expect(rows[1]!.choices).toEqual([60, 300, 900]);
+  });
+
+  it('a save the copy has not taken: both values, with "Uses" while they differ', () => {
+    const rows = takeoverLimitRows(on({ standby: { afterS: 600, maxBehindS: 300 }, savedAt: 5 }), n)!;
+    expect(rows.map((r) => [r.help, r.inUse])).toEqual([
+      ['Saved: 30 min. Cloud box still uses 10 min until its next verified copy.', 600],
+      ['Saved and in use on Cloud box: 5 min.', null],
+    ]);
+  });
+
+  it('not known (changed by hand since the copy\'s batch, or no batch yet), an older server, a copy in a folder here', () => {
+    // Nothing is claimed of the copy, unless a save of the page is still to be taken.
+    expect(takeoverLimitRows(on({ standby: null, savedAt: null }), n)![0]!.help).toBe('Saved: 30 min.');
+    expect(takeoverLimitRows(on({ standby: null, savedAt: 5 }), n)![0]!.help).toBe('Saved: 30 min. Cloud box takes it from its next verified copy.');
+    expect(takeoverLimitRows(on(undefined), n)![0]!.help).toBe('Saved: 30 min.');
+    expect(takeoverLimitRows(on(null, { standby: { host: null, dir: '/srv/standby', behindS: 1 } }), n)![1]!.help).toBe('Saved: 5 min.');
+  });
+
+  it('the page offers exactly the choices the server takes (a drift would be answered 400)', () => {
+    expect([...TAKEOVER_AFTER_CHOICES_S]).toEqual([...server.TAKEOVER_AFTER_CHOICES_S]);
+    expect([...TAKEOVER_MAX_BEHIND_CHOICES_S]).toEqual([...server.TAKEOVER_MAX_BEHIND_CHOICES_S]);
+  });
+
+  it('a value set by hand off the choices says its minutes', () => {
+    expect(minutesText(420)).toBe('7 min');
+    expect(minutesText(90)).toBe('1.5 min');
   });
 });

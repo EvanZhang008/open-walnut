@@ -92,8 +92,8 @@ passes it on as `deviceConsole`), its name is that machine's `console-<machine>`
 (`x-walnut-caller-kind`). A device only named `console-...` never counts, and no pairing, re-pair, adoption or claim
 makes or renews such a name (`validateDeviceName`, `POST /api/devices` `reserved_name`). It acts on exactly these:
 `canAct` in `GET /api/leader-hosts`, `POST /api/leader-hosts/check` (the readiness check), `POST
-/api/leader-hosts/switch`, `/switch/resume` and `/switch/cancel`, `POST /api/leader-hosts/setup/takeover-off` and
-`/setup/stop`, `PUT /api/config`'s `leader_switch` (a body that also changes another person-only section stays 403),
+/api/leader-hosts/switch`, `/switch/resume` and `/switch/cancel`, `POST /api/leader-hosts/setup/takeover-off`,
+`/setup/takeover-limits` (the takeover's wait and copy limit, only while it is on) and `/setup/stop`, `PUT /api/config`'s `leader_switch` (a body that also changes another person-only section stays 403),
 and a host's own Walnut (`PUT /api/host-servers/:host` and its two retries: the approved design's option 1, note 11,
 lets the window choose which hosts run one). The other setup routes (`/setup`, `/setup/check`, `/setup/restart`,
 `/setup/witnesses`, `/setup/copy`, `/setup/undo`) stay this machine's. `tests/web/leader-console-callers-ratchet.test.ts`

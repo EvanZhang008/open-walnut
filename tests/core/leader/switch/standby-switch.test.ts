@@ -40,12 +40,34 @@ const marker = (o: Partial<HandedOverMarker> = {}): HandedOverMarker => ({ switc
 const facts = (o: Partial<WindowSwitchFacts> = {}): WindowSwitchFacts => ({
   id: 'sw1', to: 'machine-b', step: 'wait-target', running: false, cancellable: false, committed: false, handover: 7, cancelAsked: false,
   startedAt: new Date(T0).toISOString(), startedBy: null, rollbackWhy: null, refused: null, cancelTooLate: null,
-  last: { step: 'wait-target', at: new Date(T0 + 20_000).toISOString() }, ...o,
+  last: { step: 'wait-target', at: new Date(T0 + 20_000).toISOString() }, stoppedAt: null, ...o,
 })
 const handoverRecord = { number: 7, kind: 'handover' as const, holder: 'machine-a', by: 'machine-a', from: 'machine-a', to: 'machine-b' }
 const commitRecord = { number: 8, kind: 'grant' as const, holder: 'machine-b', by: 'machine-b' }
 const input = (o: Partial<RecoveryInput> = {}): RecoveryInput => ({
   marker: marker(), facts: facts(), live: { record: handoverRecord as never, known: true, at: T0 + 60_000 }, gate: null, host: 'cloud-box', command: null, now: T0 + 60_000, ...o,
+})
+
+describe('how long Walnut has been down', () => {
+  // The design's section 5: the standby page says it while the switch is under way or stopped, from the record's stop.
+  it('from the record\'s switch stop, in every view a switch shows; past the commit only since when this computer stopped; none before the stop', async () => {
+    const { standbyPage } = await import('../../../../src/core/leader/switch/standby-page.js')
+    const stoppedAt = new Date(T0 + 10_000).toISOString()
+    const pageOf = (r: ReturnType<typeof recoveryOf>) => standbyPage({ home: '/h', leader: 'machine-b', leaderDoors: [], switchId: 'sw1', message: 'm', marker: marker() } as never, { on: true, recovery: r!, person: true }, T0 + 17_000)
+    for (const f of [facts({ running: true, stoppedAt }), facts({ stoppedAt })]) {
+      const r = recoveryOf(input({ facts: f }))!
+      expect(r.downSince, r.phase).toBe(T0 + 10_000)
+      expect(pageOf(r)).toContain(`<p id="rec-down">Walnut has been down <span data-down-since="${T0 + 10_000}">7 s</span>.</p>`)
+    }
+    // Accepted: the new leader may run by now, so "down" would not be true.
+    const committed = recoveryOf(input({ facts: facts({ committed: true, stoppedAt }) }))!
+    expect(committed.phase).toBe('stopped-committed')
+    expect(pageOf(committed)).toContain(`<p id="rec-down">Walnut on this computer stopped <span data-down-since="${T0 + 10_000}">7 s</span> ago.</p>`)
+    expect(pageOf(committed)).not.toContain('Walnut has been down')
+    expect(recoveryOf(input())!.downSince).toBeNull()
+    const none = standbyPage({ home: '/h', leader: 'machine-b', leaderDoors: [], switchId: 'sw1', message: 'm', marker: marker() } as never, { on: true, recovery: recoveryOf(input())!, person: true })
+    expect(none).not.toContain('rec-down')
+  })
 })
 
 describe('the help a caller with no key reads names no key', () => {

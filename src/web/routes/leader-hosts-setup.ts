@@ -14,12 +14,14 @@
  *   POST /takeover-off the automatic takeover off, then the same read back; the copies run on. 409 takeover_unconfirmed
  *                    while the read back cannot show the standby will not start one; { check: true } reads back only
  *                    (409 takeover_on when it is on again)
+ *   POST /takeover-limits { afterS?, maxBehindS? }: the takeover's wait and copy limit, each one of the page's choices,
+ *                    only while it is on (409 takeover_off; core/leader/switch/takeover-limits.ts)
  *
  * Who may act: the save, the undo and the stop change the machines a switch starts commands on and the witnesses that decide who
  * may write, so only the person at this computer does them (as PUT /api/config's leader_switch rule). The rest changes
  * no setting: a caller on this machine, the person or a session it runs. After a switch the person at the old leader's
- * window (its console) turns the takeover off and stops the standby copy too, as the approved design names; every other
- * route stays this machine's. Any other paired device reads only. All 404 with the experiment off.
+ * window (its console) turns the takeover off, changes its wait and limit, and stops the standby copy too, as the
+ * approved design names (option 1: the takeover's settings; never on); every other route stays this machine's. Any other paired device reads only. All 404 with the experiment off.
  */
 import { Router, type Request, type Response } from 'express'
 import { isOnLeaderMachine, isOnThisMachine, isPersonAtLeaderMachine, isPersonAtThisMachine } from '../middleware/this-machine.js'
@@ -31,7 +33,7 @@ async function experimentOn(): Promise<boolean> {
   return experimentalEnabled((await getConfig()).experimental, 'switchable_leader')
 }
 
-/** What the old leader's window may do here after a switch (its console): only what the design names, the takeover off and the stop. */
+/** What the old leader's window may do here after a switch (its console): only what the design names, the takeover's settings (off, its wait and limit) and the stop. */
 interface ConsoleOk { console?: boolean }
 
 /** The gate of every route here: 404 with the experiment off, 403 for a caller who reads only. */
@@ -186,6 +188,26 @@ leaderHostsSetupRouter.post('/takeover-off', async (req, res, next) => {
       res.status(409).json({ ...r, error: `Turned off here, not confirmed by ${r.host ?? 'the standby'} yet (${clause(r.why)}): until it reads the change it may still take over.`, code: 'takeover_unconfirmed', readBack: r.code })
     } catch (err) {
       if (!(err instanceof StandbyStopRefused)) throw err
+      res.status(err.status).json({ error: err.message, code: err.code })
+    }
+  } catch (err) { next(err) }
+})
+
+leaderHostsSetupRouter.post('/takeover-limits', async (req, res, next) => {
+  try {
+    if (!await gate(req, res, { console: true })) return
+    // A leader_switch change: the person's, as PUT /api/config's rule for that section.
+    if (!await personAtThisMachine(req, res, { console: true })) return
+    const [{ saveTakeoverLimits, productionTakeoverLimitsDeps, TakeoverLimitsRefused }, { WALNUT_HOME }, { log }] = await Promise.all([
+      import('../../core/leader/switch/takeover-limits.js'), import('../../constants.js'), import('../../logging/index.js'),
+    ])
+    try {
+      const b = (req.body ?? {}) as { afterS?: unknown; maxBehindS?: unknown }
+      const r = await saveTakeoverLimits(await productionTakeoverLimitsDeps(WALNUT_HOME), { afterS: b.afterS, maxBehindS: b.maxBehindS })
+      log.web.info('leader takeover: wait and limit saved from Settings', { afterS: r.saved.afterS, maxBehindS: r.saved.maxBehindS, changed: r.changed })
+      res.json(r)
+    } catch (err) {
+      if (!(err instanceof TakeoverLimitsRefused)) throw err
       res.status(err.status).json({ error: err.message, code: err.code })
     }
   } catch (err) { next(err) }
