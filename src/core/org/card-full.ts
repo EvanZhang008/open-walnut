@@ -113,6 +113,12 @@ const OWN_PARTS = 'the assistant\'s own parts and agents (Main, a lead, a VP, Th
 /** A name places a person, on either kind of card. */
 const BY_NAME = 'a person named by name (he knows the people he works with)';
 /**
+ * 2026-12-04: three of his own team, by first name and by work alias, were refused as "only handles"; both kinds of
+ * card read so (invented: 20 and 18 of 20 runs read MISSING before, 0 after; a raw id and a bare "@handle" still 20 of 20).
+ * "no id syntax" in an earlier wording drew the read to a commit id on a real card (5 to 12 of 20 read MISSING).
+ */
+const ALIAS_IS_NAME = 'A first name or a work alias (a login-like name written with no "@") is a name.';
+/**
  * A card that asks him: a name places a person and a link places a side fact (2026-12-04: a card that asked him
  * to pick a reviewer was refused twice, for "who" a colleague named by name is, and for what the other one's two
  * linked pending reviews were about). The answered rules already said the first (BY_NAME) and a narrower form of
@@ -132,8 +138,8 @@ export const FULL_ASK_RULES = [
   'Also a gap: a short text he is asked to approve, send, post or sign (a message, a reply, a description, a draft) whose words',
   'are not on the card in full: its path or link alone is not the text. A long document he approves or reads (a plan, a design,',
   'a guide, a report) by its path or link is not this gap; nor are words inside the text he sends, which speak to its own readers.',
-  'Also a gap: a person the decision turns on (whom he is asked to tag, message, assign or pick) named only by a handle, an alias',
-  'or a raw id ("<@U12345>", "@jdoe"; a raw id is a gap even beside a role).',
+  'Also a gap: a person the decision turns on (whom he is asked to tag, message, assign or pick) named only by a raw id ("<@U12345>",',
+  `a gap even beside a role) or by an "@handle" the card says nothing else about. ${ALIAS_IS_NAME}`,
   ...COUNT_GAP,
   // 2026-12-02: a count the choice turns on read whole beside written-out buttons.
   'On a card that asks him, a count of what his choice turns on (failures, problems, things found or down) is this gap too, even',
@@ -153,8 +159,16 @@ export const FULL_ANSWERED_RULES = [
   'he sees: nothing else the assistant wrote (its chat, the message that started the work, its other cards, its files) is shown with it.',
   'Read it as he does, alone, never having seen the chat, and decide one thing: does its newest part, the title and summary, name something he cannot place from the card itself?',
   'The usual case: it refers to things that are not written out on it ("the following", "the above", "the items", "as listed").',
-  'Also a gap: a person named only by a raw id or a handle ("<@U12345>", "@jdoe").',
+  `Also a gap: a person named only by a raw id ("<@U12345>") or by an "@handle" ("@jdoe"). ${ALIAS_IS_NAME}`,
   ...COUNT_GAP,
+  // 2026-12-04: "which three questions are skipped" and "which 18 differences are kept", of sets he had just settled whole.
+  // Private replay, 20 to 40 runs a card: the two invented shapes went from 3 and 9 of 20 runs read MISSING to 0; a set
+  // dropped in part, caught 7 of 40 before, 40 of 40; the real answered cards held (91% and 71% right, before and after).
+  // Answered cards only: in the ask rules it let through two of the cards that ask him "what is ...?" (17 to 12 and 17
+  // to 7 of 20 refused), and the ask shape read whole already. The example is not one of the measured cards.
+  'Nor is a set the summary settles as a whole (all skipped, kept, accepted or dropped, or left to the writer) a gap when the card',
+  'says what kind of things they are; a set settled in part ("3 of the 8 were dropped") stays one, as does one something is still',
+  'open on ("the 2 checks still fail").',
   ...REFERENT_GAP,
   'Things are on the card when any part shown writes them out. The card may be in any language.',
   PARTS_LINE,

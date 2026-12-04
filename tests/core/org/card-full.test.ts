@@ -74,7 +74,7 @@ describe('the rules', () => {
     // Two lines are qualified: the answer's length, and a path that never stands for the text he sends.
     for (const line of WHOLE_RULE_LINES.filter((l) => !l.startsWith('each quoted') && !l.includes('an absolute path or a full link'))) expect(FULL_ASK_RULES).toContain(line)
     expect(FULL_ASK_RULES).toMatch(/path or link alone is not the text/)
-    expect(FULL_ASK_RULES).toMatch(/a raw id is a gap even beside a role/)
+    expect(FULL_ASK_RULES).toMatch(/a gap even beside a role/)
     expect(FULL_ASK_RULES).toMatch(/2 still wait/)
     expect(FULL_ASK_RULES).toMatch(/could be the reader himself/)
     expect(FULL_ANSWERED_RULES).toMatch(/tells him a result/)
@@ -118,8 +118,9 @@ describe('the rules', () => {
     // Sent on every read: 4,931 and 3,284 bytes on 2026-12-02; 5,564 and 3,624 on 2026-12-03 (the classes of round 3); 5,717 and 3,777 after the parts he sees (card-face.ts);
     // the answered rules 3,927 once only the write's own words can have a gap (2026-12-04).
     // the ask rules 5,880 once a name places a person and a link a side fact there too (2026-12-04).
-    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(5_880)
-    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(3_930)
+    // 5,969 and 4,307 once a work alias is a name and a set settled whole owes no list of its members (2026-12-04).
+    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(5_969)
+    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(4_307)
   })
 
   it('round 3: a name the decision turns on, never explained, is a gap of a card that asks him only; the older note is never one', () => {
@@ -149,7 +150,14 @@ describe('the rules', () => {
     expect(FULL_ANSWERED_RULES).toContain('a path or link to evidence')
     expect(FULL_ASK_RULES).not.toMatch(/by name with no word on the card of who they are/)
     // A handle or raw id still is a gap; the measured set holds each wrong shape and its counterpart.
-    expect(FULL_ASK_RULES).toMatch(/named only by a handle, an alias or a raw id/)
+    expect(FULL_ASK_RULES).toMatch(/named only by a raw id \("<@U12345>", a gap even beside a role\) or by an "@handle" the card says nothing else about/)
+    // 2026-12-04: a first name or a work alias of his own team is a name, not a handle.
+    for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES]) expect(rules.split('A first name or a work alias (a login-like name written with no "@") is a name.').length - 1).toBe(1)
+    expect(FULL_ANSWERED_RULES).toContain('Also a gap: a person named only by a raw id ("<@U12345>") or by an "@handle" ("@jdoe").')
+    expect(FULL_CASES.find((c) => c.name === 'a teammate by work alias')?.expect).toBe('WHOLE')
+    expect(FULL_ASK_RULES).not.toMatch(/named only by a handle, an alias/)
+    for (const name of ['only a raw chat id', 'an "@handle" with nothing else']) expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')
+    expect(FULL_CASES.find((c) => c.name === 'three teammates by first name and work alias')?.expect).toBe('WHOLE')
     for (const kind of ['ask', 'answered'] as const) {
       for (const cls of ['person', 'link'] as const) expect(FULL_CASES.some((c) => c.kind === kind && c.gap === cls && c.expect === 'WHOLE'), `${kind} ${cls}`).toBe(true)
     }
@@ -157,6 +165,16 @@ describe('the rules', () => {
     // A shape the model does not get says so with what it measured, never asserted as caught.
     for (const c of FULL_CASES.filter((x) => x.knownMiss)) expect(c.knownMiss, c.name).toMatch(/\d+ of \d+ runs/)
     expect(FULL_CASES.filter((c) => c.knownMiss).map((c) => c.name).sort()).toEqual(['"the reviewer" when two were named', 'a bare code name', 'the change he approves, only a link', 'two switches, neither named'])
+  })
+
+  it('on an answered card, a set the summary settles as a whole, of a kind the card names, is no gap; one settled in part or still open is', () => {
+    // 2026-12-04: "which three questions are skipped" and "which 18 differences are kept as built", of sets he had just settled whole.
+    // The ask rules leave it out: there it let through cards that ask him "what is ...?" (measured), and the ask shape read whole already.
+    const line = 'Nor is a set the summary settles as a whole (all skipped, kept, accepted or dropped, or left to the writer) a gap when the card says what kind of things they are; a set settled in part ("3 of the 8 were dropped") stays one, as does one something is still open on ("the 2 checks still fail").'
+    expect(FULL_ANSWERED_RULES.split(line).length - 1).toBe(1)
+    expect(FULL_ASK_RULES).not.toContain('settles as a whole')
+    expect(FULL_CASES.filter((c) => c.gap === 'settled' && c.expect === 'WHOLE').map((c) => c.kind).sort()).toEqual(['answered', 'answered', 'ask'])
+    for (const name of ['5 failing items still being compared, none named', '3 of 8 dropped, which 3 not said', 'a settled set of no named kind']) expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')
   })
 
   it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {

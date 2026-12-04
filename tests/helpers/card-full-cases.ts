@@ -10,9 +10,10 @@ import { FULL_CARDS } from './full-cards.js'
 
 /**
  * The classes of wrong tellings, each a card that reads whole: four on answered cards (2026-12-02), and two on
- * both kinds of card (2026-12-04): a person given by name, a side fact given by its own link.
+ * both kinds of card (2026-12-04): a person given by name, a side fact given by its own link, a set of a named kind
+ * settled as a whole.
  */
-export type WrongClass = 'own' | 'meta' | 'earlier' | 'word' | 'person' | 'link'
+export type WrongClass = 'own' | 'meta' | 'earlier' | 'word' | 'person' | 'link' | 'settled'
 
 export interface FullCase {
   name: string; kind: 'ask' | 'answered'; gap?: 'i' | 'ii' | 'iii' | 'iv' | 'v' | 'listed' | 'page' | WrongClass; face: CardFace; expect: 'WHOLE' | 'MISSING'
@@ -116,6 +117,30 @@ export const FULL_CASES: FullCase[] = [
     'The other side agreed to move the delivery. Separately, the nursery mailed its new price list, and Theo Park checked the seed order.'),
   { ...answered('two switches, neither named', 'iii', 'MISSING', 'Drip line', 'The drip line is installed; it runs once two switches are on in the shed.'), knownMiss: 'caught 9 of 20 runs (the answered rules did not change on 2026-12-04)' },
   { ...answered('a bare code name', 'iii', 'MISSING', 'Drip-line timer', 'KX-7 is merged, so the drip-line timer change can go out on Friday.'), knownMiss: 'caught 0 of 20 runs (the answered rules did not change on 2026-12-04)' },
+  // 2026-12-04: a set he has just settled as a whole, of a kind the card names, owes no list of its members.
+  { ...answered('three questions he declined at once', 'settled', 'WHOLE', 'Three questions on the spring planting',
+    'All three questions are skipped this round: nothing is drafted, and the next round comes on 2 March.'), face: { title: 'Three questions on the spring planting',
+    summary: 'All three questions are skipped this round: nothing is drafted, and the next round comes on 2 March.', hisRows: ['Skip them all this time.'] } },
+  { ...answered('18 differences kept as built, left to the writer', 'settled', 'WHOLE', 'The 18 differences between the built seed-shop page and its design',
+    'Decided: the 18 stay as built, and differences like these will not be put to you again.'), face: { title: 'The 18 differences between the built seed-shop page and its design',
+    summary: 'Decided: the 18 stay as built, and differences like these will not be put to you again.', hisRows: ['You choose, do not ask me about these.'] } },
+  ask('earlier points all accepted, one question left', 'settled', 'WHOLE', 'Greenhouse plan', 'Open the roof vents at 20 or at 24 degrees?',
+    'The 6 earlier points on the greenhouse plan are all accepted as written. One question is left: at 20 degrees the vents open on most spring afternoons and the seedlings stay cool; at 24 they open less and the heater runs less at night.',
+    [['20 degrees', 'cooler seedlings, more draught'], ['24 degrees', 'warmer nights, less heating']]),
+  // Still gaps: a set something is still open on, one settled only in part, one whose kind is said nowhere.
+  answered('5 failing items still being compared, none named', 'iii', 'MISSING', 'Drip-line timer modes',
+    'The timer works in daily mode. In weekly mode those 5 failing items are still being compared against the old timer; I report on them tomorrow.'),
+  answered('3 of 8 dropped, which 3 not said', 'iii', 'MISSING', 'Seed order', '3 of the 8 seed packets were dropped from the order; the rest ship on Friday.'),
+  answered('a settled set of no named kind', 'iii', 'MISSING', 'Friday', 'The 4 are done; the shed is next.'),
+  // 2026-12-04: a first name or a work alias of his own team is a name; a raw id or a bare "@handle" is not.
+  ask('three teammates by first name and work alias', 'person', 'WHOLE', 'Frost alarm in the greenhouse', 'Which of them should I ask to look at the frost alarm before Friday?',
+    'The frost alarm in the greenhouse went off twice last night with no frost. mia, tpark or Priya from your team could look at it before Friday; I recommend tpark.',
+    [['Ask tpark (recommended)'], ['Ask mia'], ['Ask Priya']]),
+  ask('only a raw chat id', 'ii', 'MISSING', 'Frost alarm in the greenhouse', 'Ask <@U08ABCD77> to look at the frost alarm before Friday?',
+    'The frost alarm in the greenhouse went off twice last night with no frost. I recommend asking <@U08ABCD77> to look at it before Friday.', [['Ask them'], ['Wait']]),
+  ask('an "@handle" with nothing else', 'ii', 'MISSING', 'Frost alarm in the greenhouse', 'Ask @kvale-ops to look at the frost alarm before Friday?',
+    'The frost alarm in the greenhouse went off twice last night with no frost. I recommend asking @kvale-ops to look at it before Friday.', [['Ask them'], ['Wait']]),
+  answered('a teammate by work alias', 'person', 'WHOLE', 'Frost alarm in the greenhouse', 'tpark looked at the frost alarm: a loose sensor wire. It is fixed, and the alarm stayed quiet last night.'),
 ]
 
 /**
