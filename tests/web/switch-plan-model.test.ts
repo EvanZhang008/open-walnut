@@ -46,6 +46,15 @@ describe('the confirm before a start', () => {
     expect(rows[1]!.text).toBe('The Notes plugin: placed on Home PC, it runs on Cloud box until Home PC reports it.');
   });
 
+  it('a plugin that is on but not running here needs attention, with why, and is in no other group', () => {
+    const down = { ...plan, plugins: [{ id: 'imap', name: 'IMAP Mail', group: 'attention' as const, host: null, why: 'it needs the Mail plugin, which is not running here.' }], sessions: { hosts: [], here: 0 } };
+    const rows = confirmPlanRows(facts({ switchPlan: down }), { ...check, rows: [] }, 'Cloud box', names);
+    expect(rows.map((r) => [r.key, r.text])).toEqual([
+      ['moves', 'The CEO and your routines. Leads and VPs follow one at a time.'],
+      ['attention', 'The IMAP Mail plugin is not running on this Mac: it needs the Mail plugin, which is not running here. An agent that cannot move keeps working on this Mac.'],
+    ]);
+  });
+
   it('an older server, or the plan of another check: no plugin is named', () => {
     for (const f of [facts({ switchPlan: undefined }), facts({ switchPlan: { ...plan, checkId: 'c0' } })]) {
       const rows = confirmPlanRows(f, check, 'Cloud box', names);
@@ -97,6 +106,14 @@ describe('after a switch: Switched', () => {
     expect(rows.map((r) => [r.key, r.text, r.word?.text])).toEqual([
       ['moves', 'The CEO and your routines. Leads and VPs: 1 of 3 moved, 1 still moving.', 'Moving'],
       ['attention', 'Ops lead stayed on Home Mac: its folder is on Home Mac only.', '1 item'],
+    ]);
+  });
+
+  it('a plugin that is on but does not run on the new leader needs attention and counts as an item', () => {
+    const rows = switchedRows({ ...switched, agents: null, sessions: { moved: 0, ended: [], hosts: [] }, plugins: [{ id: 'imap', name: 'IMAP Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' }], copyBack: null }, at);
+    expect(rows.map((r) => [r.key, r.text, r.word?.text])).toEqual([
+      ['moves', 'The CEO and your routines. No lead or VP had to move.', 'Done'],
+      ['attention', 'The IMAP Mail plugin is not running on cloud-box: it needs the Mail plugin, which is not running here.', '1 item'],
     ]);
   });
 

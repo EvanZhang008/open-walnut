@@ -286,7 +286,8 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       await walk.shot('05c-what-moved')
       await hold(GATE_MS)
       const rows = (await p.getByTestId('rh-switched-rows').innerText()).replace(/\n/g, ' | ')
-      const kept = placed ? [new RegExp(`Stayed on its host \\| Sessions on ${H}`), new RegExp(`To confirm \\| .*\\bThe ${PLACED.name} plugin is placed on ${H}; it runs here until ${H} reports it running`)] : []
+      // The rows' words, one line each, blank lines between: " |  | ".
+      const kept = placed ? [new RegExp(`Stayed on its host[ |]*Sessions on ${H}`), new RegExp(`To confirm[ |]*.*\\bThe ${PLACED.name} plugin is placed on ${H}; it runs here until ${H} reports it running`)] : []
       for (const want of [/Moved/, ...kept]) if (!want.test(rows)) throw new Error(`the rows miss ${want}: ${rows}`)
       await p.getByTestId('rh-switched-close').click()
       await panel.waitFor({ state: 'detached', timeout: 10_000 })

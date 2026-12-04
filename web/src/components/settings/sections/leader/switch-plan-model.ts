@@ -23,6 +23,11 @@ function stayingPlugins(list: readonly PluginPlan[], n: Names): string[] {
   return [...byHost].map(([host, ps]) => `${plugins(ps)}, which ${ps.length > 1 ? 'run' : 'runs'} on ${n.host(host)}`);
 }
 
+/** A plugin that is on but not running here: "The IMAP Mail plugin is not running on this Mac: <why>." */
+function downPlugins(list: readonly PluginPlan[], where: string): string[] {
+  return list.filter((p) => p.group === 'attention').map((p) => `The ${p.name} plugin is not running on ${where}: ${(p.why ?? 'not known why').trim().replace(/[.]+$/, '')}.`)
+}
+
 function sessionsCount(k: number): string {
   return `${k} session${k === 1 ? '' : 's'}`;
 }
@@ -52,7 +57,7 @@ export function confirmPlanRows(f: LeaderHostsFacts, check: ReadinessCheck, targ
     : `The ${p.name} plugin: placed on ${n.host(p.host)}, it runs on ${target} until ${n.host(p.host)} reports it.`));
   if (confirm.length) rows.push({ key: 'confirm', label: 'To confirm', text: confirm.join(' ') });
   const ends = (facts?.ends ?? []).map((e) => `${e.title} ends: ${e.why.trim().replace(/[.]+$/, '')}.`);
-  rows.push({ key: 'attention', label: 'Needs attention', text: [...ends, `An agent that cannot move keeps working on ${n.localWords}.`].join(' ') });
+  rows.push({ key: 'attention', label: 'Needs attention', text: [...ends, ...downPlugins(ps, n.localWords), `An agent that cannot move keeps working on ${n.localWords}.`].join(' ') });
   return rows;
 }
 
@@ -97,6 +102,7 @@ export function switchedRows(s: SwitchedFacts, n: Names): PlanRow[] {
   const items = [
     ...s.sessions.ended.map((e) => `${e.title} ended: ${e.why.trim().replace(/[.]+$/, '')}; its transcript stays on ${from}.`),
     ...(a?.stayed ?? []).map((x) => `${x.title} stayed on ${from}: ${x.why.trim().replace(/[.]+$/, '')}.`),
+    ...downPlugins(s.plugins, n.localWords),
     ...(s.copyBack && s.copyBack.state === 'waits'
       ? [s.copyBack.unreachable ? `Copying back starts when ${s.copyBack.host ? n.host(s.copyBack.host) : from} reconnects.` : `The first copy back to ${s.copyBack.host ? n.host(s.copyBack.host) : from} has not landed yet.`]
       : []),

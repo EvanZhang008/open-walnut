@@ -20,7 +20,8 @@ import type { PlacementHost } from '../../plugins/plugin-placement.js'
 
 const LOCAL = '__local__'
 
-export type PluginGroup = 'moves' | 'stays' | 'confirm'
+/** `attention`: it is on but does not run here now (it waits on a setting, a plugin it needs, or it failed). */
+export type PluginGroup = 'moves' | 'stays' | 'confirm' | 'attention'
 
 export interface PluginPlan {
   id: string
@@ -30,6 +31,8 @@ export interface PluginPlan {
   host: string | null
   /** Placed by Automatic, not by a pick of the person's. */
   automatic?: true
+  /** `attention`: why it does not run here, in the plugin manager's words. */
+  why?: string
 }
 
 /** A plugin as it runs now (whereBackendRuns), with what Automatic reads of it. */
@@ -44,6 +47,8 @@ export interface PluginNow {
   automatic: boolean
   /** Its backend may run on the machine that led before (integration-loader.ts pluginBackendPlaceable `home`). */
   placeable: boolean
+  /** On, but not running here now: why (a setting it needs, a plugin it needs, a failure). */
+  down?: string
 }
 
 /** What Automatic would do once `target` leads: this machine is then the machine that led before. */
@@ -57,6 +62,7 @@ export interface AutomaticAfter {
 /** Before a switch to `target` (a host row): where each plugin goes. */
 export function pluginBefore(p: PluginNow, auto: AutomaticAfter, place: typeof import('../../plugins/plugin-placement.js').placePlugin): PluginPlan {
   const base = { id: p.id, name: p.name }
+  if (p.down) return { ...base, group: 'attention', host: null, why: p.down }
   if (p.runsOn !== LOCAL) return { ...base, group: 'stays', host: p.runsOn }
   // Placed on the target: once it leads, the leader runs it, as the leader runs it now.
   if (p.placedOn && p.placedOn !== auto.target.host) return { ...base, group: 'confirm', host: p.placedOn, ...(p.automatic ? { automatic: true as const } : {}) }
@@ -76,6 +82,7 @@ export function pluginBefore(p: PluginNow, auto: AutomaticAfter, place: typeof i
  */
 export function pluginAfter(p: PluginNow, ownRow: string | null = null): PluginPlan {
   const base = { id: p.id, name: p.name }
+  if (p.down) return { ...base, group: 'attention', host: null, why: p.down }
   if (p.runsOn !== LOCAL && p.runsOn !== ownRow) return { ...base, group: 'stays', host: p.runsOn }
   if (p.placedOn && p.placedOn !== ownRow) return { ...base, group: 'confirm', host: p.placedOn, ...(p.automatic ? { automatic: true as const } : {}) }
   return { ...base, group: 'moves', host: null }

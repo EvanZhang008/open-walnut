@@ -208,7 +208,8 @@ export interface LeaderHostsFacts {
 }
 
 /** Where a plugin goes in a switch: with the main Walnut, staying on its host, or to confirm once a host reports it. */
-export interface PluginPlan { id: string; name: string; group: 'moves' | 'stays' | 'confirm'; /** null: this machine. */ host: string | null; automatic?: true }
+/** `attention`: on, but not running here now; `why` says why. */
+export interface PluginPlan { id: string; name: string; group: 'moves' | 'stays' | 'confirm' | 'attention'; /** null: this machine. */ host: string | null; automatic?: true; why?: string }
 
 export interface SwitchPlanFacts {
   host: string;

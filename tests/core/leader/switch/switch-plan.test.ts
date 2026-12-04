@@ -38,6 +38,14 @@ describe('pluginBefore', () => {
   })
 })
 
+describe('a plugin that is on but not running here', () => {
+  it('is Needs attention with why, before and after a switch, wherever it is placed', () => {
+    const down = p({ down: 'it needs the Mail plugin, which is not running here', placedOn: 'home-pc' })
+    expect(pluginBefore(down, AUTO, placePlugin)).toEqual({ id: 'mail', name: 'Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' })
+    expect(pluginAfter(down, 'cloud-box')).toEqual({ id: 'mail', name: 'Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' })
+  })
+})
+
 describe('pluginAfter on this machine\'s own host row', () => {
   it('a plugin placed on the row that is this machine runs here: moved, nothing to confirm', () => {
     expect(pluginAfter(p({ placedOn: 'cloud-box' }), 'cloud-box')).toEqual({ id: 'mail', name: 'Mail', group: 'moves', host: null })

@@ -308,8 +308,9 @@ the plan only when it is of the same check (`checkId`).
 - **To confirm**: a plugin placed on a host that does not run it yet, and, with `plugin_backend_on_host` on, a plugin
   Automatic would place on this machine once the target leads (`placePlugin` with the target as the leader and this
   machine as the one that led before).
-- **Needs attention**: the sessions the check found ending, with why, and "An agent that cannot move keeps working on
-  this Mac."
+- **Needs attention**: the sessions the check found ending, with why, a plugin that is on but not running here (it
+  waits on its settings or on a plugin it needs, or it failed: "The IMAP Mail plugin is not running on this Mac: it
+  needs the Mail plugin, which is not running here."), and "An agent that cannot move keeps working on this Mac."
 
 ### While it runs: how long Walnut has been down
 
@@ -332,8 +333,8 @@ the main Walnut's row a part "Switched to This Mac at 10:04 AM" lists:
 - **Stayed on its host**: the hosts that run live sessions, and the plugins a host runs.
 - **To confirm**: a plugin placed on a host that does not run it yet ("it runs here until home-pc reports it running",
   pill Runs here).
-- **Needs attention**: the sessions it ended (their transcripts stay on the old machine), the agents that stayed, and
-  while no copy back taken since the switch has landed: "Copying back starts when <old machine> reconnects." when it
+- **Needs attention**: the sessions it ended (their transcripts stay on the old machine), the agents that stayed, a
+  plugin that is on but not running on the new leader (with why, as in the confirm), and while no copy back taken since the switch has landed: "Copying back starts when <old machine> reconnects." when it
   is out of reach, else "The first copy back to <old machine> has not landed yet." (pill "N items").
 - A plugin placed on this machine's own host row runs here: Moved, nothing to confirm.
 

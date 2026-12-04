@@ -10,13 +10,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const h = vi.hoisted(() => ({ sessions: [] as unknown[], pluginReads: 0 }))
+const h = vi.hoisted(() => ({ sessions: [] as unknown[], pluginReads: 0, config: { plugins: { 'turned-off': { enabled: false } } } as Record<string, unknown> }))
 vi.mock('../../../../src/core/session-tracker.js', () => ({
   sessionStoreView: async () => h.sessions,
   listSessions: async () => { throw new Error('the plan reads the store view, never a copy of the whole store') },
 }))
 vi.mock('../../../../src/core/integration-loader.js', () => ({
-  getPluginLifecycleRecords: () => { h.pluginReads++; return [{ id: 'mail', name: 'Mail', state: 'active' }, { id: 'off', name: 'Off', state: 'disabled' }, { id: 'ui', name: 'UI only', state: 'active' }] },
+  getPluginLifecycleRecords: () => { h.pluginReads++; return [{ id: 'mail', name: 'Mail', state: 'active' }, { id: 'off', name: 'Off', state: 'disabled' }, { id: 'ui', name: 'UI only', state: 'active' }, { id: 'found', name: 'Found', state: 'discovered' }, { id: 'imap', name: 'IMAP Mail', state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'inactive', note: '"mail" is installed but not active' }] }, { id: 'turned-off', name: 'Turned off', state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'inactive', note: '' }] }] },
   pluginRunsOnFacts: (_r: unknown, id: string) => (id === 'ui' ? { hasBackend: false, hasJobs: false, requires: [], movesBackend: false } : { hasBackend: true, hasJobs: false, requires: [], movesBackend: true }),
   pluginBackendPlaceable: () => true,
 }))
@@ -25,8 +25,12 @@ vi.mock('../../../../src/core/plugins/backend-places.js', async (orig) => ({
   whereBackendRuns: async (id: string) => ({ pluginId: id, placedOn: null, automatic: false, runsOn: '__local__' }),
 }))
 vi.mock('../../../../src/core/hosts/capability-reader.js', () => ({ readHostCapabilities: async () => null }))
+vi.mock('../../../../src/core/config-manager.js', async (orig) => ({
+  ...await orig<typeof import('../../../../src/core/config-manager.js')>(),
+  getConfig: async () => h.config,
+}))
 
-const { switchedOf, switchPlanOf, resetSwitchPlanForTests } = await import('../../../../src/core/leader/switch/switch-plan-read.js')
+const { switchedOf, switchPlanOf, resetSwitchPlanForTests, pluginDownWhy, PLUGIN_DOWN_STATES } = await import('../../../../src/core/leader/switch/switch-plan-read.js')
 const { parseSwitchSettings } = await import('../../../../src/core/leader/switch/settings.js')
 
 let root: string
@@ -67,7 +71,9 @@ describe('switchedOf', () => {
       id: 's1', from: 'm-a', fromHost: 'home-mac', ledAt: new Date(NOW - 100_000).toISOString(), downtimeMs: 14_200,
       sessions: { moved: 1, ended: [{ title: 'Scratch', why: 'its folder is outside the data folder' }] },
       agents: { moved: 1, of: 1, waiting: 0, stayed: [] },
-      plugins: [{ id: 'mail', name: 'Mail', group: 'moves', host: null }],
+      // On but not running here (a plugin it needs is held): Needs attention, with why; off ones are left out, also one
+      // the person turned off whose dependency is missing (the loader says needs-dependency before it reads the switch).
+      plugins: [{ id: 'imap', name: 'IMAP Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' }, { id: 'mail', name: 'Mail', group: 'moves', host: null }],
       copyBack: { host: 'home-mac', state: 'waits', unreachable: true },
     })
   })
@@ -109,10 +115,34 @@ describe('switchPlanOf', () => {
     expect(await switchPlanOf({ home, check: check({ finishedAt: undefined }), experiment: off, now: NOW })).toBeNull()
     expect(h.pluginReads).toBe(0)
     const plan = await switchPlanOf({ home, check: check(), experiment: off, now: NOW })
-    expect(plan).toEqual({ host: 'cloud-box', checkId: 'c1', plugins: [{ id: 'mail', name: 'Mail', group: 'moves', host: null }], sessions: { hosts: [], here: 0 } })
+    expect(plan).toEqual({ host: 'cloud-box', checkId: 'c1', plugins: [{ id: 'imap', name: 'IMAP Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' }, { id: 'mail', name: 'Mail', group: 'moves', host: null }], sessions: { hosts: [], here: 0 } })
     await switchPlanOf({ home, check: check(), experiment: off, now: NOW + 30_000 })
     expect(h.pluginReads).toBe(1)
     await switchPlanOf({ home, check: check({ id: 'c2' }), experiment: off, now: NOW + 30_000 })
     expect(h.pluginReads).toBe(2)
+  })
+})
+
+describe('pluginDownWhy: why a plugin that is on does not run here', () => {
+  const names = (id: string) => ({ mail: 'Mail', cal: 'Calendar' } as Record<string, string>)[id] ?? id
+  it('every state that is on but not running has words; the others have none', () => {
+    expect([...PLUGIN_DOWN_STATES].sort()).toEqual(['failed', 'needs-config', 'needs-dependency', 'quarantined', 'unsupported'])
+    for (const state of ['active', 'activating', 'disabled', 'discovered', 'disposing']) expect(pluginDownWhy({ state }, names)).toBeUndefined()
+    for (const state of PLUGIN_DOWN_STATES) expect(pluginDownWhy({ state }, names)).toMatch(/^[a-z]/)
+  })
+  it('a plugin it needs that is not running, by name; any other missing one in the gate\'s own words', () => {
+    expect(pluginDownWhy({ state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'inactive', note: 'x' }, { id: 'cal', reason: 'inactive', note: 'y' }] }, names))
+      .toBe('it needs the Mail and Calendar plugins, which are not running here')
+    expect(pluginDownWhy({ state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'inactive', note: 'x' }, { id: 'zip', reason: 'absent', note: '"zip" is not installed' }] }, names))
+      .toBe('it needs the Mail plugin, which is not running here; "zip" is not installed')
+    expect(pluginDownWhy({ state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'version', note: '"mail" is at 1.0.0, which does not satisfy ^2.' }] }, names))
+      .toBe('"mail" is at 1.0.0, which does not satisfy ^2')
+  })
+  it('settings, a failure on one line and cut, a reason after a colon', () => {
+    expect(pluginDownWhy({ state: 'needs-config', missingConfig: ['url', 'token'] }, names)).toBe('it needs its settings: url, token')
+    expect(pluginDownWhy({ state: 'failed', error: 'Connection refused\n    at connect (/x/y.js:1:2)' }, names)).toBe('connection refused')
+    expect(pluginDownWhy({ state: 'failed', error: 'e'.repeat(300) }, names)).toHaveLength(160)
+    expect(pluginDownWhy({ state: 'unsupported', reason: 'Needs macOS.' }, names)).toBe('needs macOS')
+    expect(pluginDownWhy({ state: 'unsupported', reason: 'IMAP is off here' }, names)).toBe('IMAP is off here')
   })
 })

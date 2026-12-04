@@ -13,18 +13,59 @@ const LOCAL = '__local__'
 const PLAN_KEEP_MS = 60_000
 const SWITCHED_KEEP_MS = 20_000
 
-/** Every plugin that is on and runs a backend, as it runs now. */
+/** A plugin record as the plan reads it (plugin-manager.ts PluginLifecycleRecord). */
+interface DownRecord { state: string; reason?: string; error?: string; missingDependencies?: Array<{ id: string; reason: string; note: string }>; missingConfig?: string[] }
+
+/** Plugin states that are on but not running here (disabled and discovered are off: the person never turned them on). */
+export const PLUGIN_DOWN_STATES: ReadonlySet<string> = new Set(['needs-dependency', 'needs-config', 'failed', 'quarantined', 'unsupported'])
+
+/** One line, at most 160 characters, a leading capital lowered when it starts a plain word (it follows a colon). */
+function clause(t: string): string {
+  const line = t.split('\n')[0]!.trim().replace(/[.]+$/, '')
+  const cut = line.length > 160 ? `${line.slice(0, 157)}...` : line
+  return cut.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())
+}
+
+/**
+ * A plugin that is on but not running here: why, in a plain clause; `names` gives a plugin's shown name by id. A
+ * plugin it needs that is installed but not running reads "it needs the Mail plugin, which is not running here"; any
+ * other missing one (absent, a wrong version, a cycle) is said in the dependency gate's own note.
+ */
+export function pluginDownWhy(r: DownRecord, names: (id: string) => string): string | undefined {
+  if (!PLUGIN_DOWN_STATES.has(r.state)) return undefined
+  if (r.state === 'needs-dependency') {
+    const deps = r.missingDependencies ?? []
+    const idle = deps.filter((d) => d.reason === 'inactive').map((d) => names(d.id))
+    const parts = [
+      ...(idle.length ? [`it needs the ${idle.length === 1 ? idle[0] : `${idle.slice(0, -1).join(', ')} and ${idle.at(-1)}`} plugin${idle.length > 1 ? 's, which are' : ', which is'} not running here`] : []),
+      ...deps.filter((d) => d.reason !== 'inactive').map((d) => clause(d.note)),
+    ]
+    return parts.length ? parts.join('; ') : clause(r.reason || 'a plugin it needs is not running')
+  }
+  if (r.state === 'needs-config') return r.missingConfig?.length ? `it needs its settings: ${r.missingConfig.join(', ')}` : clause(r.reason || 'it needs its settings')
+  if (r.state === 'failed') return clause(r.error || r.reason || 'it failed to start')
+  if (r.state === 'quarantined') return clause(r.reason || 'it failed to start several times and is stopped')
+  return clause(r.reason || 'it cannot run on this machine')
+}
+
+/** Every plugin that is on and runs a backend, as it runs now (one that is on but does not run here, with why). */
 async function pluginsNow(): Promise<PluginNow[]> {
-  const [{ registry }, loader, places] = await Promise.all([
-    import('../../integration-registry.js'), import('../../integration-loader.js'), import('../../plugins/backend-places.js'),
+  const [{ registry }, loader, places, { getConfig }] = await Promise.all([
+    import('../../integration-registry.js'), import('../../integration-loader.js'), import('../../plugins/backend-places.js'), import('../../config-manager.js'),
   ])
   const out: PluginNow[] = []
-  for (const r of loader.getPluginLifecycleRecords(registry)) {
-    if (r.state !== 'active' && !r.heldElsewhere) continue
+  const records = loader.getPluginLifecycleRecords(registry)
+  // The loader checks a plugin's dependencies and platform before its switch: one the person turned off reads as off.
+  const off = new Set(Object.entries((await getConfig()).plugins ?? {}).filter(([, v]) => (v as { enabled?: unknown } | undefined)?.enabled === false).map(([id]) => id))
+  const names = (id: string) => records.find((x) => x.id === id)?.name ?? id
+  for (const r of records) {
+    const on = r.state === 'active' || r.state === 'activating' || !!r.heldElsewhere
+    if (!on && (off.has(r.id) || !PLUGIN_DOWN_STATES.has(r.state))) continue
     const facts = loader.pluginRunsOnFacts(registry, r.id)
     if (!facts?.hasBackend) continue
     const where = await places.whereBackendRuns(r.id)
-    out.push({ id: r.id, name: r.name, requires: facts.requires, runsOn: where.runsOn, placedOn: where.placedOn, automatic: where.automatic, placeable: loader.pluginBackendPlaceable(registry, r.id, 'home') })
+    const down = on ? undefined : pluginDownWhy(r, names)
+    out.push({ id: r.id, name: r.name, requires: facts.requires, runsOn: where.runsOn, placedOn: where.placedOn, automatic: where.automatic, placeable: loader.pluginBackendPlaceable(registry, r.id, 'home'), ...(down ? { down } : {}) })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name))
 }
