@@ -45,6 +45,7 @@ import { windowSwitch, type WindowSwitchKit } from './window-switch-rehearsal.js
 import { standbyRecoveryScenario, type StandbyRecoveryKit } from './standby-recovery-rehearsal.js'
 import { switchHoldScenario } from './switch-hold-rehearsal.js'
 import { standbyStopScenario, type StandbyStopKit } from './standby-stop-rehearsal.js'
+import type { TourKit } from './tour-rehearsal.js'
 import { CutWatch, type RenewRow } from './cut-guard.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -308,7 +309,7 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
       await renewTimeLines(ctx, 'after main')
     }
     for (const [name, run] of SCENARIOS) {
-      if (!want(name)) continue
+      if (!want(name) || (NAMED_ONLY.has(name) && !only?.includes(name))) continue
       log(`--- ${name}: ${roles.leader.id} leads, ${roles.other.id} holds its copy`)
       // A standby that did not catch up before a switch is its own failure, never a failed switch: no switch was tried.
       await run(ctx).catch((err: unknown) => {
@@ -2040,6 +2041,18 @@ function standbyStopKit(x: Ctx): StandbyStopKit {
   }
 }
 
+/** The recorded walk (tour-rehearsal.ts): the recovery kit's command and roles, a watch on any machine, its files. */
+function tourKit(x: Ctx): TourKit {
+  return Object.assign(standbyRecoveryKit(x), {
+    startWatchOn: async (m: Machine) => {
+      const io = x.w.io(m)
+      const w = await io.op('startWatch', { dir: m.dir, standbyDir: m.standbyDir, env: m.env ?? {} })
+      return { text: async () => (await io.op('text', w.log)) ?? '', end: async () => { await io.op('stopKept', w.handle).catch(() => {}) } }
+    },
+    readText: async (m: Machine, file: string) => ((await x.w.io(m).op('text', file)) as string | null) ?? null,
+  })
+}
+
 /** A switch from Settings > Remote Hosts (window-switch-rehearsal.ts): the leader of the moment's page, its routes, its job. */
 function windowSwitchKit(x: Ctx): WindowSwitchKit {
   return {
@@ -2103,4 +2116,8 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['old-machine-service', (x) => oldMachineService(serviceKit(x))],
   // After every other: it stops the standby copy they need.
   ['standby-stop', (x) => standbyStopScenario(standbyStopKit(x), 'standby-stop')],
+  // Only when named (NAMED_ONLY), with LEADER_HOSTS_BROWSER: one recorded walk for a person to watch; it stops the copy.
+  ['tour', async (x) => (await import('./tour-rehearsal.js')).tour(tourKit(x), 'tour')],
 ]
+/** Scenarios that run only when `--only` names them. */
+const NAMED_ONLY = new Set(['tour'])
