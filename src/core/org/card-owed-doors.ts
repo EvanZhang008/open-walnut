@@ -64,13 +64,18 @@ const report: OwedDoor = {
 /**
  * The thread check's own verdict on the card (thread-audit-whole.ts NodeAudit.whole, kept by the same
  * signature, read under the plain rules: ask-read-mark.ts markFor sets a plain WHOLE aside while the
- * stricter rules are on), told when its `offcard` finding is in the node's told record. Pure.
+ * stricter rules are on), told when its `offcard` finding was told for THIS version. The told record is
+ * per thread, stamped when told; the verdict is stamped when judged (the same pass's time when that
+ * pass told it), so a telling older than the verdict was of earlier words (2026-12-04 review: a
+ * rewrite still missing was told by nobody for 14 days, TELL_AGAIN_MS). Pure.
  */
 function auditMark(node: NodeAudit | undefined, id: string, sig: string): AskReadMark | null {
   const kept = node?.whole?.[id];
   if (kept?.sig !== sig) return null;
   if (!kept.missing) return { sig, at: kept.at, verdict: 'whole' };
-  return { sig, at: kept.at, verdict: 'missing', missing: kept.missing, ...(node?.told?.[`offcard:${id}`] ? { told: true as const } : {}) };
+  const told = node?.told?.[`offcard:${id}`];
+  const ofThese = !!told && Date.parse(told.at) >= Date.parse(kept.at);
+  return { sig, at: kept.at, verdict: 'missing', missing: kept.missing, ...(ofThese ? { told: true as const } : {}) };
 }
 
 /** One mark per thread card: its own, or the thread check's where its own has no verdict, a telling by either counting once. Pure. */

@@ -72,3 +72,21 @@ export async function wholeFindings(own: readonly OrgThread[], taskId: string, k
   }
   return { findings, marks, unjudged, calls, ms };
 }
+
+/**
+ * The `offcard` findings about to be told whose card's own mark now says this version was told
+ * (card-owed.ts told its writer while this pass ran its calls: the pass read the threads at its start).
+ * One read of the node's threads, only when such a finding is about to go. Never throws.
+ */
+export async function offcardToldMeanwhile(taskId: string, toTell: readonly AuditFinding[], marks: Readonly<Record<string, WholeMark>>): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!toTell.some((f) => f.kind === 'offcard')) return out;
+  const { readThreads } = await import('./threads-store.js');
+  const now = new Map((await readThreads(taskId).catch(() => ({ threads: [] as OrgThread[] }))).threads.map((t) => [t.id, t] as const));
+  for (const f of toTell) {
+    const mark = f.kind === 'offcard' ? now.get(f.thread.id)?.askRead : undefined;
+    if (mark?.verdict === 'missing' && mark.told && mark.sig === marks[f.thread.id]?.sig) out.add(f.key);
+  }
+  return out;
+}
+

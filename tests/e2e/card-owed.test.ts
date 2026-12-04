@@ -366,3 +366,89 @@ describe('a thread card and the thread check: one mark and one telling, whicheve
   }
 })
 
+describe('a thread card told by one reader is told per version, never twice for one (2026-12-04 review round 2)', () => {
+  const checkNotes = async (sid: string) => (await getQueue(sid)).filter((m) => m.message.includes('Walnut: thread check')).length
+  const on = async () => { expect((await call('PUT', '/api/config', { experimental: { threads_card_whole: true, threads_audit: true } })).status).toBe(200) }
+  const off = async () => { expect((await call('PUT', '/api/config', { experimental: { threads_card_whole: true, threads_audit: false } })).status).toBe(200) }
+  const open = async (title: string) => {
+    const lead = await node(title, 'lead')
+    const up = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Shed roof order', text: 'The shed plan', from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, lead.sid)
+    expect(up.status, up.text).toBe(201)
+    return { lead, tid: up.json.thread.id as string }
+  }
+
+  it('R4: told by the thread check, then rewritten and still missing: the new words are told (once), the told words are not told again', async () => {
+    await on()
+    try {
+      const { lead, tid } = await open('Shed lead')
+      const ref = `${lead.id}/${tid}`
+      await owedReadsSettled(); resetOwedReads()
+      mode = 'judge'
+      const now = Date.now()
+      const r1 = await auditNode(lead.id, { now })
+      expect(r1.told.map((f) => f.key)).toContain(`offcard:${tid}`)
+      // The same words, already told by the check: the owed read tells nothing.
+      clearWholeVerdicts()
+      expect(await readOwed('thread', ref)).toBe('kept')
+      expect(await notes(lead.sid)).toEqual([])
+      const told1 = await checkNotes(lead.sid)
+      // Rewritten, still missing, the door with no answer.
+      mode = 'none'
+      expect((await call('PATCH', `/api/v1/tasks/${lead.id}/threads/${tid}`, { reply: `${POINTING} Thanks for waiting.` }, lead.sid)).status).toBe(200)
+      await owedReadsSettled(); resetOwedReads()
+      mode = 'judge'
+      clearWholeVerdicts()
+      // The check finds the new words missing but tells nothing within its 14 days: the owed read tells them.
+      const r2 = await auditNode(lead.id, { now: now + 60_000 })
+      expect(r2.told.map((f) => f.key)).not.toContain(`offcard:${tid}`)
+      expect(await readOwed('thread', ref)).toBe('kept')
+      expect(await notes(lead.sid)).toHaveLength(1)
+      expect(await checkNotes(lead.sid)).toBe(told1)
+      // Told once: neither reads or tells those words again.
+      expect(await readOwed('thread', ref)).toBe('kept')
+      expect(await notes(lead.sid)).toHaveLength(1)
+    } finally { await off() }
+  })
+
+  it('the owed read tells while the thread check\'s pass makes its call: the pass tells nothing for that card', async () => {
+    await on()
+    try {
+      const { lead, tid } = await open('Pergola lead')
+      const ref = `${lead.id}/${tid}`
+      await owedReadsSettled(); resetOwedReads()
+      clearWholeVerdicts()
+      // The check's call is held while the owed read runs (its own background call answers at once) and tells.
+      let inner = false
+      setAuditReadOverride('whole', async (input) => {
+        reads.push(cardOf(input))
+        if (!inner) { inner = true; expect(await readOwed('thread', ref)).toBe('missing') }
+        return 'MISSING: the three questions'
+      })
+      const r = await auditNode(lead.id)
+      expect(inner).toBe(true)
+      expect(r.told.map((f) => f.key)).not.toContain(`offcard:${tid}`)
+      expect(await notes(lead.sid)).toHaveLength(1)
+      expect(await checkNotes(lead.sid)).toBe(0)
+    } finally { model(); await off() }
+  })
+
+  it('a different version told by the owed read: the thread check still tells the words it read', async () => {
+    await on()
+    try {
+      const { lead, tid } = await open('Trellis lead')
+      const ref = `${lead.id}/${tid}`
+      await owedReadsSettled(); resetOwedReads()
+      mode = 'judge'
+      expect(await readOwed('thread', ref)).toBe('missing')
+      expect(await notes(lead.sid)).toHaveLength(1)
+      mode = 'none'
+      expect((await call('PATCH', `/api/v1/tasks/${lead.id}/threads/${tid}`, { reply: `${POINTING} Thanks for waiting.` }, lead.sid)).status).toBe(200)
+      await owedReadsSettled(); resetOwedReads()
+      mode = 'judge'
+      clearWholeVerdicts()
+      const r = await auditNode(lead.id)
+      expect(r.told.map((f) => f.key)).toContain(`offcard:${tid}`)
+    } finally { await off() }
+  })
+})
+

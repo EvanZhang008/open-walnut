@@ -53,7 +53,7 @@ import { judgedEntry, settleOutcomes } from './thread-dup-record.js';
 import { reasonWords } from './thread-dup-words.js';
 import { auditMessage, rideStatus, tell, tellMode, type Delivery } from './thread-audit-tell.js';
 import { bufferPassed, clearBuffers, gatherOpened } from './thread-audit-buffer.js';
-import { wholeFindings } from './thread-audit-whole.js';
+import { offcardToldMeanwhile, wholeFindings } from './thread-audit-whole.js';
 import { standing } from './thread-audit-stands.js';
 import { clearNotes, loadNotes, lockNode, noteState, reviewNotes, rowsDelivered, threadsChangedOn, unlockNode, withSent } from './thread-audit-outstanding.js';
 
@@ -238,14 +238,17 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     // A lost note's findings, and a taken-back note's, still found are told again, whatever way this note goes.
     const again = new Set([...ride.lost, ...reviewed.retell.map((f) => f.key), ...(prior.again ?? [])]);
     let toldBefore = again.size ? without(again) : prior.told;
-    let toTell = pickToTell(found, toldBefore, now);
+    // A card's writer told by the owed read while this pass made its calls (card-owed.ts): not told twice.
+    const toldMeanwhile = await offcardToldMeanwhile(taskId, pickToTell(found, toldBefore, now), whole.marks);
+    const toPick = (): AuditFinding[] => pickToTell(found, toldBefore, now).filter((f) => !toldMeanwhile.has(f.key));
+    let toTell = toPick();
     // An unasked decision always goes into the session; a repeat does at most once in WAKE_GAP_MS; any other note rides (thread-audit-tell.ts).
     const mode = toTell.length ? await tellMode(task, toTell, prior, now) : 'ride';
     // A riding note replaces the last one in its slot: what of that one is pending and still found goes in it again.
     if (toTell.length && mode === 'ride' && ride.pending.size) {
       for (const k of ride.pending) again.add(k);
       toldBefore = without(again);
-      toTell = pickToTell(found, toldBefore, now);
+      toTell = toPick();
     }
     const sent = toTell.length ? await tell(task, standing(toTell, files).stand, mode) : { delivery: 'none' as const };
     const delivery = sent.delivery;
