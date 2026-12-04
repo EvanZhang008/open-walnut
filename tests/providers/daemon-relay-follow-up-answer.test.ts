@@ -23,6 +23,8 @@ vi.mock('../../src/core/session-tracker.js', () => ({
 const answer = vi.hoisted(() => ({ next: [] as unknown[], calls: [] as Array<Record<string, unknown>> }))
 vi.mock('../../src/core/org/follow-up-answer.js', () => ({
   answerFollowUp: async (input: Record<string, unknown>) => { answer.calls.push(input); return answer.next.shift() ?? null },
+  // No pictures in these sends: nothing for the node to be told.
+  picturesLeftDecision: async () => null,
 }))
 
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
