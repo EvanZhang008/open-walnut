@@ -2868,6 +2868,16 @@ Walnut hands the permission back, and that record counts as run out at once). So
 that stays off past `after_s` comes back as the standby of its home; switch back by hand
 (`walnut leader switch --back`). Raise `after_s` to keep a lunch break or a night from moving the lead.
 
+**A leader that stalls is not gone, but it stops sending.** The renew runs on the server's main thread on
+purpose: a server that cannot run its own loop must not keep the permission. So a stall longer than about half
+a lease (28 to 43 s with the defaults: `validMs` 60 s, `renewEveryMs` 15 s, `minSendRemainingMs` 15 s) closes
+the outward doors until the next renew stands; held work and the copies to the followers go when they open
+again. Measured 2026-12-04 in the two-machine rehearsal on one box at load 213: one synchronous SQLite commit
+waited 110 s on the disk, the lease ran out, and the leader was without the permission for about 91 s, then
+took it again by itself. The standby does not act on that with the default `after_s` (600 s); an `after_s`
+shorter than the longest stall of the leader's machine moves the lead on a stall. On a busy machine keep
+`after_s` well above what its event-loop stall log shows (`event-loop blocked (probe late)`).
+
 **Who decides.** The witnesses. A takeover is a grant over the gone machine's record (`runtime.ts wantFor`,
 commit kind `takeover`), and a witness takes a grant only once the record it holds ran out on its own clock;
 a majority of the fixed list must take it. So the two machines never act at once whatever either believes.
