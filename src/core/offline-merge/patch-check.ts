@@ -19,6 +19,14 @@ import type { FieldWrite } from './task-fields.js';
 export class RefusedWrite extends Error {}
 
 /**
+ * A best-effort record whose input is not here yet (a session the leader does not know yet: its
+ * record may come with another journal). It waits apart: the records behind it drain on, it is
+ * tried again on the drain's backoff, and past it given up quietly (no letter, one Walnut Health
+ * row), never an error in between (offline-handover.ts applyTaken).
+ */
+export class WaitsApart extends Error {}
+
+/**
  * What a replayed op's failed answer throws, in one place for every replay of the drain. Only the
  * server's own answer is a refusal (lettered, acked, the writer told it did not land). No answer
  * (`unreachable`), an answer that was lost (`lost`: a timeout, so the write may have run), or one a

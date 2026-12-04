@@ -6,7 +6,7 @@
  * Idempotent by the message id. Nothing is delivered. Logs name ids and lengths only.
  */
 import { log } from '../../logging/index.js';
-import { RefusedWrite } from './patch-check.js';
+import { RefusedWrite, WaitsApart } from './patch-check.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 
 export async function applySessionSendDirect(ctx: V2Context, record: V2Record): Promise<void> {
@@ -28,8 +28,9 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const { fileDeliveredSend } = await import('../org/delivered-send-filing.js');
   const out = await fileDeliveredSend({ sessionId, messageId, text, at, ...(thread ? { threadId: thread } : {}) });
   // The companion's journal drains apart from the host's, which may not have named the session to
-  // this leader yet: asked again by the drain's backoff, and given up past it (a session truly gone).
-  if (out === 'unknown-session') throw new Error('the session this message went to is not known here yet');
+  // this leader yet: the filing is best effort, so it waits apart (the records behind it drain on),
+  // asked again on the drain's backoff and given up quietly past it (a session truly gone).
+  if (out === 'unknown-session') throw new WaitsApart('the session this message went to is not known here yet');
   log.session.info('offline handover: a send the companion delivered is filed in its Threads', {
     host: ctx.hostKey, seq: record.seq, opId: record.opId, sessionId, messageId, thread: thread ?? null, chars: text.length, out,
   });

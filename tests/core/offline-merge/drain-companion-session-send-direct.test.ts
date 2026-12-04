@@ -11,8 +11,10 @@
  *   - no thread named: filed by Walnut's pick, at the time it was sent (not the drain's);
  *   - the companion's voice block is not his words;
  *   - one record per message id, and a redrain (the Mac crashed before its ack) is one message;
- *   - the record leaves the companion once the Mac took it; a session the Mac does not know yet is
- *     asked again (its record may come with the host's journal) and given up past the backoff;
+ *   - the record leaves the companion once the Mac took it; a session the Mac does not know yet
+ *     waits apart (its record may come with the host's journal): the records behind it drain on in
+ *     the same drain, it is asked again on the backoff, nothing of it reaches the person, and past the
+ *     backoff it is given up quietly (no letter, one Walnut Health row);
  *   - an older Mac (its drain does not name the kind) gets no record: nothing is written;
  *   - a task that is no Org node keeps it as an ask it owes an answer (sessions/user-asks.ts), once;
  *   - only the person's words: an agent's send is not saved, and a record without the mark is not filed;
@@ -85,6 +87,8 @@ async function loadMac() {
     handover: await import('../../../src/core/offline-handover.js'),
     ingest: await import('../../../src/core/cloud-ingest.js'),
     sessions: await import('../../../src/core/session-tracker.js'),
+    logs: await import('../../../src/logging/subsystem.js'),
+    audience: await import('../../../src/core/notifications/audience.js'),
     org: await import('../../../src/core/org/org-store.js'),
     follow: await import('../../../src/core/org/thread-follow.js'),
     threads: await import('../../../src/core/org/threads-store.js'),
@@ -332,7 +336,7 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     // A backoff longer than this case: the retry below is the one the reset lets through.
     mac.handover._setHandoverBackoffForTesting([60_000, 60_000])
     const first = await mac.drain.drainCompanionJournalNow()
-    expect(first.failed).toBeGreaterThan(0)
+    expect(first).toMatchObject({ replayed: 0, failed: 0 })
     expect(directRecords(), 'kept for the next drain, never acked with his words dropped').toHaveLength(1)
     // The host's journal names the session (its record reaches the Mac apart from the companion's).
     const edging = (await mac.tasks.addTask({ title: 'Edge the lawn', project: 'Garden' })).task.id
@@ -346,28 +350,50 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     expect((await mac.asks.readUserAsks(edging)).asks.filter((a) => a.text === 'weed the path')).toHaveLength(1)
   })
 
-  it('a session truly gone ends in the give-up: the record leaves, nothing is filed', async () => {
+  it('a session not known waits apart: the ten records behind it drain in the same drain, nothing reaches him, and it is given up quietly with one Health row', async () => {
+    const errors: Array<{ subsystem: string; message: string; meta?: Record<string, unknown> }> = []
+    mac.logs.setErrorNotificationSink((p) => { errors.push(p) })
     const before = JSON.stringify(await leadThreads())
-    await companion.sent.noteSentWithoutLeader({ sessionId: '99999999-5555-4555-8555-999999999999', messageId: 'qm-mobile-sd0000000012', text: 'nobody holds this', madeAt: Date.now(), how: 'direct', person: true })
-    // The backoff here is two retries of 1 ms (beforeAll): the third failure gives it up.
-    await vi.waitFor(async () => {
-      await mac.drain.drainCompanionJournalNow()
-      expect(directRecords()).toEqual([])
-    }, { timeout: 10_000, interval: 20 })
-    expect(JSON.stringify(await leadThreads())).toBe(before)
-    // Given up into the conflict log with the record attached: without his words (words-at-rest.ts).
-    const journalDir = companion.journal.companionJournalDir()
-    const holding: string[] = []
-    const walk = (dir: string) => {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const p = path.join(dir, e.name)
-        if (p.startsWith(journalDir)) continue
-        if (e.isDirectory()) walk(p)
-        else if (fs.readFileSync(p).includes('nobody holds this')) holding.push(path.relative(HOME, p))
+    const seedlings = await answered('Water the seedlings')
+    try {
+      mac.handover._setHandoverBackoffForTesting([60_000, 60_000])
+      await companion.sent.noteSentWithoutLeader({ sessionId: '99999999-5555-4555-8555-999999999999', messageId: 'qm-mobile-sd0000000012', text: 'nobody holds this', madeAt: Date.now(), how: 'direct', person: true })
+      for (let n = 0; n < 10; n++) {
+        await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: `qm-mobile-sd00000001${n}0`, text: `tray ${n} gets water`, threadId: seedlings, madeAt: Date.now(), how: 'direct', person: true })
       }
+      // One drain: the ten behind it are filed, the one it cannot file waits.
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ replayed: 10, failed: 0 })
+      expect(directRecords().map((r) => r.messageId)).toEqual(['qm-mobile-sd0000000012'])
+      const tray = (await leadThreads()).find((x) => x.id === seedlings)!.messages.filter((m) => /^tray \d gets water$/.test(m.text))
+      expect(tray).toHaveLength(10)
+      // Asked again past its wait (cut short here: the wait is the backoff), then given up.
+      mac.handover._setHandoverBackoffForTesting([1, 1])
+      await vi.waitFor(async () => {
+        await mac.drain.drainCompanionJournalNow()
+        expect(directRecords()).toEqual([])
+      }, { timeout: 10_000, interval: 20 })
+      expect(JSON.stringify((await leadThreads()).filter((t) => t.id !== seedlings))).toBe(before)
+      // Nothing for the person: one row, and its notice is Walnut Health's (audience.ts).
+      const ours = errors.filter((e) => /offline handover|drain record/.test(e.message))
+      expect(ours.map((e) => e.message)).toEqual(['offline handover: a best-effort record was given up'])
+      expect(mac.audience.audienceOf({ kind: 'operation-error' })).toBe('health')
+      // No conflict letter, and no file but the companion's journal holds his words.
+      const journalDir = companion.journal.companionJournalDir()
+      const holding: string[] = []
+      const walk = (dir: string) => {
+        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+          const p = path.join(dir, e.name)
+          if (p.startsWith(journalDir)) continue
+          if (e.isDirectory()) walk(p)
+          else if (fs.readFileSync(p).includes('nobody holds this')) holding.push(path.relative(HOME, p))
+        }
+      }
+      walk(HOME)
+      expect(holding, 'no file but the companion\'s journal holds his words').toEqual([])
+    } finally {
+      mac.logs.setErrorNotificationSink(null)
+      mac.handover._setHandoverBackoffForTesting([1, 1])
     }
-    walk(HOME)
-    expect(holding, 'no file but the companion\'s journal holds his words').toEqual([])
   })
 
   it('an older Mac (its drain does not name the kind) gets no record', async () => {

@@ -28,6 +28,7 @@ import type { OfflineRecord } from '../providers/offline-host-core.js';
 import { requestOfRow } from './offline-merge/request-row.js';
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from './types.js';
 import { APPLIED_V2_KINDS, RefusedWrite, replayFailure, applyV2, devicePaired, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
+import { WaitsApart } from './offline-merge/patch-check.js';
 import { journalNamesOf, noteSameJournal, recordRemap } from './offline-merge/ledger.js';
 import { endRefusedRun, refusedRunWords } from './offline-merge/apply-session.js';
 import { isCallId, journalCallId } from '../lib/op-call-id.js';
@@ -439,7 +440,7 @@ const V1_KINDS = new Set(['row', 'settle', 'delivery', 'settings', 'stop', 'resu
 /** Retries of a record that threw, on the same connection, before it is given up (section 5). */
 let retryBackoffMs = [5_000, 30_000, 120_000];
 /** Thrown records by `${host}|${opId or seq}`: how often they threw, and when the next try is due. */
-const failing = new Map<string, { count: number; nextAt: number; reason: string }>();
+const failing = new Map<string, { count: number; nextAt: number; reason: string; apart?: true }>();
 /**
  * Records whose letter entry could not be written (a full disk), by the same key: they back
  * off like a failed apply, and once the steps are spent the record is acked with its entry
@@ -540,7 +541,8 @@ function recordTask(batch: Batch, record: OfflineRecord): string | undefined {
 /**
  * Take one record: 'ack' (applied, a no-op, refused into the letter, or given up),
  * 'stop' (it threw and waits for its backoff; later records wait behind it), or
- * 'leave' (a kind this Mac does not know: never acked, the next Mac takes it).
+ * 'leave' (a kind this Mac does not know: never acked, the next Mac takes it; or a best-effort
+ * record that waits apart, WaitsApart: the records behind it go on).
  */
 /** The letter kinds of a record this Mac does not take (refused, or given up). */
 const NOT_TAKEN = new Set<string>(['refused', 'given-up', 'actor-dropped', 'board']);
@@ -647,9 +649,10 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
   }
   const fail = failing.get(retryKey);
   if (fail && fail.nextAt > Date.now()) {
-    // A rerun before the backoff ran out (a host.slice push) takes no attempt.
-    batch.retryIn = Math.max(0, fail.nextAt - Date.now());
-    return 'stop';
+    // A rerun before the backoff ran out (a host.slice push) takes no attempt. A record that waits
+    // apart (WaitsApart) is left where it is, and the records behind it go on.
+    batch.retryIn = Math.min(batch.retryIn ?? Infinity, Math.max(0, fail.nextAt - Date.now()));
+    return fail.apart ? 'leave' : 'stop';
   }
   // The ledger: a forward (or an earlier drain) that applied this op already wins; one still
   // running here is waited for.
@@ -893,7 +896,7 @@ async function applyTaken(
     held: import('./offline-merge/ledger.js').Reserved | null;
     fail: { count: number; nextAt: number; reason: string } | undefined;
   },
-): Promise<'ack' | 'stop'> {
+): Promise<'ack' | 'stop' | 'leave'> {
   const host = batch.conn.hostKey;
   const opId = recordOpId(record);
   const { key, held, retryKey, fail, taskId, callerSid, opName, letter } = st;
@@ -941,6 +944,7 @@ async function applyTaken(
     }
     owned?.finish(null);
     const count = (fail?.count ?? 0) + 1;
+    if (err instanceof WaitsApart) return waitApart(batch, record, { key, retryKey, count, reason });
     if (count <= retryBackoffMs.length) {
       const wait = retryBackoffMs[count - 1];
       failing.set(retryKey, { count, nextAt: Date.now() + wait, reason });
@@ -968,6 +972,33 @@ async function applyTaken(
     if (callerSid) batch.unapplied.push({ callerSid, op: opName, taskId: taskId ?? '', reason });
     return 'ack';
   }
+}
+
+/**
+ * A best-effort record whose input is not here yet (WaitsApart): left on the host while it waits, so
+ * the records behind it drain on ('leave'; v2 acks name their seqs), tried again on the backoff and
+ * given up quietly past it: acked, no letter, nothing for the person, one row for Walnut Health.
+ */
+function waitApart(
+  batch: Batch, record: OfflineRecord,
+  st: { key: import('./offline-merge/ledger.js').LedgerKey | null; retryKey: string; count: number; reason: string },
+): Promise<'ack' | 'leave'> {
+  const host = batch.conn.hostKey;
+  const ids = { host, seq: record.seq, kind: record.kind, opId: recordOpId(record) };
+  if (st.count <= retryBackoffMs.length) {
+    const wait = retryBackoffMs[st.count - 1];
+    failing.set(st.retryKey, { count: st.count, nextAt: Date.now() + wait, reason: st.reason, apart: true });
+    batch.retryIn = Math.min(batch.retryIn ?? Infinity, wait);
+    log.session.info('offline handover: a best-effort record waits apart; the rest drain on', { ...ids, attempt: st.count, retryInMs: wait, why: st.reason });
+    return Promise.resolve('leave');
+  }
+  failing.delete(st.retryKey);
+  batch.result.skipped++;
+  return import('./offline-merge/ledger.js').then(({ recordApplied }) => {
+    if (st.key) recordApplied(st.key, { outcome: 'given-up', detail: st.reason, source: 'drain' });
+    log.session.error('offline handover: a best-effort record was given up', { ...ids, attempts: st.count - 1, why: st.reason });
+    return 'ack' as const;
+  });
 }
 
 /**
