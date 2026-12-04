@@ -3170,7 +3170,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
       }
       // One of the creator's Threads goes with the work it handed on (core/org/thread-follow.ts).
       const threadArg = typeof (req.body as { thread?: unknown } | undefined)?.thread === 'string' ? String((req.body as { thread: string }).thread).trim() : ''
-      const { handOffThread } = await import('../../core/org/thread-follow.js')
+      const { handOffThread } = await import('../../core/org/thread-handoff-run.js')
       const threadHandoff = threadArg
         ? await handOffThread({ callerSid: Array.isArray(rawSid) ? rawSid[0] : rawSid, target: task.id, threadId: threadArg })
         : null

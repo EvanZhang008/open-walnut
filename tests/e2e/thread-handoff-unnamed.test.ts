@@ -1,6 +1,6 @@
 /**
  * Work handed on with no thread named still puts the task on his card, on a real server
- * (src/core/org/thread-follow.ts linkAwaiting, thread-handoff.ts awaitingThreads). 2026-11-23, real
+ * (src/core/org/thread-handoff-run.ts linkAwaiting, thread-handoff.ts awaitingThreads). 2026-11-23, real
  * use: a card said his words had gone to a team and he asked where the link was. Naming `thread`
  * on the send was a rule in the prompt only, and 22 of 58 sends a node made while answering him
  * named none.

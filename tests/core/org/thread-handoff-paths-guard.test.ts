@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { HANDOFF_ROUTES } from '../../../src/core/org/thread-follow.js'
+import { HANDOFF_ROUTES } from '../../../src/core/org/thread-handoff-run.js'
 import { getOp, listOps } from '../../../src/ops/index.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -52,7 +52,7 @@ describe('every route that hands work to a task hands the thread on', () => {
       if (NO_THREAD_SURFACES[rel]) continue
       missing.push(rel)
     }
-    expect(missing, 'route files that send, start or create work without handing the thread on (core/org/thread-follow.ts handOffThread)').toEqual([])
+    expect(missing, 'route files that send, start or create work without handing the thread on (core/org/thread-handoff-run.ts handOffThread)').toEqual([])
   })
 
   it('the routes the rule names still call it', () => {
@@ -117,9 +117,9 @@ function at(src: string, marker: string | RegExp, what: string, from = 0): numbe
 
 describe('every hand-off goes through the one-id decision (threads_one_id, src/core/org/thread-one-id.ts)', () => {
   it('handOffThread asks the decision for a named thread before it links it or moves it anywhere', () => {
-    const src = code(read('src/core/org/thread-follow.ts'))
+    const src = code(read('src/core/org/thread-handoff-run.ts'))
     const start = at(src, 'export async function handOffThread(', 'handOffThread')
-    const body = src.slice(start, at(src, 'export async function moveThreadTo(', 'the function after handOffThread', start))
+    const body = src.slice(start)
     const decide = at(body, 'sameIdDecision(', 'handOffThread calls sameIdDecision (thread-handoff.ts, the one caller of oneIdDecision)')
     expect(decide, 'before the link (add_tasks)').toBeLessThan(at(body, 'add_tasks', 'the link'))
     expect(decide, 'before any move').toBeLessThan(at(body, 'runMove(', 'the move'))
@@ -129,7 +129,7 @@ describe('every hand-off goes through the one-id decision (threads_one_id, src/c
     expect(callersOf('oneIdDecision').filter((f) => f !== 'src/core/org/thread-one-id.ts')).toEqual(['src/core/org/thread-handoff.ts'])
     // The decision before the send (the handing message's line) and the one at the move are the same function.
     expect(code(read('src/core/org/thread-handoff.ts')).match(/sameIdDecision\(/g)?.length).toBe(2)
-    const callers = callersOf('handOffThread').filter((f) => f !== 'src/core/org/thread-follow.ts')
+    const callers = callersOf('handOffThread').filter((f) => f !== 'src/core/org/thread-handoff-run.ts')
     expect(callers.sort()).toEqual(HANDOFF_ROUTES.map((r) => r.file).sort())
     for (const rel of callers) {
       const src = code(read(rel))
@@ -169,7 +169,7 @@ describe('work handed on with no thread named still puts the task on his card (t
   it('each send or start route tells handOffThread whether it asks for work; a new hand-off route fails here until it does', () => {
     for (const r of HANDOFF_ROUTES) {
       if (NAMED_ONLY[r.file]) expect(callOf(r.file), `${r.file} is listed as naming only: drop it from NAMED_ONLY once it passes asks`).not.toMatch(/\basks:/)
-      else expect(callOf(r.file), `${r.file}: pass asks to handOffThread (core/org/thread-follow.ts linkAwaiting)`).toMatch(/\basks:/)
+      else expect(callOf(r.file), `${r.file}: pass asks to handOffThread (core/org/thread-handoff-run.ts linkAwaiting)`).toMatch(/\basks:/)
     }
     for (const rel of Object.keys(NAMED_ONLY)) expect(HANDOFF_ROUTES.map((r) => r.file), rel).toContain(rel)
   })
@@ -189,7 +189,7 @@ describe('work handed on with no thread named still puts the task on his card (t
   })
 
   it('a thread his quoted words are on is listed at the send, and only its sender\'s turn end hands it on, through the named path', () => {
-    const src = code(read('src/core/org/thread-follow.ts'))
+    const src = code(read('src/core/org/thread-handoff-run.ts'))
     const hand = src.slice(at(src, 'export async function handOffThread(', 'handOffThread'), at(src, 'export interface HandOneContext', 'the named path after handOffThread'))
     // The named path walks only named and hands_on threads; the quoted ones are listed beside it.
     expect(hand).toMatch(/const picked = named\s*\? open\.filter\(\(t\) => t\.id === named\)\s*: input\.handsOn \? open\.filter\(\(t\) => \(t\.tasks \?\? \[\]\)\.includes\(target\.id\)\) : \[\]/)
@@ -203,7 +203,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect(settle).not.toMatch(/runMove\(|moveThread\(/)
     const take = at(settle, 'takeHandQuoted(', 'the settle takes its marks under the lock')
     const decide = at(settle, 'quoteSettleDecision(', 'the settle asks the one decision')
-    const move = at(settle, '.handOne(', 'the settle hands on through the named path')
+    const move = at(settle, 'await handOne(', 'the settle hands on through the named path')
     expect(take).toBeLessThan(decide)
     expect(decide).toBeLessThan(move)
     expect(settle.slice(move, move + 240)).toContain('named: true')
@@ -211,7 +211,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     const card = code(read('src/core/org/reply-card.ts'))
     const ended = card.slice(at(card, 'export function turnEndedWith(', 'turnEndedWith'))
     expect(at(ended, 'settleQuotedAtTurnEnd(', 'the turn end settles')).toBeGreaterThan(at(ended, 'await applyReplyCards(', 'the lines are written first'))
-    expect(src).toContain('.settleStaleQuoted(')
+    expect(code(read('src/core/org/thread-follow.ts'))).toContain('.settleStaleQuoted(')
     // The decision is one pure function; the readers of the quote rule are the hand-off's.
     expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])
     expect(callersOf('quotedMatches').sort()).toEqual(['src/core/org/thread-hand-quote.ts', 'src/core/org/thread-handoff.ts'])
@@ -220,11 +220,11 @@ describe('work handed on with no thread named still puts the task on his card (t
   })
 
   it('the guess runs only when no thread was named, lists the task on one thread, and never moves one or lists a node', () => {
-    const src = code(read('src/core/org/thread-follow.ts'))
+    const src = code(read('src/core/org/thread-handoff-run.ts'))
     const hand = src.slice(at(src, 'export async function handOffThread(', 'handOffThread'), at(src, 'async function linkAwaiting(', 'linkAwaiting'))
     // His quoted words named the thread (threads_hand_quoted): nothing is guessed beside them.
     expect(hand).toMatch(/if \(!input\.threadId && input\.asks && !quoted\.length\) await linkAwaiting\(/)
-    const link = src.slice(at(src, 'async function linkAwaiting(', 'linkAwaiting'), at(src, 'export async function moveThreadTo(', 'the function after linkAwaiting'))
+    const link = src.slice(at(src, 'async function linkAwaiting(', 'linkAwaiting'), src.length)
     expect(link).toContain('awaitingThreads(')
     expect(link).toContain('add_tasks')
     expect(link, 'a guess never moves his card').not.toMatch(/runMove\(|moveThread/)
@@ -234,7 +234,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect(link).toMatch(/const why = isNode\(target\) \? 'node' : awaiting\.length > 1 \? 'several' : ownTeam \? '' : 'other_team'/)
     expect(link.indexOf('if (why) {'), 'the refusal comes before the write').toBeLessThan(link.indexOf('add_tasks'))
     expect(link.match(/add_tasks/g)?.length, 'one write, for one thread').toBe(1)
-    expect(callersOf('awaitingThreads').sort()).toEqual(['src/core/org/thread-follow.ts', 'src/core/org/thread-handoff.ts'])
+    expect(callersOf('awaitingThreads').sort()).toEqual(['src/core/org/thread-handoff-run.ts', 'src/core/org/thread-handoff.ts'])
   })
 
   it('task_create naming a thread marks its start, so the start guesses none beside the thread it handed on', () => {

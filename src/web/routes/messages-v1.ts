@@ -124,7 +124,7 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
       // One of the sender's Threads goes with the work it handed on (core/org/thread-follow.ts). A send
       // that asks for a reply and names none takes the threads whose waiting words of his it quotes
       // (threads_hand_quoted), else still lists the task on the thread his waiting message is on.
-      const { handOffThread } = await import('../../core/org/thread-follow.js')
+      const { handOffThread } = await import('../../core/org/thread-handoff-run.js')
       const threadHandoff = result.targetTaskId && !result.repliedTo
         ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, told: sameId.told, asks: !!result.requestId, text: str(b.text), ...(sameId.quoted ? { quoted: sameId.quoted } : {}) })
         : null

@@ -1,7 +1,7 @@
 /**
  * Work handed on with his own words takes the thread those words are on, on a real server
  * (experiment threads_hand_quoted; src/core/org/thread-hand-quote.ts, thread-hand-quote-settle.ts,
- * thread-follow.ts handOffThread). A lead passes his words to the task doing the work, quoting him,
+ * thread-handoff-run.ts handOffThread). A lead passes his words to the task doing the work, quoting him,
  * and names no thread. The send lists the task on each thread it quotes him from; at the lead's turn
  * end, once its reply's card lines are written, a thread the turn left to the one task quoted to goes
  * on as if named. Nothing moves before the lead's own reply is read.

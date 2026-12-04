@@ -742,7 +742,7 @@ defineOp({
     }
     const extra = placement ? { placement } : {}
     const handoff = (created as { thread_handoff?: HandOffResult } | undefined)?.thread_handoff
-    // The create handed the named thread on: the start that follows guesses none beside it (core/org/thread-follow.ts linkAwaiting).
+    // The create handed the named thread on: the start that follows guesses none beside it (core/org/thread-handoff-run.ts linkAwaiting).
     if (handoff && (handoff.moved.length || handoff.linked.length)) launch.thread_handed = true
     // Not handed (a create on the companion or a host's own server reads no Threads): the thread rides the
     // start, so a start kept for the Mac hands it on there (lib/asked-start-args.ts); an online start ignores it.

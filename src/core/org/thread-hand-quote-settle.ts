@@ -4,7 +4,7 @@
  * marked it (OrgThread.handQuoted, kept in the thread's own record, so a restart keeps it; an older
  * version keeps it unread and never moves the thread by it). Once the sender's turn ended and its
  * reply's card lines are written (org/reply-card.ts turnEndedWith), each thread it marked in that
- * turn goes on as if the sender had named it (thread-follow.ts handOne, the named path) when
+ * turn goes on as if the sender had named it (thread-handoff-run.ts handOne, the named path) when
  * quoteSettleDecision says the turn left it to the one task quoted to; otherwise it stays on the
  * sender with its chips. The marks are taken off under the lock first (takeHandQuoted), so a second
  * turn end, a redelivered send's settle or the pass below settles each once.
@@ -33,6 +33,7 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
     const { handQuotedOn, quoteSettleDecision } = await import('./thread-hand-quote.js');
     if (!(await handQuotedOn())) return 0;
     const follow = await import('./thread-follow.js');
+    const { handOne } = await import('./thread-handoff-run.js');
     const { orgTasks } = await import('./org-store.js');
     const { oneIdOn } = await import('./thread-one-id.js');
     const p = follow.orgPlaces(await orgTasks());
@@ -45,7 +46,7 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
       const target = d.move ? p.byId.get(d.task) : undefined;
       const out: HandOffResult = { moved: [], linked: [] };
       if (d.move && target) {
-        await follow.handOne({ from, target, p, to: follow.handOffTo(from, target, p), writer: `task:${from.id}`, oneId, named: true, tellFrom: true }, thread, out);
+        await handOne({ from, target, p, to: follow.handOffTo(from, target, p), writer: `task:${from.id}`, oneId, named: true, tellFrom: true }, thread, out);
         n += out.moved.length;
       }
       // One row per thread settled: ids and the reason only, never his words.

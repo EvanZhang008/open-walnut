@@ -2,12 +2,12 @@
  * Work handed on with his own words takes the thread those words are on (experiment
  * `threads_hand_quoted`). A node that hands his request to a task quotes him first, as the team's
  * rule asks, and often names no thread: then the handing only listed the task in the plain case
- * (thread-follow.ts linkAwaiting), the thread stayed on the node, and the subject kept two cards,
+ * (thread-handoff-run.ts linkAwaiting), the thread stayed on the node, and the subject kept two cards,
  * the node's and the one the task already held. Naming `thread` was a prompt rule; this is the
  * server's brake: a hand-off that names no thread but QUOTES a whole message of his, still waiting
  * on one of the caller's threads, lists the task on that thread at the send and marks it
  * (OrgThread.handQuoted); at the caller's turn end, once its own reply's lines are written, the
- * thread is handed on as if it had been named (thread-follow.ts handOne, the named path) when the
+ * thread is handed on as if it had been named (thread-handoff-run.ts handOne, the named path) when the
  * turn left it to the task (quoteSettleDecision), and stays listed otherwise
  * (thread-hand-quote-settle.ts). Nothing moves before the caller's own reply is read: a lead that
  * answers him itself and quotes him to a helper keeps its answer, and words sent to two tasks list both.

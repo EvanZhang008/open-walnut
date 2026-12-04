@@ -9,7 +9,7 @@
  * Known by what the turn DID, never by reading its words. A hand-off is noted only where the node
  * itself gave the work away on purpose (review round 1, S2):
  *  - a task op naming the thread (task_create, task_send or task_start with `thread`, or `hands_on`
- *    for the threads that list the task: thread-follow.ts handOffThread), never the guessed link
+ *    for the threads that list the task: thread-handoff-run.ts handOffThread), never the guessed link
  *    of a send that named none (linkAwaiting), which keeps its chip and notes nothing;
  *  - the node's own thread_update (by `task:<node>`, routes/org-threads-v1.ts) that adds or names a
  *    task, or that puts the thread in pending (S1: his Acknowledge, a snooze, Walnut's own park or a

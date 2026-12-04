@@ -1,6 +1,6 @@
 /**
  * Work handed on with no thread named (src/core/org/thread-handoff.ts awaitingThreads, handOffLine;
- * thread-follow.ts linkAwaiting). A node that hands work to a task while a message of his waits for
+ * thread-handoff-run.ts linkAwaiting). A node that hands work to a task while a message of his waits for
  * its answer is handing that message's work on: the thread it is on lists the task, so his card
  * carries the link to who has it, whether or not the node named `thread` (2026-11-23, real use: a
  * card said his words had gone to a team and he asked where the link was; in five days 22 of 58

@@ -204,12 +204,12 @@ describe('every answer filed under a message goes through the rule that keeps a 
 
   /**
    * Where a hand-off is noted (review round 1, S2): only where the node gave the work away on
-   * purpose. Never the guessed link of a send that named no thread (thread-follow.ts linkAwaiting),
+   * purpose. Never the guessed link of a send that named no thread (thread-handoff-run.ts linkAwaiting),
    * a letter's tasks (letter-to-thread.ts) or Walnut's own writes: they write through patchThread,
    * which notes nothing. A new door that gives a thread's work away must be listed here.
    */
   const HANDED_ON: Record<string, string> = {
-    'src/core/org/thread-follow.ts handOffThread': 'task_create, task_send and task_start naming the thread, or hands_on for the threads listing the task',
+    'src/core/org/thread-handoff-run.ts handOffThread': 'task_create, task_send and task_start naming the thread, or hands_on for the threads listing the task',
     'src/web/routes/org-threads-v1.ts noteNodeHandOff': 'the node\'s own thread_update that adds or names a task, or sets the thread pending',
   }
   it('a hand-off is noted only in the listed places, and every task route that hands work on goes through handOffThread', () => {

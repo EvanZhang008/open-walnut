@@ -75,7 +75,7 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
   // The functions a thread id from outside reaches below the routes.
   const DOORS: Array<[file: string, fn: string]> = [
     ['src/core/org/threads-store.ts', 'fileThreadMessage'],
-    ['src/core/org/thread-follow.ts', 'handOffThread'],
+    ['src/core/org/thread-handoff-run.ts', 'handOffThread'],
     ['src/core/org/thread-handoff.ts', 'sameIdLineBeforeSend'],
     ['src/core/org/thread-tree-merge.ts', 'mergeAcrossTree'],
     ['src/core/org/reply-card-decision.ts', 'cardsNowRead'],

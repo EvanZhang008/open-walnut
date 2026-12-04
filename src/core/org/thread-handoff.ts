@@ -1,5 +1,5 @@
 /**
- * A hand-off's outcome and the lines it says (thread-follow.ts handOffThread), and the one decision
+ * A hand-off's outcome and the lines it says (thread-handoff-run.ts handOffThread), and the one decision
  * of the experiment `threads_one_id` at a hand-off (thread-one-id.ts oneIdDecision): made before the
  * send, so the message that hands the work over tells the task which thread it is
  * (sameIdLineBeforeSend: task_send and task_start; a create's first message gets it from the op),
