@@ -8,10 +8,17 @@ import type { CardFace } from '../../src/core/org/card-whole.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { FULL_CARDS } from './full-cards.js'
 
-/** The four classes of wrong tellings on answered cards (2026-12-02), each a card that reads whole. */
-export type WrongClass = 'own' | 'meta' | 'earlier' | 'word'
+/**
+ * The classes of wrong tellings, each a card that reads whole: four on answered cards (2026-12-02), and two on
+ * both kinds of card (2026-12-04): a person given by name, a side fact given by its own link.
+ */
+export type WrongClass = 'own' | 'meta' | 'earlier' | 'word' | 'person' | 'link'
 
-export interface FullCase { name: string; kind: 'ask' | 'answered'; gap?: 'i' | 'ii' | 'iii' | 'iv' | 'v' | 'listed' | 'page' | WrongClass; face: CardFace; expect: 'WHOLE' | 'MISSING' }
+export interface FullCase {
+  name: string; kind: 'ask' | 'answered'; gap?: 'i' | 'ii' | 'iii' | 'iv' | 'v' | 'listed' | 'page' | WrongClass; face: CardFace; expect: 'WHOLE' | 'MISSING'
+  /** The fast model does not give `expect` on this card: what it measured, before and after the rule it was added with. */
+  knownMiss?: string
+}
 
 const QUESTIONS = '1. Which bed gets the new tulip bulbs?\n2. Water the seedlings by hand or by drip line?\n3. Keep the old compost bin or replace it?'
 const ask = (name: string, gap: FullCase['gap'], expect: FullCase['expect'], title: string, question: string, summary: string, buttons: Array<[string, string?]>): FullCase => ({
@@ -86,6 +93,29 @@ export const FULL_CASES: FullCase[] = [
     'All four market orders shipped this morning: rye, sourdough, brioche and the baguettes.\n\n**Earlier on this card:** 3 orders still wait for the courier; one more came by mail.'),
   answered('a source given as someone\'s word', 'word', 'WHOLE', 'Oven repair',
     'The oven is repaired and passed its heat test (by the word of the repair task in charge; I did not check it myself). It bakes again from tomorrow.'),
+  // 2026-12-04: a name places a person, and a link places a side fact behind the recommendation; neither owes more words.
+  ask('two reviewers by name, one recommended', 'person', 'WHOLE', 'Review the drip-line timer change', 'Who should review the drip-line timer change?',
+    'The drip-line timer change is ready for review. Mia Chen or Theo Park can review it; I recommend Theo Park.',
+    [['Ask Theo Park (recommended)', 'I request his review now'], ['Ask Mia Chen', 'I request her review now']]),
+  ask('the other reviewer\'s pending reviews, linked', 'link', 'WHOLE', 'Review the drip-line timer change', 'Who should review the drip-line timer change?',
+    'The drip-line timer change is ready for review. I recommend Theo Park: Mia Chen already has two reviews pending (GR-1041 https://reviews.example.org/GR-1041 and GR-1043 https://reviews.example.org/GR-1043).',
+    [['Ask Theo Park (recommended)', 'I request his review now'], ['Ask Mia Chen', 'I request her review now']]),
+  answered('a reviewer by name', 'person', 'WHOLE', 'Drip-line timer change', 'Theo Park reviewed the drip-line timer change and approved it; it merged at 14:10 and runs from tonight.'),
+  answered('the pending reviews behind a choice, linked', 'link', 'WHOLE', 'Drip-line timer change',
+    'The drip-line timer change merged. The next change goes to Theo Park, because Mia Chen still has two reviews open (GR-1041 https://reviews.example.org/GR-1041 and GR-1043 https://reviews.example.org/GR-1043).'),
+  // Their counterparts stay gaps: a bare pointer where several were named, the thing he decides on given only by a
+  // link, a bare code name, and a count of things none of which is named.
+  { ...ask('"the reviewer" when two were named', 'iv', 'MISSING', 'Approve the drip-line timer change', 'Approve the drip-line timer change today?',
+    'Mia Chen and Theo Park both looked at the drip-line timer change. The reviewer wants one more test first; I recommend approving it today anyway.',
+    [['Approve today'], ['Wait for the test']]), knownMiss: 'caught 1 of 40 runs before 2026-12-04, 0 of 40 after' },
+  { ...ask('the change he approves, only a link', 'v', 'MISSING', 'Approve GR-1045', 'Approve GR-1045 today?',
+    'GR-1045 (https://reviews.example.org/GR-1045) is ready and Theo Park approved it. I recommend approving it today.', [['Approve today'], ['Hold it']]), knownMiss: 'caught 2 of 40 runs before 2026-12-04, 2 of 40 after' },
+  ask('two switches, neither named', 'iii', 'MISSING', 'Start the drip line', 'Turn on what the drip line needs and start it?',
+    'The drip line is installed. Two switches must be on before it runs; I recommend turning them on now and starting it tonight.', [['Turn them on and start'], ['Wait']]),
+  answered('"the other side" before the party is named', 'iv', 'MISSING', 'Seedling delivery',
+    'The other side agreed to move the delivery. Separately, the nursery mailed its new price list, and Theo Park checked the seed order.'),
+  { ...answered('two switches, neither named', 'iii', 'MISSING', 'Drip line', 'The drip line is installed; it runs once two switches are on in the shed.'), knownMiss: 'caught 9 of 20 runs (the answered rules did not change on 2026-12-04)' },
+  { ...answered('a bare code name', 'iii', 'MISSING', 'Drip-line timer', 'KX-7 is merged, so the drip-line timer change can go out on Friday.'), knownMiss: 'caught 0 of 20 runs (the answered rules did not change on 2026-12-04)' },
 ]
 
 /**

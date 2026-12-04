@@ -117,7 +117,8 @@ describe('the rules', () => {
     expect(FULL_ANSWERED_RULES).not.toMatch(/what his choice turns on/)
     // Sent on every read: 4,931 and 3,284 bytes on 2026-12-02; 5,564 and 3,624 on 2026-12-03 (the classes of round 3); 5,717 and 3,777 after the parts he sees (card-face.ts);
     // the answered rules 3,927 once only the write's own words can have a gap (2026-12-04).
-    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(5_720)
+    // the ask rules 5,880 once a name places a person and a link a side fact there too (2026-12-04).
+    expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(5_880)
     expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(3_930)
   })
 
@@ -139,6 +140,23 @@ describe('the rules', () => {
     expect(FULL_ANSWERED_RULES).toContain('decide one thing: does its newest part, the title and summary, name something he cannot place from the card itself?')
     expect(FULL_ANSWERED_RULES).toContain('"Earlier" (older words written before the summary) and the parts named above are context: what they write out is on the card, and what they name without writing it out is no gap in them, nor does it place a thing the summary leans on.')
     expect(FULL_ASK_RULES).not.toMatch(/are context:|newest part/)
+  })
+
+  it('a name places a person and a link places a side fact on a card that asks him, as the answered rules already said', () => {
+    // 2026-12-04: an ask was refused for "who" a colleague named by name is, then for what two linked pending reviews were about.
+    for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES]) expect(rules.split('a person named by name (he knows the people he works with)').length - 1).toBe(1)
+    expect(FULL_ASK_RULES.split('a side fact given by a link he can open, an id beside its link included: the link places it, and no account of its content is owed unless he decides on it').length - 1).toBe(1)
+    expect(FULL_ANSWERED_RULES).toContain('a path or link to evidence')
+    expect(FULL_ASK_RULES).not.toMatch(/by name with no word on the card of who they are/)
+    // A handle or raw id still is a gap; the measured set holds each wrong shape and its counterpart.
+    expect(FULL_ASK_RULES).toMatch(/named only by a handle, an alias or a raw id/)
+    for (const kind of ['ask', 'answered'] as const) {
+      for (const cls of ['person', 'link'] as const) expect(FULL_CASES.some((c) => c.kind === kind && c.gap === cls && c.expect === 'WHOLE'), `${kind} ${cls}`).toBe(true)
+    }
+    for (const name of ['"the reviewer" when two were named', 'the change he approves, only a link', '"the other side" before the party is named', 'a bare code name']) expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')
+    // A shape the model does not get says so with what it measured, never asserted as caught.
+    for (const c of FULL_CASES.filter((x) => x.knownMiss)) expect(c.knownMiss, c.name).toMatch(/\d+ of \d+ runs/)
+    expect(FULL_CASES.filter((c) => c.knownMiss).map((c) => c.name).sort()).toEqual(['"the reviewer" when two were named', 'a bare code name', 'the change he approves, only a link', 'two switches, neither named'])
   })
 
   it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {
