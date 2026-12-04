@@ -13,7 +13,7 @@ import { executeOp } from '../../../src/ops/executor.js'
 import { definePluginOp, removePluginOps } from '../../../src/ops/registry.js'
 import { CLIENT_HOLD_MAX_MS, withAnswerBy } from '../../../src/lib/answer-by.js'
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
-import { SELF_CALL_ANSWER_MARGIN_MS, SELF_CALL_LATE_MS, selfCallTimeoutMs } from '../../../src/ops/self-call-deadline.js'
+import { SELF_CALL_ANSWER_MARGIN_MS, selfCallTimeoutMs } from '../../../src/ops/self-call-deadline.js'
 
 describe('the self-call deadline', () => {
   const now = 1_700_000_000_000
@@ -38,9 +38,9 @@ describe('the self-call deadline', () => {
     expect(selfCallTimeoutMs(10_000, now - 5_000, undefined, now)).toBe(10_000)
   })
 
-  it('is short only once the caller\'s own wait has passed: a later self-call of a handler runs on for nobody', () => {
-    expect(selfCallTimeoutMs(10_000, undefined, now + SELF_CALL_ANSWER_MARGIN_MS, now)).toBe(SELF_CALL_LATE_MS)
-    expect(selfCallTimeoutMs(660_000, now - 5_000, now - 1_000, now)).toBe(SELF_CALL_LATE_MS)
+  it('once the caller\'s own wait has passed, a later self-call (the next row of a bulk write) still gets the op\'s own time', () => {
+    expect(selfCallTimeoutMs(10_000, undefined, now + SELF_CALL_ANSWER_MARGIN_MS, now)).toBe(10_000)
+    expect(selfCallTimeoutMs(660_000, now - 5_000, now - 1_000, now)).toBe(660_000)
   })
 })
 
@@ -97,7 +97,7 @@ describe('an op run for a relayed caller', () => {
   })
 
   it('a bulk op\'s rows started after the relay attempt\'s deadline still get the time their caller waits', async () => {
-    // Each row answers after 1.1 s, past SELF_CALL_LATE_MS; the attempt's answer-by passes in row 2.
+    // Each row answers after 1.1 s, longer than a short late deadline would allow; the attempt's answer-by passes in row 2.
     answer = () => 1_100
     const t0 = Date.now()
     const out = await withAnswerBy(t0 + SELF_CALL_ANSWER_MARGIN_MS + 1_500, () => executeOp('self_call_test_bulk', {}, {
