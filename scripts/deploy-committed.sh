@@ -230,7 +230,7 @@ clone_tree() { # copy-on-write copy of a node_modules dir without its dot caches
   done
 }
 mirror_deps() {
-  local key dir tmp old pid probe
+  local key dir tmp old pid probe age
   [[ -d "$SERVE_ROOT/node_modules" ]] || return 1
   mkdir -p "$deps_root" || return 1
   # Only a clone on the same volume costs no disk: macOS cp -c copies in full across volumes,
@@ -263,9 +263,12 @@ mirror_deps() {
   touch "$dir"
   # Older mirrors go once nothing has used them for two hours: a deploy that bypasses the
   # queue (a dry run, WALNUT_DEVPROD_FORCE) may still be building from one.
+  # An install a deploy kept (lock-*, keep_install below) stays a day: a quiet night must not
+  # cost the morning's first deploy a fresh install.
   for old in "$deps_root"/*; do
-    [[ "$old" != "$dir" && -d "$old" && "${old##*/}" =~ ^[0-9a-f]{16}$ ]] || continue
-    [[ -n "$(find "$old" -maxdepth 0 -mmin +120 2>/dev/null)" ]] && rm -rf "$old"
+    [[ "$old" != "$dir" && -d "$old" && "${old##*/}" =~ ^(lock-)?[0-9a-f]{16}$ ]] || continue
+    if [[ "${old##*/}" == lock-* ]]; then age=1440; else age=120; fi
+    [[ -n "$(find "$old" -maxdepth 0 -mmin +"$age" 2>/dev/null)" ]] && rm -rf "$old"
   done
   deps_src="$dir"
 }
@@ -279,7 +282,10 @@ fi
 # It prints each dependency the commit declares that the checkout has not
 # installed (a commit that adds one lands before anyone runs bun install here;
 # 2026-11-03: the web type-check then failed on a missing module).
-missing="$(cd "$BUILD" && "${JS_RUN[@]}" "$deps_src/node_modules" "$BUILD/node_modules" "$BUILD" "$SERVE_ROOT" <<'JS'
+link_deps() { # link $1/node_modules (and $1/web) into the clone; prints what the commit declares that it lacks
+  # $2: the tree whose package.json says which patches that install carries (the checkout's; a kept
+  # install was made from the commit's own, so it carries no patch the commit dropped).
+  (cd "$BUILD" && "${JS_RUN[@]}" "$1/node_modules" "$BUILD/node_modules" "$BUILD" "${2:-$SERVE_ROOT}" <<'JS'
 const fs = require('fs')
 const path = require('path')
 const [src, dst, build, checkout] = process.argv.slice(2)
@@ -358,13 +364,83 @@ try { before = JSON.parse(fs.readFileSync(path.join(checkout, 'package.json'), '
 for (const spec of Object.keys(before)) if (!(spec in patched)) out.push(`root unpatched ${nameOf(spec)}`)
 process.stdout.write(out.join('\n'))
 JS
-)"
-if [[ -d "$deps_src/web/node_modules" ]]; then
-  ln -s "$deps_src/web/node_modules" "$BUILD/web/node_modules"
-fi
+  ) || return 1
+  if [[ -d "$1/web/node_modules" ]]; then ln -s "$1/web/node_modules" "$BUILD/web/node_modules"; fi
+}
+missing="$(link_deps "$deps_src")"
 # A dependency the commit needs and the checkout lacks, or one it patches that the checkout
 # installed with an older patch: install the commit's own lockfile into the clone instead of
 # linking, never into the shared checkout.
+#
+# Such an install is kept (keep_install), under the key of what it installed from (lock_key), and
+# the next deploy of a commit that installs the same links it as it links a mirror: one install per
+# change of the lockfiles or patches, never one per deploy. 2026-12-04, the Mac: the checkout's
+# install lagged a patch change, so 29 of 30 deploys installed in their clone, and each install's
+# burst of file writes held every file call of the running server (all 14 of Bun's file threads
+# in open()) from 7 to 40 s after the deploy began: 88% of the day's slow Threads reads (11 to
+# 15 s, the browser's 15 s timeout) and 87% of its held file pools came in those minutes.
+lock_key() { # the commit's install inputs, as a short hash: manifests, lockfiles, patches, bun's config and version
+  local bun_version
+  bun_version="$("${JS_RUN[0]}" --version 2>/dev/null || echo unknown)"
+  (cd "$BUILD" && "${JS_RUN[@]}" "$bun_version" <<'JS'
+const fs = require('fs')
+const path = require('path')
+const crypto = require('crypto')
+const h = crypto.createHash('sha256')
+h.update('bun ' + process.argv[2] + '\n')
+const list = (d) => { try { return fs.readdirSync(d).sort() } catch { return [] } }
+const files = ['package.json', 'bun.lock', 'bunfig.toml', '.npmrc', 'web/package.json', 'web/bun.lock', 'web/bunfig.toml', 'web/.npmrc', 'scripts/postinstall.mjs']
+for (const p of list('packages')) files.push(path.join('packages', p, 'package.json'))
+for (const d of ['patches', 'web/patches']) for (const p of list(d)) files.push(path.join(d, p))
+for (const f of files) {
+  let body = ''
+  try { body = fs.readFileSync(f, 'utf8') } catch { body = '(none)' }
+  h.update(f + '\n' + body.length + '\n' + body + '\n')
+}
+process.stdout.write(h.digest('hex').slice(0, 16))
+JS
+  )
+}
+keep_install() { # move the clone's fresh install to $1 (a rename, never a copy) and link it from there
+  local tmp="$deps_root/.copy.$$"
+  [[ -d "$BUILD/node_modules" && ! -L "$BUILD/node_modules" ]] || return 1
+  mkdir -p "$deps_root" || return 1
+  # A move across volumes would copy the whole install: the very burst this keeps away.
+  [[ "$(dev_of "$deps_root")" == "$(dev_of "$BUILD/node_modules")" ]] || return 1
+  rm -rf "$tmp"; mkdir -p "$tmp/web" || return 1
+  # A step that fails puts the install back where the build reads it.
+  back() { mv "$tmp/node_modules" "$BUILD/node_modules" 2>/dev/null; [[ -d "$tmp/web/node_modules" ]] && mv "$tmp/web/node_modules" "$BUILD/web/node_modules"; rm -rf "$tmp"; return 1; }
+  mv "$BUILD/node_modules" "$tmp/node_modules" || { rm -rf "$tmp"; return 1; }
+  if [[ -d "$BUILD/web/node_modules" && ! -L "$BUILD/web/node_modules" ]]; then
+    mv "$BUILD/web/node_modules" "$tmp/web/node_modules" || { back; return 1; }
+  fi
+  { printf '{"private":true}\n' > "$tmp/package.json" && printf '{"private":true}\n' > "$tmp/web/package.json"; } || { back; return 1; }
+  # One kept before that holds no install (a removal cut short) is not one.
+  if [[ -e "$1" && ! -d "$1/node_modules" ]]; then rm -rf "$1"; fi
+  # Another deploy kept the same install first: its copy serves, and ours goes.
+  if [[ -e "$1" ]]; then rm -rf "$tmp"; else mv "$tmp" "$1" || { back; return 1; }; fi
+  rm -rf "$1/.copy.$$"   # it was kept in between: mv put ours inside it
+  touch "$1"
+}
+kept=""
+if [[ -n "$missing" && "${WALNUT_DEPLOY_DEPS_MIRROR:-1}" != 0 ]] && key="$(lock_key)" && [[ "$key" =~ ^[0-9a-f]{16}$ ]]; then
+  kept="$deps_root/lock-$key"
+  if [[ -d "$kept/node_modules" ]]; then
+    rm -rf "$BUILD/node_modules"; rm -f "$BUILD/web/node_modules"
+    again="$(link_deps "$kept" "$kept")" || again="unreadable"
+    if [[ -z "$again" ]]; then
+      echo "Linking the install kept for this commit's lockfile and patches: $kept"
+      touch "$kept"
+      missing=""
+    else
+      # Not what it was kept as (cut short, or a patch check the key does not cover): it goes, and
+      # the fresh install below is kept in its place.
+      echo "The install kept at $kept fails the check ($(echo "$again" | tr '\n' ' ')); it goes, and the commit's lockfile is installed afresh."
+      rm -rf "$BUILD/node_modules"; rm -f "$BUILD/web/node_modules"; rm -rf "$kept"
+      missing="$(link_deps "$deps_src")"
+    fi
+  fi
+fi
 if [[ -n "$missing" ]]; then
   echo "The checkout's node_modules lacks what this commit declares ($(echo "$missing" | tr '\n' ' ')); installing the commit's lockfile in the clone."
   bun_bin="${JS_RUN[0]}"
@@ -373,6 +449,14 @@ if [[ -n "$missing" ]]; then
     # The root install's postinstall installs web/ too (scripts/postinstall.mjs).
     rm -rf "$BUILD/node_modules"
     (cd "$BUILD" && "$bun_bin" install --frozen-lockfile)
+    if [[ -n "$kept" ]] && keep_install "$kept"; then
+      rm -f "$BUILD/web/node_modules"
+      linked="$(link_deps "$kept" "$kept")" || { echo "The install kept at $kept could not be linked; the deploy stops." >&2; exit 1; }
+      echo "Kept this install for the next deploy of the same lockfile and patches: $kept${linked:+ (it still lacks: $(echo "$linked" | tr '\n' ' '))}"
+    elif [[ -n "$kept" && ! -d "$BUILD/node_modules" ]]; then
+      echo "The install could not be kept or put back; the deploy stops." >&2
+      exit 1
+    fi
   elif [[ -f "$BUILD/web/package.json" ]]; then
     (cd "$BUILD/web" && "$bun_bin" install --frozen-lockfile)
   fi

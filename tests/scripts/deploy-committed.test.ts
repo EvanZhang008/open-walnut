@@ -382,6 +382,134 @@ out="$(cd "$here" && bun -e "console.log(require('leftpad'))" 2>&1)"; rc=$?
     expect(fs.readFileSync(path.join(f.repo, 'node_modules', 'leftpad', 'index.js'), 'utf-8')).toBe('base\ntail\n')
   })
 
+  /** The stand-in install as bun lays a patched leftpad out: the commit's patch applied. */
+  const installsPatched = (bun: string, bin: string) => {
+    const runStdin = process.versions.bun ? `"${process.execPath}" run -` : `"${process.execPath}" -`
+    fs.writeFileSync(bun, [
+      '#!/bin/sh',
+      `printf '%s|%s\\n' "$(pwd -P)" "$*" >> "${bin}/bun.args"`,
+      'if [ "$1" = run ] && [ "$2" = - ]; then shift 2; exec ' + runStdin + ' "$@"; fi',
+      'if [ "$1" = install ]; then mkdir -p node_modules/leftpad node_modules/@acme/other web/node_modules; printf \'{"name":"leftpad"}\' > node_modules/leftpad/package.json; printf \'base\\npatched line two\\ntail\\n\' > node_modules/leftpad/index.js; ln -s ../../packages/lib node_modules/@acme/lib; exit 0; fi',
+      'exit 9',
+    ].join('\n') + '\n', { mode: 0o755 })
+  }
+
+  // 2026-12-04, the Mac: the checkout's install lagged a patch change, so 29 of 30 deploys installed
+  // in their clone, and each install's burst of file writes held every file call of the running
+  // server for up to 40 s (88% of the day's slow Threads reads came in those minutes). The install
+  // is kept under the key of what it installed from, and a deploy of the same inputs links it.
+  it('installs once per lockfile and patches: the next deploy of the same install links the one the first kept', () => {
+    const { f, bun, bin } = patchedFixture('base\ntail\n')
+    installsPatched(bun, bin)
+    const env = { WALNUT_DEVPROD_DRY_RUN: '1', WALNUT_BUN: bun, WALNUT_DEPLOY_DEPS_MIRROR: '1' }
+    const installs = () => fs.readFileSync(path.join(bin, 'bun.args'), 'utf-8').trim().split('\n').filter((c) => c.endsWith('|install --frozen-lockfile'))
+    const deps = fs.realpathSync(path.join(f.tmp, '..')) + '/deps'
+    const kept = () => (fs.existsSync(deps) ? fs.readdirSync(deps).filter((n) => /^lock-[0-9a-f]{16}$/.test(n)) : [])
+    const first = run(f, env)
+    expect(first.status, first.stderr).toBe(0)
+    expect(first.stdout).toContain('root patched leftpad')
+    expect(installs()).toHaveLength(1)
+    expect(kept()).toHaveLength(1)
+    const lock = path.join(deps, kept()[0])
+    expect(first.stdout).toContain(`Kept this install for the next deploy of the same lockfile and patches: ${lock}`)
+    // The build reads the kept install through links, its own workspace package as committed.
+    expect(first.report!.dep).toBe(path.join(lock, 'node_modules', 'leftpad'))
+    expect(first.report!.web_dep).toBe(path.join(lock, 'web', 'node_modules'))
+    expect(first.report!.ws_file).toBe('committed lib')
+    // A second and a third deploy of the same inputs install nothing.
+    for (let i = 0; i < 2; i++) {
+      const again = run(f, env)
+      expect(again.status, again.stderr).toBe(0)
+      expect(again.stdout).toContain(`Linking the install kept for this commit's lockfile and patches: ${lock}`)
+      expect(again.stdout).not.toContain('installing the commit\'s lockfile')
+      expect(again.report!.dep).toBe(path.join(lock, 'node_modules', 'leftpad'))
+      expect(again.report!.ws_file).toBe('committed lib')
+    }
+    expect(installs()).toHaveLength(1)
+    // The shared checkout's install is left as it was.
+    expect(fs.readFileSync(path.join(f.repo, 'node_modules', 'leftpad', 'index.js'), 'utf-8')).toBe('base\ntail\n')
+    // A commit that changes the patch installs again, under a key of its own.
+    fs.appendFileSync(path.join(f.repo, 'patches', 'leftpad@1.0.0.patch'), '\n')
+    git(f.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', 'patch again', '--', 'patches')
+    const changed = run(f, env)
+    expect(changed.status, changed.stderr).toBe(0)
+    expect(installs()).toHaveLength(2)
+    expect(kept()).toHaveLength(2)
+  })
+
+  it('a kept install that no longer passes the patch check is not linked: the deploy installs afresh', () => {
+    const { f, bun, bin } = patchedFixture('base\ntail\n')
+    installsPatched(bun, bin)
+    const env = { WALNUT_DEVPROD_DRY_RUN: '1', WALNUT_BUN: bun, WALNUT_DEPLOY_DEPS_MIRROR: '1' }
+    expect(run(f, env).status).toBe(0)
+    const deps = fs.realpathSync(path.join(f.tmp, '..')) + '/deps'
+    const [lock] = fs.readdirSync(deps).filter((n) => n.startsWith('lock-'))
+    // Its leftpad as an older patch left it.
+    fs.writeFileSync(path.join(deps, lock, 'node_modules', 'leftpad', 'index.js'), 'base\ntail\n')
+    const r = run(f, env)
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stdout).not.toContain('Linking the install kept')
+    expect(r.stdout).toContain(`The install kept at ${path.join(deps, lock)} fails the check`)
+    expect(r.stdout).toContain('installing the commit\'s lockfile in the clone')
+    expect(fs.readFileSync(path.join(bin, 'bun.args'), 'utf-8').trim().split('\n').filter((c) => c.endsWith('|install --frozen-lockfile'))).toHaveLength(2)
+    // The build reads the fresh install, kept in the old one's place, never the old one.
+    expect(r.stdout).not.toContain('still lacks')
+    expect(fs.readFileSync(path.join(r.report!.dep, 'index.js'), 'utf-8')).toBe('base\npatched line two\ntail\n')
+    expect(fs.readdirSync(deps).filter((n) => n.startsWith('lock-'))).toEqual([lock])
+    // And the next deploy links it.
+    const next = run(f, env)
+    expect(next.stdout).toContain('Linking the install kept')
+  })
+
+  it('a kept install whose removal was cut short (no node_modules) is replaced, never linked', () => {
+    const { f, bun, bin } = patchedFixture('base\ntail\n')
+    installsPatched(bun, bin)
+    const env = { WALNUT_DEVPROD_DRY_RUN: '1', WALNUT_BUN: bun, WALNUT_DEPLOY_DEPS_MIRROR: '1' }
+    expect(run(f, env).status).toBe(0)
+    const deps = fs.realpathSync(path.join(f.tmp, '..')) + '/deps'
+    const [lock] = fs.readdirSync(deps).filter((n) => n.startsWith('lock-'))
+    fs.rmSync(path.join(deps, lock, 'node_modules'), { recursive: true })
+    const r = run(f, env)
+    expect(r.status, r.stderr).toBe(0)
+    expect(fs.readFileSync(path.join(r.report!.dep, 'index.js'), 'utf-8')).toBe('base\npatched line two\ntail\n')
+    expect(fs.existsSync(path.join(deps, lock, 'node_modules', 'leftpad'))).toBe(true)
+    expect(run(f, env).stdout).toContain('Linking the install kept')
+  })
+
+  it('a commit that dropped a patch the checkout installed reuses its kept install too', () => {
+    const { f, bun, bin } = patchedFixture('base\npatched line two\ntail\n', { unpatchCommit: true })
+    installsPatched(bun, bin)
+    const env = { WALNUT_DEVPROD_DRY_RUN: '1', WALNUT_BUN: bun, WALNUT_DEPLOY_DEPS_MIRROR: '1' }
+    const first = run(f, env)
+    expect(first.stdout).toContain('root unpatched leftpad')
+    const again = run(f, env)
+    expect(again.status, again.stderr).toBe(0)
+    expect(again.stdout).toContain('Linking the install kept')
+    expect(fs.readFileSync(path.join(bin, 'bun.args'), 'utf-8').trim().split('\n').filter((c) => c.endsWith('|install --frozen-lockfile'))).toHaveLength(1)
+  })
+
+  it('the kept install\'s key covers the web app\'s patches and bun\'s own config', () => {
+    const { f, bun, bin } = patchedFixture('base\ntail\n')
+    installsPatched(bun, bin)
+    const env = { WALNUT_DEVPROD_DRY_RUN: '1', WALNUT_BUN: bun, WALNUT_DEPLOY_DEPS_MIRROR: '1' }
+    const deps = fs.realpathSync(path.join(f.tmp, '..')) + '/deps'
+    const kept = () => fs.readdirSync(deps).filter((n) => n.startsWith('lock-')).length
+    expect(run(f, env).status).toBe(0)
+    expect(kept()).toBe(1)
+    const commit = (file: string, body: string) => {
+      fs.mkdirSync(path.dirname(path.join(f.repo, file)), { recursive: true })
+      fs.writeFileSync(path.join(f.repo, file), body)
+      git(f.repo, 'add', '--', file)
+      git(f.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '-m', file, '--', file)
+    }
+    commit('web/patches/react@1.0.0.patch', 'a web patch\n')
+    expect(run(f, env).status).toBe(0)
+    expect(kept()).toBe(2)
+    commit('bunfig.toml', '[install]\nlinker = "hoisted"\n')
+    expect(run(f, env).status).toBe(0)
+    expect(kept()).toBe(3)
+  })
+
   it('links, and installs nothing, when the checkout installed the commit\'s patch', () => {
     const { f, bun, bin } = patchedFixture('base\npatched line two\ntail\n')
     const r = run(f, { WALNUT_DEVPROD_DRY_RUN: '1', WALNUT_BUN: bun })
@@ -407,12 +535,14 @@ out="$(cd "$here" && bun -e "console.log(require('leftpad'))" 2>&1)"; rc=$?
 
   // The Mac runs /bin/bash 3.2, which pairs single quotes inside a heredoc within $(...),
   // even a quoted one: one apostrophe in a comment there failed every deploy, while Linux
-  // bash 5 (and these tests) parsed it.
+  // bash 5 (and these tests) parsed it. A heredoc in a function body is parsed with the function,
+  // outside any $(...), even when the function runs as $(fn): deps_key holds an apostrophe and
+  // deploys every day on the Mac. The snippets the deploy reads through $(...) live in such functions.
   it('every heredoc inside $(...) holds an even number of single quotes, for bash 3.2', () => {
     const text = fs.readFileSync(WRAPPER, 'utf-8')
     const blocks = [...text.matchAll(/\$\([^\n]*<<'(\w+)'\n([\s\S]*?)\n\1\n/g)].map((m) => m[2])
-    expect(blocks.length).toBeGreaterThan(0)
     for (const b of blocks) expect((b.match(/'/g) ?? []).length % 2, b.slice(0, 120)).toBe(0)
+    for (const fn of ['deps_key', 'link_deps', 'lock_key']) expect(text).toMatch(new RegExp(`^${fn}\\(\\) \\{.*(?:\\n(?!\\}).*)*?<<'JS'$`, 'm'))
   })
 
   it('links, and installs nothing, when the checkout has every dependency the commit declares', () => {
