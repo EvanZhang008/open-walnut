@@ -67,14 +67,15 @@ describe('the tools a session called, read back after a compaction', () => {
     expect((await collectOpenItems(sid, Date.now())).text).not.toContain('ToolSearch');
   });
 
-  it('a lead whose restatement is cut still reads the line, after its core instructions', async () => {
+  it('a lead whose restatement is cut still reads the line, right before its core instructions', async () => {
     const { sid, task } = await session('lead');
     await changeNodeMemory(task.id, () => ({ text: Array.from({ length: 300 }, (_, i) => `- line ${i}: a tracking note about one of the teams, long enough to matter.`).join('\n'), at: new Date().toISOString() }));
     noteMcpToolCall(sid, 'task_send');
     const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
     expect(hook.text.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
-    expect(hook.text.startsWith('Restated after the compaction')).toBe(true);
-    expect(hook.text).toContain('select:mcp__walnut__task_send');
+    // The line first (it is short), then the role's rules: a cut takes the end, never either.
+    expect(hook.text.startsWith('Tools:')).toBe(true);
+    expect(hook.text.indexOf('Restated after the compaction')).toBeGreaterThan(hook.text.indexOf('select:mcp__walnut__task_send'));
   });
 
   it('a `full` read and a completed task get no line: an engine with no ToolSearch reads `full` too', async () => {
