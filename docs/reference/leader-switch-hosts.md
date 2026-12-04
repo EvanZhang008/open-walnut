@@ -310,7 +310,8 @@ the plan only when it is of the same check (`checkId`).
   machine as the one that led before).
 - **Needs attention**: the sessions the check found ending, with why, a plugin that is on but not running here (it
   waits on its settings or on a plugin it needs, or it failed: "The IMAP Mail plugin is not running on this Mac: it
-  needs the Mail plugin, which is not running here."), and "An agent that cannot move keeps working on this Mac."
+  needs the Mail plugin, which is not running here."; one the person turned off, or a built-in waiting for settings
+  nobody gave it, is left out), and "An agent that cannot move keeps working on this Mac."
 
 ### While it runs: how long Walnut has been down
 

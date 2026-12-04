@@ -10,13 +10,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const h = vi.hoisted(() => ({ sessions: [] as unknown[], pluginReads: 0, config: { plugins: { 'turned-off': { enabled: false } } } as Record<string, unknown> }))
+const h = vi.hoisted(() => ({ sessions: [] as unknown[], pluginReads: 0, config: { plugins: { 'turned-off': { enabled: false }, 'set-up': { enabled: true } } } as Record<string, unknown> }))
 vi.mock('../../../../src/core/session-tracker.js', () => ({
   sessionStoreView: async () => h.sessions,
   listSessions: async () => { throw new Error('the plan reads the store view, never a copy of the whole store') },
 }))
 vi.mock('../../../../src/core/integration-loader.js', () => ({
-  getPluginLifecycleRecords: () => { h.pluginReads++; return [{ id: 'mail', name: 'Mail', state: 'active' }, { id: 'off', name: 'Off', state: 'disabled' }, { id: 'ui', name: 'UI only', state: 'active' }, { id: 'found', name: 'Found', state: 'discovered' }, { id: 'imap', name: 'IMAP Mail', state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'inactive', note: '"mail" is installed but not active' }] }, { id: 'turned-off', name: 'Turned off', state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'inactive', note: '' }] }] },
+  getPluginLifecycleRecords: () => { h.pluginReads++; return [{ id: 'mail', name: 'Mail', state: 'active' }, { id: 'off', name: 'Off', state: 'disabled' }, { id: 'ui', name: 'UI only', state: 'active' }, { id: 'found', name: 'Found', state: 'discovered' }, { id: 'imap', name: 'IMAP Mail', state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'inactive', note: '"mail" is installed but not active' }] }, { id: 'turned-off', name: 'Turned off', state: 'needs-dependency', missingDependencies: [{ id: 'mail', reason: 'inactive', note: '' }] }, { id: 'never', name: 'Never set up', state: 'needs-config', missingConfig: ['base_url'] }, { id: 'set-up', name: 'Set up', state: 'needs-config', missingConfig: ['token'] }] },
   pluginRunsOnFacts: (_r: unknown, id: string) => (id === 'ui' ? { hasBackend: false, hasJobs: false, requires: [], movesBackend: false } : { hasBackend: true, hasJobs: false, requires: [], movesBackend: true }),
   pluginBackendPlaceable: () => true,
 }))
@@ -72,8 +72,9 @@ describe('switchedOf', () => {
       sessions: { moved: 1, ended: [{ title: 'Scratch', why: 'its folder is outside the data folder' }] },
       agents: { moved: 1, of: 1, waiting: 0, stayed: [] },
       // On but not running here (a plugin it needs is held): Needs attention, with why; off ones are left out, also one
-      // the person turned off whose dependency is missing (the loader says needs-dependency before it reads the switch).
-      plugins: [{ id: 'imap', name: 'IMAP Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' }, { id: 'mail', name: 'Mail', group: 'moves', host: null }],
+      // the person turned off whose dependency is missing (the loader says needs-dependency before it reads the switch),
+      // and a built-in waiting for settings nobody gave it (never set up); one the person turned on that lacks one is listed.
+      plugins: [{ id: 'imap', name: 'IMAP Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' }, { id: 'mail', name: 'Mail', group: 'moves', host: null }, { id: 'set-up', name: 'Set up', group: 'attention', host: null, why: 'it needs its settings: token' }],
       copyBack: { host: 'home-mac', state: 'waits', unreachable: true },
     })
   })
@@ -115,7 +116,7 @@ describe('switchPlanOf', () => {
     expect(await switchPlanOf({ home, check: check({ finishedAt: undefined }), experiment: off, now: NOW })).toBeNull()
     expect(h.pluginReads).toBe(0)
     const plan = await switchPlanOf({ home, check: check(), experiment: off, now: NOW })
-    expect(plan).toEqual({ host: 'cloud-box', checkId: 'c1', plugins: [{ id: 'imap', name: 'IMAP Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' }, { id: 'mail', name: 'Mail', group: 'moves', host: null }], sessions: { hosts: [], here: 0 } })
+    expect(plan).toEqual({ host: 'cloud-box', checkId: 'c1', plugins: [{ id: 'imap', name: 'IMAP Mail', group: 'attention', host: null, why: 'it needs the Mail plugin, which is not running here' }, { id: 'mail', name: 'Mail', group: 'moves', host: null }, { id: 'set-up', name: 'Set up', group: 'attention', host: null, why: 'it needs its settings: token' }], sessions: { hosts: [], here: 0 } })
     await switchPlanOf({ home, check: check(), experiment: off, now: NOW + 30_000 })
     expect(h.pluginReads).toBe(1)
     await switchPlanOf({ home, check: check({ id: 'c2' }), experiment: off, now: NOW + 30_000 })

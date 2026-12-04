@@ -56,11 +56,14 @@ async function pluginsNow(): Promise<PluginNow[]> {
   const out: PluginNow[] = []
   const records = loader.getPluginLifecycleRecords(registry)
   // The loader checks a plugin's dependencies and platform before its switch: one the person turned off reads as off.
-  const off = new Set(Object.entries((await getConfig()).plugins ?? {}).filter(([, v]) => (v as { enabled?: unknown } | undefined)?.enabled === false).map(([id]) => id))
+  // A built-in waiting for settings nobody gave it was never set up: it counts only once the person turned it on.
+  const configured = Object.entries((await getConfig()).plugins ?? {}) as Array<[string, { enabled?: unknown } | undefined]>
+  const off = new Set(configured.filter(([, v]) => v?.enabled === false).map(([id]) => id))
+  const turnedOn = new Set(configured.filter(([, v]) => v?.enabled === true).map(([id]) => id))
   const names = (id: string) => records.find((x) => x.id === id)?.name ?? id
   for (const r of records) {
     const on = r.state === 'active' || r.state === 'activating' || !!r.heldElsewhere
-    if (!on && (off.has(r.id) || !PLUGIN_DOWN_STATES.has(r.state))) continue
+    if (!on && (off.has(r.id) || !PLUGIN_DOWN_STATES.has(r.state) || (r.state === 'needs-config' && !turnedOn.has(r.id)))) continue
     const facts = loader.pluginRunsOnFacts(registry, r.id)
     if (!facts?.hasBackend) continue
     const where = await places.whereBackendRuns(r.id)
