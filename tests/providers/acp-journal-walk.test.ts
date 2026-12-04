@@ -16,7 +16,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { createAcpDaemon } from '../../src/providers/acp-daemon.js'
 import { STOP_SCRIPT, processStart, registerRun } from '../../src/providers/detached-registry.js'
 import {
-  META_ONLY, appendJournalLines, journalOpenState, journalOpenStateSync, readJournal, walkJournal, walkJournalSync,
+  AcpJournal, META_ONLY, appendJournalLines, journalOpenState, journalOpenStateSync, readJournal, walkJournal, walkJournalSync,
 } from '../../src/providers/acp-worker/journal.js'
 
 let tmpDir = ''
@@ -37,9 +37,9 @@ afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true })
 })
 
-function daemon() {
+function daemon(repairWaitMs?: number) {
   return createAcpDaemon<{ open: boolean }>({
-    streamsDir, daemonDir, sendEvent: () => {}, isWsOpen: () => true, log: () => {},
+    streamsDir, daemonDir, sendEvent: () => {}, isWsOpen: () => true, log: () => {}, repairWaitMs,
     setIntervalFn: (() => 0) as unknown as typeof setInterval,
   })
 }
@@ -169,12 +169,12 @@ describe('walkJournal matches the walks it replaced', () => {
 })
 
 /** A journal of several MB, about 1% of its lines lifecycle facts, with a turn left open. */
-function bigJournal(file: string): { metaLines: number } {
+function bigJournal(file: string, count = 6_000): { metaLines: number } {
   const lines: string[] = []
   let metaLines = 0
-  for (let i = 0; i < 6_000; i++) {
+  for (let i = 0; i < count; i++) {
     if (i % 100 === 0) {
-      lines.push(meta(i, { type: i === 5_900 ? 'turn-started' : 'session-loaded', commandId: 'big-open-turn' }))
+      lines.push(meta(i, { type: i === count - 100 ? 'turn-started' : 'session-loaded', commandId: 'big-open-turn' }))
       metaLines++
     } else lines.push(frame(i, 900))
   }
@@ -200,7 +200,12 @@ describe('the daemon startup repair walks journals cheaply', () => {
     settled = true
 
     // The pid file read is the small constant; frame lines never reach JSON.parse.
-    expect(parse.mock.calls.length).toBeLessThanOrEqual(metaLines + 5)
+    // By what it parsed: never a frame line, each lifecycle line once (other parses in the process
+    // are not the walk's, so the total only has a loose budget).
+    const texts = parse.mock.calls.map(([t]) => (typeof t === 'string' ? t : ''))
+    expect(texts.filter((t) => t.startsWith('{"kind":"acp",'))).toEqual([])
+    expect(texts.filter((t) => t.startsWith('{"kind":"meta",')).length).toBe(metaLines)
+    expect(parse.mock.calls.length).toBeLessThanOrEqual(metaLines + 50)
     // Only the repair's one-byte look at the tail (appendJournalLines) reads with a sync call.
     expect(readSync.mock.calls.map((c) => c[3])).toEqual([1])
     expect(readFileSync.mock.calls.filter(([p]) => String(p).endsWith('.acp.jsonl'))).toEqual([])
@@ -255,13 +260,32 @@ describe('the daemon startup repair walks journals cheaply', () => {
     expect(fs.readFileSync(file, 'utf8').endsWith('{"e":5}\n')).toBe(true)
   })
 
+  it("the worker's own writer ends a torn tail once, so its first record is read and a later repair sees its turn", () => {
+    const file = path.join(streamsDir, 'sid-worker.acp.jsonl')
+    const before = meta(1, { type: 'session-loaded' }) + '\n' + '{"kind":"acp","ts":2,"source":"provider-replay","fr' // killed mid replay frame
+    fs.writeFileSync(file, before)
+    const journal = new AcpJournal(file)
+    expect(journal.offset).toBe(before.length + 1)
+    journal.appendMeta({ type: 'turn-started', commandId: 'after-torn' } as never)
+    journal.close()
+    expect(fs.readFileSync(file, 'utf8').slice(0, before.length + 1)).toBe(before + '\n')
+    expect(readJournal(file).records.map((r) => (r.record as { event?: { type?: string } }).event?.type)).toEqual(['session-loaded', 'turn-started'])
+    expect(journalOpenStateSync(file).activeCommandId).toBe('after-torn')
+    // A whole tail is left as it is; a second open adds nothing.
+    const size = fs.statSync(file).size
+    new AcpJournal(file).close()
+    expect(fs.statSync(file).size).toBe(size)
+  })
+
   it("the launcher's stop script also ends a torn line file before its line", async () => {
     const regDir = path.join(tmpDir, 'detached')
-    const lineFiles = { torn: path.join(tmpDir, 'torn.acp.jsonl'), whole: path.join(tmpDir, 'whole.acp.jsonl') }
+    const lineFiles = { torn: path.join(tmpDir, 'torn.acp.jsonl'), whole: path.join(tmpDir, 'whole.acp.jsonl'), zeros: path.join(tmpDir, 'zeros.acp.jsonl') }
     fs.writeFileSync(lineFiles.torn, meta(1, { type: 'turn-started', commandId: 's1' }) + '\n{"kind":"acp","ts":2,"fr')
     fs.writeFileSync(lineFiles.whole, meta(1, { type: 'turn-started', commandId: 's2' }) + '\n')
+    // A tail of zero bytes (a write the disk never finished): torn too, though a shell reads NUL as nothing.
+    fs.writeFileSync(lineFiles.zeros, meta(1, { type: 'turn-started', commandId: 's3' }) + '\n\0\0\0')
     const line = (id: string) => meta(9, { type: 'turn-interrupted', reason: 'rollback', commandId: id })
-    for (const [id, lineFile, commandId] of [['sid-torn', lineFiles.torn, 's1'], ['sid-whole', lineFiles.whole, 's2']] as const) {
+    for (const [id, lineFile, commandId] of [['sid-torn', lineFiles.torn, 's1'], ['sid-whole', lineFiles.whole, 's2'], ['sid-zeros', lineFiles.zeros, 's3']] as const) {
       const child = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' })
       children.push(child)
       await registerRun(regDir, { kind: 'acp', id, pid: child.pid!, pgid: child.pid!, lstart: (await processStart(child.pid!))!, lineFile, line: line(commandId) })
@@ -273,8 +297,26 @@ describe('the daemon startup repair walks journals cheaply', () => {
     expect(r.stdout).toContain('stopped acp sid-whole')
     expect(fs.readFileSync(lineFiles.torn, 'utf8')).toBe(meta(1, { type: 'turn-started', commandId: 's1' }) + '\n{"kind":"acp","ts":2,"fr\n' + line('s1') + '\n')
     expect(fs.readFileSync(lineFiles.whole, 'utf8')).toBe(meta(1, { type: 'turn-started', commandId: 's2' }) + '\n' + line('s2') + '\n')
+    expect(fs.readFileSync(lineFiles.zeros, 'utf8')).toBe(meta(1, { type: 'turn-started', commandId: 's3' }) + '\n\0\0\0\n' + line('s3') + '\n')
     expect(journalOpenStateSync(lineFiles.torn).activeCommandId).toBeNull()
+    expect(journalOpenStateSync(lineFiles.zeros).activeCommandId).toBeNull()
   }, 30_000)
+
+  it('a start or op waits for its journal repair only so long, then is told to try again', async () => {
+    const file = path.join(streamsDir, 'sid-slow.acp.jsonl')
+    bigJournal(file, 20_000)
+    const acp = daemon(1)
+    const repair = acp.startupRepair()
+    const [refused, start] = await Promise.all([
+      acp.acpOp('sid-slow', 'getState'),
+      acp.acpStart({ open: true }, { sid: 'sid-slow', cwd: tmpDir, workerCmd: ['false'], adapterCmd: ['false'] } as never),
+    ])
+    expect(refused).toMatchObject({ ok: false, error: { kind: 'worker_adopting' } })
+    expect(start).toMatchObject({ ok: false, errorKind: 'worker_adopting' })
+    await repair
+    expect(fs.readFileSync(file, 'utf8')).toContain('"turn-interrupted"')
+    expect(await acp.acpOp('sid-slow', 'getState')).toMatchObject({ ok: false, error: { kind: 'no_worker' } })
+  })
 
   it('an op for a session waits for its journal repair (no caller sees it half repaired)', async () => {
     const file = path.join(streamsDir, 'sid-gated.acp.jsonl')

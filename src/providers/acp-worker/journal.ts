@@ -27,9 +27,15 @@ export class AcpJournal {
     const parent = path.dirname(filePath)
     fs.mkdirSync(parent, { recursive: true, mode: 0o700 })
     fs.chmodSync(parent, 0o700)
-    this.fd = fs.openSync(filePath, 'a', 0o600)
+    this.fd = fs.openSync(filePath, 'a+', 0o600)
     fs.fchmodSync(this.fd, 0o600)
     this._offset = fs.fstatSync(this.fd).size
+    // A worker killed mid-write left the last line cut: end it once, so this worker's first record
+    // is a line of its own (appendJournalLines says what the torn half becomes).
+    if (endsTorn(this.fd, this._offset)) {
+      fs.writeSync(this.fd, '\n')
+      this._offset += 1
+    }
   }
 
   /** Byte offset after the last committed record. */
@@ -76,9 +82,10 @@ export interface JournalReadOptions {
 }
 
 /**
- * The first bytes of every `{kind:'acp'}` record: each writer serializes the record with
- * JSON.stringify and `kind` as its first key (AcpJournal.append here, the daemon's repair lines
- * in acp-daemon.ts), so a frame line starts with exactly these bytes and a meta line never does.
+ * The first bytes of every `{kind:'acp'}` record: its only writer (AcpJournal.append here)
+ * serializes the record with JSON.stringify and `kind` as its first key, as every meta writer
+ * does too (AcpJournal.appendMeta, the daemon's repair and abort lines, the stop script's line),
+ * so a frame line starts with exactly these bytes and a meta line never does.
  * A caller that reads meta facts only skips them; any line of another shape is still parsed.
  */
 export const ACP_FRAME_LINE_PREFIX: Uint8Array = Buffer.from('{"kind":"acp",')
@@ -115,16 +122,18 @@ export function appendJournalLines(filePath: string, lines: readonly string[]): 
   if (lines.length === 0) return
   const fd = fs.openSync(filePath, 'a+', 0o600)
   try {
-    const size = fs.fstatSync(fd).size
-    let torn = false
-    if (size > 0) {
-      const last = Buffer.alloc(1)
-      torn = fs.readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a
-    }
+    const torn = endsTorn(fd, fs.fstatSync(fd).size)
     fs.writeSync(fd, (torn ? '\n' : '') + lines.join('\n') + '\n')
   } finally {
     fs.closeSync(fd)
   }
+}
+
+/** The file (open for reading, `size` bytes) does not end with a newline: one byte read. */
+function endsTorn(fd: number, size: number): boolean {
+  if (size <= 0) return false
+  const last = Buffer.alloc(1)
+  return fs.readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a
 }
 
 // ── The one journal walker ──

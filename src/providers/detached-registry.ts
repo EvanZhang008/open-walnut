@@ -196,7 +196,10 @@ for f in "$dir"/*.run; do
     esac
     # A line file its writer left torn (killed mid-write) gets its newline first, so the line is one of its own.
     if [ -n "$line_file" ] && [ -n "$line" ]; then
-      [ -s "$line_file" ] && [ -n "$(PATH=/bin:/usr/bin tail -c 1 "$line_file")" ] && printf '\\n' >> "$line_file"
+      # The last byte in hex: a command substitution would drop a NUL (a zero-filled tail) and read it as whole.
+      if [ -s "$line_file" ]; then
+        case $(PATH=/bin:/usr/bin tail -c 1 "$line_file" | PATH=/bin:/usr/bin od -An -tx1) in *0a*) ;; *) printf '\\n' >> "$line_file" ;; esac
+      fi
       printf '%s\\n' "$line" >> "$line_file"
     fi
     echo "stopped $kind $id $pid"

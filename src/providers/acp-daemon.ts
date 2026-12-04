@@ -61,6 +61,8 @@ const STRICT_STOP_BUDGET_MS = 25_000
 /** What a strict stop keeps in hand before it asks ps about a group (two ps calls of 5 s at most). */
 const STRICT_PS_STEP_MS = 10_500
 const KILL_GRACE_MS = 750
+/** A start or op waits this long for its journal's startup repair, then is told to try again. */
+const REPAIR_WAIT_MS = 15_000
 /** A frame line's first characters (ACP_FRAME_LINE_PREFIX): never a lifecycle fact. */
 const FRAME_LINE_TEXT = Buffer.from(ACP_FRAME_LINE_PREFIX).toString('utf8')
 type RepairReason = 'daemon-restart' | 'worker-crash' | 'rollback'
@@ -144,6 +146,8 @@ export interface AcpDaemonDeps<W> {
   idleKillMs?: number
   cancelRpcTimeoutMs?: number
   abortWaitMs?: number
+  /** How long a start or op waits for its journal's startup repair before it is refused (worker_adopting). */
+  repairWaitMs?: number
   killGraceMs?: number
   setIntervalFn?: typeof setInterval
   /** A worker's turn ended (the session budget prices it at once). */
@@ -278,7 +282,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   // Workers still being adopted at startup: a start, an op or a subscribe for one waits for it.
   const adopting = new Map<string, Promise<void>>()
   // Journals startupRepair is still closing: a start, an op or a subscribe for one waits for it too.
-  const repairing = new Map<string, Promise<void>>()
+  // Each runs once, in turn from startupRepair, or at once for the session a caller asks about.
+  const repairing = new Map<string, { journalPath: string; run?: Promise<void> }>()
+  const repairWaitMs = deps.repairWaitMs ?? REPAIR_WAIT_MS
   let stopScriptPut = false
   // Rows of surviving workers not settled yet (being adopted, or ps could not say): kept in the pid file.
   const keptRows = new Map<string, Exclude<PidRow, number>>()
@@ -591,13 +597,21 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   }
 
   /**
+   * A start, op or subscribe waits first for its journal's startup repair (false past repairWaitMs,
+   * so the caller is refused as worker_adopting and asks again, never held without end).
    * A start, op or subscribe for a worker still being adopted waits for it. One whose adoption was
    * left open (ps gave no answer) is tried again now; while it stays open the caller is refused
    * (`worker_adopting`), never given a second worker on the same session.
    */
   async function adopted(sid: string): Promise<boolean> {
-    const r = repairing.get(sid)
-    if (r) await r
+    const repair = repairOf(sid)
+    if (repair) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const late = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), repairWaitMs); timer.unref?.() })
+      const done = await Promise.race([repair.then(() => true as const), late])
+      clearTimeout(timer)
+      if (!done) return false
+    }
     const a = adopting.get(sid)
     if (a) await a
     const row = keptRows.get(sid)
@@ -607,7 +621,16 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     await adopting.get(sid)
     return !keptRows.has(sid) || workers.has(sid)
   }
-  const adoptingRefusal = (sid: string) => ({ ok: false as const, errorKind: 'worker_adopting', error: `the ACP worker for ${sid} outlived its daemon and could not be checked yet; try again shortly` })
+  const adoptingRefusal = (sid: string) => ({ ok: false as const, errorKind: 'worker_adopting', error: `the ACP session ${sid} is still being recovered after a daemon restart (its surviving worker checked, or its journal closed); try again shortly` })
+
+  /** The startup repair of `sid`'s journal, started now if its turn has not come yet; none once done. */
+  function repairOf(sid: string): Promise<void> | undefined {
+    const r = repairing.get(sid)
+    if (!r) return undefined
+    r.run ??= repairJournalTailAsync(r.journalPath, 'daemon-restart').catch(() => {})
+      .finally(() => { if (repairing.get(sid) === r) repairing.delete(sid) })
+    return r.run
+  }
 
   async function listedStart(sid: string): Promise<string | null> {
     try { return /^lstart=(.*)$/m.exec(await fs.promises.readFile(registryFile(registryDir, 'acp', sid), 'utf8'))?.[1] ?? null } catch { return null }
@@ -1431,20 +1454,21 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     persistPids()
 
     // Journal repair for every ACP session on this host (but the surviving workers'): one journal at
-    // a time off the event loop (a host holds 150 MB of them); a start, op or subscribe of a session
-    // waits for its own journal's repair (adopted), so none sees or writes the journal before it.
+    // a time off the event loop (a host holds 150 MB of them). A start or op of a session first has
+    // its own journal repaired (adopted: at once if its turn has not come, refused as
+    // worker_adopting past repairWaitMs), so no worker writes the journal before it; a subscribe
+    // waits the same way, then finds no worker. Not held: the server's history route reads journal
+    // files directly, so in this window it may fold one before its repair lands (its fold cache
+    // takes the repair in on the next read).
     const surviving = new Set(survivors.map(([sid]) => sid))
     let files: string[] = []
     try { files = fs.readdirSync(streamsDir).filter((f) => f.endsWith('.acp.jsonl')) } catch {}
-    let repaired: Promise<void> = Promise.resolve()
     for (const f of files) {
       const sid = f.slice(0, -'.acp.jsonl'.length)
-      if (surviving.has(sid)) continue
-      const done = repaired.then(() => repairJournalTailAsync(path.join(streamsDir, f), 'daemon-restart')).catch(() => {})
-      repairing.set(sid, done)
-      void done.then(() => { if (repairing.get(sid) === done) repairing.delete(sid) })
-      repaired = done
+      if (!surviving.has(sid)) repairing.set(sid, { journalPath: path.join(streamsDir, f) })
     }
+    const queued = [...repairing.keys()]
+    const repaired = (async () => { for (const sid of queued) await repairOf(sid) })()
 
     // Held from now: a start or op for one of them waits for its adoption.
     for (const [sid, row] of survivors) adopting.set(sid, adoptOne(sid, row))
