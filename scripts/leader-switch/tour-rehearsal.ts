@@ -4,6 +4,9 @@
  * address the whole time, at the Mac app's window size (1512 x 920), every step a click:
  *
  *   1. Remote Hosts: A is the main Walnut, B the standby copy;
+ *   1a. what stays and what is to confirm (by the rehearsal, through the routes a task's Start and a plugin's Runs on
+ *      row call): a session runs on the third host, and the Mail plugin is placed there; the third host runs no Walnut
+ *      of its own, so it never reports the plugin and the leader keeps running it;
  *   2. B's menu, "Move main Walnut here...": the readiness check ends ready;
  *   3. "Switch to B...", the confirm (the downtime, then what moves, stays on its host, is to confirm and needs
  *      attention, from the server's plan): the switch starts; the rehearsal asks its cancel through the route Request
@@ -40,7 +43,14 @@ export interface TourKit extends StandbyRecoveryKit {
   startWatchOn(m: Machine): Promise<RehearsalWatch>
   /** A file on a machine's disk, or null. */
   readText(m: Machine, file: string): Promise<string | null>
+  /** The third host's key (a host of the leader that never leads, a daemon only). */
+  third: string
+  /** A session on the third host started through `m` for a task, once its first answer is in. */
+  sessionOnThird(m: Machine, taskId: string, message: string): Promise<{ sid: string; ok: boolean; why?: string }>
 }
+
+/** The plugin the walk places on the third host. */
+const PLACED = { id: 'mail', name: 'Mail' }
 
 /** How long the recording stays on a state, for a person to read it; a gate's words stay longer. */
 const HOLD_MS = 2_500
@@ -131,6 +141,15 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       return `${(await p.getByTestId('rh-leader-hosts').innerText()).replace(/\n/g, ' | ')}; the witness places: ${places}`
     })) return
 
+    // 1a. What stays on its host and what is to confirm, made before the readiness check reads them for its plan.
+    const H = k.third
+    const task = await k.api(A, 'POST', '/api/tasks', { title: 'Work on the third host', project: 'Rehearsal' })
+    const there = await k.sessionOnThird(A, task.json?.task?.id, 'tour on the third host')
+    const experiment = await k.api(A, 'PUT', '/api/config', { experimental: { plugin_backend_on_host: true } }, undefined, { 'sec-fetch-mode': 'cors' })
+    const pick = await k.api(A, 'PUT', `/api/plugin-runtime/${PLACED.id}/jobs/run-on`, { runOn: H }, undefined, { 'sec-fetch-mode': 'cors' })
+    const placed = c.add(`${label}: a session runs on ${H} and the ${PLACED.name} plugin is placed on ${H}, which runs no Walnut to report it (the routes Start and the plugin's Runs on row call)`,
+      there.ok && experiment.status < 300 && pick.status === 200, `session ${there.sid || there.why}; experiment ${experiment.status}; pick ${pick.status} ${JSON.stringify(pick.json ?? null).slice(0, 200)}`)
+
     await k.caughtUp(`${label} switch`)
     if (!await walk.step('2. the standby row\'s menu runs the readiness check, which ends ready', async () => {
       const t = await checkReady(walk, B.id)
@@ -148,13 +167,15 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       const dlg = p.getByRole('dialog')
       await dlg.waitFor({ state: 'visible', timeout: 10_000 })
       const groups = (await dlg.locator('[data-testid^="rh-switch-confirm-"]').allInnerTexts()).map((g) => g.replace(/\s+/g, ' ').trim())
-      for (const want of [/^Moves The CEO and your routines/, /^Needs attention .*An agent that cannot move keeps working on /]) {
+      const wants = [/^Moves The CEO and your routines/, /^Needs attention .*An agent that cannot move keeps working on /]
+      if (placed) wants.push(new RegExp(`^Stays on its host Sessions on ${H}`), new RegExp(`^To confirm The ${PLACED.name} plugin: placed on ${H}, it runs on ${B.id} until ${H} reports it`))
+      for (const want of wants) {
         if (!groups.some((g) => want.test(g))) throw new Error(`the confirm misses ${want}: ${groups.join(' | ')}`)
       }
       confirm = groups.filter((g) => /^(Moves|Stays on its host|To confirm|Needs attention) /.test(g)).join(' | ')
       await walk.shot('03a-confirm')
       await hold(GATE_MS)
-      await dlg.getByTestId('rh-switch-confirm-attention').scrollIntoViewIfNeeded()
+      await dlg.getByTestId('rh-switch-confirm-attention').scrollIntoViewIfNeeded().catch(() => {})
       await walk.shot('03a2-confirm-groups')
       await hold(GATE_MS)
       const posted = p.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/leader-hosts/switch', { timeout: 30_000 })
@@ -263,7 +284,8 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       await walk.shot('05c-what-moved')
       await hold(GATE_MS)
       const rows = (await p.getByTestId('rh-switched-rows').innerText()).replace(/\n/g, ' | ')
-      if (!/Moved/.test(rows)) throw new Error(`the rows: ${rows}`)
+      const kept = placed ? [new RegExp(`Stayed on its host \\| Sessions on ${H}`), new RegExp(`To confirm \\| .*The ${PLACED.name} plugin is placed on ${H}; it runs here until ${H} reports it running`)] : []
+      for (const want of [/Moved/, ...kept]) if (!want.test(rows)) throw new Error(`the rows miss ${want}: ${rows}`)
       await p.getByTestId('rh-switched-close').click()
       await panel.waitFor({ state: 'detached', timeout: 10_000 })
       const after = (await p.getByTestId('rh-leader-hosts').innerText()).replace(/\n/g, ' | ')

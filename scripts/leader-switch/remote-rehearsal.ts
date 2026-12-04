@@ -2050,6 +2050,13 @@ function tourKit(x: Ctx): TourKit {
       return { text: async () => (await io.op('text', w.log)) ?? '', end: async () => { await io.op('stopKept', w.handle).catch(() => {}) } }
     },
     readText: async (m: Machine, file: string) => ((await x.w.io(m).op('text', file)) as string | null) ?? null,
+    third: x.w.h.id,
+    sessionOnThird: async (m: Machine, taskId: string, message: string) => {
+      const s = await sessionTurn(x.w, m, { taskId, message })
+      if (!s.ok) return s
+      const answered = await waitFor('the session on the third host to answer', async () => ((await answersOn(x.w, m, s.sid)).get(`echo: ${message}`) ?? 0) > 0 || null, 120_000, 1_000).catch(() => null)
+      return answered ? s : { ...s, ok: false, why: 'no answer in 120 s' }
+    },
   })
 }
 
