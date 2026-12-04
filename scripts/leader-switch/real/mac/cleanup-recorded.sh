@@ -14,7 +14,7 @@ epoch() { perl -MTime::Local -e '
   %m=(Jan,0,Feb,1,Mar,2,Apr,3,May,4,Jun,5,Jul,6,Aug,7,Sep,8,Oct,9,Nov,10,Dec,11);
   $_ = join(" ", @ARGV); if (/\w+ (\w+)\s+(\d+) (\d+):(\d+):(\d+) (\d+)/) { print timelocal($5,$4,$3,$2,$m{$1},$6) }' "$@"; }
 sed -n 's/.*"pid":\([0-9][0-9]*\),"tick":\([0-9][0-9]*\).*/\1:\2/p' "$ROOT/run/pids.jsonl" | sort -u | while IFS=: read -r pid tick; do
-  l=$(ps -o lstart=,tty= -p "$pid" 2>/dev/null) || continue
+  l=$(ps -o lstart= -o tty= -p "$pid" 2>/dev/null) || continue
   [ -n "$l" ] || continue
   tty=$(echo "$l" | awk '{print $NF}')
   now=$(epoch $(echo "$l" | awk '{print $1,$2,$3,$4,$5}'))

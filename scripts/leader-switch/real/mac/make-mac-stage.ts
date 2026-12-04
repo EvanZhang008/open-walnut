@@ -60,7 +60,7 @@ await tgz('dist.tgz', 'tar', ['-c', '-C', REPO, '--exclude=*.map', '--exclude=di
 if (args.includes('--no-node-modules')) await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--files-from=/dev/null'])
 else await tgz('nm.tgz', 'tar', ['-c', '-C', REPO, '--exclude=node_modules/.cache', '--exclude=node_modules/onnxruntime-node', '--exclude=node_modules/onnxruntime-web', '--exclude=node_modules/@huggingface', '--exclude=node_modules/playwright-core/.local-browsers', 'node_modules'])
 const cache = path.join(os.homedir(), '.bun', 'install', 'cache', `bun-darwin-aarch64-v${bunVersion}`)
-if (!fs.existsSync(cache)) { console.error(`no ${cache}: bun build --compile --target=bun-darwin-arm64 downloads it (scripts/build-daemon.sh does)`); process.exit(2) }
+if (!fs.existsSync(cache)) { console.error(`no ${cache}: the darwin cross-compile of the daemon downloads it (scripts/build-daemon.sh does)`); process.exit(2) }
 fs.copyFileSync(cache, path.join(stg, 'bun'))
 // The run folder: staged on the Mac into <root>/run, the token 0600.
 const runDir = path.join(stg, 'run')

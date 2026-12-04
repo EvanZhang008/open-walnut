@@ -62,7 +62,14 @@ describe('cleanup-recorded.sh (a stand-in ps prints the lstart of the macOS ps)'
     fs.writeFileSync(path.join(root, 'run', 'pids.jsonl'), `{"pid":${sleeper.pid},"tick":${tick},"what":"x"}\n`)
     const bin = path.join(base, 'bin')
     fs.mkdirSync(bin)
-    fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\nif [ "$3" = "${sleeper.pid}" ] || [ "$4" = "${sleeper.pid}" ]; then case "$2" in lstart=,tty=) echo "${lstart} ??";; *) echo "${lstart}";; esac; fi\nexit 0\n`, { mode: 0o755 })
+    // The stand-in ps: `ps -o lstart= [-o tty=] -p <pid>` prints the macOS lstart (and `??` for the terminal) for the sleeper only.
+    const psShim = [
+      '#!/bin/sh', 'pid=; tty=no', 'for a in "$@"; do [ "$a" = tty= ] && tty=yes; done',
+      'while [ $# -gt 0 ]; do [ "$1" = -p ] && pid=$2; shift; done',
+      `[ "$pid" = "${sleeper.pid}" ] || exit 0`,
+      `if [ "$tty" = yes ]; then echo "${lstart} ??"; else echo "${lstart}"; fi`, '',
+    ].join('\n')
+    fs.writeFileSync(path.join(bin, 'ps'), psShim, { mode: 0o755 })
     const script = path.join(base, 'cleanup-recorded.sh')
     fs.writeFileSync(script, fs.readFileSync(path.join(MAC, 'cleanup-recorded.sh'), 'utf8').replace('/private/tmp/wrb-*)', `${base}/wrb-*)`))
     return { root, script, bin, pid: sleeper.pid!, sleeper }

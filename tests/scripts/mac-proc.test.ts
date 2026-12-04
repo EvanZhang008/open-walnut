@@ -15,7 +15,7 @@ const kids: ChildProcess[] = []
 const dirs: string[] = []
 afterEach(() => { for (const k of kids.splice(0)) try { k.kill('SIGKILL') } catch { /* gone */ }; for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }) })
 
-describe('parsePs (macOS ps -axo pid=,ppid=,lstart=,uid=,tty=,command=)', () => {
+describe('parsePs (macOS ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command=)', () => {
   it('reads pid, parent, start second, uid, terminal and the whole command', () => {
     const rows = parsePs(PS_PROD)
     expect(rows.map((r) => r.pid)).toEqual([101, 102, 110, 200, 300])
@@ -47,7 +47,7 @@ describe('lsof -F parsers', () => {
     expect(p.list()).toHaveLength(5)
     expect(p.listeners()).toEqual([{ pid: 110, addr: '127.0.0.1:3456' }])
     expect(p.paths([])).toEqual(new Map())
-    expect(calls[0]).toBe('/bin/ps -axo pid=,ppid=,lstart=,uid=,tty=,command=')
+    expect(calls[0]).toBe('/bin/ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command=')
     expect(calls[1]).toBe('/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN -Fpn')
   })
 })

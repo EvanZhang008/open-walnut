@@ -21,7 +21,7 @@ export interface ProcRow {
   cmd: string
 }
 
-/** macOS `ps -axo pid=,ppid=,lstart=,uid=,tty=,command=` (LC_ALL=C: `Thu Dec  4 13:33:50 2026`, tty `??` for none). */
+/** macOS `ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command=` (one -o per column; LC_ALL=C: `Thu Dec  4 13:33:50 2026`, tty `??` for none). */
 export function parsePs(raw: string): ProcRow[] {
   const out: ProcRow[] = []
   for (const l of raw.split('\n')) {
@@ -71,18 +71,18 @@ export interface ProcProvider {
   listeners(): Array<{ pid: number; addr: string }>
 }
 
-type Run = (file: string, args: string[]) => string
+type Run = (file: string, args: string[], o?: { maxBuffer?: number }) => string
 
-const realRun: Run = (file, args) => {
-  try { return execFileSync(file, args, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }) } catch (err) { return String((err as { stdout?: string }).stdout ?? '') }
+const realRun: Run = (file, args, o) => {
+  try { return execFileSync(file, args, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, maxBuffer: o?.maxBuffer ?? 1 << 20, stdio: ['ignore', 'pipe', 'ignore'] }) } catch (err) { return String((err as { stdout?: string }).stdout ?? '') }
 }
 
 export function darwinProvider(run: Run = realRun): ProcProvider {
   return {
     name: 'darwin',
-    list: () => parsePs(run('/bin/ps', ['-axo', 'pid=,ppid=,lstart=,uid=,tty=,command='])),
-    paths: (pids) => (pids.length ? parseLsofPaths(run('/usr/sbin/lsof', ['-a', '-p', pids.join(','), '-d', 'cwd,txt', '-Fpfn'])) : new Map()),
-    listeners: () => parseLsofListen(run('/usr/sbin/lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn'])),
+    list: () => parsePs(run('/bin/ps', ['-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'uid=', '-o', 'tty=', '-o', 'command='], { maxBuffer: 64 << 20 })),
+    paths: (pids) => (pids.length ? parseLsofPaths(run('/usr/sbin/lsof', ['-a', '-p', pids.join(','), '-d', 'cwd,txt', '-Fpfn'], { maxBuffer: 64 << 20 })) : new Map()),
+    listeners: () => parseLsofListen(run('/usr/sbin/lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpn'], { maxBuffer: 64 << 20 })),
   }
 }
 

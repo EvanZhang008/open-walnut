@@ -12,11 +12,11 @@ CD=${CD:-}
 export LC_ALL=C
 sec() { printf '@@ %s\n' "$1"; }
 # The two large parts come first: the host keeps the END of a long answer (a cut drops the start), and the small facts below must survive it.
-sec ps; ps -axo pid=,ppid=,lstart=,uid=,tty=,command=
-sec comm; ps -axo pid=,comm=
+sec ps; ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command=
+sec comm; ps -ax -o pid= -o comm=
 # The program and folder of each Walnut-shaped process (the same filter as kindOf in mac-judge.ts), so the baseline snapshot has the
 # real program paths the agent's later snapshots have. The bracket keeps this grep out of its own list.
-sec paths; pids=$(ps -axo pid=,command= | grep -E '[c]laude|[a]cp|[w]alnut|[d]aemon-(linux|darwin)-' | awk '{print $1}' | paste -sd, -); [ -n "$pids" ] && lsof -a -p "$pids" -d cwd,txt -Fpfn 2>/dev/null
+sec paths; pids=$(ps -ax -o pid= -o command= | grep -E '[c]laude|[a]cp|[w]alnut|[d]aemon-(linux|darwin)-' | awk '{print $1}' | paste -sd, -); [ -n "$pids" ] && lsof -a -p "$pids" -d cwd,txt -Fpfn 2>/dev/null
 sec uname; uname -sm
 sec ncpu; sysctl -n hw.ncpu
 sec loadavg; sysctl -n vm.loadavg
