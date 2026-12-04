@@ -6,6 +6,486 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.42] - 2026-12-04
+
+### Added
+
+- The old leader's window acts on the switch through its console, and names the main Walnut by its machine
+- Turn the automatic takeover off from More settings, still active until the standby reads it back
+- The server's group also folds a needs thread it draws in Waiting; a live read checks every fold; Team Status keeps its Needs you picture
+- A parent line links only to a card here, wraps, and offers Take out where Walnut placed it (experiment threads_layers)
+- Between Working and Waiting a thread takes the server's group (experiment threads_working_by_task)
+- Threads with parents are single cards, each branch says "Part of <parent>" and the title opens the parent
+- Threads modes on the phone, Threads only as one column of threads, Pending triage, and thread layers
+- A fire the previous machine began with no result is delivered again, by its id once
+- A message on holding words is drawn among the entries as still waiting, with no Acknowledge of its own
+- A holding part is no answer for him: no entry, still waiting, never news, never acknowledged
+- A decision's question entry reads "<node> asks"; the entries spec asks, reads and asks again
+- With threads_reply_is_card in force, a follow-up of his is filed as reading nothing
+- A message filed as reading nothing is his word on a thread, never his receipt for what came before it
+- The reply card draws its unread entries, each answer whole with its own Acknowledge
+- Ack_answer reads one answer of a thread; on the last unread entry it is the card's Acknowledge
+- With the reply option the card view lists its unread entries, oldest first, each answer whole
+- The result of a held question goes under it
+- A holding part gives way to the thread's next part or a write that answers it
+- Each line's part is the answer under the messages its turn answered
+- An answer can be a reply's part, and a whole reply never goes over one
+- With reply-is-card on, the card shows two titles and the reply as its description
+- The always-loaded card rule says the reply is the card, in fewer bytes
+- A reply-is-card view, one card for one shared reply, and checks that read it
+- With reply-is-card on, a card line's part of the reply is its thread's description
+- The reply-is-card switch, the latest line fields and its width counter
+- Stop the standby copy from its host's Details; its host waits for the stop
+- A running switch keeps the links it needs: edits of its hosts refused, the menu says why
+- The companion carries the Hosts read to the main Walnut while it answers
+- A phone reads the standby watch's verdict while the main Walnut is away
+- An org lead never backs a thread by being in a turn; only its tasks do
+- A thread of the v1 threads reads carries its group and atWork while threads_working_by_task is on
+- Every caller of the groups passes the node whose threads they are
+- A thread with tasks that says working holds only while its node or a task works; every way into Working names its reason
+- The header's task counts say their unit, so they read apart from the thread groups
+- No agent acts on a screen its person is using
+- A thread under another is its own card with one 'Part of' line; nothing is nested
+- A switch stopped after the stop is resumed or finished from the old home's standby page
+- The web groups threads by their working tasks and regroups when a task's status changes
+- The server reads the switch and gives the thread-states route its working tasks
+- A thread whose task is working is drawn In progress, behind an experiment switch
+- A progress line in another language is shown translated, not only left out
+- Settings > Remote Hosts starts, cancels and resumes a leader switch from the window
+- Say when every file thread is held, and what holds them
+- A nightly as soon as a commit's CI is green, and the stable is the nightly of 12 hours before
+- A merge keeps the moving card's summary, and its record who opened it
+- Another question of an open thread's matter hangs under it at every door
+- A busy fill pill shows the progress cursor; the standard names the busy helper and the name that follows the words
+- A progress line in another language than the user's is never shown or said
+- After a compaction a session is told which Walnut tools to load again
+- A surface that goes whole with its one card plays the same close
+- A thread card that leaves fades as a grey box, then the cards below glide up
+- The plan of a thread card's close, on a new glide curve
+- The manager's test knobs name the program that runs the follower app (WALNUT_HOST_SERVER_APP_COMMAND)
+- Save for later on the session page and the Chat page, behind the chat_save_for_later experiment
+- Walnut puts threads of one matter under one parent by itself (experiment threads_layers_auto)
+- More settings > Main Walnut shows the witnesses and the automatic takeover, which no window turns on while the way back is one-way or unchecked
+- Set up a standby copy and the leader switch from Settings > Remote Hosts
+- Every team row carries the unlink key: a leader's Team section and Workers list, and a worker's Leader row
+- A streaming reply is held until it is known to stay
+- Every place that draws a task's team ends its rows in the unlink icon
+- A reply sent back for its language leaves every chat, live and in the history
+- Drag a thread card onto another card or a parent card to hang it there
+- A parent card with its branches as rows in every Threads list
+- Threads hang under a parent thread: store, ops, routes and the one view rule
+- The log says how long each card he acted on took to leave
+- Save for later, saved messages that are sent only when you send them
+- A card he reads carries its full context (experiment threads_card_full)
+- Settings > Remote Hosts names the main Walnut and checks a move from the standby's row
+- A card he acts on leaves in the frame of his action
+- A worker's Team list carries the unlink icon on its leader's row and its own row
+- Threads only shows a sent message at once in a Pending triage group, and keeps each task's folds
+- Every leader keeps its threads true, and the thread check names a card whose task ended after it was written
+- A new decision on an answered card's matter shows as one card
+- Threads only is the task's Threads view in one column with the box under it
+- Cap bun's package cache on every host, and fail when a new place for build output has no cleanup
+- A join refused while its card waited on his decision is made once he decides
+- The solo ledger is read only when it exists at the switch, its reset button runs on the server, and a built-in plugin is placed only where its lease is honoured
+- The solo send ledger survives damage and is taken into the permit at the switch, and every plugin's handover on a solo leader is strict
+- A placed plugin's sends are counted by a leader with no leader switch, so placement no longer asks for one
+- A leader with no leader switch counts a placed plugin's sends once in its own ledger
+- The new-task sheet lists tasks like the one being typed; a tap opens one (experiment)
+
+### Fixed
+
+- The Where picker keeps its wide layout in a narrow draft, a typed piece keeps the names starting with it, one machine's recent folders under it
+- A part that opens names the main Walnut from the window's last answer, a first copy not yet there says starting, the tunnel's link goes to its row
+- A copy's reason names its host through a replacement function, never a computed string
+- A re-sent sample the store holds builds no row
+- A read held by one direct call's own limit says so, not that a gateway ended it at 20 s
+- His card reply counts as read only once the CLI took it, not at the write into a running turn
+- A direct op call asks its route to answer within the HTTP client's own limit
+- His card reply reaches a busy session at its next step, as his chat does, instead of after its running turn
+- Main's iOS CI after the Threads modes land: the + menu's choice row lists its values inline, fullRow sets threads_only, a new UI test forgets the session pushed over the chat, the snap test checks order
+- A write the companion forwards names its writer, so only a person's park of a task that asks the user goes through
+- The compact card above a chat shows the newest answer's first lines clear of the fade
+- The unexplained-name refusal stays as wide as round 3 measured it
+- The unexplained-name refusal leaves out his own words and his everyday tools
+- Card-full tellings never lower on a late write, the earlier note splits by the writer's label, and no read carries the record
+- The card-full telling mark is a quiet store write, like the buzz mark
+- The card-full rules drop four wrong gaps and refuse an ask's unexplained names
+- The card-full read keeps its tellings with the card and reads the earlier note apart
+- The boot catch-up of user words asks isFollower, not a companion check
+- A page's read that overlapped the takeover's turn-off never drops it, an older read never draws over a newer one, the focus stays where a person moved it
+- Check again never reaches the config writer; a press with no answer keeps the last answer, newer facts win, a started takeover reads apart
+- The takeover's Check again only asks, the switch waits for the answer, plain words
+- Check again on the takeover reads back without saying it turns it off again
+- The takeover's turn-off is kept beside the home, and the focus lands on what follows it
+- A previous summary's time starts with a capital, as every line a person reads
+- The Earlier line says it holds answers he acknowledged one by one
+- Each unread answer reads on its own, the card above a chat shows the newest, what came before folds
+- A boot rebuilds only the search documents whose user words changed since the last catch-up
+- A run going past the walk holds main's next run
+- An attachment touched with the same bytes settles, so a boot never reads it whole again
+- The CR rule settles no other send in any language, and the compaction keeps lines resting on his rule
+- A leader's round works out its manifest digest a slice at a time
+- The Threads only box never answers a card, and a card's tag word for Pending triage lives beside its group word
+- A shown thread the server draws in Waiting folds there, an expired snooze reads the phone's rule, and the parent line's keys never overlap
+- A finished result is drawn inside Done, and his own move drops the server's stale group
+- A refused card says why on itself, thread cards keep the design system, UI tests reach cards above the box
+- Review round 2: a launch marks the run sent before it records its id; a failed record is an error
+- Review round 1: a launched fire records its id once, a removed fire row stays removed, switch-back wording, Health failure logged
+- A card that owes him an answer never reads finished
+- A held question stays owed until its own answer comes
+- The chat top's fit and fade read one list of word blocks
+- The card acknowledges what it drew, and a popped card draws the same body
+- A session's own summary in the turn of its reply part is the short line
+- An acknowledge reads only the answers the card drew
+- A later answer never fills an older held question it does not answer
+- With the reply as the card, only the chat composer counts as his chat for the settled rule
+- A held question still waits in the overdue reminder, and a message that reads nothing is no receipt for the answered check
+- Drop a holding-row colour rule the box's own words override
+- The holding row's box says it keeps no earlier note, as every mount of the box does
+- CardView's waiting keeps its one-rule shape, with holding parts added beside it
+- A reply's part is never read as one reply shared with another thread
+- The store reads only threads_reply_is_card before it files his message, never rewriting the switches it needs
+- In the chat top the entries' list is the one scroll; the reply spec reads the note in it
+- An entry's Acknowledge goes by the one rule; in the chat top each box gives way, its Show all in sight
+- A node's ack_answer is read against his words as its close is; the guards list the new readers and writers
+- A field the server deleted leaves the card with the record, not at the next read
+- The reply card draws its earlier note under the clamped box, never inside it
+- The latest-line rule wraps the mutation, as the store's other rules do
+- A move of a thread's state clears its old latest line at every door
+- The opened reply box shows a thin scrollbar and fades its end while more is below; the spec reads colours through css-color
+- A status answer's result is the description unless this turn's part wrote it
+- With the switch off a thread's description is its reply alone
+- The reply rule says each thread's words, then its line
+- Rows read with answer_max never carry the reply whole
+- The card view returns the earlier note apart from the description
+- A reply's part whole reads only beside the reply it was written with
+- A card with no words takes its own thread's words from the turn's stream
+- A result he has not seen stays on the card when a new reply part replaces it
+- The web card asks the one in-force rule, and an older line's summary stays its words on a lines-only turn
+- Above the chat the reply box gives way like the summary did, and the spec covers the chat top and dark
+- The open card shows a grey line only for a latest line of its own, not the description's first sentence above itself
+- The turn's earlier lines are read as they name threads now
+- What a session is told says the words go in the reply
+- A long reply part is kept whole beside a bounded reply
+- A new description with no latest line clears the old one
+- The reply-is-card switch is in force only with card lines and one matter on
+- A stored part of a reply wins over the newer answer it is a part of
+- A final message of card lines only takes its parts from the turn's words
+- A latest line over its cap is written cut and told after the turn, never held
+- A run's legs that cannot be read hold no new run of main
+- A copy's task order is read from the id index, not a walk of the whole table
+- A run's jobs are read 30 a page, so a big run's list answers
+- The refused standby stop's server sentence says the outcome first, apart from a session stop's words
+- The standby stop's last review: Remove unlocks only for a stop of that host's copy; off here reads as unconfirmed there
+- A running switch also holds its hosts' update and tunnel; the refused stop says off here is not off there
+- The standby stop names the host it was confirmed for, and says what still runs
+- A start to a daemon that hands the CLI its settings inline packs the long hooks
+- A churn round holds a remote copy no longer than its size pace
+- A segmented switch never cuts its words: it collapses to one menu key where they do not fit
+- The task cache takes a copy's moved rows and new registry in place, on the companion and on a host replica
+- A claim that landed is checked with an lstat, so running out of file descriptors never strands it
+- The paused-goal message is sent while the turn is open, before the pause request is answered
+- A claim that landed in the lock its holder just moved to its grave is not taken for the lock
+- The away view says only what the check established, and offers no leader-only part
+- Nothing on the Hosts page writes while the main Walnut is away
+- The away line in plain words, Taken over under the page's own line
+- The Hosts page reads only while the main Walnut is away, Overview included
+- The phone's away view after review: clocks, lost notes, paths, host calls
+- A split that takes out what a merge put in stands alone
+- Walnut's merge across two nodes always asks the second read
+- A stopped takeover watch's round in flight begins nothing (no begin claim, no verify of the copy) and stop() waits for it
+- The merged and popped cards pass the list's backing node, and a guard reads every caller of the groups for its node
+- The Threads list holds its backing node in one const, so the memo's deps name what it reads
+- Review round 3 of the trigger-fire ledger: cache/leader-op-runs.json is leader data in the manifest (a copy carries it), a server that cannot note it leads its data begins no op, and a handover's outcome renews end after 6 s
+- Review round 2 of the trigger-fire ledger: an op of an earlier process passes for the next id only when no other machine led this data since, a handover carries its whole backlog of outcomes, and a refused try keeps the retry clock
+- Review round 1 of the trigger-fire ledger: a proposal carries at most 200 op ids, a try begins at most 50 fires, a restart mid-try goes on under the next op id, and a held op is never reported not-sent
+- With the automatic takeover on a trigger fire registers its op id at the witnesses before it is delivered, so the new leader sets aside a fire the old one began (never delivered twice)
+- A host replica takes its leader's task order by moving only the rows out of place, and a trigger tick starts checks within a budget
+- The claimed-version words of a rehearsal count only with the test gate open
+- The minute sweep keeps a connected host's behind clock seen
+- A host a day behind this Walnut's build reaches Health, whatever holds its update
+- The sign-in ring is limited per task, names only the tab's own site, and says when it did not ring
+- Every sign-in only the person can do rings them, not only a passkey
+- The test kill points and knobs of a switch job take effect only with the test gate open
+- An update's own files with no update judged void the part (rule A), never fail it
+- The words of a send on its way written again into its key stay the draft
+- A refused send's words are stored as they are shown, and words written after a send show again
+- A refused send's words come back to every box that has no row to keep them
+- A thread card drawn again during its Follow up no longer keeps the sent words
+- The store says what a box shows for a key, never the words a send took
+- A Part of title wraps whole and links only to a drawn card; moves keep mod+z; the chat top opens its pane
+- A tab let go turns its popups and its passkey watch off one after the other
+- The passkey watch's print answers only for its own function
+- The passkey ask names the tab's own site, and a page that asks as it loads is held
+- A passkey request in an agent's tab waits for the person, who is asked
+- The standby page takes one command at a time and answers as before when the home's config does not read
+- After its one reload, a page on screen waits off screen for its new process
+- A card drawn outside the Threads list reads the live tasks for its badge
+- This run starts when the server starts, not when its process did
+- The tunnel goes to the machine, never to another name of it
+- Cache/loaded-tools.json is a named path of the home
+- A saved message being edited holds a push navigation until it is saved
+- A failed RPC whose host is away is a warn, not Walnut's error
+- The churn round refuses a revoked host and its timer is classified
+- Task churn builds a remote host's copy only when it could go
+- Pending triage stands after the cards that need him and before In progress, in both layouts
+- One memory reload per page process, then a new process
+- The progress-line translations are on the memory ledger and capped by size
+- An upload channel cut is no lost copy link; a lost link ends the final batch before its next batch
+- A held copy link that dropped ends the switch stop's final batch at once
+- A told machine is asked again under every row, and the wait's words name its way out
+- A machine's drop and stop count under any of its rows
+- A drop counts as delivered only when the machine's daemon took it
+- A placed plugin's silence counts only when its machine cannot start it again by itself
+- A streamed answer is timed to its first piece, not its last
+- A routine slot that registers its op id has one door, its begin: no check line before it
+- The layered one-matter rule is swapped in by a function, not a replacement string
+- A session message's markdown body stays in the flow, one overlap layer fewer per message in macOS WebKit
+- The first paint and a fork's ancestors answer by the request ceiling too
+- A draining link is not closed, and planned link losses leave the drop alarm
+- The file pool watch judges the loop by a heartbeat, samples gently, and is classified
+- The asks-user park keeps the park gate's and the phase readers' counts
+- A host that does not answer the direct gate's question holds the send, the Mac unasked
+- The Mac never gives back a send whose host takes it only through the Mac
+- The @ios selector skips this computer instead of stopping, and a wait says it is never picked
+- A send id the server settled for good is spent, and the guard reads the whole function
+- A run from a session on another fleet Mac never picks that Mac
+- A Resend, a Follow up and a Needs you answer say held and keep one id per retry
+- A send the server keeps for an away Mac says so where it was sent
+- An installed plugin's named write is counted on a leader with no leader switch too, and only a once-placed plugin runs as its call's action
+- The leader counts an installed plugin's named writes and runs a call or route write as the same action as the machine it forwards it to
+- A leader with no leader switch counts its own sends of a plugin it placed elsewhere, so a send made there is never made again here
+- The budget poll never waits on a dial of a host that is not connected
+- A grown transcript's rewind probe reads only its appended bytes
+- Ci-start waits for a run by the clock, not by a count of reads
+- The companion answers only the starts of tasks it made; kept-local calls never reach it
+- A task the companion made while the Mac is away is never "no such task" on its host
+- Ci-start asks for a release check again when the newest green commit has no nightly
+- Review of the cadence change: the republish checks are pinned, due reads nothing at no gap, and the README says the new cadence
+- A merge never drops a result he acknowledged, and the branch class reads apart from the join
+- One rule names the three ways, and his own merges carry nothing
+- Gh answers of the CI scripts have room for megabytes, as a page of 100 runs is
+- One silent host link is warned once, not once per read it cut
+- A browser under automation is an agent on the queue routes too
+- His Delete of a host row withdraws the reply whichever removed step lands last
+- A moved reply goes to the new owner only when its row was taken out before anything read it
+- His reply reaches the node that owns its thread now, and a closed thread never takes it
+- Words a person typed leave a session's queue only by his own Delete
+- A held job lock is a coded refusal (409 switch_job_running)
+- A settle is dated when the session went idle, so a restart's ask adds no turn end
+- A turn end heard twice is one end, so the op of that turn still stands
+- The danger token is scoped to dark, light keeps the family look
+- Refresh says it waits only after its own click (demo inventory, Time first load not)
+- The card keeps its danger words at 4.5:1 in dark with a token scoped to the card
+- A Fill that waits stays shown when the pointer leaves; the save target is fixed during a request and the key's words follow the target after it; Never says what it does
+- A danger key's words read at 4.5:1 or more on its fill in dark too
+- Hello Walnut derives its off fill from the text colour and says Sending once; the recording key's name follows its words
+- The demo's keys are the console's own family keys, and each says in its words what it is doing
+- Every entry of a key that waits goes through one busy helper, and a new handler that waits without it fails a test
+- The primary key's words use the theme's accent text colour, so rest and busy read at 4.5:1 or more in light
+- The 12px edge is the event form's; the phone test measures the tapped element
+- A settings row that is off keeps its keys reading off
+- Asked to delete a paused trigger, the red confirm is the one main key
+- Every key that waits for an answer says so in its words and in aria-busy
+- A demo or sample key that waits for its answer keeps its look and says what it does
+- An agent's history read keeps the progress lines the phone leaves out
+- The hooks' checks each answer within a deadline, so a busy server never loses the answer
+- The source job reads and removes its cancel request with fs/promises, so its waits hold no sync read (sync-fs-in-async-loop ratchet: source-job.ts 5 -> 0)
+- Review round 2 of the late cancel: the rehearsal counts the stop from its request, and the doc says the last look is part of it
+- Review round 1 of the late cancel: the record says what decided, the cancel's own time, the lock as refused
+- A cancel after the final mark follows the switch to its real end, and a refused switch command never reports another switch's outcome
+- The open-time check never sends a new decision back to a card that refuses it
+- A task that asks the user is never parked; its park is Needs you with no clock
+- A second jump in one Threads view keeps its mark
+- The Settings pane on Mac WebKit stays tiled, so a disclosure or a pane change never leaves its old layer behind
+- One "no such ask" from a leader that is still starting never makes a machine stop asking it
+- Each daemon answer carries the connection it was asked on, never an object kept between reads
+- A plugin whose handover never overlaps loads only on the leader's yes given to this process
+- The wait for a machine to confirm its stop promises no time while that machine's link stays up
+- The move back shows its stage with the experiment off too
+- While a machine's link stays up, the words promise no takeover the leader will not make
+- A plugin whose handover never overlaps goes only to a machine that asks before it starts one again
+- A daemon answer from an earlier connection of the link never lets the leader's silence clock run
+- A plugin the lease holds while its spec still names it stays in the applied list
+- A server that starts again asks the leader before it loads a plugin the lease stops
+- The handover words say the wait is about 3 minutes, never at most
+- A plugin coming back to this machine shows its handover stage, never "runs where Walnut runs" while nothing runs it
+- A daemon answer kept from an old link never lets the leader's silence clock run
+- A server that starts while the leader is away counts the lease from the leader's last word
+- A plugin its lease stopped starts again only on the leader's yes, asked after the link came back
+- A placed plugin never runs on two machines when only the way back is cut
+- A line that moves the card's state always has its words on the card
+- A late status answer finds its turn as the latest end at or before its time
+- A line whose words do not fit above the picture still moves the card's state
+- A turn's bound after a restart is the session record's turn ends, never the stored report
+- A status answer's line yields to the op of the turn it is about
+- A refusal every Claude model shares moves to the menu's GPT model, and the words are never dropped
+- A write rule settles its own account step, agent settings are a step, lost guidance is weighed by meaning
+- The boot reconciler leaves the sessions this server run started itself
+- A held close lets go at a key, and a put-back pull goes back while a close holds the box
+- A card the close motion puts back never moves the list in WebKit
+- The close motion reads presses on the page clock and says what it did
+- A layer change is no leave, and a held card stays while the pointer rests on it
+- A card held for the pointer keeps its room only for a while
+- A hidden page plays no close motion, and one still playing ends at once
+- A close glides only the cards in view and one screen below
+- A close motion run reads no style when it attaches
+- With the close motion off, his own leaves are not written down
+- A keyboard close moves the focus on again when the focused button left with its card
+- The slow-send line splits the hints step into config, target, thread filing and user ask
+- The kept-row re-seed never throws on a malformed entry, and a task's memory copy is read again when its size changes
+- The task projection projects and measures a row once per row object
+- A whole-store write keeps the cached objects of the rows it did not write
+- A service daemon keeps its own stdout and stderr logs bounded
+- A host's calls that need the leader wait out the daemon's own restart too
+- Walnut's placements are drawn only while its switch is on, apart is strict again, and real use logs one row per event
+- Only a person's Undo holds Walnut's key, a no is recorded only for a parent he did not give, and apart holds against what it names
+- Walnut's placing under parents stops at a leader switch, yields to the node's word, and reads only live nodes
+- Walnut places a thread under a parent only when three readings agree
+- Walnut's reading keeps later bugs of a delivered feature apart from the thread that built it
+- The setup says an unread companion pairing as unread, and both guards list the setup's endpoint read and its config notice
+- The setup's undo refusal carries its 409 status, and the witness read's helper is witnessSeenOf, not a name the ask guard reads as its primitive
+- A read result may go under a later line, a full card is told to write itself, and an op of no known turn is told truly
+- The Stop check reads its turn's bound once, before the turn's end can move it
+- A summary a decision line wrote is never read as the next turn's op
+- A later answered or done line puts its words above the node's own result
+- A card line yields to its turn's own op after a restart, after thread_create, and as a decision
+- An away answer nobody read is not the outage's first
+- On a phone the session a tap opened is the session on screen
+- The picker's arrow keys walk its options, not the filter box's mic button; no Enter-to-pick in its filter
+- A branch opened in place stays in view in WebKit; guard entries for the picker's filter box
+- One Undo toast for layer moves, and a Move under list that stops at 8 rows with a filter box
+- An undo reads every witness with its key once their setup began, and never runs beside one
+- The setup reads each picked witness before it saves, and can be undone while none is set up
+- The unlink key sits inside the row's column with a gap, not over its edge; the team unlink runner can reuse a derived data tree
+- A board card's open subtask wraps its title beside the unlink icon
+- The unlink icon stays off finished subtasks, hands on the keyboard focus and costs the workers line no redraws
+- A thread's card and a task's Action needed line lead with the summary too
+- The saved messages hook keeps no render alive
+- The CLI's error lines that say one more sentence are still its lines
+- A real resend answers his message; CLI limit lines read whole
+- A turn ends at its engine error, judged by its mark
+- An engine's error line is never the node's answer
+- The message action strip comes and goes without a fade, so no reply leaves a layer under a still pointer
+- The layer drag title and the moved badge meet the web guards
+- A jump outlines only its latest destination
+- The dragged title stays in the window and off the card it would go under
+- The parent card says its counts once, in one line
+- A branch row's dot is by its kind in every layout, and its link reads Open in Needs you
+- The ops say a parent's write is refused while threads_layers is off
+- A closed or acknowledged parent thread with one branch left draws no parent card
+- The open route's guards read the one-write parent
+- An Undo of a move under a parent keeps who hung the thread there
+- The parent card counts only branches, shows new arrivals, and looks like a card
+- Show on a Needs you card reaches a parent card folded in the flat layout
+- The parent thread is not a branch row, and the parents are read in one pass
+- Parents stay one level on disk, no write makes a cycle, writes wait for the switch
+- A cited task's working dot and the message action strip make no layer per change in macOS WebKit
+- The count gap's exceptions stop where the user still has to act
+- No length hint on a card summary while full-context cards are on
+- The full-context reader counts as a gap only what the user tracks
+- Only a poll that waited logs "list slow"; a slow read a good answer stood in for is told at info
+- A saved message's notice closes with the one NoticeClose; its failed send keeps the catch the dedup guard reads
+- The ended sweep keeps a card whose answer he has not read on a completed node
+- The ended sweep closes a card out of his sight on a node whose own task is complete
+- Chat messages' boxes are positioned, so a streamed code block is no new layer per delta in macOS WebKit
+- A local task's note items for the user are written in his language, and a reply of 8 English words is sent back
+- A new session's cron bookkeeping takes the process identity again once its start time lands
+- A session column on Mac WebKit drops the old layer surfaces of rows off the view after a width change and after rows are drawn
+- A card in several pairs of one prompt keeps its side
+- A send in an Org node's chat draws its panel and chat half as often, and reads the queue once
+- The log row of an answered card's read says what the read found missing
+- ResizeObserver callbacks that write layout wait a frame, and a loop's log line names each box with its depth
+- The left-card readers of the thread store are lean callbacks
+- The task search shortcut reads layout only for its own keys
+- Saved message edit takes the mic; the saved line is listed glass and store lock
+- A Stop voids only its own session's reads, a poll that waited through one reads again, and stale answers keep the host's ages
+- A servers poll takes the last good answer while a slow read runs on
+- /api/config names the web app's commit after a web-only deploy
+- A routine letter's card note reaches the session in the send's answer
+- Each split line cut at the cap is told by its own name
+- An answered card's read never holds its call's answer past 2.5 seconds
+- A card's telling counts only once it reached the session
+- The card-line rules say again that unreadable lines come back
+- A routine letter filed as a card and a decision's since words are read too
+- With threads_card_full on, a path never stands for the text he sends
+- A line's summary is never cut short without a word (threads_card_full)
+- The Remote Hosts leader parts meet the repo's ratchets
+- The readiness check keeps a part's own error at its deadline, waits the commit window, and a phone names the main Walnut's machine
+- The readiness check never reads a part it did not reach as passed, holds back while a switch runs, and has one deadline
+- Pending triage folds to one line with its count until he opens it
+- The timer that ends a left card's hold ends the mark itself, with no padded delay
+- An opened conversation stays at its newest while its pictures load
+- A failed write takes away only the mark its own action set
+- A conversation opens at its newest message
+- The looks rule reads a card's question whole, quotes included
+- The place and looks rules read a card's question, never its body
+- A result under a line's words keeps its own time
+- The status answer's lines that wrote nothing are told to its session
+- A line kept off a card for its result says how long its words may be
+- A card Walnut settled opens again only for new words
+- A card composed by a line keeps its result after the switch goes off
+- A line's words go above all he has not read, the card's own earlier note included
+- A status line with news opens again a card Walnut closed by itself
+- The store's refusals of line writes are said by writeOwnThreads itself, no new store export
+- A composed card keeps its result when rewritten, and a refused line write is accounted
+- A status line's newer words are never dropped without a word
+- A team list keeps its keys to itself, closes when the link goes, and holds the unlink icon on the row's first line
+- A take-back's delivery and a recent touch's save are tracked, so a test's teardown waits for them
+- A session:send that takes a second or more logs which step held it
+- Whole answers are told at 500 tok/s, and a call with no tool before it starts where the last one ended
+- A card still on its way has Follow up only, and his Acknowledge waits in Pending triage
+- A speed no model decodes at is never shown, on the web or the phone
+- A remote history read answers by a 4.5 s request ceiling and goes on
+- A model call whose answer arrives whole is timed from its request
+- A burst of one program's starts never holds another's on the spawn pool's thread
+- The server's stop closes the daemon dial gate before any await again, and a solo leader's built-in that still runs here is never said to be starting elsewhere
+- The task-dir sweeps read the disk off the event loop
+- Trigger checks queued behind the store lock share one locked section
+- A session reaped inside its start-time window signals its group on a proven identity, and two late checks
+- The stop, exit, reap, start and idle-scan paths run no synchronous child process
+- The restart ride skips trigger checks, cuts default waits, ends with the newest answer
+- A read cut short by the server's own restart waits for the next server
+- A host's calls that need the leader wait out its restart instead of failing
+- The open's status backfill and host learning stop scanning every payload
+- Read the Walnut id where the home is, and ratchet the driver's product imports
+- A notice no longer makes a plugin App that fills its box scroll
+- A session's speed sums from the old counting rule start over
+- Every place with Approve leads with the summary Walnut wrote
+- The Threads only box never answers a card; only a thread's own controls name one
+- The speed average counts only turns measured whole
+- A call this server's own stop cut short logs at info, not a warn line each
+- The one-thread read marks his replies seen itself; one seen note per reply, only on a row still waiting
+- A reply read early says so when it goes, is marked only when shown whole, and is never dropped on close
+- Reading Threads never takes a person's queued reply back; it still goes as his own message
+- A host call's host_offline is a host away, so a poll through an outage logs one warn line
+- A turn that starts without its Walnut tools counts as tools_gone even when they come back before it ends
+- A folded card still comes back into sight while the one-card switch is unread
+- A folded card moves only by its own join, and only a read switch moves folds
+- Turning the one-card experiment off brings folded cards back
+- Threads only on a leader is its Org rail's own Threads view, grouped by state once the Brief is off
+- A polled budget read waits at most 4.5 s on its host
+- A refusal names the model the turn ran on, not the one Walnut set
+- A rewrite still in another language is sent back once more, and a hook count that only just passes is read again from the transcript
+- Only a pending decision card counts as set aside for a join that waited
+- A join that waited on his decision never hides a card he sees
+- His no-ask rules settle the step they name, and deleting his data is a step
+- The wording of answered and done follows the config from the first prompt built
+- Classify workspace.pruneBuilds with the task folder cleanups in the command ratchets
+- Kept and open workspaces lose their rebuildable build output
+- Antigravity's notice says what its 2026-12-01 terms say: running agy through a third-party UI over ACP is permitted
+- Only a file whose block and scope are known counts as an older version
+- A quiet note held for a stopped session logs its age at 4, 12 and 24 hours
+- A restart's new version of a moved block replaces the old one
+- Voice Accuracy hears a long take in the pieces dictation heard it in
+- Every segmented switch keeps a 44 pt touch, through one WalnutSegmentedPicker
+- The new-task draft fits the desktop app's window and never scrolls
+- Specs name the fixture's machine by the surface they read, and the iOS UI shards even out
+- The solo counting question lives outside the switch's folder, so a Walnut with the switch off loads none of the permit
+- A phone's first load waits for the first list, not for an empty one
+- A host command that hangs never holds a servers read
+- A standalone link key takes a 44 px target on a phone
+
 ## [0.6.41] - 2026-12-03
 
 ### Fixed
