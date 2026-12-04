@@ -473,6 +473,21 @@ if ! [[ "$BUILD_NICE" =~ ^[0-9]+$ ]]; then
   echo "dev-prod: WALNUT_BUILD_NICE must be a whole number from 0 to 20, got '$BUILD_NICE'" >&2
   exit 1
 fi
+# On macOS the build also runs under the utility QoS clamp (taskpolicy -c utility, inherited by
+# every process it starts): nice alone left it in the server's own band, and while a deploy built,
+# the server's sqlite transactions took 355 to 470 ms of wall time for 2 ms of CPU and its routes
+# timed out (2026-12-01 to 12-04: 36 of 40 hub_timeouts not near a sleep fell inside a build, which
+# is 28% of the awake time). WALNUT_BUILD_QOS picks the clamp (utility, background, maintenance) or
+# none; elsewhere only nice applies.
+BUILD_QOS="${WALNUT_BUILD_QOS:-utility}"
+case "$BUILD_QOS" in
+  utility|background|maintenance|none) ;;
+  *) echo "dev-prod: WALNUT_BUILD_QOS must be utility, background, maintenance or none, got '$BUILD_QOS'" >&2; exit 1 ;;
+esac
+BUILD_LOW=(nice -n "$BUILD_NICE")
+if [[ "$(uname -s)" == Darwin && "$BUILD_QOS" != none && -x /usr/sbin/taskpolicy ]]; then
+  BUILD_LOW=(/usr/sbin/taskpolicy -c "$BUILD_QOS" nice -n "$BUILD_NICE")
+fi
 # The extra targets built beside this machine's file, from the same build, for
 # host servers (src/core/host-server/). WALNUT_DEVPROD_FILE_TARGETS="" builds none.
 FILE_TARGETS="${WALNUT_DEVPROD_FILE_TARGETS-linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl}"
@@ -746,7 +761,7 @@ if [[ "${WALNUT_DEVPROD_SKIP_TSC:-0}" != "1" ]] && [[ "$TSC_DONE" != "1" ]]; the
   walnut_tsc_runtime "$JS_BIN"
   if [[ -x "$WEB_TSC" ]]; then
     echo "Type-checking web/ before the build (WALNUT_DEVPROD_SKIP_TSC=1 skips)."
-    if ! (cd "$REPO_ROOT/web" && nice -n "$BUILD_NICE" "$TSC_RUNTIME" "$WEB_TSC" --noEmit -p tsconfig.json); then
+    if ! (cd "$REPO_ROOT/web" && "${BUILD_LOW[@]}" "$TSC_RUNTIME" "$WEB_TSC" --noEmit -p tsconfig.json); then
       echo "web/ type-check FAILED — deploy aborted, production server on :$PORT untouched." >&2
       echo "A half-edited component ships as a first-paint crash; fix (or wait for the" >&2
       echo "author of) the errors above, or WALNUT_DEVPROD_SKIP_TSC=1 if provably unrelated." >&2
@@ -763,7 +778,7 @@ fi
 # it (build-daemon.sh, bun run) uses the same bun, and --bun runs the build
 # tools that name node in their shebang (tsup, vite) on that bun too, so the
 # build does not change with whether this machine also has a node.
-(cd "$REPO_ROOT" && PATH="$(dirname "$BUN_BIN"):$PATH" nice -n "$BUILD_NICE" "$BUN_BIN" --bun run web:build)
+(cd "$REPO_ROOT" && PATH="$(dirname "$BUN_BIN"):$PATH" "${BUILD_LOW[@]}" "$BUN_BIN" --bun run web:build)
 
 # Then the compiled files from that dist's web assets
 # (--reuse-web: the file and the dist name the same hashed bundles, so the
@@ -777,7 +792,7 @@ build_files() {
   for t in "$@"; do
     if [[ "$t" != "$SELF_TARGET" ]]; then args+=(--target "$t"); fi
   done
-  (cd "$REPO_ROOT" && PATH="$(dirname "$BUN_BIN"):$PATH" nice -n "$BUILD_NICE" "$BUN_BIN" "$REPO_ROOT/scripts/build-binary.mjs" "${args[@]}")
+  (cd "$REPO_ROOT" && PATH="$(dirname "$BUN_BIN"):$PATH" "${BUILD_LOW[@]}" "$BUN_BIN" "$REPO_ROOT/scripts/build-binary.mjs" "${args[@]}")
 }
 BUILT_TARGETS=""
 build_marker=""
