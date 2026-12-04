@@ -254,6 +254,8 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
     try {
       reply = await bridgeRequest(op.host, 'session.message', {
         sessionId: op.sessionId, message: op.message, messageId: op.messageId, stopFence: op.stopFence ?? null,
+        // The thread a Follow up named rides the frame (core/org/thread-follow-up-intent.ts).
+        ...(typeof op.threadId === 'string' ? { threadId: op.threadId } : {}),
       }, RELAY_RPC_TIMEOUT_MS);
     } catch (err) {
       heldHosts.add(op.host);

@@ -130,6 +130,12 @@ export interface QueuedSessionSend {
    * saves them first and the text then names the files.
    */
   heldImages?: string[];
+  /**
+   * The thread a Follow up names (core/org/thread-follow-up-intent.ts): the sweep's relay carries it
+   * to the leader, and a direct delivery journals it (sessions/sent-without-leader.ts). Rows from
+   * older builds lack it: the leader then files by the phone's announce or its own pick.
+   */
+  threadId?: string;
 }
 
 export interface BankOptions {
@@ -142,6 +148,7 @@ export interface BankOptions {
   macLinkDown?: boolean;
   /** Pictures the host does not have yet: kept with the row until the drain saves them. */
   images?: SessionImage[];
+  threadId?: string;
 }
 
 export async function bindSessionSendFence(sessionId: string, messageId: string, candidate: string | null): Promise<string | null> {
@@ -215,6 +222,7 @@ export async function enqueueSessionSend(
     ...(opts.macLinkDown ? { macLinkDown: true } : {}),
     ...(behindMac ? { behindMac: true } : {}),
     ...(images.length ? { heldImages: images.map((img) => img.mediaType) } : {}),
+    ...(opts.threadId ? { threadId: opts.threadId } : {}),
   };
   try {
     // Durable: the phone is told "held" on the strength of this file.

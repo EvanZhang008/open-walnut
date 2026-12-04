@@ -44,6 +44,7 @@ import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { buildLetterDeliveryText } from '../../src/core/human-inbox/letter-ops.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { _resetFollowUpIntents } from '../../src/core/org/thread-follow-up-intent.js'
 
 const LEAD_SID = '55555555-6666-4777-8888-999999999999'
 const WORKER_SID = '55555555-6666-4777-8888-000000000001'
@@ -419,15 +420,15 @@ describe('a phone Follow up names its thread through POST /api/v1/sessions/:id/m
   })
 })
 
-describe('a phone Follow up sent through the companion: the thread is announced first, the relay carries the words', () => {
+describe('a phone Follow up sent through the companion: the relay frame carries the thread, the announce covers an older daemon', () => {
   /** The primary's half of the companion's relay (`session.message` through the host's daemon). */
-  async function relay(text: string, messageId: string): Promise<Record<string, unknown>> {
+  async function relay(text: string, messageId: string, threadId?: unknown): Promise<Record<string, unknown>> {
     const conn = new DaemonConnection('__local__', null)
     const sent: Array<Record<string, unknown>> = []
     ;(conn as unknown as { send: (cmd: string, params: Record<string, unknown>) => Promise<unknown> }).send =
       async (_cmd, params) => { sent.push(params); return { ok: true } }
     await (conn as unknown as { handleMessageRequest: (e: Record<string, unknown>) => Promise<void> })
-      .handleMessageRequest({ ev: 'message-request', relayId: 1, sessionId: LEAD_SID, message: text, messageId })
+      .handleMessageRequest({ ev: 'message-request', relayId: 1, sessionId: LEAD_SID, message: text, messageId, ...(threadId !== undefined ? { threadId } : {}) })
     return sent[0] ?? {}
   }
   const announce = (thread: string, messageId: string, task = leadId) => fetch(
@@ -449,6 +450,45 @@ describe('a phone Follow up sent through the companion: the thread is announced 
     // The companion relays the same id again (its retry after a lost answer): one message.
     await relay('and keep it on the right', 'qm-mobile-relay-follow-1')
     expect((await threads()).find((t) => t.id === opened.id)!.messages).toHaveLength(2)
+  })
+
+  it('the frame\'s thread files it with no announce (a held send, a leader restart in between); it wins over another announce', async () => {
+    await typeIntoChat(LEAD_SID, 'Plant the beans by the fence')
+    const beans = (await threads()).find((t) => t.title === 'Plant the beans by the fence')!
+    expect((await patch(beans.id, { state: 'answered', reply: 'Planted them along the fence.' })).status).toBe(200)
+    await typeIntoChat(LEAD_SID, 'Order more mulch for the beds')
+    const mulch = (await threads()).find((t) => t.title === 'Order more mulch for the beds')!
+    const count = (await threads()).length
+    // No announce at all: the leader's memory of one is gone (a restart), or it never came (the leader was away).
+    _resetFollowUpIntents()
+    expect((await relay('and keep them six inches apart', 'qm-mobile-relay-frame-1', beans.id)).result).toBeTruthy()
+    const after = (await threads()).find((t) => t.id === beans.id) as OrgThread & { shown?: boolean }
+    expect(after.messages.at(-1)).toMatchObject({ via: 'follow-up', text: 'and keep them six inches apart' })
+    expect(after.state).toBe('working')
+    expect(after.shown).toBe(false)
+    expect((await threads()).length).toBe(count)
+    expect((await threads()).find((t) => t.id === mulch.id)!.messages).toHaveLength(1)
+    // An announce for another thread under the same id loses to the frame's thread.
+    expect((await announce(mulch.id, 'qm-mobile-relay-frame-2')).status).toBe(200)
+    await relay('the tall ones at the back', 'qm-mobile-relay-frame-2', beans.id)
+    expect((await threads()).find((t) => t.id === beans.id)!.messages.at(-1)!.text).toBe('the tall ones at the back')
+    expect((await threads()).find((t) => t.id === mulch.id)!.messages).toHaveLength(1)
+    // A retry of the same frame: one message.
+    await relay('the tall ones at the back', 'qm-mobile-relay-frame-2', beans.id)
+    expect((await threads()).find((t) => t.id === beans.id)!.messages.filter((m) => m.text === 'the tall ones at the back')).toHaveLength(1)
+  })
+
+  it('a frame thread that is no thread id is ignored: an older daemon\'s frame (no field) falls back to the announce', async () => {
+    await typeIntoChat(LEAD_SID, 'Fix the gate latch')
+    const gate = (await threads()).find((t) => t.title === 'Fix the gate latch')!
+    expect((await announce(gate.id, 'qm-mobile-relay-frame-3')).status).toBe(200)
+    // The frame an older daemon in the middle relays: no threadId field.
+    await relay('it sticks in the rain', 'qm-mobile-relay-frame-3')
+    expect((await threads()).find((t) => t.id === gate.id)!.messages.at(-1)).toMatchObject({ via: 'follow-up', text: 'it sticks in the rain' })
+    // A malformed field with the announce: the announce still names the thread.
+    expect((await announce(gate.id, 'qm-mobile-relay-frame-4')).status).toBe(200)
+    await relay('oil it too', 'qm-mobile-relay-frame-4', 'th-NOT-HEX')
+    expect((await threads()).find((t) => t.id === gate.id)!.messages.at(-1)).toMatchObject({ via: 'follow-up', text: 'oil it too' })
   })
 
   it('a relay nobody announced is filed by Walnut\'s pick, as before; bad announcements are refused', async () => {

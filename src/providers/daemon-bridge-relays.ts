@@ -317,7 +317,12 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
       messageRelayPending.delete(relayId)
       sendError(ws, id, 'session.message: primary server timed out')
     }, MESSAGE_RELAY_TIMEOUT_MS)
-    const request = { relayId, sessionId: targetSid, message, messageId, stopFence: cmd.stopFence ?? null }
+    // The thread a Follow up names rides up too (the server files the message under it); an older
+    // server ignores the field.
+    const request = {
+      relayId, sessionId: targetSid, message, messageId, stopFence: cmd.stopFence ?? null,
+      ...(typeof cmd.threadId === 'string' ? { threadId: cmd.threadId } : {}),
+    }
     messageRelayPending.set(relayId, { ws, id, timer, target, request, hops: 0, home })
     logMsg('info', 'session.message: relaying to primary server', { relayId, sid: targetSid, messageId, to: wsId(target) })
     sendEvent(target, 'message-request', request)

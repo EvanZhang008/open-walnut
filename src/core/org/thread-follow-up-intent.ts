@@ -1,15 +1,23 @@
 /**
- * A Follow up's thread, said before its words go out (2026-11-10, the user: "ios 和web回复thread都要
- * thread自动消失 至少ios没有这样"). The phone sends a Follow up through the companion, whose relay to
- * the Mac (`session.message`, through the host's daemon) carries the words alone, so the Mac filed
- * them by its own guess and the thread he answered stayed `answered`, on his view. The phone now
- * tells the Mac first, through a thread write the companion forwards (`PUT /tasks/:id/threads/
- * :thread/follow-ups/:messageId`), and the relayed message with that id is filed under the thread
- * as the primary box's own send route files it.
+ * The thread a person's send names (a thread's Follow up), on every way the send can take.
  *
- * Kept in memory for an hour: a relay arrives seconds later, and a send the companion holds while
- * the Mac is away could not have told it either (that send is filed by Walnut's pick, as before).
+ * The thread is a field of the send itself (2026-12-04): the request body's `threadId`, the console's
+ * `session:send`, the companion's bank row, the `session.message` frame through the host's daemon,
+ * and the companion's journal record of a send it delivered without the leader
+ * (sessions/sent-without-leader.ts). `followUpThreadOf` is the one check of its shape on all of them.
+ *
+ * The announce below is the older way (2026-11-10): the phone tells the leader first, through a
+ * thread write the companion forwards (`PUT /tasks/:id/threads/:thread/follow-ups/:messageId`), and
+ * the relayed message with that id is filed under the thread. It stays for a daemon in the middle
+ * that predates the frame's field (it copies the relay's named fields only): kept in memory for an
+ * hour, so a send the companion held while the leader was away, or one after a leader restart, is
+ * filed by the frame's thread or, with an older daemon, by Walnut's pick.
  */
+
+/** A thread id a send names (threads-model.ts `th-` ids), else undefined: anything else is ignored, never refused. */
+export function followUpThreadOf(raw: unknown): string | undefined {
+  return typeof raw === 'string' && /^th-[a-f0-9]{6,32}$/.test(raw) ? raw : undefined;
+}
 
 const KEEP_MS = 60 * 60_000;
 /** A bound, so a client that never sends what it announced cannot grow this without end. */

@@ -138,7 +138,7 @@ function bridgeRpc(id: number, cmd: string, params: Record<string, unknown> = {}
  *  message-request on the trusted ctl socket with the given result. */
 function answerNextMessageRequest(
   reply: (req: { relayId: number; sessionId: string; message: string; messageId: string }) => Record<string, unknown>,
-): Promise<{ relayId: number; sessionId: string; message: string; messageId: string }> {
+): Promise<{ relayId: number; sessionId: string; message: string; messageId: string; threadId?: unknown; hasThread: boolean }> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { ctl.off('message', onMessage); reject(new Error('no message-request arrived')) }, 15_000)
     const onMessage = (data: Buffer) => {
@@ -152,6 +152,8 @@ function answerNextMessageRequest(
         sessionId: msg.sessionId as string,
         message: msg.message as string,
         messageId: msg.messageId as string,
+        threadId: msg.threadId,
+        hasThread: 'threadId' in msg,
       }
       ctl.send(JSON.stringify({ id: 91_000 + req.relayId, cmd: 'message-result', relayId: req.relayId, ...reply(req) }))
       resolve(req)
@@ -204,6 +206,18 @@ describe.skipIf(!BUN)('session.message over the cloud bridge (real standalone da
     // The daemon delivered nothing itself: no session ever existed for this sid.
     const status = await bridgeRpc(902, 'status', { sid: 'sid-msg-1' })
     expect(status.exists).toBe(false)
+  })
+
+  it('relays a Follow up\'s thread up with the send; a value that is no string is not relayed', async () => {
+    const answered = answerNextMessageRequest(() => ({ result: { messageId: 'qm-mobile-e2e-th1' } }))
+    const res = await bridgeRpc(907, 'session.message', {
+      sessionId: 'sid-msg-1', message: 'and the roses', messageId: 'qm-mobile-e2e-th1', threadId: 'th-0a1b2c3d4e5f',
+    })
+    expect((await answered).threadId).toBe('th-0a1b2c3d4e5f')
+    expect(res.ok).toBe(true)
+    const plain = answerNextMessageRequest(() => ({ result: { messageId: 'qm-mobile-e2e-th2' } }))
+    await bridgeRpc(908, 'session.message', { sessionId: 'sid-msg-1', message: 'x', messageId: 'qm-mobile-e2e-th2', threadId: 42 })
+    expect((await plain).hasThread).toBe(false)
   })
 
   it("carries the primary's failure back with its errorKind", async () => {

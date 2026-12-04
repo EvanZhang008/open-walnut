@@ -23,6 +23,7 @@ import { MAX_SESSION_IMAGES, checkImagePayloads, compressImagesInMemory, fitsIma
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
 import { settleSentSaved } from '../../core/sessions/saved-messages.js'
+import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
 
 const SID_RE = /^[A-Za-z0-9_-]+$/
 
@@ -48,11 +49,6 @@ export function sendImageAttachError(res: Response, err: unknown): boolean {
 
 // ─── POST /sessions/:id/messages ────────────────────────────────────────────
 
-/** A thread id a phone's Follow up names (threads-model.ts `th-` ids), else null. */
-function threadIdOf(raw: unknown): string | null {
-  return typeof raw === 'string' && /^th-[a-f0-9]{6,32}$/.test(raw) ? raw : null
-}
-
 export async function postSessionMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const sessionId = String(req.params.id ?? '')
@@ -60,6 +56,10 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       sendError(res, 400, 'bad_request', 'Invalid session id')
       return
     }
+    // Additive: sent from a thread's Follow up, filed under that thread on every way the send takes
+    // (the companion's bank and relay, a direct delivery: core/org/thread-follow-up-intent.ts).
+    // Anything else is ignored, never refused.
+    const namedThread = followUpThreadOf(req.body?.threadId)
     // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
     // once the send is accepted, the saved one goes too, so a lost answer or a failed removal on the
     // phone can never leave it both sent and saved (core/sessions/saved-messages.ts).
@@ -173,7 +173,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       }
       // The voice hint rides IN the relayed text: the primary keeps the block
       // where it is when it adds its own hints (hint-format.ts splitHinted).
-      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId)
+      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, namedThread)
       return
     }
 
@@ -218,7 +218,6 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // His words on a thread holding a live decision letter answer that letter, once by the qm- id
     // (a resend of it finds the same answer), never from an automated client (core/org/letter-follow-up.ts).
     // The 202 is an ordinary accepted send to an older app: its thread Follow up keeps no chat bubble.
-    const namedThread = threadIdOf(req.body?.threadId) ? req.body.threadId as string : undefined
     // His answer from a card names no thread: the decision letter its thread holds is answered with
     // his words, the same way (core/org/card-answer-thread.ts).
     const cardLetter = !namedThread && record.taskId && routeSource('mobile', req) === 'mobile'
@@ -251,9 +250,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       sentBy: routeSource('mobile', req) === 'mobile' ? 'person' : 'agent', ...(voice ? { requested: { 'voice-reply': {} } } : {}),
       // A retry reuses its qm- id: an Org node's Threads file it once (core/org/thread-capture.ts).
       ...(clientMessageId ? { threadKey: clientMessageId } : {}),
-      // Additive: sent from a thread's Follow up on the phone, filed under that thread (the
-      // console's `session:send` threadId). Anything else is ignored, never refused.
-      ...(threadIdOf(req.body?.threadId) ? { threadId: req.body.threadId as string } : {}),
+      // Sent from a thread's Follow up: filed under that thread (the console's `session:send` threadId).
+      ...(namedThread ? { threadId: namedThread } : {}),
     })
     const cliText = outputMode.enqueueText
     const { sendMessageToSession, findQueuedMessage, settledLineUuid } = await import('../../core/session-message-queue.js')

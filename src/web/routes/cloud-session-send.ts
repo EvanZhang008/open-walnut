@@ -97,6 +97,8 @@ export async function cloudSend(
   text: string,
   images: SessionImage[] = [],
   clientMessageId?: string,
+  /** The thread a Follow up names (core/org/thread-follow-up-intent.ts): it rides every path below. */
+  threadId?: string,
 ): Promise<void> {
   // Stable id: a client-supplied one (phone retry) makes the durable-queue
   // enqueue idempotent end-to-end: the relay dedupes on it, so a retry after a
@@ -125,7 +127,7 @@ export async function cloudSend(
     // deadline); one still out at this send's deadline is waited on by holding
     // this one behind it, never by overtaking it.
     await turn.waitForEarlier(answerBy)
-    await cloudSendOnce(res, sessionId, text, images, messageId, acceptedAt, { behind: turn.earlierInFlight(), answerBy })
+    await cloudSendOnce(res, sessionId, text, images, messageId, acceptedAt, { behind: turn.earlierInFlight(), answerBy }, threadId)
   } finally {
     release()
     if (sendsInFlight.get(key) === mine) sendsInFlight.delete(key)
@@ -160,6 +162,7 @@ async function cloudSendOnce(
   messageId: string,
   acceptedAt: number,
   order: { behind: boolean; answerBy: number },
+  threadId?: string,
 ): Promise<void> {
   const projected = await resolveHostOrAnswer(res, sessionId)
   if (!projected) return
@@ -183,7 +186,8 @@ async function cloudSendOnce(
   }
   const { bridgeRequest, BridgeOfflineError } = await import('../ws/bridge-registry.js')
   const queue = await import('../../core/send-queue.js')
-  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName }
+  // A held send keeps its thread on its row (send-queue.ts), so the sweep's relay names it too.
+  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}) }
   // A held answer names the hop the message actually waits on (send-queue.ts heldFor).
   const held = async (): Promise<Record<string, unknown>> => ({
     messageId, queued: true,
@@ -308,8 +312,9 @@ async function cloudSendOnce(
       sendError(res, 503, 'send_state_unavailable', NOT_SAVED_SENTENCE)
       return
     }
+    // The thread rides the frame: the leader files it there, its announce or not (daemon-connection.ts).
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence,
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}),
     }, 50_000).catch((err: unknown) => {
       if (err instanceof BridgeOfflineError) throw err
       // Transport-level failure mid-relay (bridge WS died, request timer):

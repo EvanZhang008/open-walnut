@@ -42,6 +42,7 @@ import { OUTSIDE_CALLER_SID } from './changed-by.js'
 import { oneSendAtATime, sameSendSettled } from '../../core/sessions/send-once.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { stepClock, type StepClock } from '../../lib/step-clock.js'
+import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
 
 /** A send that takes this long logs where it waited (`session:send slow`). */
 const SLOW_SEND_MS = 1000
@@ -298,7 +299,7 @@ export function registerSessionChatRpc(): void {
     // A send that names a thread holding a live decision letter answers that letter with his words,
     // once by the send's own id, instead of reaching the chat as a follow-up (core/org/letter-follow-up.ts).
     // Before the retry branch: a Retry or a resend after a lost receipt finds the same answer.
-    const namedThread = typeof data.threadId === 'string' && /^th-[a-f0-9]{6,32}$/.test(data.threadId) ? data.threadId : undefined
+    const namedThread = followUpThreadOf(data.threadId)
     // His answer from a card names no thread: the decision letter its thread holds is answered with
     // his words, the same way (core/org/card-answer-thread.ts; 2026-11-25: such a letter stayed open).
     // Only the person's own socket answers his letters (ws/rpc-caller.ts), as session-send-v1.ts
@@ -436,7 +437,7 @@ export function registerSessionChatRpc(): void {
     const outputMode = await prepareHintedSend(data.sessionId, record, augmentedMessage, {
       requested: requestedHintsOf(data.hints), sentBy: person ? 'person' : 'agent', clock,
       // Sent from a thread's Follow up on the Org page's Threads (core/org/thread-capture.ts).
-      ...(typeof data.threadId === 'string' && /^th-[a-f0-9]{6,32}$/.test(data.threadId) ? { threadId: data.threadId } : {}),
+      ...(namedThread ? { threadId: namedThread } : {}),
       // A Retry that falls through to a fresh enqueue: its words were filed when first sent.
       ...(typeof data.retryOf === 'string' && data.retryOf ? { threads: false } : {}),
     })

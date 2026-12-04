@@ -4164,6 +4164,7 @@ export class DaemonConnection {
     const message = (event as unknown as { message?: unknown }).message
     const messageId = (event as unknown as { messageId?: unknown }).messageId
     const stopFence = (event as unknown as { stopFence?: unknown }).stopFence ?? null
+    const framedThread = (event as unknown as { threadId?: unknown }).threadId
     if (typeof relayId !== 'number') return
     const revoked = this.revokedReach('message-request')
     if (revoked) { try { await this.send('message-result', { relayId, error: revoked, errorKind: 'host_revoked' }) } catch { /* the daemon times it out */ } return }
@@ -4185,7 +4186,7 @@ export class DaemonConnection {
         // One message at a time: the companion's withdraw of this id (below,
         // mobile-relay-ledger.ts) never interleaves with its enqueue.
         const ledger = await mobileRelayLedger()
-        reply = await ledger.withMobileMessageLock(messageId, () => this.enqueueRelayedMessage(relayId, sessionId, message, messageId, stopFence as string | null))
+        reply = await ledger.withMobileMessageLock(messageId, () => this.enqueueRelayedMessage(relayId, sessionId, message, messageId, stopFence as string | null, framedThread))
       }
     } catch (err) {
       const message2 = err instanceof Error ? err.message : String(err)
@@ -4211,6 +4212,7 @@ export class DaemonConnection {
   /** The decision for one valid relayed message (the caller holds its lock and answers errors). */
   private async enqueueRelayedMessage(
     relayId: number, sessionId: string, message: string, messageId: string, stopFence: string | null,
+    framedThread?: unknown,
   ): Promise<Record<string, unknown>> {
     let reply: Record<string, unknown>
     const fate = await (await mobileRelayLedger()).relayFate(messageId)
@@ -4253,10 +4255,11 @@ export class DaemonConnection {
         const { prepareHintedSend } = await import('../core/hints/hint-send.js')
         // The companion composes the voice hint into a voice send; it is kept.
         const { voiceReplyBlock } = await import('../core/sessions/voice-reply.js')
-        // A Follow up the phone announced for this id is filed under its thread, as the primary
-        // box's send route files one (org/thread-follow-up-intent.ts); the id dedupes a retry.
-        const { followUpIntentFor } = await import('../core/org/thread-follow-up-intent.js')
-        const threadId = followUpIntentFor(record.taskId, messageId)
+        // A Follow up is filed under its thread, as the primary box's send route files one: the
+        // thread the frame carries, else the one the phone announced for this id (an older daemon in
+        // the middle drops the frame's field: org/thread-follow-up-intent.ts); the id dedupes a retry.
+        const { followUpThreadOf, followUpIntentFor } = await import('../core/org/thread-follow-up-intent.js')
+        const threadId = followUpThreadOf(framedThread) ?? followUpIntentFor(record.taskId, messageId)
         const outputMode = await prepareHintedSend(sessionId, record, message, {
           sentBy: 'person', upstreamBlocks: [voiceReplyBlock()], threadKey: messageId, ...(threadId ? { threadId } : {}),
         })
