@@ -1919,11 +1919,11 @@ a newer node never changes an older one's. A chosen one is stored on the task as
 - `PUT /api/v1/tasks/:id/threads/:thread/follow-ups/:messageId` → `200 { task_id, thread_id,
   message_id }` (additive, 2026-11-10): the message the client is about to send into the node's
   chat with this `qm-…` id is the person's Follow up in this thread. The companion forwards it to
-  the Mac, and the Mac files the message its relay brings with that id under the thread (the
-  relay carries the words alone). Kept an hour in the Mac's memory, so a send relayed within the
-  hour is filed there, a send held by the companion included; a send whose announcement never
-  reached the Mac (the Mac away, a timeout, a Mac restart in between) is filed by Walnut's own
-  pick. `404 no_thread`, `409 not_org_node`, `400 bad_request` for an id that is not `qm-…`,
+  the Mac, which keeps it an hour in memory. Since 2026-12-04 the send's own `threadId` rides every
+  hop (the companion's held send, its relay, a direct delivery), so a newer path never needs this;
+  it stays for a daemon in the middle that predates that field (it relays the words alone): then a
+  send relayed within the hour is filed under the announced thread, and one whose announcement
+  never reached the Mac is filed by Walnut's own pick. `404 no_thread`, `409 not_org_node`, `400 bad_request` for an id that is not `qm-…`,
   `503 primary_only` from a companion that cannot reach the Mac. A client that gets any error
   still sends; an older Mac answers `404`.
 - Additive, 2026-12-03, only while the experiment `threads_working_by_task` is on (both reads; with it off
@@ -3274,10 +3274,12 @@ primary box the same endpoints serve directly — no bridge involved.
     this from that thread's Follow up (an Org node's Threads, `GET
     /tasks/:id/threads`): the message is filed under that thread instead of the
     one Walnut would pick. Any other value, or a session that is no Org node's,
-    is ignored, never refused. The primary box only; the companion relays the
-    words without it, so a client announces the thread first with `PUT
-    /tasks/:id/threads/:thread/follow-ups/:messageId` (below) and sends with that
-    `messageId`.
+    is ignored, never refused. Every box: the companion keeps it with a held send
+    and carries it in its relay, and a send it delivers to the session's host
+    directly is filed under it when the Mac is back (2026-12-04). A daemon in the
+    middle older than that relays the words alone, so a client may still announce
+    the thread first with `PUT /tasks/:id/threads/:thread/follow-ups/:messageId`
+    (below) and send with that `messageId`.
   - `savedClaim` (additive, 2026-12; experiment `chat_save_for_later`): `{ id, token }` of a saved
     message claimed for this send (`POST /sessions/:id/saved/:savedId/claim`). An accepted send
     removes that saved message on the primary box. A client still DELETEs it with the token
