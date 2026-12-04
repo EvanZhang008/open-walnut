@@ -89,8 +89,7 @@ describe('the store runs it on every write', () => {
     const id = opened.thread.id
     await store.patchThread(NODE, id, { title: 'Orchard fence', state: 'answered', reply: 'Welded mesh or chicken wire: you pick.', latest: LINE }, BY)
     expect((await store.readThreads(NODE)).threads.find((x) => x.id === id)!.latest).toBe(LINE)
-    // His words after that answer (the store's patch writes at now; a message older than it is filed late: thread-late.ts).
-    await store.fileThreadMessage(NODE, { text: 'and how high should it be?', via: 'chat', threadId: id, at: new Date().toISOString() })
+    await store.fileThreadMessage(NODE, { text: 'and how high should it be?', via: 'chat', threadId: id, at: at(9) })
     const after = (await store.readThreads(NODE)).threads.find((x) => x.id === id)!
     expect(after.state).toBe('working')
     expect(after.latest).toBeUndefined()

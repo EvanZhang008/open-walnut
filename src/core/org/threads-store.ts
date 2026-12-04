@@ -388,7 +388,7 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
     return { file: r.file, out: r };
   });
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
-  if (movedTo) { const { sid: _sid, nodeAfter: _after, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
+  if (movedTo) { const { sid: _sid, filedLate, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(filedLate ? { filedLate: {} } : {}), ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
   if (!res) throw new ThreadError('bad_input', 500, 'The message was not filed.');
   if (!res.duplicate) emit({ taskId, kind: 'filed', threadId: res.thread.id, ...(res.created ? { opened: 1 } : {}) });
   // Joined only for its timing: its subject is checked now, and it leaves for a thread of its own unless it is that one (thread-join-check.ts).

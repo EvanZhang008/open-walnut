@@ -1,16 +1,27 @@
 /**
- * A message of his filed late: after the thread, or the node's session, already holds something
- * newer than the message's own time. The usual case is a send that reached the session without
- * passing the leader (the companion's direct path, a host replica while no server led) and is filed
- * only when the leader drains its record (org/delivered-send-filing.ts); the node may have answered
- * it, and the leader taken that answer, before the drain.
+ * A message of his filed late: filed after the fact by a caller that says so (`FileMessageInput.filedLate`),
+ * and the thread, or the node's session, already holds something newer than the message's own time.
+ * Only the leader's filing of a send that reached the session without passing it states it (the
+ * companion's direct path, a host replica while no server led: org/delivered-send-filing.ts, at the
+ * drain); the node may have answered it, and the leader taken that answer, before the drain. A live
+ * filing never states it and is filed as on main, whatever the times say (review round 2, N1: a host
+ * whose clock ran ahead made his live answer to a decision read as late).
  *
  * A late message is a record of what he said then, never a new turn: it is placed among the
  * thread's messages by its time, the state the newer write set stands (an answered card stays
  * answered, a decision waiting on him keeps its ask and options), and `updatedAt` never moves back.
  * Its answer is the node's reply that came after it (thread-answers.ts reads it from the session);
  * with none found it stays unanswered under the standing state. A message with nothing newer than
- * it is filed as a live one is. Used by threads-model.ts fileMessage, so every filer gets the rule.
+ * it is filed as a live one is.
+ *
+ * Clocks: every time compared here is this leader's. The thread's `replyAt`, `needsAt`, `lineState`,
+ * `closed.at` and `updatedAt` are stamped by this leader when it writes them; the session's turn end
+ * (`nodeTurnEnd`, SessionRecord.turnEnds.last) is stamped when this leader heard the turn end; the
+ * message's own `at` is the send's time turned to this leader's clock by the drain (the journal's
+ * measured offset: offline-merge/host-clock.ts). An answer's `at` is the session's transcript row, a
+ * remote host's clock, and is never compared. What the offset gets wrong (its error, seconds at most)
+ * can only place the message a slot off among his own messages, or judge it not late when the node
+ * wrote within that error after it: a turn takes longer, so a card is never hidden or reopened by it.
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 
@@ -21,17 +32,17 @@ const after = (stamp: string | undefined, atMs: number): boolean => {
 };
 
 /**
- * Whether a message of his at `at` is late for thread `t`: the node (or Walnut) wrote the thread
- * after it (its summary, a state move by a status line, a needs, any write not his), an answer on it
- * is newer, it was closed after it, or `nodeAfter` (the node session's last turn end) is newer.
+ * Whether a message of his at `at`, filed after the fact, is late for thread `t`: the node (or Walnut)
+ * wrote the thread after it (its summary, a state move by a status line, a needs, any write not his),
+ * it was closed after it, or `nodeTurnEnd` (the node session's last turn end) is newer. Only times of
+ * this leader's clock (above).
  */
-export function isLateFor(t: OrgThread, at: string, nodeAfter?: string): boolean {
+export function isLateFor(t: OrgThread, at: string, nodeTurnEnd?: string): boolean {
   const atMs = Date.parse(at);
   if (!Number.isFinite(atMs)) return false;
-  return after(nodeAfter, atMs)
+  return after(nodeTurnEnd, atMs)
     || after(t.replyAt, atMs) || after(t.needsAt, atMs) || after(t.lineState, atMs) || after(t.closed?.at, atMs)
-    || (t.by !== undefined && t.by !== 'human' && after(t.updatedAt, atMs))
-    || t.messages.some((m) => after(m.answer?.at, atMs));
+    || (t.by !== undefined && t.by !== 'human' && after(t.updatedAt, atMs));
 }
 
 /** `messages` with `m` in its place by time: after every message at or before it. */

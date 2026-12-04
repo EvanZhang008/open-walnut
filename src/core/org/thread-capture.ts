@@ -170,8 +170,8 @@ export async function prepareThreadCapture(input: {
   /** The node session it goes to: its answer is read there (thread-answers.ts). */
   sid?: string;
   now?: number;
-  /** A message filed after the fact: when its session last ended a turn (threads-model.ts FileMessageInput.nodeAfter). */
-  nodeAfter?: string;
+  /** Filed after the fact (the drain's filing only), with when its session last ended a turn (threads-model.ts FileMessageInput.filedLate). */
+  filedLate?: { nodeTurnEnd?: string };
   /**
    * File it, never send it: the words already reached a session (a send this leader files when it
    * drains its record, delivered-send-filing.ts). A thread that moved or belongs to a task below gets
@@ -217,7 +217,7 @@ export async function prepareThreadCapture(input: {
     // (it moved between this plan and the write) finds it filed (thread-follow.ts deliverMovedFollowUp).
     ...(input.key || input.threadId ? { key: input.key ?? `fu-${messageId}` } : {}),
     ...(input.sid ? { sid: input.sid } : {}),
-    ...(input.nodeAfter ? { nodeAfter: input.nodeAfter } : {}),
+    ...(input.filedLate ? { filedLate: input.filedLate } : {}),
     newThreadId: newThreadId(), messageId, at,
     // The title the store will give a picture alone, in the letter language.
     lang: await walnutLetterLanguage(),
@@ -234,7 +234,7 @@ export async function prepareThreadCapture(input: {
       hint: { threadId: away.id, title: away.title, created: false, duplicate: false, followUp: true, open: [], closed: [], movedTo },
       async commit() {
         const { deliverMovedFollowUp } = await import('./thread-follow.js');
-        await deliverMovedFollowUp({ node: movedTo.task, threadId: away.id, title: away.title, message, key, from: task.id, filed: false, ...(input.fileOnly ? { fileOnly: true, at } : {}) });
+        await deliverMovedFollowUp({ node: movedTo.task, threadId: away.id, title: away.title, message, key, from: task.id, filed: false, ...(input.fileOnly ? { fileOnly: true, at, ...(input.filedLate ? { filedLate: true } : {}) } : {}) });
       },
     };
   }
@@ -249,7 +249,7 @@ export async function prepareThreadCapture(input: {
       async commit() {
         // Filed only: on the owner's thread with no delivery waiting, so nothing wakes the owner to send it.
         const filing = input.fileOnly
-          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key! })
+          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, ...(input.filedLate ? { filedLate: {} } : {}) })
           : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key! }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },

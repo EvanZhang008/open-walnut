@@ -266,13 +266,15 @@ export async function deliverMovedFollowUp(input: {
   node: string; threadId: string; title: string; message: string; key: string; from: string; filed: boolean;
   /** File it where the thread lives now and send nothing (its words reached a session already), at `at`. */
   fileOnly?: boolean; at?: string;
+  /** With `fileOnly`: filed after the fact (threads-model.ts FileMessageInput.filedLate), its caller says. */
+  filedLate?: boolean;
 }): Promise<void> {
   const store = await import('./threads-store.js');
   const fileOnly = async (): Promise<void> => {
     if (input.filed) return;
     const { userWordsOf } = await import('./thread-capture.js');
     const words = userWordsOf(input.message, { inChat: true });
-    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: input.at ?? new Date().toISOString() });
+    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: input.at ?? new Date().toISOString(), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}) });
   };
   if (input.fileOnly) {
     await fileOnly().catch((err) => log.task.warn('org threads: moved follow-up not filed', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) }));

@@ -967,10 +967,12 @@ export interface FileMessageInput {
   /** The node session it goes to (its answer is read there). */
   sid?: string;
   /**
-   * When that session last ended a turn, for a message filed after the fact (a send the leader
-   * files when it drains its record): a turn ended after `at` makes the message late (thread-late.ts).
+   * Filed after the fact, as its caller states (a send the leader files when it drains its record:
+   * delivered-send-filing.ts): a message older than the node's newer writes, or than
+   * `nodeTurnEnd` (when its session last ended a turn), is filed late (thread-late.ts). A live
+   * filing never sets it, and is filed as a live message always is.
    */
-  nodeAfter?: string;
+  filedLate?: { nodeTurnEnd?: string };
   /** His reply from a card above the owner: its way there (thread-reply.ts). */
   delivery?: ThreadDelivery;
   answers?: ThreadMessage['answers'];
@@ -1099,7 +1101,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   };
   const named = input.threadId ? file.threads.find((t) => t.id === input.threadId) : undefined;
   // Filed late on a thread closed since (thread-late.ts): kept in its place there, never opening it or a new one.
-  if (named?.closed && !named.movedTo && !named.mergedInto && isLateFor(named, input.at, input.nodeAfter)) {
+  const late = (t: OrgThread): boolean => !!input.filedLate && isLateFor(t, input.at, input.filedLate.nodeTurnEnd);
+  if (named?.closed && !named.movedTo && !named.mergedInto && late(named)) {
     const next = withLateMessage(named, message);
     return { file: replace(file, next, next.updatedAt), thread: next, message, created: false, duplicate: false };
   }
@@ -1115,7 +1118,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
   if (target && (isOpen(target) || reopened)) {
     // Filed after the node's newer write (thread-late.ts): in its place by time, the standing state and its options kept.
-    if (isLateFor(target, input.at, input.nodeAfter)) {
+    if (late(target)) {
       const filed: ThreadMessage = recent && !named ? { ...message, joined: 'recent' } : message;
       const next = withLateMessage(readsNothing(filed) ? target : recordReaction(target, input.at), filed);
       if (named) delete next.forNow;
