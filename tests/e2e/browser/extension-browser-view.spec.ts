@@ -103,8 +103,6 @@ test.beforeAll(async ({ browser }, info) => {
     channel: 'chromium',
     headless: true,
     viewport: { width: 1100, height: 760 },
-    // A proof video of the extension's own tabs (the pill, the tab it opens) when asked for.
-    ...(process.env.PW_EXT_VIDEO_DIR ? { recordVideo: { dir: process.env.PW_EXT_VIDEO_DIR, size: { width: 1100, height: 760 } } } : {}),
     args: [`--disable-extensions-except=${path.join(dir, 'chrome')}`, `--load-extension=${path.join(dir, 'chrome')}`, '--host-resolver-rules=MAP *.bank.test 127.0.0.1'],
   })
   let sw = ctx.serviceWorkers()[0]
