@@ -549,31 +549,41 @@ final class ThreadsModesUITests: XCTestCase {
         // Move the seedling thread under the parent, then Undo.
         let light = element(app, "org.thread.\(Self.lightID)")
         let menu = light.buttons["org.thread.move"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 5) && bringIntoSight(app, menu), "the card's Move menu is not in sight")
-        menu.tap()
-        var under = app.buttons["org.thread.move.under"]
-        if !under.waitForExistence(timeout: 3) { under = app.buttons["Move Under\u{2026}"] }
-        XCTAssertTrue(under.waitForExistence(timeout: 5), "no Move Under")
-        under.tap()
-        var target = app.buttons["org.thread.move.to.\(Self.parentID)"]
-        if !target.waitForExistence(timeout: 3) { target = app.buttons["Kitchen remodel"] }
-        XCTAssertTrue(target.waitForExistence(timeout: 5), "the parent is not offered")
-        target.tap()
+        func moveUnder() {
+            XCTAssertTrue(menu.waitForExistence(timeout: 5) && bringIntoSight(app, menu), "the card's Move menu is not in sight")
+            menu.tap()
+            var under = app.buttons["org.thread.move.under"]
+            if !under.waitForExistence(timeout: 3) { under = app.buttons["Move Under\u{2026}"] }
+            XCTAssertTrue(under.waitForExistence(timeout: 5), "no Move Under")
+            under.tap()
+            var target = app.buttons["org.thread.move.to.\(Self.parentID)"]
+            if !target.waitForExistence(timeout: 3) { target = app.buttons["Kitchen remodel"] }
+            XCTAssertTrue(target.waitForExistence(timeout: 5), "the parent is not offered")
+            target.tap()
+        }
+        let movesWritten = { self.state.threadPatches.filter { $0["thread"] == Self.lightID && $0["branch_of"] == Self.parentID }.count }
+        moveUnder()
+        // Undo first: the notice passes on its own (8 s in a UI test), and every check of the move made
+        // before the tap spends them on a slow runner (CI run 47272060824: Undo gone 9 s after the move).
         XCTAssertTrue(element(app, "org.threads.move.notice").waitForExistence(timeout: 5), "no Undo after the move")
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline, !state.threadPatches.contains(where: { $0["thread"] == Self.lightID && $0["branch_of"] == Self.parentID }) { Thread.sleep(forTimeInterval: 0.2) }
-        XCTAssertTrue(state.threadPatches.contains { $0["thread"] == Self.lightID && $0["branch_of"] == Self.parentID }, "the move was not written")
-        // Moved: still its own card, now saying what it is part of.
-        let movedLine = light.descendants(matching: .any)["org.thread.parent"]
-        XCTAssertTrue(movedLine.waitForExistence(timeout: 5), "the moved thread's card does not name its new parent")
-        XCTAssertEqual(movedLine.label, "Part of Kitchen remodel")
-        XCTAssertTrue(light.exists, "the moved thread lost its own card")
-        shot(app, "15-moved-under")
         element(app, "org.threads.move.undo").tap()
         let undone = Date().addingTimeInterval(5)
         while Date() < undone, !state.threadPatches.contains(where: { $0["thread"] == Self.lightID && $0["branch_of"] == "" }) { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertEqual(movesWritten(), 1, "the move was not written")
         XCTAssertTrue(state.threadPatches.contains { $0["thread"] == Self.lightID && $0["branch_of"] == "" }, "Undo did not take it out again")
+        let movedLine = light.descendants(matching: .any)["org.thread.parent"]
         XCTAssertTrue(movedLine.waitForNonExistence(timeout: 5), "after Undo the card still names a parent")
-        shot(app, "16-undone")
+        XCTAssertTrue(light.exists, "Undo lost the thread's own card")
+        shot(app, "15-undone")
+
+        // Moved again and left there: still its own card, now saying what it is part of.
+        moveUnder()
+        let moved = Date().addingTimeInterval(5)
+        while Date() < moved, movesWritten() < 2 { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertEqual(movesWritten(), 2, "the second move was not written")
+        XCTAssertTrue(movedLine.waitForExistence(timeout: 5), "the moved thread's card does not name its new parent")
+        XCTAssertEqual(movedLine.label, "Part of Kitchen remodel")
+        XCTAssertTrue(light.exists, "the moved thread lost its own card")
+        shot(app, "16-moved-under")
     }
 }
