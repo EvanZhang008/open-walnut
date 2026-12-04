@@ -114,7 +114,7 @@ describe('1. a leader switch stop: nothing more is read or written', () => {
     expect(await fileUnderOpen(node, soil.id)).toBe('skipped')
     expect(JSON.stringify(await readThreads(node))).toBe(before)
     calls = []
-    expect(await auditRead('file', { system: 's', input: 'i', taskId: node })).toEqual({ text: null, called: false, ms: 0 })
+    expect(await auditRead('file', { system: 's', input: 'i', taskId: node })).toEqual({ text: null, called: false, ms: 0, miss: 'stopped' })
     expect(await groupNode(node)).toBe('skipped')
     expect(calls).toEqual([])
   })

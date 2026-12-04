@@ -316,6 +316,7 @@ const HOLD_FILES: Record<string, string> = {
   'src/core/org/thread-audit-tell.ts': 'sends: a thread audit note, held for the receiver\'s turn end',
   'src/core/org/thread-recheck.ts': 'sends: a thread note (sendThreadNote), held for the receiver\'s turn end when asked',
   'src/core/org/reply-card-told.ts': 'sends: a late refusal of a decision line, held for the receiver\'s turn end',
+  'src/core/org/card-owed.ts': 'sends: what a card that asks the user leaves out, told to its writer and held for the writer\'s turn end',
   'src/core/org/thread-audit-outstanding.ts': 'reads: a told note that may still wait in a queue',
   'src/core/org/thread-audit-store.ts': 'reads: notes that may still wait in a queue',
 }
