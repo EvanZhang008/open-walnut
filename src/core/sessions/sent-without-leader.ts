@@ -50,6 +50,8 @@ export interface SentWithoutLeader {
   how: 'direct' | 'host'
   /** The route judged the words the person's own; anything else is not saved. */
   person: boolean
+  /** Pictures that went with it that `text` does not name (the host saved them: sendViaHost); a text with the paths spliced in names its own. */
+  pictures?: number
 }
 
 /** The record's op id: one per message, whatever retries it. */
@@ -69,6 +71,7 @@ export async function noteSentWithoutLeader(s: SentWithoutLeader): Promise<void>
     const r = appendForMac({
       kind: 'session-send-direct', sessionId: s.sessionId, messageId: s.messageId, text: s.text,
       ...(s.threadId ? { threadId: s.threadId } : {}), madeAt: s.madeAt, how: s.how, person: true,
+      ...(s.pictures ? { pictures: s.pictures } : {}),
     }, { opId, limit: true, coalesce: false })
     if (!r) {
       log.session.info('companion journal: the leader does not take sends delivered without it; not filed', ids)

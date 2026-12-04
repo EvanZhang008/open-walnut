@@ -23,7 +23,7 @@ import {
   FILES_ATTACHED_LINE, IMAGES_ATTACHED_LINE, VIDEO_NARRATION_PREFIX, VIDEO_STILLS_PREFIX, attachmentHeaderBlock, imageContextBlock, splitAttachmentHeaders,
 } from '../../../src/lib/attachment-headers.js'
 import { buildSessionImageContext } from '../../../src/web/routes/images.js'
-import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
+import { sentWords, withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { withFilePaths } from '../../../src/core/sessions/session-uploads.js'
 import { picturesHeader } from '../../../src/core/answer-pictures.js'
 import { NO_LINE_WORDS, queueRowView } from '../../../src/core/sessions/queue-row-view.js'
@@ -150,6 +150,16 @@ describe('every builder\'s text reads back as the typed words plus its attachmen
     expectClean(withImagePaths('look', ['/i/a.png', '/i/b.jpg']), 'look', ['/i/a.png', '/i/b.jpg'], [])
     // A picture with no words: the card shows the picture and no text.
     expectClean(withImagePaths('', ['/i/a.png']), '', ['/i/a.png'], [])
+  })
+
+  it('sentWords, withImagePaths\' inverse that a Follow up\'s judgment reads (org/follow-up-answer.ts)', () => {
+    expect(sentWords(withImagePaths('look', ['/i/a.png', '/i/b.jpg']))).toEqual({ words: 'look', attached: true })
+    expect(sentWords(withFilePaths('the clip', ['/f/clip.mov']))).toEqual({ words: 'the clip', attached: true })
+    // An older companion's wording of the header still names the pictures.
+    expect(sentWords('[Images attached, use the Read tool to view them]\n- /i/a.png\n\nhi')).toEqual({ words: 'hi', attached: true })
+    expect(sentWords('Release it')).toEqual({ words: 'Release it', attached: false })
+    // Header words he typed himself are his words.
+    expect(sentWords(`see this: ${IMAGES_ATTACHED_LINE}`)).toEqual({ words: `see this: ${IMAGES_ATTACHED_LINE}`, attached: false })
   })
 
   it('withFilePaths (the phone\'s files), with pictures too', () => {

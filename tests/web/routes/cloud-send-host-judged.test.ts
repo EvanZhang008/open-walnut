@@ -171,6 +171,13 @@ describe('a send the host took is filed in the Mac\'s Threads when it drains', (
     expect(journaled()).toEqual([expect.objectContaining({ sessionId: SID, messageId: 'qm-mobile-j1', text: 'and the basil', threadId: 'th-0a1b2c3d4e5f', how: 'host' })])
   })
 
+  it('taken (202) with pictures: the record counts them, which its words do not name (the host saved them)', async () => {
+    const png = { data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', mediaType: 'image/png' }
+    const r = await send({ text: 'this one', messageId: 'qm-mobile-j6', threadId: 'th-0a1b2c3d4e5f', images: [png, png] })
+    expect(r.status).toBe(202)
+    expect(journaled()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-j6', text: 'this one', how: 'host', pictures: 2 })])
+  })
+
   it('taken (202) from an agent session or a script: delivered, no record (only the person\'s words are his)', async () => {
     const agent = await request(app()).post(`/api/v1/sessions/${SID}/messages`).set('x-walnut-caller-sid', 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa').send({ text: 'an agent wrote this', messageId: 'qm-mobile-j4', threadId: 'th-0a1b2c3d4e5f' })
     expect(agent.status).toBe(202)

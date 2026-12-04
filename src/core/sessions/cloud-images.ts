@@ -21,7 +21,7 @@ import path from 'node:path';
 import { SEND_QUEUE_DIR } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { hostDisplayName } from '../hosts/host-display-name.js';
-import { IMAGES_ATTACHED_LINE, attachmentHeaderBlock } from '../../lib/attachment-headers.js';
+import { IMAGES_ATTACHED_LINE, attachmentHeaderBlock, splitAttachmentHeaders } from '../../lib/attachment-headers.js';
 import { pictureQuestion } from '../answer-pictures.js';
 
 export interface SessionImage { data: string; mediaType: string }
@@ -78,6 +78,18 @@ export { IMAGES_ATTACHED_LINE };
 /** The message text naming the saved files (the primary box's own format). */
 export function withImagePaths(text: string, savedPaths: string[]): string {
   return `${attachmentHeaderBlock('images', savedPaths)}${text}`;
+}
+
+/**
+ * withImagePaths' inverse, as a Follow up's judgment reads a send that reached the leader as text (the
+ * companion's relay frame, its bank row, its journal: org/follow-up-answer.ts): the words he typed, and
+ * whether a header in front named files. Any header the attachment parser reads counts (this one, an
+ * older companion's wording, a file or a pasted text), so a send from an older companion that only
+ * spliced the paths into its text is still seen to carry them. Pure.
+ */
+export function sentWords(text: string): { words: string; attached: boolean } {
+  const split = splitAttachmentHeaders(text);
+  return { words: split.text, attached: split.text !== text };
 }
 
 /**

@@ -14,11 +14,14 @@
  *        send): nothing is answered, the words are a follow-up, as before;
  *     2b. a send from before the session's latest stop answers nothing and is refused, as its enqueue is;
  *     3. a Board choice's thread: the choice is answered, and the Board's prompt is the relay's row;
+ *     3b. with pictures (the paths spliced into the text, as every frame and bank row carries them):
+ *        neither the letter nor the choice is answered; the words go on as a follow-up with them;
  *   a host's delivery while no server led, filed when the leader drains it (offline-handover.ts)
  *     4. the letter is answered once with his words and nothing is delivered; the session is told in
  *        one quiet note held for its next message; a redrain is the same answer and the same note;
  *     5. late: words older than the node asking again leave the letter waiting, filed in their place;
- *     6. an agent's delivery keeps no words, and answers nothing.
+ *     6. an agent's delivery keeps no words, and answers nothing;
+ *     7. words that name pictures leave the letter waiting, a follow-up.
  *
  * What's real: server, bus, task store, inbox, Boards, threads store, queue, session runner, the
  * relay handler, the host drain. Mocked: constants, the daemon (MockDaemon), the CLI.
@@ -54,6 +57,7 @@ import { executeOp } from '../../src/ops/index.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { held } from '../../src/core/sessions/held-notices-store.js'
 import { relayFate } from '../../src/core/sessions/mobile-relay-ledger.js'
+import { withImagePaths } from '../../src/core/sessions/cloud-images.js'
 
 let server: Server
 let daemon: MockDaemon
@@ -209,6 +213,31 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
   }, 60_000)
 })
 
+describe('a relayed Follow up with pictures is a follow-up, with them', () => {
+  // The route's frame, the sweep's frame from a bank row and an older companion's all carry the paths
+  // spliced into the text (cloud-session-send.ts withImagePaths): the judgment reads them with its inverse.
+  const gate = withImagePaths('Paint it like the photo', ['/home/dev/.walnut/uploads/gate.png'])
+
+  it('a letter: not answered (its pictures are on the session\'s host, which a letter turn cannot name); a follow-up with them', async () => {
+    const letter = await decide('Paint the garden gate before the frost?')
+    const reply = await relay(gate, 'qm-mobile-fuans00008', letterThreadId(letter), true)
+    expect(reply.result).toMatchObject({ messageId: 'qm-mobile-fuans00008' })
+    expect(await humanTurns(letter)).toEqual([])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
+    expect((await threadOf(letterThreadId(letter)))?.messages.map((m) => [m.via, m.text]), 'his words, clean of the header').toEqual([['follow-up', 'Paint it like the photo']])
+    expect(queued.filter((r) => r.messageId === 'qm-mobile-fuans00008'), 'the session gets the words with the pictures').toEqual([expect.objectContaining({ source: 'mobile', message: expect.stringContaining('/home/dev/.walnut/uploads/gate.png') })])
+  }, 60_000)
+
+  it('a Board choice: not answered, never a note made of the header', async () => {
+    await setBoardHtml(lead.taskId, '<html><body><h1>Orchard</h1><walnut-choice id="gate-colour" title="Paint the gate blue or red?" options="blue:Blue,red:Red"></walnut-choice></body></html>', { by: `task:${lead.taskId}` })
+    const id = choiceThreadId(lead.taskId, 'gate-colour')
+    await vi.waitFor(async () => expect((await threadOf(id))?.state).toBe('needs'), { timeout: 20_000, interval: 200 })
+    await relay(withImagePaths('Blue, like the photo of the old gate', ['/home/dev/.walnut/uploads/old-gate.png']), 'qm-mobile-fuans00009', id, true)
+    expect((await getBoard(lead.taskId))?.choices?.['gate-colour']).toBeUndefined()
+    expect(queued.filter((r) => r.messageId === 'qm-mobile-fuans00009')).toEqual([expect.objectContaining({ source: 'mobile' })])
+  }, 60_000)
+})
+
 describe('a host\'s delivery while no server led, drained here, answers the decision once', () => {
   it('the letter answered with his words and nothing delivered; a redrain is the same answer', async () => {
     const letter = await decide('Order the apple saplings now?')
@@ -241,6 +270,14 @@ describe('a host\'s delivery while no server led, drained here, answers the deci
     const t = (await threadOf(id))!
     expect(t.state).toBe('needs')
     expect(t.messages.map((m) => m.text)).toEqual(['Use the straw'])
+  }, 60_000)
+
+  it('words that name pictures leave the letter waiting: a follow-up', async () => {
+    const letter = await decide('Stake the young apple trees against the wind?')
+    await hostDrain([{ seq: 1, at: Date.now(), kind: 'delivery', fromSessionId: '', toSessionId: lead.sid, messageId: 'qm-alone-fuans00010', words: withImagePaths('Stake them like this', ['/home/dev/.walnut/uploads/stake.png']), threadId: letterThreadId(letter) }])
+    expect(await humanTurns(letter)).toEqual([])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
+    expect((await threadOf(letterThreadId(letter)))?.messages.map((m) => m.text)).toEqual(['Stake them like this'])
   }, 60_000)
 
   it('an agent\'s delivery keeps no words on its record and answers nothing', async () => {

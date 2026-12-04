@@ -380,6 +380,14 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     // delivery and of a session send (the Board's prompt) spread relayedRowOpts (sessions/relayed-row.ts).
     const { ['src/core/sessions/relayed-row.ts']: _rowDef, ...rowOpts } = callCounts(/(?<!function )\brelayedRowOpts\(/)
     expect(rowOpts, 'a new row for a relayed answer: does it take the relay\'s fate?').toEqual({ 'src/core/human-inbox/letter-ops.ts': 2, 'src/core/sessions/session-send-core.ts': 2 })
+    // Pictures: the relay and the drains read a send's text with withImagePaths' own inverse, defined beside
+    // it (cloud-images.ts sentWords: no second parser), and the one journal whose text names none (the host
+    // route: the host saved them) counts them on its record, which the drain hands on.
+    expect(callCounts(/(?<!function )\bsentWords\(/), 'one reader of a send\'s pictures: the judgment').toEqual({ 'src/core/org/follow-up-answer.ts': 1 })
+    expect(code(read('src/core/sessions/cloud-images.ts'))).toMatch(/export function withImagePaths\([\s\S]{0,400}export function sentWords\(/)
+    expect(code(read('src/web/routes/cloud-session-send.ts'))).toMatch(/noteSentWithoutLeader\(\{[^\n]*how: 'host'[^\n]*pictures: images\.length/)
+    expect(code(read('src/core/offline-merge/apply-session-send-direct.ts'))).toMatch(/fileDeliveredSend\(\{[\s\S]{0,200}\{ pictures \}/)
+    expect(code(read('src/core/org/delivered-send-filing.ts'))).toMatch(/answerFollowUp\(\{[\s\S]{0,200}pictures: input\.pictures/)
     // The answers themselves are called from that function only (no route keeps a copy of the judgment).
     for (const name of ['answerLetterOnThread', 'answerChoiceOnThread', 'cardAnswerLetter']) {
       expect(callCounts(new RegExp(`(?<!function )\\b${name}\\(`)), `${name} is called only by answerFollowUp`).toEqual({ 'src/core/org/follow-up-answer.ts': 1 })

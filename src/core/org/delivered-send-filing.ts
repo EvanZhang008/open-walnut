@@ -34,6 +34,8 @@ export interface DeliveredSend {
   threadId?: string;
   /** When it was sent, on this leader's clock. */
   at: number;
+  /** Pictures it carried that its text does not name (the host route's journal record). */
+  pictures?: number;
 }
 
 /**
@@ -55,6 +57,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   const { answerFollowUp } = await import('./follow-up-answer.js');
   const answer = await answerFollowUp({
     taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId } : {}),
+    ...(input.pictures ? { pictures: input.pictures } : {}),
     inSession: { sessionId: input.sessionId, messageId: input.messageId, sentAt: input.at },
   });
   if (answer) {

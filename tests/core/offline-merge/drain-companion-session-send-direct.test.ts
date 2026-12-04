@@ -436,6 +436,37 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     }
   })
 
+  it('a Follow up with pictures on a letter\'s thread stays a follow-up on both journal kinds: the spliced paths, and the host route\'s count', async () => {
+    await mac.config.updateConfig({ experimental: { letters_as_threads: true, threads_one_card: true } } as never)
+    try {
+      const { withImagePaths } = await import('../../../src/core/sessions/cloud-images.js')
+      const letter = await mac.letters.sendLetter({
+        subject: 'Move the rain barrel to the north corner?', type: 'action_required',
+        markdown: 'The barrel overflows by the door. I recommend moving it to the north corner, under the long gutter.',
+        actions: [{ id: 'move', label: 'Move it north', recommended: true }, { id: 'stay', label: 'Leave it' }],
+        sender: { sessionId: SID, taskId: leadId },
+      } as never)
+      await mac.letterThreads.syncLetterThread(letter)
+      const id = mac.letterModel.letterThreadId(letter.id)
+      // The direct path's text names the files the host saved (cloud-session-send.ts withImagePaths);
+      // the host route's text does not, and its record counts them (sent-without-leader.ts `pictures`).
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000030', text: withImagePaths('Move it, see the gutter', ['/home/dev/.walnut/uploads/gutter.png']), threadId: id, madeAt: Date.now(), how: 'direct', person: true })
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000031', text: 'And the corner too', threadId: id, madeAt: Date.now(), how: 'host', person: true, pictures: 2 })
+      expect(directRecords().find((r) => r.messageId === 'qm-mobile-sd0000000031')).toMatchObject({ pictures: 2 })
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ replayed: 2, failed: 0 })
+      const after = (await mac.letters.getLetter(letter.id))!
+      // The leader's route answers a letter with pictures it saved itself; these are on the session's
+      // host, which a letter's turn cannot name, so the send stays a follow-up, which carries them.
+      expect(after.thread.filter((t) => t.from === 'human'), 'not the letter\'s answer').toEqual([])
+      expect(mac.decision.awaitsUserDecision(after)).toBe(true)
+      const texts = (await leadThreads()).find((x) => x.id === id)!.messages.map((m) => m.text)
+      expect(texts, 'filed as follow-ups, his words clean of the header').toEqual(['Move it, see the gutter', 'And the corner too'])
+      expect(delivered.sends).toEqual([])
+    } finally {
+      await mac.config.updateConfig({ experimental: { letters_as_threads: false, threads_one_card: false } } as never)
+    }
+  })
+
   it('an older Mac (its drain does not name the kind) gets no record', async () => {
     const drainsFile = path.join(companion.journal.companionJournalDir(), 'drains.json')
     const saved = await fsp.readFile(drainsFile, 'utf8')

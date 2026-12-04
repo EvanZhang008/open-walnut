@@ -516,7 +516,8 @@ async function sendThroughHost(
     await queue.markSendOutcome(sessionId, messageId, 'relayed')
     // Queued on the host, which files nothing (a follower): a person's words are saved for the leader's Threads.
     const { noteSentWithoutLeader } = await import('../../core/sessions/sent-without-leader.js')
-    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', person: sent.person === true, ...(sent.threadId ? { threadId: sent.threadId } : {}) })
+    // Its pictures went beside the words (the host saved them), so the record says so (org/follow-up-answer.ts).
+    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', person: sent.person === true, ...(sent.threadId ? { threadId: sent.threadId } : {}), ...(images.length ? { pictures: images.length } : {}) })
   } else if (a.maybeTaken) await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
   res.status(a.status).json(a.body)
   return true

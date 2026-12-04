@@ -36,8 +36,10 @@ export interface FollowUpArrival {
   /** The thread his Follow up named, shape-checked (thread-follow-up-intent.ts followUpThreadOf). */
   threadId?: string;
   text: string;
-  /** Pictures saved with the send. */
+  /** Pictures saved with the send, on this leader. */
   images?: string[];
+  /** Pictures the send carried that its text does not name (the host route's journal record): it stays a follow-up. */
+  pictures?: number;
   /** The send's own id (the web's user uuid, the phone's qm- id): a repeat of it answers once. */
   clientId?: string;
   /** The person typed it (never an agent's send or a browser under automation). */
@@ -57,8 +59,17 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
     // The companion composes the voice block into a voice send: not his words (hint-send.ts upstreamBlocks).
     let text = input.text;
     if (input.inSession || input.relayed) {
-      const [{ splitHinted }, { voiceReplyBlock }] = await Promise.all([import('../hints/hint-format.js'), import('../sessions/voice-reply.js')]);
-      text = splitHinted(text, [voiceReplyBlock()])?.text ?? text;
+      const [{ splitHinted }, { voiceReplyBlock }, { sentWords }] = await Promise.all([
+        import('../hints/hint-format.js'), import('../sessions/voice-reply.js'), import('../sessions/cloud-images.js'),
+      ]);
+      // Pictures on these paths were saved on the session's host (cloud-images.ts saveImagesViaBridge),
+      // which a letter's turn cannot name (it keeps plain names in this leader's IMAGES_DIR:
+      // answer-pictures.ts), and a Board choice never takes words with pictures: the send stays a
+      // follow-up, which carries them, as a replica's send already does (letter-follow-up.ts viaLeader).
+      // The leader's own route, which saved them here, answers a letter with them.
+      const sent = sentWords(splitHinted(text, [voiceReplyBlock()])?.text ?? text);
+      if (sent.attached || (input.pictures ?? 0) > 0) return null;
+      text = sent.words;
     }
     const card = input.threadId ? null : await (await import('./card-answer-thread.js')).cardAnswerLetter(input.taskId, text);
     const threadId = input.threadId ?? card?.threadId;

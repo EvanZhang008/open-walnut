@@ -26,7 +26,12 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   const thread = followUpThreadOf(threadId);
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   const { fileDeliveredSend } = await import('../org/delivered-send-filing.js');
-  const out = await fileDeliveredSend({ sessionId, messageId, text, at, ...(thread ? { threadId: thread } : {}) });
+  // Pictures the host saved beside the words (the host route: sent-without-leader.ts `pictures`).
+  const pictures = (record as { pictures?: unknown }).pictures;
+  const out = await fileDeliveredSend({
+    sessionId, messageId, text, at, ...(thread ? { threadId: thread } : {}),
+    ...(typeof pictures === 'number' && pictures > 0 ? { pictures } : {}),
+  });
   // The companion's journal drains apart from the host's, which may not have named the session to
   // this leader yet: the filing is best effort, so it waits apart (the records behind it drain on),
   // asked again on the drain's backoff and given up quietly past it (a session truly gone).
