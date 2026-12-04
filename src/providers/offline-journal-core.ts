@@ -1401,6 +1401,51 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
 
   // ── reads for the offline host and the follower ──
 
+  /**
+   * Keep a person's words on at most `keep` waiting records of `kinds` (those whose `field` is a
+   * string), the NEWEST: past it the oldest lose them, never a record of another kind, and never one a
+   * drain handed out (frozen: its copy is out, a record is never changed under it, and its ack takes
+   * it soon, so it is not counted either: at most one drain batch more keeps words a while). `whole`
+   * drops such a record (a line superseding it, as a fold that drops does: the record held nothing
+   * else); else it is written again under its own seq and opId, rev + 1, without `fields`
+   * (`wordsEvicted: true`), so the rest of it still drains in its place. Returns the records evicted,
+   * as they were. Never throws: a journal it cannot write keeps them (the caller logs nothing then).
+   */
+  function evictOldestWords(home: string, opts: { kinds: string[]; field: string; fields?: string[]; keep: number; whole?: boolean }): JournalRecord[] {
+    if (ownerRefusal()) return []
+    try {
+      return locked(home, (j) => {
+        const holding = [...j.pending.values()]
+          .filter((r) => opts.kinds.indexOf(r.kind) !== -1 && typeof (r as Record<string, unknown>)[opts.field] === 'string' && !j.frozen.has(r.seq))
+          .sort((a, b) => a.seq - b.seq)
+        const out: JournalRecord[] = []
+        for (const r of holding.slice(0, Math.max(0, holding.length - Math.max(0, opts.keep)))) {
+          let line: JournalRecord
+          if (opts.whole) {
+            line = { v: 2, seq: j.maxSeq + 1, opId: mintOpId(), rev: 1, at: deps.now(), kind: r.kind, supersedes: r.seq, dropped: true } as JournalRecord
+          } else {
+            const kept: Record<string, unknown> = { ...r }
+            for (const f of opts.fields ?? [opts.field]) delete kept[f]
+            line = { ...kept, rev: (r.rev ?? 1) + 1, wordsEvicted: true } as unknown as JournalRecord
+          }
+          const bytes = writeLine(j, line as unknown as Record<string, unknown>)
+          foldRecord(j, line, bytes)
+          out.push(r)
+        }
+        if (out.length) {
+          if (j.stateDirty) {
+            try { writeState(j) } catch { /* written at the next locked write */ }
+          }
+          compactQuietly(j)
+        }
+        return out
+      })
+    } catch (err) {
+      deps.log('warn', 'journal: the oldest words were not evicted; the bound is passed until a later write', { home, error: (err as Error).message })
+      return []
+    }
+  }
+
   function records(home: string): JournalRecord[] {
     const j = viewOf(home)
     return j ? [...j.pending.values()].sort((a, b) => a.seq - b.seq) : []
@@ -2125,7 +2170,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       if (typeof sha !== 'string' || !SHA_RE.test(sha)) return null
       try { return fs.readFileSync(path.join(blobDir(), sha)) } catch { return null }
     },
-    compact: on(compact), close, byOpId: on(byOpId), sweepBlobs: on(sweepBlobs),
+    compact: on(compact), close, byOpId: on(byOpId), sweepBlobs: on(sweepBlobs), evictOldestWords: on(evictOldestWords),
     /** A body stored on its own (no record names it yet: the hour-old orphan sweep may take it). */
     putBlob: on((home: string, body: Uint8Array): { ok: true; sha: string } | JournalRefusal => {
       try { return withBlobLock(() => putBlob(home, body)) } catch (err) { return isRefusal(err) ? err : unwritable(err) }

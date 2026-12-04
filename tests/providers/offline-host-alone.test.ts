@@ -117,15 +117,29 @@ describe('deliverHuman', () => {
     for (const r of recs) { expect('words' in r).toBe(false); expect('threadId' in r).toBe(false) }
   })
 
-  it('keeps a person\'s words on at most maxKeptWords pending records; past it the record stays, its words do not', async () => {
+  it('keeps a person\'s words on the newest maxKeptWords waiting records: past it the oldest loses them, the record stays', async () => {
     const logs: string[] = []
     const h = harness({ maxKeptWords: 2, log: (_l, msg) => { logs.push(String(msg)) } })
-    for (const n of [1, 2, 3]) await h.host.deliverHuman(HOME, LIVE, `row ${n} of the beans`, `qm-alone-bd${n}`, { person: true })
-    const recs = h.host.drain(HOME).records
-    expect(recs.map((r) => r.kind)).toEqual(['delivery', 'delivery', 'delivery'])
-    expect(recs.map((r) => (r as { words?: string }).words)).toEqual(['row 1 of the beans', 'row 2 of the beans', undefined])
+    await h.host.deliverHuman(HOME, LIVE, 'row 1 of the beans', 'qm-alone-bd1', { person: true, threadId: 'th-0a1b2c3d4e5f' })
+    // An agent's delivery keeps no words: never counted, never touched.
+    await h.host.deliverHuman(HOME, LIVE, 'the hose is coiled', 'qm-alone-bdA')
+    for (const n of [2, 3]) await h.host.deliverHuman(HOME, LIVE, `row ${n} of the beans`, `qm-alone-bd${n}`, { person: true })
+    const before = h.host.drain(HOME).records
+    expect(before.map((r) => r.messageId)).toEqual(['qm-alone-bd1', 'qm-alone-bdA', 'qm-alone-bd2', 'qm-alone-bd3'])
+    // The oldest lost its words and thread and stays in its place; the newest two keep theirs.
+    expect(before.map((r) => (r as { words?: string }).words)).toEqual([undefined, undefined, 'row 2 of the beans', 'row 3 of the beans'])
+    expect(before[0]).toMatchObject({ kind: 'delivery', toSessionId: LIVE, wordsEvicted: true })
+    expect('threadId' in before[0]).toBe(false)
+    expect('wordsEvicted' in before[1]).toBe(false)
     expect(logs.filter((m) => /bound is reached/.test(m))).toHaveLength(1)
-    expect(h.delivered.map((d) => d.text)).toHaveLength(3)
+    expect(h.delivered.map((d) => d.text)).toHaveLength(4)
+    // Those four are being drained (handed out, not acked): two more evict neither of them.
+    for (const n of [4, 5, 6]) await h.host.deliverHuman(HOME, LIVE, `row ${n} of the beans`, `qm-alone-bd${n}`, { person: true })
+    const words = h.host.drain(HOME).records.map((r) => [r.messageId, (r as { words?: string }).words ?? null])
+    expect(words).toEqual([
+      ['qm-alone-bd1', null], ['qm-alone-bdA', null], ['qm-alone-bd2', 'row 2 of the beans'], ['qm-alone-bd3', 'row 3 of the beans'],
+      ['qm-alone-bd4', null], ['qm-alone-bd5', 'row 5 of the beans'], ['qm-alone-bd6', 'row 6 of the beans'],
+    ])
   })
 
   it('gives a message id of another shape a fresh one', async () => {

@@ -453,7 +453,7 @@ export interface OfflineHostDeps {
   drainsOf?: (home: string) => string[] | null
   /** Pending records per Walnut before a write is refused (default OFFLINE_MAX_RECORDS). */
   maxRecords?: number
-  /** Pending delivery and resume records per Walnut that keep a person's words (default 500, deliverHuman). */
+  /** Pending delivery and resume records per Walnut that keep a person's words, the newest (default 500, deliverHuman). */
   maxKeptWords?: number
 }
 
@@ -555,7 +555,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   // OFFLINE_MAX_RECORDS (module scope, so the twins and the journal store share it): not
   // referenced here, the factory body is inlined as text.
   const MAX_RECORDS = deps.maxRecords ?? 10_000
-  /** A person's words kept on pending delivery and resume records, per Walnut: past it the record stays, its words do not. */
+  /** A person's words kept on pending delivery and resume records, per Walnut: past it the oldest record keeps no words (keptWordsBound). */
   const MAX_KEPT_WORDS = deps.maxKeptWords ?? 500
   const MAX_ARGS_BYTES = 256 * 1024
   const WRITE_BUDGET = 30
@@ -3748,6 +3748,19 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * typed it, and journaled for the server that takes this host back: it reopens
    * a completed task as a person's message does.
    */
+  /**
+   * At most MAX_KEPT_WORDS pending delivery and resume records of `home` keep a person's words, the
+   * NEWEST (his latest messages, the ones most likely still open): past it the oldest lose their words
+   * and thread (the record stays and drains as before, its words never filed), never a record a drain
+   * holds (offline-journal-core.ts evictOldestWords). One log row with ids per record.
+   */
+  function keptWordsBound(home: string): void {
+    for (const gone of journal.evictOldestWords(home, { kinds: ['delivery', 'resume'], field: 'words', fields: ['words', 'threadId'], keep: MAX_KEPT_WORDS })) {
+      const r = gone as { seq: number; toSessionId?: unknown; sid?: unknown; messageId?: unknown }
+      deps.log('warn', 'offline host: the oldest message kept for the server\'s Threads loses its words (the bound is reached); they are never filed', { home, seq: r.seq, sid: r.toSessionId ?? r.sid, messageId: r.messageId, bound: MAX_KEPT_WORDS })
+    }
+  }
+
   /** A person's message being delivered now, by home, session and message id (a retry waits for it). */
   const humanInFlight = new Map<string, Promise<GatewayResult>>()
   async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown } = {}): Promise<GatewayResult> {
@@ -3760,12 +3773,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (!body) return fail('bad_request', 'text must be a non-empty string')
       // The person's words and his Follow up's thread ride the record: the server files them in its
       // Threads. Only a send its server judged his (`person`); an agent's is delivered and kept as before.
-      // Bounded: past MAX_KEPT_WORDS pending records with words, the message is delivered and
-      // journaled as before, without its words (one log row), so a long absence never fills the journal.
+      // Bounded: at most MAX_KEPT_WORDS pending records keep words, the newest (keptWordsBound).
       const thread = sender.threadId
-      const kept = sender.person === true ? recordsOf(home).filter((r) => (r.kind === 'delivery' || r.kind === 'resume') && typeof (r as { words?: unknown }).words === 'string').length : 0
-      const keep = sender.person === true && kept < MAX_KEPT_WORDS
-      if (sender.person === true && !keep) deps.log('warn', 'offline host: a person\'s message is delivered without its words kept for the server\'s Threads (the bound is reached)', { home, sid, kept, bound: MAX_KEPT_WORDS })
+      const keep = sender.person === true
       const heard = keep ? { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread } : {}) } : {}
       // An ACP session is never resumed here as a CLI: the server's ACP worker delivers it.
       if (sessionOf(home, sid)?.acp) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
@@ -3780,6 +3790,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const resumed = await resumeWithTaskRouting(home, sid, body, mid, taskId, true)
         if (!resumed.ok) return fail('not_running', `this session is stopped and could not be started again here: ${resumed.reason}`)
         append(home, { kind: 'resume', sid, ...(taskId ? { taskId } : {}), messageId: mid, ...heard })
+        if (keep) keptWordsBound(home)
         deps.log('info', 'offline host: a person\'s message resumed a stopped session while no server leads', { home, sid, taskId, messageId: mid })
         return ok({ delivered: true, resumed: true, targetSessionId: sid, messageId: mid })
       }
@@ -3808,6 +3819,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         const delivered = await deliverWithTaskRouting(home, sid, body, mid, { person: true })
         if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
         append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard })
+        if (keep) keptWordsBound(home)
         deps.log('info', 'offline host: a person wrote to a session while no server leads', { home, to: sid, messageId: mid })
         return ok({ delivered: true, targetSessionId: sid, messageId: mid })
       })()

@@ -63,7 +63,7 @@ import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1
 import { SEND_QUEUE_DIR, WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueSessionSend, flushSendQueue, listBankedSends, readSendOutcome } from '../../../src/core/send-queue.js'
 import { markDirectIntent } from '../../../src/core/send-outcomes.js'
-import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalRecords } from '../../../src/core/companion-journal.js'
+import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalRecords, drainCompanionJournal, journalSessionMeta } from '../../../src/core/companion-journal.js'
 import { APPLIED_V2_KINDS } from '../../../src/core/offline-merge/apply-v2.js'
 import { SESSION_SEND_DIRECT_MAX, _setSentWithoutLeaderMaxForTesting } from '../../../src/core/sessions/sent-without-leader.js'
 
@@ -238,16 +238,25 @@ describe('a send delivered without the leader is journaled for its Threads', () 
     expect((await listBankedSends())[0]).toMatchObject({ person: true })
   })
 
-  it('its own bound: past SESSION_SEND_DIRECT_MAX waiting records a send is delivered and not saved, so other kinds keep their room', async () => {
+  it('its own bound keeps the newest: past SESSION_SEND_DIRECT_MAX the oldest waiting record goes, never another kind\'s or one being drained', async () => {
     _setSentWithoutLeaderMaxForTesting(2)
     try {
       hostWithoutLeader()
+      // A record of another kind waits first: the bound never touches it.
+      expect(journalSessionMeta({ sessionId: SID, patch: { title: 'Raised beds' } })).toMatchObject({ ok: true })
       for (const n of [1, 2, 3]) expect((await post({ text: `bed ${n}`, messageId: `qm-mobile-fut00000004${n}` })).status).toBe(202)
       expect(directSends()).toEqual(['bed 1', 'bed 2', 'bed 3'])
-      expect(journaled().map((r) => r.text)).toEqual(['bed 1', 'bed 2'])
-      // A retry of one already saved is still that record.
-      expect((await post({ text: 'bed 2', messageId: 'qm-mobile-fut000000042' })).status).toBe(202)
-      expect(journaled()).toHaveLength(2)
+      // His latest two are kept, the oldest is dropped.
+      expect(journaled().map((r) => r.text)).toEqual(['bed 2', 'bed 3'])
+      expect(companionJournalRecords().filter((r) => r.kind === 'session-meta')).toHaveLength(1)
+      // A retry of one already saved is still that record, and drops nothing.
+      expect((await post({ text: 'bed 3', messageId: 'qm-mobile-fut000000043' })).status).toBe(202)
+      expect(journaled().map((r) => r.text)).toEqual(['bed 2', 'bed 3'])
+      // Those two are being drained (handed out, not acked): new sends never drop them.
+      expect((await drainCompanionJournal([...APPLIED_V2_KINDS])).records.filter((r) => r.kind === 'session-send-direct')).toHaveLength(2)
+      for (const n of [4, 5, 6]) expect((await post({ text: `bed ${n}`, messageId: `qm-mobile-fut00000004${n}` })).status).toBe(202)
+      expect(journaled().map((r) => r.text)).toEqual(['bed 2', 'bed 3', 'bed 5', 'bed 6'])
+      expect(companionJournalRecords().filter((r) => r.kind === 'session-meta')).toHaveLength(1)
     } finally {
       _setSentWithoutLeaderMaxForTesting(null)
     }

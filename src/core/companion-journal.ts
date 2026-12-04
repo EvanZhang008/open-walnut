@@ -212,6 +212,16 @@ export function appendForMac(body: Record<string, unknown> & { kind: KindWritten
 }
 
 /**
+ * Keep a person's words on the newest `keep` waiting records of `kind` (offline-journal-core.ts
+ * evictOldestWords, whole records: such a record holds nothing else): the oldest past it go, never
+ * one a drain handed out. The records dropped, as they were (the caller logs them).
+ */
+export function evictOldestForMac(kind: KindWrittenElsewhere, field: string, keep: number): JournalRecord[] {
+  if (!onCompanion()) return []
+  try { return journalOf().evictOldestWords(COMPANION_JOURNAL_HOME, { kinds: [kind], field, keep, whole: true }) } catch { return [] }
+}
+
+/**
  * Save one note change for the Mac (slice 4c): a `note` record with its bodies as blobs
  * (offline-journal-core.ts appendNote, coalesced by path), merged on the Mac with the
  * notes merge. Null when the Mac does not drain the kind: the caller keeps the old path.

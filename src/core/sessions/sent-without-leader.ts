@@ -21,11 +21,13 @@
  * with their words, until a leader that drains it returns; nothing new is written meanwhile.
  * Bounded on its own: at most SESSION_SEND_DIRECT_MAX of them wait, so a long absence full of sends
  * never takes the journal's shared room (COMPANION_JOURNAL_MAX_RECORDS) from the other kinds; past
- * it a send is delivered as before and not saved (one log row). Log rows name ids and lengths only.
+ * it the OLDEST waiting one goes (its words are never filed, one log row with its ids), so his latest
+ * sends, the ones most likely still open, are always kept. A record a drain holds is never dropped,
+ * nor one of another kind (offline-journal-core.ts evictOldestWords). Log rows name ids and lengths only.
  */
 import { createHash } from 'node:crypto'
 import { log } from '../../logging/index.js'
-import { appendForMac, companionJournalRecords, tellMacJournalDue } from '../companion-journal.js'
+import { appendForMac, evictOldestForMac, tellMacJournalDue } from '../companion-journal.js'
 
 export const SESSION_SEND_DIRECT = 'session-send-direct'
 
@@ -64,11 +66,6 @@ export async function noteSentWithoutLeader(s: SentWithoutLeader): Promise<void>
   }
   try {
     const opId = sentWithoutLeaderOpId(s.sessionId, s.messageId)
-    const waiting = companionJournalRecords().filter((r) => r.kind === SESSION_SEND_DIRECT)
-    if (waiting.length >= maxWaiting && !waiting.some((r) => r.opId === opId)) {
-      log.session.warn('companion journal: a send delivered without the leader is not saved for it (its bound is reached)', { ...ids, waiting: waiting.length, bound: maxWaiting })
-      return
-    }
     const r = appendForMac({
       kind: 'session-send-direct', sessionId: s.sessionId, messageId: s.messageId, text: s.text,
       ...(s.threadId ? { threadId: s.threadId } : {}), madeAt: s.madeAt, how: s.how, person: true,
@@ -82,7 +79,14 @@ export async function noteSentWithoutLeader(s: SentWithoutLeader): Promise<void>
       return
     }
     log.session.info('companion journal: saved a send delivered without the leader, for its Threads', { ...ids, opId: r.opId, seq: r.seq, ...(r.duplicate ? { duplicate: true } : {}) })
-    if (!r.duplicate) void tellMacJournalDue(SESSION_SEND_DIRECT)
+    if (r.duplicate) return
+    // The newest are kept: past the bound the oldest waiting one goes.
+    for (const gone of evictOldestForMac(SESSION_SEND_DIRECT, 'text', maxWaiting)) {
+      log.session.warn('companion journal: the oldest send saved for the leader is dropped (its bound is reached); its words are never filed', {
+        sessionId: gone.sessionId, messageId: gone.messageId, seq: gone.seq, opId: gone.opId, bound: maxWaiting,
+      })
+    }
+    void tellMacJournalDue(SESSION_SEND_DIRECT)
   } catch (err) {
     log.session.error('companion journal: a send delivered without the leader was not saved for it', { ...ids, error: err instanceof Error ? err.message : String(err) })
   }
