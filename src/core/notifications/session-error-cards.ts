@@ -39,7 +39,7 @@ export interface SessionErrorCards {
    */
   markFailing: (key: string, taskId?: string | null) => Promise<{ taskId?: string; stands: boolean }>;
   /** Tie a session's card to its task (the boot seeding from the store). */
-  link: (taskId: string, sessionId: string) => void;
+  tieToTask: (taskId: string, sessionId: string) => void;
   /**
    * A clean result of `sessionId`, or `taskId` moved on (`taskMovedOn`: a clean turn of the task
    * elsewhere, or its completion): retire what that settles. Cheap for what never failed.
@@ -57,7 +57,7 @@ export function createSessionErrorCards(deps: SessionErrorCardsDeps): SessionErr
   const failingByTask = new Map<string, Set<string>>();
   const keyOf = (sessionId: string) => `${SESSION_PREFIX}${sessionId}`;
 
-  const link = (taskId: string, sessionId: string) => {
+  const tieToTask = (taskId: string, sessionId: string) => {
     const set = failingByTask.get(taskId) ?? new Set<string>();
     set.add(sessionId);
     failingByTask.set(taskId, set);
@@ -65,7 +65,7 @@ export function createSessionErrorCards(deps: SessionErrorCardsDeps): SessionErr
 
   return {
     keyOf,
-    link,
+    tieToTask,
     isFailing: (key) => tracker.isFailing(key),
     sessionsOf: (taskId) => failingByTask.get(taskId),
 
@@ -81,7 +81,7 @@ export function createSessionErrorCards(deps: SessionErrorCardsDeps): SessionErr
         tracker.forget(key);
         return { taskId: tid, stands: false };
       }
-      if (tid && sessionId && tracker.isFailing(key)) link(tid, sessionId);
+      if (tid && sessionId && tracker.isFailing(key)) tieToTask(tid, sessionId);
       return { taskId: tid, stands: tracker.isFailing(key) };
     },
 

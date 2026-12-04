@@ -5465,7 +5465,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         // recovery signal, so its keys are armed too (dismissed-conditions.ts).
         const seeded = [...new Set([...await unresolvedErrorRecoveryKeys(), ...await dismissedConditionKeys()])]
         // And which task each session card belongs to, so its task moving on retires it.
-        for (const { taskId, sessionId } of await unresolvedSessionErrorsByTask()) sessionErrorCards.link(taskId, sessionId)
+        for (const { taskId, sessionId } of await unresolvedSessionErrorsByTask()) sessionErrorCards.tieToTask(taskId, sessionId)
         if (seeded.length > 0) {
           seedFailingRoutes(seeded)
           for (const key of seeded) {
