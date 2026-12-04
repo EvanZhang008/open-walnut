@@ -61,7 +61,7 @@ const BASELINE: Record<string, number> = {
   'src/integrations/git-sync-apply-journal.ts': 4,
   'src/integrations/git-sync-apply.ts': 4,
   'src/integrations/git-sync.ts': 7,
-  'src/providers/acp-daemon.ts': 5,
+  'src/providers/acp-daemon.ts': 4,
   'src/providers/acp-survive.ts': 1,
   // The boot's pgid scan (one pass per daemon start, made async on 2026-12-01 for its `ps`): small reads and unlinks per file.
   'src/providers/daemon-idle-scan.ts': 3,

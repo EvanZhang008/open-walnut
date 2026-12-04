@@ -66,42 +66,213 @@ export interface JournalReadResult {
   nextOffset: number
 }
 
+/** Read options of a journal walk. */
+export interface JournalReadOptions {
+  /**
+   * Complete lines that start with one of these exact bytes are passed over without being decoded
+   * or parsed. Only for lines a caller provably does not want: see ACP_FRAME_LINE_PREFIX.
+   */
+  skip?: readonly Uint8Array[]
+}
+
+/**
+ * The first bytes of every `{kind:'acp'}` record: each writer serializes the record with
+ * JSON.stringify and `kind` as its first key (AcpJournal.append here, the daemon's repair lines
+ * in acp-daemon.ts), so a frame line starts with exactly these bytes and a meta line never does.
+ * A caller that reads meta facts only skips them; any line of another shape is still parsed.
+ */
+export const ACP_FRAME_LINE_PREFIX: Uint8Array = Buffer.from('{"kind":"acp",')
+/** Only the meta facts (the lifecycle): frame lines are never decoded. */
+export const META_ONLY: JournalReadOptions = { skip: [ACP_FRAME_LINE_PREFIX] }
+
 /**
  * Read committed records from a journal file starting at byte offset `from`.
  * A trailing line without '\n' is not yet durable — it is ignored and
  * `nextOffset` stops before it (mid-write crash tolerance).
  * Unparseable complete lines are skipped (offset still advances past them) so
  * one corrupt record cannot wedge replay forever.
+ * For a process with no event loop to share (the worker); the daemon walks with walkJournal.
  */
-export function readJournal(filePath: string, from = 0): JournalReadResult {
-  let content: Buffer
+export function readJournal(filePath: string, from = 0, options: JournalReadOptions = {}): JournalReadResult {
+  const records: JournalReadResult['records'] = []
   try {
-    const fd = fs.openSync(filePath, 'r')
-    try {
-      const size = fs.fstatSync(fd).size
-      if (from >= size) return { records: [], nextOffset: from }
-      content = Buffer.alloc(size - from)
-      fs.readSync(fd, content, 0, content.length, from)
-    } finally {
-      fs.closeSync(fd)
-    }
+    const nextOffset = walkJournalSync(filePath, (record, offset) => { records.push({ offset, record }) }, { ...options, from })
+    return { records, nextOffset }
   } catch {
     return { records: [], nextOffset: from }
   }
+}
 
-  const records: JournalReadResult['records'] = []
-  let lineStart = 0
-  for (let i = 0; i < content.length; i++) {
-    if (content[i] !== 0x0a) continue
-    const line = content.subarray(lineStart, i).toString('utf8')
-    const offset = from + lineStart
-    lineStart = i + 1
-    if (!line.trim()) continue
-    try {
-      records.push({ offset, record: JSON.parse(line) as JournalRecord })
-    } catch {
-      // Corrupt complete line — skip, but keep advancing the cursor.
+// ── The one journal walker ──
+//
+// Every whole-journal walk goes through here (tests/providers/jsonl-walk-ratchet.test.ts): the file
+// is read in bounded chunks, lines are cut on raw bytes, and a line is decoded and JSON.parsed only
+// when no `skip` prefix rules it out. A 79 MB journal is 98% frame lines a lifecycle walk never
+// reads, so it never sits in memory as one string and its frames are never parsed.
+
+const WALK_CHUNK_BYTES = 256 * 1024
+
+export type JournalVisit = (record: JournalRecord, offset: number) => void
+
+interface WalkOptions extends JournalReadOptions {
+  /** Byte offset of a line start to begin at. */
+  from?: number
+  chunkBytes?: number
+}
+
+/** Cuts complete lines out of chunks; carries only an unfinished line that may still be wanted. */
+class LineCutter {
+  /** File offset of the start of the line being cut. */
+  lineStart: number
+  private parts: Buffer[] = []
+  private partLen = 0
+  private lineLen = 0
+  /** true: the current line matched a skip prefix, its bytes are dropped. */
+  private skipping: boolean | undefined
+  private readonly skip: readonly Uint8Array[]
+  private readonly headLen: number
+
+  constructor(from: number, skip: readonly Uint8Array[], private readonly visit: JournalVisit) {
+    this.lineStart = from
+    this.skip = skip
+    this.headLen = skip.reduce((n, p) => Math.max(n, p.length), 0)
+  }
+
+  /** `chunk` may be reused by the caller after this returns: a carried tail is copied. */
+  push(chunk: Buffer): void {
+    let pos = 0
+    while (pos < chunk.length) {
+      const nl = chunk.indexOf(0x0a, pos)
+      const end = nl === -1 ? chunk.length : nl
+      this.lineLen += end - pos
+      if (this.skipping !== true) {
+        const piece = chunk.subarray(pos, end)
+        this.parts.push(nl === -1 ? Buffer.from(piece) : piece)
+        this.partLen += piece.length
+        if (this.skipping === undefined && this.headLen > 0 && this.partLen >= this.headLen) {
+          this.skipping = this.matchesSkip(this.head())
+          if (this.skipping) { this.parts = []; this.partLen = 0 }
+        }
+      }
+      if (nl === -1) return
+      if (this.skipping !== true) {
+        const line = this.parts.length === 1 ? this.parts[0]! : Buffer.concat(this.parts, this.partLen)
+        if (!(this.skipping === undefined && this.matchesSkip(line))) this.emit(line)
+      }
+      this.lineStart += this.lineLen + 1
+      this.parts = []
+      this.partLen = 0
+      this.lineLen = 0
+      this.skipping = undefined
+      pos = nl + 1
     }
   }
-  return { records, nextOffset: from + lineStart }
+
+  private head(): Buffer {
+    return this.parts.length === 1 ? this.parts[0]! : Buffer.concat(this.parts, this.partLen)
+  }
+
+  private matchesSkip(bytes: Buffer): boolean {
+    for (const prefix of this.skip) {
+      if (bytes.length >= prefix.length && bytes.compare(prefix, 0, prefix.length, 0, prefix.length) === 0) return true
+    }
+    return false
+  }
+
+  private emit(line: Buffer): void {
+    const text = line.toString('utf8')
+    if (!text.trim()) return
+    let record: JournalRecord
+    try { record = JSON.parse(text) as JournalRecord } catch { return }
+    this.visit(record, this.lineStart)
+  }
+}
+
+/**
+ * Visit every complete record from `from` up to the file's size when the walk began (a trailing
+ * line without its newline is not visited). Returns the offset after the last complete line.
+ * Throws when the file cannot be opened or read; records visited before stay visited.
+ */
+export function walkJournalSync(filePath: string, visit: JournalVisit, options: WalkOptions = {}): number {
+  const from = options.from ?? 0
+  const fd = fs.openSync(filePath, 'r')
+  try {
+    const until = fs.fstatSync(fd).size
+    const cutter = new LineCutter(from, options.skip ?? [], visit)
+    const chunk = Buffer.allocUnsafe(options.chunkBytes ?? WALK_CHUNK_BYTES)
+    for (let at = from; at < until;) {
+      const read = fs.readSync(fd, chunk, 0, Math.min(chunk.length, until - at), at)
+      if (read === 0) break
+      at += read
+      cutter.push(chunk.subarray(0, read))
+    }
+    return Math.max(from, cutter.lineStart)
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** walkJournalSync without holding the event loop: one awaited read per chunk. */
+export async function walkJournal(filePath: string, visit: JournalVisit, options: WalkOptions = {}): Promise<number> {
+  const from = options.from ?? 0
+  const handle = await fs.promises.open(filePath, 'r')
+  try {
+    const until = (await handle.stat()).size
+    const cutter = new LineCutter(from, options.skip ?? [], visit)
+    const chunk = Buffer.allocUnsafe(options.chunkBytes ?? WALK_CHUNK_BYTES)
+    for (let at = from; at < until;) {
+      const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, until - at), at)
+      if (bytesRead === 0) break
+      at += bytesRead
+      cutter.push(chunk.subarray(0, bytesRead))
+    }
+    return Math.max(from, cutter.lineStart)
+  } finally {
+    await handle.close()
+  }
+}
+
+// ── What a journal leaves open ──
+
+export interface JournalOpenState {
+  activeCommandId: string | null
+  controlCommandId: string | null
+  openPermissions: Set<string>
+}
+
+function openStateFold(): { state: JournalOpenState; visit: JournalVisit } {
+  const state: JournalOpenState = { activeCommandId: null, controlCommandId: null, openPermissions: new Set() }
+  const visit: JournalVisit = (record) => {
+    if (record.kind !== 'meta' || !record.event) return
+    const ev = record.event as { type?: string; providerRequestId?: string; commandId?: string }
+    switch (ev.type) {
+      case 'prompt-dispatched':
+      case 'turn-started':
+        state.activeCommandId = ev.commandId ?? state.activeCommandId
+        break
+      case 'turn-ended':
+      case 'turn-interrupted':
+        state.activeCommandId = null
+        break
+      case 'control-prompt-accepted': state.controlCommandId = ev.commandId ?? null; break
+      case 'control-ended': state.controlCommandId = null; break
+      case 'permission-requested': if (ev.providerRequestId) state.openPermissions.add(ev.providerRequestId); break
+      case 'permission-answered': case 'permission-auto-cancelled':
+        if (ev.providerRequestId) state.openPermissions.delete(ev.providerRequestId); break
+    }
+  }
+  return { state, visit }
+}
+
+/** A turn, a control prompt, permissions not answered; an unreadable file leaves what was read. */
+export function journalOpenStateSync(filePath: string): JournalOpenState {
+  const { state, visit } = openStateFold()
+  try { walkJournalSync(filePath, visit, META_ONLY) } catch { /* unreadable: what was read */ }
+  return state
+}
+
+export async function journalOpenState(filePath: string): Promise<JournalOpenState> {
+  const { state, visit } = openStateFold()
+  try { await walkJournal(filePath, visit, META_ONLY) } catch { /* unreadable: what was read */ }
+  return state
 }

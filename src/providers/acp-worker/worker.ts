@@ -35,7 +35,7 @@ import type {
   SessionNotification,
   PermissionOptionId,
 } from '@agentclientprotocol/sdk'
-import { AcpJournal, readJournal } from './journal.js'
+import { AcpJournal, META_ONLY, readJournal } from './journal.js'
 import { redactSensitiveText } from '../../logging/redact.js'
 import { mergeAcpSpawnEnv, OP_REFUSAL_KINDS, snapshotAcpTurnUsage } from './protocol.js'
 import { matchesUsageLimitText, parseUsageLimitReset } from '../usage-limit-text.js'
@@ -1062,7 +1062,7 @@ export class AcpWorker {
   }
 
   private rebuildAcceptedCommands(journalPath: string): void {
-    const { records } = readJournal(journalPath)
+    const { records } = readJournal(journalPath, 0, META_ONLY)
     let repaired = false
     interface PromptAttempt {
       intent: {
@@ -1242,7 +1242,7 @@ function resumeErrorsInARow(journalPath: string, threadId: string, words: string
   let run = 0
   let reason: string | undefined
   try {
-    for (const { record } of readJournal(journalPath).records) {
+    for (const { record } of readJournal(journalPath, 0, META_ONLY).records) {
       if (record.kind !== 'meta') continue
       const event = record.event
       if (event.type === 'resume-error' && event.providerSessionId === threadId) {
@@ -1263,7 +1263,7 @@ function resumeErrorsInARow(journalPath: string, threadId: string, words: string
  *  state; see the call site in opLoadSession. */
 function journalHoldsConversation(journalPath: string): boolean {
   try {
-    for (const { record } of readJournal(journalPath).records) {
+    for (const { record } of readJournal(journalPath, 0, META_ONLY).records) {
       if (record.kind !== 'meta') continue
       const t = record.event.type
       if (t === 'session-created' || t === 'session-loaded' || t === 'prompt-accepted') return true

@@ -331,7 +331,7 @@ describe('lifecycle + repair', () => {
     expect(ws.frames.some((f) => f.ev === 'acp_state' && f.state === 'dead')).toBe(true)
   })
 
-  it('repairs a turn whose opening fact is more than 64 KiB before the journal tail', () => {
+  it('repairs a turn whose opening fact is more than 64 KiB before the journal tail', async () => {
     const journalPath = path.join(streamsDir, 'sid-large-repair.acp.jsonl')
     const records = [
       JSON.stringify({
@@ -349,7 +349,7 @@ describe('lifecycle + repair', () => {
     fs.writeFileSync(journalPath, records.join('\n') + '\n')
     expect(fs.statSync(journalPath).size).toBeGreaterThan(64 * 1_024)
 
-    acp.startupRepair()
+    await acp.startupRepair()
 
     const repaired = fs.readFileSync(journalPath, 'utf8').trim().split('\n')
       .map((line) => JSON.parse(line))
@@ -537,7 +537,7 @@ describe('lifecycle + repair', () => {
     // Straggler pid entry pointing at a dead pid.
     fs.writeFileSync(path.join(daemonDir, 'acp-workers.json'), JSON.stringify({ 'sid-old': 999999 }))
 
-    acp.startupRepair()
+    await acp.startupRepair()
 
     const text = fs.readFileSync(journalPath, 'utf-8')
     expect(text).toContain('"turn-interrupted"')
@@ -604,7 +604,7 @@ describe('lifecycle + repair', () => {
       { kind: 'meta', ts: 2, event: { type: 'turn-ended', commandId: 'c1', stopReason: 'end_turn' } },
     ].map((r) => JSON.stringify(r)).join('\n') + '\n'
     fs.writeFileSync(journalPath, lines)
-    acp.startupRepair()
+    await acp.startupRepair()
     expect(fs.readFileSync(journalPath, 'utf-8')).toBe(lines)
   })
 

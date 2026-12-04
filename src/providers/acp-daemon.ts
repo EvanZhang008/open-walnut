@@ -29,8 +29,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import readline from 'node:readline'
-import { StringDecoder } from 'node:string_decoder'
 import { mergeAcpSpawnEnv, type AcpMcpServer } from './acp-worker/protocol.js'
+import { ACP_FRAME_LINE_PREFIX, journalOpenState, journalOpenStateSync, type JournalOpenState } from './acp-worker/journal.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { probeCodexModels } from './codex-model-probe.js'
 import { findThreadToRestore } from './acp-thread-restore.js'
@@ -61,6 +61,9 @@ const STRICT_STOP_BUDGET_MS = 25_000
 /** What a strict stop keeps in hand before it asks ps about a group (two ps calls of 5 s at most). */
 const STRICT_PS_STEP_MS = 10_500
 const KILL_GRACE_MS = 750
+/** A frame line's first characters (ACP_FRAME_LINE_PREFIX): never a lifecycle fact. */
+const FRAME_LINE_TEXT = Buffer.from(ACP_FRAME_LINE_PREFIX).toString('utf8')
+type RepairReason = 'daemon-restart' | 'worker-crash' | 'rollback'
 
 interface AcpWorkerEntry<W> {
   sid: string
@@ -274,6 +277,8 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   const registryStart = deps.registryStart ?? ((pid: number) => psStart(pid, use))
   // Workers still being adopted at startup: a start, an op or a subscribe for one waits for it.
   const adopting = new Map<string, Promise<void>>()
+  // Journals startupRepair is still closing: a start, an op or a subscribe for one waits for it too.
+  const repairing = new Map<string, Promise<void>>()
   let stopScriptPut = false
   // Rows of surviving workers not settled yet (being adopted, or ps could not say): kept in the pid file.
   const keptRows = new Map<string, Exclude<PidRow, number>>()
@@ -396,6 +401,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       kind?: string
       event?: { type?: string; commandId?: string }
     }
+    if (line.startsWith(FRAME_LINE_TEXT)) return // a frame: never a lifecycle fact (no parse)
     try { record = JSON.parse(line) } catch { return }
     if (record.kind !== 'meta' || !record.event) return
     if (record.event.type === 'prompt-dispatched' || record.event.type === 'turn-started') {
@@ -578,7 +584,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
         if (entry.pid) await terminateProcessGroup(entry.pid)
         try { await entry.survive?.drain() } catch { /* read what it wrote */ }
         try { pushJournal(entry, fs.statSync(entry.journalPath).size) } catch {}
-        repairJournalTail(entry.journalPath, 'rollback')
+        await repairJournalTailAsync(entry.journalPath, 'rollback')
       } finally { reapWorker(entry.sid, 'rollback') }
     }))
     return going.length
@@ -590,6 +596,8 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
    * (`worker_adopting`), never given a second worker on the same session.
    */
   async function adopted(sid: string): Promise<boolean> {
+    const r = repairing.get(sid)
+    if (r) await r
     const a = adopting.get(sid)
     if (a) await a
     const row = keptRows.get(sid)
@@ -1237,12 +1245,24 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   /**
    * Append closing meta facts to a journal whose worker died without writing
    * them: an un-ended turn → turn-interrupted; un-answered permissions →
-   * permission-auto-cancelled. The full file is streamed in bounded chunks:
-   * a long-running turn's opening lifecycle fact can be far from the tail.
+   * permission-auto-cancelled. The whole file is walked in bounded chunks (a
+   * long-running turn's opening lifecycle fact can be far from the tail), its
+   * frame lines never decoded (acp-worker/journal.ts walkJournal).
+   * Sync for a worker's crash (reapWorker tells its subscribers right after);
+   * every other caller awaits repairJournalTailAsync.
    */
-  function repairJournalTail(journalPath: string, reason: 'daemon-restart' | 'worker-crash' | 'rollback'): void {
+  function repairJournalTail(journalPath: string, reason: RepairReason): void {
     repairJournalMode(journalPath)
-    const { activeCommandId, controlCommandId, openPermissions } = journalOpenState(journalPath)
+    appendRepair(journalPath, reason, journalOpenStateSync(journalPath))
+  }
+
+  async function repairJournalTailAsync(journalPath: string, reason: RepairReason): Promise<void> {
+    repairJournalMode(journalPath)
+    appendRepair(journalPath, reason, await journalOpenState(journalPath))
+  }
+
+  function appendRepair(journalPath: string, reason: RepairReason, open: JournalOpenState): void {
+    const { activeCommandId, controlCommandId, openPermissions } = open
     if (!activeCommandId && !controlCommandId && openPermissions.size === 0) return
 
     const appends: string[] = []
@@ -1276,69 +1296,6 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
         cancelledPermissions: openPermissions.size,
       })
     } catch {}
-  }
-
-  /** What a journal leaves open: a turn, a control prompt, permissions not answered. */
-  function journalOpenState(journalPath: string): { activeCommandId: string | null; controlCommandId: string | null; openPermissions: Set<string> } {
-    let activeCommandId: string | null = null
-    let controlCommandId: string | null = null
-    const openPermissions = new Set<string>()
-    forEachCompleteJournalLine(journalPath, (line) => {
-      let rec: {
-        kind?: string
-        event?: { type?: string; providerRequestId?: string; commandId?: string }
-      }
-      try { rec = JSON.parse(line) } catch { return }
-      if (rec.kind !== 'meta' || !rec.event) return
-      const ev = rec.event
-      switch (ev.type) {
-        case 'prompt-dispatched':
-        case 'turn-started':
-          activeCommandId = ev.commandId ?? activeCommandId
-          break
-        case 'turn-ended':
-        case 'turn-interrupted':
-          activeCommandId = null
-          break
-        case 'control-prompt-accepted': controlCommandId = ev.commandId ?? null; break
-        case 'control-ended': controlCommandId = null; break
-        case 'permission-requested': if (ev.providerRequestId) openPermissions.add(ev.providerRequestId); break
-        case 'permission-answered': case 'permission-auto-cancelled':
-          if (ev.providerRequestId) openPermissions.delete(ev.providerRequestId); break
-      }
-    })
-    return { activeCommandId, controlCommandId, openPermissions }
-  }
-
-  function forEachCompleteJournalLine(
-    journalPath: string,
-    visit: (line: string) => void,
-  ): void {
-    let fd: number | undefined
-    try {
-      fd = fs.openSync(journalPath, 'r')
-      const chunk = Buffer.allocUnsafe(64 * 1024)
-      const decoder = new StringDecoder('utf8')
-      let carry = ''
-      for (;;) {
-        const read = fs.readSync(fd, chunk, 0, chunk.length, null)
-        if (read === 0) break
-        const text = carry + decoder.write(chunk.subarray(0, read))
-        const lines = text.split('\n')
-        carry = lines.pop() ?? ''
-        for (const line of lines) {
-          if (line.trim()) visit(line)
-        }
-      }
-      carry += decoder.end()
-      // A trailing partial record is intentionally ignored.
-    } catch {
-      return
-    } finally {
-      if (fd !== undefined) {
-        try { fs.closeSync(fd) } catch {}
-      }
-    }
   }
 
   /**
@@ -1391,7 +1348,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       same = false
     }
     if (!same) {
-      repairJournalTail(journalPath, 'worker-crash')
+      await repairJournalTailAsync(journalPath, 'worker-crash')
       void removeSurviveFiles(paths)
       void unregisterRun(registryDir, 'acp', sid)
       log('info', 'acp: surviving worker gone while no daemon ran', { sid, pid: row.pid })
@@ -1401,7 +1358,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     const gone = () => { try { process.kill(pid, 0); return false } catch (err) { return (err as NodeJS.ErrnoException).code === 'ESRCH' } }
     let pushOffset = 0
     try { pushOffset = fs.statSync(journalPath).size } catch {}
-    const open = journalOpenState(journalPath)
+    const open = await journalOpenState(journalPath)
     const entry: AcpWorkerEntry<W> = {
       sid, pid, exited: gone, send: () => {},
       ...(row.cwd ? { cwd: row.cwd } : {}), ...(row.taskDir ? { taskDir: row.taskDir } : {}),
@@ -1422,7 +1379,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     } catch (err) {
       log('warn', 'acp: surviving worker pipe could not be opened; stopping it', { sid, pid, error: String(err) })
       await terminateProcessGroup(pid)
-      repairJournalTail(journalPath, 'worker-crash')
+      await repairJournalTailAsync(journalPath, 'worker-crash')
       void removeSurviveFiles(paths)
       void unregisterRun(registryDir, 'acp', sid)
       return
@@ -1473,16 +1430,27 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     for (const [sid, row] of survivors) keptRows.set(sid, row)
     persistPids()
 
-    // Journal repair for every ACP session on this host (but the surviving workers').
+    // Journal repair for every ACP session on this host (but the surviving workers'): one journal at
+    // a time off the event loop (a host holds 150 MB of them); a start, op or subscribe of a session
+    // waits for its own journal's repair (adopted), so none sees or writes the journal before it.
     const surviving = new Set(survivors.map(([sid]) => sid))
     let files: string[] = []
     try { files = fs.readdirSync(streamsDir).filter((f) => f.endsWith('.acp.jsonl')) } catch {}
-    for (const f of files) if (!surviving.has(f.slice(0, -'.acp.jsonl'.length))) repairJournalTail(path.join(streamsDir, f), 'daemon-restart')
+    let repaired: Promise<void> = Promise.resolve()
+    for (const f of files) {
+      const sid = f.slice(0, -'.acp.jsonl'.length)
+      if (surviving.has(sid)) continue
+      const done = repaired.then(() => repairJournalTailAsync(path.join(streamsDir, f), 'daemon-restart')).catch(() => {})
+      repairing.set(sid, done)
+      void done.then(() => { if (repairing.get(sid) === done) repairing.delete(sid) })
+      repaired = done
+    }
 
     // Held from now: a start or op for one of them waits for its adoption.
     for (const [sid, row] of survivors) adopting.set(sid, adoptOne(sid, row))
-    // One row at a time, after the adoptions; each row's own settlement is kept for a strict stop (stragglers).
-    let chain: Promise<unknown> = Promise.all([...adopting.values()])
+    // One row at a time, after the adoptions and the journal repairs; each row's own settlement is
+    // kept for a strict stop (stragglers).
+    let chain: Promise<unknown> = Promise.all([...adopting.values(), repaired])
     for (const [sid, row] of rows) {
       const settled = chain.then(() => sweepStraggler(sid, row)).catch(() => 'unknown' as const)
       const entry = { row, settled }
