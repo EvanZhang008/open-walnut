@@ -57,12 +57,13 @@ export function refusedAsWritten(r: { ok: boolean; invalidArgs?: boolean; status
 }
 
 /**
- * `<status> <code>` of a designed refusal (a 4xx other than 408 and 429, the two that say "later"),
- * the key a check's repeats of one answer count under (core/routines/check-call-refused.ts); null for
- * anything else. A refusal as written (refusedAsWritten) is told at once instead.
+ * `<status> <code>` of a designed refusal (a 4xx other than 408 and 429, the two that say "later",
+ * and 403, a grant still asked for or a refusal of what the caller is, told as written), the key a
+ * check's repeats of one answer count under (core/routines/check-call-refused.ts); null for anything
+ * else. A refusal as written (refusedAsWritten) is told at once instead.
  */
 export function answerKey(status: number | undefined, code: string | undefined): string | null {
-  if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status >= 500 || status === 408 || status === 429) return null
+  if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status >= 500 || status === 403 || status === 408 || status === 429) return null
   const c = typeof code === 'string' ? code.replace(/[^\w.:-]/g, '').substring(0, 60) : ''
   return c ? `${status} ${c}` : String(status)
 }

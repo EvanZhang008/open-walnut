@@ -35,17 +35,29 @@ describe('deploy queue gaps', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dq-planned-'))
     try {
       fs.mkdirSync(path.join(home, 'local'))
-      const read = () => spawnSync('bash', ['-c', `source "${path.resolve(__dirname, '../../scripts/lib/deploy-queue.sh')}"; dq_last_planned_start`],
+      const read = () => spawnSync('bash', ['-c', `source "${path.resolve(__dirname, '../../scripts/lib/deploy-queue.sh')}"; dq_last_planned_stop`],
         { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, WALNUT_DEPLOY_DATA_DIR_TEST: home } }).stdout.trim()
       expect(read()).toBe('0')
       fs.writeFileSync(path.join(home, 'local', 'last-planned-stop.json'), JSON.stringify({ reason: 'app-update', pid: 0, takenAt: 1796366023412 }))
       expect(read()).toBe('1796366023')
       fs.writeFileSync(path.join(home, 'local', 'last-planned-stop.json'), '{"reason":"deploy","takenAt":"soon"}')
       expect(read()).toBe('0')
+      // A deploy already waiting for its stop time: a planned stop after that time was written moves it later.
+      fs.writeFileSync(path.join(home, 'local', 'last-planned-stop.json'), JSON.stringify({ reason: 'app-update', pid: 0, takenAt: 1_796_366_000_000 }))
+      const stopAt = (at: number, now: number) => spawnSync('bash', ['-c', `source "${path.resolve(__dirname, '../../scripts/lib/deploy-queue.sh')}"; dq_planned_stop_at ${at} ${now}`],
+        { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, WALNUT_DEPLOY_DATA_DIR_TEST: home } }).stdout.trim()
+      const gap = defaultOf('DQ_GAP', 'WALNUT_DEPLOY_MIN_GAP_SECS')
+      expect(stopAt(1_796_365_900, 1_796_366_100)).toBe(String(1_796_366_000 + gap))
+      // One the stop time already covers, or one still to come, changes nothing.
+      expect(stopAt(1_796_366_000 + gap + 60, 1_796_366_100)).toBe(String(1_796_366_000 + gap + 60))
+      expect(stopAt(1_796_365_900, 1_796_365_950)).toBe('1796365900')
     } finally {
       fs.rmSync(home, { recursive: true, force: true })
     }
     // The runner's gap reads it beside last-restart, and never a time still to come.
-    expect(SRC).toMatch(/last="\$\(dq_num "\$q\/last-restart"\)"\n\s+at="\$\(dq_last_planned_start\)"; \(\( at > last && at <= \$\(date \+%s\) \)\) && last=\$at/)
+    expect(SRC).toMatch(/last="\$\(dq_num "\$q\/last-restart"\)"\n\s+at="\$\(dq_last_planned_stop\)"; \(\( at > last && at <= \$\(date \+%s\) \)\) && last=\$at/)
+    // And the wait before the stop reads it again each poll.
+    const hold = SRC.slice(SRC.indexOf('dq_hold_gap() {'), SRC.indexOf('\n}\n', SRC.indexOf('dq_hold_gap() {')))
+    expect(hold.match(/dq_planned_stop_at "\$at" "\$now"/g)).toHaveLength(2)
   })
 })

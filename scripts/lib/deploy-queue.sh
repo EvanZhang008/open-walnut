@@ -216,11 +216,18 @@ dq_hold_moves() {
 # time the runner wrote to stop-at. A time already past, or one further off than a whole gap (a
 # stale file), holds nothing. WALNUT_DEPLOY_GAP_POLL_SECS (5) is how often it looks. Portable to
 # bash 3.2.
+# The stop time `$1` moved past a planned stop that came after it was written (`$2` is now).
+dq_planned_stop_at() {
+  local p; p="$(dq_last_planned_stop)"
+  if (( p > 0 && p <= $2 && p + DQ_GAP > $1 )); then printf '%s' "$(( p + DQ_GAP ))"; else printf '%s' "$1"; fi
+}
 dq_hold_gap() {
-  local at now start=$SECONDS poll="${WALNUT_DEPLOY_GAP_POLL_SECS:-5}"
+  local at now later start=$SECONDS poll="${WALNUT_DEPLOY_GAP_POLL_SECS:-5}"
   [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
   at="$(dq_num "$(dq_dir)/stop-at")"
   now="$(date +%s)"
+  # A restart since the runner wrote stop-at (the Mac app's update during the build) moves it later.
+  (( at > 0 )) && at="$(dq_planned_stop_at "$at" "$now")"
   (( at > now && at - now <= DQ_GAP )) || return 0
   dq_log "the build is ready: production stops at $(dq_clock "$at"), once the gap since the last restart is over (at most one restart per $(( DQ_GAP / 60 )) min)"
   dq_hold_set "for the gap since the last restart to end at $(dq_utc "$at") (at most one restart per $(( DQ_GAP / 60 )) min)"
@@ -228,6 +235,8 @@ dq_hold_gap() {
   while (( now < at && SECONDS - start < DQ_GAP )); do
     sleep $(( at - now < poll ? at - now : poll ))
     now="$(date +%s)"
+    later="$(dq_planned_stop_at "$at" "$now")"
+    if (( later != at )); then at=$later; dq_hold_set "for the gap since the last restart to end at $(dq_utc "$at") (at most one restart per $(( DQ_GAP / 60 )) min)"; fi
   done
   dq_hold_clear
 }
@@ -409,12 +418,12 @@ dq_change_kind() {
 }
 
 dq_num() { local v; v="$(cat "$1" 2>/dev/null || true)"; [[ "$v" =~ ^[0-9]+$ ]] && printf '%s' "$v" || printf '0'; }
-# When the last server took a planned stop (a deploy's, or the Mac app's update, which restarts it
-# with no deploy: desktop/apply-update.sh), in epoch seconds, from the record that server wrote
-# (src/core/planned-restart.ts lastPlannedStopFile: {"takenAt": <ms>}); 0 when there is none. The
-# gap counts from it too (2026-12-04: an app update restarted production 5.7 minutes after a deploy,
+# When the last server took a planned stop (its stop: a deploy's, or the Mac app's update, which
+# restarts it with no deploy: desktop/apply-update.sh), in epoch seconds, from the record that server
+# wrote (src/core/planned-restart.ts lastPlannedStopFile: {"takenAt": <ms>}); 0 when there is none.
+# The gap counts from it too, read again while a deploy waits (dq_hold_gap) (2026-12-04: an app update restarted production 5.7 minutes after a deploy,
 # and the next deploy went 15.1 minutes after the update: last-restart knew only deploys).
-dq_last_planned_start() {
+dq_last_planned_stop() {
   local ms
   # A queue of a test's own (WALNUT_DEPLOY_QUEUE_DIR) reads no production record unless it names one.
   if [[ -n "${WALNUT_DEPLOY_QUEUE_DIR:-}" && -z "${WALNUT_DEPLOY_DATA_DIR_TEST:-}" ]]; then printf '0'; return 0; fi
@@ -549,7 +558,7 @@ dq_runner() {
     fi
     # The gap since the last restart, and since the last attempt (dev-prod.sh's cooldown).
     last="$(dq_num "$q/last-restart")"
-    at="$(dq_last_planned_start)"; (( at > last && at <= $(date +%s) )) && last=$at
+    at="$(dq_last_planned_stop)"; (( at > last && at <= $(date +%s) )) && last=$at
     at="$(dq_num "$(dq_devprod_tmp)/open-walnut-dev-prod.last-success")"; (( at > last )) && last=$at
     [[ "$built" =~ ^[0-9]+$ ]] && (( built > last )) && last=$built
     at="$(dq_num "$(dq_devprod_tmp)/open-walnut-dev-prod.last-attempt")"

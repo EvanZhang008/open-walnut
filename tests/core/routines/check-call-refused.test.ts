@@ -49,6 +49,10 @@ import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
 import { getOp } from '../../../src/ops/index.js'
 import { answerKey, CHECK_CALL_REFUSED_OP } from '../../../src/providers/check-call-report.js'
 import { setSelfApiRoot } from '../../../src/lib/self-api-root.js'
+import { _resetAnswerRepeatsForTesting, STREAK_GAP_MS } from '../../../src/core/routines/check-answer-repeats.js'
+import { WALNUT_HOME } from '../../../src/constants.js'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const SID = '5f1c2a77-0b2e-4d43-9c55-2f6ad3e0c1ab'
 const HOST = 'remote-dev'
@@ -64,6 +68,8 @@ beforeEach(() => {
   told.length = 0
   for (const k of Object.keys(routines)) delete routines[k]
   _resetCheckCallRefusalsForTesting()
+  _resetAnswerRepeatsForTesting()
+  fs.rmSync(path.join(WALNUT_HOME as string, 'local', 'check-answer-repeats.json'), { force: true })
   _resetTriggerNoticesForTest()
   _resetTriggerCallersForTesting()
 })
@@ -205,18 +211,40 @@ describe('every op, and every way a check calls it', () => {
       expect(told[0]).toMatchObject({ taskId: 'task-42', jobId: 'mx8hwldw-3c1a4aca' })
       expect(told[0]!.text).toContain('call of task_start was answered 409 session_exists')
       expect(told[0]!.text).toContain('delete trigger mx8hwldw-3c1a4aca')
-      // Once a day: the same answer again tells nobody.
+      // Once a week at most: the same answer again tells nobody.
       vi.setSystemTime(t0 + REPEAT_SPAN_MS + 2 * every)
       await relay({ name: 'task_start', args: { id: 'task-77' }, triggerCaller: by })
       await settle()
       expect(told).toHaveLength(1)
-      // "Later" answers (429, 408) and a machine's 5xx never count.
-      expect([answerKey(429, 'busy'), answerKey(408, 't'), answerKey(503, 'x'), answerKey(undefined, 'x')]).toEqual([null, null, null, null])
+      // "Later" answers (429, 408), a 403 (a grant still asked for) and a machine's 5xx never count.
+      expect([answerKey(429, 'busy'), answerKey(408, 't'), answerKey(403, 'grant_needed'), answerKey(503, 'x'), answerKey(undefined, 'x')]).toEqual([null, null, null, null, null])
       expect(answerKey(409, 'session_exists')).toBe('409 session_exists')
     } finally {
       setSelfApiRoot(null)
     }
   })
+
+  it('a streak outlives the server: a restart halfway keeps its count; a long gap starts it again', async () => {
+    armed('mx8hwldw-3c1a4aca')
+    const by = { kind: 'armed', id: 'mx8hwldw-3c1a4aca' }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const t0 = Date.parse('2026-12-04T05:15:00Z')
+    const report = () => relay({ name: CHECK_CALL_REFUSED_OP, args: { op: 'task_start', message: 'The task already has a session', answer: '409 session_exists' }, triggerCaller: by })
+    for (let i = 0; i < 7; i++) { vi.setSystemTime(t0 + i * 5 * 60_000); await report() }
+    // A deploy restarts the server: its memory is gone, the file is not (written a moment after a change).
+    await new Promise((r) => setTimeout(r, 2_500))
+    _resetAnswerRepeatsForTesting()
+    for (let i = 7; i <= REPEAT_RUNS; i++) { vi.setSystemTime(t0 + i * 5 * 60_000); await report() }
+    await vi.waitFor(() => expect(told).toHaveLength(1), { timeout: 5_000 })
+    expect(told[0]!.text).toContain(`answered 409 session_exists ${REPEAT_RUNS + 1} times in a row`)
+    // Another trigger whose check answers stop for longer than the streak gap: counted from the start again.
+    armed('mx8ho75t-06e6ddae')
+    const other = () => relay({ name: CHECK_CALL_REFUSED_OP, args: { op: 'task_start', message: 'x', answer: '409 session_exists' }, triggerCaller: { kind: 'armed', id: 'mx8ho75t-06e6ddae' } })
+    const t1 = t0 + 2 * 3_600_000
+    for (let i = 0; i <= REPEAT_RUNS; i++) { vi.setSystemTime(t1 + i * 5 * 60_000 + (i > 6 ? STREAK_GAP_MS : 0)); await other() }
+    await settle()
+    expect(told).toHaveLength(1)
+  }, 20_000)
 
   it('a designed answer a check\'s own walnut met over HTTP counts the same way, and is never told as refused as written', async () => {
     armed('mx8hwldw-3c1a4aca')

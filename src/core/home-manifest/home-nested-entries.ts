@@ -122,6 +122,7 @@ const LOCAL_ENTRIES: readonly HomeEntry[] = [
   mach('local.held-session-marks', 'local/held-session-marks.json', 'file', 'Engine switch marks waiting for their new session\'s row to arrive from its host'),
   mach('local.planned-restart', 'local/planned-restart.json', 'file', 'A restart this server planned'),
   mach('local.last-planned-stop', 'local/last-planned-stop.json', 'file', 'Why the last server stopped, for the next boot'),
+  mach('local.check-answer-repeats', 'local/check-answer-repeats.json', 'file', 'How often each trigger check got the same answer to its call, so a restart keeps the streak'),
   mach('local.spawn-journal', 'local/spawn-journal.jsonl', 'file', 'Sessions this host\'s daemon started', DAEMON),
   mach('local.cli-owners', 'local/cli-owners', 'dir', 'Which daemon owns each running CLI of this host, beside the spawn journal', DAEMON),
   mach('local.acp-runtimes', 'local/acp-runtimes.jsonl', 'file', 'Which Walnut started each ACP worker of this host, beside the spawn journal', DAEMON),
