@@ -473,21 +473,10 @@ if ! [[ "$BUILD_NICE" =~ ^[0-9]+$ ]]; then
   echo "dev-prod: WALNUT_BUILD_NICE must be a whole number from 0 to 20, got '$BUILD_NICE'" >&2
   exit 1
 fi
-# On macOS the build also runs under the utility QoS clamp (taskpolicy -c utility, inherited by
-# every process it starts): nice alone left it in the server's own band, and while a deploy built,
-# the server's sqlite transactions took 355 to 470 ms of wall time for 2 ms of CPU and its routes
-# timed out (2026-12-01 to 12-04: 36 of 40 hub_timeouts not near a sleep fell inside a build, which
-# is 28% of the awake time). WALNUT_BUILD_QOS picks the clamp (utility, background, maintenance) or
-# none; elsewhere only nice applies.
-BUILD_QOS="${WALNUT_BUILD_QOS:-utility}"
-case "$BUILD_QOS" in
-  utility|background|maintenance|none) ;;
-  *) echo "dev-prod: WALNUT_BUILD_QOS must be utility, background, maintenance or none, got '$BUILD_QOS'" >&2; exit 1 ;;
-esac
-BUILD_LOW=(nice -n "$BUILD_NICE")
-if [[ "$(uname -s)" == Darwin && "$BUILD_QOS" != none && -x /usr/sbin/taskpolicy ]]; then
-  BUILD_LOW=(/usr/sbin/taskpolicy -c "$BUILD_QOS" nice -n "$BUILD_NICE")
-fi
+# The build's children run behind "${BUILD_LOW[@]}": on macOS the utility QoS clamp as well as nice,
+# since nice alone leaves them in the server's own band (scripts/lib/build-priority.sh).
+. "$REPO_ROOT/scripts/lib/build-priority.sh"
+walnut_build_low "$BUILD_NICE" || exit 1
 # The extra targets built beside this machine's file, from the same build, for
 # host servers (src/core/host-server/). WALNUT_DEVPROD_FILE_TARGETS="" builds none.
 FILE_TARGETS="${WALNUT_DEVPROD_FILE_TARGETS-linux-x64 linux-arm64 linux-x64-musl linux-arm64-musl}"

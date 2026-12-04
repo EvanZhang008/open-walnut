@@ -1,38 +1,59 @@
 /**
- * The deploy's build runs below the production server it shares the Mac with (scripts/dev-prod.sh,
- * BUILD_LOW): every build child (web/'s type check, the web build, the compiled files) runs through
+ * A deploy's build runs below the production server it shares the Mac with
+ * (scripts/lib/build-priority.sh, walnut_build_low): every build child of the full deploy
+ * (scripts/dev-prod.sh) and of the web-only one (scripts/deploy-web.sh) runs through
  * "${BUILD_LOW[@]}", which on macOS is the utility QoS clamp plus nice.
  *
  * Why: nice alone does not lower a macOS process's scheduling priority (measured 2026-12-04: a shell
  * under nice 10 still ran at priority 31, the production server's own Interactive band), so a deploy's
  * build took the CPU from the server and its routes timed out (36 of 40 awake hub_timeouts from 12-01
  * to 12-04 fell inside a build). Under taskpolicy -c utility the same shell ran at priority 20.
- * A new build step started with a bare `nice -n` or with nothing fails here.
+ * A build step (a type check, vite, the compiled files, a bun build script) started with a bare
+ * `nice -n` or with nothing fails here.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 
-const SCRIPT = path.join(import.meta.dirname, '..', '..', 'scripts', 'dev-prod.sh')
-const script = fs.readFileSync(SCRIPT, 'utf-8')
-const code = script.split('\n').map((text, i) => ({ text, line: i + 1 })).filter((l) => !/^\s*#/.test(l.text))
+const ROOT = path.join(import.meta.dirname, '..', '..')
+const LIB = path.join(ROOT, 'scripts', 'lib', 'build-priority.sh')
+const SCRIPTS = ['scripts/dev-prod.sh', 'scripts/deploy-web.sh']
+const code = SCRIPTS.flatMap((file) => fs.readFileSync(path.join(ROOT, file), 'utf-8').split('\n')
+  .map((text, i) => ({ file, text, line: i + 1 })).filter((l) => !/^\s*#/.test(l.text)))
+const where = (l: { file: string; line: number; text: string }) => `${l.file}:${l.line}: ${l.text.trim()}`
 
-describe('the deploy build runs below the production server', () => {
-  it('builds BUILD_LOW from the QoS clamp on macOS and nice elsewhere', () => {
-    expect(script).toMatch(/BUILD_QOS="\$\{WALNUT_BUILD_QOS:-utility\}"/)
-    expect(script).toMatch(/BUILD_LOW=\(nice -n "\$BUILD_NICE"\)/)
-    expect(script).toMatch(/BUILD_LOW=\(\/usr\/sbin\/taskpolicy -c "\$BUILD_QOS" nice -n "\$BUILD_NICE"\)/)
+/** A line that starts a build: a type check, vite, the compiled files, a bun build script. */
+const BUILDS = /"\$WEB_TSC" --noEmit|"\$VITE" build|run web:build|scripts\/build-[a-z-]+\.(?:mjs|sh)"?(?:\s|$)|\bbun(?:x)? (?:x )?(?:vite|tsc)\b/
+
+describe('a deploy build runs below the production server', () => {
+  it('walnut_build_low sets the clamp on macOS and nice elsewhere, and refuses a clamp it does not know', () => {
+    const words = (qos?: string) => execFileSync('/bin/bash', ['-c', `. "${LIB}"; walnut_build_low 10; printf '%s\\n' "\${BUILD_LOW[@]}"`], {
+      env: { ...process.env, ...(qos ? { WALNUT_BUILD_QOS: qos } : {}) }, encoding: 'utf-8',
+    }).trim().split('\n')
+    const mac = process.platform === 'darwin' && fs.existsSync('/usr/sbin/taskpolicy')
+    expect(words()).toEqual(mac ? ['/usr/sbin/taskpolicy', '-c', 'utility', 'nice', '-n', '10'] : ['nice', '-n', '10'])
+    expect(words('none')).toEqual(['nice', '-n', '10'])
+    expect(() => words('fast')).toThrow()
   })
 
-  it('every build child runs through BUILD_LOW (the class is not empty)', () => {
-    const builds = code.filter((l) => /scripts\/build-binary\.mjs|run web:build|"\$WEB_TSC"/.test(l.text))
-    expect(builds.length).toBeGreaterThanOrEqual(3)
-    const bare = builds.filter((l) => !l.text.includes('"${BUILD_LOW[@]}"')).map((l) => `dev-prod.sh:${l.line}: ${l.text.trim()}`)
-    expect(bare).toEqual([])
+  it('both deploy scripts source it before their first build', () => {
+    for (const file of SCRIPTS) {
+      const lines = code.filter((l) => l.file === file)
+      const set = lines.findIndex((l) => /^\s*walnut_build_low "\$BUILD_NICE"/.test(l.text))
+      const first = lines.findIndex((l) => BUILDS.test(l.text))
+      expect(set, `${file} calls walnut_build_low`).toBeGreaterThanOrEqual(0)
+      expect(first, `${file} builds something (the class is not empty)`).toBeGreaterThan(set)
+    }
   })
 
-  it('no other line lowers a child with a bare nice', () => {
-    const nice = code.filter((l) => /\bnice -n\b/.test(l.text) && !/^\s*BUILD_LOW=\(/.test(l.text))
-    expect(nice.map((l) => `dev-prod.sh:${l.line}: ${l.text.trim()}`)).toEqual([])
+  it('every build child runs through BUILD_LOW', () => {
+    const builds = code.filter((l) => BUILDS.test(l.text))
+    expect(builds.length).toBeGreaterThanOrEqual(5)
+    expect(builds.filter((l) => !l.text.includes('"${BUILD_LOW[@]}"')).map(where)).toEqual([])
+  })
+
+  it('no line lowers a child with a bare nice', () => {
+    expect(code.filter((l) => /\bnice -n\b/.test(l.text)).map(where)).toEqual([])
   })
 })

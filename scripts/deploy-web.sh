@@ -21,6 +21,9 @@ BUILD_NICE="${WALNUT_BUILD_NICE:-10}"
 LOCK_DIR="${TMPDIR:-/tmp}/open-walnut-dev-prod.lock"
 
 . "$REPO_ROOT/scripts/lib/find-bun.sh"
+# The build runs below the server it is swapped under (scripts/lib/build-priority.sh).
+. "$REPO_ROOT/scripts/lib/build-priority.sh"
+walnut_build_low "$BUILD_NICE" || exit 1
 walnut_find_bun "$REPO_ROOT" || { echo "$(walnut_bun_missing)" >&2; exit 1; }
 
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
@@ -64,7 +67,7 @@ if [[ "${WALNUT_DEVPROD_SKIP_TSC:-0}" != "1" && "$TSC_DONE" != "1" ]]; then
   walnut_tsc_runtime "$BUN_BIN"
   if [[ -x "$WEB_TSC" ]]; then
     echo "Type-checking web/ before the build (WALNUT_DEVPROD_SKIP_TSC=1 skips)."
-    if ! (cd "$REPO_ROOT/web" && nice -n "$BUILD_NICE" "$TSC_RUNTIME" "$WEB_TSC" --noEmit -p tsconfig.json); then
+    if ! (cd "$REPO_ROOT/web" && "${BUILD_LOW[@]}" "$TSC_RUNTIME" "$WEB_TSC" --noEmit -p tsconfig.json); then
       echo "web/ type-check FAILED: nothing was swapped, production untouched." >&2
       exit 1
     fi
@@ -77,7 +80,7 @@ fi
 # extension are the build production already runs.
 VITE="$REPO_ROOT/web/node_modules/.bin/vite"
 [[ -x "$VITE" ]] || VITE="$REPO_ROOT/node_modules/.bin/vite"
-(cd "$REPO_ROOT/web" && PATH="$(dirname "$BUN_BIN"):$PATH" nice -n "$BUILD_NICE" "$VITE" build)
+(cd "$REPO_ROOT/web" && PATH="$(dirname "$BUN_BIN"):$PATH" "${BUILD_LOW[@]}" "$VITE" build)
 
 swap --from "$REPO_ROOT/dist/web/static" --web-commit "$WEB_COMMIT" \
   --out "$REPO_ROOT/.walnut-web-swap-bundle" --wait "${WALNUT_WEB_SWAP_WAIT_SECS:-150}"
