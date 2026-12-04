@@ -279,9 +279,10 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   const boot = deps.bootMinute ?? bootMinute
   const registryDir = deps.registryDir ?? path.join(daemonDir, 'detached')
   const registryStart = deps.registryStart ?? ((pid: number) => psStart(pid, use))
-  // Workers still being adopted at startup: a start, an op or a subscribe for one waits for it.
+  // Workers still being adopted at startup: a start, an op or a strict stop for one waits for it.
   const adopting = new Map<string, Promise<void>>()
-  // Journals startupRepair is still closing: a start, an op or a subscribe for one waits for it too.
+  // Journals startupRepair is still closing: a start, an op or a strict stop for one waits for it too
+  // (a subscribe does not: it answers at once, and finds no worker until a start, which waits).
   // Each runs once, in turn from startupRepair, or at once for the session a caller asks about.
   const repairing = new Map<string, { journalPath: string; run?: Promise<void> }>()
   const repairWaitMs = deps.repairWaitMs ?? REPAIR_WAIT_MS
@@ -597,9 +598,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   }
 
   /**
-   * A start, op or subscribe waits first for its journal's startup repair (false past repairWaitMs,
-   * so the caller is refused as worker_adopting and asks again, never held without end).
-   * A start, op or subscribe for a worker still being adopted waits for it. One whose adoption was
+   * A start, an op or a strict stop waits first for its journal's startup repair (false past
+   * repairWaitMs, so the caller is refused as worker_adopting and asks again, never held without end),
+   * then for a worker still being adopted. One whose adoption was
    * left open (ps gave no answer) is tried again now; while it stays open the caller is refused
    * (`worker_adopting`), never given a second worker on the same session.
    */
@@ -1456,8 +1457,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     // Journal repair for every ACP session on this host (but the surviving workers'): one journal at
     // a time off the event loop (a host holds 150 MB of them). A start or op of a session first has
     // its own journal repaired (adopted: at once if its turn has not come, refused as
-    // worker_adopting past repairWaitMs), so no worker writes the journal before it; a subscribe
-    // waits the same way, then finds no worker. Not held: the server's history route reads journal
+    // worker_adopting past repairWaitMs), so no worker writes the journal before it. A subscribe is
+    // not held: it answers no_worker at once, and a worker to subscribe to exists only after a start,
+    // which waited. Not held either: the server's history route reads journal
     // files directly, so in this window it may fold one before its repair lands (its fold cache
     // takes the repair in on the next read).
     const surviving = new Set(survivors.map(([sid]) => sid))

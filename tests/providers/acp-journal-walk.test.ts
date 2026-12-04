@@ -8,7 +8,7 @@
  * same open state, same repaired tail" is checked against them, not against a description.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -292,7 +292,11 @@ describe('the daemon startup repair walks journals cheaply', () => {
     }
     const script = path.join(tmpDir, 'stop-detached.sh')
     fs.writeFileSync(script, STOP_SCRIPT, { mode: 0o700 })
-    const r = spawnSync('/bin/sh', [script, regDir], { encoding: 'utf8', timeout: 20_000 })
+    // Not spawnSync: a blocked test process cannot reap the `sleep`s the script ends, so they stay
+    // zombies that `kill -0` still finds, and the script waits its full 5 s for each one.
+    const r = await new Promise<{ stdout: string }>((resolve, reject) => {
+      execFile('/bin/sh', [script, regDir], { encoding: 'utf8', timeout: 20_000 }, (error, stdout) => (error ? reject(error) : resolve({ stdout })))
+    })
     expect(r.stdout).toContain('stopped acp sid-torn')
     expect(r.stdout).toContain('stopped acp sid-whole')
     expect(fs.readFileSync(lineFiles.torn, 'utf8')).toBe(meta(1, { type: 'turn-started', commandId: 's1' }) + '\n{"kind":"acp","ts":2,"fr\n' + line('s1') + '\n')

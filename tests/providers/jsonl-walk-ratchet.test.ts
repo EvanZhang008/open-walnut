@@ -12,6 +12,10 @@
  * file is grandfathered below. A NEW one fails: walk the journal with walkJournal (META_ONLY or your
  * own `skip` prefixes). A read that is not a line walk (a small JSON file in such a file)? Move it
  * out, or raise its number with a comment saying what it reads. Fixed one? Lower the number.
+ *
+ * The callers of the sync walkers (walkJournalSync, readJournal, journalOpenStateSync) are an
+ * allow-list too. Known gaps, by design of a text check: a call through a wrapper of another module,
+ * a re-export of a walker, or a dynamic import is not seen; review catches those.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'

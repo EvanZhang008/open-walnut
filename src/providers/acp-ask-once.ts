@@ -23,11 +23,14 @@ export class ResultUnknownError extends Error {
   }
 }
 
-/** The host still checks the worker that outlived its daemon (ps gave no answer for a minute): nothing was sent. */
+/**
+ * The host is still recovering the session after its daemon restarted: checking the worker that
+ * outlived it (ps gave no answer for a minute), or closing the session's journal: nothing was sent.
+ */
 export class WorkerAdoptingError extends Error {
   readonly errorKind = 'worker_adopting'
   constructor(detail: string) {
-    super(`The agent's worker on the host outlived Walnut's restart there and could not be checked yet; nothing was sent. Try again in a minute. (${detail})`)
+    super(`Walnut on the host is still recovering this session after a restart there (checking the agent's worker, or closing its journal); nothing was sent. Try again in a minute. (${detail})`)
   }
 }
 
