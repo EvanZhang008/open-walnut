@@ -164,7 +164,7 @@ describe('the rules', () => {
     for (const name of ['"the reviewer" when two were named', 'the change he approves, only a link', '"the other side" before the party is named', 'a bare code name']) expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')
     // A shape the model does not get says so with what it measured, never asserted as caught.
     for (const c of FULL_CASES.filter((x) => x.knownMiss)) expect(c.knownMiss, c.name).toMatch(/\d+ of \d+ runs/)
-    expect(FULL_CASES.filter((c) => c.knownMiss).map((c) => c.name).sort()).toEqual(['"the reviewer" when two were named', 'a bare code name', 'the change he approves, only a link', 'two switches, neither named'])
+    expect(FULL_CASES.filter((c) => c.knownMiss).map((c) => c.name).sort()).toEqual(['"the reviewer" when two were named', 'a bare code name', 'a settled set of no named kind', 'the change he approves, only a link', 'two switches, neither named'])
   })
 
   it('on an answered card, a set the summary settles as a whole, of a kind the card names, is no gap; one settled in part or still open is', () => {

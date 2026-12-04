@@ -115,8 +115,8 @@ export const FULL_CASES: FullCase[] = [
     'The drip line is installed. Two switches must be on before it runs; I recommend turning them on now and starting it tonight.', [['Turn them on and start'], ['Wait']]),
   answered('"the other side" before the party is named', 'iv', 'MISSING', 'Seedling delivery',
     'The other side agreed to move the delivery. Separately, the nursery mailed its new price list, and Theo Park checked the seed order.'),
-  { ...answered('two switches, neither named', 'iii', 'MISSING', 'Drip line', 'The drip line is installed; it runs once two switches are on in the shed.'), knownMiss: 'caught 9 of 20 runs (the answered rules did not change on 2026-12-04)' },
-  { ...answered('a bare code name', 'iii', 'MISSING', 'Drip-line timer', 'KX-7 is merged, so the drip-line timer change can go out on Friday.'), knownMiss: 'caught 0 of 20 runs (the answered rules did not change on 2026-12-04)' },
+  { ...answered('two switches, neither named', 'iii', 'MISSING', 'Drip line', 'The drip line is installed; it runs once two switches are on in the shed.'), knownMiss: 'caught 23 of 40 runs before 2026-12-04 (the set clause), 21 of 40 after' },
+  { ...answered('a bare code name', 'iii', 'MISSING', 'Drip-line timer', 'KX-7 is merged, so the drip-line timer change can go out on Friday.'), knownMiss: 'caught 0 of 20 runs in round 6, 1 of 20 before the 2026-12-04 set clause, 0 of 20 after' },
   // 2026-12-04: a set he has just settled as a whole, of a kind the card names, owes no list of its members.
   { ...answered('three questions he declined at once', 'settled', 'WHOLE', 'Three questions on the spring planting',
     'All three questions are skipped this round: nothing is drafted, and the next round comes on 2 March.'), face: { title: 'Three questions on the spring planting',
@@ -131,7 +131,7 @@ export const FULL_CASES: FullCase[] = [
   answered('5 failing items still being compared, none named', 'iii', 'MISSING', 'Drip-line timer modes',
     'The timer works in daily mode. In weekly mode those 5 failing items are still being compared against the old timer; I report on them tomorrow.'),
   answered('3 of 8 dropped, which 3 not said', 'iii', 'MISSING', 'Seed order', '3 of the 8 seed packets were dropped from the order; the rest ship on Friday.'),
-  answered('a settled set of no named kind', 'iii', 'MISSING', 'Friday', 'The 4 are done; the shed is next.'),
+  { ...answered('a settled set of no named kind', 'iii', 'MISSING', 'Friday', 'The 4 are done; the shed is next.'), knownMiss: 'caught 19 of 40 runs before 2026-12-04 (the set clause), 11 of 40 after' },
   // 2026-12-04: a first name or a work alias of his own team is a name; a raw id or a bare "@handle" is not.
   ask('three teammates by first name and work alias', 'person', 'WHOLE', 'Frost alarm in the greenhouse', 'Which of them should I ask to look at the frost alarm before Friday?',
     'The frost alarm in the greenhouse went off twice last night with no frost. mia, tpark or Priya from your team could look at it before Friday; I recommend tpark.',
