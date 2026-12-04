@@ -257,6 +257,14 @@ export const LEADER_READ_ON_MAX_OPEN = 4
  * boot's attaches (which run one after another) for more than this once.
  */
 export const LEADER_READ_ON_WAIT_MS = 5_000
+/**
+ * The longest a read-on keeps its slot (claude-code-session.ts openCatchUp): its stretch of at most
+ * LEADER_READ_ON_MAX_BYTES is sent in one go and handled in about 0.2 s once it arrives, and even a
+ * link moving 1 MB/s brings it in about 8 s, so a window still open after this is one whose link hangs
+ * without dropping. Its slot then comes back (the window stays open), so hung links never hold the
+ * bound for good.
+ */
+export const LEADER_READ_ON_HOLD_MS = 60_000
 
 /** This process's read-ons: how many read now, their bytes, and a slot for one more. */
 export interface ReadOnBudget {

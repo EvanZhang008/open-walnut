@@ -153,7 +153,7 @@ import { lineAnswerFrame, type LineFate } from './line-fate-core.js'
 import { registerEchoClaims, revokeEchoClaims } from '../core/echo-claims.js'
 import { matchesRetryExhaustion } from '../core/session-auto-continue.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
-import { readAttachEvidence, readOnPastTailWindow, judgedReplayFloor, LEADER_READ_ON_MAX_BYTES, LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_WAIT_MS, createReadOnBudget, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
+import { readAttachEvidence, readOnPastTailWindow, judgedReplayFloor, LEADER_READ_ON_MAX_BYTES, LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_WAIT_MS, LEADER_READ_ON_HOLD_MS, createReadOnBudget, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
 import { lineBeingRead, lineInSaidWindow, openSaidWindow, readingLine, saidLineOf, type SaidWindow } from '../core/session-channel/host-judged-lines.js'
 // Image transfer for remote sessions: RemoteSessionManager.prepareOutbound() uploads
 // local images via daemon and rewrites paths inside start() and writeMessage().
@@ -7835,12 +7835,28 @@ export class ClaudeCodeSession {
    * turn end of the window the attach's evidence saw ends (its last real result); a result line
    * before it is an earlier turn end (_isEarlierCaughtUpEnd). Past upTo when the window ends inside a
    * turn: every result in it is then an earlier one.
+   *
+   * `release` gives the read-on's slot back (createReadOnBudget): when the window's last line is read,
+   * at close, or at the latest LEADER_READ_ON_HOLD_MS after this, with one warn row, while the window
+   * stays open so its lines are still marked (a host link that hangs without dropping never brings the
+   * last line, and four such windows would turn the read-on off for the process).
    */
   openCatchUp(from: number, upTo: number, lastEndAt?: number, release?: () => void): void {
     if (!(upTo > from)) { release?.(); return }
     if (!this._catchUp) openCatchUps++
     if (this._catchUp?.reading) this._catchUp.release?.()
-    this._catchUp = { from, upTo, lastEndAt: lastEndAt ?? upTo + 1, reading: true, ...(release ? { release } : {}) }
+    let held: (() => void) | undefined
+    if (release) {
+      const hold = setTimeout(() => {
+        log.session.warn('attachToExisting: a read-on held its slot for the longest hold: the slot comes back, the window stays open', {
+          sessionId: this.claudeSessionId, from, upTo, holdMs: LEADER_READ_ON_HOLD_MS,
+        })
+        release()
+      }, LEADER_READ_ON_HOLD_MS)
+      hold.unref?.()
+      held = () => { clearTimeout(hold); release() }
+    }
+    this._catchUp = { from, upTo, lastEndAt: lastEndAt ?? upTo + 1, reading: true, ...(held ? { release: held } : {}) }
   }
 
   /** The read-on reached past its window, or the session let go of its stream: no line is caught up any more. */
