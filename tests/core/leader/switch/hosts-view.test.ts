@@ -4,7 +4,7 @@
  * each one's last confirmation kept).
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { behindSeconds, hostRoles, resetWitnessCacheForTests, takenOverOf, TAKEN_OVER_SHOWN_MS, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
+import { behindSeconds, hostRoles, resetWitnessCacheForTests, takenOverOf, TAKEN_OVER_SHOWN_MS, rowOfMachine, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
 import { machineOfHost, ownHostRow } from '../../../../src/core/leader/switch/own-host-row.js'
 import type { LeaderSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
 
@@ -59,6 +59,26 @@ describe('witness places', () => {
       { id: 'w-s', host: 'spare-box' },
     ])
     expect(witnessPlaceFacts([{ id: 'w1', dir: '/w/1' }], null)).toEqual([{ id: 'w1', here: true }])
+  })
+
+  it('a witness another machine of the set keeps, its place naming no host: that machine\'s row, when this config has it', () => {
+    // After a switch to m-b, the old leader m-a's own witness (its machine and a door, no host) is m-a's row here,
+    // never "the Cloud companion" because its door shares the companion's host.
+    const places = [
+      { id: 'w-a', machine: 'm-a', url: 'https://companion.example.net/a', key: 'a'.repeat(64) },
+      { id: 'w-b', host: 'cloud-box', machine: 'm-b' },
+    ]
+    const rowOf = rowOfMachine(settings, { 'm-a': {}, 'cloud-box': {} })
+    expect(witnessPlaceFacts(places, 'm-b', 'companion.example.net', rowOf)).toEqual([
+      { id: 'w-a', host: 'm-a', doorHost: 'companion.example.net', companion: true },
+      { id: 'w-b', host: 'cloud-box', here: true },
+    ])
+    // No row for it: as before (its door); this machine's own witness is never its row.
+    expect(witnessPlaceFacts(places, 'm-b', null, rowOfMachine(settings, { 'cloud-box': {} }))[0]).toEqual({ id: 'w-a', doorHost: 'companion.example.net' })
+    expect(witnessPlaceFacts(places, 'm-a', null, rowOf)[0]).toEqual({ id: 'w-a', here: true, doorHost: 'companion.example.net' })
+    // A machine by its host_key: m-b's row is cloud-box.
+    expect(rowOfMachine(settings, { 'cloud-box': {} })('m-b')).toBe('cloud-box')
+    expect(rowOfMachine(settings, null)('m-b')).toBeUndefined()
   })
 })
 

@@ -73,7 +73,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     here: { machine, name: os.hostname().split('.')[0] ?? '', host: ownHostRow(settings, machine, config.hosts as Record<string, unknown> | undefined), label: ownMachineLabelOf(config as never, { machine }), atCaller: isOnThisMachine(req), leads: !isFollower(), permit: permit ? { state: permit.state, mayAct: permit.mayAct, remainingMs: permit.remainingMs, ...(permit.lostTo ? { lostTo: permit.lostTo } : {}) } : null },
     standby,
     witnesses,
-    witnessPlaces: settings ? view.witnessPlaceFacts(settings.witnesses, machine, await setupFacts.companionDoorHost()) : [],
+    witnessPlaces: settings ? view.witnessPlaceFacts(settings.witnesses, machine, await setupFacts.companionDoorHost(), view.rowOfMachine(settings, config.hosts as Record<string, unknown> | undefined)) : [],
     hosts: view.hostRoles({ aliases: Object.keys(config.hosts ?? {}), standbyHost: cfg.standbyDir ? cfg.standbyHost ?? null : null, settings }),
     check: readinessCheck(),
     setup,

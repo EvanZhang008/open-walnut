@@ -67,7 +67,7 @@ export async function factsOf(home: string, st: SwitchState | null, holder: numb
   }
 }
 
-/** The host row of a machine of leader_switch.machines: its host_key, else its id (hosts-view.ts machineOfHost the other way). */
+/** The host row of a machine of leader_switch.machines: its host_key, else its id (own-host-row.ts machineOfHost the other way). */
 export function hostOfMachine(settings: LeaderSwitchSettings | null, machine: string): string {
   return settings?.machines.find((m) => m.id === machine)?.hostKey ?? machine
 }

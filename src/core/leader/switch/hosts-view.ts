@@ -13,6 +13,7 @@ import type { CopyState } from '../../standby/copy-state.js'
 import type { ReadinessCheckState } from './readiness.js'
 import type { LeaderSwitchSettings, WitnessPlace } from './settings.js'
 import { machineOfHost } from './own-host-row.js'
+import { hostOfMachine } from './switch-facts.js'
 
 /** How often the witnesses are read for the page at most, and how long one read may take. */
 export const WITNESS_READ_MS = 15_000
@@ -131,14 +132,27 @@ export function hostRoles(o: { aliases: readonly string[]; standbyHost: string |
   return out
 }
 
-/** Each witness by where it is kept; `companionHost` is the paired Cloud companion's door host (null: not paired). */
-export function witnessPlaceFacts(places: readonly WitnessPlace[], here: string | null, companionHost: string | null = null): WitnessPlaceFacts[] {
+/** A machine of leader_switch.machines as its row in `hosts` (its host_key, else its id), when this config has that row. */
+export function rowOfMachine(settings: LeaderSwitchSettings | null, hosts: Record<string, unknown> | null | undefined): (machine: string) => string | undefined {
+  return (machine) => {
+    const alias = hostOfMachine(settings, machine)
+    return hosts && Object.prototype.hasOwnProperty.call(hosts, alias) ? alias : undefined
+  }
+}
+
+/**
+ * Each witness by where it is kept; `companionHost` is the paired Cloud companion's door host (null: not paired).
+ * A witness another machine of the set keeps is named by that machine's row (`rowOf`) when its place names no host:
+ * after a switch, the old leader's own witness is its row here, never its door (which may be the companion's relay).
+ */
+export function witnessPlaceFacts(places: readonly WitnessPlace[], here: string | null, companionHost: string | null = null, rowOf?: (machine: string) => string | undefined): WitnessPlaceFacts[] {
   return places.map((w) => {
     if ('dir' in w) return { id: w.id, here: true }
     let doorHost: string | undefined
     try { doorHost = w.url ? new URL(w.url).hostname : undefined } catch { /* no door */ }
     const relays = places.filter((v) => !('dir' in v) && v.relay === w.id).length
-    return { id: w.id, ...(w.host ? { host: w.host } : {}), ...(here && w.machine === here ? { here: true } : {}), ...(doorHost ? { doorHost } : {}), ...(relays ? { relays } : {}), ...(doorHost && doorHost === companionHost ? { companion: true as const } : {}) }
+    const host = w.host ?? (w.machine && w.machine !== here ? rowOf?.(w.machine) : undefined)
+    return { id: w.id, ...(host ? { host } : {}), ...(here && w.machine === here ? { here: true } : {}), ...(doorHost ? { doorHost } : {}), ...(relays ? { relays } : {}), ...(doorHost && doorHost === companionHost ? { companion: true as const } : {}) }
   })
 }
 
