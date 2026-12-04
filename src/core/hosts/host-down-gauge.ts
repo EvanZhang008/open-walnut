@@ -43,6 +43,19 @@ export function walnutHostDown(s: DownFields, prev?: DownFields | null): boolean
   return !hostProblemNeedsYou({ ...(kind ? { kind } : {}), hosts: [s.host] }, new Set())
 }
 
+/**
+ * The gauge's reading: 1 down, 0 up or not Walnut's to clear, null when nothing is known yet (a
+ * dial that runs with no failure this count saw: a first dial, or the minutes after a restart,
+ * whose fast re-dials keep a host in `tunnel` most of the time). A null leaves the minute without
+ * a sample, so a period's last reading stays the last thing known. 2026-12-04: each Mac restart
+ * gave home-pc, away all day, three minutes of 0, and the alarm took three hours to ring again.
+ */
+export function hostDownReading(s: DownFields, walnutDown: boolean, asleep: boolean): 1 | 0 | null {
+  if (walnutDown) return asleep ? 0 : 1
+  if (s.connected || s.discovered || s.phase === 'off' || s.phase === 'failed' || s.phase === 'reconnecting') return 0
+  return null
+}
+
 /** Failures a sleeping or switched-off machine gives: nothing answers, nothing is wrong. */
 export const MAY_SLEEP_KINDS: readonly HostConnectErrorKind[] = ['unreachable', 'timeout']
 
@@ -81,6 +94,7 @@ async function readMachine(host: string): Promise<{ kind: string | null; alwaysO
 }
 
 let latest = new Map<string, HostStatus>()
+let swept = new Set<string>()
 
 /** The brief's evidence for one host: what its status said at the last count. */
 export function hostDownEvidence(alias: string | undefined): string[] {
@@ -118,12 +132,17 @@ export async function reportHostDownGauges(): Promise<string[]> {
     const seen: HostStatus = prev && !(status.kind ?? status.lastKind)
       ? { ...status, kind: prev.kind ?? prev.lastKind, error: prev.error ?? prev.lastError, hint: prev.hint ?? prev.lastHint }
       : status
-    const isDown = walnutHostDown(status, prev) && !mayBeAsleep(seen, await readMachine(key))
-    reportGauge(`${HOST_DOWN_METRIC}{host=${key}}`, isDown ? 1 : 0)
+    const walnutDown = walnutHostDown(status, prev)
+    const asleep = walnutDown && mayBeAsleep(seen, await readMachine(key))
+    const isDown = walnutDown && !asleep
+    reportGauge(`${HOST_DOWN_METRIC}{host=${key}}`, hostDownReading(status, walnutDown, asleep))
     if (isDown) { next.set(key, seen); down.push(key) }
   }
-  // A host removed from the config: its update wait's item recovers and its clocks go.
+  // A host removed from the config: its update wait's item recovers and its clocks go, and its
+  // gauge (sticky: it rides every row until set again) says it is not down any more.
   forgetDaemonUpdateWaits(listed)
+  for (const key of swept) if (!listed.has(key)) reportGauge(`${HOST_DOWN_METRIC}{host=${key}}`, 0)
+  swept = listed
   latest = next
   return down
 }
@@ -145,4 +164,5 @@ export function startHostDownWatch(): void {
 export function stopHostDownWatch(): void {
   if (timer) { clearInterval(timer); timer = null }
   latest = new Map()
+  swept = new Set()
 }

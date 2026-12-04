@@ -102,7 +102,7 @@ describe('the alarm and its brief', () => {
 })
 
 describe('a remote host that stays down is looked into (host-down-gauge.ts)', async () => {
-  const { walnutHostDown } = await import('../../../src/core/hosts/host-down-gauge.js')
+  const { walnutHostDown, hostDownReading } = await import('../../../src/core/hosts/host-down-gauge.js')
   const s = (over: Record<string, unknown>) => ({ host: 'chrismac', connected: false, phase: 'failed', ...over }) as never
 
   it('counts a host down for a reason Walnut has to clear', () => {
@@ -139,6 +139,16 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
     expect(walnutHostDown(s({ phase: 'tunnel' }), null)).toBe(false)
     // A dial that learns it is now the person's to clear (a login) is not Walnut's any more.
     expect(walnutHostDown(s({ phase: 'reconnecting', lastKind: 'cert_expired' }), prev)).toBe(false)
+    // Not down and nothing failed that a count saw (a first dial, the minutes after a restart):
+    // no sample, never a 0 that would read as "up" for a whole period. Only a settled phase is 0.
+    const settled = ['connected', 'failed', 'reconnecting', 'off']
+    for (const phase of [...phases, 'queued', 'off']) {
+      expect([phase, hostDownReading(s({ phase, connected: phase === 'connected' }), false, false)])
+        .toEqual([phase, settled.includes(phase) ? 0 : null])
+    }
+    expect(hostDownReading(s({ phase: 'tunnel' }), true, false)).toBe(1)
+    expect(hostDownReading(s({ phase: 'tunnel' }), true, true)).toBe(0)
+    expect(hostDownReading(s({ phase: 'tunnel', discovered: true }), false, false)).toBe(0)
   })
 
   it('never a laptop that is simply asleep or off, and every failure kind is sorted into sleep or fault', async () => {
@@ -172,6 +182,23 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
       'cloud_other_mac', 'cloud_tunnel', 'unknown']
     const unsorted = kinds.filter((k) => !(MAY_SLEEP_KINDS as readonly string[]).includes(k) && !faultEvenAsleep.includes(k))
     expect(unsorted).toEqual([])
+  })
+
+  it('a period with no sample (state not known yet) neither rings nor recovers the alarm', async () => {
+    const { evaluateAlarm, indexRows, MINUTE_MS } = await import('../../../src/core/health-monitor/evaluate.js')
+    const def = builtinAlarm('host.down')!
+    const key = 'host.down{host=home-pc}'
+    const now = Date.parse('2026-12-04T15:00:00Z')
+    // One row a minute for 30 minutes; `minute` gives the gauge's value, undefined = no sample.
+    const run = (minute: (i: number) => number | undefined) => evaluateAlarm(def, indexRows(Array.from({ length: 30 }, (_, i) => {
+      const v = minute(i)
+      return { t: now - (30 - i) * MINUTE_MS, v: { 'log.warn': 0, ...(v === undefined ? {} : { [key]: v }) } }
+    })), key, now)
+    expect(run(() => 1).state).toBe('ALARM')
+    // A restart in the last period, its minutes all dials with no count yet: not a recovery.
+    expect(run((i) => (i >= 20 ? undefined : 1)).state).not.toBe('OK')
+    // A real 0 at a period's end (connected) is.
+    expect(run((i) => (i >= 20 ? 0 : 1)).state).toBe('OK')
   })
 
   it('its alarm dials the host again, then opens one fix task per host', () => {

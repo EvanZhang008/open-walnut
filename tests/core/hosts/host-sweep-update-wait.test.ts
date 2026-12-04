@@ -22,6 +22,7 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
 }))
 
 import { hostDownEvidence, reportHostDownGauges, stopHostDownWatch } from '../../../src/core/hosts/host-down-gauge.js'
+import { setGaugeSink } from '../../../src/core/health-monitor/gauges.js'
 import { _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitKey } from '../../../src/core/hosts/daemon-update-wait-health.js'
 import { LONG_POSTPONE_MS, endUpdateWait } from '../../../src/providers/daemon-update-wait.js'
 
@@ -105,5 +106,34 @@ describe('the host sweep and a host that stays down', () => {
     conn.connected = false
     conn.phase = 'tunnel'
     expect(await reportHostDownGauges()).toEqual([])
+  })
+
+  it('after a restart a host still away reads no sample while it dials, never a 0, then 1 once a dial fails', async () => {
+    const readings: Array<number | null> = []
+    setGaugeSink((key, value) => { if (key === 'host.down{host=devbox}') readings.push(value) })
+    readings.length = 0 // attaching hands over what earlier sweeps left pending
+    try {
+      conn.connected = false
+      conn.phase = 'idle'
+      await reportHostDownGauges()
+      conn.phase = 'tunnel'
+      await reportHostDownGauges()
+      conn.phase = 'failed'
+      conn.error = 'connect ETIMEDOUT 10.0.0.9:22'
+      await reportHostDownGauges()
+      conn.phase = 'tunnel'
+      conn.error = null
+      await reportHostDownGauges()
+      conn.connected = true
+      conn.phase = null
+      await reportHostDownGauges()
+      // Removed from the config: its sticky gauge is set back to 0, once.
+      hosts.list = {}
+      await reportHostDownGauges()
+      await reportHostDownGauges()
+      expect(readings).toEqual([null, null, 1, 1, 0, 0])
+    } finally {
+      setGaugeSink(null)
+    }
   })
 })
