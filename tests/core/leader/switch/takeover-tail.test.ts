@@ -162,6 +162,48 @@ describe('the settle, on the new leader', () => {
     expect(await followTakeoversOnce({ home: home('machine-a'), me: 'machine-a', runtime: () => runtime as unknown as PermitRuntime, peerOf: async () => ({ refused: 'not asked' }) })).toBe(true)
   }, 30_000)
 
+  it('a tail whose file was written by a process that ended before it said so is said by the next round (the file comes first, its Health line after)', async () => {
+    await tookOver()
+    const tail = { v: 1, id: 'takeover-t1', from: 'machine-b', to: 'machine-a', record: 4, base: { batch: 1, takenAt: '' }, capturedAt: '', home: '/b', savedIn: '/b/s', unreadable: [],
+      files: [{ p: 'notes/a.md', how: 'changed', size: 1, saved: true }], ops: { sent: [], notSent: [], begun: ['mail:k2'] } } as unknown as TakeoverTail
+    // The settle wrote its file and the process ended there: no line was raised.
+    settleTail({ home: home('machine-a'), tail, runtime: { settleUnknownOp: () => false }, unknownBefore: [] })
+    const said: Array<{ key: string; body: string }> = []
+    const runtime = { mayAct: () => true, settleUnknownOp: () => false }
+    const round = () => followTakeoversOnce({ home: home('machine-a'), me: 'machine-a', runtime: () => runtime as unknown as PermitRuntime, peerOf: async () => ({ refused: 'not asked' }),
+      tellPerson: async () => {}, raise: async (key, line) => { said.push({ key, body: line.body }) } })
+    const tailLines = () => said.filter((x) => x.key === 'leader-takeover-tail:takeover-t1')
+    expect(readSettledTail(home('machine-a'), 'takeover-t1')?.saidAt).toBeUndefined()
+    expect(await round()).toBe(true)
+    expect(tailLines()).toHaveLength(1)
+    // What the line says is the saved settle's own count, not a fresh one.
+    expect(tailLines()[0].body).toContain('1 file(s)')
+    expect(tailLines()[0].body).toContain('mail:k2')
+    // Said once: the file carries the mark, and a later round (or process) never says it again, so a line the
+    // person dismissed does not come back.
+    expect(readSettledTail(home('machine-a'), 'takeover-t1')?.saidAt).toBeTruthy()
+    expect(await round()).toBe(true)
+    expect(tailLines()).toHaveLength(1)
+  }, 30_000)
+
+  it('a tail\'s line the store could not take is not marked as said: the next round says it', async () => {
+    await tookOver()
+    const tail = { v: 1, id: 'takeover-t1', from: 'machine-b', to: 'machine-a', record: 4, base: { batch: 1, takenAt: '' }, capturedAt: '', home: '/b', savedIn: '/b/s', unreadable: [],
+      files: [], ops: { sent: [], notSent: [], begun: [] } } as unknown as TakeoverTail
+    settleTail({ home: home('machine-a'), tail, runtime: { settleUnknownOp: () => false }, unknownBefore: [] })
+    let fail = true
+    const said: string[] = []
+    const runtime = { mayAct: () => true, settleUnknownOp: () => false }
+    const round = () => followTakeoversOnce({ home: home('machine-a'), me: 'machine-a', runtime: () => runtime as unknown as PermitRuntime, peerOf: async () => ({ refused: 'not asked' }),
+      tellPerson: async () => {}, raise: async (key) => { if (fail && key.startsWith('leader-takeover-tail:')) throw new Error('disk full'); said.push(key) } })
+    expect(await round()).toBe(false)
+    expect(readSettledTail(home('machine-a'), 'takeover-t1')?.saidAt).toBeUndefined()
+    fail = false
+    expect(await round()).toBe(true)
+    expect(said.filter((k) => k === 'leader-takeover-tail:takeover-t1')).toHaveLength(1)
+    expect(readSettledTail(home('machine-a'), 'takeover-t1')?.saidAt).toBeTruthy()
+  }, 30_000)
+
   it('a takeover its job has not recorded as led yet is followed on, never dropped (the job records the lead a moment after the server first leads)', async () => {
     // The remote rehearsal's kill: the first round ran 1 s after the first lead, the job wrote ledAt 0.2 s later, and
     // a round that counted the record as done ended the follow-up: no Health line, no letter, the tail never read.

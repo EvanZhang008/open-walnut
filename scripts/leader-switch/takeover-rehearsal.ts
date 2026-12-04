@@ -262,9 +262,16 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
     c.add(`${label}: what A wrote after the copy is saved apart on A and listed`, !!entry?.saved && !!tail && await ioA.op('exists', path.join(tail.savedIn, ...TAIL_REL.split('/'))),
       tail ? `${tail.files.length} file(s): ${tail.files.slice(0, 12).map((f) => `${f.p} ${f.how}${f.saved ? ' saved' : ''}`).join(', ')}; sent ${tail.ops.sent.length}, begun ${tail.ops.begun.length}` : 'none captured')
     const settled = rec ? await waitFor('B to read A\'s tail', async () => ioB.op('readSettledTail', B.home, rec.id), tailMs, 1_000).catch(() => null) : null
-    const notes = (await ioB.op('text', path.join(B.home, 'notifications.json'))) ?? ''
-    const health = (() => { try { return (JSON.parse(notes).notifications ?? []) as Array<{ dedupKey?: string; title?: string }> } catch { return [] } })()
-    const told = health.filter((n) => n.dedupKey?.startsWith('leader-takeover'))
+    // B writes the settled tail first and raises its Health line after it (takeover-settle.ts), so the two are waited
+    // for apart: under load the line came 0.7 s after the file and a single read missed it.
+    const toldNow = async () => {
+      const notes = (await ioB.op('text', path.join(B.home, 'notifications.json'))) ?? ''
+      const health = (() => { try { return (JSON.parse(notes).notifications ?? []) as Array<{ dedupKey?: string; title?: string }> } catch { return [] } })()
+      return health.filter((n) => n.dedupKey?.startsWith('leader-takeover'))
+    }
+    const told = settled && rec
+      ? await waitFor('B\'s Health lines of the takeover', async () => { const t = await toldNow(); return t.some((n) => n.dedupKey === `leader-takeover-tail:${rec.id}`) ? t : null }, 60_000, 1_000).catch(() => toldNow())
+      : await toldNow()
     c.add(`${label}: B reads A's tail, records it, and Walnut Health on B says the lead moved and what A left`, !!settled && told.some((n) => n.dedupKey === `leader-takeover:${rec!.id}`) && told.some((n) => n.dedupKey === `leader-takeover-tail:${rec!.id}`),
       `${settled ? JSON.stringify({ files: settled.files, settled: settled.settled.length, leftUnknown: settled.leftUnknown.length }) : 'not read'}; ${told.map((n) => n.title).join(' | ')}`)
     times[`${fault}: fault -> tail read on B`] = settled ? `${((Date.parse(settled.settledAt) - t0) / 1000).toFixed(1)} s` : 'never'

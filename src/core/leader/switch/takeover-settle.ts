@@ -34,6 +34,8 @@ export interface SettledTail {
   from: string
   capturedAt: string
   settledAt: string
+  /** When its Walnut Health line was written; absent while it has not been (the file is written first). */
+  saidAt?: string
   /** On the old machine: its home as kept, and the folder its tail's copies are in. */
   home: string
   savedIn: string
@@ -90,7 +92,9 @@ function tailLine(r: TakeoverRecord, s: SettledTail): { title: string; body: str
 
 async function raise(key: string, line: { title: string; body: string; severity?: 'info' | 'warning' }): Promise<void> {
   const { raiseHealthItem } = await import('../../notifications/health-items.js')
-  await raiseHealthItem({ kind: 'operation-error', severity: line.severity ?? 'info', title: line.title, body: line.body, dedupKey: key, category: 'Leader switch' }, 'leader-switch', { once: true })
+  const wrote = await raiseHealthItem({ kind: 'operation-error', severity: line.severity ?? 'info', title: line.title, body: line.body, dedupKey: key, category: 'Leader switch' }, 'leader-switch', { once: true })
+  // The store could not be written (raiseHealthItem logged why): the caller that marks a line as said must not.
+  if (wrote === false) throw new Error('the Walnut Health store could not be written')
 }
 
 /** The copy link from this leader to `machine` (the one its standby batches go to), or why none. */
@@ -150,21 +154,36 @@ function fencedStandbyDir(home: string, me: string, r: Pick<TakeoverRecord, 'sta
 }
 
 /** One round: what is left to tell and settle. True when nothing is left (the loop ends). */
-export async function followTakeoversOnce(o: { home: string; me: string; runtime: () => PermitRuntime | null | undefined; log?: Log; peerOf?: (machine: string) => Promise<SwitchPeer | { refused: string }>; tellPerson?: (r: TakeoverRecord) => Promise<void> }): Promise<boolean> {
+export async function followTakeoversOnce(o: { home: string; me: string; runtime: () => PermitRuntime | null | undefined; log?: Log; peerOf?: (machine: string) => Promise<SwitchPeer | { refused: string }>; tellPerson?: (r: TakeoverRecord) => Promise<void>; /** Tests: where a Walnut Health line goes. */ raise?: typeof raise }): Promise<boolean> {
   const log = o.log ?? (() => {})
+  const say = o.raise ?? raise
   let left = false
+  /** The tail's Walnut Health line, then its mark in the settled file; a line that could not be written is tried next round. */
+  const sayTail = async (r: TakeoverRecord, s: SettledTail): Promise<void> => {
+    try {
+      await say(`leader-takeover-tail:${r.id}`, tailLine(r, s))
+      writeDurableJson(settledFile(o.home, r.id), { ...s, saidAt: new Date().toISOString() })
+    } catch (err) {
+      left = true
+      log('warn', 'leader takeover: the line about the old leader\'s tail could not be written; tried again next round', { id: r.id, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
   for (const r of readTakeovers(o.home)) {
     if (r.to !== o.me) continue
     // Recorded at the promotion; the job adds ledAt once it reads the commit at a majority, which can be a moment
     // after this server's first lead (a read of door witnesses takes about a second). Not led yet is still to follow,
     // never done: a failed promotion takes its home's record aside with it (promote.ts demoteTrialHome).
     if (!r.ledAt) { left = true; continue }
-    await raise(`leader-takeover:${r.id}`, tookOverLine(r)).catch(() => {})
+    await say(`leader-takeover:${r.id}`, tookOverLine(r)).catch(() => {})
     await (o.tellPerson ?? tellPerson)(r).catch((err: unknown) => { left = true; log('warn', 'leader takeover: the letter to the person could not be sent; tried again next round', { id: r.id, error: err instanceof Error ? err.message : String(err) }) })
     if (carryFenceHeld(fencedStandbyDir(o.home, o.me, r), r)) left = true
     const had = readSettledTail(o.home, r.id)
     const rt = o.runtime()
     if (had) {
+      // The tail's file is written before its line: a process that ended between the two never said what the old
+      // leader left. Said by the next round that finds the file without its mark, never again after it (a line the
+      // person dismissed stays dismissed).
+      if (!had.saidAt) await sayTail(r, had)
       // Its outcomes ride a renew after they were asked: a process that ended first left them unknown at the witnesses.
       // Asked again by each process that leads (a no-op for an op the witnesses hold settled).
       if (!rt?.mayAct()) { left = true; continue }
@@ -180,7 +199,7 @@ export async function followTakeoversOnce(o: { home: string; me: string; runtime
     const { readUnresolvedOps } = await import('./records.js')
     const s = settleTail({ home: o.home, tail, runtime: rt, unknownBefore: readUnresolvedOps(o.home).map((e) => e.id) })
     log('warn', 'leader takeover: the old leader is back; its tail is read and its sends settled by op id', { id: r.id, from: r.from, files: s.files, settled: s.settled.length, leftUnknown: s.leftUnknown.length })
-    await raise(`leader-takeover-tail:${r.id}`, tailLine(r, s)).catch(() => {})
+    await sayTail(r, s)
   }
   return !left
 }
