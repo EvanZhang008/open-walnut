@@ -164,8 +164,12 @@ const q = (s: string) => JSON.stringify(s);
  * task it lists does its work in M's team and none in this lead's (a thread with no task, or with a
  * task still here, stays: the node still holds part of it); a lead another VP took over hands every
  * open thread to that VP. Main's threads stay; nothing moves to Main or to a closed lead.
+ * `quoteHeld` (threads_hand_quoted on): a thread a quoted hand-off marked (OrgThread.handQuoted)
+ * is left to its sender's turn end, which decides it as if named (thread-hand-quote-settle.ts):
+ * listed by the send, it would otherwise go to the listed task's lead before the sender's reply
+ * is read, and the move would drop the mark.
  */
-export function planThreadFollows(nodes: ReadonlyArray<{ node: FollowTask; threads: readonly OrgThread[] }>, p: OrgPlaces): PlannedMove[] {
+export function planThreadFollows(nodes: ReadonlyArray<{ node: FollowTask; threads: readonly OrgThread[] }>, p: OrgPlaces, opts: { quoteHeld?: boolean } = {}): PlannedMove[] {
   const moves: PlannedMove[] = [];
   for (const { node, threads } of nodes) {
     if (node.org_role !== 'lead') continue;
@@ -176,6 +180,7 @@ export function planThreadFollows(nodes: ReadonlyArray<{ node: FollowTask; threa
         moves.push({ from: node, to: succ, threadId: t.id, title: t.title, why: `${orgDisplayTitle(node as Task)} handed its project over to ${orgDisplayTitle(succ as Task)}` });
         continue;
       }
+      if (opts.quoteHeld && t.handQuoted?.length) continue;
       const listed = (t.tasks ?? []).map((id) => p.byId.get(id)).filter((x): x is FollowTask => !!x);
       if (!listed.length || listed.some((x) => orgNodesAbove(x, p).has(node.id))) continue;
       const owners = [...new Map(listed.map((x) => ownerNodeOf(x, p)).filter((o): o is FollowTask => !!o).map((o) => [o.id, o] as const)).values()];
@@ -347,6 +352,10 @@ export async function runThreadFollowPass(opts: { now?: number } = {}): Promise<
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return 0;
   const { orgTaskView } = await import('./org-store.js');
+  // threads_hand_quoted: a quoted hand-off whose sender's turn ended with no turn-end hook (a restart,
+  // a crash) is settled first, so the plan below reads what it left; younger marks hold their threads.
+  let n = await (await import('./thread-hand-quote-settle.js')).settleStaleQuoted(opts.now ?? Date.now()).catch(() => 0);
+  const quoteHeld = await (await import('./thread-hand-quote.js')).handQuotedOn();
   const p = orgPlaces(await orgTaskView());
   const nodes = await readAllNodes(p);
   // Known threads (thread-known.ts): their tasks are watched too; the node hears once when their
@@ -354,12 +363,9 @@ export async function runThreadFollowPass(opts: { now?: number } = {}): Promise<
   const ack = await import('./thread-ack.js');
   const acked = await ack.ackedThreads();
   watched = watchSet([...nodes, ...acked], p);
-  let n = 0;
-  for (const move of planThreadFollows(nodes, p)) if (await runMove(move, 'agent', { tellFrom: true }, 'work')) n++;
+  for (const move of planThreadFollows(nodes, p, { quoteHeld })) if (await runMove(move, 'agent', { tellFrom: true }, 'work')) n++;
   // threads_one_id: a thread handed to a task that finished while it waits on him goes back with its work.
   n += await (await import('./thread-one-id-view.js')).returnFinishedAsks(p).catch(() => 0);
-  // threads_hand_quoted: a quoted hand-off whose sender's turn ended with no turn-end hook (a restart, a crash).
-  n += await (await import('./thread-hand-quote-settle.js')).settleStaleQuoted(opts.now ?? Date.now()).catch(() => 0);
   knownDueAt = undefined;
   // Judged against every task, as at his ack (orgTasks leaves test-run tasks out, which would read as done).
   const { taskStoreSnapshot } = await import('../task-manager.js');

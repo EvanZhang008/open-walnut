@@ -78,6 +78,15 @@ describe('which threads move (planThreadFollows)', () => {
     expect(planThreadFollows([{ node: marina, threads: [threadListing(['t1', 't2'])] }], orgPlaces([main, marina, walnut, third, task('t1', { project: 'Walnut' }), task('t2', { project: 'Third' })]))).toEqual([])
   })
 
+  it('threads_hand_quoted on: a thread a quoted hand-off marked waits for its sender\'s turn end; with the switch off, or the mark gone, it moves as before', () => {
+    const tasks = [task('t1', { project: 'Walnut' })]
+    const marked: OrgThread = { ...threadListing(['t1']), handQuoted: [{ task: 't1', sid: 'sid-marina', at: at(3), messages: ['tm-1'] }] }
+    const p = orgPlaces([main, marina, walnut, ...tasks])
+    expect(planThreadFollows([{ node: marina, threads: [marked] }], p, { quoteHeld: true })).toEqual([])
+    expect(planThreadFollows([{ node: marina, threads: [marked] }], p)).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
+    expect(planThreadFollows([{ node: marina, threads: [threadListing(['t1'])] }], p, { quoteHeld: true })).toEqual([expect.objectContaining({ to: expect.objectContaining({ id: walnut.id }) })])
+  })
+
   it('never to a closed lead, never a closed thread', () => {
     const closedWalnut = { ...walnut, phase: 'COMPLETE' } as FollowTask
     expect(planThreadFollows([{ node: marina, threads: [threadListing(['t1'])] }], orgPlaces([main, marina, closedWalnut, task('t1', { project: 'Walnut' })]))).toEqual([])

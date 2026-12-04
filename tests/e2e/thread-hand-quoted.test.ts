@@ -17,12 +17,14 @@
  *   3. the lead answers him itself and quotes him to a helper: its answer stands on its card, the helper
  *      is listed; the same words to two tasks: both listed, the card stays; a needs line in the same
  *      turn: it stays; no card line at all: it goes;
- *   4. a task that keeps no Threads: listed, stays; a task of another lead's team: it goes to that lead;
+ *   4. a task that keeps no Threads: listed, stays; a task of another lead's team: the follow pass
+ *      leaves it while it is marked, and the turn end sends it to that lead, or keeps the lead's answer;
  *   5. a restart between the send and the turn end: the follow pass settles it;
  *   6. task_start quoting him: the same; a thread waiting on his decision stays.
  *
  * What's real: server, task store, threads store, the message and start routes, the turn-end path
- * (the session result event, the hooks, the card write). Mocked: constants, the daemon (MockDaemon),
+ * (the session result event, the hooks, the card write), the thread follow rule (its loop runs, and
+ * the cross-team cases run a pass between the send and the turn end, as its 5 s debounce does). Mocked: constants, the daemon (MockDaemon),
  * the CLI; the leads' own sessions take no queued row (the test plays their turns).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -135,7 +137,6 @@ const settled = async (id: string, node: Node = vp) => { await vi.waitFor(async 
 const working = (id: string) => `<walnut-card thread="${id}" state="working" summary="The task is on it."/>`
 
 beforeAll(async () => {
-  process.env.WALNUT_THREAD_FOLLOW = '0'
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   daemon = await createMockDaemon()
   sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
@@ -178,7 +179,6 @@ afterAll(async () => {
   await stopServer()
   await daemon?.stop()
   vi.restoreAllMocks()
-  delete process.env.WALNUT_THREAD_FOLLOW
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
 
@@ -294,9 +294,33 @@ describe('where the named path sends it at the turn end', () => {
   it('a task in another lead\'s team: it goes to that lead', async () => {
     const a = await hisWords('Book the cider press for the second Saturday.')
     await send(press.taskId, 'He wrote: "Book the cider press for the second Saturday." Yours.')
+    // The follow pass that runs seconds after the send leaves the marked thread to the turn end.
+    await runThreadFollowPass()
+    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
+    expect((await on(a.id)).handQuoted?.map((m) => m.task)).toEqual([press.taskId])
     turnEnds(vp, `With the press task.\n\n${working(a.id)}`)
     await vi.waitFor(async () => { expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [vp.taskId] }) }, { timeout: 30_000, interval: 200 })
     await answerAll()
+  }, 60_000)
+
+  it('a task in another lead\'s team, and the lead answers him itself: the pass before the turn end moves nothing, and its answer stands', async () => {
+    const a = await hisWords('Why is the cider press booked twice? Also have the press task cancel the second slot.')
+    const sent = await send(press.taskId, 'Your part: cancel the second slot only. He wrote: "Why is the cider press booked twice? Also have the press task cancel the second slot."')
+    expect(sent.json.thread_handoff?.linked).toEqual([{ id: a.id, title: a.title, quoted: true }])
+    await runThreadFollowPass()
+    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
+    turnEnds(vp, `It was booked twice because both orchards asked for the same Saturday.\n\n<walnut-card thread="${a.id}" state="answered" summary="Both orchards asked for the same Saturday; the press task cancels the second slot."/>`)
+    await settled(a.id)
+    const t = await on(a.id)
+    expect(t.state).toBe('answered')
+    expect(t.tasks).toEqual([press.taskId])
+    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
+    // The mark is off: the follow rule reads it as any thread again, and its answer goes wherever it does.
+    await runThreadFollowPass()
+    const open = (await copiesOf(a.id)).open
+    expect(open).toHaveLength(1)
+    expect((await on(a.id, open[0] === vp.taskId ? vp : walnut)).state).toBe('answered')
+    await answerAll(open[0] === vp.taskId ? vp : walnut)
   }, 60_000)
 })
 
