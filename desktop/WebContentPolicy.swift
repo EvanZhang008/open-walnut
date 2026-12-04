@@ -101,6 +101,12 @@ struct WebContentPolicy {
     /// missed and its malloc spikes for about half a minute (2026-12-03 22:57Z: 1094 to 2564 MB
     /// on waking, a forced reload at 3617 MB, 1958 MB right after it). One sample later (60 s) it is.
     var settleAfterWake: TimeInterval = 45
+    /// A page on screen is reloaded for memory under recycleBytes..forceBytes only once its
+    /// footprint stayed over recycleBytes this long, two samples a minute apart: a short malloc
+    /// peak is no leak. 2026-12-04 18:47:55Z: the page reloaded at 2565 MB in front of the user,
+    /// who had just come back and was typing with three sessions streaming; it was back to 1379 MB
+    /// by itself three minutes later. A hidden window, and forceBytes, still act on one sample.
+    var sustainOver: TimeInterval { sampleInterval * 0.8 }
     var maxRecyclesPerHour = 3
     /// A reload in place still loading after this long is given up on: the page gets a new process.
     var reloadDeadline: TimeInterval = 60
@@ -200,6 +206,9 @@ struct WebContentPolicy {
             if sample.bundleStale && sample.userIdle >= idleForStaleBundle { return .recycle(.staleBundle) }
             return .suppressed(reason, why: "swap_waits_hidden")
         }
+        if reason == .footprint && !hidden && !state.overFor(sustainOver, at: now) {
+            return .suppressed(reason, why: "not_sustained")
+        }
         if !gateOpen { return .suppressed(reason, why: "user_active") }
         // The hourly budget is for process swaps; a reload in place is cheap.
         if replacesProcess(reason, state: state) && state.recyclesWithin(3600, of: now) >= maxRecyclesPerHour {
@@ -249,11 +258,20 @@ struct WebContentWatchdogState {
     /// When a sample came after a gap of wakeGap or more (the Mac slept): see WebContentPolicy.settleAfterWake.
     private(set) var wokeAt: Date?
     private var lastSampleAt: Date?
+    /// The first of the samples in a row over recycleBytes, nil when the last was under.
+    private(set) var overSince: Date?
 
     /// One sample taken now: a gap of `wakeGap` or more since the last one marks a wake.
-    mutating func noteSample(at now: Date, wakeGap: TimeInterval) {
-        if let last = lastSampleAt, now.timeIntervalSince(last) >= wakeGap { wokeAt = now }
+    mutating func noteSample(at now: Date, wakeGap: TimeInterval, over: Bool = false) {
+        if let last = lastSampleAt, now.timeIntervalSince(last) >= wakeGap { wokeAt = now; overSince = nil }
         lastSampleAt = now
+        if !over { overSince = nil } else if overSince == nil { overSince = now }
+    }
+
+    /// Whether every sample since `seconds` ago was over recycleBytes (noteSample's `over`).
+    func overFor(_ seconds: TimeInterval, at now: Date) -> Bool {
+        guard let since = overSince else { return false }
+        return now.timeIntervalSince(since) >= seconds
     }
 
     /// How long the page now shown has been loading and growing: since its process started,
@@ -265,11 +283,13 @@ struct WebContentWatchdogState {
 
     mutating func recordReload(_ reason: RecycleReason, at now: Date) {
         lastReloadAt = now
+        overSince = nil
         if reason != .staleBundle { memoryReloaded = true }
     }
 
     mutating func forgetReloads() {
         lastReloadAt = nil
+        overSince = nil
         memoryReloaded = false
     }
 

@@ -12,6 +12,9 @@ struct WebContentPolicyTests {
         let mb = WebContentPolicy.megabyte
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var state = WebContentWatchdogState()
+        // The page has been over recycleBytes for a minute (two samples): the memory rules below
+        // judge a sustained footprint; a single peak is tested on its own further down.
+        state.noteSample(at: now.addingTimeInterval(-60), wakeGap: policy.wakeGap, over: true)
 
         func sample(_ footprintMB: UInt64, age: TimeInterval = 3600, idle: TimeInterval = 0,
                     visible: Bool = true, stale: Bool = false) -> WebContentSample {
@@ -202,15 +205,41 @@ struct WebContentPolicyTests {
             precondition(policy.verdict(for: sample(1_400, age: 86_460, idle: 30), state: woke, now: next) == .hold)
         }
 
+        // A single peak over recycleBytes on screen is no leak: it is reloaded only when the next
+        // sample, a minute later, is still over (2026-12-04 18:47:55Z: a reload at 2565 MB while the
+        // user typed; 1379 MB three minutes later by itself). A sample under the line starts it again;
+        // a hidden window and forceBytes act on one sample.
+        do {
+            var peak = WebContentWatchdogState()
+            let t0 = now
+            peak.noteSample(at: t0, wakeGap: policy.wakeGap, over: true)
+            precondition(policy.verdict(for: sample(2_565, idle: 30), state: peak, now: t0) == .suppressed(.footprint, why: "not_sustained"))
+            precondition(!policy.wantsPauseCheck(.suppressed(.footprint, why: "not_sustained")), "a peak arms no pause check")
+            precondition(policy.verdict(for: sample(2_565, idle: 30, visible: false), state: peak, now: t0) == .recycle(.footprint))
+            precondition(policy.verdict(for: sample(3_600, idle: 30), state: peak, now: t0) == .recycle(.footprintForced))
+            let t1 = t0.addingTimeInterval(policy.sampleInterval)
+            peak.noteSample(at: t1, wakeGap: policy.wakeGap, over: true)
+            precondition(policy.verdict(for: sample(2_271, idle: 30), state: peak, now: t1) == .recycle(.footprint))
+            precondition(policy.verdict(for: sample(2_271, idle: 2), state: peak, now: t1) == .suppressed(.footprint, why: "user_active"))
+            let t2 = t1.addingTimeInterval(policy.sampleInterval)
+            peak.noteSample(at: t2, wakeGap: policy.wakeGap, over: false)
+            let t3 = t2.addingTimeInterval(policy.sampleInterval)
+            peak.noteSample(at: t3, wakeGap: policy.wakeGap, over: true)
+            precondition(policy.verdict(for: sample(2_300, idle: 30), state: peak, now: t3) == .suppressed(.footprint, why: "not_sustained"),
+                         "a sample under the line starts the minute again")
+            peak.recordReload(.footprint, at: t3)
+            precondition(!peak.overFor(0, at: t3), "a reload starts it again")
+        }
+
         // Guard for the whole class of holds: every reason a swap can be held for is
         // either one a pause or the process's age ends by itself (no notice), or one
         // only the person ends (the notice), or the one wait for the window to go off screen: after
         // its one memory reload a page on screen waits for its new process with no notice, because
         // a swap on screen leaves its graphics on kernel_task (2026-12-03 04:13Z: +2081 MB) and the
         // notice's Reload Page would not help. A new reason must be put on one side.
-        let endsByItself: Set<String> = ["user_active", "process_too_young", "just_woke"]
+        let endsByItself: Set<String> = ["user_active", "process_too_young", "just_woke", "not_sustained"]
         let waitsForWindow: Set<String> = ["swap_waits_hidden"]
-        let allHolds = ["user_active", "process_too_young", "just_woke", "rate_limited", "unsaved_work", "page_no_answer", "swap_waits_hidden"]
+        let allHolds = ["user_active", "process_too_young", "just_woke", "not_sustained", "rate_limited", "unsaved_work", "page_no_answer", "swap_waits_hidden"]
         for why in allHolds {
             let sides = [endsByItself.contains(why), MemoryNoticeState.needsPerson.contains(why), waitsForWindow.contains(why)]
             precondition(sides.filter { $0 }.count == 1, "hold \(why) is on no side or on two")
@@ -246,13 +275,16 @@ struct WebContentPolicyTests {
                         for spent in [0, 3] {
                             for unsaved in [false, true] {
                                 for (reloaded, stale) in [(false, false), (false, true), (true, false), (true, true)] {
+                                  for sustained in [true, false] {
                                     var budget = WebContentWatchdogState()
                                     if reloaded { budget.recordReload(.footprint, at: now.addingTimeInterval(-7_200)) }
+                                    // Over the line since the sample before (a minute) or only since this one.
+                                    budget.noteSample(at: now.addingTimeInterval(sustained ? -60 : 0), wakeGap: policy.wakeGap, over: true)
                                     for i in 0..<spent { budget.recordRecycle(at: now.addingTimeInterval(TimeInterval(-60 * (i + 1)))) }
                                     let s = sample(mbValue, age: age, idle: idle, visible: visible, stale: stale)
                                     precondition(policy.level(for: s.footprintBytes) == .critical)
                                     var verdict = policy.verdict(for: s, state: budget, now: now)
-                                    let label = "\(mbValue)MB idle \(idle) visible \(visible) age \(age) spent \(spent) unsaved \(unsaved) reloaded \(reloaded) stale \(stale)"
+                                    let label = "\(mbValue)MB idle \(idle) visible \(visible) age \(age) spent \(spent) unsaved \(unsaved) reloaded \(reloaded) stale \(stale) sustained \(sustained)"
                                     let waitsOffScreen = reloaded && visible && mbValue < 3_500
                                     if case let .recycle(reason) = verdict {
                                         if reason == .staleBundle {
@@ -282,15 +314,22 @@ struct WebContentPolicyTests {
                                         precondition(n.update(level: .critical, verdict: verdict, now: now.addingTimeInterval(MemoryNoticeState.quietWindow)),
                                                      "a pause that never came shows the notice after the quiet window: \(label)")
                                     }
+                                    if heldBy == "not_sustained" {
+                                        // A single peak is no wait: the next sample judges it.
+                                        precondition(!sustained && visible && mbValue < 3_500 && !reloaded && !shown,
+                                                     "only a first peak on screen under forceBytes waits for the next sample: \(label)")
+                                    }
                                     if heldBy == "process_too_young" {
                                         // A booting page is no wait: it comes of age within minProcessAge.
                                         precondition(age < policy.minProcessAge && !shown
                                                      && !n.update(level: .critical, verdict: verdict, now: now.addingTimeInterval(MemoryNoticeState.quietWindow * 4)),
                                                      "a booting page showed the notice: \(label)")
                                     }
-                                    if !goesNow, !waitsOffScreen, idle >= policy.pauseForRecycle || !visible, age >= policy.minProcessAge, spent == 0, !unsaved {
+                                    if !goesNow, !waitsOffScreen, idle >= policy.pauseForRecycle || !visible, age >= policy.minProcessAge, spent == 0, !unsaved,
+                                       sustained || !visible || mbValue >= 3_500 {
                                         preconditionFailure("a pause or a hidden window did not recycle a critical page: \(label) -> \(verdict)")
                                     }
+                                  }
                                 }
                             }
                         }
@@ -434,6 +473,7 @@ struct WebContentPolicyTests {
         // The page loaded again is as young as a new process: no verdict while it boots.
         precondition(policy.verdict(for: sample(2_300, age: 7_200, idle: 999), state: reloads, now: now.addingTimeInterval(60))
                      == .suppressed(.footprint, why: "process_too_young"))
+        reloads.noteSample(at: now.addingTimeInterval(policy.minProcessAge - 60), wakeGap: policy.wakeGap, over: true)
         precondition(policy.verdict(for: sample(2_300, age: 7_200, idle: 999), state: reloads, now: now.addingTimeInterval(policy.minProcessAge))
                      == .recycle(.footprint))
         precondition(!policy.replacesProcess(.footprint, state: reloads), "and that recycle is still the one reload in place")
@@ -446,12 +486,14 @@ struct WebContentPolicyTests {
         do {
             var seq = WebContentWatchdogState()
             let t0 = now
+            seq.noteSample(at: t0.addingTimeInterval(-60), wakeGap: policy.wakeGap, over: true)
             precondition(policy.verdict(for: sample(2_300, age: 7_200, idle: 8), state: seq, now: t0) == .recycle(.footprint))
             precondition(!policy.replacesProcess(.footprint, state: seq), "the first memory recycle reloads in place")
             seq.recordReload(.footprint, at: t0)
             precondition(policy.verdict(for: sample(2_400, age: 7_260, idle: 8), state: seq, now: t0.addingTimeInterval(60))
                          == .suppressed(.footprint, why: "process_too_young"))
             let t1 = t0.addingTimeInterval(policy.minProcessAge)
+            seq.noteSample(at: t1.addingTimeInterval(-60), wakeGap: policy.wakeGap, over: true)
             for idle in [0, 8, 120, 9_999] as [TimeInterval] {
                 precondition(policy.verdict(for: sample(2_300, age: 7_500, idle: idle), state: seq, now: t1)
                              == .suppressed(.footprint, why: "swap_waits_hidden"), "no second reload and no swap on screen (idle \(idle))")
@@ -506,6 +548,7 @@ struct WebContentPolicyTests {
         // The hourly budget holds only process swaps; a reload is cheap and never waits on it.
         var spentBudget = WebContentWatchdogState()
         for i in 0..<policy.maxRecyclesPerHour { spentBudget.recordRecycle(at: now.addingTimeInterval(TimeInterval(-60 * (i + 1)))) }
+        spentBudget.noteSample(at: now.addingTimeInterval(-60), wakeGap: policy.wakeGap, over: true)
         precondition(policy.verdict(for: sample(2_300, idle: 60), state: spentBudget, now: now) == .recycle(.footprint),
                      "a reload is not held by the swap budget")
         precondition(policy.verdict(for: sample(1_000, idle: 9_999, stale: true), state: spentBudget, now: now) == .recycle(.staleBundle))
@@ -520,6 +563,8 @@ struct WebContentPolicyTests {
         precondition(source.contains("if newProcess { self.recycle(reason, sample) } else { self.reloadInPlace(reason, sample, webView) }"),
                      "the watchdog swaps the process only when the policy says so")
         precondition(source.contains("state.forgetReloads()"), "a new process forgets its memory reload")
+        precondition(source.contains("state.noteSample(at: now, wakeGap: policy.wakeGap, over: bytes >= policy.recycleBytes)"),
+                     "every sample says whether it was over the line, so a single peak is told from a sustained one")
         if let body = source.range(of: "private func reloadInPlace(")
             .flatMap({ r in source.range(of: "\n    }\n", range: r.upperBound..<source.endIndex).map { source[r.upperBound..<$0.lowerBound] } }) {
             let sheet = body.range(of: "window.attachedSheet == nil")

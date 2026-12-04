@@ -153,6 +153,9 @@ struct WebContentHoldsTests {
                 state.recordReload(.footprint, at: now.addingTimeInterval(-7_200))
                 for i in 0..<policy.maxRecyclesPerHour { state.recordRecycle(at: now.addingTimeInterval(TimeInterval(-60 * (i + 1)))) }
             }
+            // Over the line since the sample before this play starts (the runtime's noteSample below):
+            // a single first peak is policy-tested on its own (webcontent-policy-tests, not_sustained).
+            state.noteSample(at: now.addingTimeInterval(-policy.sampleInterval), wakeGap: policy.wakeGap, over: true)
             var notice = MemoryNoticeState()
             if spentAtCritical {
                 let before = now.addingTimeInterval(-3_600)
@@ -172,6 +175,7 @@ struct WebContentHoldsTests {
                 let isSample = t.truncatingRemainder(dividingBy: policy.sampleInterval) == 0
                 if isSample || armed {
                     let at = now.addingTimeInterval(t)
+                    if isSample { state.noteSample(at: at, wakeGap: policy.wakeGap, over: mbValue * mb >= policy.recycleBytes) }
                     let s = WebContentSample(footprintBytes: bytes, processAge: 7_200 + t, userIdle: idle, windowVisible: visible, bundleStale: false)
                     let verdict = hold.gate(policy.verdict(for: s, state: state, now: at), now: at)
                     armed = policy.wantsPauseCheck(verdict)
