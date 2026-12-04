@@ -41,7 +41,7 @@ function stream(rest: string): { file: Buffer; watermark: number } {
 async function both(rest: string) {
   const { file, watermark } = stream(rest)
   const r = memReader(file)
-  const stepped = await foldAfterWatermark(sid, null, { path: '/s.jsonl', size: file.length }, watermark, r)
+  const stepped = await foldAfterWatermark(sid, null, { path: '/s.jsonl', size: file.length }, watermark, { reader: r })
   const whole = file.subarray(watermark).toString('utf8')
   const done = whole.slice(0, whole.lastIndexOf('\n') + 1)
   const atOnce = foldSessionTail(done, watermark, { syntheticAnchor: true })
@@ -61,7 +61,7 @@ describe('foldAfterWatermark: a step at a time, the answer of a fold at once', (
     let folding = true
     const tick = () => { if (!folding) return; turns++; setImmediate(tick) }
     setImmediate(tick)
-    const out = await foldAfterWatermark(sid, null, { path: '/s.jsonl', size: file.length }, watermark, r)
+    const out = await foldAfterWatermark(sid, null, { path: '/s.jsonl', size: file.length }, watermark, { reader: r })
     folding = false
     expect(typeof out).toBe('object')
     const steps = r.reads.length
@@ -88,7 +88,7 @@ describe('foldAfterWatermark: a step at a time, the answer of a fold at once', (
     if (typeof open.stepped === 'object') expect(open.stepped.fold.sawTurnActivity).toBe(true)
     const { file, watermark } = stream([result('Done.'), idle()].map((l) => l + '\n').join(''))
     // A watermark two bytes into the next line: the torn part is dropped, as the fold at once drops it.
-    const torn = await foldAfterWatermark(sid, null, { path: '/s.jsonl', size: file.length }, watermark + 2, memReader(file))
+    const torn = await foldAfterWatermark(sid, null, { path: '/s.jsonl', size: file.length }, watermark + 2, { reader: memReader(file) })
     const whole = file.subarray(watermark + 2).toString('utf8')
     const atOnce = foldSessionTail(whole.slice(whole.indexOf('\n') + 1), watermark + 2 + whole.indexOf('\n') + 1, { syntheticAnchor: true })
     expect(torn).toMatchObject({ fold: atOnce })
@@ -97,5 +97,20 @@ describe('foldAfterWatermark: a step at a time, the answer of a fold at once', (
   it('nothing after the watermark: the no-result verdict a fold at once gives', async () => {
     const { stepped, atOnce } = await both(idle() + '\n')
     expect(stepped).toMatchObject({ fold: atOnce })
+  })
+
+  it('reads exactly the stretch the stat measured: a result written after the stat is not in it, and a cancel stops it between steps', async () => {
+    const { file, watermark } = stream([delta(0), said('Still weeding.')].map((l) => l + '\n').join(''))
+    const grown = Buffer.concat([file, Buffer.from([result('Weeded.'), idle()].map((l) => l + '\n').join(''))])
+    const r = memReader(grown)
+    const out = await foldAfterWatermark(sid, null, { path: '/s.jsonl', size: file.length }, watermark, { reader: r })
+    expect(typeof out === 'object' && out.fold.lastResult, 'the result past the stat is not read').toBeNull()
+    expect(r.reads.reduce((a, b) => a + b, 0)).toBe(file.length - watermark)
+    const big = Buffer.concat([file, Buffer.alloc(2 * 1024 * 1024, delta(1) + '\n')])
+    const cancel = new AbortController()
+    const reads: number[] = []
+    const stopping = { readRangeBytes: async (p: string, start: number, length: number) => { reads.push(length); cancel.abort(); return memReader(big).readRangeBytes(p, start, length) } }
+    expect(await foldAfterWatermark(sid, null, { path: '/s.jsonl', size: big.length }, watermark, { reader: stopping, signal: cancel.signal })).toBe('fold-cancelled')
+    expect(reads, 'one step, then it stops').toHaveLength(1)
   })
 })

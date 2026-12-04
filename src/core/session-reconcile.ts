@@ -733,7 +733,7 @@ export async function fetchStreamTailFold(
     // suggests a live turn streaming. Let a later tick converge it.
     return 'tail-window-exhausted'
   }
-  return foldAfterWatermark(sessionId, host, { path: streamPath, size, ...(streamEpoch !== undefined ? { epoch: streamEpoch } : {}) }, watermark, reader)
+  return foldAfterWatermark(sessionId, host, { path: streamPath, size, ...(streamEpoch !== undefined ? { epoch: streamEpoch } : {}) }, watermark, { reader })
 }
 
 /** The bytes of the stream one step of foldAfterWatermark reads, decodes and folds before it yields. */
@@ -749,15 +749,24 @@ const FOLD_STEP_BYTES = 512 * 1024
  * yields to the event loop between steps, so neither the whole stretch's string nor its whole fold
  * is ever one block on this server's loop (2026-12-04 review: an 8 MB stretch of delta lines in one
  * go held it for about 65 ms). The same answer as folding the stretch at once (foldSessionTail).
+ *
+ * It reads exactly [watermark, file.size): the stat's size is also the caller's end (a read-on's
+ * window ends there), so a line written after the stat is never in this fold, and a growing file
+ * never makes it read more than that stretch. `signal` stops it between steps ('fold-cancelled').
+ * `label`: the log row's name, one per caller.
  */
 export async function foldAfterWatermark(
   sessionId: string,
   host: string | null | undefined,
   file: { path: string; size: number; epoch?: string },
   watermark: number,
-  given?: { readRangeBytes(p: string, start: number, length: number): Promise<{ buf: Buffer; eof: boolean } | null> },
-): Promise<{ fold: SessionTailFold; fileSize: number; streamEpoch?: string } | 'no-stream-file' | 'stream-read-failed'> {
-  const reader = given ?? new (await import('./daemon-file-reader.js')).DaemonFileReader(host ?? '__local__')
+  opts: {
+    reader?: { readRangeBytes(p: string, start: number, length: number): Promise<{ buf: Buffer; eof: boolean } | null> }
+    signal?: AbortSignal
+    label?: string
+  } = {},
+): Promise<{ fold: SessionTailFold; fileSize: number; streamEpoch?: string } | 'no-stream-file' | 'stream-read-failed' | 'fold-cancelled'> {
+  const reader = opts.reader ?? new (await import('./daemon-file-reader.js')).DaemonFileReader(host ?? '__local__')
   const { path: streamPath, size, epoch: streamEpoch } = file
   const s = newTailFoldState(watermark, true)
   s.fold.foundTurnAnchor = true
@@ -769,10 +778,11 @@ export async function foldAfterWatermark(
   // watermark must not feed half a line into the fold).
   let torn: boolean | undefined
   let i = 0
-  for (;;) {
+  while (offset < size) {
+    if (opts.signal?.aborted) return 'fold-cancelled'
     let res: { buf: Buffer; eof: boolean } | null
     try {
-      res = await reader.readRangeBytes(streamPath, offset, FOLD_STEP_BYTES)
+      res = await reader.readRangeBytes(streamPath, offset, Math.min(FOLD_STEP_BYTES, size - offset))
     } catch (err) {
       log.session.debug('reconcile: watermark tail read failed', {
         sessionId, host: host ?? '__local__',
@@ -802,7 +812,7 @@ export async function foldAfterWatermark(
   }
   const fold = finishTailFold(s)
   if (carry.toString('utf8').trim()) { fold.sawTurnActivity = true; fold.turnEnded = false; delete fold.workStatus }
-  log.session.info('reconcile: whale-turn watermark fold', {
+  log.session.info(opts.label ?? 'reconcile: whale-turn watermark fold', {
     sessionId, host: host ?? '__local__', watermark, fileSize: size,
     turnEnded: fold.turnEnded, workStatus: fold.workStatus,
     sawTurnActivity: fold.sawTurnActivity, gatingBgCount: fold.gatingBgCount,

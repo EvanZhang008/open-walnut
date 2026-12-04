@@ -321,13 +321,16 @@ export const LEADER_READ_ON_FOLD_MS = 5_000
 
 export interface PastTailWindowDeps {
   stat: (sessionId: string, host: string | null | undefined) => Promise<{ path: string; size: number; epoch?: string } | string>
-  fold: (sessionId: string, host: string | null | undefined, file: { path: string; size: number; epoch?: string }, watermark: number) => Promise<StreamEvidence>
+  /** The fold of exactly [watermark, file.size), stopped between its steps once `signal` aborts. */
+  fold: (sessionId: string, host: string | null | undefined, file: { path: string; size: number; epoch?: string }, watermark: number, signal: AbortSignal) => Promise<StreamEvidence>
   now: () => number
 }
 
 const PAST_DEPS: PastTailWindowDeps = {
   stat: async (sid, host) => (await import('../core/session-reconcile.js')).statStreamFile(sid, host),
-  fold: async (sid, host, file, watermark) => (await import('../core/session-reconcile.js')).foldAfterWatermark(sid, host, file, watermark),
+  fold: async (sid, host, file, watermark, signal) => (await import('../core/session-reconcile.js')).foldAfterWatermark(sid, host, file, watermark, {
+    signal, label: 'attachToExisting: read-on fold after the watermark',
+  }),
   now: () => Date.now(),
 }
 
@@ -340,6 +343,12 @@ const PAST_DEPS: PastTailWindowDeps = {
  * known and the same; 0 < watermark < size), so the stretch after it is folded, up to the read-on's
  * own cap and with a slot of its bound, and the attach reads on from it with that fold as its
  * evidence. The reconciler's own fold (fetchStreamTailFold) is unchanged for its other callers.
+ *
+ * The fold reads exactly the stretch the stat measured, the window the read-on then opens. One that
+ * is not back in time is cancelled (it stops at its next step) and keeps its slot until it has
+ * stopped: cancelling stops its bytes, and keeping the slot that long keeps the bound exact (at most
+ * LEADER_READ_ON_MAX_OPEN stretches in flight); a step that never comes back is bounded by the
+ * link's own request timeout.
  *
  * Null: today's attach, and one row says why. Nothing after the watermark (it is at the file's end:
  * an idle session) is an info row; every other refusal skipped something and is a warn, the stretch
@@ -378,11 +387,17 @@ export async function readOnPastTailWindow(
   }
   const release = await opts.slot(span)
   if (!release) return null // readOnSlot logged it
-  const read = Promise.resolve().then(() => deps.fold(sessionId, host, file, watermark)).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+  const cancel = new AbortController()
+  const read = Promise.resolve().then(() => deps.fold(sessionId, host, file, watermark, cancel.signal)).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
   const r = await until(read, deps.now() + (opts.budgetMs ?? LEADER_READ_ON_FOLD_MS), deps.now)
-  if (!r.done || typeof r.value === 'string') {
+  if (!r.done) {
+    cancel.abort()
+    void read.then(release)
+    return skip('fold-timeout', { span, waitedMs: opts.budgetMs ?? LEADER_READ_ON_FOLD_MS })
+  }
+  if (typeof r.value === 'string') {
     release()
-    return skip(r.done ? 'fold' : 'fold-timeout', r.done ? { error: r.value, span } : { span, waitedMs: opts.budgetMs ?? LEADER_READ_ON_FOLD_MS })
+    return skip('fold', { error: r.value, span })
   }
   return { evidence: r.value, release }
 }

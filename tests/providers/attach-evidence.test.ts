@@ -194,7 +194,7 @@ describe('readOnPastTailWindow: a read-on past a tail window with no turn anchor
     const r = await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot }, pastDeps({ fold }))
     expect(r?.evidence).toBe(folded)
     expect(slot).toHaveBeenCalledWith(3_000_000)
-    expect(fold).toHaveBeenCalledWith('sid-2', null, file, 100)
+    expect(fold).toHaveBeenCalledWith('sid-2', null, file, 100, expect.any(AbortSignal))
     expect(released).not.toHaveBeenCalled()
   })
   it('reads nothing, and takes no slot, when the watermark is at the end, over the cap, or not a position of this file', async () => {
@@ -206,13 +206,22 @@ describe('readOnPastTailWindow: a read-on past a tail window with no turn anchor
     expect(slot).not.toHaveBeenCalled()
     expect(fold).not.toHaveBeenCalled()
   })
-  it('gives its slot back when the fold fails or does not come back in time; no slot: no fold', async () => {
+  it('gives its slot back when the fold fails, or once a late fold has stopped; no slot: no fold', async () => {
     const a = slots()
     expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: a.slot }, pastDeps({ fold: async () => 'stream-read-failed' }))).toBeNull()
     expect(a.released).toHaveBeenCalledTimes(1)
+    // Late: cancelled, and its slot kept until the fold has stopped, so no more than the bound read at once.
     const b = slots()
-    expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: b.slot, budgetMs: 20 }, pastDeps({ fold: () => never() }))).toBeNull()
-    expect(b.released).toHaveBeenCalledTimes(1)
+    let stopped!: () => void
+    const late = vi.fn((_s: string, _h: unknown, _f: unknown, _w: number, signal: AbortSignal) => new Promise<StreamEvidence>((resolve) => {
+      stopped = () => resolve('fold-cancelled')
+      signal.addEventListener('abort', () => { expect(b.released).not.toHaveBeenCalled() })
+    }))
+    expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: b.slot, budgetMs: 20 }, pastDeps({ fold: late }))).toBeNull()
+    expect((late.mock.calls[0]![4] as AbortSignal).aborted, 'the late fold is cancelled').toBe(true)
+    expect(b.released, 'its slot held while it still reads').not.toHaveBeenCalled()
+    stopped()
+    await vi.waitFor(() => { expect(b.released).toHaveBeenCalledTimes(1) })
     const fold = vi.fn(async () => folded)
     expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: async () => null }, pastDeps({ fold }))).toBeNull()
     expect(fold).not.toHaveBeenCalled()

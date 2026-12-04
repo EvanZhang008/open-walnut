@@ -158,16 +158,19 @@ describe('a turn longer than the evidence\'s tail window, ended in the restart g
     ])
     const seen = results(sid)
     const warn = vi.spyOn(log.session, 'warn')
+    const info = vi.spyOn(log.session, 'info')
     try {
       const session = await restartAttach(sid)
       expect(lastAttach(sid), 'read on from the watermark').toBe(watermark)
+      expect(rows(info, 'read-on fold after the watermark'), 'its fold row names the read-on').toEqual([expect.objectContaining({ sessionId: sid, watermark })])
+      expect(rows(info, 'whale-turn watermark fold').filter((r) => r.sessionId === sid)).toEqual([])
       await vi.waitFor(async () => { expect((await thread(vent)).messages[0].answer?.text).toContain('wax cylinder') }, { timeout: 15_000, interval: 200 })
       await vi.waitFor(() => { expect(seen).toHaveLength(1) }, { timeout: 10_000, interval: 100 })
       await settle(800)
       expect(seen, 'one live end, with its words').toEqual([card])
       expect(rows(warn, 'no stream evidence to read on from'), 'nothing skipped').toEqual([])
       session.detach()
-    } finally { warn.mockRestore() }
+    } finally { warn.mockRestore(); info.mockRestore() }
     await settleStatusQuestion(sid, 10_000)
   }, 90_000)
 
