@@ -1179,7 +1179,8 @@ export class ClaudeCodeSession {
   private _consumedOffset = -1
   /** The furthest stream line (its daemon `v`) this instance has handled, -1 before the first. */
   private _readOffset = -1
-  /** The line (its daemon `v`) of the last follow-up end this instance said (announceFollowupEnd), -1 before the first. */
+  /** The line (its daemon `v`) of the last follow-up end said (announceFollowupEnd), -1 before the first.
+   *  Persisted to SessionRecord.followupSaidV beside consumedOffset, seeded from it on attach, reset with it. */
   private _followupSaidV = -1
   /**
    * An attach's read of lines an earlier read already said (host-judged-lines.ts readingLine):
@@ -2140,10 +2141,14 @@ export class ClaudeCodeSession {
       log.session.info('followup result: its turn end was said already (a read of the stream again)', { sessionId: sid, taskId: this.taskId, v })
       return
     }
-    if (v !== undefined && v < Number.MAX_SAFE_INTEGER) this._followupSaidV = v
+    if (v !== undefined && v < Number.MAX_SAFE_INTEGER) {
+      this._followupSaidV = v
+      // Kept on the record beside the consumed watermark, so a runner after a restart says it no more (review round 2, S1).
+      sessionPort().records.loadTracker().then(({ updateSessionRecord }) => updateSessionRecord(sid, { followupSaidV: v })).catch(() => {})
+    }
     log.session.info('followup result: its turn end said with its words', { sessionId: sid, taskId: this.taskId, chars: text.length, ...(withheld ? { withheld: true } : {}) })
     bus.emit(EventNames.SESSION_TURN_SETTLED, {
-      sessionId: sid, ...(this.taskId ? { taskId: this.taskId } : {}), source: 'followup-result', result: text,
+      sessionId: sid, ...(this.taskId ? { taskId: this.taskId } : {}), source: 'followup-result', result: text, turnGen: this._turnGen,
       ...(v !== undefined ? { v } : {}), ...(withheld ? { withheld: true as const } : {}),
     }, ['*'], { source: 'session-runner' })
   }
@@ -4059,15 +4064,27 @@ export class ClaudeCodeSession {
    * arbitration). Without an epoch from the daemon (pre-epoch fs.stat) the durable
    * write is skipped — the in-memory reset still unblocks this process lifetime.
    */
+  /**
+   * Seed the consumed-offset watermark, and its twin for a follow-up end said inside a withheld turn
+   * (announceFollowupEnd), from the persisted record. Sanitized: a non-negative finite integer only,
+   * a corrupt or sentinel value must never become the guard (it would suppress every future result).
+   * A record without a field (an older version wrote it) seeds nothing: -1, as before.
+   */
+  static seedWatermarks(session: ClaudeCodeSession, record: Pick<SessionRecord, 'consumedOffset' | 'followupSaidV'>): void {
+    const ok = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < Number.MAX_SAFE_INTEGER
+    if (ok(record.consumedOffset)) session._consumedOffset = record.consumedOffset
+    if (ok(record.followupSaidV)) session._followupSaidV = record.followupSaidV
+  }
+
   private static async healStaleWatermark(
     session: ClaudeCodeSession,
     record: SessionRecord,
     streamEvidence: Exclude<StreamEvidence, string>,
   ): Promise<void> {
-    if (session._consumedOffset >= 0) {
+    if (session._consumedOffset >= 0 || session._followupSaidV >= 0) {
       try {
         const { isStaleWatermark } = await import('../core/session-reconcile.js')
-        if (isStaleWatermark(record, streamEvidence)) {
+        if (isStaleWatermark({ ...record, consumedOffset: Math.max(record.consumedOffset ?? 0, record.followupSaidV ?? 0) }, streamEvidence)) {
           log.session.warn('attachToExisting: consumedOffset belongs to a dead stream-file incarnation — resetting watermark', {
             sessionId: record.claudeSessionId,
             staleConsumedOffset: session._consumedOffset,
@@ -4076,10 +4093,12 @@ export class ClaudeCodeSession {
             fileEpoch: streamEvidence.streamEpoch ?? null,
           })
           session._consumedOffset = -1
+          session._followupSaidV = -1
           if (streamEvidence.streamEpoch && record.claudeSessionId) {
             const { updateSessionRecord } = await sessionPort().records.loadTracker()
             await updateSessionRecord(record.claudeSessionId, {
               consumedOffset: 0,
+              followupSaidV: undefined,
               streamEpoch: streamEvidence.streamEpoch,
             }).catch(() => {})
             record.consumedOffset = 0
@@ -4210,15 +4229,7 @@ export class ClaudeCodeSession {
       if (whole?.profile) session._profile = whole.profile
     }
     if (record.lane) session._lane = record.lane
-    // Seed the consumed-offset watermark from the persisted record (sanitized:
-    // non-negative finite integer only — a corrupt/sentinel value must never
-    // become the guard, it would suppress every future result).
-    if (typeof record.consumedOffset === 'number'
-      && Number.isInteger(record.consumedOffset)
-      && record.consumedOffset >= 0
-      && record.consumedOffset < Number.MAX_SAFE_INTEGER) {
-      session._consumedOffset = record.consumedOffset
-    }
+    ClaudeCodeSession.seedWatermarks(session, record)
     // The host reads this attach makes, all in one place (attach-evidence.ts): a send
     // waiting on an on-demand attach gives them one short budget, after which the
     // attach goes on as if the host had not answered.
@@ -7922,10 +7933,12 @@ export class ClaudeCodeSession {
                 // with its own coordinates, so carrying the old number over could
                 // positionally suppress the new session's very first real results.
                 this._consumedOffset = -1
+                this._followupSaidV = -1
                 const renamed = await renameSessionId(expectedId, newId, {
                   outputFile: this._outputFile ?? undefined,
                   pid: this.pid ?? undefined,
                   consumedOffset: undefined,
+                  followupSaidV: undefined,
                 })
                 if (!renamed) {
                   // Original record not found — fall back to creating a fresh record

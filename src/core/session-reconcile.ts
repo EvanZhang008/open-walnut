@@ -1049,6 +1049,7 @@ export async function reconcileProcessStatus(
       const { bus, EventNames } = await import('./event-bus.js')
       bus.emit(EventNames.SESSION_TURN_SETTLED, {
         sessionId: sid, ...(record.taskId ? { taskId: record.taskId } : {}), source: 'session-reconcile',
+        ...(observedTurn !== undefined ? { turnGen: observedTurn } : {}),
       }, ['*'], { source: 'session-reconcile' })
     }
 

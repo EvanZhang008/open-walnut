@@ -4479,6 +4479,11 @@ export interface SessionRecord {
    *  persisted here. */
   consumedOffset?: number;
 
+  /** The line (its stream `v`) of the last follow-up end the runner said with its words
+   *  (ClaudeCodeSession announceFollowupEnd): a read of the same stream after a restart says none at
+   *  or below it. Same coordinates and resets as consumedOffset; spilled into `payload` (no column). */
+  followupSaidV?: number;
+
   /** Identity (dev:ino:birthtimeMs) of the stream FILE consumedOffset points
    *  into, stamped by the daemon on every snapshot. When a snapshot arrives
    *  with a DIFFERENT epoch, the file was recreated (reboot wiped /tmp, fresh

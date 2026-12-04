@@ -841,6 +841,8 @@ export interface SessionTurnSettledEvent {
   result?: string;
   /** A follow-up end while its runner still holds work open: its card lines are read, the turn's own end comes later. */
   withheld?: true;
+  /** The runner's turn that ended (ClaudeCodeSession turnGen), when a live runner names it: one turn's words are read once (session-hooks/derive/session.ts heardBefore). */
+  turnGen?: number;
 }
 
 /**

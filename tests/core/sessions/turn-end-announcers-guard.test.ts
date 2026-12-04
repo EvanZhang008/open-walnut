@@ -120,12 +120,13 @@ describe('each announcer: words present where it holds them, read once', () => {
     const announce = (run: (name: string, data?: Record<string, unknown>) => Partial<OnTurnCompletePayload> | undefined) => {
       const p = a.event === EventNames.SESSION_RESULT
         ? run(EventNames.SESSION_RESULT, { result: REPLY, isError: false, turnGen: 1 })
-        : run(EventNames.SESSION_TURN_SETTLED, { source: key === 'snapshot' ? 'daemon-push' : key, ...(a.words === 'result' ? { result: REPLY } : {}) })
+        // A settle names the live runner's turn (turnGen), as each announcer that holds words does (review round 2, MF1).
+        : run(EventNames.SESSION_TURN_SETTLED, { source: key === 'snapshot' ? 'daemon-push' : key, turnGen: 1, ...(a.words === 'result' ? { result: REPLY } : {}) })
       return { ...p, event: a.event }
     }
     it(`${key}: ${a.words === 'none' ? 'wordless (it holds none)' : 'read with the turn\'s words'}, and a second hearing reads none`, () => {
       // As it happens: the turn streamed on this server (none after a restart).
-      const [first, second] = walk((run) => [announce(run), { ...run(a.event === EventNames.SESSION_RESULT ? EventNames.SESSION_TURN_SETTLED : EventNames.SESSION_RESULT, a.event === EventNames.SESSION_RESULT ? { source: 'daemon-push' } : { result: REPLY, isError: false, turnGen: 1 }), event: a.event === EventNames.SESSION_RESULT ? EventNames.SESSION_TURN_SETTLED : EventNames.SESSION_RESULT }], { streamed: a.words !== 'none' })
+      const [first, second] = walk((run) => [announce(run), { ...run(a.event === EventNames.SESSION_RESULT ? EventNames.SESSION_TURN_SETTLED : EventNames.SESSION_RESULT, a.event === EventNames.SESSION_RESULT ? { source: 'daemon-push', turnGen: 1 } : { result: REPLY, isError: false, turnGen: 1 }), event: a.event === EventNames.SESSION_RESULT ? EventNames.SESSION_TURN_SETTLED : EventNames.SESSION_RESULT }], { streamed: a.words !== 'none' })
       if (a.words === 'none') {
         expect(first).toMatchObject({ reply: undefined, settledOnly: true })
         return

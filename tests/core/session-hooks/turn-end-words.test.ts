@@ -22,8 +22,9 @@ function session() {
   const end = (name: string, data: Record<string, unknown> = {}) => run(name, data).find((p) => p.hookPoint === 'onTurnComplete')?.extraPayload as Partial<OnTurnCompletePayload> | undefined
   return {
     words: (delta: string, msgId = 'm1') => run(EventNames.SESSION_TEXT_DELTA, { delta, msgId }),
-    settle: (data: Record<string, unknown> = {}) => end(EventNames.SESSION_TURN_SETTLED, { source: 'daemon-push', ...data }),
-    result: (text: string) => end(EventNames.SESSION_RESULT, { result: text, isError: false, turnGen: 1 }),
+    // An end names the runner's turn (turnGen 1 unless the case says otherwise; a settle's undefined, a result's null: none).
+    settle: (data: Record<string, unknown> = {}) => end(EventNames.SESSION_TURN_SETTLED, { source: 'daemon-push', turnGen: 1, ...data }),
+    result: (text: string, turnGen: number | null = 1) => end(EventNames.SESSION_RESULT, { result: text, isError: false, ...(turnGen !== null ? { turnGen } : {}) }),
     run,
   }
 }
@@ -127,7 +128,7 @@ describe('once means these words once (review round 1, S2)', () => {
     expect(read(after, EventNames.SESSION_RESULT).reply).toBe(FULLER)
   })
 
-  it('the same words heard again after the turn went on (a tool call, a word streamed) still read none', () => {
+  it('the same words heard again in the same turn of the runner, after it went on (a tool call), still read none', () => {
     const s = session()
     s.settle({ source: 'followup-result', result: REPLY })
     // A later follow-up with only a tool call completes the withheld turn: its result carries the earlier text.
@@ -150,6 +151,51 @@ describe('once means these words once (review round 1, S2)', () => {
     s.settle({ source: 'followup-result', result: REPLY })
     s.run(EventNames.SESSION_SEND, { message: 'Again, please.' })
     expect(read(s.result(REPLY), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+  })
+})
+
+describe('the same end is one turn of the runner (review round 2, MF1)', () => {
+  const OTHER = `The south bed is dug as well, and the hose is coiled by the shed.\n\n${LINE}`
+
+  it('Q1: a later turn no send started here ends with the same words: they are read, not skipped', () => {
+    const s = session()
+    expect(read(s.result(REPLY, 1), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+    const next = s.result(REPLY, 2)
+    expect(next?.wordsHeard).toBeUndefined()
+    expect(read(next, EventNames.SESSION_RESULT).reply).toBe(REPLY)
+  })
+
+  it('Q2: a later turn\'s other words after a snapshot settle are that turn\'s own, never a re-read in the place of the first', () => {
+    const s = session()
+    s.words(REPLY)
+    expect(read(s.settle({ turnGen: 1 }), EventNames.SESSION_TURN_SETTLED).reply).toBe(REPLY)
+    s.words(OTHER, 'm2')
+    const next = s.result(OTHER, 2)
+    expect(next?.reread).toBeUndefined()
+    expect(next?.wordsHeard).toBeUndefined()
+    expect(read(next, EventNames.SESSION_RESULT).reply).toBe(OTHER)
+  })
+
+  it('an end that names no turn (an older host or server) is a new end: its same words are read, its other words never re-read', () => {
+    for (const [first, second] of [[undefined, null], [1, null], [undefined, 1]] as const) {
+      const s = session()
+      s.words(REPLY)
+      s.settle({ turnGen: first })
+      const same = s.result(REPLY, second)
+      expect(same?.wordsHeard).toBeUndefined()
+      expect(read(same, EventNames.SESSION_RESULT).reply).toBe(REPLY)
+      const t = session()
+      t.words(REPLY)
+      t.settle({ turnGen: first })
+      expect(t.result(OTHER, second)?.reread).toBeUndefined()
+    }
+  })
+
+  it('a follow-up end said again names its own turn: the same turn reads none, the next turn reads it', () => {
+    const s = session()
+    s.settle({ source: 'followup-result', result: REPLY, turnGen: 4 })
+    expect(s.settle({ source: 'followup-result', result: REPLY, turnGen: 4 })?.wordsHeard).toBe(true)
+    expect(s.settle({ source: 'followup-result', result: REPLY, turnGen: 5 })?.wordsHeard).toBeUndefined()
   })
 })
 

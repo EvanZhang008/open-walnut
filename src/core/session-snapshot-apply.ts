@@ -618,6 +618,8 @@ export async function applySnapshot(
     && (epochChanged || adoptWatermark || !record.streamEpoch)) {
     updates.streamEpoch = snapshot.streamEpoch
     if (epochChanged && !adoptWatermark) updates.consumedOffset = 0
+    // The follow-up-said mark is a line of the same dead file: it goes with the watermark.
+    if (epochChanged && record.followupSaidV !== undefined) updates.followupSaidV = undefined
   }
   // A stream compaction's copy changes no state: write only the new file's
   // coordinates, so a stopped session does not look newly active and keeps
@@ -784,6 +786,8 @@ export async function applySnapshot(
   if (actual === 'running' && updated.process_status === 'idle') {
     bus.emit(EventNames.SESSION_TURN_SETTLED, {
       sessionId, ...(updated.taskId ? { taskId: updated.taskId } : {}), source, v: snapshot.v,
+      // The live runner's turn this end belongs to, when one runs here (derive/session.ts heardBefore).
+      ...(observedTurn !== undefined ? { turnGen: observedTurn } : {}),
     }, ['*'], { source: `snapshot:${source}` })
   }
 

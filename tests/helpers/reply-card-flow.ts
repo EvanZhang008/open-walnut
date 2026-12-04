@@ -160,23 +160,33 @@ export async function noticeTurnEnds(notice: string, reply: string): Promise<num
  * the streamed messages only); 'followup', the settle the runner says with the follow-up's result
  * text (a host's session whose streamed messages never reached this leader: `streamed` false).
  * `withheld`: the runner still held work open when the follow-up ended (a helper still ran): its
- * card lines only, the turn's own end comes later (resultEnds). Answers when it ended.
+ * card lines only, the turn's own end comes later (resultEnds). `gen`: the runner's turn the settle
+ * names (runnerGen; null: an older host or server that names none). Answers when it ended.
  */
-export async function followupTurnEnds(notice: string, reply: string, opts: { as: 'snapshot' | 'followup'; streamed?: boolean; withheld?: true }): Promise<number> {
+export async function followupTurnEnds(notice: string, reply: string, opts: { as: 'snapshot' | 'followup'; streamed?: boolean; withheld?: true; gen?: number | null }): Promise<number> {
   await writeChat([{ type: 'user', text: notice }, { type: 'assistant', text: reply }])
   if (opts.streamed !== false) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta: reply, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
   const at = Date.now()
   if (opts.as === 'followup') {
-    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'followup-result', result: reply, ...(opts.withheld ? { withheld: true } : {}) }, ['*'], { source: 'session-runner' })
-  } else await snapshotSettles()
+    bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'followup-result', result: reply, ...genOf(opts.gen), ...(opts.withheld ? { withheld: true } : {}) }, ['*'], { source: 'session-runner' })
+  } else await snapshotSettles({ gen: opts.gen })
   return at
 }
 
-/** A snapshot sees the session idle while no live runner said so: a settle with no text of its own. Answers when it was heard. */
-export async function snapshotSettles(): Promise<number> {
+/**
+ * The runner's turn now running: the generation the next resultEnds carries, which a settle of the
+ * same turn names too (ClaudeCodeSession turnGen, derive/session.ts heardBefore).
+ */
+export const runnerGen = (): number => turnGen + 1
+/** The runner's next turn starts with no send here (a wakeup, a cron in the CLI): the turn a settle ended is over. */
+export function nextRunnerTurn(): void { turnGen += 1 }
+const genOf = (gen: number | null | undefined) => gen === null ? {} : { turnGen: gen ?? runnerGen() }
+
+/** A snapshot sees the session idle while no live runner said so: a settle with no text of its own (`gen` as followupTurnEnds). Answers when it was heard. */
+export async function snapshotSettles(opts: { gen?: number | null } = {}): Promise<number> {
   await updateSessionRecord(flow.sid, { process_status: 'idle' })
   const at = Date.now()
-  bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'daemon-push', v: seq }, ['*'], { source: 'snapshot:daemon-push' })
+  bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: flow.sid, taskId: flow.taskId, source: 'daemon-push', v: seq, ...genOf(opts.gen) }, ['*'], { source: 'snapshot:daemon-push' })
   return at
 }
 

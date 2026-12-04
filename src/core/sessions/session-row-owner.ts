@@ -43,7 +43,7 @@ export const SESSION_FIELD_OWNER = {
   humanInputAt: H, chatInputAt: H, heldElsewhere: H, cwdGone: H, workspaceTold: H, folderMoved: H,
   cwdByPerson: H, ownFolderMove: H, startRefused: H, switchContext: H, taskCompleteStop: H, hostLost: H,
   status_reason: H, status_changed_by: H, status_history: H, errorCount: H, statusRevision: H,
-  statusUpdatedAt: H, pendingPermission: H, promptAnswerLines: H, consumedOffset: H, streamEpoch: H,
+  statusUpdatedAt: H, pendingPermission: H, promptAnswerLines: H, consumedOffset: H, followupSaidV: H, streamEpoch: H,
   costWatermark: H, costWatermarkPid: H, lineLifecyclePid: H, lineQueuedPid: H, profile: H, lane: H, judge: H,
   // A stop is carried out where the session runs: the leader hands a person's stop of a host's
   // session to that host (sessions/session-lifecycle.ts terminateSession), whose stop coordinator

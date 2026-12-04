@@ -10,6 +10,9 @@
  * - S1: a follow-up end while the runner still holds work open (a helper still runs) reads its card
  *   lines and nothing else: no turn end is recorded and no status question is armed; the withheld
  *   turn's own completion afterwards is a whole turn end.
+ * - MF1 of review round 2: "the same end" is one turn of the runner. A turn no send started here (a
+ *   wakeup) that ends with other words never takes the place of the earlier turn's answer under his
+ *   message.
  *
  * Invented garden data.
  */
@@ -26,13 +29,15 @@ import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { lastTurnEnd } from '../../src/core/sessions/turn-ends.js'
 import { statusQuestionPending } from '../../src/core/sessions/status-question.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
-import { cliAnswers, cliTakes, filedUnder, flow, followupTurnEnds, of, questionAfter, resultEnds, say, setTag, snapshotSettles, startFlow, stopFlow, streamMessage } from '../helpers/reply-card-flow.js'
+import { cliAnswers, cliTakes, filedUnder, flow, followupTurnEnds, nextRunnerTurn, of, questionAfter, resultEnds, say, setTag, snapshotSettles, startFlow, stopFlow, streamMessage } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0131'
 const NOTICE = '<task-notification><task-id>a0000000000000002</task-id><status>completed</status><summary>Agent "Check the shed roof" completed</summary></task-notification>'
 const OLDER = 'The compost bin holds about 300 litres.'
 const FULLER = 'The compost bin holds about 300 litres, which is two months of kitchen scraps for a family of four; turn it every two weeks.'
 const ROOF = 'The shed roof needs two new felt strips along the ridge; the boards underneath are dry and sound.'
+const BARREL = 'Put the rain barrel under the downpipe at the shed\'s north corner; the ground there is level.'
+const WAKEUP = 'Checked the weather again: rain is due on Thursday, so the barrel will fill this week.'
 const QUIET = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden work.'
 
 beforeAll(async () => {
@@ -105,5 +110,23 @@ describe('a turn end\'s words are read once, by the words', () => {
     expect(lastTurnEnd(SID)).toBeGreaterThan(endedBefore ?? 0)
     expect(others).toEqual(['session:result'])
     expect(descriptionOf(await thread(roof))).toBe(ROOF)
+  }, 90_000)
+
+  it('MF1: a later turn no send started here ends with other words: the earlier turn\'s answer under his message stays', async () => {
+    await say('Where should the rain barrel go?')
+    const rows = await cliTakes()
+    const barrel = filedUnder(rows[0])
+    flow.statusAnswer = QUIET
+    // Turn 1 streams its answer and ends as a snapshot sees it (no result here).
+    await streamMessage(`${BARREL}\n\n<walnut-card thread="${barrel}" state="answered"/>`, rows)
+    await cliAnswers(rows)
+    await questionAfter(await snapshotSettles())
+    await vi.waitFor(async () => { expect((await thread(barrel)).messages[0].answer?.text).toBe(BARREL) }, { timeout: 10_000, interval: 200 })
+    // Turn 2: a wakeup the CLI armed starts it, no send here; it ends on a result with other words.
+    nextRunnerTurn()
+    await streamMessage(`${WAKEUP}\n\n<walnut-card thread="${barrel}" state="answered"/>`)
+    await questionAfter(await resultEnds([], `${WAKEUP}\n\n<walnut-card thread="${barrel}" state="answered"/>`))
+    await vi.waitFor(async () => { expect(descriptionOf(await thread(barrel))).toBe(WAKEUP) }, { timeout: 10_000, interval: 200 })
+    expect((await thread(barrel)).messages.map((m) => m.answer?.text)).toEqual([BARREL])
   }, 90_000)
 })

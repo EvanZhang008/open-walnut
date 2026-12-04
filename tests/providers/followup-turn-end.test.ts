@@ -19,6 +19,8 @@ import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { BusEvent } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { SESSION_COLUMNS } from '../../src/core/session-db.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f011'
 const LINE = '<walnut-card thread="th-0000000000f1" state="answered"/>'
@@ -71,6 +73,8 @@ describe('a follow-up turn of the CLI\'s own ends with its words', () => {
     feed(s, [state('running'), said(FOLLOWUP), followup(FOLLOWUP)])
     expect(results()).toHaveLength(1)
     expect(settles()).toEqual([{ name: EventNames.SESSION_TURN_SETTLED, data: expect.objectContaining({ sessionId: SID, source: 'followup-result', result: FOLLOWUP }) }])
+    // It names the runner's turn it ended, so its words are read once within that turn only (review round 2, MF1).
+    expect(settles()[0].data.turnGen).toBe(s.turnGen)
     expect(s.processStatus).toBe('idle')
   })
 
@@ -160,3 +164,39 @@ describe('a follow-up end is said once, however often the stream is read again (
   })
 })
 
+describe('a follow-up end said inside a withheld turn is not said again after a restart (review round 2, S1)', () => {
+  const held: Array<[number, string]> = [[10, init()], [12, started('agent-a', false)], [14, started('agent-b', false)], [20, said('Two helpers are on it.')], [30, result('Two helpers are on it.')]]
+  const back: Array<[number, string]> = [[40, finished('agent-a')], [50, said(FOLLOWUP)], [60, followup(FOLLOWUP)]]
+
+  it('the mark is kept on the record; a new runner seeded from it reads the withheld turn again from the old watermark and says nothing', async () => {
+    await createSessionRecord(SID, 'task-followup', 'test-project', WALNUT_HOME)
+    const s = running()
+    feedAt(s, [...held, ...back])
+    expect(settles()).toHaveLength(1)
+    await vi.waitFor(async () => { expect((await getSessionByClaudeId(SID))?.followupSaidV).toBe(60) })
+    // The server restarts: a new runner, seeded from the record as attachToExisting does, no said window.
+    const again = running()
+    ClaudeCodeSession.seedWatermarks(again, (await getSessionByClaudeId(SID))!)
+    feedAt(again, [...held, ...back])
+    expect(settles()).toHaveLength(1)
+    // A later follow-up of the same turn is its own end, and is said.
+    feedAt(again, [[70, finished('agent-b')], [80, said('Both are done.')], [90, followup('Both are done.')]])
+    expect(results()).toHaveLength(1)
+  })
+
+  it('a record an older version wrote (no mark) seeds nothing: the follow-up end is said, as before', () => {
+    const again = running()
+    ClaudeCodeSession.seedWatermarks(again, { consumedOffset: undefined })
+    feedAt(again, [...held, ...back])
+    expect(settles().map((e) => e.data.result)).toEqual([FOLLOWUP])
+  })
+
+  it('a record with the mark is read by code that does not know it: no column, a payload key every version merges back as it is', async () => {
+    expect(SESSION_COLUMNS).not.toContain('followup_said_v')
+    await createSessionRecord(SID, 'task-followup', 'test-project', WALNUT_HOME)
+    // The same path a key this code does not know takes (a newer version's field): kept, and nothing else moves.
+    await updateSessionRecord(SID, { followupSaidV: 60, fieldOfANewerVersion: 7 } as never)
+    const back = await getSessionByClaudeId(SID)
+    expect(back).toMatchObject({ claudeSessionId: SID, taskId: 'task-followup', followupSaidV: 60, fieldOfANewerVersion: 7 })
+  })
+})

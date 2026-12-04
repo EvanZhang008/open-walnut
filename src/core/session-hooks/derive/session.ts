@@ -38,14 +38,18 @@ export interface SessionState {
   /** The turn's last main-lane line so far is the engine's own error reply (its `cliError` mark). */
   endedOnError?: boolean;
   /**
-   * The words this turn's last end was read with (their length and hash: wordsKey) and whether a
-   * settle that read what had streamed read them (`seen`: a snapshot's, a reconcile's), until the
-   * next turn starts: the same words heard again (a result after the settle that handed them, a
-   * follow-up end said twice) carry none, and the same end's own other words (the result's fuller
-   * final text after such a settle read an older message) are read again, in the place of the first
-   * (review round 1, S2). A follow-up end is an end of its own: its other words are a new end's.
+   * The words this turn's last end was read with (their length and hash: wordsKey), whether a
+   * settle that read what had streamed read them (`seen`: a snapshot's, a reconcile's), and the
+   * runner's turn they ended (`gen`, ClaudeCodeSession turnGen). Within one turn: the same words
+   * heard again (a result after the settle that handed them, a follow-up end said twice) carry none,
+   * and the same end's own other words (the result's fuller final text after such a settle read an
+   * older message) are read again, in the place of the first (review round 1, S2). A follow-up end is
+   * an end of its own: its other words are a new end's. An end of another turn, or of one no runner
+   * named (an older host or server), is a new end: many turns start with no send here (a wakeup, a
+   * cron in the CLI, a send the daemon wrote), so only the runner's own count tells one turn from the
+   * next (review round 2, MF1).
    */
-  handed?: { key: string; seen: boolean };
+  handed?: { key: string; seen: boolean; gen?: number };
 }
 
 /** The words a turn end is read with (org/reply-card.ts turnEndWords): its own text, else its last message. */
@@ -61,19 +65,26 @@ function wordsKey(words: string): string {
 }
 
 /**
- * This end's words against what the turn's last end was read with: `heard`, the same words again
- * (read none); `again`, the same end's own other words after a settle that read what had streamed
- * (read them, in the place of the first); and the record moved on. `end`: how this end was said: a
- * result, a follow-up's own end (an end of its own: never the same end as one read before), or a
- * settle that read what had streamed. A turn end with no words leaves it as it was.
+ * This end's words against what the turn's last end was read with, in the same turn of the runner
+ * (`gen`; unknown is never the same turn): `heard`, the same words again (read none); `again`, the
+ * same end's own other words after a settle that read what had streamed (read them, in the place of
+ * the first); and the record moved on. `end`: how this end was said: a result, a follow-up's own end
+ * (an end of its own: never the same end as one read before), or a settle that read what had
+ * streamed. A turn end with no words leaves it as it was.
  */
-function heardBefore(state: SessionState, words: string, end: 'result' | 'followup' | 'seen'): { heard?: true; again?: true } {
+function heardBefore(state: SessionState, words: string, end: 'result' | 'followup' | 'seen', gen: number | undefined): { heard?: true; again?: true } {
   if (!words.trim()) return {};
   const key = wordsKey(words);
   const was = state.handed;
-  state.handed = { key, seen: end === 'seen' };
-  if (was?.key === key) return { heard: true };
-  return was?.seen && end !== 'followup' ? { again: true } : {};
+  state.handed = { key, seen: end === 'seen', ...(gen !== undefined ? { gen } : {}) };
+  if (gen === undefined || was?.gen !== gen) return {};
+  if (was.key === key) return { heard: true };
+  return was.seen && end !== 'followup' ? { again: true } : {};
+}
+
+/** The runner's turn an end names (ClaudeCodeSession turnGen), when it names one. */
+function endGen(data: Record<string, unknown>): number | undefined {
+  return typeof data.turnGen === 'number' ? data.turnGen : undefined;
 }
 
 /** How much of a turn's visible text is kept for its turn-end hooks. */
@@ -302,7 +313,7 @@ export function deriveSessionHookPoints(
       const result = settledResult(data);
       const endedOnError = state.endedOnError === true;
       state.endedOnError = undefined;
-      const seen = endedOnError ? {} : heardBefore(state, endWords(result, replies), data.source === 'followup-result' ? 'followup' : 'seen');
+      const seen = endedOnError ? {} : heardBefore(state, endWords(result, replies), data.source === 'followup-result' ? 'followup' : 'seen', endGen(data));
       results.push({
         hookPoint: 'onTurnComplete',
         extraPayload: {
@@ -357,7 +368,7 @@ export function deriveSessionHookPoints(
 
       const replies = takeReplies(state);
       // The same words an earlier end of this turn was read with: this is that end heard again.
-      const seen = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result');
+      const seen = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result', endGen(data));
       if (isError) {
         results.push({
           hookPoint: 'onTurnError',
