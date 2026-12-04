@@ -1697,10 +1697,11 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
       left !== null && left.hostKey === A.id && typeof left.port === 'number', hostService === null ? 'no host-service.json beside A\'s home' : (hostService ?? '').slice(0, 200))
     const heldA = await waitFor('w-a to hold B\'s record through A\'s host service', async () => {
       const h = await recordAt(w.witnessRoot['w-a']!, walnutId, 'w-a')
-      return h?.holder === B.id ? h : null
+      // The handover record A wrote already names B as holder: only a record B wrote itself (a renew or a grant) shows w-a answered B.
+      return h?.holder === B.id && h.kind !== 'handover' ? h : null
     }, 120_000, 2_000).catch(() => null)
     const nowA = heldA ?? await recordAt(w.witnessRoot['w-a']!, walnutId, 'w-a')
-    c.add('mac-shaped: w-a, kept by A, holds B\'s own record after B led (B renewed it over its link to A\'s daemon and the host service there, not over any door of B\'s or A\'s server)',
+    c.add('mac-shaped: w-a, kept by A, holds a record B wrote itself after B led (B renewed it over its link to A\'s daemon and the host service there, not over any door of B\'s or A\'s server)',
       heldA !== null, `w-a ${nowA?.kind} ${nowA?.number} of ${nowA?.holder} (B is ${B.id})`)
   }
   // A variant goes on from B leading (mac-stand-down.ts), in place of the switch back.
