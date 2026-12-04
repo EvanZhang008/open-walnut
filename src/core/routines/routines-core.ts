@@ -168,9 +168,6 @@ async function validateCheckForSave(
 ): Promise<string | null> {
   const check = checkShapeForSave(input, raw, existing);
   if (!check) return null;
-  // A check addressed to this machine's own host row is a check on this machine: stored as `__local__` (this-machine-row.ts),
-  // so the daemon pool, the push and the check's caller all find it by the one name this machine's daemon has.
-  if (check.host) check.host = await asLocalIfOwnRow(check.host);
   const host = check.host || '__local__';
   if (checkCommandChanged(check, existing?.check)) {
     // A plugin template's command is exempt from the host policy, stored as

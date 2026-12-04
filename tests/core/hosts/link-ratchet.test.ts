@@ -536,6 +536,13 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
     expect(found).toEqual(listed)
   })
 
+  it('a check keeps the name of the host row it was saved with: the own row is read as `__local__` where it is looked up, never rewritten in the job', () => {
+    // Rewritten, a check a leader saved on its own row would run on the other machine after a switch back (2026-12-04 review).
+    const text = read('src/core/routines/routines-core.ts')
+    expect(text).not.toMatch(/check\.host\s*=[^=]/)
+    expect(text).toMatch(/unique\.map\(asLocalIfOwnRow\)/)
+  })
+
   it('a session starts, resumes and attaches on this machine when its host is the own row: no ssh target is built for the row', () => {
     // Every place that builds the target of a session's host asks startHostOf first (this-machine-row.ts), within the lines above it.
     const lines = read('src/providers/claude-code-session.ts').split('\n')
