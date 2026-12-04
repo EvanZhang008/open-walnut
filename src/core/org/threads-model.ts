@@ -819,6 +819,9 @@ function normalizeThread(t: unknown): OrgThread | null {
     if (by.length) next.wasBy = Object.fromEntries(by); else delete next.wasBy;
   }
   if (!validMove(next.movedFrom)) delete next.movedFrom;
+  // A keep older than the thread's last move came along with it (an older version moves it and keeps
+  // the field): it was made on the node the thread left, so it says nothing here (review 2026-12-04).
+  if (next.quoteKept && next.movedFrom && next.movedFrom.at > next.quoteKept.at) delete next.quoteKept;
   if (next.askOwner && !(typeof next.askOwner === 'object' && isStr(next.askOwner.task) && next.askOwner.task && isStr(next.askOwner.at))) delete next.askOwner;
   if (next.ackedResult !== undefined && typeof next.ackedResult !== 'boolean') delete next.ackedResult;
   if (next.lineReplyAt !== undefined && !isStr(next.lineReplyAt)) delete next.lineReplyAt;
@@ -2009,6 +2012,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const needsBuzzedAt = [into.needsBuzzedAt, from.needsBuzzedAt].filter((x): x is string => !!x).sort().pop();
   const needsAt = [into.needsAt, from.needsAt].filter((x): x is string => !!x).sort().pop();
   const handQuoted = mergedHandQuoted(into, from);
+  // A keep either thread had goes with the kept one, the older when both (review 2026-12-04): a kept
+  // thread merged into one that is not would follow again.
+  const quoteKept = [into.quoteKept, from.quoteKept].filter((k): k is QuoteKept => !!k).sort((a, b) => a.at.localeCompare(b.at))[0];
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow).
@@ -2018,6 +2024,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
     ...(needsAt ? { needsAt } : {}),
     ...(handQuoted.length ? { handQuoted } : {}),
+    ...(quoteKept ? { quoteKept } : {}),
     ...(from.tasks?.length || into.tasks?.length ? { tasks: taskList([...(into.tasks ?? []), ...(from.tasks ?? [])]) } : {}),
     // His words joined it: the node's turn again, unless the merging reply answers them. A node's own post alone (no message of his) changes no turn.
     ...mergedState(from, into, opts.replyTurn),

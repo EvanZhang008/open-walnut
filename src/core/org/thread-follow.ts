@@ -413,8 +413,11 @@ export async function moveThreadTo(input: { from: Task; threadId: string; to: st
   const from = p.byId.get(input.from.id) ?? input.from;
   const why = input.why?.trim() || `${input.by === 'human' ? 'the user' : orgDisplayTitle(from as Task)} moved it there`;
   const { moveThread, readThreads } = await import('./threads-store.js');
-  const listed = (await readThreads(from.id)).threads.find((t) => t.id === input.threadId)?.tasks;
-  const thread = await moveThread({ from: moveEnd(from), to: moveEnd(to), threadId: input.threadId, by: input.by, why, kind: 'hand', owners: ownersKey(listed, p) });
+  const held = (await readThreads(from.id)).threads.find((t) => t.id === input.threadId);
+  // A node handing its own thread on by hand: a reply of that turn filed under his waiting message is
+  // holding words, as a named hand-off's (review 2026-12-04, S3). His own move holds nothing of the node's.
+  if (input.by === `task:${from.id}` && held) await (await import('./thread-handoff-run.js')).holdForHandOff({ fromId: from.id, t: held, to: [to.id] });
+  const thread = await moveThread({ from: moveEnd(from), to: moveEnd(to), threadId: input.threadId, by: input.by, why, kind: 'hand', owners: ownersKey(held?.tasks, p) });
   log.task.info('org thread moved by hand', { threadId: input.threadId, from: from.id, to: to.id, by: input.by });
   await tellNodes({ from, to, threadId: input.threadId, title: thread.title, why }, { tellFrom: input.by === 'human', ...(input.tellTo === false ? { tellTo: false } : {}) });
   return { thread, to: moveEnd(to) };

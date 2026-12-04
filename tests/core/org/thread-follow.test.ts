@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { moveTargetOf, orgNodesAbove, orgPlaces, ownerNodeOf, ownersKey, planThreadFollows, handOffLine, type FollowTask } from '../../../src/core/org/thread-follow.js'
-import { addMovedMessages, emptyThreads, enteredNeeds, fileMessage, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, updateThread, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
+import { addMovedMessages, emptyThreads, enteredNeeds, fileMessage, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, updateThread, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 8, 4, min)).toISOString()
 
@@ -129,6 +129,24 @@ describe('which threads move (planThreadFollows)', () => {
       expect(planThreadFollows([{ node: marina, threads: [{ ...kept, tasks: ['t1', 't2'] }] }], places, { quoteHeld: true }).map((m) => m.to.id)).toEqual([walnut.id])
       // The tasks it covered, still as they were: it stays.
       expect(planThreadFollows([{ node: marina, threads: [kept] }], places, { quoteHeld: true })).toEqual([])
+    })
+    // Review 2026-12-04, nits: a merge keeps a keep either thread had (the older one), and a keep older
+    // than the thread's last move is dropped on read (an older version moved it and kept the field).
+    it('a merge carries the keep into the kept thread, the older one when both have one', () => {
+      let f = fileMessage(emptyThreads(marina.id), { text: 'Mend the mill fence by the river path.', via: 'chat', at: at(1), newThreadId: 'th-000000000001' }).file
+      f = fileMessage(f, { text: 'Paint the mill gate green before the fair.', via: 'chat', at: at(2), newThreadId: 'th-000000000002' }).file
+      const keep = (id: string, k: { owners: string; at: string }) => ({ ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, quoteKept: k } : t)) })
+      const older = { owners: 't1=lead-walnut', at: at(3) }
+      const newer = { owners: 't2=lead-walnut', at: at(4) }
+      expect(mergeThreads(keep('th-000000000002', older), 'th-000000000002', 'th-000000000001', 'agent', at(5)).thread.quoteKept).toEqual(older)
+      f = keep('th-000000000001', newer)
+      expect(mergeThreads(keep('th-000000000002', older), 'th-000000000002', 'th-000000000001', 'agent', at(5)).thread.quoteKept).toEqual(older)
+    })
+    it('a keep older than the thread\'s last move is dropped on read; one made after it stays', () => {
+      const movedFrom = { task: walnut.id, title: 'Walnut VP', at: at(5), by: 'agent' as const, kind: 'work' as const }
+      const read = (keptAt: string) => normalizeThreads({ ...emptyThreads(marina.id), threads: [{ ...kept, movedFrom, quoteKept: { owners: 't1=lead-walnut', at: keptAt } }] }, marina.id).threads[0]!.quoteKept
+      expect(read(at(4))).toBeUndefined()
+      expect(read(at(6))).toEqual({ owners: 't1=lead-walnut', at: at(6) })
     })
     it('a move clears it: the copy on the other node keeps no keep', () => {
       const moved = moveThreadIn(emptyThreads(walnut.id), kept, { task: marina.id, title: 'Marina VP' }, 'agent', at(4))

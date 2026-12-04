@@ -468,10 +468,16 @@ function judgedBefore(taskId: string, key: string): boolean {
 
 /**
  * The list call's verdict, strictly (readAnsweredList's reading): the numbers named (none for NONE),
- * or null when the answer holds no verdict line, so nothing can be said of the list. Pure.
+ * or null when the answer holds no verdict line, or its last one names a number not in the list (a
+ * malformed answer: "ANSWERED: 5" of two is no NONE for both; review 2026-12-04), so nothing can be
+ * said of the list. Pure.
  */
 export function readAnsweredVerdict(answer: string, count: number): number[] | null {
-  return answer.split(/\r?\n/).some((l) => VERDICT_LINE.test(l)) ? readAnsweredList(answer, count) : null;
+  const lines = answer.split(/\r?\n/).map((l) => VERDICT_LINE.exec(l)).filter((m): m is RegExpExecArray => !!m);
+  const last = lines[lines.length - 1];
+  if (!last) return null;
+  if (!last[3] && last[2].split(',').some((n) => { const k = Number(n.trim()); return !Number.isInteger(k) || k < 1 || k > count; })) return null;
+  return readAnsweredList(answer, count);
 }
 
 /** `read`: the model gave a verdict line (NONE counts); false for no answer, an error or an unreadable one. */
@@ -483,8 +489,8 @@ async function judge(cands: readonly AnswerCandidate[], prose: string, taskId: s
     const text = override ? await override(input) : (await (await import('../fast-model-call.js')).callFastModel({
       system: JUDGE_SYSTEM, input, source: 'thread-answered-check', taskId, directMs: JUDGE_DIRECT_MS,
     })).text;
-    const named = readAnsweredVerdict(text, cands.length);
-    return { named: named ?? [], ms: Date.now() - started, read: named !== null };
+    // The names as before (readAnsweredList); only a well-formed verdict line counts as read.
+    return { named: readAnsweredList(text, cands.length), ms: Date.now() - started, read: readAnsweredVerdict(text, cands.length) !== null };
   } catch (err) {
     log.task.debug('thread answered check: no answer from the model, the threads stay', { taskId, error: err instanceof Error ? err.message : String(err) });
     return { named: [], ms: Date.now() - started, read: false };

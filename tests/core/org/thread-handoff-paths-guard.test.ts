@@ -254,21 +254,56 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect([...new Set(kinds('src/core/org/thread-one-id-view.ts'))]).toEqual(['work'])
     expect(run.slice(0, run.indexOf('export async function handOne(')).match(/runMove\(/g) ?? []).toEqual([])
     // handOne holds first, before its first move, listing or link.
-    const hold = at(one, 'await holdForHandOff(c, t);', 'handOne holds first')
+    const hold = at(one, 'await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted });', 'handOne holds first')
     for (const later of ['runMove(', 'patchThread(', 'link()']) expect(hold, later).toBeLessThan(at(one, later, later))
     // The callers of the named path: handOffThread (a named thread, hands_on) and the quoted settle, which hands its quoted messages on.
     expect(callersOf('handOne').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-handoff-run.ts'])
     const settle = code(read('src/core/org/thread-hand-quote-settle.ts'))
     expect(settle.slice(at(settle, 'await handOne(', 'the settle hands on')).split('\n')[0]).toMatch(/\bquoted\b/)
     // The one place: it notes a reply still to be filed, and holds one filed already for the quoted messages.
-    const place = run.slice(at(run, 'async function holdForHandOff(', 'holdForHandOff'), at(run, 'export async function handOne(', 'handOne'))
-    expect(place).toContain('noteHandedOn(t, [c.target.id])')
-    expect(place).toContain('holdHandedAnswers(c.from.id, t.id, c.quoted, [c.target.id])')
+    const place = run.slice(at(run, 'export async function holdForHandOff(', 'holdForHandOff'), at(run, 'export async function handOne(', 'handOne'))
+    expect(place).toContain('noteHandedOn(h.t, h.to)')
+    expect(place).toContain('holdHandedAnswers(h.fromId, h.t.id, h.quoted, h.to)')
     expect(callersOf('holdHandedAnswers').sort()).toEqual(['src/core/org/thread-handoff-run.ts', 'src/core/org/threads-store.ts'])
     // Never over a judged answer, by handOffHold's own rule.
     const handed = code(read('src/core/org/thread-handed-on.ts'))
     const held = handed.slice(at(handed, 'export function heldAfterHandOff(', 'heldAfterHandOff'))
     expect(held).toMatch(/a\.judged \|\| isInterim\(m\) \|\| !holdsHandOff\(t, m, a, to\)/)
+  })
+
+  /**
+   * Review 2026-12-04, S3: a direct moveThread call moves a thread too, past runMove and handOne. Every
+   * one in src, by its function, is classed: a node's own thread_move hands his thread on by hand, so a
+   * reply of that turn filed under his waiting message is holding words, and it goes through the one
+   * place first; the others are no hand-off of a turn. A new caller fails until it is listed.
+   */
+  it('every direct moveThread caller is classed, and a node\'s own move by hand holds first, through the one place', () => {
+    const MOVE_THREAD: Record<string, string> = {
+      'src/core/org/thread-follow.ts runMove': 'the follow rule and the named path (their callers are the MOVES above)',
+      'src/core/org/thread-follow.ts moveThreadTo': 'thread_move: by a node, a hand-off by hand (holds first); by him, his own move (nothing of the node\'s is held)',
+      'src/core/org/thread-one-id-view.ts healLeftover': 'a leftover copy healed to where the thread already went: the move was decided before',
+      'src/core/topics/topic-host.ts rehostThread': 'a topic\'s host changed: no turn of a node handed it on',
+    }
+    const found = new Set<string>()
+    const walk = (dir: string): void => {
+      for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`
+        if (e.isDirectory()) { walk(rel); continue }
+        if (!e.name.endsWith('.ts') || rel === 'src/core/org/threads-store.ts') continue
+        const src = code(read(rel))
+        for (const m of src.matchAll(/\bmoveThread\(/g)) {
+          const fns = [...src.slice(0, m.index).matchAll(/\n\s*(?:export )?(?:async )?function (\w+)[(<]/g)]
+          found.add(`${rel} ${fns.length ? fns[fns.length - 1]![1] : '<top>'}`)
+        }
+      }
+    }
+    walk('src')
+    expect([...found].sort()).toEqual(Object.keys(MOVE_THREAD).sort())
+    const follow = code(read('src/core/org/thread-follow.ts'))
+    const byHand = follow.slice(at(follow, 'export async function moveThreadTo(', 'moveThreadTo'), at(follow, 'const DEBOUNCE_MS', 'after moveThreadTo'))
+    expect(byHand).toMatch(/if \(input\.by === `task:\$\{from\.id\}` && held\) await \(await import\('\.\/thread-handoff-run\.js'\)\)\.holdForHandOff\(\{ fromId: from\.id, t: held, to: \[to\.id\] \}\);/)
+    expect(at(byHand, 'holdForHandOff(', 'the hold')).toBeLessThan(at(byHand, 'moveThread({', 'the move'))
+    expect(callersOf('holdForHandOff').sort()).toEqual(['src/core/org/thread-follow.ts', 'src/core/org/thread-handoff-run.ts'])
   })
 
   it('the guess runs only when no thread was named, lists the task on one thread, and never moves one or lists a node', () => {

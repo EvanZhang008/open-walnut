@@ -100,6 +100,8 @@ describe('each way the check can end: the threads it judged', () => {
     { name: 'no model (background AI off: every test run, or the user\'s setting)', set: () => setAnsweredJudgeOverride(null), judged: 'none' },
     { name: 'the list call fails', set: () => setAnsweredJudgeOverride(async () => { throw new Error('model down') }), judged: 'none' },
     { name: 'the list call says nothing readable', set: () => setAnsweredJudgeOverride(async () => 'I think the reply is about the mill.'), judged: 'none' },
+    // Review 2026-12-04, nit: a number past the list is a malformed verdict, not NONE for every question.
+    { name: 'the list call names a number past the list', set: () => setAnsweredJudgeOverride(async () => 'ANSWERED: 5'), judged: 'none' },
     { name: 'the list call names none', set: () => setAnsweredJudgeOverride(async () => 'NONE'), judged: 'thread' },
     { name: 'named, the second read says NO', set: () => setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => '"-" => NO'), judged: 'thread' },
     { name: 'named, the second read confirms: answered', set: () => setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => '"opens at ten on Sundays" => YES'), judged: 'thread', marked: 1 },
@@ -266,6 +268,6 @@ describe('every return of the check is classed (from the source)', () => {
     // judgedOn keeps the verdict by thread and by message, in one place.
     expect(src.slice(src.indexOf('function judgedOn('), src.indexOf('async function checkOnce('))).toMatch(/v\.read\.push\(c\.thread\.id\); v\.messages\.push\(\.\.\.shownIds\(c\)\);/)
     // No verdict line is no verdict: the list call says whether it read one.
-    expect(src.slice(src.indexOf('async function judge('), src.indexOf('async function confirmNamed('))).toMatch(/read: named !== null/)
+    expect(src.slice(src.indexOf('async function judge('), src.indexOf('async function confirmNamed('))).toMatch(/read: readAnsweredVerdict\(text, cands\.length\) !== null/)
   })
 })

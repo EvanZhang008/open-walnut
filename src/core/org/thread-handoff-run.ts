@@ -103,12 +103,14 @@ export interface HandOneContext {
  * his answer (thread-handed-on.ts; 2026-12-03): noted for a reply still to be filed (noteHandedOn,
  * which the filing door reads), and held now for a reply already filed under a message a quoted
  * hand-off quoted (heldAfterHandOff: its turn's reply was read before the settle decided). Every
- * hand-off that hands a thread on goes through it (handOne; guard: thread-handoff-paths-guard.test.ts).
+ * hand-off that hands a thread on goes through it: handOne, and a node's own thread_move
+ * (thread-follow.ts moveThreadTo; guard: thread-handoff-paths-guard.test.ts). `fromId`: the node
+ * handing `t` on, `to`: the tasks or node it goes to.
  */
-async function holdForHandOff(c: HandOneContext, t: OrgThread): Promise<void> {
+export async function holdForHandOff(h: { fromId: string; t: OrgThread; to: readonly string[]; quoted?: readonly string[] }): Promise<void> {
   const { noteHandedOn } = await import('./thread-handed-on.js');
-  noteHandedOn(t, [c.target.id]);
-  if (c.quoted?.length) await (await import('./threads-store.js')).holdHandedAnswers(c.from.id, t.id, c.quoted, [c.target.id]).catch(() => false);
+  noteHandedOn(h.t, h.to);
+  if (h.quoted?.length) await (await import('./threads-store.js')).holdHandedAnswers(h.fromId, h.t.id, h.quoted, h.to).catch(() => false);
 }
 
 /**
@@ -121,7 +123,7 @@ export async function handOne(c: HandOneContext, t: OrgThread, out: HandOffResul
   const { from, target, p, to, writer } = c;
   const store = await import('./threads-store.js');
   // Before any move: the copy the target gets carries the replies held as this hand-off's words.
-  await holdForHandOff(c, t);
+  await holdForHandOff({ fromId: c.from.id, t, to: [c.target.id], quoted: c.quoted });
   const why = `${orgDisplayTitle(from as Task)} handed it to ${q(target.title)}`;
   const tellFrom = c.tellFrom === true;
   // threads_one_id: a thread named for a task of the caller's own team that keeps Threads goes to that task, same id.
