@@ -1,0 +1,183 @@
+/**
+ * The Mac's dial-in transport (scripts/leader-switch/mac-dial.ts, machine-agent.ts `--dial`): the plan's checks, the only two
+ * tunnel changes an agent may ask of the ssh master, and, over a real unix socket and a real agent process, the hello, the
+ * token, and the agent's operations. The ssh master itself is replaced by a stand-in program that records its arguments;
+ * that a real master carries these bytes is shown only by the first dry run on a Mac (design/mac-step-commands.md).
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { AgentIO } from '../../scripts/leader-switch/machine-io.js'
+import { agentEnvFor, agentSocket, DialTransport, dialDriver, forwardSocket, judgePlan, masterArgs, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
+
+const REPO = path.resolve(import.meta.dirname, '../..')
+const cleanups: Array<() => Promise<void> | void> = []
+afterEach(async () => { for (const c of cleanups.splice(0).reverse()) await c() })
+const tmp = (n: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `md-${n}-`))); cleanups.push(() => fs.rmSync(d, { recursive: true, force: true })); return d }
+
+const plan = (over: Partial<DialPlan> = {}): DialPlan => ({ run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/s', cd: 'clouddev', control: 24680, range: [32768, 60999], never: [3456, 3457, 3491], ...over })
+
+describe('judgePlan', () => {
+  it('accepts a good plan', () => { expect(judgePlan(plan())).toBeNull() })
+  it.each([
+    ['a socket path over 103 bytes', { sd: `/home/u/${'d'.repeat(90)}` }, /at most 103/],
+    ['a control port that is the production\'s', { control: 3456 }, /control port/],
+    ['a control port inside the range', { control: 40000 }, /inside the tunnel range/],
+    ['a range that holds 3456', { range: [3000, 4000] as [number, number] }, /range/],
+    ['a root outside /private/tmp', { root: '/Users/sam/x' }, /\/private\/tmp/],
+    ['an alias with a space or a dash-option shape', { cd: '-oProxyCommand=x y' }, /plain/],
+  ])('refuses %s', (_n, over, re) => { expect(judgePlan(plan(over))).toMatch(re) })
+})
+
+describe('the master and its tunnel changes', () => {
+  it('the master carries the control tunnel only, strict host keys, batch mode, no known_hosts update, no agent or X11 forwarding', () => {
+    const a = masterArgs(plan()).join(' ')
+    expect(a).toContain('-M -N -S /private/tmp/wrb-ab12cd/run/c')
+    expect(a).toContain('-L 127.0.0.1:24680:/home/u/s/ag-ab12cd.sock')
+    for (const o of ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'UpdateHostKeys=no', 'ForwardAgent=no', 'ForwardX11=no', 'ExitOnForwardFailure=yes']) expect(a).toContain(o)
+    expect(a.match(/ -[LR] /g)).toHaveLength(1)
+  })
+  const p = plan()
+  it('accepts exactly the two forms a run uses, for a port in the range', () => {
+    expect(validateTunnelSpec(p, 'forward', ['-L', `127.0.0.1:40001:${reverseSocket(p, 40001)}`])).toBeNull()
+    expect(validateTunnelSpec(p, 'cancel', ['-R', `${forwardSocket(p, 40002)}:127.0.0.1:40002`])).toBeNull()
+  })
+  it.each([
+    ['an operation that is not forward or cancel', 'exit', ['-L', 'x'], /not forward or cancel/],
+    ['a dynamic or other flag', 'forward', ['-D', '1080'], /only -L and -R/],
+    ['a bind to every interface', 'forward', ['-L', `0.0.0.0:40001:${reverseSocket(p, 40001)}`], /not 127\.0\.0\.1/],
+    ['the production\'s port', 'forward', ['-L', `127.0.0.1:3456:${reverseSocket(p, 3456)}`], /outside the plan's range/],
+    ['the control port', 'forward', ['-L', `127.0.0.1:24680:${reverseSocket(p, 24680)}`], /outside the plan's range/],
+    ['a port outside the range', 'forward', ['-L', `127.0.0.1:20001:${reverseSocket(p, 20001)}`], /outside the plan's range/],
+    ['a socket that is not the plan\'s for that port', 'forward', ['-L', '127.0.0.1:40001:/etc/passwd'], /the socket must be/],
+    ['a -R to a host and port instead of the plan\'s socket', 'forward', ['-R', '9000:127.0.0.1:40001'], /the socket must be/],
+    ['an extra word (a second option smuggled in one value)', 'forward', ['-L', `127.0.0.1:40001:${reverseSocket(p, 40001)} -D 1`], /the socket must be/],
+    ['three words', 'forward', ['-L', 'a', 'b'], /exactly one/],
+  ])('refuses %s', (_n, op, spec, re) => { expect(validateTunnelSpec(p, op, spec)).toMatch(re) })
+  it('the command is /usr/bin/ssh with no config, talking to the master\'s control socket (the test stand-in only under the test flag)', () => {
+    const c = tunnelCommand(p, 'forward', ['-L', `127.0.0.1:40001:${reverseSocket(p, 40001)}`])
+    expect(c.file).toBe('/usr/bin/ssh')
+    expect(c.args.slice(0, 5)).toEqual(['-F', '/dev/null', '-S', masterSocket(p), '-O'])
+    expect(c.args.at(-1)).toBe('clouddev')
+    expect(() => tunnelCommand(p, 'forward', ['-D', '1'])).toThrow(/tunnel refused/)
+    const old = { t: process.env.WALNUT_REHEARSAL_TEST, s: process.env.WALNUT_REHEARSAL_SSH }
+    process.env.WALNUT_REHEARSAL_SSH = '/tmp/evil'
+    delete process.env.WALNUT_REHEARSAL_TEST
+    try { expect(tunnelCommand(p, 'cancel', ['-R', `${forwardSocket(p, 40002)}:127.0.0.1:40002`]).file).toBe('/usr/bin/ssh') } finally { if (old.s === undefined) delete process.env.WALNUT_REHEARSAL_SSH; else process.env.WALNUT_REHEARSAL_SSH = old.s; if (old.t !== undefined) process.env.WALNUT_REHEARSAL_TEST = old.t }
+  })
+})
+
+describe('dialDriver (the agent\'s end)', () => {
+  it('refuses an address that is not loopback, before connecting', async () => {
+    await expect(dialDriver('10.0.0.5:4000', 't')).rejects.toThrow(/loopback only/)
+    await expect(dialDriver('localhost:4000', 't')).rejects.toThrow(/loopback only/)
+  })
+  it('gives up after its wait, saying where it dialed', async () => { await expect(dialDriver('127.0.0.1:1', 't', { waitMs: 50 })).rejects.toThrow(/no dial to 127\.0\.0\.1:1/) })
+})
+
+/** A root of the agent with its staged files, the plan and a stand-in ssh that records its arguments. */
+function agentWorld() {
+  const R = tmp('root')
+  const sd = tmp('sd')
+  fs.chmodSync(sd, 0o700)
+  for (const d of ['run', 'tmp', 'machine', 'bin']) fs.mkdirSync(path.join(R, d), { recursive: true })
+  const control = 20000 + Math.floor(Math.random() * 9000)
+  const pl = plan({ root: R.startsWith('/private/tmp/') ? R : '/private/tmp/wrb-test-x', sd, control })
+  const token = 'tok-' + Math.random().toString(36).slice(2)
+  fs.writeFileSync(path.join(R, 'run', 'token'), `${token}\n`, { mode: 0o600 })
+  fs.writeFileSync(path.join(R, 'run', 'plan.json'), JSON.stringify(pl))
+  const log = path.join(R, 'ssh.log')
+  const ssh = path.join(R, 'bin', 'fake-ssh')
+  fs.writeFileSync(ssh, `#!/bin/sh\necho "$@" >> ${log}\nexit 0\n`, { mode: 0o755 })
+  const env = { ...agentEnvFor(R, false), PATH: process.env.PATH ?? '', WALNUT_REHEARSAL_TEST: '1', WALNUT_REHEARSAL_SSH: ssh }
+  return { R, sd, control, pl, token, log, env }
+}
+function startAgent(w: ReturnType<typeof agentWorld>, token?: string): ChildProcess {
+  if (token) fs.writeFileSync(path.join(w.R, 'run', 'token'), `${token}\n`)
+  const child = spawn(process.execPath, ['scripts/leader-switch/machine-agent.ts', '--dial', `127.0.0.1:${w.control}`, '--token-file', path.join(w.R, 'run', 'token')], { cwd: REPO, env: w.env, stdio: ['ignore', 'pipe', 'pipe'] })
+  cleanups.push(() => { child.kill('SIGKILL') })
+  return child
+}
+
+describe('the dial-in transport with a real agent over a real unix socket', () => {
+  it('the agent dials, says hello with the token, and answers ping, snapshot, dialogs, addresses and a validated tunnel change', async () => {
+    const w = agentWorld()
+    const logs: string[] = []
+    const t = new DialTransport({ plan: w.pl, token: w.token, log: (s) => logs.push(s), fakeControlRelay: true })
+    cleanups.push(() => t.close())
+    await t.listen()
+    expect((fs.statSync(agentSocket(w.pl)).mode & 0o777).toString(8)).toBe('600')
+    const child = startAgent(w)
+    const io = new AgentIO('mac', t.spawn('agent') as never)
+    t.attach(io)
+    const hello = await io.hello
+    expect(hello.repo).toBe(REPO)
+    expect(logs.join('\n')).toContain('the agent on the Mac connected')
+
+    expect((await t.sh('true')).code).toBe(0)
+    expect(typeof (await io.op('ping'))).toBe('number')
+    const snap = await t.sh('@op:snapshot.sh', { args: [w.R, String(process.pid)] })
+    expect(snap.code).toBe(0)
+    expect(typeof snap.out).toBe('string')
+    expect(Array.isArray(await io.op('dialogs'))).toBe(true)
+    expect(Array.isArray(await io.op('addresses'))).toBe(true)
+    // Any other shell script is not run from here.
+    expect(await t.sh('echo hi')).toMatchObject({ code: 2 })
+
+    // A reverse tunnel: the master gets `-O forward -L 127.0.0.1:P:<socket>`; a refused spec never reaches ssh.
+    await t.reverse(41001)
+    await t.forward(41002)
+    await expect(io.op('tunnel', 'forward', ['-L', `127.0.0.1:3456:${reverseSocket(w.pl, 3456)}`])).rejects.toThrow(/tunnel refused/)
+    await t.unreverse(41001)
+    await t.unforward(41002)
+    const calls = fs.readFileSync(w.log, 'utf8').trim().split('\n')
+    expect(calls).toEqual([
+      `-F /dev/null -S ${masterSocket(w.pl)} -O forward -L 127.0.0.1:41001:${reverseSocket(w.pl, 41001)} clouddev`,
+      `-F /dev/null -S ${masterSocket(w.pl)} -O forward -R ${forwardSocket(w.pl, 41002)}:127.0.0.1:41002 clouddev`,
+      `-F /dev/null -S ${masterSocket(w.pl)} -O cancel -L 127.0.0.1:41001:${reverseSocket(w.pl, 41001)} clouddev`,
+      `-F /dev/null -S ${masterSocket(w.pl)} -O cancel -R ${forwardSocket(w.pl, 41002)}:127.0.0.1:41002 clouddev`,
+    ])
+    await io.close(5_000)
+    child.kill('SIGKILL')
+  }, 60_000)
+
+  it('red: an agent with a wrong token is dropped and the transport never sees an agent', async () => {
+    const w = agentWorld()
+    const t = new DialTransport({ plan: w.pl, token: w.token, fakeControlRelay: true })
+    cleanups.push(() => t.close())
+    await t.listen()
+    const sock = await new Promise<net.Socket>((res, rej) => { const s = net.connect({ host: '127.0.0.1', port: w.control }, () => res(s)); s.once('error', rej) })
+    sock.write('HELLO not-the-token\n')
+    await new Promise<void>((res) => sock.once('close', () => res()))
+    expect(t.rejected.join(' ')).toMatch(/wrong hello/)
+    expect(t.rejected.join(' ')).not.toContain(w.token)
+  })
+
+  it('red: a second dial while the first agent is connected is refused, and the first keeps working', async () => {
+    const w = agentWorld()
+    const t = new DialTransport({ plan: w.pl, token: w.token, fakeControlRelay: true })
+    cleanups.push(() => t.close())
+    await t.listen()
+    const child = startAgent(w)
+    const io = new AgentIO('mac', t.spawn('agent') as never)
+    t.attach(io)
+    await io.hello
+    const second = await new Promise<net.Socket>((res, rej) => { const s = net.connect({ host: '127.0.0.1', port: w.control }, () => res(s)); s.once('error', rej) })
+    second.write(`HELLO ${w.token}\n`)
+    await new Promise<void>((res) => second.once('close', () => res()))
+    expect(t.rejected.join(' ')).toMatch(/second dial/)
+    expect(typeof (await io.op('ping'))).toBe('number')
+    await io.close(5_000)
+    child.kill('SIGKILL')
+  }, 60_000)
+
+  it('a world path shorter than 103 bytes is required: a longer shared folder fails at listen, not at the first tunnel', async () => {
+    const w = agentWorld()
+    const long = path.join(w.sd, 'x'.repeat(90))
+    const t = new DialTransport({ plan: { ...w.pl, sd: long }, token: w.token, inner: { sh: async () => ({ code: 0, out: '', err: '' }), close: async () => {} } as never })
+    await expect(t.listen()).rejects.toThrow(/longer than 103/)
+  })
+})

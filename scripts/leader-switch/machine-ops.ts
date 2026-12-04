@@ -17,6 +17,9 @@ import { execFile, spawn } from 'node:child_process'
 import type { MachinePlace } from '../../src/core/leader/switch/settings.js'
 import { FAULT_OPS, tcpListeners } from './machine-ops-faults.js'
 import { launcherOps } from './launcher-ops.js'
+import { darwinProvider, listenersUnderRoot, platformProvider, startKeyOf, underRoot } from './mac-proc.js'
+import { dialogShaped, kindOf, snapshotFromRows } from './mac-judge.js'
+import { tunnelCommand, type DialPlan, type TunnelOp } from './mac-dial.js'
 
 /** This repo's root on the machine the operation runs on (its own checkout, or B's staged code). */
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -30,8 +33,9 @@ let nextHandle = 1
 function keep(prefix: string, k: Kept): string { const handle = `${prefix}-${nextHandle++}`; kept.set(handle, k); return handle }
 async function stopKept(handle: string): Promise<void> { const k = kept.get(handle); kept.delete(handle); await k?.stop() }
 
-/** A process's start in clock ticks since boot (/proc/<pid>/stat field 22), or null (gone, or no /proc). */
+/** A process's start key (Linux: the start tick since boot, /proc/<pid>/stat field 22; macOS: its start second from ps), or null (gone, unreadable). */
 export function startTick(pid: number): number | null {
+  if (process.platform === 'darwin') return startKeyOf(pid, darwinProvider())
   try {
     const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
     const t = Number(s.slice(s.lastIndexOf(')') + 2).split(' ')[19])
@@ -58,6 +62,7 @@ const alive = (pid: number): boolean => { if (!Number.isInteger(pid) || pid <= 1
 const agentRoot = (() => { const r = process.env.WALNUT_REHEARSAL_ROOT; if (!r) return null; try { return fs.realpathSync(r) } catch { return path.resolve(r) } })()
 const underAgentRoot = (pid: number): boolean => {
   if (!agentRoot) return true
+  if (process.platform === 'darwin') return underRoot(pid, agentRoot, darwinProvider())
   for (const f of ['cwd', 'exe']) { try { const t = fs.readlinkSync(`/proc/${pid}/${f}`); if (t === agentRoot || t.startsWith(agentRoot + '/')) return true } catch { /* gone or not ours */ } }
   return false
 }
@@ -381,6 +386,7 @@ export const OPS = {
    * rehearsal's processes open on this machine's network. Linux only (elsewhere none).
    */
   listenersUnder: (root: string): Array<{ pid: number; addr: string; cmd: string }> => {
+    if (process.platform === 'darwin') return listenersUnderRoot((() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })(), darwinProvider())
     if (process.platform !== 'linux') return []
     // The resolved root: /proc gives a process's cwd and program resolved.
     const r = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()
@@ -405,6 +411,35 @@ export const OPS = {
   },
   /** This machine's clock (ms). */
   now: (): number => Date.now(),
+  /** An answer at once: the round trip of the dialed-in agent (real/mac: the one thing `true` was over ssh). */
+  ping: (): number => Date.now(),
+  /**
+   * This account's Walnut-shaped processes that are not the rehearsal's (real/snapshot.sh's twin, from `ps` and `lsof` or
+   * /proc), one line each: what a change of the machine's production is judged on (production-watch.ts).
+   */
+  snapshot: (root: string, also: string[] = []): string => {
+    const provider = platformProvider()
+    const rows = provider.list()
+    const uid = process.getuid?.() ?? -1
+    const resolved = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()
+    const cand = rows.filter((r) => r.uid === uid && kindOf(r.cmd.slice(0, 300)))
+    return snapshotFromRows(rows, { uid, selfPid: process.pid, root: resolved, also, paths: provider.paths(cand.map((r) => r.pid)) })
+  },
+  /** Processes that show a dialog or make sound (mac-judge.ts DIALOG_PROGRAMS): the run stops when one is new. */
+  dialogs: () => dialogShaped(platformProvider().list()),
+  /** This machine's addresses other than loopback (the NAT evidence: this computer's dials to them). */
+  addresses: async (): Promise<string[]> => (await import('./isolation.js')).nonLoopbackAddresses(),
+  /**
+   * One change of the master's tunnels (dial mode, machine-agent.ts): `ssh -S <root>/run/c -O forward|cancel <spec>`, only a
+   * spec the staged plan names (mac-dial.ts validateTunnelSpec), no ssh config read, nothing but the master's control socket.
+   */
+  tunnel: async (op: TunnelOp, spec: string[]): Promise<{ ok: boolean; why: string }> => {
+    const root = process.env.WALNUT_REHEARSAL_ROOT
+    if (!root) throw new Error('tunnel: only an agent of a rehearsal root runs it')
+    const plan = JSON.parse(fs.readFileSync(path.join(root, 'run', 'plan.json'), 'utf8')) as DialPlan
+    const c = tunnelCommand(plan, op, spec)
+    return await new Promise((resolve) => execFile(c.file, c.args, { timeout: 15_000 }, (err, _out, stderr) => resolve(err ? { ok: false, why: (stderr || err.message).trim().slice(0, 300) } : { ok: true, why: '' })))
+  },
   /** This machine's wall clock (Date.now's) at its next millisecond edge: a reading true to a few microseconds (clocks.ts). */
   wallEdge: (): number => wallAtEdge(),
   // ---- processes ----
@@ -550,7 +585,7 @@ export const OPS = {
    * connect to each port its processes listen on, and on 127.0.0.1 a connect to each port that must have no listener.
    * Reads and connects only; every connect goes to this machine itself.
    */
-  probeIsolation: async (o: { listening: number[]; loopbackPorts: number[]; timeoutMs?: number }) => (await import('./isolation.js')).probeIsolation(o),
+  probeIsolation: async (o: { listening: number[]; loopbackPorts: number[]; timeoutMs?: number; addresses?: string[]; inspect?: string[] }) => (await import('./isolation.js')).probeIsolation(o),
   /** One connect to 127.0.0.1:`port` on THIS machine (isolation.ts tryConnect): whether the way to it is up. */
   connects: async (port: number, timeoutMs?: number) => (await import('./isolation.js')).tryConnect('127.0.0.1', port, timeoutMs),
   /** Stop every kept process (the agent's end). */

@@ -2451,6 +2451,50 @@ rehearsal, a shorter work dir or root): rehearsal (b)'s daemon dir is `<root>/ma
 a root of 29 bytes (`/local/home/<user>/b2b-real` for an 8-letter user) a socket path of 79 bytes. The ssh control socket of rehearsal (b) has its own limit:
 `real/ssh-master.sh` takes one of at most 90 bytes (ssh adds 17 while it makes it, and Linux takes 107).
 
+#### The Mac itself: the Mac dials out
+
+A real Mac is behind a NAT, so this computer cannot dial it: `--real-dial mac` runs the same `mac-shaped` scenario with B on
+the Mac, and the Mac opens every connection. `--real-dial-fake <dir>` runs the identical code with B on this computer (a
+local agent that dials a loopback port), which is what the tests and the fake run in `tests/scripts/mac-dial.test.ts` use.
+Everything of it is in `scripts/leader-switch/mac-*.ts` and `scripts/leader-switch/real/mac/`; the person's steps and the
+exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-stage.ts` writes the same list as `sheet.md`.
+
+- **One ssh connection, opened by the Mac** (`mac-dial.ts`). Its master starts with one tunnel, `-L 127.0.0.1:<control>` to a
+  unix socket this computer listens on. The agent on the Mac (`machine-agent.ts --dial 127.0.0.1:<control> --token-file`)
+  connects to it, says `HELLO <token>`, and from then on that socket is the agent's stdin and stdout. A wrong token or a
+  second dial is dropped. Every other tunnel, the five B dials (`-L`) and the ones A dials (`-R`), is added later by the
+  agent's `tunnel` operation, which runs `ssh -O forward|cancel` on the master's control socket only, for one of two forms
+  and a port in the plan's range (`validateTunnelSpec`); the proxies and fronts take ephemeral ports, so the five are not
+  known before the world is built.
+- **Not the Mac's production.** The processes of the run are started under `sandbox-exec` with a profile that denies the
+  account's data folders (`~/.open-walnut`, `~/.claude`, `~/.ssh`, Keychains, LaunchAgents), the programs that make sound or
+  ask for a Keychain or an administrator, every non-loopback address, and ports 3456, 3457 and 3491. `prepare.sh` proves it
+  on decoys (a decoy folder, port and program) before anything starts; if the self test fails the run does not start.
+- **Gate** (`gate.sh`, `mac-judge.ts judgeMacGate`): refuse (not an Apple silicon Mac, a hold file, 22:00 to 08:00 local, under
+  9 GiB of disk, no Command Line Tools, an unknown ssh host key) or wait (load, memory pressure, another test or build
+  running, a Playwright lease, a simulator lock). A wait is never a refusal and never takes another run's place; the run
+  ends with exit 5 and starts again after the wait.
+- **VOID and ABORT.** A change of the Mac's production processes that has the shape of a deploy (a file named by
+  `--real-production-update`: the server, daemon and walnut-net replaced, with the deploy's own helpers) is VOID: the run is
+  cleaned up, waits for the new processes to stay the same, and starts again, at most 2 times (`--real-void-ledger`). Any
+  other change is ABORT: no rerun, the lead is told first. A session CLI of the person's own work is logged, never a change.
+- **Only three things need the person**: say go, tap Allow once on the host_exec grant, and sign in himself if his login has
+  expired. Any other prompt or dialog (`judgeHostExecAnswer`: `may_prompt`, `makes_sound`, `foreground_input`, a screen in
+  use, a 403 other than `exec_grant_required`, and any new SecurityAgent, osascript, say, afplay, security or "Install Command
+  Line Developer Tools" process, read every 10 s) stops the run, cleans up and reports. `allow_prompts` is never passed and
+  nothing is retried.
+- **The Mac's addresses stay out of the repository.** `nat.txt` (the connects made to the Mac's own addresses) and the
+  evidence folder are written in the task's directory, never in a git work tree (`evidenceInRepo` refuses one);
+  `.gitignore` names `nat.txt` and `mac-rehearsal/`, and a test over `git ls-files` fails if either, a file named like an
+  address, or an evidence file with a non-loopback address is tracked.
+- **Cleanup** is by recorded pid with the start key checked before and after (`real/mac/cleanup.ts`; no `pkill`, no
+  `killall`, no `timeout`), then the root is removed, and the operator reads `preflight.txt`, `post.txt`, `cleanup.txt`,
+  `written-since.txt` and the rest with `judge-evidence.ts`, which prints PASS, FAIL or VOID.
+
+What only a real Mac shows, and the first read-only dry run (S1) is for: the exact `ps -o lstart=` and `lsof -F` text of that
+macOS, that `sandbox-exec` applies the profile as written, the Keychain and Local Network prompts that do not come, `ssh -O
+forward` over a real master, and what the machine's own load and test queue look like.
+
 ## Witnesses on other machines
 
 A witness entry is `{ id, dir }` (a directory on this computer) or a witness kept by a machine,

@@ -1,0 +1,302 @@
+/**
+ * What rehearsal (b) judges about a real Mac, as pure functions over text the Mac printed (fed saved output in
+ * tests/scripts/mac-judge.test.ts; the scripts that print it are real/mac/*.sh):
+ *
+ *   parseGate / judgeMacGate      the read-only gate before anything is made there: limits, hold files, the night, the
+ *                                 machine's own load and test queue (go, WAIT, or refuse)
+ *   snapshotFromRows              the production snapshot (production-watch.ts format) from `ps` rows
+ *   dialogShaped / newDialogs     a process that shows a dialog or makes sound, new since the gate
+ *   parseDeployShape / judgeDeploy / productionVerdict
+ *                                 a production deploy of the Mac (its server and daemon replaced) is a known shape:
+ *                                 the run is VOID (cleanup first, rerun), anything else that changed is an ABORT
+ *   judgeHostExecAnswer           what a host_exec answer means to the operator: only Allow is a person's, the rest stops
+ *   ledger                        at most two voids in a row, then the lead is told
+ */
+import { classifyProcs, compareSnapshots, parseSnapshot } from './production-watch.js'
+import { isUnder, parseLsofListen, parsePs, type ProcRow } from './mac-proc.js'
+
+const GIB = 1024 ** 3
+
+// ---------------------------------------------------------------- the gate
+
+/** `@@ name` sections of real/mac/gate.sh's output. */
+export function parseSections(raw: string): Map<string, string> {
+  const out = new Map<string, string>()
+  let cur: string | null = null
+  let buf: string[] = []
+  const flush = () => { if (cur !== null) out.set(cur, buf.join('\n').trim()) }
+  for (const l of raw.split('\n')) {
+    const m = /^@@ (\S+)\s*$/.exec(l)
+    if (m) { flush(); cur = m[1]!; buf = [] } else if (cur !== null) buf.push(l)
+  }
+  flush()
+  return out
+}
+
+export interface GateFacts {
+  os: string; arch: string; ncpu: number; load1: number; memAvailBytes: number; pressure: number; idlePct: number | null
+  diskAvailBytes: number; holdFile: string | null; nightFile: boolean; hour: number; cltPath: string | null
+  tools: Record<string, boolean>; hostKeyKnown: boolean; sshAgentKeys: number
+  home: string; user: string; uid: number; rootExists: boolean; nowMs: number
+  listeners: Array<{ pid: number; addr: string }>; rows: ProcRow[]; comm: Array<{ pid: number; name: string }>
+  launchctl: string; launchAgents: string; pwLease: string[]; simLock: string; ssh: Record<string, string>
+}
+
+const num = (s: string | undefined, d = NaN) => { const n = Number((s ?? '').trim()); return Number.isFinite(n) ? n : d }
+
+export function parseGate(raw: string): GateFacts {
+  const s = parseSections(raw)
+  const g = (k: string) => s.get(k) ?? ''
+  const pageSize = num(/page size of (\d+) bytes/.exec(g('vm_stat'))?.[1], 16384)
+  const pages = (k: string) => num(new RegExp(`^Pages ${k}:\\s+(\\d+)`, 'm').exec(g('vm_stat'))?.[1], 0)
+  const df = g('df').split('\n')[1]?.trim().split(/\s+/) ?? []
+  const idle = /([\d.]+)% idle/.exec(g('cpu'))?.[1]
+  const [os, arch] = g('uname').split(/\s+/)
+  const tools: Record<string, boolean> = {}
+  for (const l of g('tools').split('\n')) { const m = /^(\S+)=(yes|no)$/.exec(l.trim()); if (m) tools[m[1]!] = m[2] === 'yes' }
+  const ssh: Record<string, string> = {}
+  for (const l of g('ssh').split('\n')) { const i = l.indexOf(' '); if (i > 0) ssh[l.slice(0, i)] = l.slice(i + 1).trim() }
+  return {
+    os: os ?? '', arch: arch ?? '', ncpu: num(g('ncpu')), load1: num(/\{\s*([\d.]+)/.exec(g('loadavg'))?.[1]),
+    memAvailBytes: (pages('free') + pages('inactive') + pages('speculative')) * pageSize,
+    pressure: num(g('pressure'), 1), idlePct: idle === undefined ? null : Number(idle), diskAvailBytes: num(df[3]) * 1024,
+    holdFile: g('hold').startsWith('yes') ? g('hold').split('\n').slice(1).join(' ').trim() : null, nightFile: g('night').startsWith('yes'), hour: num(g('hour'), 12),
+    cltPath: /^\//.test(g('clt')) ? g('clt') : null, tools, hostKeyKnown: num(g('hostkey'), 0) > 0, sshAgentKeys: num(g('sshagent'), 0),
+    home: g('home').split('\n')[0]!.trim(), user: g('user').trim(), uid: num(g('uid')), rootExists: g('root_exists').startsWith('yes'), nowMs: num(g('now_ms')),
+    listeners: parseListeners(g('listeners')), rows: parsePsRows(g('ps')), comm: g('comm').split('\n').flatMap((l) => { const m = /^\s*(\d+)\s+(.+)$/.exec(l); return m ? [{ pid: Number(m[1]), name: m[2]!.trim() }] : [] }),
+    launchctl: g('launchctl'), launchAgents: g('launchagents'),
+    pwLease: g('pwlease').split('\n').map((l) => l.trim()).filter(Boolean), simLock: g('simlock').trim(), ssh,
+  }
+}
+
+const parseListeners = parseLsofListen
+const parsePsRows = parsePs
+
+/** Processes that are somebody's own test run or build on a Mac (the iOS line runs on Evan's Mac every day): the rehearsal waits for them. */
+const BUSY_RE = /\b(xcodebuild|maestro|vitest|swift-build|swiftc|run-ui-tests|ios-fleet-test)\b|simctl (boot|install|launch|spawn)|playwright (test|install)|bun (run )?test|walnut-pw|--ephemeral/
+
+export interface GateVerdict { verdict: 'go' | 'wait' | 'refuse'; refuse: string[]; wait: string[]; notes: string[] }
+
+/** The limits of rehearsal (b) on a Mac: refused below them, WAIT while someone else's run or a busy machine is there. */
+export function judgeMacGate(f: GateFacts, o: { ownPids?: number[] } = {}): GateVerdict {
+  const refuse: string[] = []
+  const wait: string[] = []
+  const notes: string[] = []
+  const fmt = (b: number) => `${(b / GIB).toFixed(1)} GiB`
+  if (f.os !== 'Darwin') refuse.push(`this is ${f.os || 'not a Mac'}, not macOS`)
+  if (f.arch !== 'arm64') refuse.push(`the machine is ${f.arch || 'unknown'}; only arm64 is staged`)
+  if (f.rootExists) refuse.push('the root exists (an earlier run\'s?): clean it first')
+  if (f.holdFile !== null) refuse.push(`~/.config/walnut/hold exists${f.holdFile ? `: ${f.holdFile}` : ''}`)
+  if (f.nightFile && (f.hour >= 22 || f.hour < 8)) refuse.push(`~/.config/walnut/night-quiet exists and it is ${f.hour}:00 here (22:00 to 08:00)`)
+  if (!f.cltPath) refuse.push('the Command Line Tools are not installed (xcode-select -p fails): a git or python3 call would open an install dialog')
+  for (const t of ['codesign', 'sandbox-exec', 'ssh', 'tar', 'lsof', 'shasum', 'caffeinate']) if (f.tools[t] !== true) refuse.push(`${t} is not available`)
+  if (!f.hostKeyKnown) refuse.push('the ssh host key of the clouddev alias is not in known_hosts (nothing adds one)')
+  if (!Number.isFinite(f.memAvailBytes) || f.memAvailBytes < 3 * GIB) refuse.push(`${fmt(f.memAvailBytes)} of memory available, under 3 GiB`)
+  if (!Number.isFinite(f.diskAvailBytes) || f.diskAvailBytes < 9 * GIB) refuse.push(`${fmt(f.diskAvailBytes)} of disk free, under 9 GiB (3 x 3 GiB)`)
+  if (!Number.isFinite(f.ncpu) || !Number.isFinite(f.load1)) refuse.push('the load or the core count could not be read')
+  // Wait, not refuse: the machine is busy with its own work (the repo's gates: tests/setup/cpu-idle.ts, a load line of 2 per core, a backstop of 4).
+  if (Number.isFinite(f.ncpu) && Number.isFinite(f.load1) && f.load1 / f.ncpu > 4) wait.push(`load ${f.load1} on ${f.ncpu} cores is over 4 per core`)
+  if (f.idlePct !== null && f.idlePct < 20) wait.push(`${f.idlePct}% of the CPU is idle, under 20%`)
+  if (f.pressure >= 2) wait.push(`memory pressure level ${f.pressure} (warn or worse)`)
+  if (f.pwLease.length) wait.push(`a Playwright lease is held (${f.pwLease.slice(0, 2).join(', ')})`)
+  if (f.simLock) wait.push(`the iOS simulator lock is held (${f.simLock.split('\n')[0]!.slice(0, 80)})`)
+  const own = new Set(o.ownPids ?? [])
+  const busy = f.rows.filter((r) => !own.has(r.pid) && BUSY_RE.test(r.cmd)).slice(0, 4)
+  for (const r of busy) wait.push(`another run is going: pid ${r.pid} ${r.cmd.slice(0, 80)}`)
+  if (f.sshAgentKeys === 0) notes.push('no key in the ssh agent: the master relies on the config\'s own identity or a sign-in certificate of its own; BatchMode fails if neither works')
+  return { verdict: refuse.length ? 'refuse' : wait.length ? 'wait' : 'go', refuse, wait, notes }
+}
+
+/** The made-up ports that a listener of the Mac already holds (the run picks others), or any of the never ports. */
+export const NEVER_PORTS: readonly number[] = [3456, 3457, 3491]
+export function portsHeld(f: GateFacts, ports: number[]): number[] {
+  const held = new Set(f.listeners.map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))))
+  return ports.filter((p) => held.has(p) || NEVER_PORTS.includes(p))
+}
+
+// ---------------------------------------------------------------- snapshots and dialogs
+
+export const kindOf = (cmd: string): 'turn' | 'service' | null => (/claude|acp/.test(cmd) ? 'turn' : /walnut|daemon-linux-|daemon-darwin-/i.test(cmd) ? 'service' : null)
+
+/**
+ * real/snapshot.sh's output for these rows: this account's Walnut-shaped processes that are not the rehearsal's (under
+ * `root`, or `also`, by cwd or program), one line each: `<pid> <start> <parents or -> <program or -> <kind> <command>`.
+ */
+export function snapshotFromRows(rows: ProcRow[], o: { uid: number; selfPid: number; root?: string; also?: string[]; paths?: Map<number, { cwd?: string; exe?: string }> }): string {
+  const byPid = new Map(rows.map((r) => [r.pid, r]))
+  const skipRoots = [o.root, ...(o.also ?? [])].filter((x): x is string => !!x).map((x) => x.replace(/\/+$/, ''))
+  const lines: Array<{ pid: number; line: string }> = []
+  for (const r of rows) {
+    if (r.uid !== o.uid || r.pid === o.selfPid || r.ppid === o.selfPid) continue
+    const e = o.paths?.get(r.pid)
+    if (skipRoots.some((d) => isUnder(e?.cwd, d) || isUnder(e?.exe, d))) continue
+    const kind = kindOf(r.cmd.slice(0, 300))
+    if (!kind) continue
+    const chain: number[] = []
+    for (let a = r.ppid; a > 1 && byPid.has(a) && !chain.includes(a); a = byPid.get(a)!.ppid) chain.push(a)
+    if (!chain.length && r.ppid > 1) chain.push(r.ppid)
+    const prog = (e?.exe ?? r.cmd.split(' ')[0] ?? '').replace(/ /g, '?')
+    lines.push({ pid: r.pid, line: `${r.pid} ${r.start} ${chain.join(',') || '-'} ${prog || '-'} ${kind} ${r.cmd.replace(/\n/g, ' ').slice(0, 300)}` })
+  }
+  return lines.sort((a, b) => a.pid - b.pid).map((l) => l.line).join('\n') + (lines.length ? '\n' : '')
+}
+
+/** Programs that show a dialog or make sound, by the name of the program. A new one during the run stops it. */
+export const DIALOG_PROGRAMS: readonly string[] = ['SecurityAgent', 'authorizationhost', 'UserNotificationCenter', 'CoreServicesUIAgent', 'LocalAuthenticationRemoteService', 'osascript', 'say', 'afplay', 'security']
+const DIALOG_RE = new RegExp(`(^|/)(${DIALOG_PROGRAMS.join('|')})( |$)|Install Command Line Developer Tools`)
+
+export interface DialogProc { pid: number; start: number; what: string }
+export const dialogShaped = (rows: ProcRow[]): DialogProc[] => rows.filter((r) => DIALOG_RE.test(r.cmd)).map((r) => ({ pid: r.pid, start: r.start, what: r.cmd.slice(0, 120) }))
+/** The ones that were not there at the gate. */
+export function newDialogs(baseline: DialogProc[], now: DialogProc[]): DialogProc[] {
+  const was = new Set(baseline.map((d) => `${d.pid} ${d.start}`))
+  return now.filter((d) => !was.has(`${d.pid} ${d.start}`))
+}
+/** The dialogs the gate's comm list holds (name only: no start key there). */
+export const dialogNamesInComm = (comm: GateFacts['comm']): string[] => comm.filter((c) => DIALOG_RE.test(c.name)).map((c) => c.name)
+
+// ---------------------------------------------------------------- the Mac's production deploy
+
+/**
+ * The shape of a deploy of the Mac's production (a fact of that machine, so the patterns are in a file the lead gives:
+ * `--real-production-update <file>`, design/mac-production-update.txt). One `<kind> <glob>` a line (`#` starts a note):
+ *   replaces <glob>   a production program that may be replaced: each one running before is running again after (the
+ *                     server, the daemon, walnut-net), and the old process may be gone;
+ *   helper <glob> [word]  a program the deploy runs for a while (a shell, git, bun, a build); new only, with `word` in its
+ *                     command when given;
+ *   steady <seconds>  the new set must stay the same this long before the production counts as back (default 120).
+ * Globs are absolute, no `..`, `*` within one name, a final `/**`, and `{home}` and `{uid}`.
+ */
+export interface DeployShape { replaces: string[]; helpers: Array<{ glob: string; word?: string }>; steadySeconds: number }
+
+export function parseDeployShape(text: string): DeployShape {
+  const r: DeployShape = { replaces: [], helpers: [], steadySeconds: 120 }
+  for (const l of text.split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('#'))) {
+    const [kind, g, w, ...more] = l.split(/\s+/)
+    if (kind === 'steady') { const n = Number(g); if (!Number.isInteger(n) || n < 10 || n > 1800 || w) throw new Error(`a steady line is "steady <10 to 1800 seconds>": ${l}`); r.steadySeconds = n; continue }
+    const plain = (g ?? '').replace(/\{home\}|\{uid\}/g, 'x').replace(/\/\*\*$/, '/x')
+    if (!g || !(g.startsWith('/') || g.startsWith('{home}/')) || g.split('/').includes('..') || /[?[\]{}\\]|\*\*/.test(plain) || more.length || (kind === 'replaces' && w)) throw new Error(`a production-deploy line must be "<replaces|helper> <absolute plain glob> [word]" (only *, a final /**, {home}, {uid}): ${l}`)
+    if (kind === 'replaces') r.replaces.push(g)
+    else if (kind === 'helper') r.helpers.push({ glob: g, ...(w ? { word: w } : {}) })
+    else throw new Error(`a production-deploy line must start with replaces, helper or steady: ${l}`)
+  }
+  if (!r.replaces.length) throw new Error('a production-deploy file needs at least one "replaces" line (the server and the daemon)')
+  return r
+}
+
+const esc = (x: string) => x.replace(/[.+^$()|/\\]/g, '\\$&')
+function globRe(g: string, home: string, uid: string): RegExp {
+  const deep = g.endsWith('/**')
+  const body = (deep ? g.slice(0, -3) : g).split(/(\{home\}|\{uid\}|\*)/).map((x) => (x === '{home}' ? esc(home) : x === '{uid}' ? esc(uid) : x === '*' ? '[^/]*' : esc(x))).join('')
+  return new RegExp(`^${body}${deep ? '/.+' : ''}$`)
+}
+
+export interface DeployVerdict { shape: boolean; why: string[] }
+
+/** Mac snapshots without the session CLIs (Evan's own `claude` runs come and go all day: logged, never a change). */
+const withoutTurns = (snap: string) => snap.split('\n').filter((l) => l && !/^\d+ \S+ \S+ \S+ turn /.test(l)).join('\n') + '\n'
+export const turnLines = (snap: string) => snap.split('\n').filter((l) => /^\d+ \S+ \S+ \S+ turn /.test(l))
+
+/**
+ * Whether every change of the production from `before` through `later` is a deploy of its own: (1) a process gone (not a
+ * logged-only one) runs a program of a `replaces` line; (2) a new one (judged at its first snapshot) runs a `replaces`
+ * program or is a `helper`; (3) with `final`, each `replaces` program that ran before runs again, as many as before.
+ */
+export function judgeDeploy(before: string, later: string[], shape: DeployShape, ctx: { home: string; uid: string }, final: boolean): DeployVerdict {
+  const why: string[] = []
+  const b = parseSnapshot(withoutTurns(before))
+  const lastText = withoutTurns(later[later.length - 1] ?? before)
+  const last = parseSnapshot(lastText)
+  const key = (p: { pid: number; tick: string }) => `${p.pid} ${p.tick}`
+  const rep = shape.replaces.map((g) => globRe(g, ctx.home, ctx.uid))
+  const isRep = (prog: string) => rep.some((re) => re.test(prog))
+  const helpers = shape.helpers.map((h) => ({ re: globRe(h.glob, ctx.home, ctx.uid), word: h.word }))
+  const lastKeys = new Set(last.map(key))
+  const bKeys = new Set(b.map(key))
+  const cb = classifyProcs(b)
+  const LOG = new Set(['daemon-worker', 'daemon-session'])
+  for (const p of b) if (!lastKeys.has(key(p)) && !LOG.has(cb.get(p.pid)!) && !isRep(p.program)) why.push(`gone, not a program the deploy replaces: ${key(p)} ${p.cmd.slice(0, 120)}`)
+  const seen = new Set<string>()
+  for (const snap of later) {
+    const procs = parseSnapshot(withoutTurns(snap))
+    const c = classifyProcs(procs)
+    for (const p of procs) {
+      if (bKeys.has(key(p)) || seen.has(key(p))) continue
+      seen.add(key(p))
+      if (LOG.has(c.get(p.pid)!)) continue
+      const help = helpers.some((h) => h.re.test(p.program) && (!h.word || p.cmd.split(/\s+/).includes(h.word)))
+      if (!isRep(p.program) && !help) why.push(`new, not the deploy's shape: ${key(p)} ${p.cmd.slice(0, 120)}`)
+    }
+  }
+  if (final) {
+    for (const g of shape.replaces) {
+      const re = globRe(g, ctx.home, ctx.uid)
+      const was = b.filter((p) => re.test(p.program)).length
+      const now = last.filter((p) => re.test(p.program)).length
+      if (was !== now) why.push(`${g}: ${was} running before, ${now} after`)
+    }
+  }
+  return { shape: why.length === 0, why }
+}
+
+export interface ProductionVerdict { kind: 'same' | 'void' | 'abort'; lines: string[]; why: string[] }
+
+/**
+ * The decision a changed production process leads to: `same` (only logged-only changes), `void` (every change has the
+ * Mac deploy's shape: cleanup first, wait for the production to be steady, rerun), or `abort` (anything else: cleanup,
+ * no rerun, tell the lead). Without a shape every change is an abort.
+ */
+export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false): ProductionVerdict {
+  const last = later[later.length - 1] ?? before
+  const d = compareSnapshots(withoutTurns(before), withoutTurns(last))
+  // A change seen in any snapshot counts, even when the processes came back by the last one (a deploy that already ended).
+  const everChanged = later.some((s) => compareSnapshots(withoutTurns(before), withoutTurns(s)).abort.length > 0)
+  if (!d.abort.length && !everChanged) return { kind: 'same', lines: d.lines, why: [] }
+  if (!shape) return { kind: 'abort', lines: d.lines, why: ['no production-deploy shape was given, so every change of a production process is an abort'] }
+  const j = judgeDeploy(before, later, shape, ctx, final)
+  return j.shape ? { kind: 'void', lines: d.lines, why: [] } : { kind: 'abort', lines: d.lines, why: j.why }
+}
+
+// ---------------------------------------------------------------- host_exec answers
+
+export type AnswerVerdict = { kind: 'ok' } | { kind: 'needs-allow'; why: string } | { kind: 'busy'; why: string } | { kind: 'stop'; why: string }
+
+/**
+ * What an answer of host_exec means to the operator. The only thing that is a person's is the one Allow of the first call
+ * (403 exec_grant_required). Every other prompt, dialog or refusal stops the run (cleanup, report): never allow_prompts,
+ * never a retry. A busy host (429) is a wait, not a prompt.
+ */
+export function judgeHostExecAnswer(answer: unknown): AnswerVerdict {
+  const text = (() => { try { return typeof answer === 'string' ? answer : JSON.stringify(answer ?? '') } catch { return String(answer) } })()
+  if (/exec_grant_required/.test(text)) return { kind: 'needs-allow', why: 'the first call of this task on that host asks Evan to allow it (a letter): the one tap that is his' }
+  const stop: Array<[RegExp, string]> = [
+    [/may_prompt/, 'host_exec refused a command that could put a password or permission dialog on the screen (409 may_prompt)'],
+    [/makes_sound/, 'host_exec refused a command that makes sound (409 makes_sound)'],
+    [/foreground_input/, 'host_exec refused a command that sends input to the front window (409 foreground_input)'],
+    [/screen_gate_files/, 'host_exec refused a line that writes the screen gate files (409 screen_gate_files)'],
+    [/screen_in_use/, 'the screen gate refused the line: somebody is at the Mac (exit 97, screen_in_use)'],
+    [/"status"\s*:\s*"blocked"|\bblocked\b.{0,40}dialog|found waiting at a dialog/i, 'a run was found waiting at a dialog and was stopped (blocked)'],
+    [/allow_prompts/, 'the answer asks for allow_prompts: that is Evan\'s to give, never ours'],
+    [/"code"\s*:\s*40[39]|"status"\s*:\s*40[39]/, 'host_exec answered 403 or 409'],
+  ]
+  for (const [re, why] of stop) if (re.test(text)) return { kind: 'stop', why }
+  if (/"(code|status)"\s*:\s*429|busy/.test(text)) return { kind: 'busy', why: 'the host is busy (429): wait and ask again, it is no prompt' }
+  return { kind: 'ok' }
+}
+
+/** What a process listing says about a prompt on the Mac at the end of a step: the operator's check between steps. */
+export const promptSeen = (baseline: DialogProc[], rows: ProcRow[]): string[] => newDialogs(baseline, dialogShaped(rows)).map((d) => `${d.what} (pid ${d.pid})`)
+
+// ---------------------------------------------------------------- the void ledger
+
+export interface Ledger { runs: Array<{ at: string; kind: 'pass' | 'void' | 'abort' | 'fail' }> }
+export const MAX_VOIDS = 2
+export function readLedger(text: string | null): Ledger {
+  try { const j = JSON.parse(text ?? '') as Ledger; return Array.isArray(j.runs) ? j : { runs: [] } } catch { return { runs: [] } }
+}
+/** Refused when the last `max` runs were all voids: the lead is told, no third try. */
+export function ledgerRefusal(l: Ledger, max = MAX_VOIDS): string | null {
+  const tail = l.runs.slice(-max)
+  return tail.length === max && tail.every((r) => r.kind === 'void') ? `the last ${max} runs were voided by a production deploy of the Mac: no further rerun; tell the lead` : null
+}
+export const ledgerAdd = (l: Ledger, kind: Ledger['runs'][number]['kind'], at = new Date().toISOString()): Ledger => ({ runs: [...l.runs, { at, kind }].slice(-20) })

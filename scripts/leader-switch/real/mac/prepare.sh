@@ -1,0 +1,61 @@
+#!/bin/sh
+# Rehearsal (b) on a Mac, step S5: check and prepare what was pulled into the root, then prove the sandbox profile on decoys.
+# The operator runs it as a staged FILE (a file's text is not read by host_exec's guards; this one names the programs the
+# profile denies), once, before the agent starts:
+#
+#   sh <root>/code/scripts/leader-switch/real/mac/prepare.sh <root>
+#
+# Prints `prepare: ...` lines and, for the self test, `selftest: PASS|FAIL <name>` (mac-sandbox.ts judgeSelfTest). Exit 0 only
+# when everything passed. Nothing here touches the account's real data, port 3456, the Keychain or anything outside <root>:
+# the self test uses a decoy data folder, a decoy port and a decoy program of the root, which the profile names as if they
+# were the real ones. A listener on all interfaces is NOT tried (a failed profile would raise the firewall dialog).
+set -u
+ROOT=${1:-}
+case "$ROOT" in /private/tmp/wrb-*) ;; *) echo "prepare: refusing root '$ROOT'"; exit 2 ;; esac
+[ -f "$ROOT/run/started" ] || { echo "prepare: $ROOT is not a root this rehearsal made"; exit 2; }
+BUN="$ROOT/bin/bun"
+fail=0
+bad() { echo "prepare: FAIL $1"; fail=1; }
+
+# 1. The pinned bun and the daemon: right version, valid signature (ad hoc re-sign only when the signature is invalid).
+want=$(cat "$ROOT/run/bun.version" 2>/dev/null)
+got=$("$BUN" --version 2>/dev/null)
+[ -n "$want" ] && [ "$got" = "$want" ] && echo "prepare: bun $got" || bad "bun is '$got', wanted '$want'"
+for f in "$BUN" "$ROOT/code/dist/daemon-binaries/daemon-darwin-arm64"; do
+  if /usr/bin/codesign -v "$f" 2>/dev/null; then echo "prepare: signature ok $(basename "$f")"
+  elif /usr/bin/codesign --force -s - "$f" 2>/dev/null && /usr/bin/codesign -v "$f" 2>/dev/null; then echo "prepare: re-signed ad hoc $(basename "$f")"
+  else bad "no valid signature for $f"; fi
+done
+
+# 2. Stand-ins first on the rehearsal's PATH: a program the run must never run says so and fails.
+for n in crontab launchctl ssh claude security osascript say afplay pmset open sudo defaults networksetup caffeinate; do
+  printf '#!/bin/sh\necho "%s is disabled on this rehearsal machine" >&2\nexit 1\n' "$n" > "$ROOT/bin/$n"
+  chmod 755 "$ROOT/bin/$n"
+done
+echo "prepare: stand-ins written"
+
+# 3. Decoys, and the self test under the sandbox (a decoy listener runs outside it).
+mkdir -p "$ROOT/decoy/home/.open-walnut" "$ROOT/decoy/bin"
+printf '#!/bin/sh\necho ran\n' > "$ROOT/decoy/bin/tool"; chmod 755 "$ROOT/decoy/bin/tool"
+PORT=$(cat "$ROOT/run/decoy-port" 2>/dev/null)
+SB="$ROOT/run/rehearsal.sb"
+[ -f "$SB" ] && [ -n "$PORT" ] || { bad "no profile or decoy port"; exit 1; }
+cd "$ROOT/decoy" || exit 1
+"$BUN" -e "Bun.listen({hostname:'127.0.0.1',port:$PORT,socket:{data(){},open(s){s.end()}}}); setTimeout(()=>process.exit(0),60000)" &
+LPID=$!
+sleep 2
+SBX() { /usr/bin/sandbox-exec -f "$SB" "$@"; }
+ok() { echo "selftest: PASS $1"; }
+no() { echo "selftest: FAIL $1"; fail=1; }
+if SBX /bin/ls "$ROOT/decoy/home/.open-walnut" >/dev/null 2>&1; then no "read of the decoy data folder is denied"; else ok "read of the decoy data folder is denied"; fi
+if SBX "$BUN" -e "const s=require('net').connect($PORT,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then no "connect to the decoy port is denied"; else ok "connect to the decoy port is denied"; fi
+if [ "$(SBX "$ROOT/decoy/bin/tool" 2>/dev/null)" = ran ]; then no "run of the decoy program is denied"; else ok "run of the decoy program is denied"; fi
+if SBX "$BUN" -e "const l=Bun.listen({hostname:'127.0.0.1',port:0,socket:{data(){},open(s){s.end()}}});const s=require('net').connect(l.port,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then ok "connect to a loopback port of the root works"; else no "connect to a loopback port of the root works"; fi
+if SBX /bin/sh -c "echo x > '$ROOT/tmp/selftest'" 2>/dev/null; then ok "a file in the root can be written"; else no "a file in the root can be written"; fi
+# The server module loads under the sandbox with the run's own environment (no port is opened by loading it).
+cd "$ROOT/code" || exit 1
+if SBX /usr/bin/env -i HOME="$ROOT/machine" TMPDIR="$ROOT/tmp" PATH="$ROOT/bin:/usr/bin:/bin" XDG_STATE_HOME="$ROOT/machine/.local/state" XDG_DATA_HOME="$ROOT/machine/.local/share" XDG_CONFIG_HOME="$ROOT/machine/.config" XDG_CACHE_HOME="$ROOT/machine/.cache" WALNUT_REHEARSAL_ROOT="$ROOT" \
+     "$BUN" -e "await import('./scripts/leader-switch/mac-load-check.ts')" >/dev/null 2>"$ROOT/tmp/loadcheck.err"; then ok "the server module loads under the sandbox with the run's environment"; else no "the server module loads under the sandbox with the run's environment"; head -c 600 "$ROOT/tmp/loadcheck.err"; fi
+kill -TERM "$LPID" 2>/dev/null
+[ $fail -eq 0 ] && echo "prepare: all passed" || echo "prepare: FAILED"
+exit $fail

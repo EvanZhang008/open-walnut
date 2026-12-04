@@ -1,0 +1,81 @@
+/**
+ * What the Mac pulls (design/mac-step-commands.md D1, S4): the tar set of the commit, a manifest, the plan, the token, the
+ * rendered sandbox profile, and the operator's command sheet with every value filled in. Pure parts are tested on Linux
+ * (tests/scripts/mac-stage.test.ts); `make-mac-stage.ts` runs them with the tars.
+ */
+import { agentEnvFor, agentSocket, masterArgs, judgePlan, type DialPlan } from '../../mac-dial.js'
+import { renderSandboxProfile } from '../../mac-sandbox.js'
+
+export interface StageInput {
+  run: string
+  /** The run root on the Mac (real path, /private/tmp/wrb-<run>). */
+  root: string
+  /** The shared folder on clouddev (0700). */
+  sd: string
+  /** The clouddev alias in the Mac's ssh config. */
+  cd: string
+  /** The account's home on the Mac, resolved (from the gate). */
+  home: string
+  commit: string
+  control: number
+  range: [number, number]
+  decoyPort: number
+  bunVersion: string
+  /** The task's evidence folder for this run (outside any repository). */
+  evidence: string
+}
+
+export const NEVER = [3456, 3457, 3491]
+
+export function buildPlan(i: StageInput): DialPlan {
+  const plan: DialPlan = { run: i.run, root: i.root, sd: i.sd, cd: i.cd, control: i.control, range: i.range, never: NEVER }
+  const bad = judgePlan(plan)
+  if (bad) throw new Error(bad)
+  if (i.decoyPort < i.range[0] || i.decoyPort > i.range[1] || i.decoyPort === i.control) throw new Error(`the decoy port ${i.decoyPort} must be in the range ${i.range.join(' to ')} and not the control port`)
+  return plan
+}
+
+export const profileFor = (i: StageInput): string => renderSandboxProfile({ root: i.root, home: i.home, neverPorts: NEVER, decoy: { dir: `${i.root}/decoy/home`, port: i.decoyPort, exec: `${i.root}/decoy/bin/tool` } })
+
+export const manifestText = (entries: Array<{ name: string; sha256: string }>): string => entries.map((e) => `${e.sha256}  ${e.name}`).join('\n') + '\n'
+
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+
+/** The operator's sheet: each step with its exact command, filled in. The operator pastes; nothing is composed by hand. */
+export function renderSheet(i: StageInput, p: DialPlan, files: string[]): string {
+  const stg = `${i.sd}/mac-${i.run}`
+  const R = i.root
+  const env = Object.entries(agentEnvFor(R, true)).map(([k, v]) => `${k}=${shq(v)}`).join(' ')
+  const master = ['/usr/bin/ssh', ...masterArgs(p).map((a) => (/[^A-Za-z0-9_@%+=:,./-]/.test(a) ? shq(a) : a))].join(' ')
+  const ssh = `/usr/bin/ssh -S ${R}/run/c -o BatchMode=yes`
+  return `# Operator sheet, run ${i.run}, commit ${i.commit}
+
+Host for every step: \`__local__\` (the Mac). Never pass allow_prompts, never retry a refused call. After EACH call, run the answer
+through \`bun scripts/leader-switch/real/mac/check-answer.ts\` (\`stop\` ends the run: C1 then report; \`needs-allow\` is Evan's one tap).
+The only things Evan does: says go, taps Allow once, and renews his own sign-in if S3 says it expired.
+
+S1  gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
+    then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${stg} --gate ${i.evidence}/preflight.txt ...
+S2  make the root (inline; run/started is the start second the cleanup compares process starts with):
+    umask 077 && [ ! -e ${R} ] && mkdir -p ${R}/run ${R}/code ${R}/bin ${R}/tmp ${R}/tls ${R}/machine ${R}/decoy ${R}/stage && perl -e 'print time' > ${R}/run/started && echo ${i.run} > ${R}/run/id && : > ${R}/run/pids.jsonl && touch /private/tmp/wrb-${i.run}.since
+S3  the ssh master, as its own background job (wait_for file ${R}/run/c), cwd ${R}/run:
+    cd ${R}/run && exec ${master}
+S4  pull and verify (background job or foreground under 10 minutes):
+    cd ${R}/stage && for n in ${files.join(' ')}; do ${ssh} ${i.cd} "cat ${stg}/$n" > $n || exit 1; done && shasum -a 256 -c manifest.txt && tar -xzf code.tgz -C ${R}/code && tar -xzf dist.tgz -C ${R}/code && tar -xzf nm.tgz -C ${R}/code && tar -xzf run.tgz -C ${R}/run && cp bun ${R}/bin/bun && chmod 755 ${R}/bin/bun && rm -f code.tgz dist.tgz nm.tgz run.tgz bun
+S5  prepare (a staged file): sh ${R}/code/scripts/leader-switch/real/mac/prepare.sh ${R} ; save the output as ${i.evidence}/selftest.txt
+S6  background job: /usr/bin/caffeinate -i -t 3000
+S7  the agent, background job, wait_for output "agent: dialed", cwd ${R}/code:
+    exec /usr/bin/sandbox-exec -f ${R}/run/rehearsal.sb /usr/bin/env -i ${env} ${R}/bin/bun scripts/leader-switch/machine-agent.ts --dial 127.0.0.1:${p.control} --token-file ${R}/run/token
+
+R   the driver (clouddev, background, 2 hours; it listens on ${agentSocket(p)} and waits for the dial) is started BEFORE S3.
+
+C1  host_exec_stop the agent job; then (inline, short):
+    ${R}/bin/bun ${R}/code/scripts/leader-switch/real/mac/cleanup.ts ${R} --spare=<pid of the ssh master job> ; echo "[exit $?]" ; test ! -e ${R} && echo root_gone
+    if ${R}/code is gone: sh <scripts/leader-switch/real/mac/cleanup-recorded.sh text> ${R}   (then remove the root by hand once ps shows none of the run)
+    host_exec_stop the master job and the caffeinate job; save the output as ${i.evidence}/cleanup.txt
+C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/post.txt;
+    sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt ; rm -f /private/tmp/wrb-${i.run}.since
+    sandbox denials: log show --last 2h --predicate 'sender == "Sandbox"' | grep -c deny   (saved as sandbox-denials.txt as "denials: N")
+    then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence}
+`
+}

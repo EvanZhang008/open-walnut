@@ -143,3 +143,5 @@ node_trace.*.log
 tests/e2e/browser/*.local.spec.ts
 /err_*.txt
 /\?/
+nat.txt
+mac-rehearsal/

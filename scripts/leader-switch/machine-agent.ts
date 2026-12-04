@@ -9,12 +9,23 @@
  *   cd <root>/code && env -i <the machine env> <root>/bin/bun scripts/leader-switch/machine-agent.ts
  *
  * Its stdin's end (the driver gone, the ssh channel closed) or SIGTERM or SIGHUP stops what it keeps and ends it.
+ *
+ * `--dial 127.0.0.1:<port> --token-file <file>`: a candidate behind a NAT (a Mac) cannot be reached by an ssh command, so
+ * the agent dials OUT instead: it connects to its own loopback port (the Mac's ssh master carries it to the driver), says
+ * `HELLO <token>`, and that socket is its stdin and stdout (mac-dial.ts). It dials loopback only, and ends when the socket
+ * closes.
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import type { Readable, Writable } from 'node:stream'
+import { startKeyOf } from './mac-proc.js'
 
 const AGENT_LINE = '\u0001RB '
-const send = (msg: unknown) => process.stdout.write(`${AGENT_LINE}${JSON.stringify(msg)}\n`)
+const argOf = (f: string) => { const i = process.argv.indexOf(f); return i >= 0 ? process.argv[i + 1] : undefined }
+const dial = argOf('--dial')
+let out: Writable = process.stdout
+let input: Readable = process.stdin
+const send = (msg: unknown) => out.write(`${AGENT_LINE}${JSON.stringify(msg)}\n`)
 // A module's own print goes to stderr: stdout carries only answers.
 for (const k of ['log', 'info', 'debug'] as const) console[k] = (...a: unknown[]) => console.error(...a)
 
@@ -26,7 +37,7 @@ if (!path.isAbsolute(root) || path.resolve(root).split(path.sep).filter(Boolean)
   console.error(`machine-agent: refusing to run: WALNUT_REHEARSAL_ROOT ${JSON.stringify(root)} must be an absolute folder at least two levels deep, ${outside.join(', ') || 'every place'} inside it, OPEN_WALNUT_HOME unset`)
   process.exit(2)
 }
-const tick = (() => { try { const s = fs.readFileSync(`/proc/${process.pid}/stat`, 'utf8'); return Number(s.slice(s.lastIndexOf(')') + 2).split(' ')[19]) } catch { return null } })()
+const tick = startKeyOf(process.pid)
 fs.appendFileSync(process.env.WALNUT_REHEARSAL_PIDS!, `${JSON.stringify({ pid: process.pid, tick, what: 'agent', argv: process.argv, at: new Date().toISOString() })}\n`, { mode: 0o600 })
 
 const { runOp, OPS, placesOutside } = await import('./machine-ops.js')
@@ -39,11 +50,21 @@ async function end(code: number): Promise<never> {
 process.on('SIGTERM', () => { void end(0) })
 process.on('SIGHUP', () => { void end(0) })
 
+if (dial) {
+  const tokenFile = argOf('--token-file')
+  if (!tokenFile || !inside(tokenFile)) { console.error('machine-agent: --dial needs --token-file inside the rehearsal root'); process.exit(2) }
+  const { dialDriver } = await import('./mac-dial.js')
+  const sock = await dialDriver(dial, fs.readFileSync(tokenFile, 'utf8').trim(), { log: (s) => console.error(s) })
+  out = sock
+  input = sock
+  console.log('agent: dialed')
+}
+
 send({ id: 0, ok: true, value: { pid: process.pid, bun: process.versions.bun ?? process.version, platform: `${process.platform}-${process.arch}`, cwd: process.cwd(), repo: path.resolve(import.meta.dirname, '../..') } })
 
 let buf = ''
-process.stdin.setEncoding('utf8')
-process.stdin.on('data', (d: string) => {
+input.setEncoding('utf8')
+input.on('data', (d: string) => {
   buf += d
   for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
     const line = buf.slice(0, i)
@@ -59,4 +80,5 @@ process.stdin.on('data', (d: string) => {
       .catch((err: unknown) => send({ id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) }))
   }
 })
-process.stdin.on('end', () => { void end(0) })
+input.on('end', () => { void end(0) })
+input.on('close', () => { void end(0) })

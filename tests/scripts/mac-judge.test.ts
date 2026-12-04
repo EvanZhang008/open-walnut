@@ -1,0 +1,223 @@
+/**
+ * What the Mac rehearsal judges from text the Mac printed (scripts/leader-switch/mac-judge.ts), fed saved-shape output
+ * (tests/helpers/mac-fixtures.ts): the gate (go, WAIT, refuse), the production snapshot, the deploy shape (VOID) against any
+ * other change (ABORT), dialogs, host_exec answers, the void ledger. Red controls first: each refusal and each wait has its own.
+ * What only the Mac shows: that the real output has these shapes (the read-only dry run S1).
+ */
+import { describe, expect, it } from 'vitest'
+import { dialogShaped, judgeDeploy, judgeHostExecAnswer, judgeMacGate, ledgerAdd, ledgerRefusal, MAX_VOIDS, newDialogs, parseDeployShape, parseGate, parseSections, portsHeld, productionVerdict, readLedger, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
+import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
+import { macKnownPatterns } from '../../scripts/leader-switch/mac-written.js'
+import { gateText, GIB, PS_PROD } from '../helpers/mac-fixtures.js'
+
+const gate = (g = {}) => parseGate(gateText(g))
+
+describe('parseGate', () => {
+  it('reads every part of a gate output', () => {
+    const f = gate()
+    expect(f).toMatchObject({ os: 'Darwin', arch: 'arm64', ncpu: 14, load1: 3.5, pressure: 1, home: '/Users/sam', uid: 501, rootExists: false, hostKeyKnown: true, cltPath: '/Library/Developer/CommandLineTools' })
+    expect(f.idlePct).toBeCloseTo(92.7)
+    expect(f.memAvailBytes).toBe((400000 + 300000 + 20000) * 16384)
+    expect(f.diskAvailBytes).toBe(300000000 * 1024)
+    expect(f.tools.codesign).toBe(true)
+    expect(f.listeners.map((l) => l.addr)).toContain('127.0.0.1:3456')
+    expect(f.rows).toHaveLength(5)
+    expect(f.holdFile).toBeNull()
+  })
+  it('splits sections and ignores text before the first one', () => {
+    expect([...parseSections('junk\n@@ a\n1\n2\n@@ b\n3\n').entries()]).toEqual([['a', '1\n2'], ['b', '3']])
+  })
+})
+
+describe('judgeMacGate', () => {
+  it('says go for a quiet Mac', () => { expect(judgeMacGate(gate())).toMatchObject({ verdict: 'go', refuse: [], wait: [] }) })
+  const refuses: Array<[string, Record<string, unknown>, RegExp]> = [
+    ['not macOS', { os: 'Linux' }, /not macOS/],
+    ['an x86 Mac', { arch: 'x86_64' }, /arm64/],
+    ['a root that exists', { rootExists: true }, /root exists/],
+    ['the hold file', { hold: 'asleep' }, /hold exists: asleep/],
+    ['night-quiet at 23:00', { night: true, hour: 23 }, /night-quiet/],
+    ['night-quiet at 07:00', { night: true, hour: 7 }, /night-quiet/],
+    ['no Command Line Tools', { clt: false }, /Command Line Tools/],
+    ['no sandbox-exec', { tools: { 'sandbox-exec': false } }, /sandbox-exec/],
+    ['an unknown ssh host key', { hostkey: 0 }, /host key/],
+    ['2 GiB of memory', { freePages: 50000 }, /memory available/],
+    ['8 GiB of disk', { diskKb: 8 * 1024 * 1024 }, /9 GiB/],
+  ]
+  it.each(refuses)('refuses %s', (_n, spec, re) => {
+    const v = judgeMacGate(gate(spec))
+    expect(v.verdict).toBe('refuse')
+    expect(v.refuse.join(' ')).toMatch(re)
+  })
+  it('night-quiet at 14:00 and a hold-free Mac are fine (the rule is the night only)', () => { expect(judgeMacGate(gate({ night: true, hour: 14 })).verdict).toBe('go') })
+  const waits: Array<[string, Record<string, unknown>, RegExp]> = [
+    ['a load over 4 per core', { load: 60, ncpu: 14 }, /per core/],
+    ['under 20% idle CPU', { idle: 12 }, /idle/],
+    ['memory pressure warn', { pressure: 2 }, /pressure/],
+    ['a Playwright lease held', { pwlease: 'lease-3457.json' }, /Playwright lease/],
+    ['the iOS simulator lock held', { simlock: '4242 ios-fleet' }, /simulator lock/],
+    ['an xcodebuild of the iOS line', { ps: `${PS_PROD}\n  400   1 Thu Dec  4 10:00:00 2026   501 ??       /usr/bin/xcodebuild test -scheme Walnut` }, /another run/],
+    ['a vitest run', { ps: `${PS_PROD}\n  401   1 Thu Dec  4 10:00:00 2026   501 ??       node /w/node_modules/vitest/vitest.mjs run` }, /another run/],
+    ['a simctl boot', { ps: `${PS_PROD}\n  402   1 Thu Dec  4 10:00:00 2026   501 ??       xcrun simctl boot ABC` }, /another run/],
+  ]
+  it.each(waits)('WAITS for %s (never refuses, never pushes in)', (_n, spec, re) => {
+    const v = judgeMacGate(gate(spec))
+    expect(v.verdict).toBe('wait')
+    expect(v.refuse).toEqual([])
+    expect(v.wait.join(' ')).toMatch(re)
+  })
+  it('a load of 3 per core is not a wait (the Mac sits at 2 to 4 per core all day with the CPU idle)', () => { expect(judgeMacGate(gate({ load: 42, ncpu: 14 })).verdict).toBe('go') })
+  it('refuse beats wait', () => { expect(judgeMacGate(gate({ hold: 'x', idle: 5 })).verdict).toBe('refuse') })
+  it('portsHeld names a made-up port a listener holds, and the production ports in any case', () => {
+    const f = gate()
+    expect(portsHeld(f, [50123, 41000])).toEqual([50123])
+    expect(portsHeld(f, [3456, 3457, 3491, 41000])).toEqual([3456, 3457, 3491])
+  })
+})
+
+describe('snapshotFromRows', () => {
+  const rows = parsePs(PS_PROD)
+  it('lists this account\'s Walnut-shaped processes with parents and kind, in the production-watch format', () => {
+    const s = snapshotFromRows(rows, { uid: 501, selfPid: -1 })
+    const lines = s.trim().split('\n')
+    expect(lines.map((l) => l.split(' ')[0])).toEqual(['101', '102', '110', '200'])
+    expect(lines[1]).toMatch(/^102 \d+ 101 \S+ service /)
+    expect(lines[3]).toMatch(/ turn /)
+  })
+  it('leaves out another account\'s, the agent\'s own children, and what runs under the root or an also-folder', () => {
+    expect(snapshotFromRows(rows, { uid: 502, selfPid: -1 })).toBe('')
+    expect(snapshotFromRows(rows, { uid: 501, selfPid: 101 }).split('\n').map((l) => l.split(' ')[0])).not.toContain('102')
+    const paths = new Map([[110, { cwd: '/private/tmp/wrb-x/code' }]])
+    expect(snapshotFromRows(rows, { uid: 501, selfPid: -1, root: '/private/tmp/wrb-x', paths }).split('\n').map((l) => l.split(' ')[0])).not.toContain('110')
+  })
+})
+
+describe('dialogs', () => {
+  const base = parsePs('  1 1 Thu Dec  4 09:00:00 2026 501 ?? /System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter\n  2 1 Thu Dec  4 09:00:00 2026 501 ?? /usr/bin/vim')
+  it('knows the programs that show a dialog or make sound by name, and nothing else', () => {
+    const now = parsePs([
+      '  1 1 Thu Dec  4 09:00:00 2026 501 ?? /System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter',
+      '  9 1 Thu Dec  4 09:30:00 2026 501 ?? /System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/MacOS/SecurityAgent',
+      '  10 1 Thu Dec  4 09:31:00 2026 501 ?? /usr/bin/afplay /tmp/x.aiff',
+      '  11 1 Thu Dec  4 09:32:00 2026 501 ?? /usr/bin/say hello',
+      '  12 1 Thu Dec  4 09:33:00 2026 501 ?? /Users/sam/bin/securitylike-tool',
+      '  13 1 Thu Dec  4 09:34:00 2026 501 ?? Install Command Line Developer Tools',
+    ].join('\n'))
+    const fresh = newDialogs(dialogShaped(base), dialogShaped(now)).map((d) => d.pid)
+    expect(fresh).toEqual([9, 10, 11, 13])
+  })
+  it('a dialog process that was there at the gate is not new; a restarted one (new start) is', () => {
+    const again = parsePs('  1 1 Thu Dec  4 09:00:00 2026 501 ?? /System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter')
+    expect(newDialogs(dialogShaped(base), dialogShaped(again))).toEqual([])
+    const restarted = parsePs('  1 1 Thu Dec  4 11:00:00 2026 501 ?? /System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter')
+    expect(newDialogs(dialogShaped(base), dialogShaped(restarted))).toHaveLength(1)
+  })
+})
+
+describe('the Mac deploy shape: VOID against ABORT', () => {
+  const shapeText = [
+    '# a deploy of the Mac production',
+    'replaces {home}/.local/share/open-walnut/daemon/versions/*/daemon',
+    'replaces {home}/.local/share/open-walnut/net/bin/walnut-net',
+    'replaces /Applications/Walnut.app/Contents/MacOS/walnut-server',
+    'helper /bin/bash deploy',
+    'helper /usr/bin/git',
+    'steady 90',
+  ].join('\n')
+  const shape = parseDeployShape(shapeText)
+  const ctx = { home: '/Users/sam', uid: '501' }
+  const snap = (ps: string) => snapshotFromRows(parsePs(ps), { uid: 501, selfPid: -1 })
+  const before = snap(PS_PROD)
+  // The deploy: server and daemon and walnut-net are replaced (new pids and starts), the CLI of a session under the old daemon goes.
+  const during = snap([
+    PS_PROD.split('\n').filter((l) => !/\b(101|102|110|200)\b.*(daemon|walnut-net|walnut-server|claude)/.test(l)).join('\n'),
+    '  500     1 Thu Dec  4 11:00:00 2026   501 ??       /bin/bash /Users/sam/w/scripts/deploy.sh',
+    '  501   500 Thu Dec  4 11:00:01 2026   501 ??       /usr/bin/git fetch',
+  ].join('\n'))
+  const after = snap([
+    PS_PROD.split('\n').filter((l) => !/\b(101|102|110|200)\b.*(daemon|walnut-net|walnut-server|claude)/.test(l)).join('\n'),
+    '  600     1 Thu Dec  4 11:02:00 2026   501 ??       /Users/sam/.local/share/open-walnut/daemon/versions/bbb222/daemon --service',
+    '  601   600 Thu Dec  4 11:02:05 2026   501 ??       /Users/sam/.local/share/open-walnut/net/bin/walnut-net serve',
+    '  610     1 Thu Dec  4 11:02:10 2026   501 ??       /Applications/Walnut.app/Contents/MacOS/walnut-server --port 3456',
+  ].join('\n'))
+
+  it('parses the file and refuses what is not a plain line', () => {
+    expect(shape.steadySeconds).toBe(90)
+    expect(shape.helpers).toEqual([{ glob: '/bin/bash', word: 'deploy' }, { glob: '/usr/bin/git' }])
+    for (const bad of ['replaces relative/x', 'replaces /a/../b', 'replaces /a/**/b', 'helper /bin/sh a b', 'frob /x', 'steady 5', '# only a note']) expect(() => parseDeployShape(bad)).toThrow()
+  })
+  it('the same snapshot is no change', () => { expect(productionVerdict(before, [before], shape, ctx).kind).toBe('same') })
+  it('a session CLI of the person\'s own work coming and going is logged, never a change', () => {
+    const moved = snap(`${PS_PROD}\n  777   1 Thu Dec  4 11:00:00 2026   501 ??       /usr/local/bin/claude --resume y`)
+    expect(productionVerdict(before, [moved], null, ctx).kind).toBe('same')
+  })
+  it('a deploy during the run (replaced server, daemon and walnut-net, helpers running) is VOID', () => {
+    const v = productionVerdict(before, [during], shape, ctx)
+    expect(v.kind).toBe('void')
+    expect(judgeDeploy(before, [during, after], shape, ctx, true).why).toEqual([])
+    expect(productionVerdict(before, [during, after], shape, ctx, true).kind).toBe('void')
+  })
+  it('the same deploy with no shape file is an ABORT, and says why', () => {
+    const v = productionVerdict(before, [during], null, ctx)
+    expect(v.kind).toBe('abort')
+    expect(v.why.join(' ')).toMatch(/no production-deploy shape/)
+  })
+  it('a deploy that already ended and came back by the last snapshot still counts as a change', () => { expect(productionVerdict(before, [during, after], shape, ctx, true).kind).toBe('void') })
+  it('red: an unknown new process in the middle of a deploy makes it an ABORT, named', () => {
+    const odd = snap(`${PS_PROD.split('\n').filter((l) => !/\b110\b/.test(l)).join('\n')}\n  900     1 Thu Dec  4 11:00:30 2026   501 ??       /Users/sam/bin/walnut-backup --now`)
+    const v = productionVerdict(before, [odd], shape, ctx)
+    expect(v.kind).toBe('abort')
+    expect(v.why.join(' ')).toMatch(/new, not the deploy's shape.*walnut-backup/)
+  })
+  it('red: the server gone and nothing replaced it is an ABORT once final (it did not come back)', () => {
+    const noServer = snap(PS_PROD.split('\n').filter((l) => !/\b110\b/.test(l)).join('\n'))
+    const v = productionVerdict(before, [noServer], shape, ctx, true)
+    expect(v.kind).toBe('abort')
+    expect(v.why.join(' ')).toMatch(/walnut-server: 1 running before, 0 after/)
+  })
+  it('red: a process that is not a program the deploy replaces going away is an ABORT', () => {
+    const noDaemonWorker = snap(PS_PROD.replace(/.*walnut-net serve/, '  102   101 Thu Dec  4 11:00:00 2026   501 ??       /Users/sam/other/walnut-thing --x'))
+    expect(productionVerdict(before, [noDaemonWorker], shape, ctx).kind).toBe('abort')
+  })
+})
+
+describe('the void ledger', () => {
+  it('stops after two voids in a row, and a pass or an abort in between lets the next run start', () => {
+    let l = readLedger(null)
+    expect(ledgerRefusal(l)).toBeNull()
+    l = ledgerAdd(l, 'void'); expect(ledgerRefusal(l)).toBeNull()
+    l = ledgerAdd(l, 'void'); expect(ledgerRefusal(l)).toMatch(/last 2 runs were voided.*tell the lead/)
+    expect(MAX_VOIDS).toBe(2)
+    expect(ledgerRefusal(ledgerAdd(l, 'pass'))).toBeNull()
+    expect(ledgerRefusal(ledgerAdd(ledgerAdd(readLedger(null), 'void'), 'abort'))).toBeNull()
+  })
+  it('an unreadable ledger is an empty one', () => { expect(readLedger('not json')).toEqual({ runs: [] }) })
+})
+
+describe('judgeHostExecAnswer: only Allow is a person\'s; every other prompt stops the run', () => {
+  const stops: Array<[string, unknown]> = [
+    ['may_prompt', { status: 409, error: 'may_prompt', message: 'ask the user, then pass allow_prompts' }],
+    ['makes_sound', { status: 409, error: 'makes_sound' }],
+    ['foreground_input', '409 foreground_input: a command that sends input to the front window'],
+    ['screen_in_use', { refused: 'screen_in_use', exitCode: 97 }],
+    ['screen_gate_files', { error: 'screen_gate_files' }],
+    ['a run found at a dialog', { status: 'blocked', note: 'found waiting at a dialog' }],
+    ['a plain 403', { code: 403, error: 'forbidden' }],
+    ['the answer asking for allow_prompts', 'pass allow_prompts: true after asking the user'],
+  ]
+  it.each(stops)('%s stops', (_n, a) => { expect(judgeHostExecAnswer(a).kind).toBe('stop') })
+  it('the first call\'s 403 exec_grant_required is the one tap that is Evan\'s', () => { expect(judgeHostExecAnswer({ code: 403, error: 'exec_grant_required' }).kind).toBe('needs-allow') })
+  it('429 busy is a wait, not a prompt', () => { expect(judgeHostExecAnswer({ code: 429, error: 'busy' }).kind).toBe('busy') })
+  it('a normal answer is fine', () => { expect(judgeHostExecAnswer({ exitCode: 0, output: 'ok' }).kind).toBe('ok') })
+})
+
+describe('macKnownPatterns', () => {
+  it('matches a regular file glob under /private/tmp, and refuses a glob anywhere else', () => {
+    const [re] = macKnownPatterns('/private/tmp/com.apple.*/log.txt')
+    expect(re!.test('/private/tmp/com.apple.x/log.txt')).toBe(true)
+    expect(re!.test('/private/tmp/com.apple.x/y/log.txt')).toBe(false)
+    expect(() => macKnownPatterns('/etc/*')).toThrow()
+    expect(() => macKnownPatterns('/Users/../etc')).toThrow()
+  })
+})
+void GIB

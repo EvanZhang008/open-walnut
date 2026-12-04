@@ -1,0 +1,111 @@
+/**
+ * The evidence of a run on a real Mac: where it may be kept (never in a repository: nat.txt holds the Mac's own addresses),
+ * and what the operator's saved after-state says about the Mac once the cleanup is done (real/mac/judge-evidence.ts prints it).
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { dialogNamesInComm, dialogShaped, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
+import { sortWritten } from './production-watch.js'
+import { judgeSelfTest } from './mac-sandbox.js'
+
+const REPO = path.resolve(import.meta.dirname, '../..')
+
+/** Why a folder may not hold the evidence of a Mac run (inside this repo, or any git work tree), or null. */
+export function evidenceInRepo(dir: string): string | null {
+  let at = path.resolve(dir)
+  while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at)
+  const real = (() => { try { return fs.realpathSync(at) } catch { return at } })()
+  const repo = (() => { try { return fs.realpathSync(REPO) } catch { return REPO } })()
+  if (real === repo || real.startsWith(`${repo}${path.sep}`)) return `inside this repository (${repo})`
+  try {
+    const top = execFileSync('git', ['-C', real, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (top) return `inside the git work tree ${top}`
+  } catch { /* not in a work tree */ }
+  return null
+}
+
+const IPV4 = /\b(?!127\.|0\.0\.0\.0)\d{1,3}(?:\.\d{1,3}){3}\b/
+const EVIDENCE_DIR = /(^|\/)(evidence|mac-rehearsal)\//
+/**
+ * Paths that must never be tracked: nat.txt, a file named like an address, and a text file under an evidence folder that
+ * holds an IPv4 address other than loopback (`read` returns a file's text, null when unreadable). A path under tests/ with
+ * fixtures is not an evidence folder.
+ */
+export function trackedEvidenceProblems(paths: string[], read: (p: string) => string | null): string[] {
+  const out: string[] = []
+  for (const p of paths) {
+    const base = path.basename(p)
+    if (base === 'nat.txt') out.push(`${p}: nat.txt holds the Mac's addresses`)
+    else if (IPV4.test(base)) out.push(`${p}: a file named like an address`)
+    else if (EVIDENCE_DIR.test(p) && /\.(txt|log|json)$/.test(p) && !p.startsWith('tests/')) {
+      const t = read(p)
+      if (t && IPV4.test(t)) out.push(`${p}: an evidence file with an address in it`)
+    }
+  }
+  return out
+}
+
+export interface EvidenceFiles { [name: string]: string | undefined }
+export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean }
+
+/**
+ * What the operator's saved files say after the run (preflight.txt is the gate before, post.txt the same gate script after the
+ * cleanup, cleanup.txt C1's output, written-since.txt the Mac walk, tunnels.txt the driver's, selftest.txt prepare.sh's).
+ */
+export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | null; known?: RegExp[]; during?: string[] } = {}): EvidenceCheck[] {
+  const out: EvidenceCheck[] = []
+  const add = (name: string, ok: boolean, detail: string, isVoid = false) => out.push({ name, ok, detail, ...(isVoid ? { void: true } : {}) })
+  const missing = ['preflight.txt', 'post.txt', 'cleanup.txt', 'written-since.txt'].filter((n) => f[n] === undefined)
+  if (missing.length) { add('mac: the operator saved the four files (preflight, post, cleanup, written-since)', false, `missing: ${missing.join(', ')}`); return out }
+  const before = parseGate(f['preflight.txt']!)
+  const after = parseGate(f['post.txt']!)
+
+  const c = f['cleanup.txt']!
+  const left = c.split('\n').filter((l) => /^LEFT( |$)|^cleanup: a process of the rehearsal is still there/.test(l))
+  add('mac: the cleanup ended every process of the run by pid and removed its root', /\[exit 0\]\s*$/m.test(c) && /root_gone/.test(c) && left.length === 0, left.length ? `${left.length} left: ${left[0]!.slice(0, 120)}` : /\[exit 0\]/.test(c) ? 'exit 0, root gone' : `no [exit 0] in cleanup.txt`)
+  add('mac: the root is gone after the cleanup', !after.rootExists, after.rootExists ? 'the root still exists' : 'absent')
+
+  const ctx = { home: before.home, uid: String(before.uid) }
+  const snapB = snapshotFromRows(before.rows, { uid: before.uid, selfPid: -1 })
+  const snapA = snapshotFromRows(after.rows, { uid: before.uid, selfPid: -1 })
+  const v = productionVerdict(snapB, [...(o.during ?? []), snapA], o.deploy ?? null, ctx, true)
+  if (v.kind === 'same') add(`mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
+  else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); wait for it to be steady, then run again`, false, v.lines.slice(0, 4).join(' | '), true)
+  else add('mac: the production processes are the same before and after', false, `${v.why.slice(0, 3).join(' | ') || v.lines.slice(0, 3).join(' | ')}`)
+
+  add('mac: launchd holds nothing new (launchctl list and ~/Library/LaunchAgents are the same before and after)', before.launchctl === after.launchctl && before.launchAgents === after.launchAgents, before.launchctl === after.launchctl ? (before.launchAgents === after.launchAgents ? 'the same' : 'LaunchAgents changed') : 'launchctl list changed')
+
+  // The production's ports: still held as before; none of the run's tunnel ports is left listening.
+  const portOf = (a: string) => Number(a.slice(a.lastIndexOf(':') + 1))
+  const heldB = new Set(before.listeners.map((l) => portOf(l.addr)))
+  const heldA = new Set(after.listeners.map((l) => portOf(l.addr)))
+  const never = NEVER_PORTS.filter((p) => heldB.has(p) !== heldA.has(p))
+  const runPorts = [...(f['tunnels.txt'] ?? '').matchAll(/(?:forward|reverse) (\d+):/g)].map((m) => Number(m[1]))
+  const stray = [...new Set(runPorts)].filter((p) => heldA.has(p) && !heldB.has(p))
+  add(`mac: ports ${NEVER_PORTS.join(', ')} (the production's) are held as before, and no port of the run is left listening`, never.length === 0 && stray.length === 0, never.length ? `changed: ${never.join(', ')}` : stray.length ? `still listening: ${stray.join(', ')}` : `${runPorts.length} run port(s) closed`)
+
+  const newD = [...newDialogs(dialogShaped(before.rows), dialogShaped(after.rows)).map((d) => d.what), ...dialogNamesInComm(after.comm).filter((n) => !dialogNamesInComm(before.comm).includes(n))]
+  add('mac: no dialog or sound program is running that was not there at the gate', newD.length === 0, newD.length ? newD.slice(0, 3).join(' | ') : 'none new')
+
+  const w = sortWritten(f['written-since.txt']!, o.known ?? [])
+  add('mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', w.unknown.length === 0 && w.notes.length === 0, w.unknown.length || w.notes.length ? `${w.unknown.length} of unknown source: ${[...w.unknown, ...w.notes].slice(0, 4).join(' | ')}` : `${w.known.length} known`)
+
+  if (f['selftest.txt'] !== undefined) {
+    const st = judgeSelfTest(f['selftest.txt'])
+    add('mac: the sandbox self test held (decoy data folder, decoy port, decoy program, loopback ok)', st.ok, st.ok ? 'all passed' : `failed ${st.failed.join(', ') || '-'}; missing ${st.missing.join(', ') || '-'}`)
+  }
+  if (f['sandbox-denials.txt'] !== undefined) {
+    const n = /denials:\s*(\d+)/.exec(f['sandbox-denials.txt'])
+    add('mac: the sandbox denied nothing of the production\'s paths or ports during the run (an attempt is a finding)', !!n && Number(n[1]) === 0, n ? `${n[1]} denial(s)` : 'no count in sandbox-denials.txt')
+  }
+  if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
+  const gate = judgeMacGate(before)
+  add('mac: the gate of this run said go (not refused, nothing to wait for)', gate.verdict === 'go', gate.verdict === 'go' ? 'go' : [...gate.refuse, ...gate.wait].slice(0, 3).join(' | '))
+  return out
+}
+
+/** The files a person reads, in order (design/mac-step-commands.md section 8). */
+export const EVIDENCE_READ_ORDER = ['preflight.txt', 'procs-diff.txt', 'written-since.txt', 'cleanup.txt', 'tunnels.txt', 'isolation.txt', 'nat.txt', 'sandbox.txt', 'listeners.txt'] as const
+
+export { parseDeployShape }

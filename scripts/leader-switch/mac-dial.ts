@@ -1,0 +1,321 @@
+/**
+ * Rehearsal (b) with the candidate on a Mac behind a NAT: clouddev cannot dial the Mac, so the Mac dials out. One ssh
+ * connection, opened BY the Mac with its own key and known_hosts (the master, started by the operator through host_exec),
+ * carries every byte:
+ *
+ *   control  the agent on the Mac connects to its own 127.0.0.1:<control> (the master's `-L`), which the master carries to a
+ *            unix socket the driver listens on here; the agent says `HELLO <token>`, and from then on the socket is the
+ *            agent's stdin and stdout (machine-agent.ts `--dial`). The driver never calls Walnut: it waits for the dial.
+ *   B dials  reverse(P): the Mac's 127.0.0.1:P (the master's `-L`) to a unix socket in the shared folder, then a relay here
+ *            from that socket to 127.0.0.1:P (the code SshTransport has: transport.ts startEndpointRelay)
+ *   A dials  forward(P): the master's `-R` makes a unix socket in the shared folder, a relay here makes 127.0.0.1:P reach it
+ *
+ * The ports a run may tunnel are in a plan made before anything starts (make-mac-stage.ts), staged on the Mac, and the agent's
+ * `tunnel` operation refuses any other (validateTunnelSpec). Pure functions here are tested on Linux; the ssh calls are
+ * checked there against a stand-in ssh program and over a real unix socket, and on the real Mac only by the run.
+ */
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { EventEmitter } from 'node:events'
+import { PassThrough, Readable, Writable } from 'node:stream'
+import { timingSafeEqual } from 'node:crypto'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { MAX_SOCKET_PATH, startEndpointRelay, type ShResult, type Transport } from './transport.js'
+import type { MachineIO } from './machine-io.js'
+
+export interface DialPlan {
+  run: string
+  /** The run root on the Mac. */
+  root: string
+  /** The shared folder on clouddev (0700), the same path in the dev container. */
+  sd: string
+  /** The clouddev alias in the Mac's own ssh config. */
+  cd: string
+  /** The Mac's loopback port of the control tunnel. */
+  control: number
+  /**
+   * The range a tunnel's port may be in. The world's proxies and TLS fronts take ephemeral ports when it is built, so the
+   * five ports B dials are not known before; each is added with the agent's `tunnel` operation (the master starts with the
+   * control tunnel only), and the world's own plan (isolation.ts judgeTunnels) says which five are right.
+   */
+  range: [number, number]
+  never: number[]
+}
+
+export const agentSocket = (p: DialPlan) => path.join(p.sd, `ag-${p.run}.sock`)
+export const reverseSocket = (p: DialPlan, port: number) => path.join(p.sd, `r-${port}.sock`)
+export const forwardSocket = (p: DialPlan, port: number) => path.join(p.sd, `f-${port}.sock`)
+export const masterSocket = (p: DialPlan) => path.join(p.root, 'run', 'c')
+
+/** Why a plan is not usable (a socket path too long, a port outside the range, a never port), or null. */
+export function judgePlan(p: DialPlan): string | null {
+  for (const f of [agentSocket(p), reverseSocket(p, p.range[1]), forwardSocket(p, p.range[1]), masterSocket(p)]) {
+    if (Buffer.byteLength(f) > MAX_SOCKET_PATH) return `the socket path ${f} is ${Buffer.byteLength(f)} bytes (at most ${MAX_SOCKET_PATH}): use a shorter folder`
+  }
+  if (!Number.isInteger(p.control) || p.control < 1024 || p.control > 65535 || p.never.includes(p.control)) return `the control port ${p.control} is not a plain port outside the production's`
+  if (!(p.range[0] >= 1024 && p.range[1] <= 65535 && p.range[0] < p.range[1]) || p.never.some((n) => n >= p.range[0] && n <= p.range[1])) return `the range ${p.range.join(' to ')} must be inside 1024 to 65535 and hold none of the production's ports`
+  if (p.control >= p.range[0] && p.control <= p.range[1]) return `the control port ${p.control} is inside the tunnel range`
+  if (!p.root.startsWith('/private/tmp/') || p.root.split('/').filter(Boolean).length < 3) return `the root ${p.root} must be a folder under /private/tmp`
+  if (!/^[A-Za-z0-9._-]+$/.test(p.cd)) return `the ssh alias ${p.cd} must be plain`
+  return null
+}
+
+const SSH_HARD = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'CheckHostIP=no', '-o', 'UpdateHostKeys=no', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=3', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'LogLevel=ERROR']
+
+/** The Mac's ssh master (the operator's job S3): the control tunnel T0 only; every other tunnel is added by the agent's `tunnel` operation. */
+export function masterArgs(p: DialPlan): string[] {
+  return ['-M', '-N', '-S', masterSocket(p), ...SSH_HARD, '-L', `127.0.0.1:${p.control}:${agentSocket(p)}`, p.cd]
+}
+
+export type TunnelOp = 'forward' | 'cancel'
+
+/** The only two forms a run ever asks the master for; null when `spec` is one of them for a port of the plan, else why not. */
+export function validateTunnelSpec(p: DialPlan, op: string, spec: string[]): string | null {
+  if (op !== 'forward' && op !== 'cancel') return `the operation ${op} is not forward or cancel`
+  if (spec.length !== 2) return 'a tunnel spec is exactly one -L or -R and its value'
+  const [flag, val] = spec as [string, string]
+  const inRange = (n: number) => Number.isInteger(n) && n >= p.range[0] && n <= p.range[1] && !p.never.includes(n) && n !== p.control
+  if (flag === '-L') {
+    const m = /^127\.0\.0\.1:(\d+):(.+)$/.exec(val)
+    if (!m) return `-L ${val}: not 127.0.0.1:<port>:<socket>`
+    const port = Number(m[1])
+    if (!inRange(port)) return `-L ${val}: port ${port} is outside the plan's range ${p.range.join(' to ')} or is the production's`
+    return m[2] === reverseSocket(p, port) ? null : `-L ${val}: the socket must be ${reverseSocket(p, port)}`
+  }
+  if (flag === '-R') {
+    const m = /^(.+):127\.0\.0\.1:(\d+)$/.exec(val)
+    if (!m) return `-R ${val}: not <socket>:127.0.0.1:<port>`
+    const port = Number(m[2])
+    if (!inRange(port)) return `-R ${val}: port ${port} is outside the plan's range ${p.range.join(' to ')} or is the production's`
+    return m[1] === forwardSocket(p, port) ? null : `-R ${val}: the socket must be ${forwardSocket(p, port)}`
+  }
+  return `${flag}: only -L and -R`
+}
+
+/** The program and arguments of one validated tunnel change: ssh talking to the master's control socket, no config read. */
+export function tunnelCommand(p: DialPlan, op: TunnelOp, spec: string[]): { file: string; args: string[] } {
+  const bad = validateTunnelSpec(p, op, spec)
+  if (bad) throw new Error(`tunnel refused: ${bad}`)
+  return { file: process.env.WALNUT_REHEARSAL_TEST === '1' && process.env.WALNUT_REHEARSAL_SSH ? process.env.WALNUT_REHEARSAL_SSH : '/usr/bin/ssh', args: ['-F', '/dev/null', '-S', masterSocket(p), '-O', op, ...spec, p.cd] }
+}
+
+// ---------------------------------------------------------------- the driver's end of the control tunnel
+
+/** A dialed-in socket as an agent process: what AgentIO needs of a child (stdin, stdout, stderr, exit, kill). */
+export class SocketProc extends EventEmitter {
+  readonly stdout = new PassThrough()
+  readonly stderr = new PassThrough()
+  readonly stdin: Writable
+  private sock: net.Socket | null = null
+  private readonly pending: Buffer[] = []
+  private ended = false
+  exitCode: number | null = null
+  constructor() {
+    super()
+    const self = this
+    this.stdin = new Writable({
+      write(chunk: Buffer, _enc, cb) { if (self.sock && !self.sock.destroyed) self.sock.write(chunk, () => cb()); else if (self.ended) cb(); else { self.pending.push(Buffer.from(chunk)); cb() } },
+      final(cb) { self.sock?.end(); cb() },
+    })
+  }
+  attach(sock: net.Socket, rest: Buffer): void {
+    this.sock = sock
+    if (rest.length) this.stdout.write(rest)
+    sock.on('data', (d) => this.stdout.write(d))
+    sock.on('error', () => { /* its close ends it */ })
+    sock.on('close', () => this.finish(0))
+    for (const b of this.pending.splice(0)) sock.write(b)
+  }
+  private finish(code: number): void {
+    if (this.ended) return
+    this.ended = true
+    this.exitCode = code
+    this.stdout.end(); this.stderr.end()
+    this.emit('exit', code, null)
+  }
+  kill(): boolean { this.sock?.destroy(); this.finish(143); return true }
+  get connected(): boolean { return !!this.sock && !this.sock.destroyed }
+}
+
+export interface DialOptions {
+  plan: DialPlan
+  /** The 32 byte run token (a staged file on the Mac, 0600). */
+  token: string
+  log?: (s: string) => void
+  /** Fake world: the machine's other work (preflight, staging, cleanup) is done by this transport, and the agent is started through it. */
+  inner?: Transport
+  /** Fake world: the loopback port the stand-in `-L` listens on (the same plain relay as the real master's, here in one process). */
+  fakeControlRelay?: boolean
+}
+
+export class DialTransport implements Transport {
+  readonly sharedLoopback: boolean
+  readonly label: string
+  readonly inner: Transport | null
+  readonly rejected: string[] = []
+  private readonly proc = new SocketProc()
+  private server: net.Server | null = null
+  private io: MachineIO | null = null
+  private readonly relays = new Map<string, { close: () => Promise<void> }>()
+  /** Reverse ports whose `-L` the master holds now (it starts with none). */
+  private readonly activeL = new Set<number>()
+  private readonly activeR = new Set<number>()
+  private controlRelay: { close: () => Promise<void> } | null = null
+  constructor(readonly o: DialOptions) {
+    this.inner = o.inner ?? null
+    this.sharedLoopback = !!o.inner
+    this.label = o.inner ? 'the Mac (fake: dialed in, one loopback)' : 'the Mac (dialed in)'
+    const bad = judgePlan(o.plan)
+    if (bad && !o.inner) throw new Error(bad)
+  }
+
+  /** Where the agent dials. Listens on the unix socket (0600 in the 0700 shared folder); the fake also opens the stand-in `-L`. */
+  async listen(): Promise<void> {
+    const p = this.o.plan
+    const sock = agentSocket(p)
+    if (Buffer.byteLength(sock) > MAX_SOCKET_PATH) throw new Error(`the socket path ${sock} is longer than ${MAX_SOCKET_PATH} bytes`)
+    fs.mkdirSync(path.dirname(sock), { recursive: true, mode: 0o700 })
+    const st = fs.statSync(path.dirname(sock))
+    if (!this.inner && (st.mode & 0o077) !== 0) throw new Error(`${path.dirname(sock)} is open to other users (mode ${(st.mode & 0o777).toString(8)}): it must be 0700`)
+    fs.rmSync(sock, { force: true })
+    this.server = net.createServer((c) => this.onConnection(c))
+    await new Promise<void>((resolve, reject) => { this.server!.once('error', reject); this.server!.listen({ path: sock }, () => resolve()) })
+    fs.chmodSync(sock, 0o600)
+    if (this.o.fakeControlRelay) this.controlRelay = await startEndpointRelay({ host: '127.0.0.1', port: p.control }, { path: sock })
+  }
+
+  private onConnection(c: net.Socket): void {
+    let buf = Buffer.alloc(0)
+    const timer = setTimeout(() => c.destroy(), 10_000)
+    const onData = (d: Buffer) => {
+      buf = Buffer.concat([buf, d])
+      const nl = buf.indexOf(0x0a)
+      if (nl < 0) { if (buf.length > 256) c.destroy(); return }
+      c.off('data', onData)
+      clearTimeout(timer)
+      const line = buf.subarray(0, nl).toString('utf8')
+      const want = Buffer.from(`HELLO ${this.o.token}`)
+      const got = Buffer.from(line)
+      const ok = got.length === want.length && timingSafeEqual(got, want)
+      if (!ok) { this.rejected.push(`a dial with a wrong hello (${line.slice(0, 5)}...)`); this.o.log?.('dial: a connection with a wrong token was dropped'); c.destroy(); return }
+      if (this.proc.connected) { this.rejected.push('a second dial while the agent is connected'); c.destroy(); return }
+      this.o.log?.('dial: the agent on the Mac connected')
+      this.proc.attach(c, buf.subarray(nl + 1))
+    }
+    c.on('data', onData)
+    c.on('error', () => { /* closed */ })
+  }
+
+  /** Attach the agent's channel once it exists (the tunnel operations go through it). */
+  attach(io: MachineIO): void { this.io = io }
+
+  /** The agent as a process: it exists now, its bytes start when the Mac dials. In the fake world the agent is started through the inner transport. */
+  spawn(script: string): ChildProcessWithoutNullStreams {
+    if (this.inner) {
+      // The fake's agent process is a local one that dials (its own stdin and stdout are not the channel).
+      const child = this.inner.spawn(script)
+      child.stdout.on('data', (d: Buffer) => this.o.log?.(`[agent stdout] ${String(d).trimEnd()}`))
+      child.stderr.on('data', (d: Buffer) => this.o.log?.(`[agent stderr] ${String(d).trimEnd()}`))
+      child.on('exit', (code) => this.o.log?.(`dial: the fake agent process exited (${code})`))
+    }
+    return this.proc as unknown as ChildProcessWithoutNullStreams
+  }
+
+  /** Commands of the run: the fake runs them through its inner transport (it is the operator); on the Mac only these two reach the agent. */
+  async sh(script: string, o: { input?: Readable | Buffer | string; timeoutMs?: number; args?: string[] } = {}): Promise<ShResult> {
+    if (this.inner && !script.startsWith('@op:')) return this.inner.sh(script, o)
+    if (script === 'true') { if (!this.io) throw new Error('no agent yet'); await this.io.op('ping'); return { code: 0, out: '', err: '' } }
+    if (script.startsWith('@op:snapshot.sh')) {
+      if (!this.io) throw new Error('no agent yet')
+      const [root, ...also] = o.args ?? []
+      return { code: 0, out: await this.io.op('snapshot', root ?? '', also), err: '' }
+    }
+    return { code: 2, out: '', err: `the dialed-in Mac runs no shell script of its own from here (${script.slice(0, 40)}): the operator runs it through host_exec` }
+  }
+
+  private async tunnel(op: TunnelOp, spec: string[]): Promise<void> {
+    if (!this.io) throw new Error('tunnel: no agent yet')
+    const r = await this.io.op('tunnel', op, spec)
+    if (!r.ok) throw new Error(`ssh -O ${op} ${spec.join(' ')}: ${r.why}`)
+  }
+
+  /** A runs a relay to B: this computer's 127.0.0.1:P reaches B's 127.0.0.1:P (the master's `-R` and a relay here). */
+  async forward(port: number): Promise<void> {
+    if (this.inner) return
+    const p = this.o.plan
+    const sock = forwardSocket(p, port)
+    fs.rmSync(sock, { force: true })
+    await this.tunnel('forward', ['-R', `${sock}:127.0.0.1:${port}`])
+    this.activeR.add(port)
+    this.relays.set(`f${port}`, await startEndpointRelay({ host: '127.0.0.1', port }, { path: sock }))
+  }
+
+  async unforward(port: number): Promise<void> {
+    if (this.inner) return
+    const sock = forwardSocket(this.o.plan, port)
+    if (this.activeR.delete(port)) await this.tunnel('cancel', ['-R', `${sock}:127.0.0.1:${port}`])
+    await this.relays.get(`f${port}`)?.close(); this.relays.delete(`f${port}`)
+    fs.rmSync(sock, { force: true })
+  }
+
+  /** B reaches this computer's 127.0.0.1:P: a relay here from the shared socket, and the master's `-L` added with the tunnel operation. */
+  async reverse(port: number): Promise<void> {
+    if (this.inner) return
+    const p = this.o.plan
+    const sock = reverseSocket(p, port)
+    if (!this.relays.has(`r${port}`)) this.relays.set(`r${port}`, await startEndpointRelay({ path: sock }, { host: '127.0.0.1', port }))
+    if (!this.activeL.has(port)) { await this.tunnel('forward', ['-L', `127.0.0.1:${port}:${sock}`]); this.activeL.add(port) }
+  }
+
+  /** The real tunnel red control: B's way to the port is cut (the master's `-L` cancelled, the relay closed). */
+  async unreverse(port: number): Promise<void> {
+    if (this.inner) return
+    const p = this.o.plan
+    const sock = reverseSocket(p, port)
+    if (this.activeL.has(port)) { await this.tunnel('cancel', ['-L', `127.0.0.1:${port}:${sock}`]); this.activeL.delete(port) }
+    await this.relays.get(`r${port}`)?.close(); this.relays.delete(`r${port}`)
+    fs.rmSync(sock, { force: true })
+  }
+
+  async close(): Promise<void> {
+    for (const [k, r] of [...this.relays]) { await r.close().catch(() => {}); this.relays.delete(k) }
+    await this.controlRelay?.close().catch(() => {})
+    this.controlRelay = null
+    this.proc.kill()
+    await new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()))
+    this.server = null
+    fs.rmSync(agentSocket(this.o.plan), { force: true })
+    for (const port of [...this.activeL]) fs.rmSync(reverseSocket(this.o.plan, port), { force: true })
+    await this.inner?.close().catch(() => {})
+  }
+}
+
+/** The agent's end: dial 127.0.0.1:<port> (retrying while the master comes up), say hello. Returns the connected socket. */
+export async function dialDriver(addr: string, token: string, o: { waitMs?: number; log?: (s: string) => void } = {}): Promise<net.Socket> {
+  const m = /^127\.0\.0\.1:(\d+)$/.exec(addr)
+  if (!m) throw new Error(`--dial must be 127.0.0.1:<port> (loopback only), not ${addr}`)
+  const deadline = Date.now() + (o.waitMs ?? 120_000)
+  for (;;) {
+    try {
+      const sock = await new Promise<net.Socket>((resolve, reject) => { const s = net.connect({ host: '127.0.0.1', port: Number(m[1]) }, () => resolve(s)); s.once('error', reject) })
+      sock.write(`HELLO ${token}\n`)
+      return sock
+    } catch (err) {
+      if (Date.now() > deadline) throw new Error(`no dial to ${addr} within ${(o.waitMs ?? 120_000) / 1000} s: ${(err as Error).message}`)
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+  }
+}
+
+/** The environment of the agent on the other machine (the operator's start command and the driver's world both use it). */
+export function agentEnvFor(R: string, mac: boolean): Record<string, string> {
+  const bDir = `${R}/machine`
+  return {
+    HOME: bDir, USERPROFILE: bDir, TMPDIR: `${R}/tmp`, LANG: mac ? 'en_US.UTF-8' : 'C.UTF-8',
+    XDG_STATE_HOME: `${bDir}/.local/state`, XDG_DATA_HOME: `${bDir}/.local/share`, XDG_CONFIG_HOME: `${bDir}/.config`, XDG_CACHE_HOME: `${bDir}/.cache`,
+    // A Mac: system tools and the run's own bun only (no Homebrew, no /usr/local: the account's own claude, walnut and ssh are not on it).
+    PATH: mac ? `${R}/bin:/usr/bin:/bin` : `${R}/bin:/usr/local/bin:/usr/bin:/bin`, NODE_EXTRA_CA_CERTS: `${R}/tls/cert.pem`,
+    WALNUT_REHEARSAL_ROOT: R, WALNUT_REHEARSAL_PIDS: `${R}/run/pids.jsonl`,
+  }
+}
