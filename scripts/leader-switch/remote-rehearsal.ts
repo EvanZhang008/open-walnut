@@ -536,6 +536,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   if (!c.add('main: B\'s batches reach A\'s standby folder over B\'s link to A\'s daemon, caught up before the switch back', backUp.ok,
     backUp.ok ? `batch ${backUp.batch} (${(backUp.batchMs / 1000).toFixed(1)} s) after ${(backUp.waitedMs / 1000).toFixed(1)} s` : `${backUp.why} (no switch back was tried)`)) return
   await checkOwnRowQuiet(c, w, B, 'main A -> B', Date.parse(String(sw.state?.startedAt)) || Date.now() - 600_000)
+  await checkOwnRowTrigger(c, w, B, 'main A -> B')
   const back = await switchCmd(w, B, ['--back'])
   log(back.out)
   const tb = await targetDone(back.state)
@@ -1269,6 +1270,35 @@ async function checkNoOwnWritesInStop(c: Checks, label: string, m: Machine, swit
  * Read from the server log since `since` (the lead began), with the other hosts' own lines as the control (a log with no
  * host line at all would say nothing), and from the health monitor's alarm rows.
  */
+/**
+ * A trigger the leader sets on its own host row (its host_key or id: the row the switch left in its config) is armed on its
+ * own daemon and fires: the row never connects, so only the push for `__local__` can arm it (trigger-push.ts checkHosts).
+ * The check prints one new item; the trigger must show a fire, and be stored as a local one.
+ */
+async function checkOwnRowTrigger(c: Checks, w: RemoteWorld, m: Machine, label: string): Promise<void> {
+  const own = m.id
+  const what = `${label}: a trigger ${m.id} sets on its own row hosts.${own} is armed on its own daemon and fires`
+  try {
+    const task = await w.api(m, 'POST', '/api/tasks', { title: 'Own row trigger target', project: 'Rehearsal own row' })
+    const taskId = task.json?.task?.id as string | undefined
+    if (!taskId) { c.add(what, false, `the task was not made: ${task.status}`); return }
+    const made = await w.api(m, 'POST', '/api/v1/routines/trigger', {
+      name: 'Own row trigger', host: own, session: taskId, every: '10s', prompt: 'Read the item.', description: 'Rehearsal: fires once for one new item on the leader\'s own host row.',
+      run: `printf '%s\\n' '{"fire":true,"items":[{"id":"own-row-1","title":"own row item"}]}'`,
+    })
+    const job = made.json?.job as { id?: string; check?: { host?: string } } | undefined
+    if (made.status >= 300 || !job?.id) { c.add(what, false, `not created: ${made.status} ${JSON.stringify(made.json).slice(0, 200)}`); return }
+    const fired = await waitFor(`the trigger ${job.id} to fire`, async () => {
+      const r = (await w.api(m, 'GET', `/api/routines/${job.id}`).catch(() => null))?.json as { job?: { state?: { fireCount?: number } } } | null
+      return (r?.job?.state?.fireCount ?? 0) >= 1 ? r!.job : null
+    }, 120_000, 2_000).then(() => true).catch(() => false)
+    c.add(what, fired && (job.check?.host === '__local__' || job.check?.host === undefined), fired ? `fired; stored on ${job.check?.host ?? '(local)'}` : 'it never fired in 120 s')
+    await w.api(m, 'DELETE', `/api/routines/${job.id}`).catch(() => null)
+  } catch (err) {
+    c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
+  }
+}
+
 async function checkOwnRowQuiet(c: Checks, w: RemoteWorld, m: Machine, label: string, since: number): Promise<void> {
   const own = m.id
   const dials = /host warmup|dialing again|connect failed|ControlMaster|capability handshake|reconnecting|host unreachable/i
