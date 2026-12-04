@@ -9,7 +9,8 @@ import { ApiError } from './api-error';
 import { isBrowserNetworkMessage } from '../utils/operation-error-words';
 import { quietRetryDelays, quietlyRetryable } from './background-retry';
 import { deadlineSignal } from '../utils/deadline-signal';
-import { isComingBackAnswer } from './coming-back-codes';
+import { errorBodyCode, isComingBackAnswer } from './coming-back-codes';
+import { noteComingBack, noteRouteAnswered } from './coming-back-repeats';
 
 
 // ── Fetch admission control ────────────────────────────────────────────────
@@ -569,6 +570,7 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
   const elapsed = Math.round(performance.now() - t0);
   // A host replica says who answered (api/leader-presence.ts): the away line reads it.
   noteResponseHeaders(res.headers);
+  if (res.ok) noteRouteAnswered(method, path);
   if (!res.ok) {
     let message = res.statusText;
     let errBody: unknown;
@@ -591,7 +593,10 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
     const quiet = (extra?.quietStatuses?.includes(res.status) ?? false)
       || (res.status === 401 && (errBody as { code?: unknown } | undefined)?.code === 'token_expired')
       || isComingBackAnswer(res.status, errBody);
-    (quiet ? console.warn : console.error)(`[api] ${method} ${path} → ${res.status} in ${elapsed}ms: ${message}`);
+    // The same coming-back answer again for this route (a poll through one outage) is info:
+    // one warning per outage, not one per poll (coming-back-repeats.ts).
+    const again = isComingBackAnswer(res.status, errBody) && noteComingBack(method, path, errorBodyCode(errBody) ?? '');
+    (again ? console.info : quiet ? console.warn : console.error)(`[api] ${method} ${path} → ${res.status} in ${elapsed}ms: ${message}`);
     if (res.status === 401 && deviceToken && !extra?.tokenRetried) {
       const code = (errBody as { code?: unknown } | undefined)?.code;
       // Renewed while this was out, or ran out: sent again with the token held then.
