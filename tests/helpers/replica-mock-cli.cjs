@@ -246,8 +246,17 @@ function runNext() {
     const [, first, last, gatePath] = helpers
     for (const id of ['helper-a', 'helper-b']) out({ type: 'system', subtype: 'task_started', task_id: id, task_type: 'local_agent', description: id })
     setTimeout(() => {
-      // Its reply carries a card line, as a reply under Threads does: a withheld result is said only for its card lines.
-      finish('echo: two helpers are at work\n\n<walnut-card thread="th-5ed0000c1a55" state="working"/>')
+      // Its first message carries a card line, as a reply under Threads does, and its result text is
+      // plain: a withheld result is said when a message of its turn holds a card line.
+      const early = {
+        id: `msg_${crypto.randomBytes(6).toString('hex')}`, type: 'message', role: 'assistant', model: 'mock-model',
+        content: [{ type: 'text', text: 'Two helpers are starting.\n\n<walnut-card thread="th-5ed0000c1a55" state="working"/>' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 },
+      }
+      out({ type: 'assistant', message: early, parent_tool_use_id: null })
+      const earlyUuid = crypto.randomUUID()
+      file({ type: 'assistant', uuid: earlyUuid, parentUuid: parent, message: early })
+      parent = earlyUuid
+      finish('echo: two helpers are at work')
       setTimeout(() => followup('helper-a', first, () => {
         const gate = setInterval(() => { if (fs.existsSync(gateAt(gatePath))) { clearInterval(gate); followup('helper-b', last) } }, 50)
       }), THINK_MS)

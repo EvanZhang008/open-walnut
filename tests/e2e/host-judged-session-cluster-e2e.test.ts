@@ -184,7 +184,7 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     // While helper b runs: the withheld result and helper a's follow-up, each said once with its own words; no turn end yet.
     const held = await ends()
     expect(settles(held)).toEqual([
-      { source: 'withheld-result', result: 'echo: two helpers are at work\n\n<walnut-card thread="th-5ed0000c1a55" state="working"/>', withheld: true },
+      { source: 'withheld-result', result: 'echo: two helpers are at work', withheld: true },
       { source: 'followup-result', result: FIRST, withheld: true },
     ])
     expect(held.filter((e) => e.name === 'session:result')).toEqual([])

@@ -52,6 +52,7 @@ import { readUserSettingsEnv, slimChildSettingsArg } from './inline-subagent.js'
 import { isRouterAreaSession, routerAreaProfile, routerLaunchTools } from '../core/router/session-policy.js'
 import { idRefErrorStatus } from '../lib/id-ref.js'
 import { hasCardLine } from '../lib/card-tag.js'
+import { REPLY_MAX_CHARS } from '../core/session-hooks/derive/session.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
 import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_FAILED_MESSAGE, COMPACTION_STOPPED_DETAIL, COMPACTION_STOPPED_MESSAGE, compactedDetail, firstSightingOfLine } from '../core/stream/compaction-notice.js'
@@ -206,7 +207,7 @@ import {
 } from '../core/types.js'
 import { classifyStreamEvent, classifyDelta } from './claude-stream-event-map.js'
 import { accumulateWorkflowProgress, sortedPhases, sortedAgents } from '../core/workflow-progress.js'
-import type { WorkflowPhaseInfo, WorkflowAgentInfo, SessionBackgroundTasksPayload, SessionPermissionResolvedEvent, BackgroundTaskInfo } from '../core/event-types.js'
+import type { WorkflowPhaseInfo, WorkflowAgentInfo, SessionBackgroundTasksPayload, SessionPermissionResolvedEvent, BackgroundTaskInfo, SessionTextDeltaEvent } from '../core/event-types.js'
 import { lightSubagentRows } from '../core/subagents/registry.js'
 import { recordTurn } from '../core/observability/recorder.js'
 import { TurnSpeedMeter, tokensPerSecond, type TurnSpeedFinal } from '../core/sessions/turn-speed.js'
@@ -1009,6 +1010,12 @@ export class ClaudeCodeSession {
   private _toolUseDedupHits = 0
   private pid: number | null = null
   private fullText = ''
+  /**
+   * The main lane's messages since this turn began or its last end said here, each whole, by message
+   * id: the same messages the turn-end hooks hand on as `replies` (derive/session.ts noteReply), so
+   * a withheld result is said when a card line is in any of them (announceOwnEnd).
+   */
+  private _turnTexts = new Map<string, string>()
   /** Dedup set for streaming text/tool events — prevents replay duplicates.
    *  Key format: `{message.id}:tool_use:{block.id}` or length-based text keys.
    *  Cleared on send()/writeMessage(). */
@@ -2100,6 +2107,7 @@ export class ClaudeCodeSession {
     if (source !== 'state-running' || this._turnResultEmitted || this._turnEdgeAt === undefined) {
       this._turnEdgeAt = Date.now()
       this._live.turnStart(this._turnEdgeAt)
+      this._turnTexts.clear()
       this._turnOpenLine = this._pendingOpenLine
       this._pendingOpenLine = undefined
       this._turnSeq++
@@ -2166,6 +2174,20 @@ export class ClaudeCodeSession {
     })
   }
 
+  /** Emit one text delta of this session, and keep a main-lane one for this turn's messages (_turnTexts). */
+  private _emitTextDelta(data: Omit<SessionTextDeltaEvent, 'sessionId' | 'taskId'>): void {
+    if (!data.parentToolUseId && data.replayed !== true && data.delta) {
+      const key = data.msgId || '_'
+      const cur = this._turnTexts.get(key) ?? ''
+      if (cur.length < REPLY_MAX_CHARS) this._turnTexts.set(key, (cur + data.delta).slice(0, REPLY_MAX_CHARS))
+    }
+    bus.emit(EventNames.SESSION_TEXT_DELTA, {
+      sessionId: this.claudeSessionId,
+      taskId: this.taskId,
+      ...data,
+    }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+  }
+
   /**
    * A follow-up turn of the CLI's own (a background task's notification woke it) ended on `text`:
    * say its end with those words (session:turn-settled, source 'followup-result'), for the turn-end
@@ -2185,8 +2207,9 @@ export class ClaudeCodeSession {
    * result branch withholds it): no result event says it until that work drains, and the drain's
    * result carries the LAST reply's words (fullText), so this reply's card lines were read only if no
    * later reply spoke for the same thread (2026-12-04). Said here with its words, `withheld`: its
-   * card lines are read now, and the drain's result reads only words it has not heard. Only when it
-   * holds a card line: one with none is left to the drain, which reads its words as before.
+   * card lines are read now, and the drain's result reads only words it has not heard. Only when a
+   * card line is in it or in another message of its turn (_turnTexts, the messages the hooks read
+   * with it): one whose turn holds none is left to the drain, which reads its words as before.
    *
    * `kind` 'earlier': a turn end a leader's read-on finds before the last one of its window
    * (_isEarlierCaughtUpEnd): its card lines only, and no result event says it.
@@ -2196,10 +2219,10 @@ export class ClaudeCodeSession {
   private announceOwnEnd(text: string, withheld: boolean, kind: 'followup' | 'withheld' | 'earlier' = 'followup'): boolean {
     const sid = this.claudeSessionId
     if (!sid || !text.trim() || this.writeAwaitsItsTurn()) return false
-    // A withheld result is said only for its card lines: with none it would read nothing, and its words,
-    // heard, would leave the drain wordless (review round 2). Unsaid, the drain reads them as before.
-    if (kind === 'withheld' && !hasCardLine(text)) {
-      log.session.info('withheld result: no card line, so its end is left to the drain', { sessionId: sid, taskId: this.taskId, v: this._currentEventV })
+    // A withheld result is said only for its turn's card lines: with none it would read nothing, and its
+    // words, heard, would leave the drain wordless (review round 2). Unsaid, the drain reads them as before.
+    if (kind === 'withheld' && !hasCardLine(text) && ![...this._turnTexts.values()].some(hasCardLine)) {
+      log.session.info('withheld result: no card line in its turn, so its end is left to the drain', { sessionId: sid, taskId: this.taskId, v: this._currentEventV })
       return false
     }
     // Said inside an open withheld turn (now, or by the read before a restart): the drain that carries
@@ -2223,6 +2246,8 @@ export class ClaudeCodeSession {
       sessionId: sid, ...(this.taskId ? { taskId: this.taskId } : {}), source: kind === 'withheld' ? 'withheld-result' : kind === 'earlier' ? 'earlier-result' : 'followup-result', result: text, turnGen: this._turnGen,
       ...(v !== undefined ? { v } : {}), ...(withheld ? { withheld: true as const } : {}),
     }, ['*'], { source: 'session-runner' })
+    // The hooks took this turn's messages with this end (takeReplies): the next end's are new.
+    this._turnTexts.clear()
     return said()
   }
 
@@ -3425,6 +3450,7 @@ export class ClaudeCodeSession {
     this._turnSafeguardStop = null
     this._turnAnsweredBy = null
     this.fullText = ''
+    this._turnTexts.clear()
     this._emittedAssistantText = false  // Fresh process — nothing streamed yet
     this._failedLocalCommandThisTurn = false
     this._settledCommandFailure = false
@@ -8997,16 +9023,14 @@ export class ClaudeCodeSession {
               if (this._live.writing(Date.now())) this._publishLive()
             }
             log.session.debug('JSONL event: text-delta', { sessionId: this.claudeSessionId, taskId: this.taskId, parentToolUseId })
-            bus.emit(EventNames.SESSION_TEXT_DELTA, {
-              sessionId: this.claudeSessionId,
-              taskId: this.taskId,
+            this._emitTextDelta({
               delta: rewrittenDelta,
               ...(msgId ? { msgId } : {}),
               ...(parentToolUseId ? { parentToolUseId } : {}),
               ...(subagentType ? { subagentType } : {}),
               ...(taskDescription ? { taskDescription } : {}),
               ...(this._isReplayedByOffset() !== undefined ? { replayed: this._isReplayedByOffset() } : {}),
-            }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+            })
           } else if (block.type === 'tool_use') {
             // Dedup: skip tool_use blocks already emitted (daemon replay protection)
             if (block.id) {
@@ -10025,12 +10049,10 @@ export class ClaudeCodeSession {
           // kept visible (never deleted) — the safe direction.
           const msgId = `result-fallback:${this.claudeSessionId}:${this._currentEventV ?? Date.now()}`
           if (this.fullText.length < MAX_FULL_TEXT) this.fullText += forwarded
-          bus.emit(EventNames.SESSION_TEXT_DELTA, {
-            sessionId: this.claudeSessionId,
-            taskId: this.taskId,
+          this._emitTextDelta({
             delta: forwarded,
             msgId,
-          }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+          })
         }
 
         if (this._teamActive) {
@@ -10536,13 +10558,11 @@ export class ClaudeCodeSession {
             this._emittedAssistantText = true
             this._stampFirstEmit('text')
             if (this._live.writing(Date.now())) this._publishLive()
-            bus.emit(EventNames.SESSION_TEXT_DELTA, {
-              sessionId: this.claudeSessionId,
-              taskId: this.taskId,
+            this._emitTextDelta({
               delta: rewritten,
               ...(msgId ? { msgId } : {}),
               ...(this._isReplayedByOffset() !== undefined ? { replayed: this._isReplayedByOffset() } : {}),
-            }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+            })
           } else if (deltaType === 'thinking_delta') {
             const text = delta?.thinking ?? ''
             // trim(): a whitespace-only delta would otherwise create a new
@@ -10563,13 +10583,11 @@ export class ClaudeCodeSession {
             const citation = JSON.stringify(delta)
             // Text reached the main lane (see the text_delta path above).
             this._emittedAssistantText = true
-            bus.emit(EventNames.SESSION_TEXT_DELTA, {
-              sessionId: this.claudeSessionId,
-              taskId: this.taskId,
+            this._emitTextDelta({
               delta: ` ※${citation} `,
               ...(msgId ? { msgId } : {}),
               ...(this._isReplayedByOffset() !== undefined ? { replayed: this._isReplayedByOffset() } : {}),
-            }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+            })
           }
           break
         }
