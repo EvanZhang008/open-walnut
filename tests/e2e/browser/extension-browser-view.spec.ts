@@ -103,6 +103,8 @@ test.beforeAll(async ({ browser }, info) => {
     channel: 'chromium',
     headless: true,
     viewport: { width: 1100, height: 760 },
+    // A proof video of the extension's own tabs (the pill, the tab it opens) when asked for.
+    ...(process.env.PW_EXT_VIDEO_DIR ? { recordVideo: { dir: process.env.PW_EXT_VIDEO_DIR, size: { width: 1100, height: 760 } } } : {}),
     args: [`--disable-extensions-except=${path.join(dir, 'chrome')}`, `--load-extension=${path.join(dir, 'chrome')}`, '--host-resolver-rules=MAP *.bank.test 127.0.0.1'],
   })
   let sw = ctx.serviceWorkers()[0]
@@ -376,4 +378,95 @@ test('Open in Chrome after the agent closed its tab opens the task\'s last page 
   await page.screenshot({ path: path.join(SHOTS, 'reveal-closed-after.png') })
   await act(page, { action: 'close', tab: again })
   await mine.close()
+})
+
+/** The center of a button in the agent's pill, by its words: the pill is in a closed shadow root, which only CDP reads. */
+async function pillButton(p: Page, words: string): Promise<{ x: number; y: number } | undefined> {
+  const cdp = await ctx.newCDPSession(p)
+  try {
+    type N = { nodeId: number; nodeName: string; nodeValue?: string; children?: N[]; shadowRoots?: N[]; contentDocument?: N }
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true }) as { root: N }
+    const find = (n: N): N | undefined => {
+      if (n.nodeName === 'BUTTON' && (n.children ?? []).some((c) => c.nodeValue === words)) return n
+      for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) { const f = find(c); if (f) return f }
+      return undefined
+    }
+    const b = find(root)
+    if (!b) return undefined
+    const { model } = await cdp.send('DOM.getBoxModel', { nodeId: b.nodeId }) as { model: { content: number[] } }
+    const q = model.content
+    return { x: (q[0] + q[4]) / 2, y: (q[1] + q[5]) / 2 }
+  } catch { return undefined } finally { await cdp.detach().catch(() => undefined) }
+}
+
+test('the pill\'s Walnut goes back to the task: a new Walnut tab first, then that same tab, never reloaded', async ({ page }) => {
+  // 2026-12-04, the user, on the take-over pill: "i want this aalos able to jump back to walnut".
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  await expect(column(page)).toBeVisible({ timeout: 30_000 })
+  const opened = await act(page, { action: 'open', url: site('login.bank.test', '/statement') })
+  expect(opened.status, JSON.stringify(opened.body)).toBe(200)
+  const tab = opened.body.tab as number
+  await expect(chip(page)).toHaveText('Browser', { timeout: 20_000 })
+  // The person takes the tab over, as in the screenshot: the pill reads "You have this tab".
+  await press(page, chip(page))
+  await press(page, card(page).getByTestId('session-browser-takeover'))
+  await expect(chip(page)).toHaveText('Yours', { timeout: 20_000 })
+  // The newest page on it: the last test's tab of the same page may still be listed.
+  const agentPage = ctx.pages().filter((p) => p.url() === site('login.bank.test', '/statement')).at(-1)!
+  expect(agentPage).toBeTruthy()
+  await agentPage.bringToFront()
+  let at: { x: number; y: number } | undefined
+  await expect.poll(async () => (at = await pillButton(agentPage, 'Walnut')) !== undefined, { timeout: 20_000 }).toBe(true)
+  expect(await pillButton(agentPage, 'Hand back')).toBeTruthy()
+  await agentPage.screenshot({ path: path.join(SHOTS, 'pill-walnut-before.png') })
+
+  // No Walnut tab in this browser, and no Mac app here: a new tab of Walnut on the task.
+  const newTab = ctx.waitForEvent('page')
+  await agentPage.mouse.click(at!.x, at!.y)
+  const walnut = await newTab
+  await walnut.waitForLoadState('domcontentloaded')
+  expect(walnut.url()).toContain(`/tasks/${taskId}`)
+  await expect(walnut.getByText(/Pay the electricity bill/).first()).toBeVisible({ timeout: 60_000 })
+  const walnutTab = await ctx.serviceWorkers()[0].evaluate(async (origin: string) => (await chrome.tabs.query({})).find((t) => (t.url ?? '').startsWith(origin))?.id ?? -1, new URL(base).origin)
+  // In front of the person's window, which is focused. Headless Chromium calls every window focused
+  // and never moves getLastFocused off the window clicked last (checked 2026-12-04), so frontOf's
+  // last-focused test cannot tell here: the window's own flag is read instead.
+  const shown = () => ctx.serviceWorkers()[0].evaluate(async (id: number) => {
+    const t = await chrome.tabs.get(id)
+    const { agentWindow } = await chrome.storage.session.get('agentWindow')
+    return { active: t.active, focused: (await chrome.windows.get(t.windowId)).focused, agentWindow: t.windowId === agentWindow }
+  }, walnutTab)
+  await expect.poll(shown, { timeout: 10_000 }).toEqual({ active: true, focused: true, agentWindow: false })
+  await walnut.screenshot({ path: path.join(SHOTS, 'pill-walnut-new-tab.png') })
+
+  // Again from the pill, the person having gone on to Settings there: that same tab comes forward
+  // on the task, the page not reloaded.
+  await walnut.evaluate(() => {
+    (window as unknown as { __sameDocument?: number }).__sameDocument = 1
+    history.pushState(null, '', '/settings')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect.poll(() => new URL(walnut.url()).pathname, { timeout: 10_000 }).toBe('/settings')
+  await agentPage.bringToFront()
+  at = await pillButton(agentPage, 'Walnut')
+  const pagesBefore = ctx.pages().length
+  await agentPage.mouse.click(at!.x, at!.y)
+  await expect.poll(shown, { timeout: 20_000 }).toEqual({ active: true, focused: true, agentWindow: false })
+  expect(ctx.pages().length).toBe(pagesBefore)
+  expect(await walnut.evaluate(() => (window as unknown as { __sameDocument?: number }).__sameDocument)).toBe(1)
+  await expect.poll(() => new URL(walnut.url()).pathname, { timeout: 20_000 }).not.toBe('/settings')
+  await expect(walnut.getByText(/Pay the electricity bill/).first()).toBeVisible({ timeout: 20_000 })
+  await walnut.screenshot({ path: path.join(SHOTS, 'pill-walnut-same-tab.png') })
+
+  // The agent's use of the tab is as it was: still the person's until they hand it back.
+  expect((await act(page, { action: 'snapshot', tab })).body.code).toBe('person_driving')
+  await press(page, card(page).getByTestId('session-browser-handback'))
+  await expect(chip(page)).toHaveText('Browser', { timeout: 20_000 })
+  await act(page, { action: 'close', tab })
+  await walnut.close()
 })

@@ -55,3 +55,12 @@ export function parseOpenTargetLink(input: string): string | null {
 export function buildOpenTargetLink(to: string): string {
   return `open-walnut://${OPEN_LINK_ACTION}?to=${encodeURIComponent(to)}`
 }
+
+/** The console path of a browser tab's holder (`task:<id>`, `session:<id>`), or Home for any other. */
+export function holderPath(owner: string | undefined): string {
+  const task = /^task:([\w.-]{1,120})$/.exec(owner ?? '')?.[1]
+  if (task) return `/tasks/${task}`
+  const session = /^session:([\w.-]{1,120})$/.exec(owner ?? '')?.[1]
+  if (session) return `/sessions?id=${encodeURIComponent(session)}`
+  return '/'
+}

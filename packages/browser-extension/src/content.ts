@@ -379,11 +379,19 @@ function showAgentMark(on: boolean, who?: string, mode?: string): void {
 .quiet{visibility:hidden}
 .pill{position:fixed;right:14px;bottom:14px;display:flex;gap:10px;align-items:center;padding:7px 8px 7px 12px;background:#2b2118;color:#fff;font:600 12.5px/1.2 -apple-system,system-ui,"Segoe UI",sans-serif;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.25);pointer-events:auto}
 .stop{all:unset;cursor:pointer;background:#fff;color:#2b2118;border-radius:999px;padding:4px 10px;font:700 12px/1.2 -apple-system,system-ui,sans-serif}
+.stop.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.55)}
 .stop:focus-visible{outline:2px solid #e8b46a}`
   const pill = document.createElement('div')
   pill.className = 'pill'
   const task = who ? ` · ${who.slice(0, 60)}` : ''
   pill.append(document.createTextNode(driving ? `You have this tab; the Walnut agent waits${task}` : `Walnut agent is using this tab${task}`))
+  // Back to the task holding the tab, in the Walnut the person uses (pill-walnut.ts).
+  const home = document.createElement('button')
+  home.className = 'stop ghost'
+  home.textContent = 'Walnut'
+  home.title = 'Go to this task in Walnut'
+  home.addEventListener('click', (e) => { if (e.isTrusted) void whileBusy(home, 'Opening\u2026', async () => { await ask({ type: 'agent-open-holder' }) }) })
+  pill.append(home)
   if (driving) {
     // Take over (agent-takeover.ts): the person gives the tab back to the agent, which carries on.
     const back = document.createElement('button')

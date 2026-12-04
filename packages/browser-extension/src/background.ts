@@ -137,7 +137,7 @@ const ALLOWED: Record<string, SenderKind | SenderKind[]> = {
   'menu-unlock': 'menu', 'menu-connect': 'menu', 'menu-close': 'menu', 'menu-size': 'menu',
   'savebar-data': 'savebar', 'savebar-action': 'savebar', 'savebar-size': 'savebar',
   // The side panel's first page has the relay switch too (ExtRelay.tsx).
-  'agent-get': ['popup', 'sidepanel'], 'agent-on': ['popup', 'sidepanel'], 'agent-off': ['popup', 'sidepanel'], 'agent-stop': 'content', 'agent-handback': 'content',
+  'agent-get': ['popup', 'sidepanel'], 'agent-on': ['popup', 'sidepanel'], 'agent-off': ['popup', 'sidepanel'], 'agent-stop': 'content', 'agent-handback': 'content', 'agent-open-holder': 'content',
   // A frame's step: its point for the agent's cursor in the top document (agent-cursor.ts).
   'agent-cursor-up': 'content',
   // A frame's menu or save bar came or went: the agent's mark in the top document makes way (content.ts makeWay).
@@ -197,7 +197,7 @@ async function handle(msg: { type: string; [k: string]: unknown }, sender: Sende
   const tabId = sender.tab?.id
   switch (msg.type) {
     // popup
-    case 'agent-get': case 'agent-on': case 'agent-off': case 'agent-stop': case 'agent-handback': return agentMessage(msg.type, sender)
+    case 'agent-get': case 'agent-on': case 'agent-off': case 'agent-stop': case 'agent-handback': case 'agent-open-holder': return agentMessage(msg.type, sender)
     // A step in a frame: the agent's cursor is drawn in the top document at the frame's place (agent-cursor.ts).
     case 'agent-cursor-up': return cursorUp(msg, sender)
     case 'agent-mark-quiet': {

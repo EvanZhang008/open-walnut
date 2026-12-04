@@ -46,6 +46,7 @@ import { noteGroupUse, noteTaskStep, setGroupBusy, type GroupApi } from './agent
 import { forgetAgentMade, noteAgentMade, tidyLeftovers } from './agent-tidy'
 import { regroupQuietTab, sweepTaskGroups } from './agent-group-sweep'
 import { restoreLeftPersonTabs } from './agent-groups-person'
+import { openHolder } from './pill-walnut'
 import { keptReady, startKeep } from './agent-keep'
 import { refuseWhileDialog } from './agent-dialog'
 import { backAct, closeAct, navigateAct } from './agent-leave'
@@ -650,6 +651,12 @@ export async function agentMessage(type: string, sender: Sender): Promise<Record
       const id = sender.tab?.id
       if (id !== undefined && await handBack(id)) await call('POST', '/browser/handback', { tab: id }, { noSession: true, timeoutMs: 8000 }).catch(() => undefined)
       return { ok: true }
+    }
+    case 'agent-open-holder': {
+      // The pill's Walnut, the person's own click: back to the task holding this tab (pill-walnut.ts).
+      const tab = sender.tab
+      if (tab?.id === undefined) return { ok: false }
+      return { ok: true, opened: await openHolder(tab, (await agentTabs.get(tab.id))?.owner) }
     }
     case 'agent-stop': {
       const id = sender.tab?.id

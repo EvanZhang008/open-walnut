@@ -214,6 +214,9 @@ describe('the agent window', () => {
       // "Show it live" in a task's Browser view (grant-open.ts): the person's own click brings the
       // grant page up in their window; anyone else's opens it there in the background.
       ['grant-open.ts: const tab = await ext.tabs.create({ url, windowId, active: person })', 'Show it live: in front only for the person\'s click, never in the agent window'],
+      // Walnut on an agent tab's pill (pill-walnut.ts): the person's trusted click, never in the agent window.
+      ['pill-walnut.ts: await api.windows.create({ url, focused: true })', 'Walnut on the pill: a new window of Walnut when only the agent window is open'],
+      ['pill-walnut.ts: const made = await api.tabs.create({ url, windowId: window, active: false })', 'Walnut on the pill: a new Walnut tab in the person\'s window, brought up by revealForPerson'],
     ])
     const RAISES = /windows\.(create|update)\??\.?\(|tabs\.create\(|sidePanel\.open\(|openPopup\(|focused:\s*true|drawAttention|state:\s*['"]minimized['"]/
     const found: string[] = []
@@ -280,6 +283,7 @@ describe('the agent window', () => {
       'agent-takeover.ts: takeover', // Take over in the Browser view (browser-view-v1.ts sends it only for a person)
       'grant-open.ts: grant-open', // Show it live, bringUp runs only for args.person
       'background.ts: walnut-tab', // Open vault in the toolbar popup
+      'pill-walnut.ts: walnut-tab', // Walnut on an agent tab's pill (content.ts: a trusted click only)
       'agent-reveal.ts: reveal', // Open in Chrome in the Browser view (browser-view-v1.ts sends it only for a person)
     ])
     const found: string[] = []

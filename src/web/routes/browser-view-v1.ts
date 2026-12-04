@@ -437,6 +437,22 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
     })
   })
 
+  // The extension: the person pressed Walnut on the tab's own pill, the browser runs on this machine
+  // and has no Walnut tab open: the Mac app comes forward at `to` when this machine has it (open-walnut-app.ts).
+  r.post('/browser/open-app', (req, res, next) => {
+    const device = d.extensionOf(req, res)
+    if (!device) return
+    void d.run(res, next, async () => {
+      // A test run against this server never brings the person's own app forward.
+      if (ambientTestRun()) return { ok: true, opened: false }
+      const to = (req.body as { to?: unknown } | undefined)?.to
+      const { openInWalnutApp } = await import('../../core/browser-control/open-walnut-app.js')
+      const opened = typeof to === 'string' && await openInWalnutApp(to).catch((err) => { log.web.warn('browser open app: the app did not open', { error: String(err) }); return false })
+      log.web.info('browser open app', { device, to, opened })
+      return { ok: true, opened }
+    })
+  })
+
   // The Browser replay (replay-store.ts). Its pictures are not masked, as a live frame is not: the person's alone.
   r.get('/browser/view/replay', (req, res, next) => {
     void d.run(res, next, async () => {
