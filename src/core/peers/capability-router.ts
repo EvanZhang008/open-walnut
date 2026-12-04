@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import type { GatewayError } from '../../providers/gateway-core.js';
 import { EXTERNAL_CALLER_SID, isBusyAgainOp, isExternalCallerSid } from '../../providers/gateway-core.js';
 import { GATEWAY_WRITE_MAX_PER_WINDOW, PeerThrottle } from './peer-throttle.js';
-import { CHECK_CALL_REFUSED_OP, refusedAsWritten } from '../../providers/check-call-report.js';
+import { answerKey, CHECK_CALL_REFUSED_OP, refusedAsWritten } from '../../providers/check-call-report.js';
 
 export type CapabilityOutcome =
   | { ok: true; result: Record<string, unknown> }
@@ -360,6 +360,11 @@ async function handleToolsCall(
   if (payload.triggerCaller && refusedAsWrittenOutcome(out)) {
     const { noteCheckCallRefused } = await import('../routines/check-call-refused.js');
     void noteCheckCallRefused(payload.triggerCaller, host, typeof payload.name === 'string' ? payload.name : '', out.error.message);
+  } else if (payload.triggerCaller && !out.ok && !notTheCallers.has(out)) {
+    // A designed refusal: told only once the same one keeps coming (check-call-refused.ts REPEAT_RUNS).
+    const { noteCheckCallAnsweredAgain } = await import('../routines/check-call-refused.js');
+    const answer = answerKey(out.opStatus ?? out.error.api?.status, out.error.api?.code);
+    if (answer) void noteCheckCallAnsweredAgain(payload.triggerCaller, host, typeof payload.name === 'string' ? payload.name : '', answer, out.error.message);
   }
   return out;
 }
@@ -399,8 +404,11 @@ async function answerToolsCall(
   if (name === CHECK_CALL_REFUSED_OP) {
     const told = (args ?? {}) as Record<string, unknown>;
     if (payload.triggerCaller && typeof told.op === 'string' && typeof told.message === 'string') {
-      const { noteCheckCallRefused } = await import('../routines/check-call-refused.js');
-      void noteCheckCallRefused(payload.triggerCaller, host, told.op, told.message);
+      const routines = await import('../routines/check-call-refused.js');
+      // `answer`: a designed refusal the check's own `walnut` met over HTTP (providers/check-call-report.ts).
+      const answer = typeof told.answer === 'string' ? answerKey(Number(told.answer.split(' ')[0]), told.answer.split(' ')[1]) : null;
+      if (answer) void routines.noteCheckCallAnsweredAgain(payload.triggerCaller, host, told.op, answer, told.message);
+      else if (told.answer === undefined) void routines.noteCheckCallRefused(payload.triggerCaller, host, told.op, told.message);
     }
     return { ok: true, result: {} };
   }

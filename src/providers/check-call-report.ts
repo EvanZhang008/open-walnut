@@ -56,6 +56,17 @@ export function refusedAsWritten(r: { ok: boolean; invalidArgs?: boolean; status
   return r.status === 403 && typeof r.code === 'string' && PERMANENT_REFUSAL_CODES.has(r.code)
 }
 
+/**
+ * `<status> <code>` of a designed refusal (a 4xx other than 408 and 429, the two that say "later"),
+ * the key a check's repeats of one answer count under (core/routines/check-call-refused.ts); null for
+ * anything else. A refusal as written (refusedAsWritten) is told at once instead.
+ */
+export function answerKey(status: number | undefined, code: string | undefined): string | null {
+  if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status >= 500 || status === 408 || status === 429) return null
+  const c = typeof code === 'string' ? code.replace(/[^\w.:-]/g, '').substring(0, 60) : ''
+  return c ? `${status} ${c}` : String(status)
+}
+
 /** How long a check's `walnut` waits for its daemon to take a report. */
 export const CHECK_REPORT_WAIT_MS = 2_000
 
@@ -86,8 +97,11 @@ export async function tellCheckDaemon(name: string, args: Record<string, unknown
   })
 }
 
-/** Tell the check's daemon that Walnut refused this call of `op` as written, with Walnut's words. */
-export function reportRefusedCheckCall(op: string, message: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+/**
+ * Tell the check's daemon that Walnut refused this call of `op` as written, with Walnut's words; with
+ * `answer` (answerKey's), that Walnut gave it that designed refusal, which the server counts.
+ */
+export function reportRefusedCheckCall(op: string, message: string, env: NodeJS.ProcessEnv = process.env, answer?: string): Promise<void> {
   const name = op.trim().substring(0, OP_MAX) || '(no op named)'
-  return tellCheckDaemon(CHECK_CALL_REFUSED_OP, { op: name, message: message.trim().substring(0, MESSAGE_MAX) }, env)
+  return tellCheckDaemon(CHECK_CALL_REFUSED_OP, { op: name, message: message.trim().substring(0, MESSAGE_MAX), ...(answer ? { answer } : {}) }, env)
 }

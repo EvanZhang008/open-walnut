@@ -217,10 +217,10 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     const output = { json: globals.json === true }
     // Inside a trigger check, a call refused as written is told to its daemon, which relays it as the
     // check's: the task that wrote the check hears it (providers/check-call-report.ts).
-    const { CLIENT_REFUSAL_CODES, refusedAsWritten, reportRefusedCheckCall } = await import('../providers/check-call-report.js')
+    const { CLIENT_REFUSAL_CODES, refusedAsWritten, reportRefusedCheckCall, answerKey } = await import('../providers/check-call-report.js')
     const fail = (
       code: string, message: string, exitCode: number,
-      more: { notes?: readonly string[]; detail?: unknown; partial?: unknown; asWritten?: boolean } = {},
+      more: { notes?: readonly string[]; detail?: unknown; partial?: unknown; asWritten?: boolean; answer?: string | null } = {},
     ): void => {
       const streams = renderToolCallFailure(toolCallFailure(code, message, more.notes, more.detail), { json: failureOnStdout(output.json), partial: more.partial })
       // Raw stream writes, never console.*: bun's console.error paints its text red under
@@ -229,6 +229,8 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
       if (streams.stderr) process.stderr.write(streams.stderr)
       process.exitCode = exitCode
       if (process.env.WALNUT_CHECK_TOKEN && (more.asWritten ?? CLIENT_REFUSAL_CODES.has(code))) checkReports.push(reportRefusedCheckCall(name ?? '', message))
+      // A designed refusal met over HTTP: the server counts its repeats (core/routines/check-call-refused.ts).
+      else if (process.env.WALNUT_CHECK_TOKEN && more.answer) checkReports.push(reportRefusedCheckCall(name ?? '', message, process.env, more.answer))
     }
     if (name === '--help' || name === '-h') {
       const { helpText } = await import('../providers/wn-cli.js')
@@ -469,7 +471,7 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
       // kept for the real-use monitor, told with the session's next answered call (providers/session-no-answer.ts).
       noteSessionFailure(name, opFailureCode(r.message))
       // An op's partial result keeps its place on stdout (with --json, it is the error's detail).
-      fail(opFailureCode(r.message), r.message, 1, { notes, detail: lostDetail, partial: r.result, asWritten: refusedAsWritten(r) })
+      fail(opFailureCode(r.message), r.message, 1, { notes, detail: lostDetail, partial: r.result, asWritten: refusedAsWritten(r), answer: r.unreachable ? null : answerKey(r.status, r.code) })
       return
     }
     // A 200 with an EMPTY body leaves result undefined, and JSON.stringify would

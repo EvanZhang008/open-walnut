@@ -41,13 +41,13 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
   return { ...real, getTask: async (id: string) => { if (!id.startsWith('task-')) throw new Error(`no task ${id}`); return { id, title: id } } }
 })
 
-import { _resetCheckCallRefusalsForTesting, noteCheckCallRefused, testRunRefusals } from '../../../src/core/routines/check-call-refused.js'
+import { _resetCheckCallRefusalsForTesting, noteCheckCallRefused, REPEAT_RUNS, REPEAT_SPAN_MS, testRunRefusals } from '../../../src/core/routines/check-call-refused.js'
 import { _resetTriggerCallersForTesting, noteTestRun } from '../../../src/core/hosts/trigger-caller.js'
 import { _resetTriggerNoticesForTest } from '../../../src/core/routines/trigger-health.js'
 import { handleGatewayCapability } from '../../../src/core/peers/capability-router.js'
 import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
 import { getOp } from '../../../src/ops/index.js'
-import { CHECK_CALL_REFUSED_OP } from '../../../src/providers/check-call-report.js'
+import { answerKey, CHECK_CALL_REFUSED_OP } from '../../../src/providers/check-call-report.js'
 import { setSelfApiRoot } from '../../../src/lib/self-api-root.js'
 
 const SID = '5f1c2a77-0b2e-4d43-9c55-2f6ad3e0c1ab'
@@ -179,6 +179,62 @@ describe('every op, and every way a check calls it', () => {
     } finally {
       setSelfApiRoot(null)
     }
+  })
+
+  it('the same designed answer run after run is told once it has kept coming an hour; a few, or "later", are not', async () => {
+    // 2026-12-04: two checks on a dev host called task_start every 5 minutes for over 10 hours, 242
+    // times, each answered 409 session_exists: the start they waited for had happened at once.
+    armed('mx8hwldw-3c1a4aca')
+    const by = { kind: 'armed', id: 'mx8hwldw-3c1a4aca' }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const t0 = Date.parse('2026-12-04T05:15:00Z')
+    try {
+      setSelfApiRoot(await api(409, { error: { code: 'session_exists', message: 'The task already has a session' } }))
+      const every = REPEAT_SPAN_MS / (REPEAT_RUNS - 1)
+      // REPEAT_RUNS answers, the last one minute short of the span: nothing yet.
+      for (let i = 0; i < REPEAT_RUNS; i++) {
+        vi.setSystemTime(t0 + i * every - (i === REPEAT_RUNS - 1 ? 60_000 : 0))
+        await relay({ name: 'task_start', args: { id: 'task-77' }, triggerCaller: by })
+      }
+      await settle()
+      expect(told).toEqual([])
+      // One more past the span: told, naming the op, the answer and the way out.
+      vi.setSystemTime(t0 + REPEAT_SPAN_MS + every)
+      await relay({ name: 'task_start', args: { id: 'task-77' }, triggerCaller: by })
+      await vi.waitFor(() => expect(told).toHaveLength(1), { timeout: 5_000 })
+      expect(told[0]).toMatchObject({ taskId: 'task-42', jobId: 'mx8hwldw-3c1a4aca' })
+      expect(told[0]!.text).toContain('call of task_start was answered 409 session_exists')
+      expect(told[0]!.text).toContain('delete trigger mx8hwldw-3c1a4aca')
+      // Once a day: the same answer again tells nobody.
+      vi.setSystemTime(t0 + REPEAT_SPAN_MS + 2 * every)
+      await relay({ name: 'task_start', args: { id: 'task-77' }, triggerCaller: by })
+      await settle()
+      expect(told).toHaveLength(1)
+      // "Later" answers (429, 408) and a machine's 5xx never count.
+      expect([answerKey(429, 'busy'), answerKey(408, 't'), answerKey(503, 'x'), answerKey(undefined, 'x')]).toEqual([null, null, null, null])
+      expect(answerKey(409, 'session_exists')).toBe('409 session_exists')
+    } finally {
+      setSelfApiRoot(null)
+    }
+  })
+
+  it('a designed answer a check\'s own walnut met over HTTP counts the same way, and is never told as refused as written', async () => {
+    armed('mx8hwldw-3c1a4aca')
+    const by = { kind: 'armed', id: 'mx8hwldw-3c1a4aca' }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const t0 = Date.parse('2026-12-04T05:15:00Z')
+    const report = () => relay({ name: CHECK_CALL_REFUSED_OP, args: { op: 'task_start', message: 'The task already has a session', answer: '409 session_exists' }, triggerCaller: by })
+    for (let i = 0; i <= REPEAT_RUNS; i++) {
+      vi.setSystemTime(t0 + i * 5 * 60_000)
+      expect(await report()).toEqual({ ok: true, result: {} })
+    }
+    await vi.waitFor(() => expect(told).toHaveLength(1), { timeout: 5_000 })
+    expect(told[0]!.text).toContain('answered 409 session_exists')
+    expect(told[0]!.text).not.toContain('refused as written')
+    // An answer key that is no designed refusal is dropped, never told as written.
+    await relay({ name: CHECK_CALL_REFUSED_OP, args: { op: 'task_start', message: 'busy', answer: '429 busy' }, triggerCaller: by })
+    await settle()
+    expect(told).toHaveLength(1)
   })
 
   it('a check\'s own walnut telling of a refusal it met: told for its trigger, kept for its test, nobody\'s without one', async () => {
