@@ -339,7 +339,10 @@ describe('a switch that stopped after the stop, on the standby (switchable_leade
     const elsewhere = await (await fetch(url(open, '/'), { headers: { 'x-walnut-origin': 'remote-http' } })).text()
     expect(elsewhere).toContain('The witnesses accepted machine-b, but the switch stopped at step 4 of 5.')
     expect(elsewhere).not.toContain('data-act=')
-    expect(elsewhere).toContain('Only you, at this computer, can resume or cancel it')
+    // Only the key the person here has (a committed switch only finishes), and no help naming a key not drawn.
+    expect(elsewhere).toContain('Only you, at this computer, can finish it')
+    expect(elsewhere).not.toContain('Finish the switch completes it')
+    expect(elsewhere).toContain('it can no longer be cancelled.')
     // A session's call and a caller off this machine are refused; nothing ran, the home is as it was.
     for (const h of [{ 'x-walnut-caller-sid': 'a-session' }, { 'x-walnut-origin': 'remote-http' }, { origin: 'http://evil.example' }]) {
       const r = await post(open, '/api/leader-hosts/switch/resume', h)

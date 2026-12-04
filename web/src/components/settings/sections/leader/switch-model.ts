@@ -194,7 +194,7 @@ export function switchView(f: LeaderHostsFacts, n: Names, o: { now?: number; fai
       : closed ? `Resuming is not offered here: ${reason(gate.why)}`
         : !acts ? `Walnut on ${n.localWords} resumes${sw.cancellable ? ' or cancels' : ''} it.`
           : cancel ? 'Recheck and resume goes on only if it is safe; Request cancellation rolls it back. Neither loses anything.'
-            : 'Recheck and resume goes on only if it is safe. Cancelling is no longer offered past the handover.'),
+            : `Recheck and resume goes on only if it is safe. Cancelling is no longer offered ${index > 2 ? 'past the handover' : 'at this step'}.`),
   };
 }
 

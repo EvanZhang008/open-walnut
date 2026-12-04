@@ -41,7 +41,7 @@ const KEY_WORDS: Record<RecoveryKey, { label: string; busy: string; act: 'resume
   cancel: { label: 'Request cancellation', busy: 'Requesting...', act: 'cancel', main: false },
 }
 
-/** The window's words for a step's state (SwitchPanel.tsx STEP_WORD); the step now comes first, as there. */
+/** The window's words for a step's state (SwitchPanel.tsx STEP_WORD); the steps in their order, as there. */
 const STEP_WORD: Record<StandbyRecovery['steps'][number]['state'], string> = { now: 'Now', done: 'Done', next: 'Not yet' }
 
 const STYLE = 'body{font:15px/1.5 -apple-system,system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#222}h1{font-size:1.3rem}code{font-size:.9em}'
@@ -51,14 +51,17 @@ function recoveryBlock(r: StandbyRecovery, person: boolean): string {
   const steps = r.steps.length
     ? `<ul class="steps" aria-label="Steps of the switch">${r.steps.map((s) => `<li data-state="${s.state}"><span>${escapeHtml(s.title)}</span><span class="st">${STEP_WORD[s.state]}</span></li>`).join('')}</ul>`
     : ''
+  // A caller who gets no key reads the help without the keys it names, and which of them the person here has.
+  const elsewhere = !person && r.keys.length > 0
+  const help = elsewhere ? (r.helpElsewhere === undefined ? r.help : r.helpElsewhere) : r.help
   const keys = person && r.keys.length
     ? `<div class="keys">${r.keys.map((k) => `<button type="button" data-act="${KEY_WORDS[k].act}" data-busy="${KEY_WORDS[k].busy}"${KEY_WORDS[k].main ? ' class="main"' : ''}>${KEY_WORDS[k].label}</button>`).join('')}</div>`
-    : r.keys.length ? '<p class="quiet">Only you, at this computer, can resume or cancel it: open this page there.</p>' : ''
+    : elsewhere ? `<p class="quiet">Only you, at this computer, can ${r.keys.join(' or ')} it: open this page there.</p>` : ''
   return `<section class="rec" data-phase="${r.phase}" aria-labelledby="rec-title">
 <p class="word">${escapeHtml(r.word)}</p>
 <h2 id="rec-title">${escapeHtml(r.title)}</h2>
 ${r.text ? `<p>${escapeHtml(r.text)}</p>` : ''}
-${r.help ? `<p>${escapeHtml(r.help)}</p>` : ''}
+${help ? `<p>${escapeHtml(help)}</p>` : ''}
 ${r.ended ? `<p>${escapeHtml(r.ended)}</p>` : ''}
 ${steps}
 ${keys}

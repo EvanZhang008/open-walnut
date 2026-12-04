@@ -1,7 +1,7 @@
 /**
  * "Moving your main Walnut to <host>": a leader switch under the row of the host it goes to (Settings > Remote Hosts),
- * while it runs and for an hour after it rolled back or was refused (switch-model.ts has the words). Its steps: the one
- * now, those done, those still to come. One cancel key, "Request cancellation", only while the server reads the switch
+ * while it runs and for an hour after it rolled back or was refused (switch-model.ts has the words). Its steps in their
+ * order, each done, now or still to come. One cancel key, "Request cancellation", only while the server reads the switch
  * as one a cancel still rolls back; a switch that stopped before its commit offers "Recheck and resume" (the job's
  * resume, which checks again and goes on only if it is safe) where the last readiness check found the way back, else
  * the command; one that stopped after it offers "Finish the switch". A refusal is shown as the server or the job wrote it, never retried.

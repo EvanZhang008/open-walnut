@@ -48,6 +48,27 @@ const input = (o: Partial<RecoveryInput> = {}): RecoveryInput => ({
   marker: marker(), facts: facts(), live: { record: handoverRecord as never, known: true, at: T0 + 60_000 }, gate: null, host: 'cloud-box', command: null, now: T0 + 60_000, ...o,
 })
 
+describe('the help a caller with no key reads names no key', () => {
+  // The page draws keys for the person at this machine only; anyone else read "Finish the switch completes it" or
+  // "Request cancellation rolls it back" with no such key (review of the step order, 2026-12-04).
+  const LABELS = /Recheck and resume|Finish the switch|Request cancellation/
+  const cases: Array<[string, RecoveryInput]> = [
+    ['committed', input({ facts: facts({ committed: true }) })],
+    ['stopped past the handover', input()],
+    ['stopped at the handover', input({ facts: facts({ step: 'handover', cancellable: true }) })],
+    ['stopped, the gate closed', input({ gate: { code: 'unchecked', why: 'no check found the way back' } })],
+    ['stopped at the handover, the gate closed', input({ facts: facts({ step: 'handover', cancellable: true }), gate: { code: 'unchecked', why: 'no check found the way back' } })],
+    ['the leader unknown', input({ live: { record: null, known: false, at: T0 } })],
+  ]
+  for (const [name, i] of cases) {
+    it(name, () => {
+      const r = recoveryOf(i)!
+      const elsewhere = r.keys.length ? (r.helpElsewhere === undefined ? r.help : r.helpElsewhere) : r.help
+      expect(elsewhere ?? '').not.toMatch(LABELS)
+    })
+  }
+})
+
 describe('the view of a stopped switch on the standby', () => {
   it('stopped before the commit, the way back found: Recheck and resume, and no cancel past the handover', () => {
     const r = recoveryOf(input())!

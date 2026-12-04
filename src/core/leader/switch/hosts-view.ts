@@ -151,7 +151,7 @@ export function witnessPlaceFacts(places: readonly WitnessPlace[], here: string 
     let doorHost: string | undefined
     try { doorHost = w.url ? new URL(w.url).hostname : undefined } catch { /* no door */ }
     const relays = places.filter((v) => !('dir' in v) && v.relay === w.id).length
-    const host = w.host ?? (w.machine && w.machine !== here ? rowOf?.(w.machine) : undefined)
+    const host = w.host ?? (here && w.machine && w.machine !== here ? rowOf?.(w.machine) : undefined)
     return { id: w.id, ...(host ? { host } : {}), ...(here && w.machine === here ? { here: true } : {}), ...(doorHost ? { doorHost } : {}), ...(relays ? { relays } : {}), ...(doorHost && doorHost === companionHost ? { companion: true as const } : {}) }
   })
 }

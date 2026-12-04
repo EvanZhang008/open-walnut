@@ -58,6 +58,8 @@ export interface StandbyRecovery {
   title: string
   text: string | null
   help: string | null
+  /** The help for a caller who gets no key (off this machine): `help` without the keys it names; absent: `help`. */
+  helpElsewhere?: string | null
   steps: Array<{ key: string; title: string; state: 'done' | 'now' | 'next' }>
   /** What the facts allow; the page shows them to the person at this machine only, and the routes check them again. */
   keys: RecoveryKey[]
@@ -169,6 +171,7 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
     return view({
       phase: 'stopped-committed', word: 'Waits for you', title: `The witnesses accepted ${t}, but the switch stopped at step ${index} of ${of}.`,
       text: null, help: `${t} may run your main Walnut now; the switch still has to finish here, and it can no longer be cancelled. Finish the switch completes it.`,
+      helpElsewhere: `${t} may run your main Walnut now; the switch still has to finish here, and it can no longer be cancelled.`,
       steps, keys: ['finish'], command: null, ended,
     })
   }
@@ -179,6 +182,7 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
       phase: 'cant-verify', word: 'Can\'t verify the leader', title: 'Can\'t verify the leader',
       text: `We can't confirm which machine holds permission: the switch to ${t} stopped at step ${index} of ${of}. Cancel isn't available.`,
       help: open ? 'Select Recheck and resume to check again and continue if it is safe. This stopped job does not resume on its own.' : `${closedWhy} On this computer, run the command.`,
+      helpElsewhere: open ? 'This stopped job does not resume on its own.' : undefined,
       steps, keys: open ? ['resume'] : [], command: open ? null : 'walnut leader switch --resume', ended,
     })
   }
@@ -191,6 +195,9 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
       ? (cancel ? 'Recheck and resume goes on only if it is safe; Request cancellation rolls it back. Neither loses anything.'
         : `Recheck and resume goes on only if it is safe. Cancelling is no longer offered: once Walnut stopped here, ${t} may take over at any moment.`)
       : (cancel ? `${closedWhy} Request cancellation rolls it back, or run the command on this computer.` : `${closedWhy} On this computer, run the command.`),
+    helpElsewhere: open
+      ? (cancel ? null : `Cancelling is no longer offered: once Walnut stopped here, ${t} may take over at any moment.`)
+      : closedWhy,
     steps, keys, command: open ? null : 'walnut leader switch --resume', ended,
   })
 }
