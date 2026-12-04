@@ -1279,8 +1279,8 @@ async function checkNoOwnWritesInStop(c: Checks, label: string, m: Machine, swit
  */
 /**
  * The trigger of a machine that is not the leader yet: A sets a check on host B (B's daemon runs it, A's link to it), as any
- * trigger on a host. It stays quiet until B's `go` file exists. After the switch the row `hosts.<B>` is B's own row, and
- * this stored check is on it (checkOwnRowTrigger).
+ * trigger on a host. It stays quiet until B's `go` file exists. After the switch the row `hosts.<B>` is B's own row: the
+ * promotion moved the check to `__local__` (check-hosts.ts), and B's own daemon arms it (checkOwnRowTrigger).
  */
 async function legacyOwnRowTrigger(c: Checks, w: RemoteWorld, A: Machine, B: Machine): Promise<{ id: string; go: string } | null> {
   const go = path.join(B.home, 'own-row-legacy-go')
@@ -1304,7 +1304,7 @@ async function legacyOwnRowTrigger(c: Checks, w: RemoteWorld, A: Machine, B: Mac
 
 /**
  * The checks stored on the leader's own host row after a switch fire: the row never connects, so only the push for `__local__`
- * arms them (trigger-push.ts checkHosts). (1) The trigger A set on B as a host before the switch, stored on the row as it was;
+ * arms them (trigger-push.ts checkHosts). (1) The trigger A set on B as a host before the switch, moved to `__local__` by the promotion;
  * (2) a trigger B sets on its own row now, stored with the row's name (never rewritten to `__local__`: after the switch back the
  * row is B as A's host, and the trigger must stay on B's daemon). It is kept for the switch back (checkOwnRowTriggerAfterBack).
  */
@@ -1312,12 +1312,13 @@ async function checkOwnRowTrigger(c: Checks, w: RemoteWorld, m: Machine, label: 
   const own = m.id
   const fires = async (id: string) => ((await w.api(m, 'GET', `/api/routines/${id}`).catch(() => null))?.json as { job?: { state?: { fireCount?: number }; check?: { host?: string } } } | null)?.job
   if (legacy) {
-    const what = `${label}: the trigger A set on host ${own} before the switch (stored on B's own row) is armed on B's daemon and fires`
+    const what = `${label}: the trigger A set on host ${own} before the switch is its own daemon's now (stored __local__, as check-hosts.ts moves it), armed on B's daemon, and fires`
     try {
       await write(legacy.go, 'go\n')
       const stored = (await fires(legacy.id))?.check?.host
       const fired = await waitFor(`the legacy trigger ${legacy.id} to fire`, async () => (((await fires(legacy.id))?.state?.fireCount ?? 0) >= 1 ? true : null), 150_000, 2_000).then(() => true).catch(() => false)
-      c.add(what, fired && stored === own, fired ? `fired; stored on ${stored}` : `it never fired in 150 s; stored on ${stored}`)
+      const local = !stored || stored === '__local__'
+      c.add(what, fired && local, fired ? `fired; stored on ${stored ?? '(local)'}` : `it never fired in 150 s; stored on ${stored ?? '(local)'}`)
       await w.api(m, 'DELETE', `/api/routines/${legacy.id}`).catch(() => null)
     } catch (err) {
       c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
