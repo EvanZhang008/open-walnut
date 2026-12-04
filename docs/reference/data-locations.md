@@ -281,6 +281,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/sync/ms-todo-delta.json` | leader-data | no | The to-do sync's delta cursor |
 | `~/.open-walnut/sync/ms-todo-tokens.json` | leader-data | yes | The to-do sync's sign-in tokens at their older place |
 | `~/.open-walnut/sync/jira-sync.json` | leader-data | no | The issue tracker sync's cursor |
+| `~/.open-walnut/sync/plugin-sync-streaks.json` | machine | no | When each sync plugin's provider stopped answering, so an outage's wait survives a restart |
 | `~/.open-walnut/tmp/file-history/` | leader-data | no | Snapshots of the files the user opened or saved, for their history |
 | `~/.open-walnut/tmp/stt-recordings/` | leader-data | no | Voice input audio and its text, so a lost answer can be put back |
 | `~/.open-walnut/tmp/recordings/` | leader-data | no | Audio capture chunks and their transcripts |

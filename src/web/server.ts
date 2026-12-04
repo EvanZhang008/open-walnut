@@ -7872,7 +7872,7 @@ function startPluginSyncPolling(): void {
   const plugins = registry.getAll().filter(p =>
     p.id !== 'local' && p.hasSync !== false && !pluginSyncStops.has(p.id))
   // An outage's start survives the restart (plugin-sync-health.ts); the first tick is a minute away.
-  if (!syncStreaksRestored) { syncStreaksRestored = true; void restoreSyncStreaks() }
+  if (!syncStreaksRestored) { syncStreaksRestored = true; void restoreSyncStreaks(registry.getAll().map(p => p.id)) }
   // Boot grace — let startup quiet down first. A fixture server may shorten it
   // (WALNUT_SYNC_FIRST_TICK_MS) so a browser spec can watch the first tick land.
   const firstTickOverride = Number(process.env.WALNUT_SYNC_FIRST_TICK_MS)

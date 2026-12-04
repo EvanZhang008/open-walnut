@@ -152,6 +152,7 @@ const SYNC_ENTRIES: readonly HomeEntry[] = [
   lead('sync.ms-todo-delta', 'sync/ms-todo-delta.json', 'file', 'The to-do sync\'s delta cursor'),
   lead('sync.ms-todo-tokens', 'sync/ms-todo-tokens.json', 'file', 'The to-do sync\'s sign-in tokens at their older place', { sensitive: true }),
   lead('sync.jira', 'sync/jira-sync.json', 'file', 'The issue tracker sync\'s cursor'),
+  mach('sync.plugin-sync-streaks', 'sync/plugin-sync-streaks.json', 'file', 'When each sync plugin\'s provider stopped answering, so an outage\'s wait survives a restart'),
 ]
 
 /** tmp/: rebuildable unless listed otherwise here. */

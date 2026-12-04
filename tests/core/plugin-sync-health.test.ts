@@ -10,6 +10,7 @@ import {
   decideConnectionNotice,
   REPEATING_THRESHOLD,
   UNREACHABLE_CARD_AFTER_MS,
+  UNREACHABLE_GAP_MS,
   reconcileCardWanted,
   _resetSyncHealthForTesting,
 } from '../../src/core/plugin-sync-health.js';
@@ -116,28 +117,57 @@ describe('decideSyncFailureNotice', () => {
     const n = decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 240, unreachableSince: since }, t0 + UNREACHABLE_CARD_AFTER_MS, awake);
     expect(n.level).toBe('repeating');
     expect(n.title).toBe('Microsoft To-Do sync keeps failing');
-    expect(n.body).toBe("Microsoft To-Do's provider has not answered for about 2 hours. Your sign-in is fine; sync keeps retrying on its own.");
+    expect(n.body).toBe("Microsoft To-Do has not been reachable for about 2 hours. Check this machine's network or VPN, or the plugin's settings; sync keeps retrying on its own.");
     expect(n.body).not.toMatch(/sign in again|auth/i);
-    expect(n.action).toBeUndefined();
+    expect(n.action).toEqual({ label: 'Open Settings', to: '/apps?plugin=ms-todo' });
   });
 
   it('a streak that mixes kinds counts each on its own clock (four unreachable ticks, then one untagged, is no card)', () => {
     const t0 = Date.parse('2026-12-02T01:00:00Z');
     for (let i = 0; i < 4; i++) recordSyncFailure('p', new AuthErr('unreachable', 'reset'), new Date(t0 + i * 30_000));
-    const h = recordSyncFailure('p', new Error('Graph GET timed out'), new Date(t0 + 4 * 30_000));
+    const h = recordSyncFailure('p', new Error('Graph GET returned garbage'), new Date(t0 + 4 * 30_000));
     expect(h.consecutiveFailures).toBe(5);
     expect(h.otherFailures).toBe(1);
-    expect(decideSyncFailureNotice('Acme', 'acme', new Error('Graph GET timed out'), h, t0 + 5 * 30_000).level).toBe('none');
-    // An untagged failure that never answered (only a socket code) is unreachable too.
-    const raw = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
-    expect(recordSyncFailure('p', raw, new Date(t0 + 5 * 30_000)).otherFailures).toBe(1);
-    expect(decideSyncFailureNotice('Acme', 'acme', raw, getSyncHealth('p')!, t0 + 6 * 30_000).level).toBe('none');
+    expect(decideSyncFailureNotice('Acme', 'acme', new Error('Graph GET returned garbage'), h, t0 + 5 * 30_000).level).toBe('none');
+  });
+
+  it('untagged failures count only in a row: an unreachable tick between them starts the count again', () => {
+    const t0 = Date.parse('2026-12-02T01:00:00Z');
+    let h = getSyncHealth('p');
+    for (let i = 0; i < 4; i++) h = recordSyncFailure('p', new Error('bug'), new Date(t0 + i * 30_000));
+    expect(h!.otherFailures).toBe(4);
+    h = recordSyncFailure('p', new AuthErr('unreachable', 'reset'), new Date(t0 + 4 * 30_000));
+    expect(h.otherFailures).toBe(0);
+    h = recordSyncFailure('p', new Error('bug'), new Date(t0 + 5 * 30_000));
+    expect(decideSyncFailureNotice('Acme', 'acme', new Error('bug'), h, t0 + 6 * 30_000).level).toBe('none');
+  });
+
+  it('an answer ends the outage: a 500 between two resets starts its clock again', () => {
+    const awake = (from: number, to: number) => to - from;
+    const t0 = Date.parse('2026-12-02T09:00:00Z');
+    recordSyncFailure('p', new AuthErr('unreachable', 'reset'), new Date(t0), awake);
+    recordSyncFailure('p', new Error('HTTP 500'), new Date(t0 + 60_000), awake);
+    expect(getSyncHealth('p')!.unreachableSince).toBeUndefined();
+    const h = recordSyncFailure('p', new AuthErr('unreachable', 'reset'), new Date(t0 + 3 * 60 * 60_000), awake);
+    expect(h.unreachableSince).toBe(new Date(t0 + 3 * 60 * 60_000).toISOString());
+    expect(decideSyncFailureNotice('Acme', 'acme', new AuthErr('unreachable', 'reset'), h, t0 + 3 * 60 * 60_000, awake).level).toBe('none');
+  });
+
+  it('a streak not seen for UNREACHABLE_GAP_MS is over: a week switched off is no week-long outage', () => {
+    const awake = (from: number, to: number) => to - from;
+    const t0 = Date.parse('2026-12-01T17:00:00Z');
+    recordSyncFailure('p', new AuthErr('unreachable', 'dns'), new Date(t0), awake);
+    const later = t0 + UNREACHABLE_GAP_MS + 60_000;
+    const h = recordSyncFailure('p', new AuthErr('unreachable', 'dns'), new Date(later), awake);
+    expect(h.unreachableSince).toBe(new Date(later).toISOString());
+    // Within the gap the streak goes on.
+    const h2 = recordSyncFailure('p', new AuthErr('unreachable', 'dns'), new Date(later + 60_000), awake);
+    expect(h2.unreachableSince).toBe(new Date(later).toISOString());
   });
 
   it('the unreachable start is the first unreachable failure, kept through the streak and cleared by a success', () => {
-    recordSyncFailure('p', new Error('a'), new Date('2026-12-02T00:30:00Z'));
     recordSyncFailure('p', new AuthErr('unreachable', 'b'), new Date('2026-12-02T01:00:00Z'));
-    recordSyncFailure('p', new AuthErr('unreachable', 'c'), new Date('2026-12-02T01:30:00Z'));
+    recordSyncFailure('p', new AuthErr('unreachable', 'c'), new Date('2026-12-02T01:10:00Z'));
     expect(getSyncHealth('p')!.unreachableSince).toBe('2026-12-02T01:00:00.000Z');
     recordSyncSuccess('p', new Date('2026-12-02T02:00:00Z'));
     expect(getSyncHealth('p')!.unreachableSince).toBeUndefined();

@@ -29,7 +29,7 @@
  */
 import { pluginAuthFailureOf, type PluginAuthFailureKind, type PluginConnectionStatus } from './integration-types.js';
 import { awakeBetween } from '../lib/sleep-ledger.js';
-import { syncFailureKindOf, readStreakStarts, writeStreakStarts, type StreakStarts } from './plugin-sync-streak.js';
+import { syncFailureKindOf, readKeptStreaks, writeKeptStreaks, type KeptStreaks } from './plugin-sync-streak.js';
 
 export interface PluginSyncHealth {
   /** ISO time of the last tick that completed. */
@@ -38,20 +38,32 @@ export interface PluginSyncHealth {
   lastFailureAt?: string;
   /** First line of the last failure, for the Settings panel. */
   lastError?: string;
-  /** The auth class of the last failure, when the plugin said. */
+  /** The kind of the last failure (the plugin's tag, or unreachable for a network-shaped one). */
   lastFailureKind?: PluginAuthFailureKind;
   consecutiveFailures: number;
-  /** Failures of the current streak that carried no kind (the plugin's own bugs, most likely). */
+  /** Untagged failures in a row (the plugin's own bugs, most likely); any other tick resets it. */
   otherFailures?: number;
-  /** ISO time of the first `unreachable` failure of the current streak (kept on disk). */
+  /** ISO time the provider stopped answering (kept on disk); cleared by any answer. */
   unreachableSince?: string;
+  /** ISO time it was last seen not answering. */
+  unreachableLastAt?: string;
 }
 
-/** How many failed ticks in a row before an UNCLASSIFIED failure becomes a card. */
+/** How many untagged failures in a row before they become a card. */
 export const REPEATING_THRESHOLD = 5;
 
 /** How long (awake time) a provider may not answer before an UNREACHABLE streak becomes a card. */
 export const UNREACHABLE_CARD_AFTER_MS = 2 * 60 * 60_000;
+
+/**
+ * An unreachable streak not seen for this long (awake time) is over: the next one starts
+ * fresh. A plugin switched off for a week, or a Walnut that did not run over a weekend,
+ * observed nothing, so it never counts as a week-long outage.
+ */
+export const UNREACHABLE_GAP_MS = 30 * 60_000;
+
+/** How far `lastAt` may run ahead of the disk before it is written again (one write per this, not per tick). */
+const LAST_AT_WRITE_EVERY_MS = 10 * 60_000;
 
 const health = new Map<string, PluginSyncHealth>();
 
@@ -64,14 +76,28 @@ function entry(pluginId: string): PluginSyncHealth {
   return h;
 }
 
-/** The unreachable starts as they are on disk, once restored (restoreSyncStreaks). */
-const keptStarts: StreakStarts = {};
+/** The streaks as on disk. Nothing is written until the last run's are restored (restoreSyncStreaks). */
+const kept: KeptStreaks = {};
+let restored = false;
 
-function keepStart(pluginId: string, since: string | undefined): void {
-  if ((keptStarts[pluginId] ?? undefined) === since) return;
-  if (since) keptStarts[pluginId] = since;
-  else delete keptStarts[pluginId];
-  void writeStreakStarts({ ...keptStarts });
+function keep(pluginId: string, h: PluginSyncHealth): void {
+  const before = kept[pluginId];
+  if (h.unreachableSince && h.unreachableLastAt) {
+    if (before?.since === h.unreachableSince
+      && Date.parse(h.unreachableLastAt) - Date.parse(before.lastAt) < LAST_AT_WRITE_EVERY_MS) return;
+    kept[pluginId] = { since: h.unreachableSince, lastAt: h.unreachableLastAt };
+  } else {
+    if (!before) return;
+    delete kept[pluginId];
+  }
+  if (restored) void writeKeptStreaks(kept);
+}
+
+function endUnreachable(pluginId: string, h: PluginSyncHealth): void {
+  if (!h.unreachableSince) return;
+  delete h.unreachableSince;
+  delete h.unreachableLastAt;
+  keep(pluginId, h);
 }
 
 export function recordSyncSuccess(pluginId: string, at: Date = new Date()): PluginSyncHealth {
@@ -80,46 +106,63 @@ export function recordSyncSuccess(pluginId: string, at: Date = new Date()): Plug
   h.consecutiveFailures = 0;
   h.otherFailures = 0;
   delete h.lastFailureKind;
-  delete h.unreachableSince;
-  keepStart(pluginId, undefined);
+  endUnreachable(pluginId, h);
   return h;
 }
 
-export function recordSyncFailure(pluginId: string, err: unknown, at: Date = new Date()): PluginSyncHealth {
+export function recordSyncFailure(
+  pluginId: string,
+  err: unknown,
+  at: Date = new Date(),
+  awakeMs: (from: number, to: number) => number = awakeBetween,
+): PluginSyncHealth {
   const h = entry(pluginId);
   const kind = syncFailureKindOf(err);
   const message = err instanceof Error ? err.message : String(err);
-  h.lastFailureAt = at.toISOString();
+  const iso = at.toISOString();
+  h.lastFailureAt = iso;
   h.lastError = message.split('\n')[0].slice(0, 300);
   h.consecutiveFailures += 1;
   if (kind) h.lastFailureKind = kind;
   else delete h.lastFailureKind;
-  if (kind === undefined) h.otherFailures = (h.otherFailures ?? 0) + 1;
-  if (kind === 'unreachable' && !h.unreachableSince) {
-    h.unreachableSince = at.toISOString();
-    keepStart(pluginId, h.unreachableSince);
+  h.otherFailures = kind === undefined ? (h.otherFailures ?? 0) + 1 : 0;
+  if (kind !== 'unreachable') {
+    // The provider answered (an error is an answer): whatever outage there was is over.
+    endUnreachable(pluginId, h);
+    return h;
   }
+  const last = h.unreachableLastAt ? Date.parse(h.unreachableLastAt) : NaN;
+  if (!h.unreachableSince || !Number.isFinite(last) || awakeMs(last, at.getTime()) > UNREACHABLE_GAP_MS) {
+    h.unreachableSince = iso;
+  }
+  h.unreachableLastAt = iso;
+  keep(pluginId, h);
   return h;
 }
 
 /**
- * Take back the unreachable starts a previous run kept, so a restart does not reset an
- * outage's wait. Called once when sync polling starts. A plugin that already synced
- * fine in this run keeps its clean record; one already failing keeps the earlier start.
+ * Take back the streaks a previous run kept, so a restart does not reset an outage's wait.
+ * Called once when sync polling starts, with the plugins this run has: one removed since
+ * is dropped. A plugin that already synced fine in this run keeps its clean record; one
+ * already failing keeps the earlier start; the gap rule ends a streak seen too long ago
+ * on its next failure.
  */
-export async function restoreSyncStreaks(): Promise<void> {
-  const kept = await readStreakStarts();
-  for (const [pluginId, since] of Object.entries(kept)) {
-    const h = entry(pluginId);
-    if (h.lastOkAt && h.consecutiveFailures === 0) continue;
-    if (!h.unreachableSince || Date.parse(since) < Date.parse(h.unreachableSince)) h.unreachableSince = since;
-    keptStarts[pluginId] = h.unreachableSince;
+export async function restoreSyncStreaks(pluginIds: readonly string[]): Promise<void> {
+  const onDisk = await readKeptStreaks();
+  for (const id of pluginIds) {
+    const k = onDisk[id];
+    if (!k) continue;
+    const h = entry(id);
+    if (h.lastOkAt || (h.consecutiveFailures > 0 && !h.unreachableSince)) continue; // answered in this run
+    if (!h.unreachableSince || Date.parse(k.since) < Date.parse(h.unreachableSince)) h.unreachableSince = k.since;
+    if (!h.unreachableLastAt) h.unreachableLastAt = k.lastAt;
   }
-  for (const [pluginId, h] of health) {
-    if (h.unreachableSince && !keptStarts[pluginId]) keptStarts[pluginId] = h.unreachableSince;
-    if (!h.unreachableSince) delete keptStarts[pluginId];
+  for (const k of Object.keys(kept)) delete kept[k];
+  for (const [id, h] of health) {
+    if (h.unreachableSince && h.unreachableLastAt) kept[id] = { since: h.unreachableSince, lastAt: h.unreachableLastAt };
   }
-  void writeStreakStarts({ ...keptStarts });
+  restored = true;
+  await writeKeptStreaks(kept);
 }
 
 export function getSyncHealth(pluginId: string): PluginSyncHealth | undefined {
@@ -128,9 +171,11 @@ export function getSyncHealth(pluginId: string): PluginSyncHealth | undefined {
 }
 
 /** Test seam. */
-export function _resetSyncHealthForTesting(): void {
+export function _resetSyncHealthForTesting(opts: { restart?: boolean } = {}): void {
   health.clear();
-  for (const k of Object.keys(keptStarts)) delete keptStarts[k];
+  for (const k of Object.keys(kept)) delete kept[k];
+  // A restart: nothing is written until restoreSyncStreaks runs.
+  restored = !opts.restart;
 }
 
 export type SyncFailureNoticeLevel = 'none' | 'sign-in' | 'not-configured' | 'repeating';
@@ -223,8 +268,10 @@ export function decideSyncFailureNotice(
     return {
       level: 'repeating',
       title: `${pluginName} sync keeps failing`,
-      body: `${pluginName}'s provider has not answered for ${spoken(lasted)}. `
-        + 'Your sign-in is fine; sync keeps retrying on its own.',
+      // Not "your sign-in is fine": an address that never resolves can be a setting.
+      body: `${pluginName} has not been reachable for ${spoken(lasted)}. `
+        + "Check this machine's network or VPN, or the plugin's settings; sync keeps retrying on its own.",
+      action: { label: 'Open Settings', to },
       ...code,
     };
   }
