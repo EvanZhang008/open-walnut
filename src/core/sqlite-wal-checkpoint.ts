@@ -191,7 +191,7 @@ export async function checkpointRound(): Promise<void> {
 export function startWalCheckpointer(opts: { everyMs?: number } = {}): void {
   if (timer) return
   setWalCheckpointsOffLoop(true)
-  timer = setInterval(() => { void checkpointRound().catch((err) => log.web.warn('sqlite: a WAL checkpoint round failed', { error: String(err) })) }, opts.everyMs ?? CHECK_EVERY_MS)
+  timer = setInterval(() => { void checkpointRound().catch((err) => log.web.warn('sqlite: a WAL checkpoint pass threw', { error: String(err) })) }, opts.everyMs ?? CHECK_EVERY_MS)
   timer.unref?.()
 }
 
