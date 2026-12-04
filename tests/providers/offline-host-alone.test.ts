@@ -100,12 +100,21 @@ describe('deliverHuman', () => {
 
   it('keeps his words and his Follow up\'s thread on the record, for the server\'s Threads; a value that is no thread id is not kept', async () => {
     const h = harness()
-    await h.host.deliverHuman(HOME, LIVE, 'and the roses', 'qm-alone-th1', 'th-0a1b2c3d4e5f')
-    await h.host.deliverHuman(HOME, LIVE, 'plain words', 'qm-alone-th2', 'th-NOT')
+    await h.host.deliverHuman(HOME, LIVE, 'and the roses', 'qm-alone-th1', { threadId: 'th-0a1b2c3d4e5f', person: true })
+    await h.host.deliverHuman(HOME, LIVE, 'plain words', 'qm-alone-th2', { threadId: 'th-NOT', person: true })
     const recs = h.host.drain(HOME).records
     expect(recs[0]).toMatchObject({ kind: 'delivery', messageId: 'qm-alone-th1', words: 'and the roses', threadId: 'th-0a1b2c3d4e5f' })
     expect(recs[1]).toMatchObject({ kind: 'delivery', messageId: 'qm-alone-th2', words: 'plain words' })
     expect('threadId' in recs[1]).toBe(false)
+  })
+
+  it('a send its server did not judge the person\'s (an agent, an older server) is delivered and keeps no words', async () => {
+    const h = harness()
+    expect(await h.host.deliverHuman(HOME, LIVE, 'an agent wrote this', 'qm-alone-ag1', { threadId: 'th-0a1b2c3d4e5f' })).toMatchObject({ ok: true })
+    expect(await h.host.deliverHuman(HOME, LIVE, 'an older server sent this', 'qm-alone-ag2')).toMatchObject({ ok: true })
+    const recs = h.host.drain(HOME).records
+    expect(recs.map((r) => r.kind)).toEqual(['delivery', 'delivery'])
+    for (const r of recs) { expect('words' in r).toBe(false); expect('threadId' in r).toBe(false) }
   })
 
   it('gives a message id of another shape a fresh one', async () => {

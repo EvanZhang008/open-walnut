@@ -136,6 +136,12 @@ export interface QueuedSessionSend {
    * older builds lack it: the leader then files by the phone's announce or its own pick.
    */
   threadId?: string;
+  /**
+   * The route judged the words the person's own (core/sessions/send-sent-by.ts routeIsPerson): only
+   * then does a direct delivery of the row save them for the leader's Threads. Rows from older
+   * builds lack it and are saved for nobody's Threads, delivered as before.
+   */
+  person?: true;
 }
 
 export interface BankOptions {
@@ -149,6 +155,7 @@ export interface BankOptions {
   /** Pictures the host does not have yet: kept with the row until the drain saves them. */
   images?: SessionImage[];
   threadId?: string;
+  person?: true;
 }
 
 export async function bindSessionSendFence(sessionId: string, messageId: string, candidate: string | null): Promise<string | null> {
@@ -223,6 +230,7 @@ export async function enqueueSessionSend(
     ...(behindMac ? { behindMac: true } : {}),
     ...(images.length ? { heldImages: images.map((img) => img.mediaType) } : {}),
     ...(opts.threadId ? { threadId: opts.threadId } : {}),
+    ...(opts.person === true ? { person: true as const } : {}),
   };
   try {
     // Durable: the phone is told "held" on the strength of this file.

@@ -3746,7 +3746,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    */
   /** A person's message being delivered now, by home, session and message id (a retry waits for it). */
   const humanInFlight = new Map<string, Promise<GatewayResult>>()
-  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, thread?: unknown): Promise<GatewayResult> {
+  async function deliverHuman(home: string, sid: string, text: unknown, given: unknown, sender: { threadId?: unknown; person?: unknown } = {}): Promise<GatewayResult> {
     try {
       if (!slices.get(home)) return fail('not_found', 'this host holds no copy for that Walnut')
       if (!sessionOf(home, sid)) return fail('not_found', 'no session of that Walnut with that id on this host')
@@ -3754,8 +3754,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // host server alone, host-server/alone-api.ts): its Walnut blocks are Walnut's.
       const body = typeof text === 'string' ? text.trim() : ''
       if (!body) return fail('bad_request', 'text must be a non-empty string')
-      // His words and his Follow up's thread ride the record: the server files them in its Threads.
-      const heard = { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread } : {}) }
+      // The person's words and his Follow up's thread ride the record: the server files them in its
+      // Threads. Only a send its server judged his (`person`); an agent's is delivered and kept as before.
+      const thread = sender.threadId
+      const heard = sender.person === true ? { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread } : {}) } : {}
       // An ACP session is never resumed here as a CLI: the server's ACP worker delivers it.
       if (sessionOf(home, sid)?.acp) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
       if (!liveHere(home, sid)) {

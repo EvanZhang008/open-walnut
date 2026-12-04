@@ -34,6 +34,7 @@ import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type W
 import type { TierBody } from './away-reads.js'
 import { applyVoiceReply } from '../core/sessions/voice-reply.js'
 import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
+import { routeIsPerson } from '../core/sessions/send-sent-by.js'
 import { PIN_TIER_POLICY, migrateFocusTier } from '../core/types.js'
 
 /** The built-in Focus tiers (task-v1.ts BUILTIN_TIERS): a tier write names one of them or a custom tier. */
@@ -157,7 +158,7 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     // A retired built-in name ('backlog') is journaled as its successor, the tier the Mac lands it in.
     return withTiers(await port.taskMove(w, actor, p.id!, null, customIds.includes(t) ? t : migrateFocusTier(t)))
   }
-  const send: Handler = async (req, w, _actor, p) => {
+  const send: Handler = async (req, w, actor, p) => {
     const sid = p.id!
     if (!(await deps.sessionHere(sid))) return needsLeaderAnswer('session_on_mac', 'This session runs through your Mac; sending to it needs your Mac.')
     const b = body(req)
@@ -169,7 +170,9 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     // A voice-mode send asks for a spoken answer, as on the Mac (session-send-v1.ts).
     const words = b.voice === true ? applyVoiceReply(message.trim()) : message
     const threadId = followUpThreadOf(b.threadId)
-    return port.send(w, sid, words, typeof b.messageId === 'string' ? b.messageId : undefined, threadId ? { threadId } : undefined)
+    // Kept for the leader's Threads only as the person's words: a paired device's request the leader's route would judge his (send-sent-by.ts).
+    const person = actor.kind === 'device' && routeIsPerson(req)
+    return port.send(w, sid, words, typeof b.messageId === 'string' ? b.messageId : undefined, { ...(threadId ? { threadId } : {}), ...(person ? { person } : {}) })
   }
   const permission: Handler = async (req, w, _actor, p) => {
     const sid = p.id!

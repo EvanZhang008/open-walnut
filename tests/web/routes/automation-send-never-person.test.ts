@@ -60,7 +60,7 @@ const entryCalls = (text: string) => [...text.matchAll(ENTRY)].filter((m) => !/f
 const ROUTE_SENDERS: Record<string, { calls: number; reads: RegExp[]; why: string }> = {
   'src/web/routes/messages-v1.ts': { calls: 2, reads: [/wordsCallerSid\(req\) === OUTSIDE_CALLER_SID/, /const callerSid = wordsCallerSid\(req\)/], why: 'task_send / session_send and Send now: wordsCallerSid, every mode' },
   'src/web/routes/human-inbox-v1.ts': { calls: 1, reads: [/const answererSid = wordsCallerSid\b/], why: 'a letter\'s answer, reply or settle: wordsCallerSid' },
-  'src/web/routes/session-send-v1.ts': { calls: 2, reads: [/sentThread && record\.taskId && routeSource\('mobile', req\) === 'mobile'/, /source: routeSource\('mobile', req\)/], why: 'the phone and HTTP send, and a letter answered from it: routeSource' },
+  'src/web/routes/session-send-v1.ts': { calls: 2, reads: [/sentThread && record\.taskId && routeIsPerson\(req\)/, /source: routeSource\('mobile', req\)/], why: 'the phone and HTTP send, and a letter answered from it: routeSource (routeIsPerson reads it)' },
   'src/web/routes/quick-input-v1.ts': { calls: 4, reads: [/routeSource\('ui', req\)/, /startRouteSource\('quick-input', req\)/, /startRouteSource\('api-v1', req\)/], why: 'quick input: routeSource and startRouteSource' },
   'src/web/routes/sessions.ts': { calls: 2, reads: [/source: startRouteSource\('quick-start', req\)/, /attributionSource: 'execute-plan:framed-message'/], why: 'quick start: startRouteSource; a plan\'s execution: framed' },
   'src/web/routes/task-v1.ts': { calls: 1, reads: [/startRouteSource\('api-v1', req\)/], why: 'task_start: startRouteSource' },

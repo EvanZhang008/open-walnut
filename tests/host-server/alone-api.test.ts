@@ -136,7 +136,8 @@ describe('what reaches the daemon', () => {
     const r = await ask('POST', `/_alone/sessions/${SID}/messages`, { body: { text: '  hello  ', messageId: 'qm-alone-1' } })
     expect(r.json).toEqual({ status: 'delivered', sessionId: SID, messageId: 'qm-alone-1' })
     await ask('POST', `/_alone/sessions/${SID}/messages`, { body: { text: 'again', messageId: '../x' } })
-    expect(calls.map((c) => c.params)).toEqual([{ sid: SID, text: 'hello', messageId: 'qm-alone-1' }, { sid: SID, text: 'again' }])
+    // A paired device's own request: the daemon keeps its words for the leader's Threads (`person`).
+    expect(calls.map((c) => c.params)).toEqual([{ sid: SID, text: 'hello', messageId: 'qm-alone-1', person: true }, { sid: SID, text: 'again', person: true }])
   })
 
   it('a permission answer, every field as given', async () => {

@@ -14,7 +14,7 @@
 import type { Request, Response, NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
 import { prepareHintedSend } from '../../core/hints/hint-send.js'
-import { routeSource } from '../../core/sessions/send-sent-by.js'
+import { routeIsPerson, routeSource } from '../../core/sessions/send-sent-by.js'
 import { applyVoiceReply } from '../../core/sessions/voice-reply.js'
 import { withImagePaths, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { cloudSend } from './cloud-session-send.js'
@@ -173,7 +173,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       }
       // The voice hint rides IN the relayed text: the primary keeps the block
       // where it is when it adds its own hints (hint-format.ts splitHinted).
-      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, namedThread)
+      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req) })
       return
     }
 
@@ -220,10 +220,10 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // The 202 is an ordinary accepted send to an older app: its thread Follow up keeps no chat bubble.
     // His answer from a card names no thread: the decision letter its thread holds is answered with
     // his words, the same way (core/org/card-answer-thread.ts).
-    const cardLetter = !namedThread && record.taskId && routeSource('mobile', req) === 'mobile'
+    const cardLetter = !namedThread && record.taskId && routeIsPerson(req)
       ? await (await import('../../core/org/card-answer-thread.js')).cardAnswerLetter(record.taskId, text) : null
     const sentThread = namedThread ?? cardLetter?.threadId
-    if (sentThread && record.taskId && routeSource('mobile', req) === 'mobile') {
+    if (sentThread && record.taskId && routeIsPerson(req)) {
       const { answerLetterOnThread } = await import('../../core/org/letter-follow-up.js')
       const answered = await answerLetterOnThread({
         taskId: record.taskId, threadId: sentThread, text: cardLetter?.words ?? text,
@@ -247,7 +247,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       }
     }
     const outputMode = await prepareHintedSend(sessionId, record, enqueueText ?? text, {
-      sentBy: routeSource('mobile', req) === 'mobile' ? 'person' : 'agent', ...(voice ? { requested: { 'voice-reply': {} } } : {}),
+      sentBy: routeIsPerson(req) ? 'person' : 'agent', ...(voice ? { requested: { 'voice-reply': {} } } : {}),
       // A retry reuses its qm- id: an Org node's Threads file it once (core/org/thread-capture.ts).
       ...(clientMessageId ? { threadKey: clientMessageId } : {}),
       // Sent from a thread's Follow up: filed under that thread (the console's `session:send` threadId).

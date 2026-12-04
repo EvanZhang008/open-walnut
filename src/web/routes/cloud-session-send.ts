@@ -91,14 +91,21 @@ export async function resolveHostOrAnswer(res: Response, sessionId: string): Pro
  */
 const sendsInFlight = new Map<string, Promise<void>>()
 
+/** What a send route heard of its sender (cloudSend). */
+export interface SendHeard { threadId?: string; person?: boolean }
+
 export async function cloudSend(
   res: Response,
   sessionId: string,
   text: string,
   images: SessionImage[] = [],
   clientMessageId?: string,
-  /** The thread a Follow up names (core/org/thread-follow-up-intent.ts): it rides every path below. */
-  threadId?: string,
+  /**
+   * What the route heard of the sender: the thread a Follow up names (core/org/thread-follow-up-intent.ts),
+   * which rides every path below, and whether the words are the person's own (send-sent-by.ts
+   * routeIsPerson): only a person's are kept for the leader's Threads when the send goes without it.
+   */
+  heard: SendHeard = {},
 ): Promise<void> {
   // Stable id: a client-supplied one (phone retry) makes the durable-queue
   // enqueue idempotent end-to-end: the relay dedupes on it, so a retry after a
@@ -127,7 +134,7 @@ export async function cloudSend(
     // deadline); one still out at this send's deadline is waited on by holding
     // this one behind it, never by overtaking it.
     await turn.waitForEarlier(answerBy)
-    await cloudSendOnce(res, sessionId, text, images, messageId, acceptedAt, { behind: turn.earlierInFlight(), answerBy }, threadId)
+    await cloudSendOnce(res, sessionId, text, images, messageId, acceptedAt, { behind: turn.earlierInFlight(), answerBy }, heard)
   } finally {
     release()
     if (sendsInFlight.get(key) === mine) sendsInFlight.delete(key)
@@ -162,8 +169,9 @@ async function cloudSendOnce(
   messageId: string,
   acceptedAt: number,
   order: { behind: boolean; answerBy: number },
-  threadId?: string,
+  heard: SendHeard,
 ): Promise<void> {
+  const { threadId, person } = heard
   const projected = await resolveHostOrAnswer(res, sessionId)
   if (!projected) return
   const host = projected.host
@@ -187,7 +195,7 @@ async function cloudSendOnce(
   const { bridgeRequest, BridgeOfflineError } = await import('../ws/bridge-registry.js')
   const queue = await import('../../core/send-queue.js')
   // A held send keeps its thread on its row (send-queue.ts), so the sweep's relay names it too.
-  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}) }
+  const hints = { cwd: projected.cwd, model: projected.model, acceptedAt, hostName, ...(threadId ? { threadId } : {}), ...(person ? { person: true as const } : {}) }
   // A held answer names the hop the message actually waits on (send-queue.ts heldFor).
   const held = async (): Promise<Record<string, unknown>> => ({
     messageId, queued: true,
@@ -214,7 +222,7 @@ async function cloudSendOnce(
   }
   // A session its host judges, the Mac away: past the stop gate and the ledger above, it goes
   // through the host's listener link only (session-channel/companion-host-ops.ts hostRoute).
-  if (await sendThroughHost(res, sessionId, text, images, messageId, prior?.state, order, { acceptedAt, threadId })) return
+  if (await sendThroughHost(res, sessionId, text, images, messageId, prior?.state, order, { acceptedAt, ...heard })) return
   // A relay of an earlier try may sit in the Mac's queue: only the relay may
   // deliver this message from now on, so a bank of it is relay-only too.
   const relayedBefore = prior?.state === 'maybe-relayed'
@@ -448,7 +456,7 @@ async function cloudSendOnce(
     const { sendDirectOrHold } = await import('./cloud-send-direct.js')
     await sendDirectOrHold({
       res, sessionId, host, hostName, hostLabel: projected.hostLabel, text, messageId, stopFence, acceptedAt,
-      answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held, ...(threadId ? { threadId } : {}),
+      answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held, ...(threadId ? { threadId } : {}), ...(person ? { person: true } : {}),
     })
   } catch (err) {
     if (err instanceof CloudImageError) {
@@ -492,7 +500,7 @@ async function cloudSendOnce(
 async function sendThroughHost(
   res: Response, sessionId: string, text: string, images: SessionImage[], messageId: string,
   prior: import('../../core/send-queue.js').SendOutcomeState | undefined, order: { behind: boolean; answerBy: number },
-  sent: { acceptedAt: number; threadId?: string },
+  sent: SendHeard & { acceptedAt: number },
 ): Promise<boolean> {
   const ops = await import('../../core/session-channel/companion-host-ops.js')
   const route = await ops.hostRoute(sessionId)
@@ -505,9 +513,9 @@ async function sendThroughHost(
   const a = await ops.sendViaHost(route.t, { text, messageId, images, timeoutMs: Math.max(1_000, order.answerBy - Date.now()) })
   if (a.status === 202) {
     await queue.markSendOutcome(sessionId, messageId, 'relayed')
-    // Queued on the host, which files nothing (a follower): saved for the leader's Threads.
+    // Queued on the host, which files nothing (a follower): a person's words are saved for the leader's Threads.
     const { noteSentWithoutLeader } = await import('../../core/sessions/sent-without-leader.js')
-    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', ...(sent.threadId ? { threadId: sent.threadId } : {}) })
+    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', person: sent.person === true, ...(sent.threadId ? { threadId: sent.threadId } : {}) })
   } else if (a.maybeTaken) await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
   res.status(a.status).json(a.body)
   return true

@@ -6,6 +6,7 @@
 import { SENDER_LABEL_HEADER, senderLabel } from '../../lib/cli-sender.js';
 import { callerMarkedNotPerson, noSessionIsPerson } from '../../web/routes/person-caller.js';
 import { ambientAutomatedClient, automatedClientLabel } from './automated-client.js';
+import { rpcCallerIsPerson } from '../../web/ws/rpc-caller.js';
 
 /**
  * Send sources a person typed into the session (phase.ts REOPENING_SEND_SOURCES
@@ -99,6 +100,24 @@ export function routeSource(personSource: string, req: RouteRequest): string {
   if (callerMarkedNotPerson(req)) return 'api-agent';
   if (ambientAutomatedClient()) return AUTOMATED_SEND_SOURCE;
   return noSessionIsPerson(req) ? personSource : 'api-agent';
+}
+
+/**
+ * A request's send is the person's own words (routeSource with a person's source): the one judgment
+ * of the leader's send route and of every away path that later files the words as his (the
+ * companion's direct and host-judged deliveries, a host replica's send), so an agent's or an
+ * automation's send is delivered and never filed as his.
+ */
+export function routeIsPerson(req: RouteRequest): boolean {
+  return routeSource('mobile', req) === 'mobile';
+}
+
+/**
+ * The same for a socket call (`session:send` over `/ws`): the person's own socket (web/ws/rpc-caller.ts)
+ * and no browser under automation.
+ */
+export function socketIsPerson(): boolean {
+  return rpcCallerIsPerson() && !ambientAutomatedClient();
 }
 
 /** A first message needs the automation's name as well as its sender class. */

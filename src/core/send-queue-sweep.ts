@@ -363,6 +363,7 @@ async function noteDirectDelivery(op: QueuedSessionSend): Promise<void> {
   const { noteSentWithoutLeader } = await import('./sessions/sent-without-leader.js');
   await noteSentWithoutLeader({
     sessionId: op.sessionId, messageId: op.messageId, text: op.message, madeAt: rowAcceptedAt(op), how: 'direct',
+    person: op.person === true,
     ...(typeof op.threadId === 'string' ? { threadId: op.threadId } : {}),
   });
 }

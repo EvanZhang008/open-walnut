@@ -321,12 +321,21 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
   if (frame.type !== 'req') return // only handle RPC requests from clients
   if (frame.method === 'browser:logs') client.traffic.identify(frame.payload)
 
-  const own = rpcAnswer?.(frame.method, frame.payload, typeof frame.opId === 'string' ? frame.opId : undefined) ?? null
+  // A replica's own answer (setRpcAnswer) runs in the socket call's scopes too (rpc-caller.ts,
+  // automated-client.ts): a send it hands its daemon says whether the person sent it.
+  const ownAutomated = rpcAnswer && client.automated && await automatedClientIsAgent() ? client.automated : undefined
+  let ownOpen = true
+  const answerOwn = rpcAnswer
+  const own = answerOwn
+    ? withRpcCaller(client.person === true, () => withAutomatedClient(ownAutomated, () => answerOwn(frame.method, frame.payload, typeof frame.opId === 'string' ? frame.opId : undefined), () => ownOpen))
+    : null
   if (own) {
     try {
       sendResponse(client.ws, frame.id, true, (await own) ?? undefined)
     } catch (err) {
       sendResponse(client.ws, frame.id, false, undefined, err instanceof Error ? err.message : String(err))
+    } finally {
+      ownOpen = false
     }
     return
   }

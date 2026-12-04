@@ -85,33 +85,38 @@ const BANK_WRITERS: Record<string, RegExp> = {
 // ── 3. Deliveries that skip the leader: each journals the send for the leader, or says why not ──
 
 type Skip =
-  /** A `noteSentWithoutLeader` call in the same file records each delivery that went (`journals`). */
-  | { journals: true }
+  /**
+   * A `noteSentWithoutLeader` call in the same file records each delivery that went (`journals`),
+   * with the route's judgment of whether the words are the person's (`person`, send-sent-by.ts routeIsPerson).
+   */
+  | { journals: true; person: RegExp }
   /** Not a person's chat send, or none can name a thread: `why`. */
   | { none: string }
   /**
    * The host's daemon records the words (and the thread `passes` hands it) on its journal record,
-   * which the leader files when it drains (offline-host-core.ts deliverHuman, offline-handover.ts).
+   * which the leader files when it drains (offline-host-core.ts deliverHuman, offline-handover.ts),
+   * only when `person` says the sender is the person.
    */
-  | { daemon: true; passes: RegExp | null }
+  | { daemon: true; passes: RegExp | null; person: RegExp }
   /** Not carried yet: `why` (a follow-up owes it). */
   | { owed: string }
 
 const DIRECT_CALLS: Record<string, Skip> = {
   // deliverDirectToHost: the host's daemon takes the words with no leader behind it.
-  'src/web/routes/cloud-send-direct.ts': { journals: true },
-  'src/core/send-queue-sweep.ts': { journals: true },
+  'src/web/routes/cloud-send-direct.ts': { journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: ctx\.person === true/ },
+  'src/core/send-queue-sweep.ts': { journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: op\.person === true/ },
   'src/web/routes/human-inbox-takeover.ts': { none: 'a letter\'s turn, journaled as inbox-reply-direct and recorded on its letter by the leader' },
 }
 const HOST_CALLS: Record<string, Skip> = {
   // sendViaHost: a session its host judges, the leader away, queued on that host.
-  'src/web/routes/cloud-session-send.ts': { journals: true },
+  'src/web/routes/cloud-session-send.ts': { journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: sent\.person === true/ },
 }
 const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
   // follower.send: a host replica's own away write, and a host server alone.
-  'src/replica/write-port.ts': { daemon: true, passes: /call\('follower\.send', \{[^}]*threadId: opts\.threadId/ },
+  'src/replica/write-port.ts': { daemon: true, passes: /call\('follower\.send', \{[^}]*threadId: opts\.threadId/, person: /call\('follower\.send', \{[^\n]*opts\?\.person \? \{ person: true \}/ },
   // The host server's own page has no thread cards: its words are filed from the record, by Walnut's pick.
-  'src/host-server/alone-api.ts': { daemon: true, passes: null },
+  // Reached only with a paired device's token (requireDevice): the person's.
+  'src/host-server/alone-api.ts': { daemon: true, passes: null, person: /call\('follower\.send', \{[^\n]*person: true \}/ },
 }
 
 function checkSkips(table: Record<string, Skip>, found: string[], what: string): void {
@@ -120,6 +125,7 @@ function checkSkips(table: Record<string, Skip>, found: string[], what: string):
   for (const [file, how] of Object.entries(table)) {
     if ('journals' in how) expect(read(file), `${file} (${what}) journals each delivery`).toMatch(/noteSentWithoutLeader\(/)
     if ('daemon' in how && how.passes) expect(read(file), `${file} (${what}) hands the daemon the thread`).toMatch(how.passes)
+    if ('person' in how) expect(read(file), `${file} (${what}) says whether the person sent it`).toMatch(how.person)
   }
 }
 
@@ -178,10 +184,27 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     const human = core.slice(core.indexOf('async function deliverHuman('))
     expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard/)
     expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
-    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, cmd\.threadId\)/)
+    expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person \}\)/)
+    // Only a person's send keeps its words there.
+    expect(human.slice(0, 2000)).toMatch(/const heard = sender\.person === true \? \{ words: body/)
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toMatch(/case 'delivery': \{[\s\S]{0,300}fileHostDelivery\(/)
     expect(handover).toMatch(/case 'resume': \{[\s\S]{0,300}fileHostDelivery\(/)
+  })
+
+  it('only the person\'s words are kept as his: the route judges the sender, every carrier keeps the judgment, the writer and the drain check it', () => {
+    // The leader's route and the companion's branch of it judge with one helper (send-sent-by.ts).
+    const route = read('src/web/routes/session-send-v1.ts')
+    expect(route).not.toMatch(/routeSource\('mobile', req\) === 'mobile'/)
+    expect(route).toMatch(/cloudSend\([^\n]*person: routeIsPerson\(req\)/)
+    expect(read('src/replica/away-writes.ts')).toMatch(/const person = actor\.kind === 'device' && routeIsPerson\(req\)/)
+    expect(read('src/replica/ws-writes.ts')).toMatch(/const person = socketIsPerson\(\)/)
+    // The bank row keeps it (the route's hints are every held row's options).
+    expect(read('src/web/routes/cloud-session-send.ts')).toMatch(/const hints = \{[^\n]*person: true/)
+    expect(read('src/core/send-queue.ts')).toMatch(/export interface QueuedSessionSend \{[\s\S]*?\n  person\?: true;[\s\S]*?\n\}/)
+    // The writer saves nothing else, and the drain files only a record with the mark.
+    expect(read('src/core/sessions/sent-without-leader.ts')).toMatch(/if \(s\.person !== true\) \{/)
+    expect(read('src/core/offline-merge/apply-session-send-direct.ts')).toMatch(/\.person !== true\) \{[\s\S]{0,300}skipped\+\+/)
   })
 
   it('the phone announces the thread before it sends, under the same message id (older daemons drop the frame\'s field)', () => {

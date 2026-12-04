@@ -216,6 +216,27 @@ describe('a send delivered without the leader is journaled for its Threads', () 
     expect('threadId' in rec).toBe(false)
   })
 
+  it('an agent\'s send is delivered directly as before and never journaled as his, by the route or the sweep', async () => {
+    hostWithoutLeader()
+    const agent = await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).set('x-walnut-caller-sid', 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa').send({ text: 'an agent wrote this', messageId: 'qm-mobile-fut000000030', threadId: THREAD })
+    expect(agent.status, JSON.stringify(agent.body)).toBe(202)
+    expect(directSends()).toEqual(['an agent wrote this'])
+    // Held first, then the sweep delivers it directly: the row names no person, so no record either.
+    bridgeRequestMock.mockReset()
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
+    expect((await request(createApp()).post(`/api/v1/sessions/${SID}/messages`).set('x-walnut-caller-kind', 'automation').send({ text: 'a script wrote this', messageId: 'qm-mobile-fut000000031' })).status).toBe(202)
+    const [row] = await listBankedSends()
+    expect('person' in row).toBe(false)
+    hostWithoutLeader()
+    await flushSendQueue()
+    expect(directSends()).toEqual(['a script wrote this'])
+    expect(journaled()).toEqual([])
+    // The person's held send keeps the mark on its row.
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
+    expect((await post({ text: 'his own words', messageId: 'qm-mobile-fut000000032' })).status).toBe(202)
+    expect((await listBankedSends())[0]).toMatchObject({ person: true })
+  })
+
   it('a direct delivery whose answer was lost is never journaled', async () => {
     hostWithoutLeader({ send: async () => { throw new Error('bridge request timed out: send -> devbox') } })
     const res = await post({ text: 'maybe it went', messageId: 'qm-mobile-fut000000022', threadId: THREAD })
@@ -235,7 +256,7 @@ describe('a send delivered without the leader is journaled for its Threads', () 
   })
 
   it('a direct delivery a restart left unresolved is journaled once the host says it arrived, not before', async () => {
-    await enqueueSessionSend(SID, 'devbox', 'stake the tomatoes', 'qm-mobile-fut000000024', null, { provablyUnsent: true, threadId: THREAD })
+    await enqueueSessionSend(SID, 'devbox', 'stake the tomatoes', 'qm-mobile-fut000000024', null, { provablyUnsent: true, threadId: THREAD, person: true })
     await markDirectIntent(SID, 'qm-mobile-fut000000024')
     hostWithoutLeader()
     gate.fate = 'unknown'
@@ -243,7 +264,7 @@ describe('a send delivered without the leader is journaled for its Threads', () 
     expect(journaled(), 'its fate is unknown: not filed').toEqual([])
     expect((await readSendOutcome(SID, 'qm-mobile-fut000000024'))?.state).toBe('maybe-direct')
 
-    await enqueueSessionSend(SID, 'devbox', 'water them after', 'qm-mobile-fut000000025', null, { provablyUnsent: true, threadId: THREAD })
+    await enqueueSessionSend(SID, 'devbox', 'water them after', 'qm-mobile-fut000000025', null, { provablyUnsent: true, threadId: THREAD, person: true })
     await markDirectIntent(SID, 'qm-mobile-fut000000025')
     gate.fate = 'delivered'
     await flushSendQueue()

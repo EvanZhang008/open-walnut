@@ -16,6 +16,12 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   if (typeof sessionId !== 'string' || !sessionId || typeof messageId !== 'string' || !messageId || typeof text !== 'string') {
     throw new RefusedWrite('a message sent to a session while your Mac was away could not be filed in its Threads: the record could not be read');
   }
+  // Only a person's words are filed as his (sessions/sent-without-leader.ts): a record without the mark is skipped.
+  if ((record as { person?: unknown }).person !== true) {
+    log.session.info('offline handover: a send delivered without the leader is no person\'s; not filed', { host: ctx.hostKey, seq: record.seq, opId: record.opId, sessionId, messageId });
+    ctx.result.skipped++;
+    return;
+  }
   const { followUpThreadOf } = await import('../org/thread-follow-up-intent.js');
   const thread = followUpThreadOf(threadId);
   const at = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;

@@ -64,7 +64,7 @@ function rig(delivered: string[] = [], opts: { journal?: Partial<OfflineJournalD
   ] })
   const reqLink = async (_cmd: string, params: Record<string, unknown>) => {
     const r = _cmd === 'follower.op' ? host.handleFollower(JHOME, params as never)
-      : _cmd === 'follower.send' ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId, params.threadId)
+      : _cmd === 'follower.send' ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId, { threadId: params.threadId, person: params.person })
       : { ok: false as const, error: { code: 'not_found', message: 'no such command here' } }
     return r.ok ? { ok: true, ...r.result } : { ok: false, error: r.error.message, errorKind: r.error.code, ...(r.error.detail !== undefined ? { detail: r.error.detail } : {}) }
   }
@@ -233,6 +233,11 @@ describe('away routes: what a person\'s write becomes', () => {
     expect(first).toMatchObject({ words: 'and the hedge too', threadId: 'th-0a1b2c3d4e5f' })
     expect(second).toMatchObject({ words: 'odd thread' })
     expect('threadId' in second).toBe(false)
+    // An agent's request with a device token (it names its session): delivered, no words kept as his.
+    expect((await request(r.app).post(`/api/v1/sessions/${SID_A}/messages`).set(auth).set('x-walnut-caller-sid', 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa').send({ text: 'an agent wrote this', threadId: 'th-0a1b2c3d4e5f' })).status).toBe(202)
+    const third = r.records().filter((x) => x.kind === 'delivery')[2] as Record<string, unknown>
+    expect(delivered[2]).toBe('an agent wrote this')
+    expect('words' in third).toBe(false)
   })
 
   it('a send to this host\'s session goes to the daemon; to a Mac session it needs the Mac; a Board post journals', async () => {

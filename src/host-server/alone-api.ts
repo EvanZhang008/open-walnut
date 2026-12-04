@@ -147,7 +147,8 @@ export function createAloneApi(deps: AloneApiDeps) {
     const words = text.startsWith('/') ? text : escapeHintTags(text)
     // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
     await attachJudgeFirst(sid, 'alone.message')
-    const r = await call('follower.send', { sid, text: words, ...(messageId ? { messageId } : {}) }, 'sending', 20_000)
+    // A paired device's own request (requireDevice): its words are kept for the leader's Threads (offline-host-core.ts deliverHuman).
+    const r = await call('follower.send', { sid, text: words, ...(messageId ? { messageId } : {}), person: true }, 'sending', 20_000)
     deps.log('info', 'host server: a message sent while alone', { sid, device, messageId: r.messageId })
     return { status: 'delivered', sessionId: sid, messageId: r.messageId ?? messageId ?? null }
   }

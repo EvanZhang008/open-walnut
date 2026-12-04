@@ -65,7 +65,7 @@ function rig(opts: { lose?: (n: number) => boolean } = {}) {
   const request = async (cmd: string, params: Record<string, unknown>) => {
     calls.push({ cmd, params: JSON.parse(JSON.stringify(params)) })
     const r = cmd === 'follower.send'
-      ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId)
+      ? await host.deliverHuman(JHOME, String(params.sid), params.text, params.messageId, { threadId: params.threadId, person: params.person })
       : { ok: false as const, error: { code: 'not_found', message: 'no such command here' } }
     n++
     if (opts.lose?.(n)) throw new Error('follower.send: timed out')
@@ -113,7 +113,9 @@ describe('a /ws session:send while the Mac is away', () => {
     const ws = await connect()
     const first = await rpc(ws, 'session:send', { sessionId: SID_A, message: 'Ship it after the drill' }, 'op-ws-send-000001')
     expect(first).toMatchObject({ ok: true, payload: { delivered: true, messageId: 'qm-op-ws-send-000001', offline: true } })
-    expect(r.calls).toEqual([{ cmd: 'follower.send', params: { sid: SID_A, text: 'Ship it after the drill', messageId: 'qm-op-ws-send-000001', opId: 'op-ws-send-000001' } }])
+    // The person's own socket (rpc-caller.ts): the daemon keeps the words as his (`person`).
+    expect(r.calls).toEqual([{ cmd: 'follower.send', params: { sid: SID_A, text: 'Ship it after the drill', messageId: 'qm-op-ws-send-000001', opId: 'op-ws-send-000001', person: true } }])
+    expect(r.deliveries()[0]).toMatchObject({ words: 'Ship it after the drill' })
     expect(r.delivered).toEqual([{ sid: SID_A, body: 'Ship it after the drill' }])
     expect(r.deliveries()).toHaveLength(1)
     // The page sends the same action again (its retry keeps the op id): one message, the same answer.

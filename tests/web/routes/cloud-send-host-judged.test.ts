@@ -171,6 +171,14 @@ describe('a send the host took is filed in the Mac\'s Threads when it drains', (
     expect(journaled()).toEqual([expect.objectContaining({ sessionId: SID, messageId: 'qm-mobile-j1', text: 'and the basil', threadId: 'th-0a1b2c3d4e5f', how: 'host' })])
   })
 
+  it('taken (202) from an agent session or a script: delivered, no record (only the person\'s words are his)', async () => {
+    const agent = await request(app()).post(`/api/v1/sessions/${SID}/messages`).set('x-walnut-caller-sid', 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa').send({ text: 'an agent wrote this', messageId: 'qm-mobile-j4', threadId: 'th-0a1b2c3d4e5f' })
+    expect(agent.status).toBe(202)
+    const script = await request(app()).post(`/api/v1/sessions/${SID}/messages`).set('x-walnut-caller-kind', 'automation').send({ text: 'a script wrote this', messageId: 'qm-mobile-j5' })
+    expect(script.status).toBe(202)
+    expect(journaled()).toEqual([])
+  })
+
   it('refused, or its answer lost: no record', async () => {
     k.answer = { status: 503, maybeTaken: true }
     expect((await send({ text: 'maybe taken', messageId: 'qm-mobile-j2', threadId: 'th-0a1b2c3d4e5f' })).status).toBe(503)

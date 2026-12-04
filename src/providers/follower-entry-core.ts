@@ -210,7 +210,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
   async function send(home: string, cmd: Record<string, unknown>): Promise<FollowerAnswer> {
     const t = writeTarget(home, cmd, 'follower.send')
     if ('ok' in t) return t
-    const r = await offline.deliverHuman(home, t.sid, cmd.text, cmd.messageId, cmd.threadId)
+    const r = await offline.deliverHuman(home, t.sid, cmd.text, cmd.messageId, { threadId: cmd.threadId, person: cmd.person })
     if (r.ok) return ok({ delivered: true, messageId: (r.result as { messageId?: unknown }).messageId })
     return no('follower.send: ' + r.error.message, { errorKind: r.error.code })
   }

@@ -398,7 +398,7 @@ describe('one quiet window, LEADER_QUIET_MS (replica plan C4, WP2)', () => {
     expect(order.every((x, i) => x > -1 && (i === 0 || x > order[i - 1]))).toBe(true)
     expect(entrySrc).toMatch(/why: 'not_owner'/)
     expect(entryFn('pending')).toMatch(/offline\.pendingFor\(home, cmd\.sinceSeq\)/)
-    expect(entryFn('send')).toMatch(/writeTarget\(home, cmd, 'follower\.send'\)[\s\S]*offline\.deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, cmd\.threadId\)/)
+    expect(entryFn('send')).toMatch(/writeTarget\(home, cmd, 'follower\.send'\)[\s\S]*offline\.deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person \}\)/)
     expect(entryFn('permission')).toMatch(/writeTarget\(home, cmd, 'follower\.permission'\)[\s\S]*deps\.answerPermission\(t\.sid, cmd, 'follower\.permission'\)/)
     expect(entryFn('sessions')).toMatch(/offline\.sessionsOf\(home\)/)
   })

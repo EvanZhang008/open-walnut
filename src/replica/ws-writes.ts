@@ -22,6 +22,7 @@ import { rpcAway } from './ws-rpc-table.js'
 import type { PortAnswer, WritePort } from './write-port.js'
 import { leaderWords } from '../core/replication/needs-leader.js'
 import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
+import { socketIsPerson } from '../core/sessions/send-sent-by.js'
 
 const TRIES = 3
 const TIMEOUT_MS = 5_000
@@ -102,7 +103,9 @@ export function wsWrites(deps: WsWritesDeps): (method: string, payload: unknown,
         const text = typeof p.message === 'string' ? p.message : typeof p.text === 'string' ? p.text : ''
         const w = linkWrite(deps, opId)
         const threadId = followUpThreadOf(p.threadId)
-        return rpcResult(await deps.port.send(w, sid, text, typeof p.messageId === 'string' ? p.messageId : undefined, threadId ? { threadId } : undefined))
+        // The person's own socket, no browser under automation (send-sent-by.ts): only then kept as his words.
+        const person = socketIsPerson()
+        return rpcResult(await deps.port.send(w, sid, text, typeof p.messageId === 'string' ? p.messageId : undefined, { ...(threadId ? { threadId } : {}), ...(person ? { person } : {}) }))
       })()
     }
     return null

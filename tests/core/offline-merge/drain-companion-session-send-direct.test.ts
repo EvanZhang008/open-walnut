@@ -14,6 +14,7 @@
  *   - the record leaves the companion once the Mac took it; a session the Mac does not know is skipped;
  *   - an older Mac (its drain does not name the kind) gets no record: nothing is written;
  *   - a task that is no Org node keeps it as an ask it owes an answer (sessions/user-asks.ts), once;
+ *   - only the person's words: an agent's send is not saved, and a record without the mark is not filed;
  *   - no log row carries his words.
  *
  * CLOUD_MODE is read at import, so the companion and the Mac are two module graphs
@@ -156,9 +157,9 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     const other = await answered('Order more mulch')
     const madeAt = Date.now() - 120_000
     const infos = vi.spyOn(companion.log.session, 'info')
-    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000001', text: 'and keep them six inches apart', threadId: beans, madeAt, how: 'direct' })
+    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000001', text: 'and keep them six inches apart', threadId: beans, madeAt, how: 'direct', person: true })
     // The same delivery settled twice (a late settle, a retry): one record.
-    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000001', text: 'and keep them six inches apart', threadId: beans, madeAt, how: 'direct' })
+    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000001', text: 'and keep them six inches apart', threadId: beans, madeAt, how: 'direct', person: true })
     expect(directRecords()).toHaveLength(1)
     expect(JSON.stringify(infos.mock.calls), 'no log row carries his words').not.toContain('six inches')
     infos.mockRestore()
@@ -191,7 +192,7 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     try {
       const before = (await leadThreads()).find((x) => x.id === id)!
       expect(mac.view.shownToHim(before)).toBe(true)
-      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000007', text: 'two rows please', threadId: id, madeAt, how: 'direct' })
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000007', text: 'two rows please', threadId: id, madeAt, how: 'direct', person: true })
       expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ replayed: 1, failed: 0 })
       const t = (await leadThreads()).find((x) => x.id === id)!
       expect(t.state).toBe('answered')
@@ -215,7 +216,7 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     const before = (await leadThreads()).length
     const madeAt = Date.now() - 300_000
     const text = `Fix the gate latch\n\n${mac.voice.voiceReplyBlock()}`
-    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000002', text, madeAt, how: 'host' })
+    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000002', text, madeAt, how: 'host', person: true })
     await mac.drain.drainCompanionJournalNow()
     await settle()
     const list = await leadThreads()
@@ -228,7 +229,7 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
 
   it('a redrain (the Mac crashed before its ack) files it once', async () => {
     const latch = (await leadThreads()).find((x) => x.messages.some((m) => m.text === 'Fix the gate latch'))!
-    const rec = { v: 2, seq: 1, at: Date.now(), kind: 'session-send-direct', opId: 'sd-redrain-1', rev: 1, sessionId: SID, messageId: 'qm-mobile-sd0000000003', text: 'oil it too', threadId: latch.id, madeAt: Date.now() - 1000, how: 'direct' }
+    const rec = { v: 2, seq: 1, at: Date.now(), kind: 'session-send-direct', opId: 'sd-redrain-1', rev: 1, sessionId: SID, messageId: 'qm-mobile-sd0000000003', text: 'oil it too', threadId: latch.id, madeAt: Date.now() - 1000, how: 'direct', person: true }
     const acked: number[] = []
     let drops = 1
     const conn = {
@@ -254,7 +255,7 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
 
   it('a task that is no Org node keeps it as an ask it owes, at the time it was sent, once', async () => {
     const madeAt = Date.now() - 200_000
-    const rec = { sessionId: WORKER_SID, messageId: 'qm-mobile-sd0000000006', text: 'use the clay pots', madeAt, how: 'direct' as const }
+    const rec = { sessionId: WORKER_SID, messageId: 'qm-mobile-sd0000000006', text: 'use the clay pots', madeAt, how: 'direct' as const, person: true }
     await companion.sent.noteSentWithoutLeader(rec)
     await mac.drain.drainCompanionJournalNow()
     await settle()
@@ -268,9 +269,22 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     expect(delivered.sends).toEqual([])
   })
 
+  it('an agent\'s send is not saved as his, and a record without the person mark is not filed', async () => {
+    const before = JSON.stringify(await leadThreads())
+    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000008', text: 'an agent wrote this', madeAt: Date.now(), how: 'direct', person: false })
+    expect(directRecords()).toEqual([])
+    // A record that names no person (as a writer that did not judge the sender would write it).
+    companion.journal.appendForMac({ kind: 'session-send-direct', sessionId: SID, messageId: 'qm-mobile-sd0000000009', text: 'unjudged words', madeAt: Date.now(), how: 'direct' }, { opId: 'sd-unjudged-1', limit: true, coalesce: false })
+    expect(directRecords()).toHaveLength(1)
+    const result = await mac.drain.drainCompanionJournalNow()
+    expect(result).toMatchObject({ failed: 0, replayed: 0 })
+    expect(directRecords()).toEqual([])
+    expect(JSON.stringify(await leadThreads())).toBe(before)
+  })
+
   it('a session the Mac does not know is skipped and leaves the companion', async () => {
     const before = JSON.stringify(await leadThreads())
-    await companion.sent.noteSentWithoutLeader({ sessionId: 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee', messageId: 'qm-mobile-sd0000000004', text: 'not ours', madeAt: Date.now(), how: 'direct' })
+    await companion.sent.noteSentWithoutLeader({ sessionId: 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee', messageId: 'qm-mobile-sd0000000004', text: 'not ours', madeAt: Date.now(), how: 'direct', person: true })
     const result = await mac.drain.drainCompanionJournalNow()
     expect(result).toMatchObject({ failed: 0 })
     expect(directRecords()).toEqual([])
@@ -285,7 +299,7 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     companion.journal._resetCompanionJournalForTesting()
     try {
       expect(companion.journal.macDrains('session-send-direct')).toBe(false)
-      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000005', text: 'for an older Mac', madeAt: Date.now(), how: 'direct' })
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000005', text: 'for an older Mac', madeAt: Date.now(), how: 'direct', person: true })
       expect(directRecords()).toEqual([])
     } finally {
       await fsp.writeFile(drainsFile, saved)

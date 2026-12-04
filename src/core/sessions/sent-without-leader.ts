@@ -7,7 +7,9 @@
  * the leader files it when it drains (offline-merge/apply-session-send-direct.ts): under the thread a
  * Follow up named, or by Walnut's own pick at the time it was sent.
  *
- * Only a delivery that went: an ambiguous one (its answer lost) is saved only once the host says it
+ * Only a person's words (send-sent-by.ts routeIsPerson, judged by the route that took the send):
+ * an agent's or an automation's send is delivered as before and never saved as his. Only a delivery
+ * that went: an ambiguous one (its answer lost) is saved only once the host says it
  * arrived (send-queue-sweep.ts, a direct intent resolved as delivered). One record per message id: a
  * retry, or a second settle of the same delivery, is the first record. Written only for a leader that
  * drains the kind; an older one gets no record, and the words stay unfiled as before.
@@ -32,6 +34,8 @@ export interface SentWithoutLeader {
   madeAt: number
   /** Which way it went: the host's direct path, or the host that judges the session. */
   how: 'direct' | 'host'
+  /** The route judged the words the person's own; anything else is not saved. */
+  person: boolean
 }
 
 /** The record's op id: one per message, whatever retries it. */
@@ -42,10 +46,14 @@ export function sentWithoutLeaderOpId(sessionId: string, messageId: string): str
 /** Save the delivery for the leader. Never throws: the words are in the session whatever happens here. */
 export async function noteSentWithoutLeader(s: SentWithoutLeader): Promise<void> {
   const ids = { sessionId: s.sessionId, messageId: s.messageId, how: s.how, thread: s.threadId ?? null, chars: s.text.length }
+  if (s.person !== true) {
+    log.session.info('companion journal: a send delivered without the leader is no person\'s; not saved as his', ids)
+    return
+  }
   try {
     const r = appendForMac({
       kind: 'session-send-direct', sessionId: s.sessionId, messageId: s.messageId, text: s.text,
-      ...(s.threadId ? { threadId: s.threadId } : {}), madeAt: s.madeAt, how: s.how,
+      ...(s.threadId ? { threadId: s.threadId } : {}), madeAt: s.madeAt, how: s.how, person: true,
     }, { opId: sentWithoutLeaderOpId(s.sessionId, s.messageId), limit: true, coalesce: false })
     if (!r) {
       log.session.info('companion journal: the leader does not take sends delivered without it; not filed', ids)

@@ -40,6 +40,8 @@ export interface DirectContext {
   model?: string
   /** The thread a Follow up names: journaled with a delivery here, for the leader's Threads. */
   threadId?: string
+  /** The words are the person's own (send-sent-by.ts routeIsPerson): only then journaled. */
+  person?: boolean
   /** Hold this send (cloud-session-send.ts); false = it could not be stored. */
   holdIt: (why: string, opts?: BankOptions) => Promise<boolean>
   /** The body of a held answer (names the hop the message waits on). */
@@ -144,9 +146,9 @@ async function settleDirect(ctx: DirectContext, outcome: DirectSendOutcome, answ
   const queue = await import('../../core/send-queue.js')
   if (outcome.ok) {
     await queue.markSendOutcome(sessionId, messageId, 'delivered-direct')
-    // The leader never saw it: saved for its Threads (sessions/sent-without-leader.ts).
+    // The leader never saw it: a person's words are saved for its Threads (sessions/sent-without-leader.ts).
     const { noteSentWithoutLeader } = await import('../../core/sessions/sent-without-leader.js')
-    await noteSentWithoutLeader({ sessionId, messageId, text: ctx.text, madeAt: ctx.acceptedAt, how: 'direct', ...(ctx.threadId ? { threadId: ctx.threadId } : {}) })
+    await noteSentWithoutLeader({ sessionId, messageId, text: ctx.text, madeAt: ctx.acceptedAt, how: 'direct', person: ctx.person === true, ...(ctx.threadId ? { threadId: ctx.threadId } : {}) })
     if (answer) res.status(202).json({ messageId })
     else await unbankSend(messageId)
     return

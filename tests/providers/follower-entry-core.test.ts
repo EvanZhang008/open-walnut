@@ -131,10 +131,10 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     const away = make(r.deps)
     expect(await away.send(HOME, { sid: 'sid-x', text: 'hi' })).toEqual({ ok: false, error: 'follower.send: not a session of this Walnut on this host', extra: { errorKind: 'not_found' } })
     expect(await away.send(HOME, { sid: 'sid-a', text: 'hi', messageId: 'qm-1' })).toEqual({ ok: true, result: { delivered: true, messageId: 'qm-1' } })
-    expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'hi', 'qm-1', undefined])
+    expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'hi', 'qm-1', { threadId: undefined, person: undefined }])
     // A Follow up's thread goes on to the record (offline-host-core.ts checks its shape).
-    await away.send(HOME, { sid: 'sid-a', text: 'and more', messageId: 'qm-2', threadId: 'th-0a1b2c3d4e5f' })
-    expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'and more', 'qm-2', 'th-0a1b2c3d4e5f'])
+    await away.send(HOME, { sid: 'sid-a', text: 'and more', messageId: 'qm-2', threadId: 'th-0a1b2c3d4e5f', person: true })
+    expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'and more', 'qm-2', { threadId: 'th-0a1b2c3d4e5f', person: true }])
     expect(await away.permission(HOME, { sid: 'sid-a', requestId: 'r1', allow: true })).toEqual({ ok: true, result: { status: 'resolved', requestId: 'r1', allow: true } })
     expect(r.calls.find((c) => c[0] === 'answerPermission')?.[3]).toBe('follower.permission')
   })
