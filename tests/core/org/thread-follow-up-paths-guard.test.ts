@@ -8,7 +8,14 @@
  *
  * Each set of carriers below is read from src/ and counted per file: a new one nobody classified
  * fails, a new call in a file already listed fails until its count is raised (and so accounted for),
- * and a classified one that stops carrying the thread the way its entry says fails too.
+ * and a classified one that stops carrying the thread the way its entry says fails too. Every
+ * mention of a carrier's name is counted as well, so a destructured alias (`{ sendViaHost: s }`) or a
+ * call through a value fails until it is listed; a replica's `port.send` is counted and classified.
+ *
+ * One shape no text check can see: a command named by a computed string (`'follower' + '.send'`).
+ * It cannot file his words: the daemon keeps words only when the follower's entry hands it
+ * `person: true` (its one deliverHuman call, pinned below), so a carrier this guard misses delivers
+ * the words and files nothing, as before this change.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -155,6 +162,30 @@ const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
   'src/host-server/alone-api.ts': { n: 1, daemon: true, passes: null, person: /call\('follower\.send', \{[^\n]*person: true \}/ },
 }
 
+/**
+ * A host replica's sends (write-port.ts WritePort.send, into follower.send): each call, and whether
+ * it carries the person's judgment, or why its words are never his.
+ */
+const PORT_SENDS: Record<string, { n: number; person: RegExp } | { n: number; none: string }> = {
+  'src/replica/away-writes.ts': { n: 1, person: /port\.send\([^\n]*\.\.\.\(person \? \{ person \} : \{\}\)/ },
+  'src/replica/ws-writes.ts': { n: 1, person: /port\.send\([^\n]*\.\.\.\(person \? \{ person \} : \{\}\)/ },
+  'src/replica/away-starts.ts': { n: 1, none: 'a start\'s first message, framed by Walnut for the session it starts (framed: true)' },
+  'src/replica/away-sends.ts': { n: 1, none: 'a task\'s or a job\'s message to another task, framed as theirs (framed: true)' },
+}
+
+/** Every mention of each carrier's name in code, per file: its calls, its import or definition, nothing else. */
+const MENTIONS: Record<string, Record<string, number>> = {
+  sendViaHost: { 'src/web/routes/cloud-session-send.ts': 1, 'src/core/session-channel/companion-host-ops.ts': 1 },
+  deliverDirectToHost: { 'src/web/routes/human-inbox-takeover.ts': 2, 'src/web/routes/cloud-send-direct.ts': 2, 'src/core/sessions/direct-host-send.ts': 1, 'src/core/send-queue-sweep.ts': 2 },
+  deliverHuman: { 'src/providers/offline-host-core.ts': 2, 'src/providers/follower-entry-core.ts': 2 },
+  enqueueSessionSend: { 'src/web/routes/cloud-session-send.ts': 2, 'src/core/send-queue.ts': 1 },
+  noteSentWithoutLeader: { 'src/web/routes/cloud-session-send.ts': 2, 'src/web/routes/cloud-send-direct.ts': 2, 'src/core/sessions/sent-without-leader.ts': 1, 'src/core/send-queue-sweep.ts': 2 },
+  prepareHintedSend: {
+    'src/providers/daemon-connection.ts': 2, 'src/web/routes/session-send-v1.ts': 2, 'src/web/routes/quick-input-v1.ts': 2, 'src/web/routes/session-chat.ts': 2,
+    'src/core/sessions/side-thread-manager.ts': 4, 'src/core/org/thread-reply.ts': 2, 'src/core/org/thread-follow.ts': 2, 'src/core/hints/hint-send.ts': 2,
+  },
+}
+
 function checkSkips(table: Record<string, Skip>, found: Record<string, number>, what: string): void {
   expect(Object.keys(found).filter((f) => !(f in table)), `classify these ${what} callers (does each delivery reach the leader's Threads?)`).toEqual([])
   expect(Object.keys(table).filter((f) => !(f in found)), `listed but no longer calling ${what}: drop them`).toEqual([])
@@ -277,6 +308,20 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     const inline = new RegExp(daemon[0].slice(1, -1))
     for (const v of ['th-0a1b2c3d4e5f', 'th-abcdef', 'th-' + 'a'.repeat(32), 'th-' + 'a'.repeat(33), 'th-abcde', 'th-ABCDEF', 'th-0a1b2c3d4e5g', ' th-0a1b2c3d4e5f', 'tm-0a1b2c3d4e5f', '']) {
       expect(inline.test(v), v).toBe(followUpThreadOf(v) !== undefined)
+    }
+  })
+
+  it('a replica\'s port.send is counted and classified; no carrier is reached by another name', () => {
+    expect(callCounts(/\bport\.send\(/), 'a new port.send: does it carry the person\'s judgment?').toEqual(Object.fromEntries(Object.entries(PORT_SENDS).map(([f, v]) => [f, v.n])))
+    for (const [file, how] of Object.entries(PORT_SENDS)) {
+      const c = code(read(file))
+      if ('person' in how) expect(c, `${file}: port.send carries the person's judgment`).toMatch(how.person)
+      else expect(c, `${file}: ${how.none}`).toMatch(/port\.send\([^\n]*\{ framed: true \}\)/)
+    }
+    // The port's send taken apart from it, or reached by a computed name.
+    expect(callCounts(/\{\s*send\b[^}]*\}\s*=\s*[\w.]*\bport\b|\bport\s*\[/), 'port.send by another name').toEqual({})
+    for (const [name, files] of Object.entries(MENTIONS)) {
+      expect(callCounts(new RegExp(`\\b${name}\\b`)), `every mention of ${name} (a destructured alias is one): classify it, then list it`).toEqual(files)
     }
   })
 
