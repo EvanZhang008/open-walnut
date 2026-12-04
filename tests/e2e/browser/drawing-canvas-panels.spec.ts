@@ -150,7 +150,7 @@ test('the Drawing tab: lists and style fold away, the style sits bottom left, te
   expect(text.autoResize).toBe(false);
   expect(text.text!.split('\n').length).toBeGreaterThan(listed.split('\n').length);
   expect(text.originalText).toBe(listed);
-  // The long item wraps under its own words, past its marker (web/excalidraw-list-wrap.ts).
+  // The long item wraps under its own words, past its marker (web/excalidraw-list-wrap.ts, applied by web/excalidraw-edits.ts).
   const lines = text.text!.split('\n');
   const item = lines.findIndex((l) => l.startsWith('    - the next'));
   expect(item).toBeGreaterThan(-1);

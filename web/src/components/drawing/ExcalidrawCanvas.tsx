@@ -19,6 +19,9 @@
  *    (text-lists.ts);
  *  - with `onActivity`, the person's steps (drawing-activity.ts): drawn, changed, removed,
  *    selected, pointed at. A scene loaded from outside is a new baseline, never a step.
+ *  - a canvas the editor drops frees its pixels at once (canvas-release.ts), and a shape drawn
+ *    again reuses its own cache canvas (web/excalidraw-canvas-reuse.ts): both kept the Mac app's
+ *    page graphics growing while the person drew.
  */
 import './excalidraw-assets';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +30,7 @@ import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
 import { randomId } from '@/utils/random-id';
 import { editorFingerprint, sceneFromEditor, type DrawingScene } from './drawing-scene';
+import { useReleaseDroppedCanvases } from './canvas-release';
 import { libraryFingerprint, parseLibraryItems, tabLibrary, takeAddLibrary, type LibraryItem, type LibraryStore } from './drawing-library';
 import { applyDiagram, boundsOf, diagramSource, type Bounds, type DiagramEditor } from './drawing-diagram';
 import { ActivityTracker, type Activity, type ActivityElement } from './drawing-activity';
@@ -185,6 +189,8 @@ const ICON_TEXT = 'M5 6h14M12 6v12M9 18h6';
 export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = false, onScene, onReady, onTextEditEnd, initialView = null, onView, menu, diagramBusy = false, onBrowseLibraries, onLibrarySource, library = tabLibrary, onActivity, bottomRoom = 0 }: ExcalidrawCanvasProps) {
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const host = useRef<HTMLDivElement>(null);
+  // A canvas the editor drops (each stroke's full-size one) frees its pixels now (canvas-release.ts).
+  useReleaseDroppedCanvases(host);
   const shownKey = useRef(sceneKey);
   const lastFp = useRef<string | null>(null);
   const latest = useRef({ scene, sceneKey, onScene, onReady, onLibrarySource, onTextEditEnd, onActivity, onView });

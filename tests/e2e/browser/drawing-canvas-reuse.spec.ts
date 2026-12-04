@@ -1,0 +1,161 @@
+import { test, expect, type Page } from '@playwright/test'
+import { loadHome } from './draft-helpers'
+import { useDrawingFixture } from './plugin-fixture'
+
+// The drawing editor makes no canvas per pointer move or zoom step, and frees the canvas it drops
+// (web/excalidraw-canvas-reuse.ts, web/src/components/drawing/canvas-release.ts). 2026-12-04 the
+// Mac app's page made 10,645 canvases in 15 minutes of pen strokes, and its graphics memory grew
+// from 703 to 1921 MB until the watchdog reloaded it. Each canvas made is counted by wrapping
+// document.createElement before the page loads, the way the page's own vitals count them.
+useDrawingFixture()
+test.describe.configure({ mode: 'default', timeout: 240_000 })
+test.use({ viewport: { width: 1400, height: 900 } })
+const workspace = (page: Page) => page.locator('.drawing-workspace')
+
+async function made(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __canvasesMade: number }).__canvasesMade)
+}
+
+/** Detached canvases still holding pixels, with the editor's own canvas area to compare. */
+async function heldOff(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as { __canvasRefs: WeakRef<HTMLCanvasElement>[] }
+    const editor = document.querySelector<HTMLCanvasElement>('.drawing-workspace canvas.excalidraw__canvas.interactive')!
+    const full = editor.width * editor.height
+    let fullSized = 0
+    for (const ref of w.__canvasRefs) {
+      const c = ref.deref()
+      if (c && !c.isConnected && c.width * c.height >= full * 0.9) fullSized++
+    }
+    return { fullSized }
+  })
+}
+
+/** Inked pixels of the drawn scene in a box of the editor, in CSS pixels from its top left. */
+async function ink(page: Page, box: { x: number; y: number; w: number; h: number }): Promise<number> {
+  return page.evaluate((b) => {
+    const c = document.querySelector<HTMLCanvasElement>('.drawing-workspace canvas.excalidraw__canvas.static')!
+    const s = c.width / c.getBoundingClientRect().width
+    const data = c.getContext('2d')!.getImageData(b.x * s, b.y * s, b.w * s, b.h * s).data
+    let n = 0
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 0 && data[i] + data[i + 1] + data[i + 2] < 600) n++
+    return n
+  }, box)
+}
+
+/** Red and near-black pixels of the drawn scene in a box of the editor. */
+async function colors(page: Page, box: { x: number; y: number; w: number; h: number }) {
+  return page.evaluate((b) => {
+    const c = document.querySelector<HTMLCanvasElement>('.drawing-workspace canvas.excalidraw__canvas.static')!
+    const s = c.width / c.getBoundingClientRect().width
+    const data = c.getContext('2d')!.getImageData(b.x * s, b.y * s, b.w * s, b.h * s).data
+    let red = 0, dark = 0
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue
+      if (data[i] > 150 && data[i + 1] < 110 && data[i + 2] < 110) red++
+      else if (data[i] + data[i + 1] + data[i + 2] < 200) dark++
+    }
+    return { red, dark }
+  }, box)
+}
+
+async function stroke(page: Page, x: number, y: number, moves: number) {
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  // A frame between moves, as a pen gives: the editor draws the stroke again each frame.
+  for (let i = 1; i <= moves; i++) {
+    await page.mouse.move(x + i * 3, y + Math.sin(i / 3) * 30)
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+  }
+  await page.mouse.up()
+}
+
+test('pen strokes and zoom make no canvas per move, and the canvas a stroke drops is freed', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __canvasesMade: number; __canvasRefs: WeakRef<HTMLCanvasElement>[] }
+    w.__canvasesMade = 0
+    w.__canvasRefs = []
+    const create = document.createElement
+    document.createElement = function createCounted(this: Document, tag: string, options?: ElementCreationOptions) {
+      const el = create.call(this, tag, options)
+      if (el.localName === 'canvas') { w.__canvasesMade++; w.__canvasRefs.push(new WeakRef(el as HTMLCanvasElement)) }
+      return el
+    } as typeof document.createElement
+  })
+  await loadHome(page)
+  if (await page.locator('.sidebar.collapsed').count()) await page.locator('.sidebar-collapse-btn').click()
+  await page.getByTestId('sidebar-core-app-apps').click()
+  await page.getByTestId('apps-search').fill('Drawing')
+  await page.getByTestId('plugin-card-open-walnut-drawing').click()
+  await expect(workspace(page)).toBeVisible({ timeout: 60_000 })
+  await workspace(page).getByRole('button', { name: 'New drawing' }).last().click()
+  const canvas = workspace(page).locator('canvas.excalidraw__canvas.interactive')
+  await expect(canvas).toBeVisible({ timeout: 60_000 })
+  const box = (await canvas.boundingBox())!
+  const at = (x: number, y: number) => ({ x: box.x + x, y: box.y + y })
+
+  // A scene of rectangles, an arrow with a label, and pen strokes, drawn as a person would.
+  await canvas.click({ position: { x: 600, y: 120 } })
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('r')
+    const p = at(300 + i * 110, 150)
+    await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(p.x + 80, p.y + 60, { steps: 4 }); await page.mouse.up()
+  }
+  await page.keyboard.press('a')
+  const a = at(300, 330)
+  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x + 400, a.y, { steps: 6 }); await page.mouse.up()
+  await page.keyboard.press('Escape')
+  await page.mouse.dblclick(a.x + 200, a.y)
+  const editor = workspace(page).locator('textarea.excalidraw-wysiwyg')
+  await expect(editor).toBeVisible()
+  await editor.fill('label')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('p')
+  for (let i = 0; i < 4; i++) await stroke(page, box.x + 300 + i * 120, box.y + 480, 10)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('v')
+  await expect(workspace(page).locator('.drawing-workspace-status')).toHaveText('Saved', { timeout: 30_000 })
+  await page.waitForTimeout(800)
+
+  // Five pen strokes of 30 moves each: a stroke may make its one full-size canvas while it is
+  // drawn and its shape's cache canvas, never one per move (the editor made about one per move).
+  await page.keyboard.press('p')
+  let before = await made(page)
+  for (let i = 0; i < 5; i++) await stroke(page, box.x + 300 + i * 100, box.y + 620, 30)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('v')
+  const strokes = (await made(page)) - before
+  expect(strokes, `canvases made by 5 pen strokes of 30 moves: ${strokes}`).toBeLessThanOrEqual(5 * 2)
+  // Each stroke's full-size canvas, dropped when the stroke ended, holds no pixels a moment later.
+  await expect.poll(async () => (await heldOff(page)).fullSized, { timeout: 5_000 }).toBe(0)
+
+  // A shape drawn again at the same size, into the canvas it had: the new color only, nothing of
+  // the old drawing left under it (a reused canvas is cleared when it is sized again).
+  const rect = { x: 290, y: 140, w: 100, h: 80 }
+  expect((await colors(page, rect)).dark, 'the first rectangle drew in black').toBeGreaterThan(50)
+  await page.mouse.click(box.x + 340, box.y + 150)
+  await workspace(page).locator('[data-testid^="color-top-pick-"]').nth(1).click()
+  await page.keyboard.press('Escape')
+  await expect.poll(async () => (await colors(page, rect)).red, { timeout: 5_000 }).toBeGreaterThan(50)
+  expect((await colors(page, rect)).dark, 'nothing of the black rectangle is left under the red one').toBeLessThan(10)
+
+  // Ten zoom steps redraw every shape at the new scale, into the canvases each one has.
+  const inkBefore = await ink(page, { x: 280, y: 130, w: 700, h: 560 })
+  before = await made(page)
+  await page.mouse.move(box.x + 640, box.y + 400)
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.down('Control'); await page.mouse.wheel(0, i < 5 ? -50 : 50); await page.keyboard.up('Control')
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 120)))
+  }
+  await page.waitForTimeout(800)
+  const zoomed = (await made(page)) - before
+  expect(zoomed, `canvases made by 10 zoom steps: ${zoomed}`).toBe(0)
+
+  // The scene still draws: every shape, the arrow's label included, came back after the zoom.
+  await page.keyboard.press('Shift+1')
+  await page.waitForTimeout(500)
+  const inkAfter = await ink(page, { x: 0, y: 0, w: box.width, h: box.height })
+  expect(inkBefore, 'the scene drew before the zoom').toBeGreaterThan(2000)
+  expect(inkAfter, 'the scene drew after the zoom').toBeGreaterThan(inkBefore * 0.3)
+  await page.screenshot({ path: test.info().outputPath('scene-after-zoom.png') })
+})
