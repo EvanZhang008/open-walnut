@@ -10,6 +10,12 @@ struct SavedCardStyle: ViewModifier {
     }
 }
 
+/// One "Send all" ask: the list it was asked with, which the confirm sheet shows and sends.
+struct SavedSendAllAsk: Identifiable {
+    let id = UUID()
+    let items: [SavedMessage]
+}
+
 extension View {
     func savedCard() -> some View { modifier(SavedCardStyle()) }
 }
@@ -85,6 +91,7 @@ struct SavedSendAllSheet: View {
                             }
                             .padding(10)
                             .background(Color(.secondarySystemBackground), in: MessageBox.shape)
+                            .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("saved-confirm-row")
                         }
                     }

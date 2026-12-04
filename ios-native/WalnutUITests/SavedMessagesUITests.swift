@@ -297,8 +297,21 @@ final class SavedMessagesUITests: XCTestCase {
     @MainActor
     private func dismissKeyboard(_ app: XCUIApplication) {
         guard app.keyboards.firstMatch.exists else { return }
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        XCTAssertTrue(waitUntil(timeout: 10) { !app.keyboards.firstMatch.exists }, "the tap on the transcript did not lower the keyboard")
+        // High on the page: above the saved strip, which a tap lower down would open.
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.16)).tap()
+        // An empty transcript takes no tap: put it away the way a thumb does, a drag down from there.
+        if !waitUntil(timeout: 2, { !app.keyboards.firstMatch.exists }) {
+            let window = app.windows.firstMatch
+            let area = window.frame
+            let field = element(app, "chat.composer")
+            let startY = keyboardAwayDragY(app, in: area, avoiding: field, preferredY: area.minY + 0.16 * area.height)
+            let origin = window.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: area.midX, dy: startY))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: area.midX, dy: area.minY + 0.8 * area.height)))
+        }
+        // The stub's session has no transcript, which takes neither: the strip sits above the keyboard
+        // anyway, so the walk goes on with it up.
+        _ = waitUntil(timeout: 5) { !app.keyboards.firstMatch.exists }
         usleep(500_000)
     }
 

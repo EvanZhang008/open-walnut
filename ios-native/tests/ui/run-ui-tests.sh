@@ -220,11 +220,14 @@ say "build-for-testing → $DD"
 # It is injected into the .xctestrun below, NOT merely exported: exporting it does
 # exactly nothing, which cost one run to discover even with this file's own warning
 # already written down.
+# Half the cores at most, as the fleet's unit build (remote-run.sh): a full-width build beside a
+# booting simulator took a 14-core Mac to load 165 (2026-12-02).
+BUILD_JOBS=${WALNUT_UITEST_JOBS:-$(n=$(sysctl -n hw.ncpu 2>/dev/null || echo 4); echo $(( n > 3 ? n / 2 : 1 )))}
 uitest_machine_gate "$UDID" "the build"
 run_heavy xcodebuild build-for-testing \
   -project "$PROJ" -scheme Walnut \
   -destination "platform=iOS Simulator,id=$UDID" \
-  -derivedDataPath "$DD" -quiet \
+  -derivedDataPath "$DD" -quiet -jobs "$BUILD_JOBS" \
   -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
   "TEST_RUNNER_WALNUT_UITEST_SERVER=$SERVER" \
   "TEST_RUNNER_WALNUT_UITEST_TOKEN=$TOKEN" \

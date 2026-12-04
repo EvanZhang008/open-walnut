@@ -19,9 +19,10 @@ struct SavedMessagesStrip: View {
     /// The message being edited in place, and the version its edit began from.
     @State private var editBase: SavedMessage?
     @State private var draft = ""
-    @State private var askSendAll = false
-    /// The messages "Send all" was asked for: exactly these go, in this order.
-    @State private var sendAllList: [SavedMessage] = []
+    /// The messages "Send all" was asked for: exactly these go, in this order. The sheet is
+    /// presented by this item, so it shows the list it was asked with (a sheet presented by a
+    /// Bool showed "Send all 0": its content was made before the list was set).
+    @State private var sendAllAsk: SavedSendAllAsk?
     @State private var listHeight: CGFloat = 0
     @State private var moreBelow = false
     @FocusState private var editFocused: Bool
@@ -59,9 +60,9 @@ struct SavedMessagesStrip: View {
                 // Deleted on another device while it was being edited: the editor goes.
                 if let base = editBase, !items.contains(where: { $0.id == base.id }) { endEdit() }
             }
-            .sheet(isPresented: $askSendAll) {
-                SavedSendAllSheet(items: sendAllList) {
-                    let list = sendAllList
+            .sheet(item: $sendAllAsk) { ask in
+                SavedSendAllSheet(items: ask.items) {
+                    let list = ask.items
                     Task { _ = await model.send(list, via: sendWords) }
                 }
                 .presentationDetents([.medium, .large])
@@ -144,6 +145,8 @@ struct SavedMessagesStrip: View {
             list
         }
         .savedCard()
+        // A container's identifier without .contain is stamped on every child, the buttons' own lost.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("saved-list")
     }
 
@@ -154,8 +157,7 @@ struct SavedMessagesStrip: View {
             Spacer(minLength: 4)
             if model.items.count >= 2 {
                 Button {
-                    sendAllList = model.items
-                    askSendAll = true
+                    sendAllAsk = SavedSendAllAsk(items: model.items)
                 } label: {
                     Text("Send all \(model.items.count)")
                         .font(.footnote.weight(.semibold))
@@ -365,6 +367,7 @@ struct SavedMessagesStrip: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("saved-row")
     }
 
