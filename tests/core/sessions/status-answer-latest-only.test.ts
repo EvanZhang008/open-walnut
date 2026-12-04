@@ -161,6 +161,22 @@ describe('3c after his plain reaction (review round 1, M2): a bare thanks waits 
   })
 })
 
+describe('3c and a hand-off: his request handed on to another task waits on it, not on this reply', () => {
+  it('an answered status line on a hand-off row writes the state and the latest line, and fills nothing', () => {
+    setThreadsKept(true); replyIsCard()
+    let f = fileMessage(emptyThreads('lead-1'), { text: 'why is the hen house door loose?', via: 'chat', at: at(0) }).file
+    const id = f.threads[0].id
+    f = updateThread(f, id, { title: 'Hen house door', state: 'pending' }, BY, at(1)).file
+    const HANDED = 'I passed this to the hen house task; it reports back.'
+    f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: HANDED, at: at(1), part: true, interim: true, handedTo: ['task-hens'] }]])).file
+    const plan = status(f, id, 'answered', 'The hen house task is 60% done.')
+    expect(plan.outcomes.map((o) => o.why)).toEqual(['written'])
+    const t = apply(f, plan, at(7)).threads[0]
+    expect(t).toMatchObject({ state: 'answered', latest: 'The hen house task is 60% done.' })
+    expect(t.messages[0].answer).toMatchObject({ text: HANDED, interim: true, handedTo: ['task-hens'] })
+  })
+})
+
 describe('3d: the switch off', () => {
   it('a status answer writes as before: its words the summary, no answer_in_reply', () => {
     setThreadsKept(true)

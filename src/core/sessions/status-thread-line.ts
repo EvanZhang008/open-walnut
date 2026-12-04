@@ -343,12 +343,15 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
  * stays, and the session is told the answer belongs in its chat reply (answer_in_reply). A part that
  * answered it leaves his message answered, so this is the whole test (a "this turn's part" bound by
  * time reads a part the turn before wrote at its end as this turn's). A closed thread, or one that
- * waits on him, keeps its own reason (review round 1, M2: a thread he thanked closes again). Pure.
+ * waits on him, keeps its own reason (review round 1, M2: a thread he thanked closes again). A
+ * message his request was handed on under (its holding words name the task: ThreadAnswer.handedTo)
+ * waits on that task, not on this reply: the status answer writes its state and latest line there,
+ * never a fill (thread-handed-on.ts; tests/e2e/reply-handed-on.test.ts). Pure.
  */
 export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'part'>): boolean {
   if (line.part || !endsMatter(line.state) || t.closed || t.state === 'needs') return false;
   const newest = [...t.messages].reverse().find(asksAnswer);
-  return !!newest && waitsForAnswer(t, newest);
+  return !!newest && waitsForAnswer(t, newest) && !newest.answer?.handedTo;
 }
 
 /** Nothing new: the same state and words again never move its clock or its place in the list. */

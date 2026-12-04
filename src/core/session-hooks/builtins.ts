@@ -1327,7 +1327,7 @@ export const turnCompleteTriageHook: SessionHookDefinition = {
     // settle or notice): the turn's own end, with all of them, comes when that work is over (review round 1, S1).
     if (p.withheld) {
       const { turnEndedWith } = await import('../org/reply-card.js');
-      await turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), settledBy: p.settledBy ?? 'settle', withheld: true, ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.session ? { record: p.session } : {}) });
+      await turnEndedWith({ task: p.task, sessionId: p.sessionId, reply: p.result, ...(p.replies ? { replies: p.replies } : {}), settledBy: p.settledBy ?? 'settle', withheld: true, ...(p.wordsHeard ? { wordsHeard: true } : {}), ...(p.reread ? { reread: true } : {}), ...(p.endedOnError ? { endedOnError: true } : {}), ...(p.session ? { record: p.session } : {}) });
       return;
     }
     // The session's turn before this one ended then: an op it called since was this turn's (org/reply-card-op.ts).
