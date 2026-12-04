@@ -52,7 +52,8 @@ struct SavedMessagesStrip: View {
             .accessibilityIdentifier("saved-strip")
             .dictationSendGate(sendGate)
             // A push closes every sheet and page: an edit changed from what is saved holds it.
-            .holdsNavigation(editChanged || sendGate.isWaiting)
+            // Inline above the composer: it keeps its own height (never fills the page above).
+            .holdsNavigation(editChanged || sendGate.isWaiting, fillsSpace: false)
             .onChange(of: model.hasItems) { _, has in
                 if !has { expanded = false; endEdit() }
             }

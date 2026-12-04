@@ -12,14 +12,18 @@ import SwiftUI
 /// line over its bar).
 extension View {
     /// `until`: what ends the wait, in the sheet's own words (a decision is answered, not saved).
-    func holdsNavigation(_ holds: Bool = true, until: NavigationHeldLine.Until = .saved) -> some View {
-        modifier(HoldsNavigation(holds: holds, until: until))
+    /// `fillsSpace`: a sheet's content fills the sheet; a view that sits inline (the saved strip
+    /// above the composer) passes false and keeps its own height (2026-12-04: filling, the strip
+    /// grew to all the room above the composer and its row floated in the middle of the page).
+    func holdsNavigation(_ holds: Bool = true, until: NavigationHeldLine.Until = .saved, fillsSpace: Bool = true) -> some View {
+        modifier(HoldsNavigation(holds: holds, until: until, fillsSpace: fillsSpace))
     }
 }
 
 private struct HoldsNavigation: ViewModifier {
     let holds: Bool
     let until: NavigationHeldLine.Until
+    let fillsSpace: Bool
     @State private var link = OrgNodeLink.shared
 
     func body(content: Content) -> some View {
@@ -32,8 +36,11 @@ private struct HoldsNavigation: ViewModifier {
                         .background(Theme.tintSoft.opacity(0.7).ignoresSafeArea(edges: .top))
                 }
             }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if fillsSpace {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                content
+            }
         }
         .interactiveDismissDisabled(holds)
     }

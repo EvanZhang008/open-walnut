@@ -30,6 +30,18 @@ final class SavedMessagesUITests: XCTestCase {
 
     // MARK: - The walk
 
+    /// The strip sits right on the composer, as the approved stack design draws it: nothing but the
+    /// card's own margin between them (2026-12-04: a modifier stretched it to all the room above, and
+    /// its row floated mid-page, 136 pt over the box).
+    @MainActor
+    private func assertSitsOnComposer(_ app: XCUIApplication, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
+        let strip = element(app, "saved-strip")
+        let field = element(app, "chat.composer")
+        XCTAssertTrue(strip.waitForExistence(timeout: 10) && field.exists, "\(when): no strip or composer", file: file, line: line)
+        let gap = field.frame.minY - strip.frame.maxY
+        XCTAssertTrue((0...32).contains(gap), "\(when): the saved strip ends \(Int(gap)) pt above the composer's field (strip \(strip.frame), field \(field.frame))", file: file, line: line)
+    }
+
     @MainActor
     func testSaveForLaterFromTheComposerToSendAll() async throws {
         let stub = try await stubUnderTest()
@@ -54,6 +66,7 @@ final class SavedMessagesUITests: XCTestCase {
         XCTAssertTrue(waitForCount(app, 1), "the strip does not count 1")
         let posts = try await lanePosts(stub)
         XCTAssertEqual(posts.count, 0, "saving for later sent a message: \(posts.map { $0.text })")
+        assertSitsOnComposer(app, "one saved")
         try await stub.screenshot(app, "saved-02-one-saved")
         try await beat()
 
@@ -63,6 +76,7 @@ final class SavedMessagesUITests: XCTestCase {
         try await saveForLater(app, stub, Self.third, expecting: 3)
         let afterThree = try await lanePosts(stub)
         XCTAssertEqual(afterThree.count, 0, "saving sent a message: \(afterThree.map { $0.text })")
+        assertSitsOnComposer(app, "three saved")
         try await stub.screenshot(app, "saved-04-three-saved")
         try await beat()
 
@@ -81,6 +95,7 @@ final class SavedMessagesUITests: XCTestCase {
             XCTAssertTrue(shown.waitForExistence(timeout: 10), "\"\(fragment)\" is not listed")
             XCTAssertEqual(Self.plain(shown.label), Self.plain(full), "a row shows other words than were saved")
         }
+        assertSitsOnComposer(app, "open")
         try await stub.screenshot(app, "saved-05-open")
         try await beat()
 
