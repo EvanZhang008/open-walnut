@@ -119,8 +119,8 @@ const threadOf = async (id: string) => (await readThreads(lead.taskId)).threads.
 const filedAnywhere = async (words: string) => (await readThreads(lead.taskId)).threads.flatMap((t) => t.messages).filter((m) => m.text === words && m.via !== 'letter')
 /** The quiet notes held for the lead's session, each part's text with its message id (sessions/quiet-notes.ts). */
 const heldNotes = () => [...(held.get(lead.sid)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ text: string; mid?: string }>)
-/** Long enough for any delivery a path would make to have been queued. */
-const settle = () => new Promise((r) => setTimeout(r, 800))
+/** Until `check` holds: what a path queues is seen on the bus once its own last step is (no fixed wait). */
+const until = (check: () => unknown) => vi.waitFor(async () => { await check() }, { timeout: 10_000, interval: 50 })
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
@@ -164,7 +164,8 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     expect(turns[0].delivery).toMatchObject({ status: 'queued', sessionId: lead.sid })
     expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
     await vi.waitFor(async () => expect((await threadOf(letterThreadId(letter)))?.state).not.toBe('needs'), { timeout: 10_000, interval: 200 })
-    await settle()
+    // The turn's delivery is recorded only once the letter's delivery queued its row: that row, then the queue.
+    await until(() => expect(rowsWith('Graft them on Saturday')).toHaveLength(1))
     const rows = rowsWith('Graft them on Saturday')
     expect(rows, 'once, as the letter\'s answer under the relay\'s own id, never also as his plain words').toEqual([expect.objectContaining({ source: 'human-inbox', messageId: 'qm-mobile-fuans00001' })])
     expect(rows[0].message).toContain('[Letter reply]')
@@ -176,7 +177,7 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     // The companion relays the same id again (its retry after a lost answer): the same answer, the same row.
     const again = await relay('Graft them on Saturday', 'qm-mobile-fuans00001', letterThreadId(letter), true)
     expect(again.result).toMatchObject({ messageId: 'qm-mobile-fuans00001' })
-    await settle()
+    // Deduped by the relay ledger before any judgment: nothing of it runs after its answer.
     expect(await humanTurns(letter)).toHaveLength(1)
     expect(rowsWith('Graft them on Saturday')).toHaveLength(1)
   }, 60_000)
@@ -187,8 +188,7 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     expect(await humanTurns(letter)).toEqual([])
     expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
     expect((await threadOf(letterThreadId(letter)))?.messages.map((m) => [m.via, m.text])).toEqual([['follow-up', 'Net them tomorrow']])
-    await settle()
-    expect(rowsWith('Net them tomorrow')).toHaveLength(1)
+    await until(() => expect(rowsWith('Net them tomorrow')).toHaveLength(1))
   }, 60_000)
 
   it('a send from before the session\'s latest stop answers nothing: refused as its enqueue would be', async () => {
@@ -207,9 +207,9 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     await relay('White', 'qm-mobile-fuans00003', id, true)
     expect((await getBoard(lead.taskId))?.choices?.['fence-paint']).toMatchObject({ option: 'white' })
     await vi.waitFor(async () => expect((await threadOf(id))?.choice?.done).toBe(true), { timeout: 10_000, interval: 200 })
-    await settle()
+    // The relay answered after the Board's delivery returned: its row, once.
+    await until(() => expect(queued.filter((r) => r.sid === lead.sid && r.messageId === 'qm-mobile-fuans00003'), 'the Board\'s prompt, once, as the relay\'s row').toHaveLength(1))
     const rows = queued.filter((r) => r.sid === lead.sid && r.messageId === 'qm-mobile-fuans00003')
-    expect(rows, 'the Board\'s prompt, once, as the relay\'s row').toHaveLength(1)
     expect(rows[0].message).toMatch(/fence-paint|orchard fence/i)
     expect(queued.filter((r) => r.sid === lead.sid && r.source === 'mobile' && r.message.includes('White')), 'his plain words never go').toEqual([])
   }, 60_000)
@@ -250,10 +250,11 @@ describe('a host\'s delivery while no server led, drained here, answers the deci
     expect(turns.map((t) => t.text)).toEqual(['Order ten of them'])
     expect(turns[0].delivery).toMatchObject({ status: 'queued', sessionId: lead.sid })
     expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
-    await settle()
+    // The session is told which decision its words settled: one quiet note, held for its next message,
+    // the path's last step, so whatever it queued is on the bus by now.
+    await until(() => expect(heldNotes().filter((n) => n.mid === 'qm-alone-fuans00004-answered')).toHaveLength(1))
     expect(queued.slice(before).filter((r) => r.sid === lead.sid), 'the words are in the session already: nothing delivered').toEqual([])
     expect(await filedAnywhere('Order ten of them')).toEqual([])
-    // The session is told which decision its words settled: one quiet note, held for its next message.
     const notes = heldNotes().filter((n) => n.mid === 'qm-alone-fuans00004-answered')
     expect(notes, 'one note, a redrain holds nothing more').toHaveLength(1)
     expect(notes[0].text).toContain(letter)

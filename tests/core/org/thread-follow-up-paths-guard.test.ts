@@ -24,6 +24,8 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { callSites } from '../../helpers/send-call-sites.js'
+import { PERSON_SEND_SOURCES } from '../../../src/core/sessions/send-sent-by.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 
@@ -230,6 +232,37 @@ const CAPTURES: Record<string, string> = {
   'src/web/routes/session-chat.ts': 'an engine switch\'s request, judged earlier in the same send',
 }
 
+/**
+ * Every enqueue of a person's chat send, read from the source: each call that puts a line into a session
+ * (tests/helpers/send-call-sites.ts, the list the sender guard counts) whose `source:` names a person's
+ * send source in its own words (send-sent-by.ts PERSON_SEND_SOURCES), and every such call in a file that
+ * judges its sender a person (routeIsPerson and the like). Each file is an arrival (listed in ARRIVALS: it
+ * judges his words first) or says why no Follow up of his comes that way. A new arrival that queues his
+ * words without prepareHintedSend fails here until it is one of them. A source handed in a variable from
+ * a file that judges nothing is not seen here; tests/core/sessions/send-sender-guard.test.ts counts every
+ * such call per file, so it cannot appear unread.
+ */
+const PERSON_ENQUEUES: Record<string, { n: number; arrival: true } | { n: number; why: string }> = {
+  'src/providers/daemon-connection.ts': { n: 1, arrival: true },
+  'src/web/routes/session-send-v1.ts': { n: 1, arrival: true },
+  'src/web/routes/session-chat.ts': { n: 2, arrival: true },
+  'src/core/org/thread-follow.ts': { n: 1, why: 'his Follow up on a moved thread, sent on to the node that holds it after the arrival judged it' },
+  'src/core/sessions/session-lifecycle.ts': { n: 1, why: 'a "Continue" he pressed: Walnut\'s words, on no thread' },
+  'src/core/sessions/session-extras.ts': { n: 1, why: 'an "Execute plan" he pressed: Walnut\'s words, on no thread' },
+  'src/providers/claude-code-session.ts': { n: 3, why: 'the runner starting a session and taking rows already queued: it only stamps when he typed' },
+  'src/web/routes/task-v1.ts': { n: 1, why: 'a task start: its first message, before any thread' },
+  'src/core/session-message-queue.ts': { n: 2, why: 'the queue itself, under every send' },
+}
+const JUDGES_PERSON = /\b(routeIsPerson|socketIsPerson|rpcCallerIsPerson|isPersonSendSource|noSessionIsPerson)\(/
+function personEnqueues(): Record<string, number> {
+  const judging = new Set(CODE.filter((c) => JUDGES_PERSON.test(c.code)).map((c) => c.file))
+  const out: Record<string, number> = {}
+  for (const s of callSites()) {
+    if (judging.has(s.file) || s.sources.some((x) => PERSON_SEND_SOURCES.has(x))) out[s.file] = (out[s.file] ?? 0) + 1
+  }
+  return out
+}
+
 describe('a thread Follow up keeps its thread on every way to the session', () => {
   it('every call of prepareHintedSend is classified, counted per file', () => {
     const found = hintedSendCounts()
@@ -396,6 +429,13 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     for (const f of messageFrames()) expect(f.literal, `${f.file}: the session.message frame names person`).toMatch(/\bperson\b/)
     const relays = read('src/providers/daemon-bridge-relays.ts')
     expect(relays.slice(relays.indexOf('function cmdMessageRelay('), relays.indexOf('function cmdMessageResult('))).toMatch(/const request = \{[\s\S]*?cmd\.person === true \? \{ person: true \}[\s\S]*?\}/)
+  })
+
+  it('every enqueue of a person\'s chat send is an arrival that judges his words first, or says why no Follow up comes that way', () => {
+    expect(personEnqueues(), 'a new enqueue of his words: is it an arrival (it must call answerFollowUp before it queues them)?').toEqual(countsOf(PERSON_ENQUEUES))
+    for (const [file, e] of Object.entries(PERSON_ENQUEUES)) {
+      if ('arrival' in e) expect(ARRIVALS[file], `${file} queues his words: it judges them first`).toBeDefined()
+    }
   })
 
   it('the phone announces the thread before it sends, under the same message id (older daemons drop the frame\'s field)', () => {
