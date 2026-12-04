@@ -6,8 +6,9 @@
  * (core/org/thread-follow-up-intent.ts), and a send the companion hands to the session without the
  * leader is journaled for the leader to file (core/sessions/sent-without-leader.ts).
  *
- * Each set of carriers below is read from src/: a new one nobody classified fails, and so does a
- * classified one that stops carrying the thread the way its entry says.
+ * Each set of carriers below is read from src/ and counted per file: a new one nobody classified
+ * fails, a new call in a file already listed fails until its count is raised (and so accounted for),
+ * and a classified one that stops carrying the thread the way its entry says fails too.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -29,14 +30,40 @@ function sources(): Array<{ file: string; text: string }> {
 }
 const SRC = sources()
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
-/** Files whose text has a match of `re` outside comments (a line starting `*` or `//` is a comment). */
-function filesCalling(re: RegExp): string[] {
-  return SRC.filter(({ text }) => text.split('\n').some((line) => !/^\s*(\*|\/\/)/.test(line) && re.test(line))).map((s) => s.file)
+/** A file's code: its comment lines (starting `*`, `//` or `/*`) dropped. */
+const code = (text: string) => text.split('\n').filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line)).join('\n')
+const CODE = SRC.map((s) => ({ file: s.file, code: code(s.text) }))
+/** Per file, how many matches of `re` its code has (files with none left out). */
+function callCounts(re: RegExp): Record<string, number> {
+  const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`)
+  const out: Record<string, number> = {}
+  for (const { file, code: c } of CODE) {
+    const n = [...c.matchAll(g)].length
+    if (n) out[file] = n
+  }
+  return out
 }
+/** Files whose code has a match of `re`. */
+function filesCalling(re: RegExp): string[] {
+  return Object.keys(callCounts(re))
+}
+/** The object literal that starts at `i` (a `{`), braces balanced; null when `i` is no `{`. */
+function literalAt(text: string, i: number): string | null {
+  if (text[i] !== '{') return null
+  let depth = 0
+  for (let k = i; k < text.length; k++) {
+    if (text[k] === '{') depth++
+    else if (text[k] === '}' && --depth === 0) return text.slice(i + 1, k)
+  }
+  return null
+}
+/** `table`'s counts as `{ file: n }`. */
+const countsOf = (table: Record<string, { n: number }>) => Object.fromEntries(Object.entries(table).map(([f, v]) => [f, v.n]))
 
 // ── 1. The leader's filing door: every call of prepareHintedSend ──
 
-type How =
+/** Every entry names how many calls its file makes (`n`): a new one fails until it is classified. */
+type How = { n: number } & (
   /** The request body's `threadId` (the primary box's send route). */
   | { carries: 'body'; mustContain: RegExp }
   /** The console's WS `session:send` `threadId`. */
@@ -48,43 +75,52 @@ type How =
   /** His reply on a task's thread that popped up above it, sent to the task that owns it (threads_pop_up). */
   | { carries: 'owner'; mustContain: RegExp }
   /** No Follow up can come this way. */
-  | { carries: 'none'; why: string }
+  | { carries: 'none'; why: string })
 
 const CALLS: Record<string, How> = {
-  'src/web/routes/session-send-v1.ts': { carries: 'body', mustContain: /followUpThreadOf\(req\.body\?\.threadId\)/ },
-  'src/web/routes/session-chat.ts': { carries: 'ws', mustContain: /followUpThreadOf\(data\.threadId\)/ },
-  'src/providers/daemon-connection.ts': { carries: 'frame', mustContain: /followUpThreadOf\(framedThread\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,400}threadKey: messageId/ },
-  'src/core/org/thread-follow.ts': { carries: 'moved', mustContain: /prepareHintedSend\([^)]*threadId: input\.threadId/ },
-  'src/core/org/thread-reply.ts': { carries: 'owner', mustContain: /prepareHintedSend\([^)]*threadId: first\.thread\.id/ },
-  'src/core/hints/hint-send.ts': { carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up' },
-  'src/core/sessions/side-thread-manager.ts': { carries: 'none', why: 'a side question files nothing (threads: false)' },
-  'src/web/routes/quick-input-v1.ts': { carries: 'none', why: 'a launcher on the Mac sends into a task with no thread card' },
+  'src/web/routes/session-send-v1.ts': { n: 1, carries: 'body', mustContain: /followUpThreadOf\(req\.body\?\.threadId\)/ },
+  'src/web/routes/session-chat.ts': { n: 1, carries: 'ws', mustContain: /followUpThreadOf\(data\.threadId\)/ },
+  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framedThread\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,400}threadKey: messageId/ },
+  'src/core/org/thread-follow.ts': { n: 1, carries: 'moved', mustContain: /prepareHintedSend\([^)]*threadId: input\.threadId/ },
+  'src/core/org/thread-reply.ts': { n: 1, carries: 'owner', mustContain: /prepareHintedSend\([^)]*threadId: first\.thread\.id/ },
+  'src/core/hints/hint-send.ts': { n: 1, carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up' },
+  'src/core/sessions/side-thread-manager.ts': { n: 2, carries: 'none', why: 'a side question files nothing (threads: false)' },
+  'src/web/routes/quick-input-v1.ts': { n: 1, carries: 'none', why: 'a launcher on the Mac sends into a task with no thread card' },
 }
 
-function hintedSendCallers(): string[] {
-  return SRC.filter(({ text }) => /(?<!function )prepareHintedSend\(/.test(text.replace(/export async function prepareHintedSend\(/, ''))).map((s) => s.file)
-}
+/** Calls of prepareHintedSend per file (its definition is no call). */
+const hintedSendCounts = () => callCounts(/(?<!function )\bprepareHintedSend\(/)
 
 // ── 2. The hops of a person's send that reach the leader (the thread rides each) ──
 
-/** Every `session.message` frame a send goes out in: each object literal names `threadId`. */
-function messageFrames(): Array<{ file: string; literal: string }> {
-  const out: Array<{ file: string; literal: string }> = []
-  for (const { file, text } of SRC) {
-    for (const m of text.matchAll(/bridgeRequest\([^,()]+,\s*'session\.message',\s*\{([\s\S]*?)\}\s*,/g)) out.push({ file, literal: m[1] })
+/**
+ * Every `session.message` frame a send goes out in (a `bridgeRequest` naming the command): its
+ * payload is an object literal there (never a value built elsewhere) that names `threadId`.
+ */
+function messageFrames(): Array<{ file: string; literal: string | null }> {
+  const out: Array<{ file: string; literal: string | null }> = []
+  for (const { file, code: c } of CODE) {
+    for (const m of c.matchAll(/bridgeRequest\(\s*[^,()]+,\s*'session\.message'\s*,\s*/g)) out.push({ file, literal: literalAt(c, m.index! + m[0].length) })
   }
   return out
 }
+/** Every file whose code names the command at all, and how often (the daemon's own handler and its capability list included). */
+const MESSAGE_COMMAND: Record<string, number> = {
+  'src/web/routes/cloud-session-send.ts': 1,
+  'src/core/send-queue-sweep.ts': 1,
+  'src/providers/daemon-standalone.ts': 2,
+  'src/providers/daemon-capabilities.ts': 1,
+}
 
-/** Every writer of a companion bank row (send-queue.ts enqueueSessionSend), and how it passes the thread. */
-const BANK_WRITERS: Record<string, RegExp> = {
+/** Every writer of a companion bank row (send-queue.ts enqueueSessionSend), its calls, and how it passes the thread. */
+const BANK_WRITERS: Record<string, { n: number; re: RegExp }> = {
   // bankSend hands its `opts` (the route's `hints`, which hold the thread) to the row.
-  'src/web/routes/cloud-session-send.ts': /const hints = \{[^}]*threadId/,
+  'src/web/routes/cloud-session-send.ts': { n: 1, re: /const hints = \{[^}]*threadId/ },
 }
 
 // ── 3. Deliveries that skip the leader: each journals the send for the leader, or says why not ──
 
-type Skip =
+type Skip = { n: number } & (
   /**
    * A `noteSentWithoutLeader` call in the same file records each delivery that went (`journals`),
    * with the route's judgment of whether the words are the person's (`person`, send-sent-by.ts routeIsPerson).
@@ -99,43 +135,46 @@ type Skip =
    */
   | { daemon: true; passes: RegExp | null; person: RegExp }
   /** Not carried yet: `why` (a follow-up owes it). */
-  | { owed: string }
+  | { owed: string })
 
 const DIRECT_CALLS: Record<string, Skip> = {
   // deliverDirectToHost: the host's daemon takes the words with no leader behind it.
-  'src/web/routes/cloud-send-direct.ts': { journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: ctx\.person === true/ },
-  'src/core/send-queue-sweep.ts': { journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: op\.person === true/ },
-  'src/web/routes/human-inbox-takeover.ts': { none: 'a letter\'s turn, journaled as inbox-reply-direct and recorded on its letter by the leader' },
+  'src/web/routes/cloud-send-direct.ts': { n: 1, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: ctx\.person === true/ },
+  'src/core/send-queue-sweep.ts': { n: 1, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: op\.person === true/ },
+  'src/web/routes/human-inbox-takeover.ts': { n: 1, none: 'a letter\'s turn, journaled as inbox-reply-direct and recorded on its letter by the leader' },
 }
 const HOST_CALLS: Record<string, Skip> = {
   // sendViaHost: a session its host judges, the leader away, queued on that host.
-  'src/web/routes/cloud-session-send.ts': { journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: sent\.person === true/ },
+  'src/web/routes/cloud-session-send.ts': { n: 1, journals: true, person: /noteSentWithoutLeader\(\{[^}]*person: sent\.person === true/ },
 }
 const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
   // follower.send: a host replica's own away write, and a host server alone.
-  'src/replica/write-port.ts': { daemon: true, passes: /call\('follower\.send', \{[^}]*threadId: opts\.threadId/, person: /call\('follower\.send', \{[^\n]*opts\?\.person \? \{ person: true \}/ },
+  'src/replica/write-port.ts': { n: 1, daemon: true, passes: /call\('follower\.send', \{[^}]*threadId: opts\.threadId/, person: /call\('follower\.send', \{[^\n]*opts\?\.person \? \{ person: true \}/ },
   // The host server's own page has no thread cards: its words are filed from the record, by Walnut's pick.
   // Reached only with a paired device's token (requireDevice): the person's.
-  'src/host-server/alone-api.ts': { daemon: true, passes: null, person: /call\('follower\.send', \{[^\n]*person: true \}/ },
+  'src/host-server/alone-api.ts': { n: 1, daemon: true, passes: null, person: /call\('follower\.send', \{[^\n]*person: true \}/ },
 }
 
-function checkSkips(table: Record<string, Skip>, found: string[], what: string): void {
-  expect(found.filter((f) => !(f in table)), `classify these ${what} callers (does each delivery reach the leader's Threads?)`).toEqual([])
-  expect(Object.keys(table).filter((f) => !found.includes(f)), `listed but no longer calling ${what}: drop them`).toEqual([])
+function checkSkips(table: Record<string, Skip>, found: Record<string, number>, what: string): void {
+  expect(Object.keys(found).filter((f) => !(f in table)), `classify these ${what} callers (does each delivery reach the leader's Threads?)`).toEqual([])
+  expect(Object.keys(table).filter((f) => !(f in found)), `listed but no longer calling ${what}: drop them`).toEqual([])
+  expect(found, `${what} calls per file: a new one is classified (does it journal, with the person's judgment?) before its count goes up`).toEqual(countsOf(table))
   for (const [file, how] of Object.entries(table)) {
-    if ('journals' in how) expect(read(file), `${file} (${what}) journals each delivery`).toMatch(/noteSentWithoutLeader\(/)
+    // One journal call per delivery the file makes.
+    if ('journals' in how) expect((callCounts(/\bnoteSentWithoutLeader\(/)[file] ?? 0), `${file} (${what}) journals each delivery`).toBeGreaterThanOrEqual(how.n)
     if ('daemon' in how && how.passes) expect(read(file), `${file} (${what}) hands the daemon the thread`).toMatch(how.passes)
     if ('person' in how) expect(read(file), `${file} (${what}) says whether the person sent it`).toMatch(how.person)
   }
 }
 
 describe('a thread Follow up keeps its thread on every way to the session', () => {
-  it('every call of prepareHintedSend is classified', () => {
-    const found = hintedSendCallers()
-    const missing = found.filter((f) => !(f in CALLS))
+  it('every call of prepareHintedSend is classified, counted per file', () => {
+    const found = hintedSendCounts()
+    const missing = Object.keys(found).filter((f) => !(f in CALLS))
     expect(missing, `classify these send paths in CALLS (does a Follow up's thread reach them?): ${missing.join(', ')}`).toEqual([])
-    const gone = Object.keys(CALLS).filter((f) => !found.includes(f))
+    const gone = Object.keys(CALLS).filter((f) => !(f in found))
     expect(gone, 'listed but no longer calling prepareHintedSend: drop them').toEqual([])
+    expect(found, 'a new call in a listed file: classify it, then raise its count').toEqual(countsOf(CALLS))
   })
 
   it('each path that carries the thread still reads it', () => {
@@ -152,10 +191,14 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
   })
 
   it('every session.message frame carries the thread', () => {
+    expect(callCounts(/'session\.message'/), 'a file names the relay command: is it a new frame?').toEqual(MESSAGE_COMMAND)
     const frames = messageFrames()
     // The route's relay and the sweep's (a new sender is held to the same rule by this loop).
     expect(frames.map((f) => f.file).sort()).toEqual(['src/core/send-queue-sweep.ts', 'src/web/routes/cloud-session-send.ts'])
-    for (const f of frames) expect(f.literal, `${f.file}: the session.message frame names threadId`).toMatch(/\bthreadId\b/)
+    for (const f of frames) {
+      expect(f.literal, `${f.file}: the session.message frame's payload is an object literal there`).not.toBeNull()
+      expect(f.literal, `${f.file}: the session.message frame names threadId`).toMatch(/\bthreadId\b/)
+    }
   })
 
   it('the daemon relays the frame\'s thread up to the server', () => {
@@ -166,18 +209,32 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
   })
 
   it('every bank row writer keeps the thread on the row', () => {
-    const found = filesCalling(/\benqueueSessionSend\(/).filter((f) => f !== 'src/core/send-queue.ts')
-    expect(found.sort()).toEqual(Object.keys(BANK_WRITERS).sort())
-    for (const [file, re] of Object.entries(BANK_WRITERS)) expect(read(file), file).toMatch(re)
+    const { ['src/core/send-queue.ts']: _def, ...found } = callCounts(/\benqueueSessionSend\(/)
+    expect(found, 'bank writers and their calls per file').toEqual(countsOf(BANK_WRITERS))
+    for (const [file, w] of Object.entries(BANK_WRITERS)) expect(read(file), file).toMatch(w.re)
     const queue = read('src/core/send-queue.ts')
     expect(queue).toMatch(/export interface QueuedSessionSend \{[\s\S]*?\n  threadId\?: string;[\s\S]*?\n\}/)
     expect(queue).toMatch(/opts\.threadId \? \{ threadId: opts\.threadId \}/)
   })
 
   it('every delivery that skips the leader is journaled for it, or says why not', () => {
-    checkSkips(DIRECT_CALLS, filesCalling(/\bdeliverDirectToHost\(/).filter((f) => f !== 'src/core/sessions/direct-host-send.ts'), 'deliverDirectToHost')
-    checkSkips(HOST_CALLS, filesCalling(/\bsendViaHost\(/).filter((f) => f !== 'src/core/session-channel/companion-host-ops.ts'), 'sendViaHost')
-    checkSkips(FOLLOWER_SEND_CALLS, filesCalling(/call\('follower\.send'/), 'follower.send')
+    const callers = (re: RegExp, def: string) => { const { [def]: _d, ...rest } = callCounts(re); return rest }
+    checkSkips(DIRECT_CALLS, callers(/\bdeliverDirectToHost\(/, 'src/core/sessions/direct-host-send.ts'), 'deliverDirectToHost')
+    checkSkips(HOST_CALLS, callers(/\bsendViaHost\(/, 'src/core/session-channel/companion-host-ops.ts'), 'sendViaHost')
+    checkSkips(FOLLOWER_SEND_CALLS, callCounts(/\bcall\(\s*'follower\.send'/), 'follower.send')
+    // The command named any other way (another link's request, a value) is a carrier too: every file naming it, counted.
+    expect(callCounts(/'follower\.send'/), 'a file names follower.send: is it a new carrier?').toEqual({
+      'src/replica/write-port.ts': 1, 'src/host-server/alone-api.ts': 1,
+      // The daemon's handlers and the link that routes the command to them.
+      'src/providers/daemon-standalone.ts': 2, 'src/providers/follower-entry-core.ts': 1, 'src/core/link/follower-link-direct.ts': 1,
+    })
+    // deliverHuman's callers, found from the source: the follower's entry, once.
+    expect(callCounts(/(?<!function )\bdeliverHuman\(/), 'a new caller of deliverHuman keeps words on a record: classify it').toEqual({ 'src/providers/follower-entry-core.ts': 1 })
+    // The journal kind is written in one place (sent-without-leader.ts); every other file naming it reads it.
+    expect(callCounts(/'session-send-direct'|\bSESSION_SEND_DIRECT\b/), 'a file names the journal kind: a new writer?').toEqual({
+      'src/core/sessions/sent-without-leader.ts': 5, 'src/core/companion-journal.ts': 1, 'src/core/offline-merge/apply-v2.ts': 2,
+      'src/core/offline-merge/words-at-rest.ts': 1, 'src/core/session-channel/revoked-reach.ts': 1, 'src/web/v1-forward/policy.ts': 1,
+    })
     // The daemon keeps his words and the thread on both records a person's message writes, and the
     // follower's entry hands it the thread; the leader files both kinds when it drains.
     const core = read('src/providers/offline-host-core.ts')
@@ -206,6 +263,19 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     // The writer saves nothing else, and the drain files only a record with the mark.
     expect(read('src/core/sessions/sent-without-leader.ts')).toMatch(/if \(s\.person !== true\) \{/)
     expect(read('src/core/offline-merge/apply-session-send-direct.ts')).toMatch(/\.person !== true\) \{[\s\S]{0,300}skipped\+\+/)
+  })
+
+  it('the daemon\'s inline thread id shape is the helper\'s (offline-host-core.ts keeps no imports)', async () => {
+    const { followUpThreadOf } = await import('../../../src/core/org/thread-follow-up-intent.js')
+    const shape = (text: string) => [...text.matchAll(/\/\^th-[^/]*\$\//g)].map((m) => m[0])
+    const helper = shape(read('src/core/org/thread-follow-up-intent.ts'))
+    const daemon = shape(read('src/providers/offline-host-core.ts'))
+    expect(helper).toHaveLength(1)
+    expect(daemon).toEqual(helper)
+    const inline = new RegExp(daemon[0].slice(1, -1))
+    for (const v of ['th-0a1b2c3d4e5f', 'th-abcdef', 'th-' + 'a'.repeat(32), 'th-' + 'a'.repeat(33), 'th-abcde', 'th-ABCDEF', 'th-0a1b2c3d4e5g', ' th-0a1b2c3d4e5f', 'tm-0a1b2c3d4e5f', '']) {
+      expect(inline.test(v), v).toBe(followUpThreadOf(v) !== undefined)
+    }
   })
 
   it('the phone announces the thread before it sends, under the same message id (older daemons drop the frame\'s field)', () => {
