@@ -13,6 +13,7 @@
 import type { InboxLetterItem } from '../../../packages/plugin-api/src/inbox-items.js';
 import type { LetterOrigin } from './letter-origin.js';
 import type { CredentialAsk } from './credential-ask.js';
+import type { AskReadMark } from '../org/ask-read-mark.js';
 export type { LetterOrigin, LetterOriginKind } from './letter-origin.js';
 export type * from '../../../packages/plugin-api/src/inbox-items.js';
 
@@ -252,6 +253,11 @@ export interface LetterRecord {
   origin?: LetterOrigin;
   /** Credential owner and kind, independent of its login targets or the sending task. */
   credentialAsk?: CredentialAsk;
+  /**
+   * A decision letter's card read (org/ask-read-mark.ts): set by its door (user-kind-letter.ts) or a
+   * later read (org/card-owed.ts), never by a sender. None: owed a read.
+   */
+  askRead?: AskReadMark;
 }
 
 export interface AwayThreadMark {
@@ -327,6 +333,8 @@ export interface NewLetter {
   same_ask_reason?: string;
   /** Stamped by the route from the caller's sid, not by the agent. */
   sender: LetterSender;
+  /** The door's read of its card (user-kind-letter.ts), stored as LetterRecord.askRead; a sender's own is dropped (withoutUserKind). */
+  askRead?: AskReadMark;
 }
 
 /** A rich thread reply from the origin agent. */

@@ -91,6 +91,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/title-topic-notice.ts': 1,       // a task whose title gained a topic is told, as Walnut's notice
   'src/core/org/reflection/pipeline.ts': 1,          // a node's reflection corrects a session it manages, as Walnut's note
   'src/core/org/thread-audit-tell.ts': 1,            // the thread check tells a node what it found on its threads, as Walnut's note
+  'src/core/org/card-owed.ts': 1,                    // the card check tells a card's writer what its card leaves out, as Walnut's note
   // A teammate's folded ask answered elsewhere: one Walnut note, source wait-until like needs-recheck.
   'src/core/sessions/ask-answer.ts': 1,
   // An answer given for the user taken back: one Walnut note into a running turn (ask-withdraw.ts tellNow).

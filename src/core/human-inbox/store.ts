@@ -48,6 +48,7 @@ import { kindOfLetter } from './walnut-letters/registry.js';
 import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold } from './credential-ask.js';
 import { isSignInAsk, loginCommandWords } from '../sign-in-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
+import { normalizeAskRead, type AskReadMark } from '../org/ask-read-mark.js';
 import {
   LETTER_INLINE_BODY_MAX_BYTES,
   letterFieldMaxBytes,
@@ -735,6 +736,7 @@ export async function sendLetterOnce(
     ...(opKey ? { createdByOp: opKey } : {}),
     ...(opts.awayThread ? { awayThread: { ...opts.awayThread } } : {}),
     ...(credentialAsk ? { credentialAsk } : {}),
+    ...(normalizeAskRead(input.askRead) ? { askRead: normalizeAskRead(input.askRead)! } : {}),
   };
   record.origin = letterOriginOf(record, !!kindOfLetter(record));
 
@@ -1100,6 +1102,17 @@ export async function writeItemReceipt(id: string, itemId: string, receipt: Inbo
     }
   }));
   bus.emit('human-inbox:item', { letterId: id, itemId, receipt }, ['web-ui'], { source: 'human-inbox' });
+}
+
+/**
+ * A decision letter's card read (org/ask-read-mark.ts, org/card-owed.ts): Walnut's own, quietly
+ * (no event, nothing he sees changes). A letter that is gone keeps nothing.
+ */
+export async function markLetterAskRead(id: string, mark: AskReadMark): Promise<void> {
+  await withWriteLock(() => withStore((store) => {
+    const letter = store.letters.find((l) => l.id === id);
+    if (letter) letter.askRead = mark;
+  }));
 }
 
 /** The three flags that belong to the reader rather than to the work. */

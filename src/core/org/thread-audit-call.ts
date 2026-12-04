@@ -47,12 +47,18 @@ export const newMarker = (): string => `<<${crypto.randomBytes(8).toString('hex'
  * One read: its answer's text (null with no answer), whether a call was made, and how long it took.
  * Never throws.
  */
-export async function auditRead(read: AuditRead, c: { system: string; input: string; taskId: string; maxTokens?: number; directMs?: number; capMs?: number }): Promise<{ text: string | null; called: boolean; ms: number }> {
-  if (homeWritesStopped()) return { text: null, called: false, ms: 0 };
+/**
+ * Why a read has no answer: a leader switch's stop, a server that may not call a model (a test run,
+ * background AI off), no time left before its caller stops waiting, its cap reached, or the call failed.
+ */
+export type AuditMiss = 'stopped' | 'barred' | 'no_time' | 'timeout' | 'failed';
+
+export async function auditRead(read: AuditRead, c: { system: string; input: string; taskId: string; maxTokens?: number; directMs?: number; capMs?: number }): Promise<{ text: string | null; called: boolean; ms: number; miss?: AuditMiss }> {
+  if (homeWritesStopped()) return { text: null, called: false, ms: 0, miss: 'stopped' };
   const seam = seams[read];
   if (!seam) {
     const [{ ambientTestRun }, { backgroundAiDisabled }] = await Promise.all([import('../test-run.js'), import('../cheap-model.js')]);
-    if (ambientTestRun() || backgroundAiDisabled()) return { text: null, called: false, ms: 0 };
+    if (ambientTestRun() || backgroundAiDisabled()) return { text: null, called: false, ms: 0, miss: 'barred' };
   }
   const { callFastModel, fitToCaller } = await import('../fast-model-call.js');
   // A read a write waits on (it carries a cap) never outlasts its caller (fitToCaller): with no time
@@ -60,7 +66,7 @@ export async function auditRead(read: AuditRead, c: { system: string; input: str
   const cap = c.capMs ? fitToCaller(c.capMs) : Infinity;
   if (cap === null) {
     log.task.debug('thread audit: no time left before the caller stops waiting, the check goes on without the read', { taskId: c.taskId, read });
-    return { text: null, called: false, ms: 0 };
+    return { text: null, called: false, ms: 0, miss: 'no_time' };
   }
   const started = Date.now();
   let timer: AwakeTimer | undefined;
@@ -73,8 +79,9 @@ export async function auditRead(read: AuditRead, c: { system: string; input: str
     const text = Number.isFinite(cap) ? await Promise.race([call, new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('the read timed out')), cap).unref(); })]) : await call;
     return { text, called: true, ms: Date.now() - started };
   } catch (err) {
-    log.task.debug('thread audit: no answer from the model, the check goes on without it', { taskId: c.taskId, read, error: err instanceof Error ? err.message : String(err) });
-    return { text: null, called: true, ms: Date.now() - started };
+    const error = err instanceof Error ? err.message : String(err);
+    log.task.debug('thread audit: no answer from the model, the check goes on without it', { taskId: c.taskId, read, error });
+    return { text: null, called: true, ms: Date.now() - started, miss: /timeout/i.test(err instanceof Error ? err.name : '') || /timed out|in time|within \d|timeout|abort/i.test(error) ? 'timeout' : 'failed' };
   } finally {
     timer?.clear();
   }

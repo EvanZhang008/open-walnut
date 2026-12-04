@@ -171,6 +171,8 @@ export async function runNeedsRecheck(nowMs = Date.now()): Promise<string[]> {
       const { pickDeliverySession } = await import('../routines/session-target.js');
       const target = pickDeliverySession(await getSessionsForTask(owner.id).catch(() => []));
       if (!target) continue;
+      // A card a call set that went to him unread is read before the note (org/card-owed.ts): its writer hears what it leaves out.
+      if (!ephemeral) await readOwedFirst(choice ? 'choice' : 'report', choice ? `${choice.board}/${choice.id}` : task.id, nowMs);
       const prev = task.needs_recheck;
       const decision = statusDecision(task.user_status)?.id;
       const next: NeedsRecheck = { at: new Date(nowMs).toISOString(), count: nextRecheckCount(prev, decision), ask, ...(decision ? { decision } : {}) };
@@ -198,6 +200,11 @@ export async function runNeedsRecheck(nowMs = Date.now()): Promise<string[]> {
   return woken;
 }
 
+/** The owed read of one card (org/card-owed.ts), when the experiment reads cards; nothing otherwise. Never throws. */
+async function readOwedFirst(door: 'report' | 'choice', ref: string, nowMs: number): Promise<void> {
+  try { await (await import('../org/card-owed.js')).readOwed(door, ref, nowMs); } catch { /* the note goes as before */ }
+}
+
 let bootTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
@@ -218,6 +225,11 @@ export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
     void import('./letter-recheck.js')
       .then((m) => m.runLetterRecheck(Date.now(), ephemeral ? { notBefore: startedAt } : {}))
       .catch((err) => log.task.warn('letter re-check not loaded', { error: err instanceof Error ? err.message : String(err) }));
+    // Cards that ask him and went to him unread, read again until each has a verdict (org/card-owed.ts); never from a copy.
+    if (!ephemeral) {
+      void import('../org/card-owed.js').then((m) => m.runOwedReads())
+        .catch((err) => log.task.warn('card owed reads not loaded', { error: err instanceof Error ? err.message : String(err) }));
+    }
     // Another team's news on the matter of an open ask (matter-news.ts); never from a copy of Walnut.
     if (!ephemeral) {
       void import('./matter-news.js').then((m) => m.runMatterNews())

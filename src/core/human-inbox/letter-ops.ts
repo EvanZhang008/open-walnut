@@ -283,17 +283,26 @@ export async function sendLetterAsCallerOnce(
   const hinted = <T extends object>(out: T): T & { openAsk?: OpenAskHint } => (openAsk ? { ...out, openAsk } : out);
   // A decision letter from Main or a lead names which of the user's kinds it is (user-kind-letter.ts).
   // A host's journal op is never refused on the way in, as above; its kind fields are dropped.
+  // The door's read of its card (org/card-whole.ts): one that went with no verdict is read again soon, once written.
+  let cardRead: import('../org/card-whole.js').DoorRead | null = null;
   {
     const { admitUserKindLetter, withoutUserKind } = await import('./user-kind-letter.js');
-    input = opts.opKey ? withoutUserKind(input) : await admitUserKindLetter(input, sender);
+    if (opts.opKey) input = withoutUserKind(input);
+    else ({ input, read: cardRead } = await admitUserKindLetter(input, sender));
   }
+  const owed = (letter: { id: string }): void => {
+    if (cardRead?.owed) void import('../org/card-owed.js').then((m) => m.afterDoorWrite('letter', letter.id, cardRead));
+  };
   // Main or a lead the user is away from: one thread per absence, one buzz (away-thread.ts). A
   // host's journal op is sent as written.
   if (!opts.opKey && !credentialAsk) {
     const { sendAway } = await import('./away-thread.js');
     const sent = await sendAway(input, sender, async (away) => (await sendLetterOnce({ ...input, sender }, { ...opts, ...away })).letter,
       Date.now(), guarded ? { refuseDuplicate: refuseIfDuplicate } : {});
-    if (sent) return hinted({ letter: sent.letter, duplicate: false, ...(sent.addedToThread ? { addedToThread: true } : {}) });
+    if (sent) {
+      if (!sent.addedToThread) owed(sent.letter);
+      return hinted({ letter: sent.letter, duplicate: false, ...(sent.addedToThread ? { addedToThread: true } : {}) });
+    }
   }
   const { guardTriageLetter } = await import('./triage-quota.js');
   const charge = await guardTriageLetter(input, sender);
@@ -305,7 +314,7 @@ export async function sendLetterAsCallerOnce(
     throw err;
   }
   if (out.duplicate) charge?.release();
-  else charge?.commit(out.letter.id);
+  else { charge?.commit(out.letter.id); owed(out.letter); }
   return hinted(out);
 }
 

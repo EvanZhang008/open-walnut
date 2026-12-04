@@ -50,13 +50,15 @@ describe('the open\'s checks read a card once', () => {
     const card = input('Mint planter', 'Clay pot or wooden box for the mint?')
     const first = await openNodeThreadChecks(taskId, card, by, undefined, { author: true })
     expect(reads).toBe(1)
-    expect(first.judged).toMatch(/^[0-9a-f]{32}$/)
+    expect(first.judged?.sig).toMatch(/^[0-9a-f]{32}$/)
+    // The model gave no answer: the card goes, owed a read later (card-owed.ts).
+    expect(first.judged?.read).toEqual({ refusal: null, owed: 'unreadable' })
     // The same card, with what the first run read: no second call.
     const again = await openNodeThreadChecks(taskId, card, by, undefined, { author: true, whole: first.judged })
     expect(reads).toBe(1)
     expect(again.judged).toBe(first.judged)
     // A signature of another card: this one is read.
-    await openNodeThreadChecks(taskId, card, by, undefined, { author: true, whole: '0'.repeat(32) })
+    await openNodeThreadChecks(taskId, card, by, undefined, { author: true, whole: { sig: '0'.repeat(32), read: { refusal: null } } })
     expect(reads).toBe(2)
     // A card that differs from the one read: read too.
     await openNodeThreadChecks(taskId, input('Mint planter', 'Clay pot or wooden crate for the mint?'), by, undefined, { author: true, whole: first.judged })

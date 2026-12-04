@@ -42,6 +42,7 @@ export { snoozedUntil, startDateMs };
 import { cutEnd } from './text-cut.js';
 import { ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds } from './ask-choice-count.js';
 import type { ThreadCounts } from './org/thread-view.js';
+import type { AskReadMark } from './org/ask-read-mark.js';
 import { outlivingLine, type OutlivingSource } from './sessions/outliving-work.js';
 import type { SameAskFold } from './same-ask.js';
 import type { StatusThreadLine, StatusThreadNew, ThreadMark } from './sessions/status-threads.js';
@@ -199,6 +200,9 @@ export interface StatusReport {
   /** The ask is the session's own write (task_report_set), kept over its turn-end summaries while it
    *  asks the same decision (sessions/own-ask-write.ts). */
   ask_by_self?: true;
+  /** The read its card got at task_report_set or later (org/ask-read-mark.ts, org/card-owed.ts):
+   *  none for its words now, an ask a call set is owed one. Walnut's own; kept with the ask. */
+  ask_read?: AskReadMark;
   /** The status rules it was asked under (STATUS_RULE_VERSION); absent = before 2026-11-02, when a
    *  task's own build read as a wait (status-reconcile.ts asks such a wait again once). */
   rule?: number;

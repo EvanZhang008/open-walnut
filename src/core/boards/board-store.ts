@@ -34,6 +34,7 @@ import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import type { BoardChangedEvent } from '../event-types.js';
 import { BOARD_ITEM_ID_RE, choiceSigs, own } from './board-html.js';
 import { cleanPictureNames } from '../answer-pictures.js';
+import { normalizeAskRead, type AskReadMark } from '../org/ask-read-mark.js';
 import {
   spliceHtmlChange, validHtmlSources, wholeHtmlSource, type BoardHtmlSource,
 } from './board-html-source.js';
@@ -251,6 +252,9 @@ export interface BoardFile {
    *  user from that time; it reads as not verified once that is old (user-status.ts). Absent on a
    *  choice written before Walnut kept the time: never checked. */
   choice_at?: Record<string, { at: string; sig: string }>;
+  /** The read each choice's card got (org/ask-read-mark.ts, org/card-owed.ts), by id: Walnut's own, never bumps
+   *  `version`. None for a choice's words now: owed a read. An older version drops it, and the choice is read once more. */
+  choice_read?: Record<string, AskReadMark>;
 }
 
 /**
@@ -463,7 +467,15 @@ function normalize(raw: BoardFile | null, taskId: string): BoardFile | null {
     kanban_seen: normalizeKanbanSeen(raw.kanban_seen),
     ...(raw.kanban_seen_agent ? { kanban_seen_agent: normalizeKanbanSeen(raw.kanban_seen_agent) } : {}),
     ...(Object.keys(map(raw.choice_at)).length ? { choice_at: map<{ at: string; sig: string }>(raw.choice_at) } : {}),
+    ...choiceReadOf(raw.choice_read),
   };
+}
+
+/** The kept card reads, each one as read, malformed ones dropped. Pure. */
+function choiceReadOf(raw: unknown): Pick<BoardFile, 'choice_read'> {
+  const out: Record<string, AskReadMark> = {};
+  for (const [id, v] of Object.entries(map<unknown>(raw))) { const m = normalizeAskRead(v); if (m) out[id] = m; }
+  return Object.keys(out).length ? { choice_read: out } : {};
 }
 
 /** A board with no page yet: what the first lane, card or seen write creates (html '', version 0). */

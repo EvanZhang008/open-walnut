@@ -36,7 +36,8 @@ import { log } from '../../logging/index.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
 import { experimentCache } from '../experimental-cache.js';
 import { choiceShapes, type ChoiceShape } from './ask-clarity.js';
-import { auditRead, newMarker } from './thread-audit-call.js';
+import { auditRead, newMarker, type AuditMiss } from './thread-audit-call.js';
+import type { AskReadMark } from './ask-read-mark.js';
 
 /** What one card shows him, part by part: nothing else is read. */
 export interface CardFace {
@@ -225,9 +226,17 @@ export function clearWholeVerdicts(): void { whole.clear(); inflight.clear(); re
 const flag = experimentCache('threads_card_whole');
 export const cardWholeOn = flag.on;
 
+/**
+ * Why a judgement is `unknown`: the read's own miss (thread-audit-call.ts), an answer that could not
+ * be read, a card with no words, or a card let through after its refusals in a row.
+ */
+export type NoVerdict = AuditMiss | 'unreadable' | 'empty' | 'through';
+
 export interface WholeJudgement {
   verdict: 'whole' | 'missing' | 'unknown';
   missing?: string;
+  /** With `unknown`: why. */
+  why?: NoVerdict;
   sig: string;
   /** This caller's own model call was made (a kept verdict, a read it shared or no model makes none), and how long it took. */
   called: boolean;
@@ -241,28 +250,30 @@ export interface WholeJudgement {
  * `unknown` when the model gave no answer it could read (none set up, a timeout, a test run,
  * background AI off). `handIn`: a door's read, named by its card (cardKey), whose MISSING counts
  * toward LET_THROUGH_AFTER (once per read, however many callers share it) and whose WHOLE ends the
- * card's row of refusals. Never throws.
+ * card's row of refusals. `background`: a read no write waits on (card-owed.ts), with the
+ * background budget instead of the door's cap. Never throws.
  */
-export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number } = {}): Promise<WholeJudgement> {
+export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number; background?: boolean } = {}): Promise<WholeJudgement> {
   const sig = wholeSig(face, opts.rules);
   if (fresh(whole.get(sig), now)) { if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: false, ms: 0 }; }
   const pending = inflight.get(sig);
   if (pending) return { ...(await pending), called: false, ms: 0 };
   const text = cardFaceText(face);
-  if (!text.trim()) return { verdict: 'unknown', sig, called: false, ms: 0 };
+  if (!text.trim()) return { verdict: 'unknown', why: 'empty', sig, called: false, ms: 0 };
   const read = (async (): Promise<WholeJudgement> => {
-    const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker(), opts.rules), taskId, directMs: WHOLE_DIRECT_MS, capMs: WHOLE_CAP_MS, maxTokens: opts.maxTokens ?? WHOLE_MAX_TOKENS });
+    const budget = opts.background ? {} : { directMs: WHOLE_DIRECT_MS, capMs: WHOLE_CAP_MS };
+    const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker(), opts.rules), taskId, ...budget, maxTokens: opts.maxTokens ?? WHOLE_MAX_TOKENS });
     const answer = readWholeAnswer(r.text);
-    if (!answer) return { verdict: 'unknown', sig, called: r.called, ms: r.ms };
+    if (!answer) return { verdict: 'unknown', why: r.miss ?? 'unreadable', sig, called: r.called, ms: r.ms };
     if (answer.whole) { bounded(whole, sig, now); if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: r.called, ms: r.ms }; }
     if (!opts.handIn) return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms };
     const prior = rowOf(opts.handIn, now);
     // Two hand-ins of one card read at once (other words, so no shared read): the one that ends second finds
     // the row full already and goes as written, never a third refusal in a row.
-    if (prior.count >= LET_THROUGH_AFTER) return { verdict: 'unknown', sig, called: r.called, ms: r.ms };
+    if (prior.count >= LET_THROUGH_AFTER) return { verdict: 'unknown', why: 'through', sig, called: r.called, ms: r.ms };
     bounded(refused, opts.handIn, { count: prior.count + 1, at: now, reasons: [...prior.reasons, answer.missing].slice(-REASONS_KEPT) });
     return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, refusals: prior.count + 1 };
-  })().catch((): WholeJudgement => ({ verdict: 'unknown', sig, called: false, ms: 0 }));
+  })().catch((): WholeJudgement => ({ verdict: 'unknown', why: 'failed', sig, called: false, ms: 0 }));
   inflight.set(sig, read);
   try { return await read; } finally { if (inflight.get(sig) === read) inflight.delete(sig); }
 }
@@ -287,31 +298,58 @@ export function notWholeRefusal(door: WholeDoor, missing: string, refusals = 1, 
   const next = left
     ? `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: after refusal ${LET_THROUGH_AFTER} its next hand-in goes as written, reworded or not.`
     : `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: its next hand-in goes as written, reworded or not.`;
-  const gap = full ? `read alone, the card leaves unsaid: ${missing.replace(/[.\s]+$/, '')}` : `the card refers to ${missing.replace(/[.\s]+$/, '')}, which is not written on it`;
-  return `${d.lead}: ${gap}. He sees only this card (${d.shows}); `
-    + `the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line, and send it again. `
+  return `${d.lead}: ${notWholeGap(door, missing, full)}, and send it again. `
     + (full
-      // threads_card_full (card-full.ts FULL_ASK_RULES): a path never stands for the text he sends.
-      ? 'A long document or evidence named by its absolute path or link is on the card; a short text he is asked to send, approve, '
-        + `post or sign is on it only when its words are written out in full. ${next}`
+      ? `${PATH_FULL} ${next}`
       : `A file or page named by its absolute path or link is on the card. If everything it names is on it, hand it in again as it is. ${next}`);
 }
 
+/** threads_card_full (card-full.ts FULL_ASK_RULES): a path never stands for the text he sends. */
+const PATH_FULL = 'A long document or evidence named by its absolute path or link is on the card; a short text he is asked to send, approve, '
+  + 'post or sign is on it only when its words are written out in full.';
+
 /**
- * The refusal for a card its author hands him whose content it refers to is not on it, or null
- * (the experiment off, whole, no answer, or the card refused LET_THROUGH_AFTER times in a row
- * already: the write goes as before). `ref`: what the card is on (its thread, its task, its
- * sender, its choice), which with the door is the card (cardKey): its refusals count in a row
- * whatever its words. Never throws.
+ * The door's own words for a card's gap: what is missing, what he sees, and where its writer puts
+ * the content (notWholeRefusal; card-owed.ts tells them to the writer of a card already up). Pure.
  */
-export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref: string): Promise<string | null> {
-  if (!(await cardWholeOn())) return null;
+export function notWholeGap(door: WholeDoor, missing: string, full = false): string {
+  const d = DOOR[door];
+  const gap = full ? `read alone, the card leaves unsaid: ${missing.replace(/[.\s]+$/, '')}` : `the card refers to ${missing.replace(/[.\s]+$/, '')}, which is not written on it`;
+  return `${gap}. He sees only this card (${d.shows}); the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line`;
+}
+
+/** What a path on the card stands for, under the rules it was read with (notWholeRefusal's own line). Pure. */
+export function notWholePathLine(full: boolean): string {
+  return full ? PATH_FULL : 'A file or page named by its absolute path or link is on the card.';
+}
+
+/** Why a card went through with no verdict that leaves it owed a read (card-owed.ts): the model gave no answer it could use. */
+export type OwedWhy = 'timeout' | 'no_time' | 'failed' | 'unreadable';
+const OWED: ReadonlySet<NoVerdict> = new Set<NoVerdict>(['timeout', 'no_time', 'failed', 'unreadable']);
+
+/**
+ * What a door's read came to: the refusal (null: the write goes), the mark to keep with the card as
+ * written (ask-read-mark.ts; none with the experiment off, or when the card is owed a read), and why
+ * it is owed a read (card-owed.ts), when the model gave no answer it could use.
+ */
+export interface DoorRead { refusal: string | null; mark?: AskReadMark; owed?: OwedWhy }
+
+/**
+ * The read of a card its author hands him: its refusal when the content it refers to is not on it,
+ * else null (the experiment off, whole, no answer, or the card refused LET_THROUGH_AFTER times in a
+ * row already: the write goes as before), with the mark the write keeps on the card, or why it is
+ * owed a read. `ref`: what the card is on (its thread, its task, its sender, its choice), which with
+ * the door is the card (cardKey): its refusals count in a row whatever its words. Never throws.
+ */
+export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref: string): Promise<DoorRead> {
+  if (!(await cardWholeOn())) return { refusal: null };
   const now = Date.now();
+  const at = new Date(now).toISOString();
   const key = cardKey(door, ref);
   const before = rowOf(key, now);
   if (before.count >= LET_THROUGH_AFTER) {
     log.task.info('card whole: let through after refusals', { taskId, ref, door, refusals: before.count, reasons: before.reasons });
-    return null;
+    return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'through' } };
   }
   // threads_card_full: the stricter rules (card-full.ts); off, today's rules byte for byte.
   const full = await (await import('./card-full.js')).askReadNow();
@@ -320,7 +358,16 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
   if (j.called || j.verdict === 'missing') {
     log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
   }
-  return j.verdict === 'missing' ? notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules) : null;
+  if (j.verdict === 'missing') return { refusal: notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules) };
+  // The mark is for the card's words, whatever rules read them (ask-read-mark.ts).
+  if (j.verdict === 'whole') return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'whole' } };
+  const why = j.why ?? 'unreadable';
+  if (OWED.has(why)) {
+    // A row a watch counts: the card went to him unread, and is owed a read (card-owed.ts).
+    log.task.info('card whole: let through with no verdict', { taskId, ref, door, ms: j.ms, why });
+    return { refusal: null, owed: why as OwedWhy };
+  }
+  return { refusal: null, mark: { sig: wholeSig(face), at, verdict: why === 'through' ? 'through' : 'unread' } };
 }
 
 /**

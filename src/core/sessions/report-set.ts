@@ -16,6 +16,7 @@ import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
 import { stampSaidDecision } from '../ask-decision.js';
 import { withFileLock } from '../../utils/file-lock.js';
+import type { CardFace, DoorRead } from '../org/card-whole.js';
 
 export interface ReportChange {
   state: 'needs' | 'working' | 'waiting';
@@ -170,13 +171,23 @@ export async function setTaskReport(
   taskId: string, raw: unknown, setter: ReportSetter | null, nowMs = Date.now(),
 ): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid }> {
   // Read by meaning before any lock (org/card-whole.ts): a person's own line is never asked.
-  if (setter) await refuseReportNotWhole(taskId, raw, nowMs);
+  const read = setter ? await refuseReportNotWhole(taskId, raw, nowMs) : null;
   if ((raw as ReportChange | null)?.same_as) {
     const { WALNUT_HOME } = await import('../../constants.js');
     // Two tasks referencing each other must recheck under the same lock, not both pass on stale reads.
-    return withFileLock(`${WALNUT_HOME}/cache/decision-owner.json`, () => saveTaskReport(taskId, raw, setter, nowMs));
+    return withFileLock(`${WALNUT_HOME}/cache/decision-owner.json`, () => saveTaskReport(taskId, raw, setter, nowMs, read));
   }
-  return saveTaskReport(taskId, raw, setter, nowMs);
+  return saveTaskReport(taskId, raw, setter, nowMs, read);
+}
+
+/** The ask's card as he reads it: its task's title, the ask, ask_more and the buttons. The one builder, the door's and the later read's (org/card-owed.ts). Pure. */
+export function reportFace(title: string, r: Pick<StatusReport, 'ask' | 'ask_more' | 'ask_kind' | 'ask_options'>): CardFace {
+  return { title, question: r.ask, summary: r.ask_more, buttons: choiceShapes(r.ask_options, r.ask_kind) };
+}
+
+/** A report whose ask a call set (this file), not a person and not a turn end's own words: the card its door read. Pure. */
+export function reportIsDoorCard(r: StatusReport | null | undefined): r is StatusReport & { ask: string } {
+  return !!r && r.state === 'needs' && !!r.ask?.trim() && (r.ask_by_self === true || (!!r.by && r.by !== 'human'));
 }
 
 /**
@@ -184,23 +195,23 @@ export async function setTaskReport(
  * the task's title, the ask, ask_more and the buttons, and nothing else. Read once the word checks
  * pass (a change they refuse is refused by the write itself); no answer from the model lets it go.
  */
-async function refuseReportNotWhole(taskId: string, raw: unknown, nowMs: number): Promise<void> {
-  if ((raw as ReportChange | null)?.state !== 'needs') return;
+async function refuseReportNotWhole(taskId: string, raw: unknown, nowMs: number): Promise<DoorRead | null> {
+  if ((raw as ReportChange | null)?.state !== 'needs') return null;
   const { cardNotWholeRefusal, cardWholeOn } = await import('../org/card-whole.js');
   // Off (experiment threads_card_whole): nothing is read, as before.
-  if (!(await cardWholeOn())) return;
+  if (!(await cardWholeOn())) return null;
   let shown: StatusReport;
-  try { shown = reportOfChange(raw, 'unknown', undefined, nowMs); } catch { return; }
+  try { shown = reportOfChange(raw, 'unknown', undefined, nowMs); } catch { return null; }
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
-  if (!task) return;
-  const buttons = choiceShapes(shown.ask_options, shown.ask_kind);
-  const why = await cardNotWholeRefusal({ title: task.title, question: shown.ask, summary: shown.ask_more, buttons }, 'report', task.id, task.id);
-  if (why) throw new ReportChangeError(why, 'not_on_card', 409);
+  if (!task) return null;
+  const read = await cardNotWholeRefusal(reportFace(task.title, shown), 'report', task.id, task.id);
+  if (read.refusal) throw new ReportChangeError(read.refusal, 'not_on_card', 409);
+  return read;
 }
 
 async function saveTaskReport(
-  taskId: string, raw: unknown, setter: ReportSetter | null, nowMs: number,
+  taskId: string, raw: unknown, setter: ReportSetter | null, nowMs: number, read: DoorRead | null = null,
 ): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid }> {
   const { getTask, updateTask, updateTaskRaw } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
@@ -262,7 +273,10 @@ async function saveTaskReport(
     const { sameAskReasonOf } = await import('../same-ask.js');
     if (sameAskReasonOf(raw as Record<string, unknown>)) report = { ...report, ask_distinct: true };
   }
+  // The read its card got at the door, kept with the ask (org/ask-read-mark.ts); none: owed one, read soon (org/card-owed.ts).
+  if (read?.mark && report.state === 'needs') report = { ...report, ask_read: read.mark };
   await updateTaskRaw(task.id, { status_report: report }, { emitEvent: true, source: 'report-set' });
+  if (read?.owed && report.state === 'needs') void import('../org/card-owed.js').then((m) => m.afterDoorWrite('report', task.id, read));
   // The phase follows as the task's own report would move it (report-phase.ts), written as the
   // deliberate change it is (a lead or a person set it), so a parked task moves too. Not inside a
   // running turn: that turn's own report decides.

@@ -37,6 +37,7 @@ import { getQueue } from '../../src/core/session-message-queue.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { setAuditReadOverride, THREAD_AUDIT_SOURCE } from '../../src/core/org/thread-audit.js'
 import { clearWholeVerdicts, cardWholeOn } from '../../src/core/org/card-whole.js'
+import { resetOwedReads } from '../../src/core/org/card-owed.js'
 import { applyReplyCards, resetHeldCards } from '../../src/core/org/reply-card.js'
 import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
@@ -113,7 +114,8 @@ afterAll(async () => {
   await stopServer()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
-beforeEach(() => { clearWholeVerdicts(); reads.length = 0; judge() })
+// A card written while the model gave no answer is owed a read a minute later (card-owed.ts): not one of another test's.
+beforeEach(() => { clearWholeVerdicts(); resetOwedReads(); reads.length = 0; judge() })
 
 describe('a thread handed to him', () => {
   let lead: { id: string; sid: string }

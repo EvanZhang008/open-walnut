@@ -43,10 +43,13 @@ export function mergeFullTold(stored: ThreadFullTold | undefined, mark: ThreadFu
   return { count: Math.max(stored.count, mark.count), sigs: [...new Set([...older.sigs, ...newer.sigs])].slice(-SIGS_KEPT), at: newer.at };
 }
 
+/** Walnut's own bookkeeping on a card, never part of a read: its tellings, and its card read (ask-read-mark.ts). */
+const BOOKKEEPING: ReadonlySet<string> = new Set(['fullTold', 'askRead']);
+
 /**
- * `body` without any card's `fullTold`: Walnut's own bookkeeping, never part of a read (the /api/v1
- * thread reads and the agents' thread_get and thread_list, which read through them). Copies only
- * what holds one; never changes `body` (readers share one parse of a node). Pure.
+ * `body` without any card's `fullTold` or `askRead`: Walnut's own bookkeeping, never part of a read
+ * (the /api/v1 thread reads and the agents' thread_get and thread_list, which read through them).
+ * Copies only what holds one; never changes `body` (readers share one parse of a node). Pure.
  */
 export function withoutFullTold<T>(body: T): T {
   return strip(body) as T;
@@ -60,7 +63,7 @@ function strip(v: unknown): unknown {
   if (!v || typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return v;
   let out: Record<string, unknown> | null = null;
   for (const [k, x] of Object.entries(v)) {
-    if (k === 'fullTold') { out ??= { ...(v as Record<string, unknown>) }; delete out[k]; continue; }
+    if (BOOKKEEPING.has(k)) { out ??= { ...(v as Record<string, unknown>) }; delete out[k]; continue; }
     const y = strip(x);
     if (y !== x) { out ??= { ...(v as Record<string, unknown>) }; out[k] = y; }
   }

@@ -135,6 +135,11 @@ export async function runLetterRecheck(
       const { pickDeliverySession } = await import('../routines/session-target.js');
       const target = pickDeliverySession(await getSessionsForTask(taskId).catch(() => []));
       if (!target) continue;
+      // A letter that went to him unread is read before the note (org/card-owed.ts); never on a copy (`notBefore`).
+      if (opts.notBefore === undefined) {
+        const { readOwed } = await import('../org/card-owed.js');
+        for (const l of letters) await readOwed('letter', l.id, nowMs).catch(() => 'unknown');
+      }
       const next: LetterRecheck = { at: new Date(nowMs).toISOString(), count: (task.letter_recheck?.count ?? 0) + 1, letters: letters.map((l) => l.id) };
       await updateTaskRaw(taskId, { letter_recheck: next }, { push: false, source: 'needs-recheck' }).catch(() => null);
       const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');

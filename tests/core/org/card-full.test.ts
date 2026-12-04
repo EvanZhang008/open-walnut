@@ -81,7 +81,7 @@ describe('the rules', () => {
     expect(FULL_ANSWERED_RULES).toMatch(/Line 2: exactly WHOLE, or MISSING/)
     // The read of a card that asks him carries them, and its refusal says what is unsaid.
     stubJudge(() => 'He picks from: not written: the draft\nMISSING: the draft reply\'s text, only a path')
-    const why = await cardNotWholeRefusal({ title: 'Reply to the bakery owner', question: 'Send this reply?', summary: 'Its text is in /home/user/reply.txt.' }, 'thread', TASK, 'th-a')
+    const why = (await cardNotWholeRefusal({ title: 'Reply to the bakery owner', question: 'Send this reply?', summary: 'Its text is in /home/user/reply.txt.' }, 'thread', TASK, 'th-a')).refusal
     expect(calls[0]).toContain(FULL_ASK_RULES)
     expect(why).toMatch(/^Not handed to the user: read alone, the card leaves unsaid: the draft reply's text, only a path\./)
   })
