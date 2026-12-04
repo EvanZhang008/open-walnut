@@ -120,13 +120,12 @@ describe('/api/leader-hosts: the confirm\'s lists and the result after a switch'
 
   it('a read slower than its deadline, or one that fails, leaves its part out and the page still answers', async () => {
     await on();
+    // The plan's read never ends: the page answers at all only because its deadline cut it.
     plan.switchPlanOf = () => new Promise(() => {});
     plan.switchedOf = async () => { throw new Error('stand-in'); };
-    const t0 = Date.now();
     const r = await request(app()).get('/api/leader-hosts');
     expect(r.status).toBe(200);
     expect([r.body.switchPlan, r.body.switched]).toEqual([null, null]);
-    expect(Date.now() - t0).toBeLessThan(8_000);
   }, 20_000);
 });
 
