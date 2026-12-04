@@ -56,7 +56,7 @@ export const TURN_END_ANNOUNCERS: Readonly<Record<string, TurnEndAnnouncer>> = {
   },
   'withheld-result': {
     file: 'src/providers/claude-code-session.ts', event: 'session:turn-settled', words: 'result', datedAtIdle: false, ownEnd: true,
-    why: 'a result of the user\'s turn came while background work still runs: the runner withholds the turn, and the result the drain sends carries the last reply\'s words, so this reply is said now with its text, `withheld` (its card lines only), once per result line (the same said line as a follow-up\'s, SessionRecord.followupSaidV)',
+    why: 'a result of the user\'s turn came while background work still runs: the runner withholds the turn, and the result the drain sends carries the last reply\'s words, so this reply is said now with its text, `withheld` (its card lines only), once per result line (the same said line as a follow-up\'s, SessionRecord.followupSaidV), and only when it holds a card line (with none, the drain reads its words as before)',
   },
   'earlier-result': {
     file: 'src/providers/claude-code-session.ts', event: 'session:turn-settled', words: 'result', datedAtIdle: false, ownEnd: true,

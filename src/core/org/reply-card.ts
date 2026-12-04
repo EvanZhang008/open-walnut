@@ -28,7 +28,7 @@
  */
 import { log } from '../../logging/index.js';
 import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-held.js';
-import { hasCardLine, readCardTags, type CardTag } from '../../lib/card-tag.js';
+import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
 import { applyCloseCard, applyNeedsCard, askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
@@ -469,9 +469,6 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
   const asks = asksThreads(task);
   const cards = asks && (!input.settledOnly || holdsCards(sessionId));
   if (!notes && !asks) return Promise.resolve(undefined);
-  // A withheld result (sessions/turn-end-announcers.ts) with no card line, and none its Stop check holds, reads nothing:
-  // his messages stay for the turn's next end, as before it was said (tests/e2e/reply-card-followup-restart.test.ts).
-  if (input.settledBy === 'withheld-result' && ![input.reply, ...(input.replies ?? [])].some(hasCardLine) && !holdsCards(sessionId)) return Promise.resolve(undefined);
   // One row per turn end no result announced that is read with its words (a follow-up turn, a snapshot's settle).
   if (input.settledBy && !input.settledOnly) log.task.info('reply card lines: a turn end with no result read with its words', { taskId: task.id, sessionId, settledBy: input.settledBy, chars: input.reply?.length ?? 0 });
   const endedAt = input.endedAt ?? new Date().toISOString();

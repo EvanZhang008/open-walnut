@@ -352,3 +352,52 @@ describe('a read-on reads each turn end once, at its own time', () => {
     await settleStatusQuestion(sid, 10_000)
   }, 90_000)
 })
+
+/**
+ * Review round 2 (2026-12-04): the user turn's real answer carries no card line and its result comes
+ * while a helper runs; nothing follows it, and the helper's end drains the turn. The withheld result
+ * is not said (it would read nothing, and its words, heard, would leave the drain wordless), so the
+ * drain reads the answer with its words, as on main: it reads his message (the record's
+ * threadsReadAt) and its thread stays as such a reply leaves it (no card line: no answer filed).
+ * With no restart (the hooks' memory) and with a restart between (the read-on, which reads the
+ * result again: no said line, no wordsSaid).
+ */
+describe('a withheld answer with no card line, then the drain', () => {
+  const FROST = 'The frost cloth is on the beans and pegged at both ends.'
+  for (const restart of [false, true]) {
+    it(`the drain reads the answer with its words (${restart ? 'a restart between, the read-on on' : 'no restart'})`, async () => {
+      await readOn(true)
+      const { sid, pid } = await freshTask()
+      await say('Is the frost cloth on the beans?')
+      const rows = await cliTakes()
+      const beans = filedUnder(rows[0])
+      await cliAnswers(rows)
+      const L = line(sid)
+      await writeStream(sid, pid, [L.init(), L.user('Good morning.'), L.said('Morning.', 'msg-0'), L.result('Morning.'), L.idle()], [])
+      const seen = watch(sid)
+      let s = await restartAttach(sid)
+      // His turn, live: the answer without a card line, its result while a helper still runs.
+      append(sid, [L.user('Is the frost cloth on the beans?'), L.init(), L.started('agent-f'), L.said(FROST, 'msg-frost'), L.result(FROST)])
+      await settle(1500)
+      expect(seen.results, 'withheld while the helper runs').toEqual([])
+      if (restart) {
+        s.detach()
+        s = await restartAttach(sid)
+        await settle(1500)
+      }
+      const asked = (await thread(beans)).messages[0].at
+      const drained: Array<{ wordsSaid?: unknown }> = []
+      bus.subscribe(`withheld-drain-${sid}`, (e) => { if (e.name === EventNames.SESSION_RESULT && (e.data as { sessionId?: string }).sessionId === sid) drained.push(e.data as { wordsSaid?: unknown }) }, { global: true })
+      append(sid, [L.finished('agent-f'), L.idle()])
+      await vi.waitFor(() => { expect(seen.results).toEqual([FROST]) }, { timeout: 10_000, interval: 100 })
+      // The drain read the turn with its words: his message is read (on main the same).
+      await vi.waitFor(async () => { expect(Date.parse((await getSessionByClaudeId(sid))?.threadsReadAt ?? '') >= Date.parse(asked)).toBe(true) }, { timeout: 10_000, interval: 200 })
+      expect(seen.withheld, 'a withheld result with no card line is not said').toEqual([])
+      expect(drained.map((d) => d.wordsSaid), 'nor are its words marked said').toEqual([undefined])
+      expect((await getSessionByClaudeId(sid))?.followupSaidV).toBeUndefined()
+      expect((await thread(beans)).messages, 'one message, nothing filed twice').toHaveLength(1)
+      s.detach()
+      await settleStatusQuestion(sid, 10_000)
+    }, 90_000)
+  }
+})

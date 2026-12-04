@@ -51,6 +51,7 @@ import { CostWatermark } from '../core/usage/cost-watermark.js'
 import { readUserSettingsEnv, slimChildSettingsArg } from './inline-subagent.js'
 import { isRouterAreaSession, routerAreaProfile, routerLaunchTools } from '../core/router/session-policy.js'
 import { idRefErrorStatus } from '../lib/id-ref.js'
+import { hasCardLine } from '../lib/card-tag.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
 import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_FAILED_MESSAGE, COMPACTION_STOPPED_DETAIL, COMPACTION_STOPPED_MESSAGE, compactedDetail, firstSightingOfLine } from '../core/stream/compaction-notice.js'
@@ -2183,7 +2184,8 @@ export class ClaudeCodeSession {
    * result branch withholds it): no result event says it until that work drains, and the drain's
    * result carries the LAST reply's words (fullText), so this reply's card lines were read only if no
    * later reply spoke for the same thread (2026-12-04). Said here with its words, `withheld`: its
-   * card lines are read now, and the drain's result reads only words it has not heard.
+   * card lines are read now, and the drain's result reads only words it has not heard. Only when it
+   * holds a card line: one with none is left to the drain, which reads its words as before.
    *
    * `kind` 'earlier': a turn end a leader's read-on finds before the last one of its window
    * (_isEarlierCaughtUpEnd): its card lines only, and no result event says it.
@@ -2193,6 +2195,12 @@ export class ClaudeCodeSession {
   private announceOwnEnd(text: string, withheld: boolean, kind: 'followup' | 'withheld' | 'earlier' = 'followup'): boolean {
     const sid = this.claudeSessionId
     if (!sid || !text.trim() || this.writeAwaitsItsTurn()) return false
+    // A withheld result is said only for its card lines: with none it would read nothing, and its words,
+    // heard, would leave the drain wordless (review round 2). Unsaid, the drain reads them as before.
+    if (kind === 'withheld' && !hasCardLine(text)) {
+      log.session.info('withheld result: no card line, so its end is left to the drain', { sessionId: sid, taskId: this.taskId, v: this._currentEventV })
+      return false
+    }
     const v = this._currentEventV
     if (v !== undefined && (v <= this._followupSaidV || lineBeingRead(sid)?.said === true)) {
       log.session.info(`${kind} result: its turn end was said already (a read of the stream again)`, { sessionId: sid, taskId: this.taskId, v })
