@@ -215,15 +215,19 @@ struct OrgThreadHoldingRow: View {
                                       budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.entry.holding.body",
                                       source: OrgThreadModel.answerSource(a))
                 } else {
-                    Text(words)
+                    // Holding words are the agent's: Markdown, paths open.
+                    Text(MarkdownParser.inline(words))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(4)
+                        .handlingFilePathLinks()
                 }
-                Text("\(Self.footer(thread: thread, answer: a, taskOf: taskOf)) \u{00B7} \(entryClock(a.at, now: now))")
+                // The footer names the tasks that have it by their titles, agent words: Markdown, paths open.
+                Text(MarkdownParser.inline("\(Self.footer(thread: thread, answer: a, taskOf: taskOf)) \u{00B7} \(entryClock(a.at, now: now))"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .handlingFilePathLinks()
                     .accessibilityIdentifier(a.handedTo != nil ? "org.thread.entry.handed" : "org.thread.entry.waits")
                 if acknowledges, let edit = OrgThreadEntries.holdAckEdit(exchange) {
                     HStack {

@@ -889,10 +889,11 @@ struct OrgThreadCard: View {
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                     if let latest = latestLine {
-                        Text(latest)
+                        Text(MarkdownParser.inline(latest))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .handlingFilePathLinks()
                             .accessibilityIdentifier("org.thread.latest")
                     }
                     Text(rowLine)
@@ -1056,10 +1057,11 @@ struct OrgThreadCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("org.thread.title")
             if let latest = latestLine {
-                Text(latest)
+                Text(MarkdownParser.inline(latest))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .handlingFilePathLinks()
                     .accessibilityIdentifier("org.thread.latest")
             }
             if let parent { parentLine(parent) }
