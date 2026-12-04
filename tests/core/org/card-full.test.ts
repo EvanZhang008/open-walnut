@@ -74,7 +74,7 @@ describe('the rules', () => {
     // Two lines are qualified: the answer's length, and a path that never stands for the text he sends.
     for (const line of WHOLE_RULE_LINES.filter((l) => !l.startsWith('each quoted') && !l.includes('an absolute path or a full link'))) expect(FULL_ASK_RULES).toContain(line)
     expect(FULL_ASK_RULES).toMatch(/path or link alone is not the text/)
-    expect(FULL_ASK_RULES).toMatch(/a gap even beside a role/)
+    expect(FULL_ASK_RULES).toMatch(/a gap even beside a role\) or by an "@handle" the card says nothing else about/)
     expect(FULL_ASK_RULES).toMatch(/2 still wait/)
     expect(FULL_ASK_RULES).toMatch(/could be the reader himself/)
     expect(FULL_ANSWERED_RULES).toMatch(/tells him a result/)

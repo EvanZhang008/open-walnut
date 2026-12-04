@@ -163,9 +163,10 @@ export const FULL_ANSWERED_RULES = [
   ...COUNT_GAP,
   // 2026-12-04: "which three questions are skipped" and "which 18 differences are kept", of sets he had just settled whole.
   // Private replay, 20 to 40 runs a card: the two invented shapes went from 3 and 9 of 20 runs read MISSING to 0; a set
-  // dropped in part, caught 7 of 40 before, 40 of 40; the real answered cards held (91% and 71% right, before and after).
+  // dropped in part, caught 7 of 40 before, 40 of 40 (an upper bound: the rule's own example is close to that invented
+  // card's words); the real answered cards held (91% and 71% right, before and after).
   // Answered cards only: in the ask rules it let through two of the cards that ask him "what is ...?" (17 to 12 and 17
-  // to 7 of 20 refused), and the ask shape read whole already. The example is not one of the measured cards.
+  // to 7 of 20 refused), and the ask shape read whole already.
   'Nor is a set the summary settles as a whole (all skipped, kept, accepted or dropped, or left to the writer) a gap when the card',
   'says what kind of things they are; a set settled in part ("3 of the 8 were dropped") stays one, as does one something is still',
   'open on ("the 2 checks still fail").',
