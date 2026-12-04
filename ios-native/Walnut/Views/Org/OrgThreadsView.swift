@@ -933,7 +933,7 @@ struct OrgThreadCard: View {
                 OrgThreadKnownBlock(thread: t, name: name)
             } else if !conversation, let parts = entries {
                 // The reply is the card: each answer whole under the title, never a short version over it.
-                OrgThreadEntriesBlock(thread: t, parts: parts, name: name, now: now, busy: busy, onEdit: onEdit)
+                OrgThreadEntriesBlock(thread: t, parts: parts, name: name, now: now, busy: busy, taskOf: handedTask, onEdit: onEdit)
             } else if let reply = (replyIsCard ? OrgThreadEntries.descriptionOf(t) : t.reply?.trimmingCharacters(in: .whitespacesAndNewlines)), !reply.isEmpty {
                 OrgFoldedMarkdown(markdown: reply, budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.summary", source: OrgThreadModel.summarySource(t))
             }
@@ -1182,9 +1182,17 @@ struct OrgThreadCard: View {
 
     static let chipGap: CGFloat = 6
 
+    /// A task a holding row says has his question: its title and whether it reads Working now.
+    private func handedTask(_ id: String) -> (title: String, working: Bool)? {
+        tasks.tasks.first { $0.id == id }.map {
+            (AskProjectName.displayTitle($0.title, project: $0.project, orgRole: $0.orgRole), TeamStatusModel.state(of: $0) == .working)
+        }
+    }
+
     @ViewBuilder
     private var chips: some View {
-        let named = OrgThreadModel.namedTasks(in: t.reply)
+        // A task a handed-on row names is named there, once (web OrgThreads.tsx).
+        let named = OrgThreadModel.namedTasks(in: t.reply).union(entries?.holding.flatMap { $0.answer?.handedTo ?? [] } ?? [])
         let ids = (t.tasks ?? []).filter { !named.contains($0) }
         if !ids.isEmpty {
             let titles = ids.map { id in

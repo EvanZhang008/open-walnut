@@ -10,6 +10,8 @@ struct OrgThreadEntriesBlock: View {
     let name: String
     let now: Date
     let busy: Bool
+    /// A task a holding row says has his question: its title, and whether it reads Working now (nil: not loaded here).
+    var taskOf: (String) -> (title: String, working: Bool)? = { _ in nil }
     let onEdit: (OrgThreadEdit) -> Void
 
     private enum Row: Identifiable {
@@ -38,6 +40,15 @@ struct OrgThreadEntriesBlock: View {
         }.map(\.element)
     }
 
+    /// A holding row's key that is the card's one way to say "read" (a card at work has no Acknowledge of
+    /// its own) is drawn primary; one beside others is quiet (web thread-reply-entries.tsx holdPrimary).
+    private var holdPrimary: Bool {
+        let n = parts.entries.count, k = parts.holding.count
+        let keys = parts.holding.filter { OrgThreadEntries.holdAcknowledges($0, thread: thread, entries: n, holding: k) }.count
+            + parts.entries.filter { OrgThreadEntries.entryAcknowledges($0, thread: thread, entries: n, holding: k) }.count
+        return keys == 1 && !OrgThreadTriage.showsAcknowledge(thread)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows) { row in
@@ -45,7 +56,9 @@ struct OrgThreadEntriesBlock: View {
                 case .entry(let e): OrgThreadEntryRow(thread: thread, entry: e, name: name, now: now, busy: busy,
                                                      acknowledges: OrgThreadEntries.entryAcknowledges(e, thread: thread, entries: parts.entries.count, holding: parts.holding.count),
                                                      onEdit: onEdit)
-                case .holding(let h): OrgThreadHoldingRow(exchange: h, name: name, now: now)
+                case .holding(let h): OrgThreadHoldingRow(thread: thread, exchange: h, name: name, now: now, busy: busy,
+                                                          acknowledges: OrgThreadEntries.holdAcknowledges(h, thread: thread, entries: parts.entries.count, holding: parts.holding.count),
+                                                          primary: holdPrimary, taskOf: taskOf, onEdit: onEdit)
                 }
             }
         }
@@ -159,11 +172,31 @@ struct OrgThreadEntryNote: View {
 }
 
 /// His message whose answer is only holding words (a line still at work): the words, and that it
-/// still waits. No Acknowledge: there is nothing to read yet.
+/// still waits, or who has it when the turn handed it on (`handedTo`). Holding words with words for
+/// him he has not read have their own Acknowledge, which reads them and leaves the question waiting.
 struct OrgThreadHoldingRow: View {
+    let thread: OrgThread
     let exchange: OrgThreadModel.Exchange
     let name: String
     let now: Date
+    let busy: Bool
+    let acknowledges: Bool
+    let primary: Bool
+    let taskOf: (String) -> (title: String, working: Bool)?
+    let onEdit: (OrgThreadEdit) -> Void
+
+    /// The footer: who has it (handed on) or that it still waits, "working on it" only on a card at work.
+    static func footer(thread t: OrgThread, answer a: OrgThreadMessage.Answer, taskOf: (String) -> (title: String, working: Bool)?) -> String {
+        guard let ids = a.handedTo else {
+            return "Still waiting for its answer\(t.state == "working" ? " \u{00B7} working on it" : "")"
+        }
+        if ids.isEmpty { return "Waiting for the result" }
+        let known = ids.compactMap(taskOf)
+        let names = ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", ")
+        // Every task known here and none at work: it was handed on and nobody works on it now.
+        if known.count == ids.count, !known.contains(where: \.working) { return "Handed to \(names), no longer working" }
+        return "Waiting for the result from \(names)"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -172,14 +205,33 @@ struct OrgThreadHoldingRow: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
             if let a = exchange.answer {
-                Text(a.text.trimmingCharacters(in: .whitespacesAndNewlines))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(4)
-                Text("Still waiting for its answer \u{00B7} working on it \u{00B7} \(entryClock(a.at, now: now))")
+                let words = a.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if OrgThreadEntries.answerForHim(a) {
+                    // Words for him: read whole, as an answer is.
+                    OrgFoldedMarkdown(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(words)),
+                                      budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.entry.holding.body",
+                                      source: OrgThreadModel.answerSource(a))
+                } else {
+                    Text(words)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(4)
+                }
+                Text("\(Self.footer(thread: thread, answer: a, taskOf: taskOf)) \u{00B7} \(entryClock(a.at, now: now))")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("org.thread.entry.waits")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(a.handedTo != nil ? "org.thread.entry.handed" : "org.thread.entry.waits")
+                if acknowledges, let edit = OrgThreadEntries.holdAckEdit(exchange) {
+                    HStack {
+                        Spacer(minLength: 0)
+                        Button { onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
+                            .buttonStyle(.walnut(primary ? .primary : .secondary, size: .small))
+                            .disabled(busy)
+                            .accessibilityLabel("Acknowledge this reply. The question stays open until its answer comes.")
+                            .accessibilityIdentifier("org.thread.entry.holding.ack")
+                    }
+                }
             }
         }
         .padding(10)

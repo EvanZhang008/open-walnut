@@ -20,7 +20,12 @@ enum OrgThreadTriage {
     /// The word a card's tag reads: Pending triage while it is drawn there (still the agent's move,
     /// Working, for every count), else its group's own word (`OrgThreadModel.stateLabel`).
     static func tagLabel(_ t: OrgThread, inView: Bool, now: Date) -> String {
-        if OrgThreadModel.group(t, inView: inView, now: now) == .working, awaits(t, now: now) { return label }
+        let g = OrgThreadModel.group(t, inView: inView, now: now)
+        // Drawn for him for a reply he has not read: it still reads where the work stands, never Done
+        // while the work goes on (web thread-badge.ts `stands`).
+        if g == .read, let word = t.stands, let stands = OrgThreadModel.Group(rawValue: word),
+           stands == .working || stands == .waiting { return stands.label }
+        if g == .working, awaits(t, now: now) { return label }
         return OrgThreadModel.stateLabel(t, inView: inView, now: now)
     }
     /// A `forNow` mark older than this is one no turn end cleared (web FOR_NOW_MAX_MS).

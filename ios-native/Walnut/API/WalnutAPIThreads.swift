@@ -25,7 +25,35 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
         var part: Bool? = nil
         /// Holding words from a line still at work, not the answer: his message still waits for its answer.
         var interim: Bool? = nil
+        /// The turn handed his request on to these tasks (additive, 2026-12-03; empty when none is
+        /// known): holding words until their result comes, never an answer.
+        var handedTo: [String]? = nil
+
+        init(text: String, at: String, about: [String]? = nil, clipped: Bool? = nil, sid: String? = nil, host: String? = nil,
+             part: Bool? = nil, interim: Bool? = nil, handedTo: [String]? = nil) {
+            self.text = text; self.at = at; self.about = about; self.clipped = clipped; self.sid = sid; self.host = host
+            self.part = part; self.interim = interim; self.handedTo = handedTo
+        }
+
+        private enum CodingKeys: String, CodingKey { case text, at, about, clipped, sid, host, part, interim, handedTo }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            text = try c.decode(String.self, forKey: .text)
+            at = try c.decode(String.self, forKey: .at)
+            about = try c.decodeIfPresent([String].self, forKey: .about)
+            clipped = try c.decodeIfPresent(Bool.self, forKey: .clipped)
+            sid = try c.decodeIfPresent(String.self, forKey: .sid)
+            host = try c.decodeIfPresent(String.self, forKey: .host)
+            part = try c.decodeIfPresent(Bool.self, forKey: .part)
+            interim = try c.decodeIfPresent(Bool.self, forKey: .interim)
+            // A value that is not a list of ids is dropped, the holding words kept (as the server reads it).
+            handedTo = (try? c.decodeIfPresent([String].self, forKey: .handedTo)) ?? nil
+        }
     }
+
+    /// Who sent a message the node relayed (`by` absent or "human": his own words).
+    struct Delivery: Codable, Equatable { var by: String? = nil }
 
     let id: String
     let at: String
@@ -35,6 +63,8 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     var via: String? = nil
     /// The letter a `letter` message answered.
     var about: String? = nil
+    /// How it reached the node; `by` names an agent that wrote it in his place (server ThreadDelivery).
+    var delivery: Delivery? = nil
     /// Walnut joined it to this thread and the node has not checked the join yet ("recent"): never
     /// read as his reaction (server thread-view.ts readsAsReaction). Absent from an older server.
     var joined: String? = nil
@@ -158,6 +188,9 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// switch is on. The phone cannot see which tasks are working, so between Working and Waiting
     /// it takes this word (`OrgThreadModel.group`).
     var group: String? = nil
+    /// With `group` "read" for a reply he has not read (experiment threads_reply_is_card): the group
+    /// its state keeps, "working" or "waiting", the word its card reads (server thread-view.ts).
+    var stands: String? = nil
     /// His last reaction on this subject, kept when its message was split out (server threads-model.ts reactedAt).
     var reactedAt: String? = nil
     // Experiment threads_reply_is_card (additive, 2026-12-02 and 12-03; docs/reference/api-v1.md):
@@ -216,6 +249,9 @@ enum OrgThreadEdit: Equatable {
     /// exchange leaves the card. `at` is the answer's time as the card drew it, so an answer filed in
     /// its place since is refused (409 thread_changed), never read unseen.
     case ackAnswer(id: String, at: String)
+    /// He read the holding words under his message `id` that say more than that someone is on it
+    /// (`ack_answers`, one item): only their read mark is written, the question still waits.
+    case ackHeld(id: String, at: String)
 
     var body: [String: AnyEncodable] {
         switch self {
@@ -230,6 +266,7 @@ enum OrgThreadEdit: Equatable {
             if let name { body["branch_name"] = AnyEncodable(name) }
             return body
         case .ackAnswer(let id, let at): return ["ack_answer": AnyEncodable(id), "ack_answer_at": AnyEncodable(at)]
+        case .ackHeld(let id, let at): return ["ack_answers": AnyEncodable([["id": id, "at": at]])]
         }
     }
 }

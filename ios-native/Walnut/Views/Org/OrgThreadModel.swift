@@ -321,8 +321,12 @@ enum OrgThreadModel {
         // A snooze that ran out since the read: the server drew it while it was put aside.
         if let sn = t.snoozed, let until = WalnutTask.parseISO(sn.until), until <= now { return own }
         guard own == .working || own == .waiting || own == .needs, let word = t.group,
-              let drawn = Group(rawValue: word), drawn == .working || drawn == .waiting else { return own }
-        return drawn
+              let drawn = Group(rawValue: word) else { return own }
+        if drawn == .working || drawn == .waiting { return drawn }
+        // A reply to words he typed that he has not read keeps a working or waiting card for him
+        // (threads_reply_is_card, server hasUnreadReply): `read`, its card reading `stands`.
+        if drawn == .read, own != .needs { return .read }
+        return own
     }
 
     /// In his view by `shown`, but the server's group puts it in Working or Waiting.

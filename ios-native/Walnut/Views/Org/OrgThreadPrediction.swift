@@ -31,7 +31,9 @@ extension OrgThreadModel {
         // its place, or a parent moves no card, so those keep it.
         switch change {
         case .edit(.watch), .edit(.watchAt), .edit(.branchOf): break
-        default: t.group = nil
+        default:
+            t.group = nil
+            t.stands = nil
         }
         switch change {
         case .followUp:
@@ -44,6 +46,9 @@ extension OrgThreadModel {
         case .edit(.ackAnswer(let id, let answerAt)):
             // That one answer reads at once, the rest stay; a card with nothing left closes, as the server does.
             return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at)
+        case .edit(.ackHeld(let id, let answerAt)):
+            // Those holding words read, the question still waits: the card goes back with its work.
+            return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at, held: true)
         case .edit(.watch(let on)):
             // A watch moves no clock and no count: its own group keeps it where it was.
             if on {

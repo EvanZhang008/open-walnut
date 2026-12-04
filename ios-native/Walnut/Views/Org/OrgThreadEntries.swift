@@ -55,6 +55,33 @@ enum OrgThreadEntries {
     /// The answer is holding words from a line still at work, not the result (server isInterim).
     static func isInterim(_ x: OrgThreadModel.Exchange) -> Bool { x.answer?.interim == true }
 
+    /// Holding words shorter than this many characters (trimmed) only say someone is on it (server
+    /// thread-answer-facts.ts BARE_HOLD_MAX, measured on his data).
+    static let bareHoldMax = 120
+
+    static func bareHold(_ text: String?) -> Bool {
+        (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count < bareHoldMax
+    }
+
+    /// The answer has words for him to read: a reply's part, never a row that says it was handed on,
+    /// and holding words only when they say more than that someone is on it (server answerForHim).
+    static func answerForHim(_ a: OrgThreadMessage.Answer?) -> Bool {
+        guard let a, a.part == true, a.handedTo == nil else { return false }
+        return a.interim != true || !bareHold(a.text)
+    }
+
+    /// A message he wrote himself, not one an agent wrote in his place (server personsReply).
+    static func personsReply(_ m: OrgThreadMessage) -> Bool {
+        guard let by = m.delivery?.by else { return true }
+        return by == "human"
+    }
+
+    /// The exchange holds a reply for him he has not read, whatever the thread's state (server
+    /// unreadReplyOf): what keeps a working or waiting card in his sight (`group` "read", `stands`).
+    static func unreadReplyOf(_ x: OrgThreadModel.Exchange) -> Bool {
+        !x.known && answerForHim(x.answer) && x.messages.contains { $0.via != "letter" && personsReply($0) }
+    }
+
     // MARK: - Exchanges
 
     /// The server's current `exchangesOf`: an exchange is known (context, not news) when a later
@@ -318,6 +345,18 @@ enum OrgThreadEntries {
         ackEach(t, entries: entries, holding: holding) && e.ackId != nil && !(t.state == "needs" && e.described)
     }
 
+    /// His message on holding words with words for him he has not read has its own Acknowledge: it
+    /// reads those words, the question still waits (web thread-reply-entries.tsx holdAckOf).
+    static func holdAcknowledges(_ h: OrgThreadModel.Exchange, thread t: OrgThread, entries: Int, holding: Int) -> Bool {
+        ackEach(t, entries: entries, holding: holding) && unreadReplyOf(h) && h.messages.last != nil
+    }
+
+    /// The edit that reads those holding words (`ack_answers`, as of their own time).
+    static func holdAckEdit(_ h: OrgThreadModel.Exchange) -> OrgThreadEdit? {
+        guard let id = h.messages.last?.id, let at = h.answer?.at else { return nil }
+        return .ackHeld(id: id, at: at)
+    }
+
     /// The edit that reads this entry: its answer's time as the card drew it.
     static func ackEdit(_ e: Entry) -> OrgThreadEdit? {
         e.ackId.map { .ackAnswer(id: $0, at: e.at) }
@@ -325,15 +364,21 @@ enum OrgThreadEntries {
 
     /// The thread the moment he reads one answer, before the server answers: that message reads as
     /// read now, and a card with nothing left to read closes as acknowledged (the server's rule).
-    static func afterAckAnswer(_ t: OrgThread, id: String, at: String, now: String) -> OrgThread {
+    static func afterAckAnswer(_ t: OrgThread, id: String, at: String, now: String, held: Bool = false) -> OrgThread {
         var t = t
         guard let i = t.messages.firstIndex(where: { $0.id == id }) else { return t }
         let answerAt = t.messages[i].answer?.at ?? at
-        t.messages[i].readAt = max(now, answerAt)
+        // Holding words read as of their own time, never the tap's: the result that replaces them is unread again.
+        t.messages[i].readAt = held ? answerAt : max(now, answerAt)
         let left = body(t, shared: [], now: WalnutTask.parseISO(now) ?? Date())
         if t.state == "answered", t.closed == nil, left.isEmpty {
             t.closed = .init(how: "acked", at: now, by: "human")
             t.updatedAt = now
+            t.shown = false
+            t.counted = false
+        } else if t.state == "working" || t.state == "pending", t.closed == nil, left.entries.isEmpty,
+                  !left.holding.contains(where: unreadReplyOf) {
+            // Kept in his sight only for the reply he just read: back with the work in progress.
             t.shown = false
             t.counted = false
         }
