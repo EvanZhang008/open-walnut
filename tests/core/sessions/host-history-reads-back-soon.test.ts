@@ -90,10 +90,10 @@ describe('a read in a window its host is expected back from', () => {
 
   it('a host that never comes back: the read degrades at the deadline, never hangs', async () => {
     setHostHistoryCaller(caller)
+    _setStaleWaitForTesting(300)
     const t0 = Date.now()
     expect(await read()).toBe('failed')
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(1_900)
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(250)
     expect(answered()).toBe(0)
   })
 
@@ -102,46 +102,44 @@ describe('a read in a window its host is expected back from', () => {
     expect(STALE_WAIT_MS).toBeLessThanOrEqual(POLLED_HOST_READ_MS)
   })
 
+  // The cases that must answer at once set a wait far past the test's own timeout: a read that
+  // waited would time the test out, so no elapsed time is measured.
+  const NEVER = 600_000
+
   it('after one wait ran out, the next reads answer stale at once until the give-up time passes', async () => {
     setHostHistoryCaller(caller)
     vi.useFakeTimers({ toFake: ['Date'] })
+    _setStaleWaitForTesting(300)
     expect(await read()).toBe('failed')
-    let t0 = performance.now()
+    _setStaleWaitForTesting(NEVER)
     expect(await read(undefined, 1)).toBe('failed')
-    expect(performance.now() - t0).toBeLessThan(1_000)
     // Past the give-up time, still in the leader's start window: one more wait, answered this time.
     vi.setSystemTime(Date.now() + GAVE_UP_MS + 1_000)
-    t0 = performance.now()
     const got = read(undefined, 2)
     setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 200)
     expect(await got).toBe('from-host')
-    expect(performance.now() - t0).toBeGreaterThanOrEqual(150)
   })
 
   it('a host gone longer than the window, or a stopping leader, answers stale at once', async () => {
     setHostHistoryCaller(caller)
     _setBootGraceForTesting(0)
+    _setStaleWaitForTesting(NEVER)
     vi.useFakeTimers({ toFake: ['Date'] })
     noteHostReadsHistory(HOST, 'answers')
     noteHostReadsHistory(HOST, 'down')
     vi.setSystemTime(Date.now() + BACK_SOON_MS + 1_000)
-    let t0 = performance.now()
     expect(await read()).toBe('failed')
-    expect(performance.now() - t0).toBeLessThan(1_000)
     vi.useRealTimers()
     // The leader side stops: nothing to wait for.
     setHostHistoryCaller(null)
-    t0 = performance.now()
     expect(await read()).toBe('failed')
-    expect(performance.now() - t0).toBeLessThan(1_000)
   })
 
   it('a stop while a read waits ends the wait at once', async () => {
     setHostHistoryCaller(caller)
-    const t0 = Date.now()
+    _setStaleWaitForTesting(NEVER)
     const got = read()
     setTimeout(() => setHostHistoryCaller(null), 100)
     expect(await got).toBe('failed')
-    expect(Date.now() - t0).toBeLessThan(1_500)
   })
 })
