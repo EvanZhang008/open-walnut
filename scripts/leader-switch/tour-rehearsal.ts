@@ -145,7 +145,9 @@ export async function tour(k: TourKit, label: string): Promise<void> {
     const H = k.third
     const task = await k.api(A, 'POST', '/api/tasks', { title: 'Work on the third host', project: 'Rehearsal' })
     const there = await k.sessionOnThird(A, task.json?.task?.id, 'tour on the third host')
-    const experiment = await k.api(A, 'PUT', '/api/config', { experimental: { plugin_backend_on_host: true } }, undefined, { 'sec-fetch-mode': 'cors' })
+    // A page write replaces the section whole: the experiments already on stay on.
+    const doc = YAML.parse(await k.readText(A, path.join(A.home, 'config.yaml')) ?? '') as { experimental?: Record<string, unknown> } | null
+    const experiment = await k.api(A, 'PUT', '/api/config', { experimental: { ...(doc?.experimental ?? {}), plugin_backend_on_host: true } }, undefined, { 'sec-fetch-mode': 'cors' })
     const pick = await k.api(A, 'PUT', `/api/plugin-runtime/${PLACED.id}/jobs/run-on`, { runOn: H }, undefined, { 'sec-fetch-mode': 'cors' })
     const placed = c.add(`${label}: a session runs on ${H} and the ${PLACED.name} plugin is placed on ${H}, which runs no Walnut to report it (the routes Start and the plugin's Runs on row call)`,
       there.ok && experiment.status < 300 && pick.status === 200, `session ${there.sid || there.why}; experiment ${experiment.status}; pick ${pick.status} ${JSON.stringify(pick.json ?? null).slice(0, 200)}`)
