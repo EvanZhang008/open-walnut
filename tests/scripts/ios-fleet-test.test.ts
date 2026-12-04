@@ -648,7 +648,7 @@ describe('ios-fleet-test.sh', () => {
     expect(keeps.length).toBeGreaterThanOrEqual(1)
     expect(keeps[0]).toContain('fleet_lent_lane "$HOME/.config/walnut/fleet.env" && fleet_keep_place "${D##*/}" "$D"')
     // Given up: the place goes back before the folder there.
-    expect(fg.at(-1)).toMatch(/fleet_leave_place "\$D"; rm -rf "\$HOME\/\.local\/state\/open-walnut\/tasks\/task-1\/ios-fleet\//)
+    expect(fg.at(-1)).toMatch(/^D="\$HOME\/\.local\/state\/open-walnut\/tasks\/task-1\/ios-fleet\/[^"]+"; f="\$D\/queued"; .* leave "\$n" .*; rm -rf "\$D"$/)
     expect(r.calls.filter((c) => c.op === 'host_exec' && c.args.background)).toHaveLength(1)
   })
 
@@ -687,7 +687,8 @@ describe('ios-fleet-test.sh', () => {
     const clean = r.calls.filter((c) => c.op === 'host_exec' && !c.args.background)
     expect(clean).toHaveLength(1)
     expect(clean[0].args.host).toBe('mac-two')
-    expect((clean[0].args.argv as string[])[2]).toMatch(/fleet_leave_place "\$D"; rm -rf "\$HOME\/\.local\/state\/open-walnut\/tasks\/task-1\/ios-fleet\/\d{8}T\d{6}Z-\d+"$/)
+    // The queue place goes back first (words that need no sent sources), then the folder.
+    expect((clean[0].args.argv as string[])[2]).toMatch(/^D="\$HOME\/\.local\/state\/open-walnut\/tasks\/task-1\/ios-fleet\/\d{8}T\d{6}Z-\d+"; f="\$D\/queued"; .* leave "\$n" .*; rm -rf "\$D"$/)
     for (const n of fs.readdirSync(path.join(taskDir, 'ios-fleet'))) {
       expect(fs.existsSync(path.join(taskDir, 'ios-fleet', n, 'src.tgz'))).toBe(false)
       expect(fs.existsSync(path.join(taskDir, 'ios-fleet', n, '.op-args.json'))).toBe(false)
@@ -984,15 +985,47 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     expect(queueCalls()).toHaveLength(1)
   })
 
+  it('a join refused after an earlier try joined still names the place it holds', () => {
+    const q = fakeQueue()
+    const runDir = path.join(dir, 'run'); fs.mkdirSync(runDir)
+    const r = sh(`FLEET_LENT_QUEUE="${q}"; FLEET_LENT_LANE=b; fleet_keep_place run1 "${runDir}"
+      FAKE_QUEUE=nojoin fleet_keep_place run1 "${runDir}"; echo "place=$FLEET_PLACE"`)
+    expect(r.stdout.trim()).toBe('place=still queued as fleet-run1 from an earlier try (the queue now said: BAD name fleet-run1)')
+  })
+
+  it('the caller gives a place back with mac-share.sh\'s own words, which need no sent sources', () => {
+    const word = (f: string, v: string) => (fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith(`${v}='`)) ?? '').slice(v.length + 1)
+    const mine = word(SHARE, 'FLEET_LEAVE_SH')
+    expect(mine.length).toBeGreaterThan(20)
+    expect(word(SCRIPT, 'LEAVE_SH')).toBe(mine)
+    // The words alone, in a shell with nothing sourced, take the place back.
+    const q = fakeQueue()
+    const runDir = path.join(dir, 'run'); fs.mkdirSync(runDir)
+    fs.writeFileSync(path.join(runDir, 'queued'), `${q}\nb\nfleet-run1\n`)
+    const r = spawnSync('bash', ['-c', `D="${runDir}"; ${mine.slice(1, -1)}`], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: dir } })
+    expect(r.status, r.stderr).toBe(0)
+    expect(queueCalls()).toEqual(['b leave fleet-run1'])
+    expect(fs.existsSync(path.join(runDir, 'queued'))).toBe(false)
+  })
+
   it('the Mac half keeps its place before anything there can send it away busy, and keeps it only when busy', () => {
     // A source-order guard: every BUSY refusal (load, Simulator open, a deploy, a call, a hold, the
     // night, another run, the queue itself) comes after the join, so each try is one the queue sees.
     const src = fs.readFileSync(REMOTE, 'utf8').split('\n').filter((l) => !l.trim().startsWith('#'))
     const keep = src.findIndex((l) => l.includes('fleet_keep_place '))
     expect(keep).toBeGreaterThan(-1)
+    // From the join on, a stop runs place_gone (the later EXIT trap, finish, runs it too).
+    expect(src.slice(keep - 2, keep).map((l) => l.trim())).toEqual(['trap place_gone EXIT', "trap 'exit 143' HUP INT TERM"])
+    // A hold or the night is no turn to wait in line for: refused before the join, so a run kept
+    // queued through it never holds the lane's head (a review found it, 2026-12-04).
+    const noTurn = (l: string) => /on hold|runs nothing from 22:00/.test(l)
     const busy = src.map((l, i) => (/refuse 75 /.test(l) ? i : -1)).filter((i) => i >= 0)
-    expect(busy.length).toBeGreaterThan(5)
-    for (const i of busy) expect(i, src[i]).toBeGreaterThan(keep)
+    expect(busy.filter((i) => noTurn(src[i]))).toHaveLength(2)
+    for (const i of busy) {
+      if (noTurn(src[i])) expect(i, src[i]).toBeLessThan(keep)
+      else expect(i, src[i]).toBeGreaterThan(keep)
+    }
+    expect(busy.filter((i) => !noTurn(src[i])).length).toBeGreaterThan(4)
     expect(src.findIndex((l) => l.includes('fleet_take_lent '))).toBeGreaterThan(keep)
     // Only a busy refusal keeps it; every other end (a refusal, a finished or stopped run) gives it back.
     expect(src.find((l) => l.startsWith('refuse()'))).toContain('[ "$3" != busy ] || KEEP_PLACE=1; place_gone')

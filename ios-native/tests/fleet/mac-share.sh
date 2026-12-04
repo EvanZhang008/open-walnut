@@ -120,19 +120,20 @@ fleet_keep_place() {
   FLEET_PLACE=""
   [ -n "$FLEET_LENT_QUEUE" ] && [ -n "$FLEET_LENT_LANE" ] || return 0
   n=$(fleet_queue_name "$1")
-  out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" join "$n" 2>&1 </dev/null) || return 0
+  if ! out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" join "$n" 2>&1 </dev/null); then
+    # An earlier try's place stays queued (a join refused now removes nothing): still name it.
+    [ -f "$2/queued" ] && FLEET_PLACE="still queued as $n from an earlier try (the queue now said: $(printf '%s' "$out" | head -1))"
+    return 0
+  fi
   printf '%s\n%s\n%s\n' "$FLEET_LENT_QUEUE" "$FLEET_LENT_LANE" "$n" > "$2/queued"
   FLEET_PLACE=$(printf '%s' "$out" | head -1)
 }
 # fleet_leave_place <run dir>: take the run's name out of the queue it joined (fleet_keep_place),
-# for a run that gives up or ran on another Mac. Idempotent; nothing when it joined none.
-fleet_leave_place() {
-  local q l n
-  [ -f "$1/queued" ] || return 0
-  { read -r q; read -r l; read -r n; } < "$1/queued"
-  [ -n "$q" ] && [ -f "$q" ] && [ -n "$n" ] && SIM_LANE="$l" bash "$q" leave "$n" >/dev/null 2>&1 </dev/null
-  rm -f "$1/queued"
-}
+# for a run that gives up or ran on another Mac. Idempotent; nothing when it joined none. The
+# caller runs the same words without this file (FLEET_LEAVE_SH), so a place is given back even
+# when the sent sources are gone.
+FLEET_LEAVE_SH='f="$D/queued"; if [ -f "$f" ]; then { read -r q; read -r l; read -r n; } < "$f"; [ -n "$q" ] && [ -f "$q" ] && [ -n "$n" ] && SIM_LANE="$l" bash "$q" leave "$n" >/dev/null 2>&1 </dev/null; rm -f "$f"; fi'
+fleet_leave_place() { local D=$1 q l n f; eval "$FLEET_LEAVE_SH"; return 0; }
 
 fleet_take_lent() {
   local err rc=0

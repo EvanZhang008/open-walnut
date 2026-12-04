@@ -118,10 +118,27 @@ fleet_lent_lane "$HOME/.config/walnut/fleet.env" || refuse 64 "$FLEET_LENT_ERROR
 if [ -n "$AUDIO_WHY" ]; then
   refuse 64 "this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests" failed
 fi
-# A run that will ask the owner's queue for its lane keeps a place in that queue before anything
-# here can send it away, so every try until its turn is one the queue sees (mac-share.sh
-# fleet_keep_place); the caller takes the place back when the run gives up or runs elsewhere.
+# A Mac on hold starts no run, and one that keeps its nights quiet none from 22:00 to 08:00 Pacific
+# (2026-11-08, the user: a computer at home made sound at night): HOLD (its first line says why)
+# or NIGHT-QUIET beside its lent simulator queue, or ~/.config/walnut/hold and night-quiet.
+# FLEET_TEST_PACIFIC_HOUR stands for the clock in tests. Before the queue place below: a hold or the
+# night is no turn to wait in line for, and a run kept queued through it would hold the lane's head.
+HOLD_DIR=${FLEET_LENT_QUEUE:+$(dirname "$FLEET_LENT_QUEUE")}
+for hf in "$HOME/.config/walnut/hold" ${HOLD_DIR:+"$HOLD_DIR/HOLD"}; do
+  [ -f "$hf" ] && refuse 75 "BUSY: this Mac is on hold ($(head -1 "$hf" 2>/dev/null)); try another Mac" busy
+done
+if [ -f "$HOME/.config/walnut/night-quiet" ] || { [ -n "$HOLD_DIR" ] && [ -f "$HOLD_DIR/NIGHT-QUIET" ]; }; then
+  case ${FLEET_TEST_PACIFIC_HOUR:-$(TZ=America/Los_Angeles date +%H)} in
+    22|23|00|01|02|03|04|05|06|07) refuse 75 "BUSY: this Mac runs nothing from 22:00 to 08:00 Pacific; try another Mac or later" busy ;;
+  esac
+fi
+# A run that will ask the owner's queue for its lane keeps a place in that queue before the
+# checks that only make it wait (load, memory, a call, a deploy, another run), so every try until
+# its turn is one the queue sees (mac-share.sh fleet_keep_place); the caller takes the place back
+# when the run gives up or runs elsewhere. From the join on, a stop gives the place back too.
 if [ -z "$ASKED_UDID" ] && [ -n "$FLEET_LENT_LANE" ]; then
+  trap place_gone EXIT
+  trap 'exit 143' HUP INT TERM
   fleet_keep_place "$(basename "$RUN_DIR")" "$RUN_DIR"; PLACE=$FLEET_PLACE
   [ -z "$PLACE" ] || echo "remote-run: lane $FLEET_LENT_LANE of this Mac's simulator queue: $PLACE" >&2
 fi
@@ -146,19 +163,6 @@ DEPLOY=$(fleet_deploy_now)
 # Its person is on a call: a build and a booting simulator would compete with it.
 CALL=$(fleet_call_now)
 [ -z "$CALL" ] || refuse 75 "BUSY: a call is on this Mac ($CALL); try another Mac or later" busy
-# A Mac on hold starts no run, and one that keeps its nights quiet none from 22:00 to 08:00 Pacific
-# (2026-11-08, the user: a computer at home made sound at night): HOLD (its first line says why)
-# or NIGHT-QUIET beside its lent simulator queue, or ~/.config/walnut/hold and night-quiet.
-# FLEET_TEST_PACIFIC_HOUR stands for the clock in tests.
-HOLD_DIR=${FLEET_LENT_QUEUE:+$(dirname "$FLEET_LENT_QUEUE")}
-for hf in "$HOME/.config/walnut/hold" ${HOLD_DIR:+"$HOLD_DIR/HOLD"}; do
-  [ -f "$hf" ] && refuse 75 "BUSY: this Mac is on hold ($(head -1 "$hf" 2>/dev/null)); try another Mac" busy
-done
-if [ -f "$HOME/.config/walnut/night-quiet" ] || { [ -n "$HOLD_DIR" ] && [ -f "$HOLD_DIR/NIGHT-QUIET" ]; }; then
-  case ${FLEET_TEST_PACIFIC_HOUR:-$(TZ=America/Los_Angeles date +%H)} in
-    22|23|00|01|02|03|04|05|06|07) refuse 75 "BUSY: this Mac runs nothing from 22:00 to 08:00 Pacific; try another Mac or later" busy ;;
-  esac
-fi
 export SIM_TEST_AUDIO=${AUDIO_WHY:-}
 # The caller judged the run by what it does (scripts/lib/ios-run-audio.py). With no reason it is no
 # audio run, and the lent queue must not guess again from the words of the task.

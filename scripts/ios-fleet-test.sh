@@ -347,7 +347,8 @@ keep_places() {
   # A Mac the last round asked (its try is an ask) needs none now; the next look starts afresh.
   for h in $QUEUED_ON; do
     case "$ASKED_NOW" in *" $h "*) continue ;; esac
-    mac_sh "$h" "$(place_sh 'fleet_lent_lane "$HOME/.config/walnut/fleet.env" && fleet_keep_place "${D##*/}" "$D"')" || true
+    mac_sh "$h" "$(place_sh 'fleet_lent_lane "$HOME/.config/walnut/fleet.env" && fleet_keep_place "${D##*/}" "$D"')" 20000 \
+      || say "could not ask $h's simulator queue to keep this run's place; its next try asks again"
   done
   ASKED_NOW=" "
 }
@@ -370,13 +371,17 @@ wait_turn() {
 SENT=" "; DONE_ON=""
 # A command on Mac $1, in the foreground (a minute at most); its output is dropped.
 mac_sh() {
-  op host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "timeout_ms": 60000}))' "$1" "$2")" >/dev/null 2>&1
+  op host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "timeout_ms": int(sys.argv[3])}))' "$1" "$2" "${3:-60000}")" >/dev/null 2>&1
 }
-# The shell words that run mac-share.sh's $1 (fleet_leave_place, fleet_keep_place) on a Mac for
-# this run's folder there, from the sources sent to it.
+# The shell words that run mac-share.sh's $1 (fleet_keep_place) on a Mac for this run's folder
+# there, from the sources sent to it.
 place_sh() {
   printf 'D="$HOME/%s"; S="$D/src/ios-native/tests/fleet/mac-share.sh"; [ -f "$S" ] && . "$S" && %s' "$REMOTE_REL" "$1"
 }
+# mac-share.sh's FLEET_LEAVE_SH, word for word (a test holds them equal): it gives the place back
+# with no sent sources needed, so a folder whose sources are gone still leaves the queue.
+LEAVE_SH='f="$D/queued"; if [ -f "$f" ]; then { read -r q; read -r l; read -r n; } < "$f"; [ -n "$q" ] && [ -f "$q" ] && [ -n "$n" ] && SIM_LANE="$l" bash "$q" leave "$n" >/dev/null 2>&1 </dev/null; rm -f "$f"; fi'
+
 # The Macs whose lane queue keeps this run's place (remote-run.sh joined it there and said so in
 # its result's "place"): the place is asked for again while the run waits, and taken back when
 # the run gives up or runs elsewhere (2026-12-04: runs that never joined were refused "QUEUED:
@@ -386,7 +391,7 @@ leave() {
   local h
   for h in $SENT; do
     [ "$h" != "$DONE_ON" ] || continue
-    mac_sh "$h" "$(place_sh 'fleet_leave_place "$D"'); rm -rf \"\$HOME/$REMOTE_REL\"" || true
+    mac_sh "$h" "D=\"\$HOME/$REMOTE_REL\"; $LEAVE_SH; rm -rf \"\$D\"" || true
   done
   rm -f "$LOCAL/src.tgz" "$LOCAL/.op-args.json" "$LOCAL/.op-err" "$LOCAL/.read-err" "$LOCAL/.skips" "$LOCAL/.copy-err"
   rmdir "$LOCAL" 2>/dev/null || true
@@ -527,6 +532,7 @@ while IFS=$'\t' read -r H NOTE; do
   if [ "$STATE" = busy ]; then
     BUSY_NOW="$BUSY_NOW$H "; ASKED_NOW="$ASKED_NOW$H "
     PLACE=$(printf '%s' "$RES" | js 'print(d.get("place") or "")')
+    [ -n "$PLACE" ] || QUEUED_ON=${QUEUED_ON/ $H / }
     if [ -n "$PLACE" ]; then
       case "$QUEUED_ON" in *" $H "*) ;; *) QUEUED_ON="$QUEUED_ON$H " ;; esac
       say "$H is busy (see its BUSY line above); this run keeps its place in its simulator queue ($PLACE); trying the next Mac"
@@ -535,7 +541,7 @@ while IFS=$'\t' read -r H NOTE; do
     fi
     continue
   fi
-  RAN=1; DONE_ON=$H
+  RAN=1; DONE_ON=$H; QUEUED_ON=${QUEUED_ON/ $H / }
   VERSIONS=$(printf '%s' "$RES" | js 'print(" and ".join(x for x in (("Xcode " + d["xcode"]) if d.get("xcode") else "", d.get("runtime") or "") if x))')
   [ -z "$VERSIONS" ] || say "ran with $VERSIONS on $H"
   TIMES=$(printf '%s' "$RES" | js 'print("%s s there, %s to %s%s" % (d["secs"], d.get("startedAt", "?"), d.get("endedAt", "?"), (" (xcodebuild %s s)" % d["xcodeSecs"]) if "xcodeSecs" in d else "") if "secs" in d else "")')
