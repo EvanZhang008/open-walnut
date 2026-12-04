@@ -457,6 +457,8 @@ defineOp({
   // As long as the check may run (its limit, twice for the one retry after a dropped link), never
   // the 10 s default: a check with a 280 s limit could not be tested at all (2026-11-08).
   // A wait on an earlier run (testId) may wait for the longest one.
+  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
+  holdsToAnswerBy: true,
   timeoutMs: (args) => testCallTimeoutMs(args.testId ? TIME_LIMIT_MAX_S : args.timeoutSeconds),
   // A handler, not a plain binding: the route takes a nested { check } object,
   // while an agent should type the four fields flat.

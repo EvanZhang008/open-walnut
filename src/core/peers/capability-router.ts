@@ -41,6 +41,8 @@ export interface GatewayRelayMeta {
    * then is the call the job's for the start-mode ceiling (plugin-jobs/job-caller.ts).
    */
   pluginJob?: { plugin: string; job: string; vouched?: true };
+  /** When the host's caller stops waiting for this answer (this server's clock), from the relay's callerWaitsMs. */
+  callerWaitsUntil?: number;
 }
 
 export interface CapabilityRouterDeps {
@@ -528,6 +530,7 @@ callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { caller
 ...(meta.pluginJob ? { callerPluginId: meta.pluginJob.plugin, callerPluginJob: meta.pluginJob.job } : {}),
 ...(jobToken ? { callerJob: jobToken } : {}),
 ...(unproven ? { callerUnproven: true } : {}),
+...(meta.callerWaitsUntil !== undefined ? { callerWaitsUntil: meta.callerWaitsUntil } : {}),
   ...(forAgent ? { forAgent } : {}),
   ...(answerReader ? { answerReader } : {}),
 })).finally(() => releaseRelayJob(jobToken));

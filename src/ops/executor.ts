@@ -24,6 +24,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { TEST_RUN_HEADER, ambientTestRun, parseTestRunLabel } from '../core/test-run.js'
 import { CLIENT_HOLD_MAX_MS, ambientAnswerBy, answerByHeader } from '../lib/answer-by.js'
 import { readRetryMs, selfCallTimeoutMs } from './self-call-deadline.js'
+import { clampHold, holdCutNote } from './hold-clamp.js'
 import { CALLER_UNPROVEN_HEADER } from '../lib/caller-unproven.js'
 import { answerNotKeptOf } from '../lib/answer-not-kept.js'
 import { noteAnswerPlatform, withAnswerPlatform } from './answer-platform.js'
@@ -492,6 +493,11 @@ export interface ExecuteOpOptions {
    */
   callerUnproven?: boolean
   /**
+   * When the caller stops waiting for this call's answer (epoch ms; a relayed call: the host's
+   * daemon says how long its caller waits). A `wait_ms` past it is cut to it (hold-clamp.ts).
+   */
+  callerWaitsUntil?: number
+  /**
    * REQUIRED: who this call acts for (src/lib/caller-origin.ts). `__local__` only
    * for a caller on this Mac; a gateway call passes its host, a route passes the
    * request's origin. A missing value runs as the strictest class, and the origin
@@ -713,6 +719,8 @@ export async function executeOp(
   const fit = agentSurface && !full && !answersWhole(op, args) ? answerFit(op, agentSurface) : undefined
   // The op ids of the writes the run sends, kept with the call (op-calls.ts unansweredWrites).
   const sentWrites: string[] = []
+  // A wait its caller cannot see the end of, said so in the answer (hold-clamp.ts).
+  let holdNote: string | undefined
   const run = async (): Promise<OpOutcome> => {
     // A session's words for the user in another language than his setting are not sent
     // (reply-language-gate.ts): only an agent's own tool call (forAgent), never a program's fixed
@@ -746,7 +754,10 @@ export async function executeOp(
     }
     // Noted here too: an op that answers without a request of its own (a handler) reaches no logger.
     if (prov.mcpTool) noteMcpToolCall(explicitSid, prov.mcpTool)
-    const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, args, base, prov, fit, agentSurface))))
+    // Cut here, inside the once-run: the call id's copy is matched by the arguments as asked.
+    const hold = clampHold(op, args, options.callerWaitsUntil, Date.now())
+    holdNote = hold.cut ? holdCutNote(op, hold.cut) : undefined
+    const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, hold.args, base, prov, fit, agentSurface))))
     // A handler that caught a lost or refused-for-now self-call and answered ok (a bulk op's
     // failed row): a copy must run it again, and the ledger answers the rows that applied.
     if (outcome.ok) {
@@ -774,7 +785,7 @@ export async function executeOp(
   const moved = parsed.renamed ? renameNote(op.name, parsed.renamed) : undefined
   // A refusal after a key was read under its right name says so too, or the caller cannot tell what it was told about.
   if (!outcome.ok && moved) return { ...outcome, message: `${outcome.message} (${moved})` }
-  const notes = [...(moved ? [moved] : []), ...(parsed.capNote ? [parsed.capNote] : [])]
+  const notes = [...(moved ? [moved] : []), ...(parsed.capNote ? [parsed.capNote] : []), ...(holdNote && outcome.ok ? [holdNote] : [])]
   // Text a session hands on gets one line back when it names a draft in a temp dir (tmp-draft-path.ts)
   // or, for the user, an id with no link to open it (missing-links.ts).
   if (!human && !pluginId) notes.push(...await handedTextNotes(op.name, args, outcome, origin, explicitSid))

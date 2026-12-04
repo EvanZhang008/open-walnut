@@ -184,6 +184,13 @@ export interface WalnutOp {
    * A function reads the call's args (trigger_test waits as long as the check's own limit).
    */
   timeoutMs?: number | ((args: Record<string, unknown>) => number)
+  /**
+   * Its route ends a long wait at its caller's deadline (the self-call's x-walnut-answer-by,
+   * src/lib/answer-by.ts) and answers what it has, saying it still runs. The executor then leaves its
+   * `wait_ms` as asked (hold-clamp.ts cuts any other op's to what its caller still waits). Ratchet:
+   * tests/unit/ops/client-hold-cap.test.ts.
+   */
+  holdsToAnswerBy?: true
   tags: {
     /** Read-only ops are advertised in --readonly mode and never prompt. */
     readonly: boolean

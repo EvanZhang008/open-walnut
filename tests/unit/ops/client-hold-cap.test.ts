@@ -7,39 +7,55 @@
  * clock and the call was counted hub_timeout with "timed out after 660000ms". Through a host's
  * gateway the same read answers "keeps running" after about 10 s, because the gateway's deadline
  * is short. The cap makes every direct call do the same before the client's limit.
+ *
+ * The same for a call through a host's gateway, against its caller's own wait (the MCP server's 60 s):
+ * an op that may run past it ends its holds at its caller's deadline (WalnutOp.holdsToAnswerBy),
+ * takes a wait_ms the executor cuts (ops/hold-clamp.ts), or is work listed in WORK_BOUND.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { CLIENT_HOLD_MAX_MS, executeOp } from '../../../src/ops/executor.js'
-import { listOps } from '../../../src/ops/index.js'
+import { getOp, listOps } from '../../../src/ops/index.js'
+import type { WalnutOp } from '../../../src/ops/registry.js'
+import { cliWaitMs, mcpWaitMs } from '../../../src/providers/gateway-request.js'
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
 import { TIME_LIMIT_MAX_S } from '../../../src/core/cron/trigger-time-limit.js'
 
-/**
- * The ops whose own deadline is longer than the cap. Each one's route reads the caller's answer-by
- * and answers "still running, read again" before it (src/core/hosts/host-exec.ts budgetLeft,
- * src/web/routes/subagents-v1.ts waitFor, src/core/routines/trigger-test-run.ts). A new long op
- * joins this list only once its route does the same; otherwise its direct calls are cut at the
- * cap's deadline with nothing to read back.
- */
-const HOLDS_TO_ANSWER_BY = [
-  'host_exec', 'host_exec_pinned', 'host_exec_read', 'host_http', 'host_mcp_call',
-  'subagent_read', 'subagent_run', 'subagent_send', 'trigger_test',
-].sort()
+/** An op's longest own deadline (trigger_test's grows with the check's own limit). */
+function longestMs(op: WalnutOp): number {
+  const t = op.timeoutMs
+  return (typeof t === 'function' ? t({ timeoutSeconds: TIME_LIMIT_MAX_S, testId: 'x' }) : t) ?? 0
+}
 
 /**
- * Ops past the cap whose route does not wait for anything: it runs its work to its own bound, under
- * Bun's 360 s, and its deadline only covers a slow start. An MCP tool call is held to 300 s
- * (src/web/routes/mcp-servers.ts MAX_CALL_TIMEOUT_MS); a Bitwarden sync to bw's sync and export,
- * 120 s and 180 s (src/core/vault/sources/bitwarden/run.ts).
+ * Ops past the shortest client wait whose answer does not wait for anything: each runs its work to
+ * its own bound, and an answer that comes after its caller stopped waiting is read back with
+ * op_result (providers/lost-call-follow.ts). `cap`: past the cap too, so under Bun's 360 s.
  */
-const ENDS_ON_ITS_OWN = ['mcp_call', 'mcp_read', 'mcp_tools', 'password_sync_bitwarden'].sort()
+const WORK_BOUND: Record<string, { why: string; cap?: true }> = {
+  // An MCP tool call is held to 300 s (src/web/routes/mcp-servers.ts MAX_CALL_TIMEOUT_MS).
+  mcp_call: { why: 'the MCP server call itself, held to 300 s', cap: true },
+  mcp_read: { why: 'the MCP server read itself, held to 300 s', cap: true },
+  mcp_tools: { why: 'the MCP server list itself, held to 300 s', cap: true },
+  // bw's sync and export, 120 s and 180 s (src/core/vault/sources/bitwarden/run.ts).
+  password_sync_bitwarden: { why: 'a Bitwarden sync and export', cap: true },
+  // The user's rule (2026-11-06, task-v1.ts AGENT_START_ANSWER_MS): an agent's start answers once its session is up.
+  task_create: { why: 'a start answers once its session is up or failed, never left to come up unseen' },
+  task_start: { why: 'a start answers once its session is up or failed, never left to come up unseen' },
+  session_start: { why: 'task_start under its retired name' },
+  task_update_bulk: { why: 'up to 50 writes in one call' },
+  task_complete_bulk: { why: 'up to 50 writes in one call' },
+  team_stop: { why: 'stops every session of a team, one after another' },
+}
 
 /** Bun's fetch cuts a request at 360 s, Node's (undici) at 300 s without headers. */
 const CLIENT_LIMITS_MS = { bun: 360_000, node: 300_000 }
 
 afterEach(() => { vi.restoreAllMocks() })
+
+/** The shortest a session's call waits for its answer through its host's gateway (the MCP server's). */
+const SHORTEST_CLIENT_WAIT_MS = Math.min(mcpWaitMs({}), cliWaitMs({}))
 
 describe('the client hold cap', () => {
   it('stays inside every client runtime\'s own request limit, with room for the answer to come back', () => {
@@ -47,12 +63,27 @@ describe('the client hold cap', () => {
   })
 
   it('every op that may wait longer than the cap is one whose route answers at the caller\'s deadline', () => {
-    const long = listOps({ includeDeprecated: true }).filter((op) => {
-      const t = op.timeoutMs
-      const ms = typeof t === 'function' ? t({ timeoutSeconds: TIME_LIMIT_MAX_S, testId: 'x' }) : t
-      return (ms ?? 0) > CLIENT_HOLD_MAX_MS
-    }).map((op) => op.name).sort()
-    expect(long).toEqual([...HOLDS_TO_ANSWER_BY, ...ENDS_ON_ITS_OWN].sort())
+    const long = listOps({ includeDeprecated: true }).filter((op) => longestMs(op) > CLIENT_HOLD_MAX_MS)
+    const loose = long.filter((op) => !op.holdsToAnswerBy && !WORK_BOUND[op.name]?.cap).map((op) => op.name)
+    expect(loose).toEqual([])
+    expect(long.map((op) => op.name)).toEqual(expect.arrayContaining(['host_exec_read', 'subagent_run', 'trigger_test']))
+  })
+
+  /**
+   * 2026-12-04: a hold asked for past its caller's wait (task_move's wait_ms up to 180 s against the
+   * MCP server's 60 s) ended hub_timeout by construction. Each op that may wait past the shortest
+   * client wait either ends its holds at the caller's deadline (holdsToAnswerBy), takes a wait_ms the
+   * executor cuts to what its caller waits (ops/hold-clamp.ts), or is work listed above.
+   */
+  it('every op that may run past the shortest client wait answers inside it, or is work that is read back', () => {
+    expect(SHORTEST_CLIENT_WAIT_MS).toBe(60_000)
+    const loose = listOps({ includeDeprecated: true })
+      .filter((op) => longestMs(op) > SHORTEST_CLIENT_WAIT_MS && !op.holdsToAnswerBy && !op.input.wait_ms && !WORK_BOUND[op.name])
+      .map((op) => `${op.name} (${longestMs(op)} ms)`)
+    expect(loose).toEqual([])
+    // Listed work still is: a name gone from the registry or now short is taken off the list.
+    const stale = Object.keys(WORK_BOUND).filter((name) => { const op = getOp(name); return !op || longestMs(op) <= SHORTEST_CLIENT_WAIT_MS })
+    expect(stale).toEqual([])
   })
 })
 

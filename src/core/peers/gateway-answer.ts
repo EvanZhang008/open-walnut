@@ -219,7 +219,11 @@ export async function answerRelayedCall(call: RelayedCall, deps: RelayedCallDeps
     const { withAnswerBy } = await import('../../lib/answer-by.js');
     // What only a daemon writes (callerProof, triggerCaller), kept only from one that says it drops a forged one.
     const body = vouchedGatewayPayload(call.payload, (c) => deps.hasCapability(c));
-    const meta: GatewayRelayMeta = { ...(call.busyAgain ? { busyAgain: call.busyAgain } : {}), ...(call.pluginJob ? { pluginJob: call.pluginJob } : {}) };
+    const meta: GatewayRelayMeta = {
+      ...(call.busyAgain ? { busyAgain: call.busyAgain } : {}), ...(call.pluginJob ? { pluginJob: call.pluginJob } : {}),
+      // A wait_ms past the caller's own wait is cut to it (ops/hold-clamp.ts): any attempt of the relay takes the answer.
+      ...(call.callerWaitsMs !== undefined ? { callerWaitsUntil: deps.receivedAt + call.callerWaitsMs } : {}),
+    };
     const outcome = await withAnswerBy(deps.receivedAt + deps.deadlineMs, () => handleGatewayCapability(
       capability, callerSid, body, deps.hostKey, undefined, meta,
     // Fresh: this relay's own deadline, never one of a call still running in whose context the link was made.
