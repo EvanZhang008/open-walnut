@@ -249,19 +249,27 @@ dq_hold_set() {
   dq_log "the deploy's build is ready; it waits $1" >> "$q/runner.log" 2>/dev/null || true
 }
 dq_hold_clear() {
-  local q; q="$(dq_dir)"
+  local q since pid; q="$(dq_dir)"
   [[ -f "$q/holding" ]] || return 0
+  # Only this deploy's own (a deploy run by hand beside the runner's leaves the runner's note).
+  read -r since pid _ < "$q/holding" 2>/dev/null || true
+  [[ "${pid:-}" == "$$" ]] || return 0
   rm -f "$q/holding"
   dq_log "the deploy goes on" >> "$q/runner.log" 2>/dev/null || true
 }
 # "waits <reason> (since HH:MMZ)" while a live deploy waits ($1 = the queue dir); nothing otherwise
-# (no wait, or the deploy that wrote it has ended).
+# (no wait, or the deploy that wrote it has ended: its pid gone, or reused by another program after
+# a power loss left the file; DQ_HOLD_PROC is the command it must be, dev-prod.sh's in a deploy).
 dq_hold_note() {
   local q="${1:-$(dq_dir)}" since pid why
   [[ -f "$q/holding" ]] || return 0
   read -r since pid why < "$q/holding" 2>/dev/null || return 0
   [[ "$since" =~ ^[0-9]+$ && "$pid" =~ ^[0-9]+$ ]] || return 0
   kill -0 "$pid" 2>/dev/null || return 0
+  case "$(ps -o command= -p "$pid" 2>/dev/null || true)" in
+    *"${DQ_HOLD_PROC:-dev-prod}"*) ;;
+    *) return 0 ;;
+  esac
   printf 'waits %s (since %s)' "$why" "$(dq_utc "$since")"
 }
 
@@ -493,7 +501,7 @@ dq_runner() {
   cd "$SERVE_ROOT"
   dq_lock "$q" || return 0
   # A disk note a runner killed outright (SIGKILL, power loss) left behind is no reading of now.
-  rm -f "$q/disk"
+  rm -f "$q/disk" "$q/holding"
   trap 'dq_unlock "'"$q"'"' EXIT
   dq_log "runner $$ started (gap ${DQ_GAP}s)"
   local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" disk_since="" nogap web web_refused=""
