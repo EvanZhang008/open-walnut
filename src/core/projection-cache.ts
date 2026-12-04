@@ -33,7 +33,7 @@ import { PROJECTION_CACHE_DIR, TRANSCRIPT_CACHE_DIR, WALNUT_HOME } from '../cons
 import { writeJsonFile } from '../utils/fs.js';
 import { log } from '../logging/index.js';
 import { isFollower } from './server-role.js';
-import { accountDoorsGuarded, outwardDoorRefusal } from './leader/switch/doors.js';
+import { accountDoorsGuarded, onOutwardDoorsOpened, outwardDoorRefusal } from './leader/switch/doors.js';
 import * as ingest from './cloud-ingest.js';
 import {
   INGEST_LANE, SELF_HEAL_INTERVAL_MS, alreadyHeld, forgetDelivery, noteUnread, preparePush, rememberDelivery, unreadResting,
@@ -403,12 +403,15 @@ async function currentBridgeConnId(): Promise<string | null> {
  * currently-alive sessions from the LOCAL CACHE FILES (cheap — no session
  * registry / task store / SSH reads; the debounced exporters keep those files
  * fresh). Fire-and-forget pushes; a down bridge just means the next sweep
- * retries. Primary only, interval unref'd (never holds the process open).
+ * retries, and one more sweep runs each time the outward doors open (doors.ts).
+ * Primary only, interval unref'd (never holds the process open).
  */
 export function startProjectionCacheSelfHeal(): { stop: () => void } {
   const timer = setInterval(() => { void runProjectionSelfHealSweep(); }, SELF_HEAL_INTERVAL_MS);
   timer.unref?.();
-  return { stop: () => clearInterval(timer) };
+  // A push the closed door refused (this server not holding the write permission yet) goes when the doors open, not a sweep later.
+  const unwatchDoors = onOutwardDoorsOpened(() => { void runProjectionSelfHealSweep(); });
+  return { stop: () => { clearInterval(timer); unwatchDoors(); } };
 }
 
 /**

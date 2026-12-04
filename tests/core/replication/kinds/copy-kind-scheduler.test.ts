@@ -20,6 +20,7 @@ import { NOTHING_HELD, createRowSetFollower, serialChain, type HeldSource, type 
 import { HELD_RETRY_MS, confirmRetryMs, sha12 } from '../../../../src/core/replication/kind.js'
 import { _resetReplicaStatusForTesting, peekKindState } from '../../../../src/core/replication/replica-status.js'
 import { _resetReplicaTargetsForTesting, registerReplicaTarget } from '../../../../src/core/replication/replica-targets.js'
+import { notifyOutwardDoorsOpened } from '../../../../src/core/leader/switch/doors.js'
 
 interface Row { id: string; v: number }
 
@@ -129,6 +130,33 @@ describe('startCopyKindsSync', () => {
     expect(steps).toEqual(['host:devbox put:beta'])
     expect(followers.beta.store.get('b1')?.v).toBe(2)
     s.stop()
+  })
+
+  it('rounds the closed door refused go again when the doors open, not at the sweep (a leader that got the write permission after its first rounds)', async () => {
+    let open = false
+    const t = target('host:devbox', 'host')
+    const post = t.post
+    // The leader's door: every step is refused while it holds no write permission (permit/client.ts PermitNotHeld).
+    t.post = async (payload, opts) => {
+      if (!open) throw Object.assign(new Error('write permission not held for replica: no live permission'), { name: 'PermitNotHeld' })
+      return post(payload, opts)
+    }
+    const s = startCopyKindsSync(kinds, { targets: () => [t] })
+    await tick(COPY_FIRST_ROUND_MS + COPY_DEBOUNCE_MS + 10)
+    expect(steps).toEqual([])
+    expect(followers.alpha.store.size).toBe(0)
+    open = true
+    notifyOutwardDoorsOpened()
+    await tick(COPY_DEBOUNCE_MS + 10)
+    expect(steps.filter((x) => x.includes('put:'))).toEqual(['host:devbox put:alpha', 'host:devbox put:beta'])
+    expect([...followers.alpha.store.keys()].sort()).toEqual(['a1', 'a2'])
+    // A scheduler that stopped is not woken by a later opening.
+    s.stop()
+    steps = []
+    leader.beta = [{ id: 'b1', v: 3 }]
+    notifyOutwardDoorsOpened()
+    await tick(COPY_DEBOUNCE_MS + 10)
+    expect(steps).toEqual([])
   })
 
   it('a target that joins gets a round of every kind; the sweep asks by digest; stop clears every timer', async () => {

@@ -15,6 +15,7 @@
 
 import type { CloudReplicaReply } from '../cloud-ingest.js'
 import type { FollowerKind } from '../server-role.js'
+import { onOutwardDoorsOpened } from '../leader/switch/doors.js'
 import { forgetTarget } from './replica-status.js'
 
 export interface ReplicaTarget {
@@ -94,7 +95,23 @@ export function replicaTargetAvailable(id: string, opts: { restarted?: boolean }
 
 export function onReplicaTargetsChanged(cb: () => void): () => void {
   listeners.add(cb)
+  watchDoors()
   return () => { listeners.delete(cb) }
+}
+
+let doorsWatched = false
+/**
+ * A leader without the write permission sends its followers nothing: every round of every copy
+ * fails at the door, and a failed round is not sent again before the sweep (5 to 10 minutes). So
+ * the doors opening counts as every follower becoming reachable: each copy runs a round within
+ * its debounce. Without this a leader that got the permission a few seconds after its first
+ * rounds (a slow start, a lease that ran out under load) left its followers without its config
+ * for minutes, and a phone's read on the companion was answered as if the experiment were off.
+ */
+function watchDoors(): void {
+  if (doorsWatched) return
+  doorsWatched = true
+  onOutwardDoorsOpened(changed)
 }
 
 export function _resetReplicaTargetsForTesting(): void {

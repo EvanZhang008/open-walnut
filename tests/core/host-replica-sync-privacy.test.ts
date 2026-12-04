@@ -11,6 +11,7 @@ vi.mock('../../src/core/host-replica.js', () => ({ syncCompanionHostReplica: asy
 vi.mock('../../src/core/server-role.js', () => ({ isFollower: () => false }))
 
 import { startHostReplicaSync } from '../../src/core/host-replica-sync.js'
+import { notifyOutwardDoorsOpened } from '../../src/core/leader/switch/doors.js'
 
 describe('the host copies of notes and memory follow a privacy change', () => {
   beforeEach(() => {
@@ -31,5 +32,18 @@ describe('the host copies of notes and memory follow a privacy change', () => {
     expect(pushed.hosts).toBe(1)
     sync.stop()
     expect(unsubscribed).toBe(true)
+  })
+
+  it('the doors opening (this server got the write permission) pushes within the debounce, not at the sweep; stop unsubscribes', async () => {
+    const sync = startHostReplicaSync({ onPrivacyChange: () => () => {} })
+    await vi.advanceTimersByTimeAsync(1) // its doors listener is attached
+    notifyOutwardDoorsOpened()
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(pushed.hosts).toBe(1)
+    expect(pushed.companion).toBe(1)
+    sync.stop()
+    notifyOutwardDoorsOpened()
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(pushed.hosts).toBe(1)
   })
 })

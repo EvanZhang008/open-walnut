@@ -22,6 +22,7 @@ import {
   _resetDeviceReplicaForTesting, deviceListHash, deviceReplicaEntry, startDeviceReplicaSync, type DeviceReplicaEntry,
 } from '../../../src/core/replication/device-replica.js'
 import type { ReplicaTarget } from '../../../src/core/replication/replica-targets.js'
+import { notifyOutwardDoorsOpened } from '../../../src/core/leader/switch/doors.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 
 const sha = (t: string) => crypto.createHash('sha256').update(t, 'utf-8').digest('hex')
@@ -104,6 +105,32 @@ describe('a round on pairing (create and rotate)', () => {
       await new Promise((r) => setTimeout(r, 20))
     }
   }
+
+  it('a list the closed door refused goes when the doors open, not after the 2 minute rest of a failed round', async () => {
+    const sent: Array<{ devices: DeviceReplicaEntry[]; hash: string }> = []
+    const target = hostTarget(sent)
+    const post = target.post
+    let open = false
+    // The leader's door: nothing is sent while this server holds no write permission (permit/client.ts PermitNotHeld).
+    target.post = async (body, opts) => {
+      if (!open) throw Object.assign(new Error('write permission not held for replica: no live permission'), { name: 'PermitNotHeld' })
+      return post(body, opts)
+    }
+    const deps = { targets: () => [target], devices: async () => [PHONE] }
+    const sync = startDeviceReplicaSync(deps)
+    try {
+      // The listeners are wired after a dynamic import: let it land.
+      await new Promise((r) => setTimeout(r, 300))
+      const { syncDeviceReplica } = await import('../../../src/core/replication/device-replica.js')
+      expect((await syncDeviceReplica(deps)).map((r) => r.action)).toEqual(['failed'])
+      // The failed round rests the target: a round now sends nothing, even with the doors open.
+      open = true
+      expect((await syncDeviceReplica(deps)).map((r) => r.action)).toEqual(['skipped'])
+      notifyOutwardDoorsOpened()
+      await until(() => sent.length === 1, 1_500)
+      expect(sent[0].devices).toEqual([PHONE])
+    } finally { sync.stop() }
+  })
 
   it('a new device and a new QR each reach the host within a second, with the record id', async () => {
     expect(WALNUT_HOME).not.toBe(path.join(os.homedir(), '.open-walnut'))

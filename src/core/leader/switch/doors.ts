@@ -624,12 +624,26 @@ export function _forgetDoorsOpenedListenersForTesting(): void {
  */
 export const DEFERRED_DOOR_WORK_FILE = 'cache/leader-deferred-work.json'
 
+const everyListeners = new Set<() => void>()
+
+/**
+ * Run `fn` each time the doors open (every lead, and a lease that ran out and stood again): for
+ * work a closed door refused that nothing else brings back before its sweep, and that cannot
+ * tell which of its rounds was refused (the leader's copies to its followers,
+ * replication/replica-targets.ts). Work that knows it was held subscribes once instead
+ * (onceOutwardDoorsOpened). Returns the unsubscribe.
+ */
+export function onOutwardDoorsOpened(fn: () => void): () => void {
+  everyListeners.add(fn)
+  return () => { everyListeners.delete(fn) }
+}
+
 /** The permit runtime only. */
 export function notifyOutwardDoorsOpened(): void {
   const once = [...onceListeners.values()]
   onceListeners.clear()
   clearReplicaRetries()
-  for (const fn of once) {
+  for (const fn of [...once, ...everyListeners]) {
     try { fn() } catch { /* one listener never stops the others */ }
   }
 }

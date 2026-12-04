@@ -1897,7 +1897,11 @@ Only a Walnut with the experiment on **and** witnesses set up registers a checke
 **A refusal never loses the work and never repeats it**: a routine slot stays due and its
 catch-up runs it once; a trigger fire is not claimed or acked, so the daemon replays it; an
 approved mail stays `approved` and the reconcile sends it once the doors open; pushes are held
-on disk and one push says what waited; a lead wake waits for the doors to open in memory. A
+on disk and one push says what waited; a lead wake waits for the doors to open in memory. The
+leader's copies to its followers (tasks, the copy kinds, search, the device list, notes and
+memory) run a round each time the doors open (`doors.ts` `onOutwardDoorsOpened`, told to every
+copy through `replication/replica-targets.ts`): a round the door refused is otherwise not sent
+again before its sweep, 5 to 10 minutes later (`tests/core/replication/doors-open-resend-ratchet.test.ts`). A
 remote delete, a list rename, the old copy of a cross-source move ("[Moved]", completed) and an
 answered unsubscribe letter are held on disk instead, in `cache/leader-deferred-work.json`
 (`src/core/deferred-door-work.ts`, leader data: it moves with the home, so what the old leader
