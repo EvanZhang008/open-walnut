@@ -67,10 +67,11 @@ describe('every door of a card that asks him can read its stored card again and 
   it('the owed read tells the writer in the door\'s own words, and the clocks call it', () => {
     const owed = read('core/org/card-owed.ts')
     expect(owed).toMatch(/notWholeGap\(door, missing, full\)/)
-    expect(owed).toMatch(/sendMessageToSession\(/)
-    // The needs re-check's clock runs the pass, and reads a card before its re-check note; so does the letter re-check.
-    expect(read('core/sessions/needs-recheck.ts')).toMatch(/m\.runOwedReads\(\)/)
-    expect(read('core/sessions/needs-recheck.ts')).toMatch(/readOwedFirst\(choice \? 'choice' : 'report'/)
-    expect(read('core/sessions/letter-recheck.ts')).toMatch(/readOwed\('letter', l\.id, nowMs\)/)
+    // After the turn the writer runs (thread-audit-tell.ts sends its notes so).
+    expect(owed).toMatch(/sendMessageToSession\([\s\S]{0,600}?afterTurn: true/)
+    // The needs re-check's clock starts the pass and never waits on it.
+    expect(read('core/sessions/needs-recheck.ts')).toMatch(/void import\('\.\.\/org\/card-owed\.js'\)\.then\(\(m\) => m\.runOwedReads\(\)\)/)
+    // Neither re-check waits on a model call before its note (2026-12-04 review: one pass could outlast its tick).
+    for (const f of ['core/sessions/needs-recheck.ts', 'core/sessions/letter-recheck.ts']) expect(read(f), f).not.toMatch(/\breadOwed\w*\(/)
   })
 })

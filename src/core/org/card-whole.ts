@@ -251,12 +251,15 @@ export interface WholeJudgement {
  * background AI off). `handIn`: a door's read, named by its card (cardKey), whose MISSING counts
  * toward LET_THROUGH_AFTER (once per read, however many callers share it) and whose WHOLE ends the
  * card's row of refusals. `background`: a read no write waits on (card-owed.ts), with the
- * background budget instead of the door's cap. Never throws.
+ * background budget instead of the door's cap, shared only with other background reads. Never throws.
  */
 export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number; background?: boolean } = {}): Promise<WholeJudgement> {
   const sig = wholeSig(face, opts.rules);
   if (fresh(whole.get(sig), now)) { if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: false, ms: 0 }; }
-  const pending = inflight.get(sig);
+  // A background read (no cap) is shared only among background reads: a door never waits on one past
+  // its own cap, and its own read counts its refusals in a row (2026-12-04 review: a door waited 10 s).
+  const flight = opts.background ? `bg:${sig}` : sig;
+  const pending = inflight.get(flight);
   if (pending) return { ...(await pending), called: false, ms: 0 };
   const text = cardFaceText(face);
   if (!text.trim()) return { verdict: 'unknown', why: 'empty', sig, called: false, ms: 0 };
@@ -274,8 +277,8 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
     bounded(refused, opts.handIn, { count: prior.count + 1, at: now, reasons: [...prior.reasons, answer.missing].slice(-REASONS_KEPT) });
     return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, refusals: prior.count + 1 };
   })().catch((): WholeJudgement => ({ verdict: 'unknown', why: 'failed', sig, called: false, ms: 0 }));
-  inflight.set(sig, read);
-  try { return await read; } finally { if (inflight.get(sig) === read) inflight.delete(sig); }
+  inflight.set(flight, read);
+  try { return await read; } finally { if (inflight.get(flight) === read) inflight.delete(flight); }
 }
 
 /** Where each door's writer puts the content, and how its refusal opens. */
@@ -359,8 +362,8 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
     log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
   }
   if (j.verdict === 'missing') return { refusal: notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules) };
-  // The mark is for the card's words, whatever rules read them (ask-read-mark.ts).
-  if (j.verdict === 'whole') return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'whole' } };
+  // The mark is for the card's words; it says when the stricter rules read them (ask-read-mark.ts `full`).
+  if (j.verdict === 'whole') return { refusal: null, mark: { sig: wholeSig(face), at, verdict: 'whole', ...(rules ? { full: true as const } : {}) } };
   const why = j.why ?? 'unreadable';
   if (OWED.has(why)) {
     // A row a watch counts: the card went to him unread, and is owed a read (card-owed.ts).

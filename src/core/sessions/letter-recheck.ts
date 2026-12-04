@@ -58,11 +58,22 @@ export function letterRecheckDue(task: Pick<Task, 'letter_recheck'>, nowMs: numb
   return nowMs - Date.parse(last.at) >= NEEDS_RECHECK_MS;
 }
 
-/** One pass. Exported for tests. Returns the letters it settled and the tasks it woke. */
+let inPass = false;
+
+/**
+ * One pass. Exported for tests. Returns the letters it settled and the tasks it woke. A tick while
+ * the last pass still runs does nothing (needs-recheck.ts: a slow pass never sends a note twice).
+ */
 export async function runLetterRecheck(
   nowMs = Date.now(),
   opts: { notBefore?: number } = {},
 ): Promise<{ settled: string[]; woken: string[] }> {
+  if (inPass) return { settled: [], woken: [] };
+  inPass = true;
+  try { return await letterRecheckPass(nowMs, opts); } finally { inPass = false; }
+}
+
+async function letterRecheckPass(nowMs: number, opts: { notBefore?: number }): Promise<{ settled: string[]; woken: string[] }> {
   const out = { settled: [] as string[], woken: [] as string[] };
   try {
     const { listLetters, settleLettersWhere } = await import('../human-inbox/store.js');
@@ -135,11 +146,6 @@ export async function runLetterRecheck(
       const { pickDeliverySession } = await import('../routines/session-target.js');
       const target = pickDeliverySession(await getSessionsForTask(taskId).catch(() => []));
       if (!target) continue;
-      // A letter that went to him unread is read before the note (org/card-owed.ts); never on a copy (`notBefore`).
-      if (opts.notBefore === undefined) {
-        const { readOwed } = await import('../org/card-owed.js');
-        for (const l of letters) await readOwed('letter', l.id, nowMs).catch(() => 'unknown');
-      }
       const next: LetterRecheck = { at: new Date(nowMs).toISOString(), count: (task.letter_recheck?.count ?? 0) + 1, letters: letters.map((l) => l.id) };
       await updateTaskRaw(taskId, { letter_recheck: next }, { push: false, source: 'needs-recheck' }).catch(() => null);
       const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');

@@ -51,8 +51,17 @@ import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { logRouteError } from './route-error-log.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerSidOrOutside } from './changed-by.js'
+import { withoutReportBookkeeping } from '../../core/org/ask-read-mark.js'
 
 export const taskV1Router = Router()
+
+// A card's read mark (org/ask-read-mark.ts) is Walnut's own bookkeeping: no task a v1 answer here
+// carries has it on its ask.
+taskV1Router.use('/tasks', (_req: Request, res: Response, next: NextFunction) => {
+  const json = res.json.bind(res)
+  res.json = (b: unknown) => json(withoutReportBookkeeping(b))
+  next()
+})
 
 // Same frozen error shape as api-v1.ts.
 function sendError(res: Response, status: number, code: string, message: string, extra?: Record<string, unknown>): void {

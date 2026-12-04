@@ -128,8 +128,20 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let startedAt = 0;
 let ephemeral = false;
 
-/** One pass: wake each task due a re-check. Exported for tests. */
+let inPass = false;
+
+/**
+ * One pass: wake each task due a re-check. A tick while the last pass still runs does nothing: that
+ * pass stamps each task before its note, and a second one reading the tasks before the stamp would
+ * send the note twice. Exported for tests.
+ */
 export async function runNeedsRecheck(nowMs = Date.now()): Promise<string[]> {
+  if (inPass) return [];
+  inPass = true;
+  try { return await recheckPass(nowMs); } finally { inPass = false; }
+}
+
+async function recheckPass(nowMs: number): Promise<string[]> {
   const woken: string[] = [];
   try {
     const { listTasks, updateTaskRaw } = await import('../task-manager.js');
@@ -171,8 +183,6 @@ export async function runNeedsRecheck(nowMs = Date.now()): Promise<string[]> {
       const { pickDeliverySession } = await import('../routines/session-target.js');
       const target = pickDeliverySession(await getSessionsForTask(owner.id).catch(() => []));
       if (!target) continue;
-      // A card a call set that went to him unread is read before the note (org/card-owed.ts): its writer hears what it leaves out.
-      if (!ephemeral) await readOwedFirst(choice ? 'choice' : 'report', choice ? `${choice.board}/${choice.id}` : task.id, nowMs);
       const prev = task.needs_recheck;
       const decision = statusDecision(task.user_status)?.id;
       const next: NeedsRecheck = { at: new Date(nowMs).toISOString(), count: nextRecheckCount(prev, decision), ask, ...(decision ? { decision } : {}) };
@@ -198,11 +208,6 @@ export async function runNeedsRecheck(nowMs = Date.now()): Promise<string[]> {
     log.task.warn('needs-you re-check pass failed', { error: err instanceof Error ? err.message : String(err) });
   }
   return woken;
-}
-
-/** The owed read of one card (org/card-owed.ts), when the experiment reads cards; nothing otherwise. Never throws. */
-async function readOwedFirst(door: 'report' | 'choice', ref: string, nowMs: number): Promise<void> {
-  try { await (await import('../org/card-owed.js')).readOwed(door, ref, nowMs); } catch { /* the note goes as before */ }
 }
 
 let bootTimer: ReturnType<typeof setTimeout> | null = null;

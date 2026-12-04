@@ -47,12 +47,21 @@ import { relayControlAction, sendV1Error as sendError } from './v1-control-relay
 import { isImageAttachError } from './images.js'
 import { callerSidHeader, wordsCallerSid } from './changed-by.js'
 import { withCallerAnswerBy } from '../../lib/answer-by.js'
+import { withoutLetterBookkeeping } from '../../core/org/ask-read-mark.js'
 import {
   LETTER_HTML_MAX_BYTES, letterFieldMaxBytes,
   type AgentReplyInput, type NewLetter,
 } from '../../core/human-inbox/types.js'
 
 export const humanInboxV1Router = Router()
+
+// A card's read mark (org/ask-read-mark.ts) is Walnut's own bookkeeping: no letter a v1 answer carries
+// has it, whatever route or relay wrote the answer.
+humanInboxV1Router.use('/human-inbox', (_req: Request, res: Response, next: NextFunction) => {
+  const json = res.json.bind(res)
+  res.json = (b: unknown) => json(withoutLetterBookkeeping(b))
+  next()
+})
 
 /** Relay actions ignore sessionId; pass the same placeholder as notifications. */
 const SERVER_RELAY_SID = '__server__'

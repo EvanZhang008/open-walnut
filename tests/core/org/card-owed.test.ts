@@ -11,27 +11,30 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 import type { AskReadMark } from '../../../src/core/org/ask-read-mark.js'
 import type { OwedCard } from '../../../src/core/org/card-owed.js'
 
-/** One stand-in card per door, stored as a door's store would hold it. */
-const stored: Record<string, OwedCard & { ref: string }> = {}
+/** Stand-in cards, stored as a door's store would hold them; a pass lists each under its `door` (report by default). */
+const stored: Record<string, OwedCard & { ref: string; door?: string }> = {}
 const keeps: Array<{ ref: string; mark: AskReadMark }> = []
-const sends: Array<{ sid: string; text: string; source?: string }> = []
-const fakeDoor = {
+const sends: Array<{ sid: string; text: string; source?: string; afterTurn?: boolean }> = []
+const fakeDoor = (door: string) => ({
   card: async (ref: string) => stored[ref] ?? null,
-  standing: async () => Object.keys(stored),
+  standing: async () => Object.values(stored).filter((c) => (c.door ?? 'report') === door).map((c) => ({ ref: c.ref, sig: c.sig, mark: c.mark, writer: c.writer })),
   keep: async (ref: string, mark: AskReadMark) => { keeps.push({ ref, mark }); if (stored[ref] && stored[ref]!.sig === mark.sig) stored[ref] = { ...stored[ref]!, mark } },
-}
+})
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-owed-unit'))
-vi.mock('../../../src/core/org/card-owed-doors.js', () => ({ OWED_DOORS: { report: fakeDoor, thread: fakeDoor, letter: fakeDoor, choice: fakeDoor } }))
+vi.mock('../../../src/core/org/card-owed-doors.js', () => ({ OWED_DOORS: { report: fakeDoor('report'), thread: fakeDoor('thread'), letter: fakeDoor('letter'), choice: fakeDoor('choice') } }))
 vi.mock('../../../src/core/session-tracker.js', () => ({ getSessionsForTask: async (id: string) => (id === 'nosess' ? [] : [{ claudeSessionId: `s-${id}`, taskId: id }]) }))
 vi.mock('../../../src/core/routines/session-target.js', () => ({ pickDeliverySession: (rows: Array<{ claudeSessionId: string }>) => rows[0] ?? null }))
-vi.mock('../../../src/core/session-message-queue.js', () => ({ sendMessageToSession: async (sid: string, text: string, o: { source?: string }) => { sends.push({ sid, text, source: o.source }) } }))
+vi.mock('../../../src/core/session-message-queue.js', () => ({ sendMessageToSession: async (sid: string, text: string, o: { source?: string; afterTurn?: boolean }) => { sends.push({ sid, text, source: o.source, afterTurn: o.afterTurn }) } }))
+/** The writers' tasks as stored (a finished one is never told). */
+const tasks: Record<string, { id: string; phase: string }> = {}
+vi.mock('../../../src/core/task-manager.js', async (orig) => ({ ...(await orig() as object), getTask: async (id: string) => tasks[id] ?? null, listTasks: async () => Object.values(tasks) }))
 let follower = false
 vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => follower }))
 let stopped = false
 vi.mock('../../../src/lib/leader-clocks.js', () => ({ homeWritesStopped: () => stopped }))
 
-import { normalizeAskRead } from '../../../src/core/org/ask-read-mark.js'
-import { cardNotWholeRefusal, clearWholeVerdicts, LET_THROUGH_AFTER, notWholeRefusal, wholeSig, type CardFace } from '../../../src/core/org/card-whole.js'
+import { normalizeAskRead, OWED_TRIES_IN_A_ROW } from '../../../src/core/org/ask-read-mark.js'
+import { cardNotWholeRefusal, clearWholeVerdicts, LET_THROUGH_AFTER, notWholeRefusal, wholeSig, WHOLE_CAP_MS, type CardFace } from '../../../src/core/org/card-whole.js'
 import { afterDoorWrite, OWED_CALLS_PER_HOUR, OWED_PER_PASS, OWED_SOON_MS, owedNote, owedReadsSettled, owedSoonWaiting, readOwed, resetOwedReads, runOwedReads } from '../../../src/core/org/card-owed.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
@@ -50,6 +53,7 @@ let switchOn = true
 beforeEach(() => {
   switchOn = true; follower = false; stopped = false; calls = 0
   for (const k of Object.keys(stored)) delete stored[k]
+  for (const k of Object.keys(tasks)) delete tasks[k]
   keeps.length = 0; sends.length = 0
   setExperimentConfigReader(async () => ({ experimental: { threads_card_whole: switchOn } }))
   setAuditReadOverride('whole', async () => { calls++; return answer() })
@@ -113,6 +117,9 @@ describe('the mark as stored', () => {
     const at = '2026-12-04T10:00:00.000Z'
     expect(normalizeAskRead({ sig: 'abc', at, verdict: 'missing', missing: 'the three questions', told: true })).toEqual({ sig: 'abc', at, verdict: 'missing', missing: 'the three questions', told: true })
     expect(normalizeAskRead({ sig: 'abc', at, verdict: 'whole', missing: 'x', told: true })).toEqual({ sig: 'abc', at, verdict: 'whole' })
+    expect(normalizeAskRead({ sig: 'abc', at, verdict: 'whole', full: true, tries: 3 })).toEqual({ sig: 'abc', at, verdict: 'whole', full: true })
+    expect(normalizeAskRead({ sig: 'abc', at, verdict: 'unread', tries: 3, full: true })).toEqual({ sig: 'abc', at, verdict: 'unread', tries: 3 })
+    expect(normalizeAskRead({ sig: 'abc', at, verdict: 'unread', tries: -1 })).toEqual({ sig: 'abc', at, verdict: 'unread' })
     for (const bad of [null, 'whole', {}, { sig: 'abc', at, verdict: 'maybe' }, { sig: '', at, verdict: 'whole' }, { sig: 'abc', at: 'soon', verdict: 'whole' }, { sig: 'x'.repeat(65), at, verdict: 'whole' }]) expect(normalizeAskRead(bad)).toBeNull()
   })
 })
@@ -122,7 +129,8 @@ describe('the owed read', () => {
     stored.a = card('a')
     expect(await readOwed('report', 'a')).toBe('missing')
     expect(sends).toHaveLength(1)
-    expect(sends[0]).toMatchObject({ sid: 's-task-a', source: 'card-check' })
+    // After the turn that runs: never read inside the reply the writer is giving him.
+    expect(sends[0]).toMatchObject({ sid: 's-task-a', source: 'card-check', afterTurn: true })
     expect(sends[0]!.text).toContain('from="Walnut: card check"')
     expect(sends[0]!.text).toContain(owedNote('report', stored.a!, 'the three questions', false))
     expect(owedNote('report', stored.a!, 'the three questions', false)).toContain('the card refers to the three questions, which is not written on it. He sees only this card (its task\'s title, the ask, ask_more and the buttons)')
@@ -137,14 +145,14 @@ describe('the owed read', () => {
     expect(sends).toHaveLength(2)
   })
 
-  it('WHOLE: kept, nothing told; no answer: nothing kept, read again later', async () => {
+  it('WHOLE: kept, nothing told; no answer: kept as one try, read again later', async () => {
     stored.a = card('a')
     answer = async () => { throw new Error('the read timed out') }
     expect(await readOwed('thread', 'a')).toBe('unknown')
-    expect(keeps).toEqual([])
+    expect(keeps).toEqual([{ ref: 'a', mark: expect.objectContaining({ sig: stored.a!.sig, verdict: 'unread', tries: 1 }) }])
     answer = async () => 'WHOLE'
     expect(await readOwed('thread', 'a')).toBe('whole')
-    expect(keeps[0]!.mark).toMatchObject({ verdict: 'whole' })
+    expect(keeps[1]!.mark).toMatchObject({ verdict: 'whole' })
     expect(sends).toEqual([])
   })
 
@@ -236,3 +244,119 @@ describe('bounded', () => {
     expect(owedSoonWaiting()).toEqual([])
   })
 })
+
+const HOUR = 3_600_000
+const passOf = (now: number) => runOwedReads(now, { tasks: Object.values(tasks) as never })
+
+describe('review round 1 (2026-12-04): each case failed before its fix', () => {
+  it('R1: a door read never waits on a background read of the same words; it makes its own capped read and counts its refusal', async () => {
+    let release: ((s: string) => void) | undefined
+    setAuditReadOverride('whole', () => { calls++; return calls === 1 ? new Promise<string>((r) => { release = r }) : Promise.resolve('MISSING: the three questions') })
+    stored.a = card('a')
+    const owed = readOwed('report', 'a')
+    await vi.waitFor(() => expect(release).toBeDefined())
+    const door = await Promise.race([cardNotWholeRefusal(face(), 'report', 'task-a', 'task-a'), new Promise<'waited'>((r) => { setTimeout(() => r('waited'), WHOLE_CAP_MS / 4) })])
+    expect(door).not.toBe('waited')
+    expect(door).toMatchObject({ refusal: notWholeRefusal('report', 'the three questions', 1) })
+    expect(calls).toBe(2)
+    release!('WHOLE')
+    expect(await owed).toBe('whole')
+  })
+
+  it('R2: a card that stopped asking during the call is told nothing and keeps nothing', async () => {
+    stored.a = card('a')
+    setAuditReadOverride('whole', async () => { calls++; delete stored.a; return 'MISSING: the three questions' })
+    expect(await readOwed('report', 'a')).toBe('gone')
+    expect(sends).toEqual([])
+    expect(keeps).toEqual([])
+  })
+
+  it('rewritten during the call: the old words\' verdict is not told; the new words get their own read', async () => {
+    stored.a = card('a')
+    setAuditReadOverride('whole', async () => { calls++; if (calls === 1) stored.a = card('a', { face: face(`${POINTING} Reworded.`) }); return 'MISSING: the three questions' })
+    expect(await readOwed('report', 'a')).toBe('gone')
+    expect(sends).toEqual([])
+    expect(keeps).toEqual([])
+    expect(await readOwed('report', 'a')).toBe('missing')
+    expect(calls).toBe(2)
+    expect(sends).toHaveLength(1)
+  })
+
+  it('told by the other reader during the call (the thread check): not told twice', async () => {
+    stored.a = card('a', { door: 'thread' })
+    setAuditReadOverride('whole', async () => { calls++; stored.a = { ...stored.a!, mark: { sig: stored.a!.sig, at: new Date().toISOString(), verdict: 'missing', missing: 'the three questions', told: true } }; return 'MISSING: the three questions' })
+    expect(await readOwed('thread', 'a')).toBe('gone')
+    expect(sends).toEqual([])
+  })
+
+  it(`R3: a model that never answers: each card tried ${OWED_TRIES_IN_A_ROW} times in a row, then once a day, a restart forgetting nothing; no card waits behind the others`, async () => {
+    const seen: string[] = []
+    setAuditReadOverride('whole', async (input) => { calls++; seen.push(/stuck card \d|late card/.exec(input)?.[0] ?? '?'); throw new Error('the read timed out') })
+    // The last in the list's order is the one a pass that always starts at the top would leave out.
+    stored.late = card('late', { face: face('late card') })
+    for (let i = 0; i < 4; i++) stored[`stuck-${i}`] = card(`stuck-${i}`, { face: face(`stuck card ${i}`) })
+    const start = Date.parse('2026-12-04T00:00:00Z')
+    let t = start
+    const runUntil = async (until: number) => { while (t < until) { await passOf(t); t += 10 * 60_000 } }
+    await runUntil(start + 2 * HOUR)
+    // Every card read in the first two passes: each pass starts after the card the last one ended on.
+    expect(new Set(seen.slice(0, 2 * OWED_PER_PASS))).toEqual(new Set(['late card', 'stuck card 0', 'stuck card 1', 'stuck card 2', 'stuck card 3']))
+    // 12 passes in 2 hours: 5 cards x OWED_TRIES_IN_A_ROW calls, not 4 a pass.
+    expect(calls).toBe(5 * OWED_TRIES_IN_A_ROW)
+    expect(stored['stuck-3']!.mark).toMatchObject({ verdict: 'unread', tries: OWED_TRIES_IN_A_ROW })
+    resetOwedReads()
+    await runUntil(start + 24 * HOUR)
+    expect(calls).toBe(5 * OWED_TRIES_IN_A_ROW)
+    // A day after its last try, one more each.
+    await runUntil(start + 26 * HOUR)
+    expect(calls).toBe(5 * OWED_TRIES_IN_A_ROW + 5)
+  }, 30_000)
+
+  it('cards judged for their words take no place in the list: past 60 marked cards, the next one is read', async () => {
+    answer = async () => 'WHOLE'
+    const at = new Date().toISOString()
+    for (let i = 0; i <= 60; i++) {
+      const c = card(`c${String(i).padStart(2, '0')}`, { face: face(`${POINTING} ${i}.`) })
+      stored[c.ref] = i < 60 ? { ...c, mark: { sig: c.sig, at, verdict: 'whole' } } : c
+    }
+    expect(await passOf(Date.now())).toBe(1)
+    expect(calls).toBe(1)
+    expect(stored.c60!.mark).toMatchObject({ verdict: 'whole' })
+  })
+
+  it('a pass started while one runs does nothing', async () => {
+    let release: ((s: string) => void) | undefined
+    setAuditReadOverride('whole', () => { calls++; return new Promise<string>((r) => { release = r }) })
+    stored.a = card('a')
+    const first = passOf(Date.now())
+    await vi.waitFor(() => expect(release).toBeDefined())
+    expect(await passOf(Date.now())).toBe(0)
+    release!('WHOLE')
+    expect(await first).toBe(1)
+    expect(calls).toBe(1)
+  })
+
+  it('a finished writer is never woken; told only if it reopens while the card still asks, with no second call', async () => {
+    tasks['task-b'] = { id: 'task-b', phase: 'COMPLETE' }
+    stored.b = card('b', { writer: 'task-b' })
+    expect(await readOwed('report', 'b')).toBe('missing')
+    expect(sends).toEqual([])
+    expect(stored.b!.mark).toMatchObject({ verdict: 'missing', missing: 'the three questions' })
+    expect(stored.b!.mark!.told).toBeUndefined()
+    // While it is finished, a pass tells and calls nothing.
+    await passOf(Date.now())
+    expect(sends).toEqual([])
+    // Reopened for another reason, its card no longer asking: nothing.
+    tasks['task-b'] = { id: 'task-b', phase: 'IN_PROGRESS' }
+    const kept = stored.b!
+    delete stored.b
+    await passOf(Date.now())
+    expect(sends).toEqual([])
+    // Reopened while the card still asks: told once.
+    stored.b = kept
+    await passOf(Date.now())
+    expect(sends.map((x) => x.sid)).toEqual(['s-task-b'])
+    expect(calls).toBe(1)
+  })
+})
+

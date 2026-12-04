@@ -4,8 +4,11 @@
  * model gave no answer, may refer to content that is not on it. Each open card of the node's own in
  * needs is judged by the same function, its verdict kept by the card's signature in the node's
  * record (`NodeAudit.whole`), so an unchanged card costs no second call; at most WHOLE_PER_PASS
- * calls a pass, the rest wait for the next. The node is told with the call that rewrites the card;
- * the check never rewrites it itself. Only while the experiment threads_card_whole is on.
+ * calls a pass, the rest wait for the next. The card's own mark (`OrgThread.askRead`, card-owed.ts)
+ * counts as this read's: one verdict and one telling per card version, whichever reader comes first
+ * (the owed read takes this record's verdict and told the same way: card-owed-doors.ts threadMark).
+ * The node is told with the call that rewrites the card; the check never rewrites it itself. Only
+ * while the experiment threads_card_whole is on.
  */
 import type { OrgThread } from './threads-model.js';
 import { snoozedNow } from './thread-view.js';
@@ -48,8 +51,14 @@ export async function wholeFindings(own: readonly OrgThread[], taskId: string, k
     // The plain face, no extras: the audit judges with the plain rules, which do not name them.
     const face = threadFace(t);
     const sig = wholeSig(face);
+    // The card's own mark (ask-read-mark.ts: its door's read, or the owed read of card-owed.ts), one per
+    // card version for both readers: told there, it is neither called nor told again here.
+    const own = t.askRead?.sig === sig ? t.askRead : undefined;
+    if (own?.verdict === 'missing' && own.told) { unjudged.add(`offcard:${t.id}`); continue; }
     const had = kept?.[t.id]?.sig === sig ? kept[t.id] : undefined;
     let mark = had && now - Date.parse(had.at) < TELL_AGAIN_MS ? had : undefined;
+    // Its WHOLE (under either rules: the stricter ones pass less) or its plain MISSING is this read's verdict too: no second call.
+    if (!mark && own && (own.verdict === 'whole' || (own.verdict === 'missing' && !own.full))) mark = { sig, at: own.at, ...(own.missing ? { missing: own.missing } : {}) };
     if (!mark && calls < WHOLE_PER_PASS && mayCall()) {
       const j = await judgeCardWhole(face, taskId, now).catch(() => null);
       if (j?.called) { calls++; ms += j.ms; }

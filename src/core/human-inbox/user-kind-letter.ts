@@ -15,7 +15,8 @@ import { log } from '../../logging/index.js';
 import { userKindLead, userKindVerdict } from '../org/user-kind.js';
 import { LetterError } from './store.js';
 import type { LetterAction, LetterSender, NewLetter } from './types.js';
-import type { CardFace, DoorRead } from '../org/card-whole.js';
+import { htmlText, type CardFace, type DoorRead } from '../org/card-whole.js';
+import { derivePreview, truncatePreview } from './preview.js';
 
 type LetterInput = Omit<NewLetter, 'sender'>;
 
@@ -29,9 +30,38 @@ export function withoutUserKind(input: LetterInput): LetterInput {
   return rest;
 }
 
-/** A decision letter's card as he reads it: its subject, its preview, its body and its buttons. The one builder, the door's and the later read's (org/card-owed.ts). Pure. */
-export function letterFace(l: { subject?: string; text?: string; body: string; actions?: readonly LetterAction[] }): CardFace {
-  return { title: l.subject, question: l.text, summary: l.body, buttons: choiceShapes(l.actions as LetterAction[] | undefined) };
+/** The parts of a decision letter its card shows, as the store keeps them (store.ts sendLetter): the door builds them before the write. */
+export interface LetterCardParts { subject: string; textPreview: string; bodyFormat: 'markdown' | 'html'; body: string; actions?: readonly LetterAction[] }
+
+/** The kind's lead line this door puts first in the body (admitUserKindLetter), taken off: Walnut's words, not the card's. Pure. */
+function withoutKindLead(body: string, format: LetterCardParts['bodyFormat']): string {
+  return format === 'html' ? body.replace(/^<p><em>[^<>]{0,2000}<\/em><\/p>\n/, '') : body.replace(/^_[^\n]{0,2000}_\n\n/, '');
+}
+
+/**
+ * A decision letter's card as he reads it: its subject, the preview row when the sender wrote one
+ * (a preview drawn from the body is the body's own words), its body without the kind's lead, and its
+ * buttons. The one builder, over the parts as stored: the door's read and the later read
+ * (org/card-owed.ts) read the same face. Pure.
+ */
+export function letterFace(l: LetterCardParts): CardFace {
+  const drawn = derivePreview(l.bodyFormat === 'html' ? { html: l.body } : { markdown: l.body });
+  const body = withoutKindLead(l.body, l.bodyFormat);
+  return {
+    title: l.subject, ...(l.textPreview && l.textPreview !== drawn ? { question: l.textPreview } : {}),
+    summary: l.bodyFormat === 'html' ? htmlText(body) : body, buttons: choiceShapes(l.actions as LetterAction[] | undefined),
+  };
+}
+
+/** The letter's parts as the store will keep them (subject cut, preview drawn as it draws it). Pure. */
+function storedParts(input: LetterInput): LetterCardParts {
+  const bodyFormat = typeof input.markdown === 'string' ? 'markdown' as const : 'html' as const;
+  const body = (bodyFormat === 'markdown' ? input.markdown : input.html) ?? '';
+  return {
+    subject: truncatePreview((input.subject ?? '').trim(), 200), bodyFormat, body,
+    textPreview: derivePreview({ text: input.text, ...(bodyFormat === 'html' ? { html: body } : { markdown: body }) }),
+    ...(input.actions ? { actions: input.actions } : {}),
+  };
 }
 
 /** A letter its door reads (admitUserKindLetter): a decision letter a task's own session sent, not a plugin's. Pure. */
@@ -63,20 +93,23 @@ export async function admitUserKindLetter(input: LetterInput, sender: LetterSend
     log.notif.info('human-inbox: decision letter refused, no user kind named', { senderTaskId: sender.taskId });
     throw new LetterError(verdict.message, 'user_kind', 409);
   }
-  // What the letter refers to is on it (org/card-whole.ts): its subject, body and buttons are all he reads.
-  const { cardNotWholeRefusal, htmlText } = await import('../org/card-whole.js');
-  const body = typeof input.markdown === 'string' ? input.markdown : typeof input.html === 'string' ? htmlText(input.html) : '';
-  const read = await cardNotWholeRefusal(letterFace({ subject: input.subject, text: input.text, body, actions: input.actions }), 'letter', sender.taskId!, sender.taskId!);
+  const { walnutLetterLanguage } = await import('./walnut-letters/languages.js');
+  const led = withKindLead(rest, userKindLead(verdict, await walnutLetterLanguage()));
+  // What the letter refers to is on it (org/card-whole.ts): its subject, body and buttons are all he
+  // reads, read as the store will keep them (the later read rebuilds the same face from the record).
+  const { cardNotWholeRefusal } = await import('../org/card-whole.js');
+  const read = await cardNotWholeRefusal(letterFace(storedParts(led)), 'letter', sender.taskId!, sender.taskId!);
   if (read.refusal) throw new LetterError(read.refusal, 'not_on_card', 409);
   log.notif.info('human-inbox: decision letter from a node', { senderTaskId: sender.taskId, kind: verdict.kind, why: verdict.why });
-  const { walnutLetterLanguage } = await import('./walnut-letters/languages.js');
-  const lead = userKindLead(verdict, await walnutLetterLanguage());
   // The letter's words never change once sent: its read is for the letter (org/card-owed.ts LETTER_SIG).
-  const kept = read.mark ? { ...rest, askRead: { ...read.mark, sig: LETTER_SIG } } : rest;
-  if (typeof kept.markdown === 'string') return { input: { ...kept, markdown: `_${lead.replace(/([_*\\])/g, '\\$1')}_\n\n${kept.markdown}` }, read };
-  if (typeof kept.html === 'string') return { input: { ...kept, html: `<p><em>${escapeHtml(lead)}</em></p>\n${kept.html}` }, read };
-  const preview = typeof kept.text === 'string' && kept.text.trim() ? `${lead}. ${kept.text}` : lead;
-  return { input: { ...kept, text: preview }, read };
+  return { input: read.mark ? { ...led, askRead: { ...read.mark, sig: LETTER_SIG } } : led, read };
+}
+
+/** The letter with the kind's lead first in its body (or its preview, with no body). Pure. */
+function withKindLead(input: LetterInput, lead: string): LetterInput {
+  if (typeof input.markdown === 'string') return { ...input, markdown: `_${lead.replace(/([_*\\])/g, '\\$1')}_\n\n${input.markdown}` };
+  if (typeof input.html === 'string') return { ...input, html: `<p><em>${escapeHtml(lead)}</em></p>\n${input.html}` };
+  return { ...input, text: typeof input.text === 'string' && input.text.trim() ? `${lead}. ${input.text}` : lead };
 }
 
 /** A letter's card signature: its words never change once sent, so a read holds for the letter. */

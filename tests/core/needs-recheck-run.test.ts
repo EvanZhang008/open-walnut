@@ -21,8 +21,10 @@ vi.mock('../../src/core/task-manager.js', () => ({
 vi.mock('../../src/core/task-wait-until.js', () => ({
   WAIT_UNTIL_SEND_SOURCE: 'wait-until',
 }))
+/** A slow session lookup, held until a test lets it go (null: answers at once). */
+let held: Promise<void> | null = null
 vi.mock('../../src/core/session-tracker.js', () => ({
-  getSessionsForTask: async (id: string) => (id === 'nosess' ? [] : [{ claudeSessionId: `s-${id}`, taskId: id, process_status: 'stopped' } as SessionRecord]),
+  getSessionsForTask: async (id: string) => { if (held) await held; return id === 'nosess' ? [] : [{ claudeSessionId: `s-${id}`, taskId: id, process_status: 'stopped' } as SessionRecord] },
 }))
 vi.mock('../../src/core/routines/session-target.js', () => ({
   pickDeliverySession: (rows: SessionRecord[]) => rows[0] ?? null,
@@ -50,6 +52,19 @@ beforeEach(() => {
 })
 
 describe('a re-check pass', () => {
+  it('a tick while the last pass still runs does nothing: one note, never two (2026-12-04 review: a slow pass overlapped)', async () => {
+    let release!: () => void
+    held = new Promise<void>((r) => { release = r })
+    const first = runNeedsRecheck(NOW)
+    // The second tick comes while the first waits before its stamp.
+    const second = runNeedsRecheck(NOW + 1_000)
+    release()
+    held = null
+    expect(await second).toEqual([])
+    expect(await first).toEqual(['old'])
+    expect(sends).toHaveLength(1)
+  })
+
   it('wakes only the stale ask with a session, recorded before the send', async () => {
     expect(await runNeedsRecheck(NOW)).toEqual(['old'])
     expect(writes).toEqual([{ id: 'old', patch: { needs_recheck: { at: new Date(NOW).toISOString(), count: 1, ask: 'Sign in on the Mac' } } }])
