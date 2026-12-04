@@ -21,10 +21,10 @@ beforeEach(() => {
   for (const level of ['error', 'warn', 'info'] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push({ level, text: String(args[0]) }) })
   }
-  resetComingBackRepeatsForTest()
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+/** A fresh client, with a fresh repeat memory of its own (the module graph is reset). */
 async function client() {
   vi.resetModules()
   return import('../../web/src/api/client')
@@ -69,9 +69,14 @@ describe('a coming-back 503 polled through one outage', () => {
 })
 
 describe('the repeat memory', () => {
+  beforeEach(() => resetComingBackRepeatsForTest())
+
   it('folds ids and the query, so each session is the same route', () => {
     expect(comingBackRoute('get', `${A}?absent=null`)).toBe('GET /api/usage/sessions/:id')
     expect(comingBackRoute('GET', '/api/notes-v2/list')).toBe('GET /api/notes-v2/list')
+    // The server's rule: a Walnut task id and a percent-encoded path are ids too.
+    expect(comingBackRoute('GET', '/api/tasks/mxabcdef-abcd/history')).toBe('GET /api/tasks/:id/history')
+    expect(comingBackRoute('GET', '/api/files/Projects%2Fplan.md')).toBe('GET /api/files/:id')
   })
 
   it('forgets after an hour, and per code', () => {

@@ -14,6 +14,8 @@
  * Guard: tests/web/coming-back-repeats.test.ts.
  */
 
+import { normalizeRoutePath } from '../../../src/core/notifications/route-condition'
+
 /** A repeat counts within this long of the last such answer. */
 const KEEP_MS = 60 * 60_000
 /** Routes remembered at most (the oldest go first). */
@@ -22,17 +24,9 @@ const MAX = 200
 /** route -> code -> time of its last coming-back answer */
 const seen = new Map<string, Map<string, number>>()
 
-/** A path segment that is an id, not part of the route (the server's rule: route-condition.ts). */
-const ID_SEGMENT = /^(?=(?:.*\d){2}).{8,}$|^\d+$/
-
-/** `METHOD /path/:id/...`: the query dropped and every id segment folded. */
+/** `METHOD /path/:id/...`: the query dropped and every id segment folded, by the server's own rule. */
 export function comingBackRoute(method: string, path: string): string {
-  const bare = path.split('#')[0]!.split('?')[0]!
-  return `${method.toUpperCase()} ${bare.split('/').map((seg) => (ID_SEGMENT.test(safeDecode(seg)) ? ':id' : seg)).join('/')}`
-}
-
-function safeDecode(seg: string): string {
-  try { return decodeURIComponent(seg) } catch { return seg }
+  return `${method.toUpperCase()} ${normalizeRoutePath(path)}`
 }
 
 /** Note a coming-back answer with `code`; true when the same route already had one within the hour. */
