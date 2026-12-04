@@ -116,8 +116,8 @@ const BY_NAME = 'a person named by name (he knows the people he works with)';
  * A card that asks him: a name places a person and a link places a side fact (2026-12-04: a card that asked him
  * to pick a reviewer was refused twice, for "who" a colleague named by name is, and for what the other one's two
  * linked pending reviews were about). The answered rules already said both (BY_NAME, "a path or link to evidence").
- * Measured on the private replay, 20 to 40 runs a card: asks that should go through read so 70% of runs before and
- * 85% after (the cards refused for "who <name> is" went from 7, 11 and 24 of 40 to 16, 25 and 40); asks that should be
+ * Measured on the private replay, 20 to 40 runs a card: asks that should go through read so 65% of runs before and
+ * 82% after (the cards refused for "who <name> is" went from 7, 11 and 24 of 40 to 16, 25 and 40); asks that should be
  * refused 86% and 85%, leaving out the one card refused only for a colleague's name, which now goes through.
  */
 const PLACED = `${BY_NAME}; a side fact given by a link he can open, an id beside its link included: the link places it, and no account of its content is owed unless he decides on it`;
