@@ -833,7 +833,10 @@ struct OrgThreadCard: View {
     private var t: OrgThread { thread }
     private var closed: Bool { t.closed != nil }
     private var watched: Bool { OrgThreadModel.watchedNow(t) }
-    private var known: Bool { OrgThreadModel.isKnown(t) }
+    private var known: Bool { OrgThreadModel.isKnown(t) && !replyAfterAck }
+    /// He acknowledged it and a reply came since that he has not read: the server lists it for him
+    /// (`group` "read"), and it draws that reply, not the Acknowledged lines.
+    private var replyAfterAck: Bool { OrgThreadModel.isKnown(t) && OrgThreadModel.group(t, inView: inView, now: now) == .read }
     /// "The reply is the card" is in force (experiment threads_reply_is_card): the card draws each answer whole.
     private var replyIsCard: Bool { OrgThreadEntries.inForce(ServerClientSettings.shared.isOn) }
     /// With it on and the card open: its unread answers each with its own key, and the questions still waiting.
@@ -918,7 +921,7 @@ struct OrgThreadCard: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if let line = OrgThreadModel.ackCardLine(t) {
+            if !replyAfterAck, let line = OrgThreadModel.ackCardLine(t) {
                 // His Acknowledge: the AI is deciding, or where it went and why.
                 Text(line)
                     .font(.footnote)
@@ -1168,7 +1171,10 @@ struct OrgThreadCard: View {
     /// The group's dot, as the web's GROUP_DOT (thread-badge.ts): only Needs you asks for him.
     private var stateColor: Color {
         if closed { return .secondary }
-        switch OrgThreadModel.group(t, inView: inView, now: now) {
+        var g = OrgThreadModel.group(t, inView: inView, now: now)
+        // Kept for him for a reply he has not read: the dot of where its work stands, as its word.
+        if g == .read, let s = t.stands.flatMap(OrgThreadModel.Group.init(rawValue:)), s == .working || s == .waiting { g = s }
+        switch g {
         case .needs: return Theme.danger
         case .working: return Theme.success
         default: return .secondary

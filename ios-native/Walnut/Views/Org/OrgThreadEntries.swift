@@ -72,7 +72,7 @@ enum OrgThreadEntries {
 
     /// A message he wrote himself, not one an agent wrote in his place (server personsReply).
     static func personsReply(_ m: OrgThreadMessage) -> Bool {
-        guard let by = m.delivery?.by else { return true }
+        guard let by = m.delivery?.by, !by.isEmpty else { return true }
         return by == "human"
     }
 
@@ -364,20 +364,29 @@ enum OrgThreadEntries {
 
     /// The thread the moment he reads one answer, before the server answers: that message reads as
     /// read now, and a card with nothing left to read closes as acknowledged (the server's rule).
-    static func afterAckAnswer(_ t: OrgThread, id: String, at: String, now: String, held: Bool = false) -> OrgThread {
+    /// `keptForReply`: the server listed it for him only for a reply he had not read (`group` "read" on a
+    /// card that is not answered), so with nothing left to read it goes back with the work in progress.
+    static func afterAckAnswer(_ t: OrgThread, id: String, at: String, now: String, held: Bool = false, keptForReply: Bool = false) -> OrgThread {
         var t = t
         guard let i = t.messages.firstIndex(where: { $0.id == id }) else { return t }
         let answerAt = t.messages[i].answer?.at ?? at
         // Holding words read as of their own time, never the tap's: the result that replaces them is unread again.
         t.messages[i].readAt = held ? answerAt : max(now, answerAt)
         let left = body(t, shared: [], now: WalnutTask.parseISO(now) ?? Date())
+        let nothingToRead = left.entries.isEmpty && !left.holding.contains(where: unreadReplyOf)
         if t.state == "answered", t.closed == nil, left.isEmpty {
             t.closed = .init(how: "acked", at: now, by: "human")
             t.updatedAt = now
             t.shown = false
             t.counted = false
-        } else if t.state == "working" || t.state == "pending", t.closed == nil, left.entries.isEmpty,
-                  !left.holding.contains(where: unreadReplyOf) {
+        } else if t.state == "answered", t.closed == nil, nothingToRead, !left.holding.isEmpty {
+            // Only a question on holding words left: it stays open, the node owes him, back to working
+            // in the same write (server ackLeavesOwed).
+            t.state = "working"
+            t.updatedAt = now
+            t.shown = false
+            t.counted = false
+        } else if keptForReply, t.state == "working" || t.state == "pending", t.closed == nil, nothingToRead {
             // Kept in his sight only for the reply he just read: back with the work in progress.
             t.shown = false
             t.counted = false

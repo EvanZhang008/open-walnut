@@ -26,6 +26,8 @@ extension OrgThreadModel {
     static func optimistic(_ thread: OrgThread, _ change: OrgThreadChange, now: Date) -> OrgThread {
         var t = thread
         let at = stamp(now)
+        // Listed for him only for a reply he had not read (threads_reply_is_card): read before `group` goes.
+        let keptForReply = thread.group == "read" && thread.state != "answered"
         // The server's `group` was drawn before his move: a move that changes where the card goes
         // reads the phone's own rule until the next read brings the server's word again. A watch,
         // its place, or a parent moves no card, so those keep it.
@@ -45,10 +47,10 @@ extension OrgThreadModel {
             t.counted = false
         case .edit(.ackAnswer(let id, let answerAt)):
             // That one answer reads at once, the rest stay; a card with nothing left closes, as the server does.
-            return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at)
+            return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at, keptForReply: keptForReply)
         case .edit(.ackHeld(let id, let answerAt)):
             // Those holding words read, the question still waits: the card goes back with its work.
-            return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at, held: true)
+            return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at, held: true, keptForReply: keptForReply)
         case .edit(.watch(let on)):
             // A watch moves no clock and no count: its own group keeps it where it was.
             if on {

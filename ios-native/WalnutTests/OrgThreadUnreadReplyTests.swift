@@ -127,4 +127,47 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
         XCTAssertNil(t.messages[0].answer?.handedTo)
         XCTAssertEqual(t.messages[0].answer?.text, "Handed on.")
     }
+
+    func testAReplyAfterHisAcknowledgeIsDrawnForHimNotAsAcknowledged() throws {
+        // He acknowledged the card at 01:00, and a reply to his words came at 01:21 (server: unread too).
+        let t = try working(answer: #"{"text":"\#(Self.substance)","at":"2026-12-04T01:21:30Z","part":true}"#, state: "pending",
+                            extra: #","shown":true,"counted":true,"group":"read","stands":"waiting","known":{"through":"tm-0","at":"2026-12-04T01:00:00Z","by":"human"},"ackedAt":"2026-12-04T01:00:00Z""#)
+        XCTAssertTrue(OrgThreadModel.isKnown(t))
+        XCTAssertEqual(OrgThreadModel.group(t, inView: true, now: Self.now), .read)
+        XCTAssertEqual(OrgThreadTriage.tagLabel(t, inView: true, now: Self.now), "Waiting")
+        XCTAssertEqual(OrgThreadEntries.body(t, shared: [], now: Self.now).entries.count, 1, "the reply since is on the card")
+        // Without the server's word it stays Acknowledged, as before.
+        var plain = t
+        plain.group = nil
+        XCTAssertEqual(OrgThreadModel.group(plain, inView: true, now: Self.now), .known)
+    }
+
+    func testReadingTheResultOfAnAnsweredCardWithAQuestionStillOnHoldingWordsSendsItBackToWork() throws {
+        let t = try thread(#"{"id":"th-1","title":"T","state":"answered","shown":true,"createdAt":"2026-12-04T01:00:00Z","updatedAt":"2026-12-04T01:30:00Z","messages":[{"id":"tm-1","at":"2026-12-04T01:00:00Z","text":"q1","via":"chat","readsNothing":true,"answer":{"text":"a1","at":"2026-12-04T01:05:00Z","part":true}},{"id":"tm-2","at":"2026-12-04T01:10:00Z","text":"q2","via":"chat","readsNothing":true,"answer":{"text":"On it.","at":"2026-12-04T01:12:00Z","part":true,"interim":true}}]}"#)
+        let after = OrgThreadModel.optimistic(t, .edit(.ackAnswer(id: "tm-1", at: "2026-12-04T01:05:00Z")), now: Self.now)
+        XCTAssertNil(after.closed, "a question still waits")
+        XCTAssertEqual(after.state, "working", "the node owes him (server ackLeavesOwed)")
+        XCTAssertEqual(after.shown, false)
+    }
+
+    func testReadingAnAnswerOnACardListedForAnotherReasonLeavesItsPlaceToTheServer() throws {
+        // A working card shown for being overdue (no `read` group): the phone does not guess it away.
+        let t = try working(answer: #"{"text":"r","at":"2026-12-04T01:21:30Z","part":true}"#, extra: #","shown":true,"counted":true"#)
+        let after = OrgThreadModel.optimistic(t, .edit(.ackAnswer(id: "tm-1", at: "2026-12-04T01:21:30Z")), now: Self.now)
+        XCTAssertEqual(after.shown, true)
+    }
+
+    func testACardTheServerKeepsForHimNeverFoldsUnderWaiting() throws {
+        // `shown` stale (false) beside `read`: in no folded group until the next read lists it.
+        let t = try working(answer: #"{"text":"r","at":"2026-12-04T01:21:30Z","part":true}"#, state: "pending",
+                            extra: #","shown":false,"group":"read","stands":"working""#)
+        let s = OrgThreadModel.sections([t], now: Self.now)
+        XCTAssertFalse(s.waiting.contains { $0.id == "th-1" })
+        XCTAssertFalse(s.working.contains { $0.id == "th-1" })
+    }
+
+    func testADeliveryWithAnEmptyWriterIsHisOwnWords() throws {
+        let t = try working(answer: held(Self.substance), delivery: #","delivery":{"by":""}"#)
+        XCTAssertTrue(OrgThreadEntries.personsReply(t.messages[0]))
+    }
 }

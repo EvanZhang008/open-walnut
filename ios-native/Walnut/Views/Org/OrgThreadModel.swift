@@ -271,7 +271,8 @@ enum OrgThreadModel {
         let rest = threads.filter { $0.closed == nil && !snoozedNow($0, now: now) && !shownIds.contains($0.id) && !triageIds.contains($0.id) }
         s.working = rest.filter { group($0, inView: false, now: now) == .working }
         s.known = rest.filter { group($0, inView: false, now: now) == .known }
-        s.waiting = rest.filter { let g = group($0, inView: false, now: now); return g != .working && g != .known }
+        // A card the server keeps for him (`read`) that a stale `shown` left out folds nowhere: the next read lists it.
+        s.waiting = rest.filter { let g = group($0, inView: false, now: now); return g != .working && g != .known && g != .read }
         // Newest close first, and a closed row's time is its close (`shownAt`), so the list reads in order.
         let closed = threads.filter { $0.closed != nil && !triageIds.contains($0.id) }.sorted { shownAt($0) > shownAt($1) }
         s.closed = closed.filter { !archivedNow($0, now: now) }
@@ -320,12 +321,12 @@ enum OrgThreadModel {
         // asks, waits here though its own state reads needs: server WAIT_REASONS below_needs, asked_in_task).
         // A snooze that ran out since the read: the server drew it while it was put aside.
         if let sn = t.snoozed, let until = WalnutTask.parseISO(sn.until), until <= now { return own }
-        guard own == .working || own == .waiting || own == .needs, let word = t.group,
-              let drawn = Group(rawValue: word) else { return own }
-        if drawn == .working || drawn == .waiting { return drawn }
-        // A reply to words he typed that he has not read keeps a working or waiting card for him
-        // (threads_reply_is_card, server hasUnreadReply): `read`, its card reading `stands`.
-        if drawn == .read, own != .needs { return .read }
+        guard let word = t.group, let drawn = Group(rawValue: word) else { return own }
+        if own == .working || own == .waiting || own == .needs, drawn == .working || drawn == .waiting { return drawn }
+        // A reply to words he typed that he has not read keeps a working or waiting card for him,
+        // one he acknowledged before it came too (threads_reply_is_card, server hasUnreadReply):
+        // `read`, its card reading `stands`.
+        if drawn == .read, own == .working || own == .waiting || own == .known { return .read }
         return own
     }
 
