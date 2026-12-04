@@ -203,8 +203,34 @@ describe('a card that asks him is read with the same parts', () => {
   })
 
   it('only the stricter ask rules carry the sentence about the parts, once', () => {
-    expect(FULL_ASK_RULES.split('The parts "His messages"').length - 1).toBe(1)
-    expect(FULL_ANSWERED_RULES.split('The parts "His messages"').length - 1).toBe(1)
-    expect(WHOLE_RULES).not.toContain('The parts "His messages"')
+    expect(FULL_ASK_RULES.split('On the card too: "His messages"').length - 1).toBe(1)
+    expect(FULL_ANSWERED_RULES.split('On the card too: "His messages"').length - 1).toBe(1)
+    expect(WHOLE_RULES).not.toContain('On the card too: "His messages"')
+  })
+})
+
+describe('the card\'s own words never lose to the extras', () => {
+  it('a 5,500-character summary with buttons and five 400-character rows still shows every button, and the extras come last', () => {
+    inForce(true)
+    const rows = Array.from({ length: ROWS_MAX }, (_, i) => `Row ${i} ${'z'.repeat(ROW_CHARS_MAX)}`)
+    const face = threadFace(
+      { title: 'Pump sizes', ask: 'Which build?', reply: `${'Long summary line. '.repeat(290)}`, options: [{ id: 'a', label: 'Build AB', detail: 'the 2 inch pump' }, { id: 'b', label: 'Build CD', detail: 'the 3 inch pump' }] },
+      { hisRows: rows, partOf: 'Orchard irrigation project', asksAgainAbout: 'Pump quotes', movedFrom: 'Cellar team: stock moved' },
+    )
+    const text = cardFaceText(face)
+    expect(text.length).toBeLessThanOrEqual(6_000)
+    expect(text).toContain('- [Build AB] the 2 inch pump')
+    expect(text).toContain('- [Build CD] the 3 inch pump')
+    expect(text.indexOf('Buttons:')).toBeLessThan(text.indexOf('Part of:'))
+    expect(text.indexOf('Summary:')).toBeLessThan(text.indexOf('His messages'))
+    // With none of the extras the text is the old one.
+    expect(cardFaceText(threadFace({ title: 'T', reply: 'S' }))).toBe('Title: T\nSummary:\nS')
+  })
+
+  it('a card that shows a task\'s own ask draws none of his rows', () => {
+    inForce(true)
+    const held = card({ reportAsk: { id: 'ask-1', at: AT } })
+    expect(askFaceIn([], held, { full: true, layered: true, auto: true }).hisRows).toBeUndefined()
+    expect(askFaceIn([], card(), { full: true, layered: true, auto: true }).hisRows).toHaveLength(2)
   })
 })

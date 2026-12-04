@@ -60,7 +60,7 @@ export { cardFullOn, summaryLengthHint } from './card-full-switch.js';
  * 2026-12-03: "your two sentences" were his own rows on the card; a short name was spelled out in its parent's
  * title. One sentence in both kinds of rule (card-face.ts adds the parts to both kinds of face).
  */
-const PARTS_LINE = 'The parts "His messages", "Part of", "Asks again about" and "Moved here from" are drawn on the card: they write out "your messages" and the thread it belongs to.';
+const PARTS_LINE = 'On the card too: "His messages" (his own), "Part of" (its parent thread), "Asks again about" (the thread it follows up), "Moved here from" (its source).';
 const COUNT_GAP = [
   'Also a gap: a count or a bare identifier of things he tracks, acts on, decides about or waits for (reviews, tickets, tasks,',
   'approvals, options, comments he must answer: "2 still wait for approval", "3 more to review", a review, ticket, cluster or task',

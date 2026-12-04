@@ -9,8 +9,7 @@
  */
 import type { OrgThread } from './threads-model.js';
 import { snoozedNow } from './thread-view.js';
-import { cardWholeOn, judgeCardWhole, wholeSig } from './card-whole.js';
-import { askFaceIn, faceFlags } from './card-face.js';
+import { cardWholeOn, judgeCardWhole, threadFace, wholeSig } from './card-whole.js';
 import { isOpen, notItsWords, TELL_AGAIN_MS, type AuditFinding } from './thread-audit-rules.js';
 
 /** Model calls one pass makes for this read. */
@@ -45,9 +44,9 @@ export async function wholeFindings(own: readonly OrgThread[], taskId: string, k
   const at = new Date(now).toISOString();
   // Off (experiment threads_card_whole): no card is read and nothing is found.
   if (!(await cardWholeOn())) return { findings, marks, unjudged, calls, ms };
-  const flags = await faceFlags().catch(() => ({ full: false, layered: false, auto: false }));
   for (const t of waitingCards(own, now)) {
-    const face = askFaceIn(own, t, flags);
+    // The plain face, no extras: the audit judges with the plain rules, which do not name them.
+    const face = threadFace(t);
     const sig = wholeSig(face);
     const had = kept?.[t.id]?.sig === sig ? kept[t.id] : undefined;
     let mark = had && now - Date.parse(had.at) < TELL_AGAIN_MS ? had : undefined;

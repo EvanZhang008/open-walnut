@@ -11,7 +11,7 @@
  *     thread itself gives).
  * One builder for every door: the answered card's face (card-full.ts answeredFace, which every door's read
  * goes through) and the face of a card that asks him (askFaceIn, askFaceFor: the store's doors and the thread
- * check) take these parts from the code here, never a copy. Pure, except the async readers, which read the
+ * check) take these parts from the code here, never a copy (the thread check's own read, thread-audit-whole.ts, judges by the plain rules and keeps the plain face). Pure, except the async readers, which read the
  * node's threads once and only when the card names another thread.
  * Guard: tests/core/org/card-face-guard.test.ts lists what the web card reads of a thread and fails
  * on a drawn field that is neither in the face nor named as one that cannot explain a referent.
@@ -145,7 +145,8 @@ export async function relatedTitles(taskId: string, t: OrgThread): Promise<Relat
  */
 export function askFaceIn(all: readonly OrgThread[], t: OrgThread, flags: FaceFlags): CardFace {
   if (!flags.full) return threadFace(t);
-  const rows = replyIsCardNow() ? hisRowsOnCard(t, cardView(t, undefined, { reply: true })) : [];
+  // A card that shows a task's own ask draws none of his rows (OrgThreads.tsx: `held`).
+  const rows = replyIsCardNow() && !t.reportAsk ? hisRowsOnCard(t, cardView(t, undefined, { reply: true })) : [];
   return threadFace(t, { ...relatedOf(all, t, flags.layered, flags.auto), ...(rows.length ? { hisRows: rows } : {}) });
 }
 

@@ -85,8 +85,8 @@ const CANNOT_EXPLAIN = new Set([
  */
 const NOT_CARRIED: Record<string, string> = {
   't.movedTo': 'drawn on a closed card only; a read needs the card open (card-full.ts putsInSight)',
-  't.askedIn': 'the card draws the task it was asked in instead of its body; the title of a task, never a reading of the card itself',
-  't.heldAsk': 'projected on a card that waits on him (needs), never on an answered one',
+  't.askedIn': 'a read-time projection the stored thread never carries, so no face can hold it: the card draws the title of the task it was asked in, in place of its body',
+  't.heldAsk': 'a read-time projection the stored thread never carries (the ask face reads such a card by its stored words); the held ask is the card\'s own question, which the ask face holds as its question and summary',
   't.tasks': 'chips of the tasks it names, titled from the task store: a name by id, as "a task named by its title" is never a gap',
   't.letter': 'a decision letter is read at its own door with its own face (card-whole.ts door letter)',
   't.choice': 'a Board choice is read at its own door with its own face (card-whole.ts door choice)',
@@ -213,5 +213,13 @@ describe('one builder of the answered card\'s face for every door', () => {
     for (const { f, s } of sources.filter((x) => !['src/core/org/card-face.ts', 'src/core/org/card-full.ts', 'src/core/org/card-whole.ts'].includes(x.f))) {
       expect(s, f).not.toMatch(/\bhisRows\b|\bhisRowsOnCard\b|\brelatedTitles\b|\basksAgainAbout\b/)
     }
+  })
+})
+
+describe('the thread check keeps the plain face', () => {
+  it('thread-audit-whole.ts judges by the plain rules, so its face has no extras', () => {
+    const audit = read('src/core/org/thread-audit-whole.ts')
+    expect(audit).toMatch(/const face = threadFace\(t\)/)
+    expect(audit).not.toMatch(/card-face|askFace|faceFlags|withExtras/)
   })
 })

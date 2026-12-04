@@ -87,17 +87,18 @@ export function cardFaceText(face: CardFace): string {
   const parts: string[] = [];
   if (one(face.title)) parts.push(`Title: ${one(face.title)}`);
   if (one(face.question) && one(face.question) !== one(face.title)) parts.push(`Question: ${one(face.question)}`);
-  if (one(face.partOf)) parts.push(`Part of: ${one(face.partOf)}`);
-  if (one(face.asksAgainAbout)) parts.push(`Asks again about: ${one(face.asksAgainAbout)}`);
-  if (one(face.movedFrom)) parts.push(`Moved here from: ${one(face.movedFrom)}`);
-  const rows = (face.hisRows ?? []).map(one).filter(Boolean);
-  if (rows.length) parts.push(`His messages (rows on the card):\n${rows.map((r) => `- ${r}`).join('\n')}`);
   const summary = (face.summary ?? '').trim();
   if (summary) parts.push(`Summary:\n${summary}`);
   const buttons = (face.buttons ?? []).filter((b) => one(b.label));
   if (buttons.length) parts.push(`Buttons:\n${buttons.map((b) => `- [${one(b.label)}]${one(b.detail) ? ` ${one(b.detail)}` : ''}`).join('\n')}`);
   const earlier = (face.earlier ?? '').trim();
   if (earlier) parts.push(`Earlier (older words the summary replaced):\n${earlier}`);
+  // After the card's own words, so the cut below takes their tail and never a button (2026-12-03 review).
+  if (one(face.partOf)) parts.push(`Part of: ${one(face.partOf)}`);
+  if (one(face.asksAgainAbout)) parts.push(`Asks again about: ${one(face.asksAgainAbout)}`);
+  if (one(face.movedFrom)) parts.push(`Moved here from: ${one(face.movedFrom)}`);
+  const rows = (face.hisRows ?? []).map(one).filter(Boolean);
+  if (rows.length) parts.push(`His messages (rows on the card):\n${rows.map((r) => `- ${r}`).join('\n')}`);
   return parts.join('\n').slice(0, FACE_MAX);
 }
 
