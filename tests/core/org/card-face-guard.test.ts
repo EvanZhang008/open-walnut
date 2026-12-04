@@ -61,7 +61,7 @@ const CARRIED: Record<string, string> = {
   'm.about': 'His messages (rows on the card):',
   'h.messages': 'His messages (rows on the card):',
   'e.text': 'Summary:',
-  'e.earlier': 'Earlier (older words the summary replaced):',
+  'e.earlier': 'Earlier (older words, written before the summary):',
 }
 
 /** Fields that cannot explain a referent: ids, times, flags, counts, fixed labels. */

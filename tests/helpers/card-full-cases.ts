@@ -5,6 +5,7 @@
  * model, 10 runs per card.
  */
 import type { CardFace } from '../../src/core/org/card-whole.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { FULL_CARDS } from './full-cards.js'
 
 /** The four classes of wrong tellings on answered cards (2026-12-02), each a card that reads whole. */
@@ -85,4 +86,73 @@ export const FULL_CASES: FullCase[] = [
     'All four market orders shipped this morning: rye, sourdough, brioche and the baguettes.\n\n**Earlier on this card:** 3 orders still wait for the courier; one more came by mail.'),
   answered('a source given as someone\'s word', 'word', 'WHOLE', 'Oven repair',
     'The oven is repaired and passed its heat test (by the word of the repair task in charge; I did not check it myself). It bakes again from tomorrow.'),
+]
+
+/**
+ * Writes the answered read judges as the product builds their face (answeredFace(after, before), with the
+ * card drawing his messages as rows): the card before the write and after it. Only the words of the write
+ * can have a gap; his own messages and the answers written before it are context (2026-12-04: four wrong
+ * tellings of one day blamed a writer for a label in his own message, or in an older answer row).
+ *   a  a label only in his own message; the new summary does not use it
+ *   b  his own coinage in an older answer row
+ *   c  a pointer inside a quoted message, in an older answer row
+ *   d  the new summary uses a label his message only names; nothing writes it out
+ *   e  the same summary, with an older answer row that writes the label out
+ *   f  a new answer under his message, filed by this write, pointing at things written nowhere
+ *   g  a thing only the node's own older first post names, which the work has moved on from; the summary never uses it
+ *   h  the new summary points at "that test", which the first post names without saying which
+ *   i  the same summary, the first post writing the test out
+ */
+export interface WriteCase { name: string; shape: 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i'; before: OrgThread; after: OrgThread; expect: 'WHOLE' | 'MISSING' }
+
+const NOW = Date.parse('2026-12-04T09:00:00.000Z')
+/** `days` days and `min` minutes from the write. */
+const when = (days: number, min = 0): string => new Date(NOW + days * 86_400_000 + min * 60_000).toISOString()
+type Said = { text: string; at: string; answer?: { text: string; at: string } }
+/** A card of his messages, each with the answer under it, and the node's reply at `replyAt` (the card is the reply). */
+function card(title: string, messages: Said[], reply: string, replyAt: string): OrgThread {
+  return {
+    id: 'th-00000005c0a1', title, titled: true, createdAt: messages[0]!.at, updatedAt: replyAt, state: 'answered', by: 'agent',
+    reply, replyAt, replyIs: 'reply',
+    messages: messages.map((m, i) => ({ id: `tm-5c0a${i}`, at: m.at, text: m.text, via: 'chat', ...(m.answer ? { answer: { ...m.answer, part: true } } : {}) })),
+  } as unknown as OrgThread
+}
+/** A card the node opened itself days ago (its first post, no message of his), with a reply written before the write and the one written by it. */
+function opened(name: string, shape: WriteCase['shape'], expect: WriteCase['expect'], first: string, summary: string): WriteCase {
+  const at = (reply: string, replyAt: string) => ({ ...card('Irrigation timer', [{ text: '', at: when(-4) }], reply, replyAt), messages: [], opener: { text: first, at: when(-4), from: 'task' } }) as unknown as OrgThread
+  return { name, shape, expect, before: at('The timer build is on bed 3 for a week of trials.', when(-3)), after: at(summary, when(0)) }
+}
+const THAT_TEST = 'That test passes now, so the irrigation timer ships on Friday.'
+const PLAN_1 = { text: 'Do it this way, plan 1.', at: when(-3) }
+const STARTED = { text: 'Understood: I start on the shed roof this week and tell you when it is done.', at: when(-3, 5) }
+const PLAN_1_DONE = 'Plan 1 is in, as you picked; plan 2 stays parked.'
+/** The write's case: `said` on the card before, the new summary on top of it. */
+function write(name: string, shape: WriteCase['shape'], expect: WriteCase['expect'], title: string, said: Said[], summary: string): WriteCase {
+  const last = said[said.length - 1]!
+  const before = card(title, said, last.answer?.text ?? '', last.answer?.at ?? last.at)
+  return { name, shape, expect, before, after: card(title, said, summary, when(0)) }
+}
+
+export const WRITE_CASES: WriteCase[] = [
+  write('a label only in his own message, unused by the summary', 'a', 'WHOLE', 'Shed roof', [{ ...PLAN_1, answer: STARTED }],
+    'The shed roof is re-felted and the gutter is back on. This morning\'s rain test found no leaks; the ladder is back in the garage.'),
+  write('his own labels in an older answer row', 'b', 'WHOLE', 'Greenhouse questions',
+    [{ text: 'Keep my three greenhouse questions as q1, q2 and q3, so I can follow them.', at: when(-2), answer: { text: 'q1 and q2 are answered; q3 waits for the supplier\'s reply.', at: when(-1) } }],
+    'The greenhouse heater is installed and holds 12 degrees overnight. You set it from the thermostat app; the old paraffin heater went to the tip.'),
+  write('a pointer inside a quoted message in an older answer row', 'c', 'WHOLE', 'Workbench order',
+    [{ text: 'Send the joinery my notes on the workbench.', at: when(-1), answer: { text: 'Sent to the joinery as you wrote it: "Here are my notes for the workbench. 1. Beech top, 40 mm. 2. Two vices, left side. 3. A shelf underneath. Points 4 to 6 follow in my next mail."', at: when(-1, 10) } }],
+    'The joinery confirmed the workbench order: a beech top, two vices and a shelf, delivered on the 12th. The price stays as quoted.'),
+  write('the summary leans on a label his message only names', 'd', 'MISSING', 'Shed roof', [{ ...PLAN_1, answer: STARTED }], PLAN_1_DONE),
+  write('the same summary, the label written out in an older answer row', 'e', 'WHOLE', 'Shed roof',
+    [{ ...PLAN_1, answer: { text: 'Plan 1 it is: re-felt the old roof and keep the gutter, about two days of work. Plan 2, metal sheets and a new gutter, stays parked. I start this week.', at: when(-3, 5) } }], PLAN_1_DONE),
+  {
+    name: 'a new answer under his message points at things written nowhere', shape: 'f', expect: 'MISSING',
+    before: { ...card('Workbench varnish', [{ text: 'What is left on the workbench before the varnish?', at: when(0, -10) }], '', when(0, -10)), state: 'working', reply: undefined, replyIs: undefined } as unknown as OrgThread,
+    after: card('Workbench varnish', [{ text: 'What is left on the workbench before the varnish?', at: when(0, -10), answer: { text: 'Only the three items from this morning remain; the varnish goes on once they are done.', at: when(0) } }],
+      'Only the three items from this morning remain; the varnish goes on once they are done.', when(0)),
+  },
+  opened('a thing only the older first post names, unused by the summary', 'g', 'WHOLE', 'Two tests of the timer build still fail; I look at them next.',
+    'The irrigation timer is installed on all four beds and waters at 6 am. The old timer went back to the shop for a refund.'),
+  opened('the summary points at a test the first post names without saying which', 'h', 'MISSING', 'One test of the timer build still fails; I look at it next.', THAT_TEST),
+  opened('the same summary, the first post writing the test out', 'i', 'WHOLE', 'The rain-delay test of the timer build still fails: the timer waters through rain. I look at it next.', THAT_TEST),
 ]

@@ -58,7 +58,7 @@ describe('the face the check reads: the earlier note is older words, apart from 
 
   it('the model reads the note under its own label, after the summary', () => {
     const text = cardFaceText(answeredFace(answered(`${LINE}\n\n**Earlier on this card:** ${OLD}`)))
-    expect(text).toBe(`Title: Bakery orders for the market\nSummary:\n${LINE}\nEarlier (older words the summary replaced):\n${OLD}`)
+    expect(text).toBe(`Title: Bakery orders for the market\nSummary:\n${LINE}\nEarlier (older words, written before the summary):\n${OLD}`)
   })
 
   it('only a note of words the card held before is read apart: a head a node typed itself stays its summary', () => {

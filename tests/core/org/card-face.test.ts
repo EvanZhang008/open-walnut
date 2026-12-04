@@ -22,6 +22,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { emptyThreads, openThread, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { WRITE_CASES } from '../../helpers/card-full-cases.js'
 
 const AT = '2026-12-01T10:00:00.000Z'
 const TASK = 'orchard-task'
@@ -232,5 +233,62 @@ describe('the card\'s own words never lose to the extras', () => {
     const held = card({ reportAsk: { id: 'ask-1', at: AT } })
     expect(askFaceIn([], held, { full: true, layered: true, auto: true }).hisRows).toBeUndefined()
     expect(askFaceIn([], card(), { full: true, layered: true, auto: true }).hisRows).toHaveLength(2)
+  })
+})
+
+describe('only the words of the write are judged: what stood on the card before it is older words', () => {
+  // 2026-12-04: wrong tellings blamed a writer for a label in his own message, or in an answer an earlier write filed.
+  const of = (shape: string) => WRITE_CASES.find((c) => c.shape === shape)!
+
+  it('an answer the card held before the write is read as "Earlier", never as the summary', () => {
+    inForce(true)
+    for (const shape of ['a', 'b', 'c', 'e']) {
+      const { before, after } = of(shape)
+      const older = before.messages[0]!.answer!.text
+      const face = answeredFace(after, before)
+      expect(face.summary, shape).toBe(after.reply)
+      expect(face.earlier, shape).toBe(older)
+      const text = cardFaceText(face)
+      expect(text.indexOf('Earlier (older words, written before the summary):'), shape).toBeGreaterThan(text.indexOf('Summary:'))
+      expect(text, shape).toContain(`- ${after.messages[0]!.text}`)
+    }
+  })
+
+  it('the node\'s own first post, written days before the write, is read as "Earlier" too', () => {
+    inForce(true)
+    for (const shape of ['g', 'h', 'i']) {
+      const { before, after } = of(shape)
+      const face = answeredFace(after, before)
+      expect(face.summary, shape).toBe(after.reply)
+      expect(face.earlier, shape).toBe(after.opener!.text)
+    }
+    // A card the write opened: its first post is its own words.
+    const { after } = of('g')
+    expect(answeredFace(after, null).summary).toContain(after.opener!.text)
+  })
+
+  it('an answer this write filed under his message stays the words under judgement', () => {
+    inForce(true)
+    const { before, after } = of('f')
+    const face = answeredFace(after, before)
+    expect(face.summary).toBe(after.messages[0]!.answer!.text)
+    expect(face.earlier).toBeUndefined()
+    // An answer the write rewrote is its own words too.
+    const rewritten = { ...of('b').after, messages: of('b').after.messages.map((m) => ({ ...m, answer: { ...m.answer!, text: 'q1 and q2 are answered; q3 too now.' } })) }
+    expect(answeredFace(rewritten, of('b').before).summary).toContain('q3 too now')
+  })
+
+  it('a new card, or one read with no card before it, keeps every answer in the summary, as before', () => {
+    inForce(true)
+    const { after } = of('b')
+    for (const before of [null, undefined]) {
+      const face = answeredFace(after, before)
+      expect(face.earlier).toBeUndefined()
+      expect(face.summary).toContain(after.messages[0]!.answer!.text)
+    }
+  })
+
+  it('the measured writes hold the nine shapes, three of them gaps in the new words', () => {
+    expect(WRITE_CASES.map((c) => `${c.shape}:${c.expect}`).sort()).toEqual(['a:WHOLE', 'b:WHOLE', 'c:WHOLE', 'd:MISSING', 'e:WHOLE', 'f:MISSING', 'g:WHOLE', 'h:MISSING', 'i:WHOLE'])
   })
 })

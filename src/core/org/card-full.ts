@@ -55,6 +55,14 @@ export { cardFullOn, summaryLengthHint } from './card-full-switch.js';
  * cards read worse by 2 or 3 in 10 (a pointer to another card by letters, a word misread, a term of his
  * own tooling). The invented set (tests/helpers/card-full-cases.ts, 34 cards) reads as expected in at
  * least 4 of 5 runs per card, 32 of them 5 of 5.
+ * 2026-12-04, round 5 (5 of 12 judged tellings blamed a writer for words its write did not write: a label in his
+ * own message, labels or a pointer in an answer an earlier write filed, a thing only the node's own older first
+ * post named): those words are read as "Earlier" and the rules judge the newest part. Private replay, 20 runs a
+ * card on the answered cards: the invented writes of the class (tests/helpers/card-full-cases.ts WRITE_CASES) read
+ * whole in 120 of 120 runs (37% before); a gap in the new words is still caught (a label his message only names,
+ * 17 of 20; points written nowhere, 20 of 20); one real card moved by 2 in 10, within what two runs of the same
+ * code moved it. Not met: a summary pointing at "that test" an older first post only mentions (0 of 20 caught, 10
+ * of 10 while that post rode in the summary); each wording that caught it made three real cards read worse.
  */
 /**
  * 2026-12-03: "your two sentences" were his own rows on the card; a short name was spelled out in its parent's
@@ -129,7 +137,7 @@ export const FULL_ASK_RULES = [
 export const FULL_ANSWERED_RULES = [
   'An AI assistant shows its user the card below, which tells him a result or where some work stands. The card is everything',
   'he sees: nothing else the assistant wrote (its chat, the message that started the work, its other cards, its files) is shown with it.',
-  'Read it as he does, alone, never having seen the chat, and decide one thing: does it name something he cannot place from the card itself?',
+  'Read it as he does, alone, never having seen the chat, and decide one thing: does its newest part, the title and summary, name something he cannot place from the card itself?',
   'The usual case: it refers to things that are not written out on it ("the following", "the above", "the items", "as listed").',
   'Also a gap: a person named only by a raw id or a handle ("<@U12345>", "@jdoe").',
   ...COUNT_GAP,
@@ -137,7 +145,9 @@ export const FULL_ANSWERED_RULES = [
   'Things are on the card when any part shown writes them out. The card may be in any language.',
   PARTS_LINE,
   // 2026-12-02: the words read as gaps stood in the older note stacked under a complete new line.
-  'The part "Earlier" holds older words the summary replaced: what it writes out is on the card, and nothing in it is a gap.',
+  // 2026-12-04: and in his own message, or in an answer an earlier write filed (answeredFace reads it as "Earlier").
+  '"Earlier" (older words written before the summary) and the parts named above are context: what they write out is on the card,',
+  'and what they name without writing it out is no gap in them, nor does it place a thing the summary leans on.',
   'Never a gap: a card that is short or could say more, when what it names is plain; a person named by name (he knows the people',
   `he works with); something he knows without the card (his own apps, accounts and products, ${OWN_PARTS}, a well-known service`,
   'or tool); a path or link to evidence; an id beside the words that say what it is.',
@@ -182,18 +192,34 @@ export async function tellLineCuts(input: { taskId: string; sessionId: string; c
  * answers he has not reacted to that the summary does not cover. The earlier note a write left under
  * the summary is its own part, read as older words (2026-12-02: every gap read in three tellings stood in
  * that note, under a complete new line). `before`: the card before the write (null: it is new), so only
- * a note of words it held is read apart (splitEarlier); a head a node typed itself stays its summary. Pure.
+ * a note of words it held is read apart (splitEarlier); a head a node typed itself stays its summary.
+ * Only the words of this write are judged (2026-12-04: four wrong tellings of one day blamed a writer for a
+ * label in his own message or in an answer row another write had filed): an answer `before` already held
+ * is read with the earlier note as older words, never as the summary. Pure.
  */
 export function answeredFace(t: OrgThread, before?: OrgThread | null, related: RelatedTitles = {}): CardFace {
   // threads_reply_is_card: the card draws every unread exchange whole, so the face reads the same view (thread-view.ts cardView `reply`).
   const reply = replyIsCardNow();
   const card = cardView(t, undefined, reply ? { reply: true } : undefined);
-  const under = card.unread.map((x) => (x.answer?.text ?? x.opener?.text ?? '').trim()).filter((s) => s && s !== card.summary.text);
+  const words = (x: (typeof card.unread)[number]) => (x.answer?.text ?? x.opener?.text ?? '').trim();
+  const shown = card.unread.filter((x) => words(x) && words(x) !== card.summary.text);
+  const under = shown.filter((x) => !stoodBefore(x, before)).map(words);
   const { head: main, note: earlier } = splitEarlier(card.summary.text, before === undefined ? undefined : before ? cardWordsOf(before) : '');
-  const older = [earlier, card.summary.earlier?.trim()].filter(Boolean).join('\n\n');
+  const older = [earlier, card.summary.earlier?.trim(), ...shown.filter((x) => stoodBefore(x, before)).map(words)].filter(Boolean).join('\n\n');
   const hisRows = reply ? hisRowsOnCard(t, card) : [];
   const movedFrom = related.movedFrom ?? movedFromWords(t);
   return withExtras({ title: t.title, summary: [main, ...under].join('\n\n'), ...(older ? { earlier: older } : {}) }, { ...related, ...(movedFrom ? { movedFrom } : {}), hisRows });
+}
+
+/**
+ * The node's words of `x` stood on the card before the write: its first post, or an answer under a message
+ * of his, the same words then. `before` unknown (undefined) or none (a new card): every word is the write's. Pure.
+ */
+function stoodBefore(x: { messages: readonly { id: string }[]; answer?: { text: string }; opener?: { text: string } }, before: OrgThread | null | undefined): boolean {
+  if (!before) return false;
+  if (x.opener) return before.opener?.text.trim() === x.opener.text.trim();
+  const text = x.answer?.text.trim();
+  return !!text && x.messages.some((m) => before.messages.find((b) => b.id === m.id)?.answer?.text.trim() === text);
 }
 
 /** The write put a summary in his sight: answered and open now, and newly so or with new words. Pure. */

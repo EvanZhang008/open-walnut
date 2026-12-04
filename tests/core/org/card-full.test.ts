@@ -115,21 +115,30 @@ describe('the rules', () => {
     // A card that asks him: a count his choice turns on is a gap beside written-out buttons too.
     expect(FULL_ASK_RULES).toMatch(/On a card that asks him, a count of what his choice turns on .* is this gap too, even when the choices are written out/)
     expect(FULL_ANSWERED_RULES).not.toMatch(/what his choice turns on/)
-    // Sent on every read: 4,931 and 3,284 bytes on 2026-12-02; 5,564 and 3,624 on 2026-12-03 (the classes of round 3); 5,717 and 3,777 after the parts he sees (card-face.ts).
+    // Sent on every read: 4,931 and 3,284 bytes on 2026-12-02; 5,564 and 3,624 on 2026-12-03 (the classes of round 3); 5,717 and 3,777 after the parts he sees (card-face.ts);
+    // the answered rules 3,927 once only the write's own words can have a gap (2026-12-04).
     expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(5_720)
-    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(3_780)
+    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(3_930)
   })
 
   it('round 3: a name the decision turns on, never explained, is a gap of a card that asks him only; the older note is never one', () => {
     // Each stands once, in the rules of its own kind of card.
     expect(FULL_ASK_RULES.split('never explains').length - 1).toBe(1)
     expect(FULL_ANSWERED_RULES).not.toMatch(/never explains/)
-    expect(FULL_ANSWERED_RULES.split('older words the summary replaced').length - 1).toBe(1)
-    expect(FULL_ASK_RULES).not.toMatch(/older words the summary replaced/)
+    expect(FULL_ANSWERED_RULES.split('older words written before the summary').length - 1).toBe(1)
+    expect(FULL_ASK_RULES).not.toMatch(/older words written before the summary/)
     // The measured set: each wrong class of 2026-12-02 as a card that reads whole, and the new gap with its control.
     for (const cls of ['own', 'meta', 'earlier', 'word'] as const) expect(FULL_CASES.some((c) => c.gap === cls && c.kind === 'answered' && c.expect === 'WHOLE'), cls).toBe(true)
     expect(FULL_CASES.filter((c) => c.gap === 'v' && c.kind === 'ask' && c.expect === 'MISSING').length).toBeGreaterThanOrEqual(2)
     expect(FULL_CASES.some((c) => /explained/.test(c.name) && c.kind === 'ask' && c.expect === 'WHOLE' && !c.gap)).toBe(true)
+  })
+
+  it('only the words of the write can have a gap: his own messages and the older words on the card are context', () => {
+    // 2026-12-04: a label in his own message, labels in an answer an earlier write filed and a thing only the node's own
+    // older first post named were read as the writer's gaps. The answered rules judge the newest part; the ask rules are as they were.
+    expect(FULL_ANSWERED_RULES).toContain('decide one thing: does its newest part, the title and summary, name something he cannot place from the card itself?')
+    expect(FULL_ANSWERED_RULES).toContain('"Earlier" (older words written before the summary) and the parts named above are context: what they write out is on the card, and what they name without writing it out is no gap in them, nor does it place a thing the summary leans on.')
+    expect(FULL_ASK_RULES).not.toMatch(/are context:|newest part/)
   })
 
   it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {

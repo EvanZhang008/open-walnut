@@ -48,7 +48,7 @@ export interface CardFace {
   summary?: string;
   /** Its buttons, each with the line under it. */
   buttons?: readonly ChoiceShape[];
-  /** The older words a new summary replaced, still shown under it (card-full.ts answeredFace): read as such. */
+  /** Older words the card still shows, written before the summary (card-full.ts answeredFace: the note it replaced, earlier answers): read as such. */
   earlier?: string;
   /**
    * What else the card draws that its words may lean on (card-face.ts; answered cards only): his own
@@ -93,7 +93,7 @@ export function cardFaceText(face: CardFace): string {
   const buttons = (face.buttons ?? []).filter((b) => one(b.label));
   if (buttons.length) parts.push(`Buttons:\n${buttons.map((b) => `- [${one(b.label)}]${one(b.detail) ? ` ${one(b.detail)}` : ''}`).join('\n')}`);
   const earlier = (face.earlier ?? '').trim();
-  if (earlier) parts.push(`Earlier (older words the summary replaced):\n${earlier}`);
+  if (earlier) parts.push(`Earlier (older words, written before the summary):\n${earlier}`);
   // After the card's own words, so the cut below takes their tail and never a button (2026-12-03 review).
   if (one(face.partOf)) parts.push(`Part of: ${one(face.partOf)}`);
   if (one(face.asksAgainAbout)) parts.push(`Asks again about: ${one(face.asksAgainAbout)}`);
