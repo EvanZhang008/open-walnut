@@ -19,7 +19,7 @@
  * ends such a shell through the TerminalManager, which holds its only process.
  */
 
-import { ownRowsOf } from '../../core/hosts/this-machine-row.js'
+import { localIfOwnRow, ownRowsOf } from '../../core/hosts/this-machine-row.js'
 import type { SessionRecord } from '../../core/types.js'
 import { dtachSocketPath, dtachPidPath, dtachOwnerMarkerPath, DTACH_SOCKET_DIR, REMOTE_DTACH_SOCKET_DIR, REMOTE_TEST_ROOT } from './spawn.js'
 import { hostLinkRunsScripts, runOnTerminalHost } from './host-shell.js'
@@ -99,7 +99,9 @@ function runPosix(host: string | undefined, script: string): Promise<{ code: num
  * commas included), so we get the same table on both and resolve the leaf
  * ourselves.
  */
-export async function hasForegroundProcess(record: TerminalRef): Promise<boolean> {
+export async function hasForegroundProcess(recorded: TerminalRef): Promise<boolean> {
+  // A record on this machine's own host row is this machine's (this-machine-row.ts): no ssh to itself.
+  const record = await localIfOwnRow(recorded)
   const sock = dtachSocketPath(keyOf(record), !!record.host)
   const res = await runPosix(record.host, dtachProbeScript(sock, true))
   const probe = parseDtachProbe(res.stdout)
@@ -166,7 +168,9 @@ async function placeOf(host: string | undefined, pid: number): Promise<ShellPlac
  * above it; a running `vim` below it is not a shell). `plainPid`: a shell this
  * server runs without dtach (its pty's own process). Null when it cannot be told.
  */
-export async function terminalShellCwd(ref: TerminalRef, plainPid?: number): Promise<ShellPlace | null> {
+export async function terminalShellCwd(recordedRef: TerminalRef, plainPid?: number): Promise<ShellPlace | null> {
+  // A record on this machine's own host row is this machine's (this-machine-row.ts): no ssh to itself.
+  const ref = await localIfOwnRow(recordedRef)
   if (plainPid !== undefined) return placeOf(ref.host, plainPid)
   const sock = dtachSocketPath(keyOf(ref), !!ref.host)
   const probe = parseDtachProbe((await runPosix(ref.host, dtachProbeScript(sock, true))).stdout)
@@ -199,7 +203,9 @@ export async function terminalShellCwd(ref: TerminalRef, plainPid?: number): Pro
  * not be proved its master: nothing was signalled and the socket is kept, and
  * `reason` says why (what "End terminal" reports instead of claiming it ended).
  */
-export async function stopDtachSession(record: TerminalRef): Promise<StopOutcome> {
+export async function stopDtachSession(recorded: TerminalRef): Promise<StopOutcome> {
+  // A record on this machine's own host row is this machine's (this-machine-row.ts): no ssh to itself.
+  const record = await localIfOwnRow(recorded)
   const sock = dtachSocketPath(keyOf(record), !!record.host)
   const ctx = { sessionId: record.claudeSessionId, terminalKey: keyOf(record), host: record.host }
   const res = await stopDtachMaster((script) => runPosix(record.host, script), sock, ctx)
@@ -255,7 +261,9 @@ export async function killDtachSession(record: TerminalRef): Promise<StopOutcome
  * An idle viewed terminal is later collected by the periodic reaper / orphan
  * sweep once the session record itself is deleted.
  */
-export async function conditionalReapTerminal(ref: TerminalRef): Promise<'killed' | 'kept'> {
+export async function conditionalReapTerminal(recordedRef: TerminalRef): Promise<'killed' | 'kept'> {
+  // A record on this machine's own host row is this machine's (this-machine-row.ts): no ssh to itself.
+  const ref = await localIfOwnRow(recordedRef)
   const key = keyOf(ref)
   const ctx = { sessionId: ref.claudeSessionId, terminalKey: key }
   try {
@@ -284,7 +292,9 @@ export async function conditionalReapTerminal(ref: TerminalRef): Promise<'killed
  * Conditional reap of EVERY terminal of a session (task completion / session
  * stop): each one by conditionalReapTerminal. 'kept' when any was kept.
  */
-export async function conditionalReap(record: Pick<SessionRecord, 'claudeSessionId' | 'host'>): Promise<'killed' | 'kept'> {
+export async function conditionalReap(recorded: Pick<SessionRecord, 'claudeSessionId' | 'host'>): Promise<'killed' | 'kept'> {
+  // A record on this machine's own host row is this machine's (this-machine-row.ts): no ssh to itself.
+  const record = await localIfOwnRow(recorded)
   const keys = await sessionTerminalKeys(record)
   let kept = false
   for (const terminalKey of keys) {
@@ -298,7 +308,9 @@ export async function conditionalReap(record: Pick<SessionRecord, 'claudeSession
  * its host, and always its first terminal (a listing that fails must not lose
  * the one terminal a session had before it could hold several).
  */
-export async function sessionTerminalKeys(record: Pick<SessionRecord, 'claudeSessionId' | 'host'>): Promise<string[]> {
+export async function sessionTerminalKeys(recorded: Pick<SessionRecord, 'claudeSessionId' | 'host'>): Promise<string[]> {
+  // A record on this machine's own host row is this machine's (this-machine-row.ts): no ssh to itself.
+  const record = await localIfOwnRow(recorded)
   const sid = record.claudeSessionId
   const keys = new Set<string>([terminalKeyFor(sid)])
   try {
@@ -319,7 +331,9 @@ export async function sessionTerminalKeys(record: Pick<SessionRecord, 'claudeSes
  * host now: what another device, or this page after a reload, can reattach.
  * Throws when the host could not be listed.
  */
-export async function listSessionDtachSlots(record: Pick<SessionRecord, 'claudeSessionId' | 'host'>): Promise<number[]> {
+export async function listSessionDtachSlots(recorded: Pick<SessionRecord, 'claudeSessionId' | 'host'>): Promise<number[]> {
+  // A record on this machine's own host row is this machine's (this-machine-row.ts): no ssh to itself.
+  const record = await localIfOwnRow(recorded)
   const listed = await listWalnutDtach(record.host)
   const slots = listed.ids
     .map((id) => parseTerminalKey(id))

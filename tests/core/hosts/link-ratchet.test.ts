@@ -499,6 +499,39 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
     expect(text).not.toMatch(/placeClocksForHost\([^)]*checkHosts/)
   })
 
+  it('a lookup of the daemon pool by a session record\'s host name is listed: the pool holds this machine\'s daemon as `__local__` only', () => {
+    // The class: getConnectedDaemonConnection / isDaemonConnected asked with the host a session record (or a session's own host
+    // field) names. For the own row that name finds no connection. A session never keeps the row's name (startHostOf at every start,
+    // resume and attach, and the switch moved the rest), so these find the daemon; a record some other writer left on the row is not
+    // found by name here, which docs/reference/leader-switch-hosts.md says. A new lookup of this class is a new place to decide.
+    const listed: Record<string, number> = {
+      'src/core/human-inbox/item-status.ts': 1,
+      'src/core/session-health-monitor.ts': 2,
+      'src/core/sessions/auto-recover-env.ts': 1,
+      'src/core/sessions/engine-switch.ts': 1,
+      'src/core/sessions/org-own-folder.ts': 1,
+      'src/core/sessions/resend-already-ran.ts': 1,
+      'src/core/sessions/session-rewind.ts': 1,
+      'src/core/sessions/session-supervision.ts': 1,
+      'src/core/sessions/task-start.ts': 1,
+      'src/providers/claude-code-session.ts': 3,
+    }
+    const found: Record<string, number> = {}
+    const call = /(?:getConnectedDaemonConnection|isDaemonConnected)\((?:[^()]|\([^()]*\))*\)/g
+    const bySession = /\b(?:record|row|session|rec|target|old|anchor|input)\.host\b|cliHostOf\(|execHostOf\(|\._host\b|normalizeHost\(/
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {
+        const rel = path.join(dir, e.name)
+        if (e.isDirectory()) { walk(rel); continue }
+        if (!/\.tsx?$/.test(e.name)) continue
+        const hits = (read(rel).match(call) ?? []).filter((c) => bySession.test(c)).length
+        if (hits) found[rel] = hits
+      }
+    }
+    walk('src')
+    expect(found).toEqual(listed)
+  })
+
   it('a session starts, resumes and attaches on this machine when its host is the own row: no ssh target is built for the row', () => {
     // Every place that builds the target of a session's host asks startHostOf first (this-machine-row.ts), within the lines above it.
     const lines = read('src/providers/claude-code-session.ts').split('\n')
