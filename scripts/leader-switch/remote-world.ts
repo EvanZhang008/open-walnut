@@ -259,7 +259,14 @@ export interface BPlacement {
   /** A reverse closed again (the real tunnel red control); absent where the transport has no tunnel. */
   unreverse?(port: number): Promise<void>
   /** Rehearsal (b): the tunnels asked for so far and the probe on B's machine (isolation.ts); absent on one computer. */
-  isolation?: { tunnels(): TunnelLog; probe(label: string, o: { forbidden: number[] }): Promise<ProbeResult> }
+  isolation?: {
+    tunnels(): TunnelLog
+    probe(label: string, o: { forbidden: number[]; bServerPort: number }): Promise<ProbeResult>
+    /** Which of `ports` something on B's machine already listens on (the loopback; none over one loopback). */
+    portsTaken(ports: number[]): Promise<string[]>
+    /** Does B's machine connect to its own 127.0.0.1:`port` (the tunnel there is up)? */
+    reaches(port: number): Promise<boolean>
+  }
   /** The port B's daemon publishes now (daemon.port), as a link to it dials at each connect. */
   daemonPort(d: MachineDaemon): () => number
   /** What the placement measured (printed as TIME lines). */
@@ -480,6 +487,11 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         { port: b.port, what: 'B\'s server' },
       ],
     }
+    // Ports made up on this computer are dialed (or must be silent) on B's machine too: an unrelated listener there holding one would be asked for a TLS handshake.
+    if (macPlan && place.isolation) {
+      const taken = await place.isolation.portsTaken([...macPlan.forbidden, ...macPlan.reverse].map((p) => p.port))
+      if (taken.length) throw new Error(`a port the run uses answers on B's machine already (${taken.join(', ')}): another service holds it; nothing was started that depends on it, run again`)
+    }
     for (const p of macPlan ? macPlan.reverse.map((r) => r.port) : [links.bToA.port, links.bToH.port, links.doorK.port, fronts.a.port, fronts.b.port, fronts.k.port, a.port]) await place.reverse(p)
     if (!remoteMac) await place.forward(b.port)
     const door = (f: TlsFront) => `https://127.0.0.1:${f.port}${WITNESS_DOOR_PATH}`
@@ -689,18 +701,26 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
           plan: macPlan, bServerPort: b.port,
           tunnels: () => iso.tunnels(),
           // B's own server listens on B's loopback: only the doors a Mac cannot reach must be silent there.
-          probe: (label: string) => iso.probe(label, { forbidden: macPlan.forbidden.filter((f) => f.port !== b.port).map((f) => f.port) }),
+          probe: (label: string) => iso.probe(label, { forbidden: macPlan.forbidden.filter((f) => f.port !== b.port).map((f) => f.port), bServerPort: b.port }),
           async cut() {
             // B's way to the companion's door and bridge (one port, the companion's TLS front): its -R, or, with no tunnel, the companion's proxy.
-            cutKind = place.unreverse ? 'tunnel' : 'proxy'
-            if (place.unreverse) await place.unreverse(fronts.k.port)
-            else await world.witnessDown('w-k', true)
+            // Recorded only once it is cut: a cancel that failed leaves the tunnel as it was, and there is nothing to restore.
+            if (place.unreverse) { await place.unreverse(fronts.k.port); cutKind = 'tunnel' } else { await world.witnessDown('w-k', true); cutKind = 'proxy' }
             return cutKind
           },
           async restore() {
-            if (cutKind === 'tunnel') await place.reverse(fronts.k.port)
-            else if (cutKind === 'proxy') await world.witnessDown('w-k', false)
+            const kind = cutKind
             cutKind = null
+            if (kind === 'tunnel') await place.reverse(fronts.k.port)
+            else if (kind === 'proxy') await world.witnessDown('w-k', false)
+            // B's way is up again when its own machine connects to the port (not H's streams: B is no part of that path).
+            if (kind) {
+              const until = Date.now() + 30_000
+              while (!(await iso.reaches(fronts.k.port).catch(() => false))) {
+                if (Date.now() > until) throw new Error(`B's machine does not connect to its 127.0.0.1:${fronts.k.port} within 30 s of the cut being put back`)
+                await new Promise((r) => setTimeout(r, 500))
+              }
+            }
           },
         }
       })() : null,

@@ -4,7 +4,7 @@
  * transport's `unreverse` (the real tunnel red control), and the world's plan for what a Mac dials. The whole scenario
  * runs in the fake-B run (`--real-fake <dir> --only mac-shaped`), recorded in the task's evidence.
  *
- * Nothing here signals a process, writes outside a temp folder, or connects anywhere but this computer's own loopback.
+ * Nothing here signals a process, writes outside a temp folder, or connects anywhere but this computer's own addresses.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -14,8 +14,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { SshTransport } from '../../scripts/leader-switch/transport.js'
-import { isolationVerdicts, judgeTunnels, nonLoopbackAddresses, probeIsolation, tryConnect, type MacRemotePlan, type ProbeRecord, type TunnelLog } from '../../scripts/leader-switch/isolation.js'
-import { OPS, runOp } from '../../scripts/leader-switch/machine-ops.js'
+import { isolationVerdicts, judgeTunnels, nonLoopbackAddresses, probeIsolation, tryConnect, type DialResult, type MacRemotePlan, type ProbeRecord, type TunnelLog } from '../../scripts/leader-switch/isolation.js'
+import { rehearsalListens, runOp } from '../../scripts/leader-switch/machine-ops.js'
 import { commitAfterServerGone } from '../../scripts/leader-switch/own-commit.js'
 
 const dirs: string[] = []
@@ -44,6 +44,7 @@ describe('tryConnect and the probe that runs on the candidate\'s machine', () =>
     const r = await probeIsolation({ listening: [portOf(s)], loopbackPorts: [], addresses: ['127.0.0.2'] })
     expect(r.tried).toBe(1)
     expect(r.opened).toEqual([])
+    expect(r.inconclusive).toEqual([])
   })
   it('red control: a listener on every interface answers through the other address and is named', async () => {
     const s = await listen('0.0.0.0')
@@ -89,22 +90,39 @@ describe('the tunnels against the plan (judgeTunnels)', () => {
 describe('the checks a run prints (isolationVerdicts)', () => {
   const plan: MacRemotePlan = { reverse: [{ port: 1, what: 'k' }], forbidden: [{ port: 2, what: 'w-a' }] }
   const tunnels: TunnelLog = { forward: [9], reverse: [1], daemonPorts: [9] }
-  const probe = (label: string, opened: string[] = []): ProbeRecord => ({ label, at: 'now', result: { addresses: ['10.0.0.5'], tried: 4, opened } })
+  const probe = (label: string, o: { opened?: string[]; inconclusive?: string[]; addresses?: string[]; tried?: number; dialHere?: DialResult | null } = {}): ProbeRecord => ({
+    label, at: 'now', dialHere: o.dialHere === undefined ? 'refused' : o.dialHere,
+    result: { addresses: o.addresses ?? ['10.0.0.5'], tried: o.tried ?? 4, opened: o.opened ?? [], inconclusive: o.inconclusive ?? [] },
+  })
   const three = [probe('after the setup'), probe('B leads'), probe('the end')]
-  it('passes when the tunnels are the plan, three probes opened nothing, and the dial from here is refused', () => {
-    const v = isolationVerdicts({ label: 'ssh olddev', tunnels, plan, probes: three, bServerPort: 7, dialHere: 'refused' })
+  const run = (over: Partial<Parameters<typeof isolationVerdicts>[0]> = {}) => isolationVerdicts({ label: 'ssh olddev', real: true, tunnels, plan, probes: three, bServerPort: 7, ...over })
+  it('passes when the tunnels are the plan, three probes opened nothing, and every dial from here was refused', () => {
+    const v = run()
     expect(v.map((x) => x.ok)).toEqual([true, true, true])
     expect(v[1]!.detail).toMatch(/3 probes, 12 connects, through 10\.0\.0\.5: none opened/)
+    expect(v[2]!.detail).toMatch(/3 of 3 probes made the dial/)
   })
-  it('red controls: a probe that opened, too few probes, a dial from here that opened, a tunnel off the plan', () => {
-    const open = isolationVerdicts({ label: 'x', tunnels, plan, probes: [probe('a', ['10.0.0.5:5555']), probe('b'), probe('c')], bServerPort: 7, dialHere: 'refused' })
-    expect(open[1]).toMatchObject({ ok: false, detail: 'opened: 10.0.0.5:5555 (a)' })
-    expect(isolationVerdicts({ label: 'x', tunnels, plan, probes: three.slice(0, 2), bServerPort: 7, dialHere: 'refused' })[1]!.ok).toBe(false)
-    expect(isolationVerdicts({ label: 'x', tunnels, plan, probes: three, bServerPort: 7, dialHere: 'open' })[2]!.ok).toBe(false)
-    expect(isolationVerdicts({ label: 'x', tunnels: { ...tunnels, reverse: [1, 2] }, plan, probes: three, bServerPort: 7, dialHere: 'refused' })[0]!.ok).toBe(false)
+  it('red controls: a probe that opened, an inconclusive connect, too few probes, a tunnel off the plan', () => {
+    const open = run({ probes: [probe('a', { opened: ['10.0.0.5:5555'] }), probe('b'), probe('c')] })
+    expect(open[1]).toMatchObject({ ok: false })
+    expect(open[1]!.detail).toMatch(/^opened .*: 10\.0\.0\.5:5555 \(a\)$/)
+    expect(run({ probes: [probe('a', { inconclusive: ['10.0.0.5:5 (error EMFILE)'] }), probe('b'), probe('c')] })[1]!.detail).toMatch(/^inconclusive: .*EMFILE/)
+    expect(run({ probes: three.slice(0, 2) })[1]!.ok).toBe(false)
+    expect(run({ tunnels: { ...tunnels, reverse: [1, 2] } })[0]!.ok).toBe(false)
   })
-  it('makes no dial-from-here check where the dial was not made (the fake transport: both machines are one loopback)', () => {
-    expect(isolationVerdicts({ label: 'x', tunnels, plan, probes: three, bServerPort: 7, dialHere: null }).length).toBe(2)
+  it('a probe that had no address of the machine to connect through proves nothing on a real transport (and is no failure on the fake one, which makes none)', () => {
+    const none = [probe('a', { addresses: [], tried: 0 }), probe('b'), probe('c')]
+    expect(run({ probes: none })[1]).toMatchObject({ ok: false, detail: 'no address of the machine to connect through in: a' })
+    expect(run({ probes: none.map((p) => ({ ...p, dialHere: null })), real: false })[1]!.ok).toBe(true)
+  })
+  it('red controls: a dial from here that opened, a probe made without the dial, fewer than three dials', () => {
+    const bad = run({ probes: [probe('a'), probe('B leads', { dialHere: 'open' }), probe('c')] })
+    expect(bad[2]).toMatchObject({ ok: false, detail: 'answered (B leads)' })
+    expect(run({ probes: [probe('a'), probe('b'), probe('c', { dialHere: null })] })[2]!.ok).toBe(false)
+    expect(run({ probes: three.slice(0, 2) })[2]!.ok).toBe(false)
+  })
+  it('makes no dial-from-here check where none were made (the fake transport: both machines are one loopback)', () => {
+    expect(run({ real: false, probes: three.map((p) => ({ ...p, dialHere: null })) }).length).toBe(2)
   })
 })
 
@@ -136,8 +154,31 @@ describe('the agent\'s http operation: B\'s API is reached through it, never thr
   it('a connection that fails is an error (what the driver\'s fetch did), not an answer', async () => {
     await expect(runOp('http', [{ port: await freePort(), method: 'GET', path: '/api/leader/status', timeoutMs: 2_000 }])).rejects.toThrow()
   })
-  it('is no writing operation (nothing for the agent\'s places check to look at) and no host argument exists', () => {
-    expect(OPS.http.length).toBe(1)
+  it('does not follow a redirect: it would leave the server it was asked of', async () => {
+    const s = http.createServer((_req, res) => { res.statusCode = 302; res.setHeader('location', 'http://other.example/x'); res.end() })
+    servers.push(s)
+    await new Promise<void>((r) => s.listen(0, '127.0.0.1', () => r()))
+    const r = await runOp('http', [{ port: (s.address() as net.AddressInfo).port, method: 'GET', path: '/a' }])
+    expect(r.status).toBe(302)
+    expect(Object.fromEntries(r.headers).location).toBe('http://other.example/x')
+  })
+})
+
+describe('on another machine the agent asks only the ports of the rehearsal (rehearsalListens)', () => {
+  it('says yes for a port a process under the root listens on and no for any other, a port of this test included', async () => {
+    const root = fs.realpathSync(tmp('root'))
+    const port = await freePort()
+    // A process whose cwd is the root, listening on its loopback: the shape of B's server.
+    const child = spawn(process.execPath, ['-e', `require('net').createServer().listen(${port}, '127.0.0.1')`], { cwd: root, stdio: 'ignore' })
+    try {
+      const start = Date.now()
+      while (!rehearsalListens(root, port)) { if (Date.now() - start > 10_000) throw new Error('the child never listened'); await new Promise((r) => setTimeout(r, 50)) }
+      expect(rehearsalListens(root, port)).toBe(true)
+      // This test's own listener is no process of the root.
+      const other = portOf(await listen('127.0.0.1'))
+      expect(rehearsalListens(root, other)).toBe(false)
+      expect(rehearsalListens(tmp('empty'), port)).toBe(false)
+    } finally { child.kill('SIGKILL') }
   })
 })
 

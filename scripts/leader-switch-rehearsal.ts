@@ -260,12 +260,11 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
         const began = world.updateBegan()
         if (began.length) { voidedBy = `${UPDATE_BEGAN_REASON} (${began.length} file(s), e.g. ${began[0]}; written-since.txt)`; console.log(`VOIDED  ${voidedBy}`) }
       }
-      // The Mac shape: nobody can dial B (isolation.ts). The dial from this computer to B's server port is made only over a
-      // real transport: in the fake one both machines are one loopback, where B's server listens.
+      // The Mac shape: nobody can dial B (isolation.ts). The dials from this computer to B's server port are made, with each
+      // probe, over a real transport only: in the fake one both machines are one loopback, where B's server listens.
       if (world.isolation) {
-        const { isolationVerdicts, tryConnect } = await import('./leader-switch/isolation.js')
-        const dialHere = host ? await tryConnect('127.0.0.1', world.isolation.bServerPort) : null
-        const verdicts = isolationVerdicts({ label: transport.label, tunnels: world.tunnelLog(), plan: world.isolation.plan, probes: world.probes(), bServerPort: world.isolation.bServerPort, dialHere })
+        const { isolationVerdicts } = await import('./leader-switch/isolation.js')
+        const verdicts = isolationVerdicts({ label: transport.label, real: !!host, tunnels: world.tunnelLog(), plan: world.isolation.plan, probes: world.probes(), bServerPort: world.isolation.bServerPort })
         for (const v of verdicts) print({ name: v.name, ok: v.ok, detail: v.detail })
         if (!host) console.log('NOTE  real-fake: both machines are one loopback, so a dial from this computer to B\'s server port and the doors a Mac cannot reach are not judged here (isolation.txt lists what the probes did)')
       }

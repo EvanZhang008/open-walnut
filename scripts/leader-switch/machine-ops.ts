@@ -61,6 +61,11 @@ const underAgentRoot = (pid: number): boolean => {
   for (const f of ['cwd', 'exe']) { try { const t = fs.readlinkSync(`/proc/${pid}/${f}`); if (t === agentRoot || t.startsWith(agentRoot + '/')) return true } catch { /* gone or not ours */ } }
   return false
 }
+/** Does a process under `root` (its cwd or program) listen on 127.0.0.1:`port` or any address here? (the agent's http operation asks only such ports) */
+export function rehearsalListens(root: string, port: number): boolean {
+  return OPS.listenersUnder(root).some((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1)) === port)
+}
+
 /** Still the process that was started here (the same start tick), and on the agent's machine under its root. */
 function stillOurs(pid: number): boolean {
   if (!alive(pid)) return false
@@ -522,19 +527,20 @@ export const OPS = {
   keptLog: (handle: string): string => kept.get(handle)?.log?.() ?? '',
   /** Stop a kept process. */
   stopKept,
-  /** Stop every kept process (the agent's end). */
   /**
    * One HTTP request on THIS machine's loopback (the Mac shape of rehearsal (b): B's server port is tunnelled to nobody,
    * so the driver reaches B's API through the agent). The host is not an argument: 127.0.0.1 only; the path is a path
-   * on that server, never an address; the answer is the status, the headers and the body text. A connection that
-   * fails is an error, as a fetch's is.
+   * on that server, never an address; a redirect is not followed (it would leave that server); the answer is the status,
+   * the headers and the body text. On another machine (the agent has a root) the port must be one a process of the
+   * rehearsal listens on: nothing else of that account is ever asked. A connection that fails is an error, as a fetch's is.
    */
   http: async (o: { port: number; method: string; path: string; headers?: Record<string, string>; body?: string; timeoutMs?: number }): Promise<{ status: number; body: string; headers: Array<[string, string]> }> => {
     if (!Number.isInteger(o.port) || o.port < 1 || o.port > 65535) throw new Error(`http: refused port ${String(o.port)}`)
     if (typeof o.path !== 'string' || !o.path.startsWith('/') || o.path.startsWith('//')) throw new Error(`http: refused path ${JSON.stringify(o.path)}: a path on that server only`)
     if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(o.method)) throw new Error(`http: refused method ${String(o.method)}`)
+    if (agentRoot && !rehearsalListens(agentRoot, o.port)) throw new Error(`http: refused port ${o.port}: no process of the rehearsal under ${agentRoot} listens on it`)
     const res = await fetch(`http://127.0.0.1:${o.port}${o.path}`, {
-      method: o.method, ...(o.headers ? { headers: o.headers } : {}), ...(o.body === undefined ? {} : { body: o.body }),
+      method: o.method, redirect: 'manual', ...(o.headers ? { headers: o.headers } : {}), ...(o.body === undefined ? {} : { body: o.body }),
       signal: AbortSignal.timeout(o.timeoutMs ?? 20_000),
     })
     return { status: res.status, body: await res.text(), headers: [...res.headers.entries()] }
@@ -545,6 +551,9 @@ export const OPS = {
    * Reads and connects only; every connect goes to this machine itself.
    */
   probeIsolation: async (o: { listening: number[]; loopbackPorts: number[]; timeoutMs?: number }) => (await import('./isolation.js')).probeIsolation(o),
+  /** One connect to 127.0.0.1:`port` on THIS machine (isolation.ts tryConnect): whether the way to it is up. */
+  connects: async (port: number, timeoutMs?: number) => (await import('./isolation.js')).tryConnect('127.0.0.1', port, timeoutMs),
+  /** Stop every kept process (the agent's end). */
   stopAllKept: async (): Promise<void> => { for (const h of [...kept.keys()]) { const k = kept.get(h); kept.delete(h); await k?.stop().catch(() => {}) } },
   // ---- the org-node rehearsals' own (machine-ops-faults.ts) ----
   ...FAULT_OPS,

@@ -78,6 +78,7 @@ export function commitAfterServerGone(o: { machine: string; handover: number; ma
   if (!commit) return { ok: false, why: `${o.machine} noted no record above handover ${o.handover}; old server gone ${gone}` }
   const said = `old server seen gone ${gone}; commit (record ${commit.record}) ${commit.at}`
   if (!o.oneClock) {
+    if (!Number.isFinite(o.clock!.offsetMs) || !Number.isFinite(o.clock!.boundMs)) return { ok: false, why: `${said}: the other machine's clock was not read (offset ${o.clock!.offsetMs}, bound ${o.clock!.boundMs})`, commitAt: commit.t }
     // The commit on this computer's clock (the offset is the other machine's clock minus ours), against the bound.
     const gap = commit.t - o.clock!.offsetMs - o.goneSeenAt
     if (gap <= o.clock!.boundMs) return { ok: false, why: `${said}: the commit stood ${gap.toFixed(1)} ms after the old server was seen gone on this computer's clock, within the clocks' bound of ${o.clock!.boundMs.toFixed(1)} ms: the order cannot be told (${o.clock!.said})`, commitAt: commit.t }

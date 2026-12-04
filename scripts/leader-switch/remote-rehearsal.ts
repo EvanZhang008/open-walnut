@@ -1623,7 +1623,8 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
     await writeAndBatch(x, 'mac-2b')
     before = (await switchState(A.home))?.id ?? null
     const kind = await w.isolation.cut()
-    const r2b = await runSwitch(x, 'mac-shaped: B cut off from the companion (red control)', { notCaughtUp: 'return' }).finally(() => w.isolation!.restore())
+    // Put back whatever the switch does, and a failure to put it back is a failed check of its own, never the switch's answer.
+    const r2b = await runSwitch(x, 'mac-shaped: B cut off from the companion (red control)', { notCaughtUp: 'return' }).finally(() => w.isolation!.restore().catch((err: unknown) => { c.add('mac-shaped: the cut was put back (B\'s machine connects to its door of the companion again)', false, err instanceof Error ? err.message : String(err)) }))
     c.add(`mac-shaped (red control, ${kind === 'tunnel' ? 'the real tunnel cancelled' : 'the companion\'s door proxy: this transport has no tunnel'}): relay on, relay_commit on, B's way to the companion's door cut: B reaches 0 of 3 and the preflight refuses`,
       r2b.code === 1 && /machine-b reaches 0 of 3 witnesses without a leader link/.test(r2b.out), `exit ${r2b.code}: ${last(r2b.out, 2)}`)
     await unchanged('the cut-off red control', before)
@@ -1687,8 +1688,9 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   // B names no door (a Mac behind a NAT names none): the handover's host steps did not run, so A is no host of B's, and B has
   // no way to w-a. Its lease stands on w-k and w-h through the relay alone (2 of 3, no spare), as the doc says of a Mac.
   if (w.isolation) {
-    const hostService = await (async () => { try { return JSON.parse((await text(path.join(A.home, 'local', 'leader-switch', 'host-service.json'))) ?? 'null') } catch { return null } })()
-    c.add('mac-shaped (B names no door, as a Mac): the handover\'s host steps did not run: no host service of B\'s is recorded beside A\'s home, so A is no host of B\'s', hostService === null, JSON.stringify(hostService))
+    const hostServiceFile = path.join(A.home, 'local', 'leader-switch', 'host-service.json')
+    const hostService = await text(hostServiceFile).catch((err: unknown) => `unreadable: ${err instanceof Error ? err.message : String(err)}`)
+    c.add('mac-shaped (B names no door, as a Mac): the handover\'s host steps did not run: no host service of B\'s is recorded beside A\'s home, so A is no host of B\'s', hostService === null, hostService === null ? 'no host-service.json' : hostService.slice(0, 200))
   }
   // A variant goes on from B leading (mac-stand-down.ts), in place of the switch back.
   if (then) { await then(x, walnutId); return }

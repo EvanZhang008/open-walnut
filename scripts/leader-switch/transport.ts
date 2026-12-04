@@ -240,7 +240,8 @@ export class SshTransport implements Transport {
     const sock = this.sockPath('r', port)
     const spec = ['-R', `127.0.0.1:${port}:${sock}`]
     const i = this.forwards.findIndex((f) => f.join(' ') === spec.join(' '))
-    if (i >= 0) { this.forwards.splice(i, 1); await this.control('cancel', spec) }
+    // A cancel the master refused leaves the tunnel up and everything of it recorded (the error goes on, and close() tries again).
+    if (i >= 0) { await this.control('cancel', spec); this.forwards.splice(i, 1) }
     const j = this.relays.findIndex((r) => r.kind === 'R' && r.port === port)
     if (j >= 0) await this.relays.splice(j, 1)[0]!.close()
     fs.rmSync(sock, { force: true })

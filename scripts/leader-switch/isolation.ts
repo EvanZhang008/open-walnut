@@ -11,7 +11,8 @@
  *               other machines, the old leader's door for hosts), and none to a witness door the Mac cannot reach
  *   probe       on B's machine: nothing B's processes listen on answers a connection through any non-loopback address
  *               of that machine, and no port that must not be forwarded to B answers on its loopback either
- *   from here   this computer's own connect to B's server port is refused (B's API is reached through the agent only)
+ *   from here   this computer's own connect to B's server port is refused each time the probe runs (B's API is reached
+ *               through the agent only)
  *
  * Pure functions and one connect; machine-ops.ts runs the probe on B's machine (the `probeIsolation` operation).
  */
@@ -51,6 +52,8 @@ export interface ProbeResult {
   tried: number
   /** Every connect that opened (each one a failure): `<address>:<port>`. */
   opened: string[]
+  /** Every connect that ended in neither a refusal nor a timeout (no descriptor, no route): it proves nothing, so it fails the check. */
+  inconclusive: string[]
 }
 
 /**
@@ -62,8 +65,17 @@ export interface ProbeResult {
 export async function probeIsolation(o: { listening: number[]; loopbackPorts: number[]; addresses?: string[]; timeoutMs?: number }): Promise<ProbeResult> {
   const addresses = o.addresses ?? nonLoopbackAddresses()
   const targets: Array<[string, number]> = [...addresses.flatMap((a) => o.listening.map((p): [string, number] => [a, p])), ...o.loopbackPorts.map((p): [string, number] => ['127.0.0.1', p])]
-  const results = await Promise.all(targets.map(async ([host, port]) => ({ host, port, r: await tryConnect(host, port, o.timeoutMs) })))
-  return { addresses, tried: targets.length, opened: results.filter((x) => x.r === 'open').map((x) => `${x.host.includes(':') ? `[${x.host}]` : x.host}:${x.port}`) }
+  // A bounded number at a time: a long list must not run the machine out of descriptors and call that an answer.
+  const results: Array<{ host: string; port: number; r: DialResult }> = []
+  for (let i = 0; i < targets.length; i += 32) {
+    results.push(...await Promise.all(targets.slice(i, i + 32).map(async ([host, port]) => ({ host, port, r: await tryConnect(host, port, o.timeoutMs) }))))
+  }
+  const at = (x: { host: string; port: number }) => `${x.host.includes(':') ? `[${x.host}]` : x.host}:${x.port}`
+  return {
+    addresses, tried: targets.length,
+    opened: results.filter((x) => x.r === 'open').map(at),
+    inconclusive: results.filter((x) => x.r !== 'open' && x.r !== 'refused' && x.r !== 'timeout').map((x) => `${at(x)} (${x.r})`),
+  }
 }
 
 /** What the run asked of the tunnels, as it was asked (real-world.ts records each call). */
@@ -100,17 +112,21 @@ export function judgeTunnels(log: TunnelLog, plan: MacRemotePlan): string[] {
   return problems
 }
 
-/** A probe the run made, with when. */
-export interface ProbeRecord { label: string; at: string; result: ProbeResult }
+/**
+ * A probe the run made, with when, and (over a real transport only: null where both machines are one loopback) this
+ * computer's own connect to B's server port at the same moment.
+ */
+export interface ProbeRecord { label: string; at: string; result: ProbeResult; dialHere: DialResult | null }
 
 export interface IsolationVerdict { name: string; ok: boolean; detail: string }
 
 /**
  * The checks of a run's end (leader-switch-rehearsal.ts prints them): the tunnels against the plan, every probe, and
- * this computer's own dial to B's server port (`dialHere`: null when it was not made, as in the fake transport, where
- * both machines are one loopback and B's server listens on this one).
+ * this computer's own dials to B's server port. `real`: a real transport (ssh), where the probe must have used at least
+ * one non-loopback address of B's machine and every probe made a dial from here; in the fake transport both machines are
+ * one loopback, the dials are not made, and the doors a Mac cannot reach are not probed.
  */
-export function isolationVerdicts(o: { label: string; tunnels: TunnelLog; plan: MacRemotePlan; probes: ProbeRecord[]; bServerPort: number; dialHere: DialResult | null }): IsolationVerdict[] {
+export function isolationVerdicts(o: { label: string; real: boolean; tunnels: TunnelLog; plan: MacRemotePlan; probes: ProbeRecord[]; bServerPort: number }): IsolationVerdict[] {
   const problems = judgeTunnels(o.tunnels, o.plan)
   const out: IsolationVerdict[] = [{
     name: `real: no tunnel into ${o.label} but its daemon's, and only the ports a Mac dials out to (tunnels.txt)`,
@@ -118,17 +134,25 @@ export function isolationVerdicts(o: { label: string; tunnels: TunnelLog; plan: 
     detail: problems.length ? problems.slice(0, 4).join(' | ') : `-L ${[...new Set(o.tunnels.forward)].join(',') || 'none'} (its daemon); -R ${[...new Set(o.tunnels.reverse)].map((p) => `${p} ${o.plan.reverse.find((r) => r.port === p)?.what ?? '?'}`).join(', ')}`,
   }]
   const opened = o.probes.flatMap((p) => p.result.opened.map((x) => `${x} (${p.label})`))
+  const unsure = o.probes.flatMap((p) => p.result.inconclusive.map((x) => `${x} (${p.label})`))
+  // A probe through no address of the machine tried nothing of its main kind: green would mean nothing.
+  const empty = o.real ? o.probes.filter((p) => p.result.addresses.length === 0 || p.result.tried === 0).map((p) => p.label) : []
   out.push({
     name: `real: nothing ${o.label}'s processes listen on answers through its other addresses, and no door a Mac cannot reach answers on its loopback`,
-    ok: o.probes.length >= 3 && opened.length === 0,
+    ok: o.probes.length >= 3 && opened.length === 0 && unsure.length === 0 && empty.length === 0,
     detail: o.probes.length < 3 ? `${o.probes.length} probe(s) made, 3 wanted (after the setup, with the candidate leading, at the end)`
-      : opened.length ? `opened: ${opened.slice(0, 4).join(' | ')}`
-        : `${o.probes.length} probes, ${o.probes.reduce((n, p) => n + p.result.tried, 0)} connects, through ${[...new Set(o.probes.flatMap((p) => p.result.addresses))].join(', ') || 'no non-loopback address'}: none opened`,
+      : opened.length ? `opened (a port of another service, if the run found it free before it started): ${opened.slice(0, 4).join(' | ')}`
+        : unsure.length ? `inconclusive: ${unsure.slice(0, 4).join(' | ')}`
+          : empty.length ? `no address of the machine to connect through in: ${empty.join(', ')}`
+            : `${o.probes.length} probes, ${o.probes.reduce((n, p) => n + p.result.tried, 0)} connects, through ${[...new Set(o.probes.flatMap((p) => p.result.addresses))].join(', ') || 'no non-loopback address'}: none opened`,
   })
-  if (o.dialHere !== null) {
+  if (o.real) {
+    const dials = o.probes.filter((p) => p.dialHere !== null)
+    const bad = dials.filter((p) => p.dialHere === 'open')
     out.push({
-      name: `real: a dial from this computer to ${o.label}'s server port ${o.bServerPort} is refused (its API is reached through the agent only)`,
-      ok: o.dialHere !== 'open', detail: o.dialHere,
+      name: `real: a dial from this computer to ${o.label}'s server port ${o.bServerPort} is refused each time the probe ran (its API is reached through the agent only)`,
+      ok: dials.length >= 3 && dials.length === o.probes.length && bad.length === 0,
+      detail: bad.length ? `answered (${bad.map((p) => p.label).join(', ')})` : `${dials.length} of ${o.probes.length} probes made the dial: ${dials.map((p) => `${p.label} ${p.dialHere}`).join('; ')}`,
     })
   }
   return out

@@ -34,7 +34,7 @@ import { describeMachine, REPO } from './world.js'
 import { AgentIO, registerMachineRoot } from './machine-io.js'
 import { linkBound, noteClockAtStart } from './clocks.js'
 import { shq, type ShResult, type Transport } from './transport.js'
-import type { ProbeRecord, TunnelLog } from './isolation.js'
+import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 
@@ -460,13 +460,18 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
       ...(t.sharedLoopback ? {} : { unreverse: async (p: number) => { await t.unreverse(p); tunnel(`closed reverse ${p}`) } }),
       isolation: {
         tunnels: () => ({ forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts] }),
+        // Before B starts: which of these ports an unrelated listener of that machine already holds (none: the run made them up on this computer, and B would dial them there).
+        portsTaken: async (ports) => (t.sharedLoopback ? [] : (await io.op('probeIsolation', { listening: [], loopbackPorts: ports, timeoutMs: 3_000 })).opened),
+        reaches: async (port) => (await io.op('connects', port, 3_000)) === 'open',
         probe: async (label, o) => {
           const ls = await io.op('listenersUnder', R)
           const listening = [...new Set(ls.map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))).filter((n) => Number.isInteger(n) && n > 0))]
           // On one loopback (the fake transport) the doors that must be silent on B's are A's own: nothing to ask.
           const result = await io.op('probeIsolation', { listening, loopbackPorts: t.sharedLoopback ? [] : o.forbidden, timeoutMs: 3_000 })
-          probes.push({ label, at: new Date().toISOString(), result })
-          fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: ${result.tried} connect(s) through ${result.addresses.join(', ') || 'no non-loopback address'} to ${listening.length} listening port(s)${t.sharedLoopback ? '' : ` and ${o.forbidden.length} port(s) that must be silent on the loopback`}; opened: ${result.opened.join(' ') || 'none'}\n`)
+          // This computer's own dial to B's server port, made at the same moment (a real transport only: with one loopback B's server listens here).
+          const dialHere = t.sharedLoopback ? null : await tryConnect('127.0.0.1', o.bServerPort)
+          probes.push({ label, at: new Date().toISOString(), result, dialHere })
+          fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: ${result.tried} connect(s) through ${result.addresses.join(', ') || 'no non-loopback address'} to ${listening.length} listening port(s)${t.sharedLoopback ? '' : ` and ${o.forbidden.length} port(s) that must be silent on the loopback`}; opened: ${result.opened.join(' ') || 'none'}; inconclusive: ${result.inconclusive.join(' ') || 'none'}; dial from this computer to B's server port ${o.bServerPort}: ${dialHere ?? 'not made (one loopback)'}\n`)
           return result
         },
       },
