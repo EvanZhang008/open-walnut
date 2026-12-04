@@ -1249,3 +1249,38 @@ jobs:
           [ "${{ needs.binary-matrix.result }}" = "success" ] || { echo "::error::the compiled file failed on a system it claims (Binary matrix)"; failed=1; }
           [ "$failed" = "0" ] || exit 1
           echo "All blocking checks passed."
+
+  # ── What follows a run of main ──────────────────────────────────────────────
+  #
+  # A run of main ends with no event a workflow hears: ci-start.yml dispatched it with the
+  # workflow's token, and GitHub sends no `workflow_run` for that token's runs. ci-start.yml asked
+  # only on a push and on its schedule, which GitHub ran about once a day here, so a run that ended
+  # on a quiet main waited for the next push: CI run 47223383274 turned green at 03:03 UTC on
+  # 2026-12-04, and for two hours nothing followed it (no release check, flake hunt or leak audit,
+  # and main's new head had no run). This last job asks ci-start.yml once every other job has
+  # ended (a dispatch is the one event the token's runs do send); ci-start waits until GitHub reads
+  # this run as ended, then dispatches what follows it and starts the next run. Not on a run
+  # someone cancelled: that is how main's CI is stopped. Its failure never turns the run red
+  # (continue-on-error): the run judges its commit, and ci-start's schedule asks later all the
+  # same. tests/scripts/ci-start.test.ts keeps it the last job.
+  ask-ci-start:
+    name: Ask CI start
+    runs-on: ubuntu-24.04
+    needs: [build, node-side, test, test-heavy, test-e2e, onboarding, remote-host, rehearsal, field, live, old-node, archive-targets, browser, browser-baseline, ios, binary-matrix, ci-ok]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Ask ci-start.yml to follow this run
+        run: |
+          for wait in 10 30 60 0; do
+            gh workflow run ci-start.yml --ref main -f after_run=${{ github.run_id }} && exit 0
+            [ "$wait" = 0 ] || sleep "$wait"
+          done
+          echo "::warning::GitHub refused the ask four times: ci-start.yml's schedule or the next push follows this run"
+          exit 1

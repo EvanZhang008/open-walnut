@@ -13,11 +13,14 @@ name: CI start
 # workflows that follow it (the leak audit of its logs, a flake hunt after a green run)
 # and runs again a leg GitHub never gave a machine, before it starts anything new.
 #
-# When it asks: on every push to main (a new head, CI idle: start at once) and on a
-# schedule. Not when a run of main ends: this dispatches runs of main with the
-# workflow's token, and GitHub starts no `workflow_run` workflow for a run that token
-# started (2026-11-30 to 12-02 this trigger never fired, and neither did the runner
-# retry, the flake hunt or the leak audit of a run of main). tests/scripts/ci-start.test.ts
+# When it asks: on every push to main (a new head, CI idle: start at once), when a run of
+# main ends, and on a schedule. A run of main ends with no `workflow_run` event: this
+# dispatches runs of main with the workflow's token, and GitHub starts no `workflow_run`
+# workflow for a run that token started (2026-11-30 to 12-02 that trigger never fired, and
+# neither did the runner retry, the flake hunt or the leak audit of a run of main). So the
+# run's own last job (ci.yml, ask-ci-start) dispatches this with after_run, its run id, and
+# the ask waits until GitHub reads that run as ended (2026-12-04: CI run 47223383274 ended
+# green on a quiet main, and nothing followed it for two hours). tests/scripts/ci-start.test.ts
 # and tests/scripts/ci-followers.test.ts keep this shape.
 
 on:
@@ -27,6 +30,11 @@ on:
     # Off the hour, which GitHub drops most.
     - cron: '4,14,24,34,44,54 * * * *'
   workflow_dispatch:
+    inputs:
+      after_run:
+        description: The run of main whose last job asks (ci.yml, ask-ci-start); the ask waits until it has ended
+        required: false
+        default: ''
 
 # One question at a time, so two never both see main idle and start two runs. A newer
 # pending ask replacing an older one loses nothing: it asks the same question later.
@@ -47,6 +55,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      CI_START_AFTER_RUN: ${{ inputs.after_run }}
     steps:
       - uses: actions/checkout@v5
         with:

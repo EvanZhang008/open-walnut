@@ -162,10 +162,17 @@ describe('ci.yml: no run of main is ever cancelled or replaced', () => {
 describe('ci-start.yml', () => {
   const start = workflow('ci-start.yml')
 
-  it('asks on every push to main, on a schedule and by hand; not when a run of main ends, an event GitHub never sends for a dispatched run', () => {
+  it('asks on every push to main, on a schedule and by dispatch; never on workflow_run, an event GitHub never sends for a dispatched run', () => {
     expect(Object.keys(start.on).sort()).toEqual(['push', 'schedule', 'workflow_dispatch'])
     expect(start.on.push).toEqual({ branches: ['main'] })
     expect((start.on.schedule as Array<{ cron: string }>).length).toBeGreaterThan(0)
+  })
+
+  it('a dispatch names the run of main that asked (after_run), and the ask waits for it to end', () => {
+    const inputs = (start.on.workflow_dispatch as { inputs: Record<string, { required: boolean; default: string }> }).inputs
+    expect(inputs.after_run).toMatchObject({ required: false, default: '' })
+    const env = (start.jobs.start as { env?: Record<string, string> }).env!
+    expect(env.CI_START_AFTER_RUN).toBe('${{ inputs.after_run }}')
   })
 
   it('asks one at a time and never cancels an ask going', () => {
@@ -186,6 +193,32 @@ describe('ci-start.yml', () => {
     // The runner retry reads the legs CI OK needs from ci.yml itself.
     expect(sparse).toContain('.github/workflows/ci.yml')
     expect(start.jobs.start!['timeout-minutes']).toBeLessThanOrEqual(10)
+  })
+})
+
+describe('ci.yml: a run of main asks ci-start.yml when every other job has ended', () => {
+  // 2026-12-04: CI run 47223383274 ended green at 03:03 UTC on a quiet main; ci-start.yml asked only
+  // on a push and on its schedule (GitHub ran it about once a day), and nothing followed the run for
+  // two hours: no release check, flake hunt or leak audit, and main's new head had no run.
+  const ci = workflow('ci.yml') as unknown as { jobs: Record<string, { needs?: string[]; if?: string; permissions?: Record<string, string>; env?: Record<string, string>; steps?: Array<{ run?: string }> }> }
+  const ask = ci.jobs['ask-ci-start']!
+
+  it('is the last job: it needs every other job of the run', () => {
+    expect(new Set(ask.needs)).toEqual(new Set(Object.keys(ci.jobs).filter((j) => j !== 'ask-ci-start')))
+  })
+
+  it('runs whatever the jobs concluded, only on a run of main (a dispatch on main), never on a pull request or a run someone cancelled', () => {
+    expect(ask.if).toBe("${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}")
+  })
+
+  it('dispatches ci-start.yml naming this run, with the token, tries again, and never turns the run red', () => {
+    const steps = ask.steps!.map((s) => s.run ?? '')
+    expect(steps).toHaveLength(1)
+    expect(steps[0]).toContain('gh workflow run ci-start.yml --ref main -f after_run=${{ github.run_id }} && exit 0')
+    expect(steps[0]).toMatch(/for wait in (\d+ ){3}0; do/)
+    expect((ask as { 'continue-on-error'?: boolean })['continue-on-error']).toBe(true)
+    expect(ask.permissions).toEqual({ actions: 'write' })
+    expect(ask.env).toMatchObject({ GH_TOKEN: '${{ github.token }}' })
   })
 })
 
@@ -213,6 +246,8 @@ describe('scripts/ci-start.mjs against a fake gh', () => {
     refuse?: string
     /** the commit npm's last nightly was built from (no registry answer without it) */
     nightly?: string
+    /** a run read by id that answers in_progress this many more times, then completed */
+    ending?: { id: number; left: number }
   }
   /** A fake `gh` answering from `state.json` in `dir`, refusing every branch or status list. */
   function fakeGh(dir: string) {
@@ -244,21 +279,23 @@ else if ((m = /actions\\/runs\\/(\\d+)\\/jobs\\?per_page=\\d+&page=(\\d+)$/.exec
 else if ((m = /actions\\/runs\\/(\\d+)$/.exec(ep))) {
   const r = (state.byId ?? {})[m[1]] ?? Object.values(state.bySha).flat().find((x) => String(x.id) === m[1])
   if (!r) { process.stderr.write('no run ' + m[1]); process.exit(1) }
-  out(r)
+  if (state.ending && String(state.ending.id) === m[1] && state.ending.left > 0) {
+    state.ending.left--; fs.writeFileSync(file, JSON.stringify(state)); out({ ...r, status: 'in_progress', conclusion: null })
+  } else out(r)
 }
 else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
 `, { mode: 0o755 })
   }
-  function withState<T>(state: State, fn: (run: (args?: string[]) => { code: number; out: string }, calls: () => string[]) => T): T {
+  function withState<T>(state: State, fn: (run: (args?: string[], env?: Record<string, string>) => { code: number; out: string }, calls: () => string[]) => T): T {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ci-start-'))
     try {
       fs.writeFileSync(path.join(tmp, 'state.json'), JSON.stringify(state))
       if (state.nightly) fs.writeFileSync(path.join(tmp, 'nightly.json'), JSON.stringify({ version: '0.0.1-nightly.1', gitHead: state.nightly }))
       fakeGh(tmp)
-      const run = (args: string[] = []) => {
+      const run = (args: string[] = [], env: Record<string, string> = {}) => {
         const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci-start.mjs'), ...args], {
           encoding: 'utf8', env: { ...process.env, PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH}`, CI_START_POLL_MS: '5', CI_START_RETRY_MS: '1',
-          CI_START_NIGHTLY_URL: `file://${path.join(tmp, 'nightly.json')}` },
+          CI_START_NIGHTLY_URL: `file://${path.join(tmp, 'nightly.json')}`, CI_START_AFTER_RUN: '', ...env },
         })
         return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` }
       }
@@ -281,6 +318,31 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
       // Every commit from the head to the last run, then that run read again by id.
       for (const sha of [HEAD, MID, OLD]) expect(calls().some((c) => c.includes(`head_sha=${sha}`))).toBe(true)
       expect(calls()).toContain('repos/{owner}/{repo}/actions/runs/1')
+    })
+  })
+
+  it('asked by a run of main as it ends, waits until GitHub reads it ended, then starts the next', () => {
+    // The asking job (ci.yml, ask-ci-start) is still finishing when the ask starts: the run reads
+    // in_progress at first, and judged then it would hold the next run for nothing.
+    const asked = run(1, OLD, 'completed')
+    // Polls of 250 ms: its two minutes are then 6 s, room for the fake gh's four reads on a loaded host.
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [asked] }, ending: { id: 1, left: 3 }, dispatched: fresh() }, (go, calls) => {
+      const r = go([], { CI_START_AFTER_RUN: '1', CI_START_POLL_MS: '250' })
+      expect(r.code, r.out).toBe(0)
+      expect(r.out).toContain('CI run 1, which asked, has ended (success)')
+      expect(dispatches(calls())).toHaveLength(1)
+    })
+    // Not ended within its two minutes: judged as it is, and it holds the next run.
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [asked] }, ending: { id: 1, left: 1000 }, dispatched: fresh() }, (go, calls) => {
+      const r = go([], { CI_START_AFTER_RUN: '1' })
+      expect(r.code, r.out).toBe(0)
+      expect(r.out).toContain('is still in_progress after two minutes')
+      expect(dispatches(calls())).toEqual([])
+    })
+    // Not a run id: refused before anything is asked.
+    withState({ head: HEAD, chain: [HEAD], bySha: {} }, (go, calls) => {
+      expect(go([], { CI_START_AFTER_RUN: '1; true' }).code).not.toBe(0)
+      expect(calls()).toEqual([])
     })
   })
 
@@ -474,7 +536,8 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
     // past its 15 s limit on a loaded one; in a real run each read's time added to "four minutes".
     const src = fs.readFileSync(path.join(ROOT, 'scripts/ci-start.mjs'), 'utf8')
     expect(src).not.toMatch(/for \(let \w+ = 0; \w+ < \d+; \w+\+\+\) \{\s*sleepSync/)
-    expect(src.match(/const end = Date\.now\(\) \+ \d+ \* pollMs\(\)/g)).toHaveLength(2)
+    // The start's wait, the rerun's, and the wait for the run that asked.
+    expect(src.match(/const end = Date\.now\(\) \+ \d+ \* pollMs\(\)/g)).toHaveLength(3)
   })
 
   it('fails its job when GitHub never lists the run it asked for', () => {

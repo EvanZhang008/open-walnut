@@ -7,8 +7,8 @@
  * took a push about every 10 minutes and a run took one to three hours, so 24 of 25 main runs
  * were cancelled before any job started (the run going then, 45736078876, ran three hours).
  * Now nothing on main waits to be replaced: this script (workflow ci-start.yml, on every push
- * to main, when a CI run of main ends, and on a schedule) walks main back from its head to the
- * newest commit with a CI run of main, reads that run again, and starts one (workflow_dispatch
+ * to main, when a CI run of main ends (its last job asks), and on a schedule) walks main back
+ * from its head to the newest commit with a CI run of main, reads that run again, and starts one (workflow_dispatch
  * on main) only when it is not queued or running and it is not on main's head (or was
  * cancelled). A run judges one commit, main's head when it started, and covers every
  * commit since the run before it; it is never cancelled.
@@ -26,6 +26,7 @@
  * run, and the next one waits for that.
  *
  *   bun scripts/ci-start.mjs [--dry-run]   (GH_TOKEN, GH_REPO from the workflow, or a signed-in gh)
+ *   CI_START_AFTER_RUN=<run id>            the run of main whose last job asked: first wait until it ended
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -70,13 +71,14 @@ export function decide({ head, runs }) {
  * its inputs (its `run-name`), which is how a later ask finds it.
  *   leak-audit.yml  scans a finished run's logs and artifacts (its run-logs job), once per run
  *                   attempt, for every run the token dispatched (`FOLLOWED`: CI on main, the
- *                   flake hunt and the release check this dispatches, and the release archives
- *                   release.yml dispatches); for a release run, the release assets too
+ *                   flake hunt and the release check this dispatches, the release archives
+ *                   release.yml dispatches, and this ask when a run of main's last job asked it);
+ *                   for a release run, the release assets too
  *   flake-hunt.yml  runs the blocking legs again on the commit, once after each green run of main
  *   release.yml     checks both channels as a finished run of main did (input check), once after
  *                   each run of main: it publishes only what is due
  */
-export const FOLLOWED = ['ci.yml', 'flake-hunt.yml', 'release.yml', 'release-archives.yml']
+export const FOLLOWED = ['ci.yml', 'flake-hunt.yml', 'release.yml', 'release-archives.yml', 'ci-start.yml']
 /** The runs whose audit also scans the release assets, as their workflow_run event did. */
 export const RELEASE_RUNS = ['release.yml', 'release-archives.yml']
 export const BOT = 'github-actions[bot]'
@@ -299,8 +301,32 @@ function retryPlan(run) {
   return planRetry(allJobs((n) => gh([jobsPage(run.id, n)])), patterns, run.run_attempt ?? 1)
 }
 
+/**
+ * Waits until GitHub reads run `id` as ended: the run of main whose last job asked
+ * (ci.yml, ask-ci-start). That job ends a few seconds after it asks, and the run with it. Two
+ * minutes by the clock (24 polls) at most: a run still going then, or one GitHub would not read, is
+ * judged as on any ask (a going run holds the next one).
+ */
+function waitForEnd(id) {
+  const end = Date.now() + 24 * pollMs()
+  for (;;) {
+    let status = 'unread', conclusion
+    try { ({ status, conclusion } = gh([`repos/{owner}/{repo}/actions/runs/${id}`])) } catch (err) {
+      console.log(`reading CI run ${id}, which asked, failed: ${String(err?.stderr || err?.message || err).trim().slice(0, 200)}`)
+    }
+    if (status !== 'unread' && !GOING.has(status)) { console.log(`CI run ${id}, which asked, has ended (${conclusion ?? status})`); return }
+    if (Date.now() >= end) { console.log(`CI run ${id}, which asked, is still ${status} after two minutes: judged as it is`); return }
+    sleepSync(pollMs())
+  }
+}
+
 function main() {
   const dryRun = process.argv.includes('--dry-run')
+  const after = process.env.CI_START_AFTER_RUN
+  if (after) {
+    if (!/^\d+$/.test(after)) throw new Error(`CI_START_AFTER_RUN is not a run id: ${after}`)
+    waitForEnd(after)
+  }
   const head = gh([`repos/{owner}/{repo}/commits/${BRANCH}`]).sha
   const runs = lastRuns(head)
   const ended = endedRun(runs)
