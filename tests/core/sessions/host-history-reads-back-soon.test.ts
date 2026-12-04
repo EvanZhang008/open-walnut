@@ -1,0 +1,124 @@
+/**
+ * A transcript read of a host's session in a window the host is expected back from waits for it,
+ * and reads from it once it answers (src/core/sessions/host-history-reads.ts backSoon / waitBack).
+ *
+ * 2026-12-04: in a day, 522 reads of clouddev sessions answered "the host clouddev does not answer
+ * reads now" while its link was up: 444 within 20 s of one of the Mac's 40 restarts (the leader's
+ * start before the host's first report), 78 within seconds of a reconnect (a link drop, a daemon
+ * swap). Each window lasted a few seconds (median 7.6 s), and every read in it, task_history
+ * included, answered the stale copy.
+ *
+ * Pinned: the leader's start window; a host that answered moments ago; a host back in time for
+ * EVERY reader of HOST_CALL_ALLOWLIST.history (a new reader goes through the same wait); a host
+ * that never comes back degrades at the deadline, never hangs; a host long gone and a stopping
+ * leader answer stale at once.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-history-back-soon'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import {
+  _resetHostHistoryReadsForTesting, _setBootGraceForTesting, _setStaleWaitForTesting, BACK_SOON_MS, noteHostReadsHistory,
+  setHostHistoryCaller, viaJudgingHost, type HostHistoryRead,
+} from '../../../src/core/sessions/host-history-reads.js'
+import { HOST_CALL_ALLOWLIST, HOST_HISTORY_WIRE } from '../../../src/core/session-channel/host-calls.js'
+import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
+
+const HOST = 'devbox'
+const SID = '60000000-0000-4000-8000-0000000000c1'
+const READERS = HOST_CALL_ALLOWLIST.history.filter((m) => !(HOST_HISTORY_WIRE as readonly string[]).includes(m)) as HostHistoryRead[]
+const knownFile = () => path.join(WALNUT_HOME as string, 'host-history-readers.json')
+
+const caller = vi.fn(async (_host: string, body: { member: string }) => {
+  if (body.member === 'cancelRead') return { k: 'cancelled' }
+  return { k: 'full', version: 'v1', chars: 1, wire: { k: 'v', value: 'from-host' } }
+})
+const answered = () => caller.mock.calls.filter(([, b]) => b.member !== 'cancelRead').length
+
+/** One read of `member`: the host's answer, or what its degraded path gives ('failed' for a throw). */
+const read = (member: HostHistoryRead = 'readSessionHistoryTail', arg = 0) =>
+  viaJudgingHost(SID, HOST, member, [arg], async () => 'here').catch(() => 'failed')
+
+beforeEach(async () => {
+  await _resetHostHistoryReadsForTesting()
+  _resetJudgeOfForTesting()
+  await fsp.mkdir(WALNUT_HOME as string, { recursive: true })
+  // The host answered reads before (on disk): its sessions are never parsed here.
+  await fsp.writeFile(knownFile(), JSON.stringify({ hosts: [HOST] }) + '\n')
+  noteHostJudged(SID, HOST)
+  caller.mockClear()
+  _setStaleWaitForTesting(2_000)
+})
+afterEach(async () => {
+  vi.useRealTimers()
+  setHostHistoryCaller(null)
+  await _resetHostHistoryReadsForTesting()
+})
+
+describe('a read in a window its host is expected back from', () => {
+  it('the leader just started: a read waits for the host\'s first report and is answered by the host', async () => {
+    setHostHistoryCaller(caller)
+    const got = read()
+    setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 200)
+    expect(await got).toBe('from-host')
+    expect(answered()).toBe(1)
+  })
+
+  it('a host that answered moments ago (a link drop, a daemon swap) is waited for too', async () => {
+    setHostHistoryCaller(caller)
+    _setBootGraceForTesting(0)
+    noteHostReadsHistory(HOST, 'answers')
+    noteHostReadsHistory(HOST, 'down')
+    const got = read()
+    setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 200)
+    expect(await got).toBe('from-host')
+  })
+
+  it('every reader of the host\'s history goes through the same wait', async () => {
+    setHostHistoryCaller(caller)
+    const reads = READERS.map((m, i) => read(m, i))
+    setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 200)
+    const got = await Promise.all(reads)
+    expect(got.filter((g) => g === 'from-host')).toHaveLength(READERS.length)
+  })
+
+  it('a host that never comes back: the read degrades at the deadline, never hangs', async () => {
+    setHostHistoryCaller(caller)
+    const t0 = Date.now()
+    expect(await read()).toBe('failed')
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(1_900)
+    expect(Date.now() - t0).toBeLessThan(5_000)
+    expect(answered()).toBe(0)
+  })
+
+  it('a host gone longer than the window, or a stopping leader, answers stale at once', async () => {
+    setHostHistoryCaller(caller)
+    _setBootGraceForTesting(0)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    noteHostReadsHistory(HOST, 'answers')
+    noteHostReadsHistory(HOST, 'down')
+    vi.setSystemTime(Date.now() + BACK_SOON_MS + 1_000)
+    let t0 = performance.now()
+    expect(await read()).toBe('failed')
+    expect(performance.now() - t0).toBeLessThan(1_000)
+    vi.useRealTimers()
+    // The leader side stops: nothing to wait for.
+    setHostHistoryCaller(null)
+    t0 = performance.now()
+    expect(await read()).toBe('failed')
+    expect(performance.now() - t0).toBeLessThan(1_000)
+  })
+
+  it('a stop while a read waits ends the wait at once', async () => {
+    setHostHistoryCaller(caller)
+    const t0 = Date.now()
+    const got = read()
+    setTimeout(() => setHostHistoryCaller(null), 100)
+    expect(await got).toBe('failed')
+    expect(Date.now() - t0).toBeLessThan(1_500)
+  })
+})

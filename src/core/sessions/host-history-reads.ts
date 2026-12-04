@@ -24,7 +24,12 @@
  *             the disk copy); with none kept, the reader's own failed read. The next read once the
  *             host is back goes to the host again, so the console recovers by itself.
  *             Right after a leader restart, until the host's first report (a few seconds), a host
- *             known on disk reads this way too.
+ *             known on disk reads this way too. In such a window (the leader's start before the
+ *             host's first report, or a host that answered until moments ago: a link drop, a
+ *             daemon swap) a read first waits up to STALE_WAIT_MS for the host to answer again,
+ *             and goes to it when it does (2026-12-04: 444 of 522 stale reads of clouddev in a day
+ *             came within 20 s of one of the Mac's 40 restarts, 78 more within seconds of a
+ *             reconnect; a median window of 7.6 s answered every agent's task_history degraded).
  *   here      anything else (a legacy session, a host never seen answering reads: an older one, or
  *             one whose own host_runs_sessions switch is off, so its report has no SESSION_HISTORY_CAP;
  *             arguments JSON cannot carry): read here, as before, and its parsed lines count for
@@ -82,6 +87,18 @@ let stopped = false
 const reportedSince = new Set<string>()
 /** Each host's current degraded episode: when it began, the reads it answered degraded, and whether it warned. */
 const episodes = new Map<string, { since: number; reads: number; warned: boolean }>()
+/**
+ * How long a read in a window the host is expected back from waits for it (header: stale). Under
+ * any history route's deadline; a host still out after it answers stale as before.
+ */
+export const STALE_WAIT_MS = 10_000
+let staleWaitMs = STALE_WAIT_MS
+/** A host that stopped answering this recently (a link drop, a daemon swap, its service's restart) is expected back. */
+export const BACK_SOON_MS = 120_000
+/** When each host last stopped answering reads (it was answering, then a report said down or old). */
+const leftAt = new Map<string, number>()
+/** Reads waiting for a host to answer again: each is called with true when it does. */
+const backWaiters = new Map<string, Set<(back: boolean) => void>>()
 
 interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown }
 
@@ -110,7 +127,10 @@ export function setHostHistoryCaller(fn: Caller | null): void {
   if (fn) callerSince = Date.now()
   stopped = !fn
   reportedSince.clear()
-  if (!fn) answering.clear()
+  if (!fn) {
+    answering.clear()
+    for (const host of [...backWaiters.keys()]) wakeWaiters(host, false)
+  }
 }
 
 /**
@@ -121,6 +141,9 @@ export function noteHostReadsHistory(host: string, state: 'answers' | 'old' | 'd
   const was = answering.has(host)
   if (state === 'answers') answering.add(host)
   else answering.delete(host)
+  if (was && state !== 'answers') leftAt.set(host, Date.now())
+  if (state === 'answers') { leftAt.delete(host); wakeWaiters(host, true) }
+  else if (state === 'old') wakeWaiters(host, false)
   // A host's first report after the leader started ends its expected window, whatever it says.
   if (state !== 'down' || Date.now() - callerSince >= bootGraceMs) reportedSince.add(host)
   // Only a change ends an episode: a host whose calls fail keeps reporting `answers` (every view patch).
@@ -209,7 +232,11 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   const way = await wayOf(sid, host, extra)
   if (way === 'here') return inTranscriptReadOf(sid, here)
   const key = `${sid}\u0000${member}\u0000${JSON.stringify(extra)}`
-  if (way === 'stale') return await unavailable(host, key, member, `the host ${host} does not answer reads now`, true) as T
+  if (way === 'stale') {
+    // Back in seconds (a restart's or a reconnect's window): read from it once it answers.
+    if (backSoon(host) && await waitBack(host) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
+    return await unavailable(host, key, member, `the host ${host} does not answer reads now`, true) as T
+  }
   const shared = inflight.get(key)
   if (shared) return await shared as T
   const run = readOnHost(sid, host, member, extra, key)
@@ -298,6 +325,42 @@ function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
  * Why a degraded read of `host` is expected now: the leader side is stopping (no caller), or it
  * started moments ago and the host has not reported yet. Null: the host itself is out.
  */
+/**
+ * Whether `host`, not answering reads now, is expected to answer within seconds: this leader side
+ * is starting and the host has not reported yet, or the host answered until BACK_SOON_MS ago. Never
+ * while the leader side stops.
+ */
+function backSoon(host: string): boolean {
+  if (staleWaitMs <= 0 || stopped) return false
+  if (!reportedSince.has(host) && Date.now() - callerSince < bootGraceMs) return true
+  const left = leftAt.get(host)
+  return left !== undefined && Date.now() - left < BACK_SOON_MS
+}
+
+/** Wait up to staleWaitMs for `host` to answer reads again: true once it does, false at the deadline. */
+function waitBack(host: string): Promise<boolean> {
+  if (caller && answering.has(host)) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    let set = backWaiters.get(host)
+    if (!set) backWaiters.set(host, set = new Set())
+    const done = (back: boolean) => {
+      clearTimeout(timer)
+      set!.delete(done)
+      if (set!.size === 0 && backWaiters.get(host) === set) backWaiters.delete(host)
+      resolve(back)
+    }
+    const timer = setTimeout(() => done(false), staleWaitMs)
+    timer.unref?.()
+    set.add(done)
+  })
+}
+
+function wakeWaiters(host: string, back: boolean): void {
+  const set = backWaiters.get(host)
+  if (!set) return
+  for (const done of [...set]) done(back)
+}
+
 function expectedWindow(host: string): 'leader stopping' | 'leader starting' | null {
   if (!caller && stopped) return 'leader stopping'
   if (!reportedSince.has(host) && Date.now() - callerSince < bootGraceMs) return 'leader starting'
@@ -401,6 +464,11 @@ export function _setHostHistoryDeadlineForTesting(ms: number | null): void {
   deadlineMs = ms ?? HOST_HISTORY_DEADLINE_MS
 }
 
+/** Tests: how long a read in an expected window waits for its host (null: the default; 0: no wait). */
+export function _setStaleWaitForTesting(ms: number | null): void {
+  staleWaitMs = ms ?? STALE_WAIT_MS
+}
+
 /** Tests: a shorter window after the leader side starts (null: the default). */
 export function _setBootGraceForTesting(ms: number | null): void {
   bootGraceMs = ms ?? BOOT_GRACE_MS
@@ -417,6 +485,10 @@ export async function _resetHostHistoryReadsForTesting(): Promise<void> {
   callerSince = Date.now()
   stopped = false
   bootGraceMs = BOOT_GRACE_MS
+  // No wait unless a test asks for it (host-history-reads-back-soon.test.ts): the others pin the stale answer itself.
+  staleWaitMs = 0
+  leftAt.clear()
+  for (const host of [...backWaiters.keys()]) wakeWaiters(host, false)
   known = null
   knownLoad = null
   forceHere = false
