@@ -413,6 +413,8 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   // The routine fires on A before the switch (each slot once in total is checked across it, below).
   const firedA = await waitFor('a routine slot on A', async () => (await cronDoorCalls(A.home)).some((l) => l.mayAct), 90_000, 500).then(() => true).catch(() => false)
   c.add('main: the routine fires on A before the switch', firedA)
+  // A trigger A set on B as a host, as it stood before any switch: after the switch it is on B's own row.
+  const legacy = await legacyOwnRowTrigger(c, w, A, B)
   const load = startLoad(w, A)
   await waitFor('the load acknowledged on A', async () => load.acked.length > 0, 60_000, 100).catch(() => {})
   // A's standby as it answers at A's address, from the switch on: once A's console stands (its host service of B,
@@ -536,7 +538,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   if (!c.add('main: B\'s batches reach A\'s standby folder over B\'s link to A\'s daemon, caught up before the switch back', backUp.ok,
     backUp.ok ? `batch ${backUp.batch} (${(backUp.batchMs / 1000).toFixed(1)} s) after ${(backUp.waitedMs / 1000).toFixed(1)} s` : `${backUp.why} (no switch back was tried)`)) return
   await checkOwnRowQuiet(c, w, B, 'main A -> B', Date.parse(String(sw.state?.startedAt)) || Date.now() - 600_000)
-  await checkOwnRowTrigger(c, w, B, 'main A -> B')
+  await checkOwnRowTrigger(c, w, B, 'main A -> B', legacy)
   const back = await switchCmd(w, B, ['--back'])
   log(back.out)
   const tb = await targetDone(back.state)
@@ -1271,13 +1273,51 @@ async function checkNoOwnWritesInStop(c: Checks, label: string, m: Machine, swit
  * host line at all would say nothing), and from the health monitor's alarm rows.
  */
 /**
- * A trigger the leader sets on its own host row (its host_key or id: the row the switch left in its config) is armed on its
- * own daemon and fires: the row never connects, so only the push for `__local__` can arm it (trigger-push.ts checkHosts).
- * The check prints one new item; the trigger must show a fire, and be stored as a local one.
+ * The trigger of a machine that is not the leader yet: A sets a check on host B (B's daemon runs it, A's link to it), as any
+ * trigger on a host. It stays quiet until B's `go` file exists. After the switch the row `hosts.<B>` is B's own row, and
+ * this stored check is on it (checkOwnRowTrigger).
  */
-async function checkOwnRowTrigger(c: Checks, w: RemoteWorld, m: Machine, label: string): Promise<void> {
+async function legacyOwnRowTrigger(c: Checks, w: RemoteWorld, A: Machine, B: Machine): Promise<{ id: string; go: string } | null> {
+  const go = path.join(B.home, 'own-row-legacy-go')
+  const what = `main: before the switch, A sets a trigger on host ${B.id} (the row B will find as its own)`
+  try {
+    const task = await w.api(A, 'POST', '/api/tasks', { title: 'Own row legacy trigger target', project: 'Rehearsal own row' })
+    const taskId = task.json?.task?.id as string | undefined
+    if (!taskId) { c.add(what, false, `the task was not made: ${task.status}`); return null }
+    const made = await w.api(A, 'POST', '/api/v1/routines/trigger', {
+      name: 'Own row legacy trigger', host: B.id, session: taskId, every: '10s', prompt: 'Read the item.', description: 'Rehearsal: a check on a host that is the new leader after the switch; it fires once its go file exists.',
+      run: `if [ -e '${go}' ]; then printf '%s\\n' '{"fire":true,"items":[{"id":"own-row-legacy-1","title":"legacy item"}]}'; else printf '%s\\n' '{"fire":false}'; fi`,
+    })
+    const id = made.json?.job?.id as string | undefined
+    c.add(what, made.status < 300 && !!id, made.status < 300 ? `job ${id}` : `${made.status} ${JSON.stringify(made.json).slice(0, 200)}`)
+    return id ? { id, go } : null
+  } catch (err) {
+    c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
+    return null
+  }
+}
+
+/**
+ * The checks stored on the leader's own host row after a switch fire: the row never connects, so only the push for `__local__`
+ * arms them (trigger-push.ts checkHosts). (1) The trigger A set on B as a host before the switch, stored on the row as it was;
+ * (2) a trigger B sets on its own row now, stored as a local one.
+ */
+async function checkOwnRowTrigger(c: Checks, w: RemoteWorld, m: Machine, label: string, legacy: { id: string; go: string } | null): Promise<void> {
   const own = m.id
-  const what = `${label}: a trigger ${m.id} sets on its own row hosts.${own} is armed on its own daemon and fires`
+  const fires = async (id: string) => ((await w.api(m, 'GET', `/api/routines/${id}`).catch(() => null))?.json as { job?: { state?: { fireCount?: number }; check?: { host?: string } } } | null)?.job
+  if (legacy) {
+    const what = `${label}: the trigger A set on host ${own} before the switch (stored on B's own row) is armed on B's daemon and fires`
+    try {
+      await write(legacy.go, 'go\n')
+      const stored = (await fires(legacy.id))?.check?.host
+      const fired = await waitFor(`the legacy trigger ${legacy.id} to fire`, async () => (((await fires(legacy.id))?.state?.fireCount ?? 0) >= 1 ? true : null), 150_000, 2_000).then(() => true).catch(() => false)
+      c.add(what, fired && stored === own, fired ? `fired; stored on ${stored}` : `it never fired in 150 s; stored on ${stored}`)
+      await w.api(m, 'DELETE', `/api/routines/${legacy.id}`).catch(() => null)
+    } catch (err) {
+      c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
+    }
+  }
+  const what = `${label}: a trigger ${own} sets on its own row hosts.${own} is stored as a local one, armed on its own daemon, and fires`
   try {
     const task = await w.api(m, 'POST', '/api/tasks', { title: 'Own row trigger target', project: 'Rehearsal own row' })
     const taskId = task.json?.task?.id as string | undefined
@@ -1288,10 +1328,7 @@ async function checkOwnRowTrigger(c: Checks, w: RemoteWorld, m: Machine, label: 
     })
     const job = made.json?.job as { id?: string; check?: { host?: string } } | undefined
     if (made.status >= 300 || !job?.id) { c.add(what, false, `not created: ${made.status} ${JSON.stringify(made.json).slice(0, 200)}`); return }
-    const fired = await waitFor(`the trigger ${job.id} to fire`, async () => {
-      const r = (await w.api(m, 'GET', `/api/routines/${job.id}`).catch(() => null))?.json as { job?: { state?: { fireCount?: number } } } | null
-      return (r?.job?.state?.fireCount ?? 0) >= 1 ? r!.job : null
-    }, 120_000, 2_000).then(() => true).catch(() => false)
+    const fired = await waitFor(`the trigger ${job.id} to fire`, async () => (((await fires(job.id!))?.state?.fireCount ?? 0) >= 1 ? true : null), 120_000, 2_000).then(() => true).catch(() => false)
     c.add(what, fired && (job.check?.host === '__local__' || job.check?.host === undefined), fired ? `fired; stored on ${job.check?.host ?? '(local)'}` : 'it never fired in 120 s')
     await w.api(m, 'DELETE', `/api/routines/${job.id}`).catch(() => null)
   } catch (err) {
