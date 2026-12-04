@@ -88,11 +88,21 @@ const reportedSince = new Set<string>()
 /** Each host's current degraded episode: when it began, the reads it answered degraded, and whether it warned. */
 const episodes = new Map<string, { since: number; reads: number; warned: boolean }>()
 /**
- * How long a read in a window the host is expected back from waits for it (header: stale). Under
- * any history route's deadline; a host still out after it answers stale as before.
+ * How long a read in a window the host is expected back from waits for it (header: stale): under
+ * the usage watch's slow read (SLOW_READ_MS) and the polled host-read wait, as every read route's
+ * host wait is (tests/web/routes/read-waits-under-slow-read.test.ts). A host still out after it
+ * answers stale as before.
  */
-export const STALE_WAIT_MS = 10_000
+export const STALE_WAIT_MS = 4_000
 let staleWaitMs = STALE_WAIT_MS
+/**
+ * After a wait for a host ran out, its reads answer stale at once for this long: a host that is
+ * really down (off, asleep, reporting `down` in the leader's start window) costs one wait per
+ * window, never one per read (a projection's or an index's reads of its sessions run in turn).
+ */
+export const GAVE_UP_MS = 15_000
+/** When a wait for each host last ran out. */
+const gaveUpAt = new Map<string, number>()
 /** A host that stopped answering this recently (a link drop, a daemon swap, its service's restart) is expected back. */
 export const BACK_SOON_MS = 120_000
 /** When each host last stopped answering reads (it was answering, then a report said down or old). */
@@ -142,7 +152,7 @@ export function noteHostReadsHistory(host: string, state: 'answers' | 'old' | 'd
   if (state === 'answers') answering.add(host)
   else answering.delete(host)
   if (was && state !== 'answers') leftAt.set(host, Date.now())
-  if (state === 'answers') { leftAt.delete(host); wakeWaiters(host, true) }
+  if (state === 'answers') { leftAt.delete(host); gaveUpAt.delete(host); wakeWaiters(host, true) }
   else if (state === 'old') wakeWaiters(host, false)
   // A host's first report after the leader started ends its expected window, whatever it says.
   if (state !== 'down' || Date.now() - callerSince >= bootGraceMs) reportedSince.add(host)
@@ -332,6 +342,8 @@ function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
  */
 function backSoon(host: string): boolean {
   if (staleWaitMs <= 0 || stopped) return false
+  const gave = gaveUpAt.get(host)
+  if (gave !== undefined && Date.now() - gave < GAVE_UP_MS) return false
   if (!reportedSince.has(host) && Date.now() - callerSince < bootGraceMs) return true
   const left = leftAt.get(host)
   return left !== undefined && Date.now() - left < BACK_SOON_MS
@@ -349,7 +361,7 @@ function waitBack(host: string): Promise<boolean> {
       if (set!.size === 0 && backWaiters.get(host) === set) backWaiters.delete(host)
       resolve(back)
     }
-    const timer = setTimeout(() => done(false), staleWaitMs)
+    const timer = setTimeout(() => { gaveUpAt.set(host, Date.now()); done(false) }, staleWaitMs)
     timer.unref?.()
     set.add(done)
   })
@@ -488,6 +500,7 @@ export async function _resetHostHistoryReadsForTesting(): Promise<void> {
   // No wait unless a test asks for it (host-history-reads-back-soon.test.ts): the others pin the stale answer itself.
   staleWaitMs = 0
   leftAt.clear()
+  gaveUpAt.clear()
   for (const host of [...backWaiters.keys()]) wakeWaiters(host, false)
   known = null
   knownLoad = null

@@ -22,9 +22,11 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-hist
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  _resetHostHistoryReadsForTesting, _setBootGraceForTesting, _setStaleWaitForTesting, BACK_SOON_MS, noteHostReadsHistory,
-  setHostHistoryCaller, viaJudgingHost, type HostHistoryRead,
+  _resetHostHistoryReadsForTesting, _setBootGraceForTesting, _setStaleWaitForTesting, BACK_SOON_MS, GAVE_UP_MS, noteHostReadsHistory,
+  setHostHistoryCaller, STALE_WAIT_MS, viaJudgingHost, type HostHistoryRead,
 } from '../../../src/core/sessions/host-history-reads.js'
+import { SLOW_READ_MS } from '../../../src/core/usage-watch/record.js'
+import { POLLED_HOST_READ_MS } from '../../../src/core/hosts/polled-read-wait.js'
 import { HOST_CALL_ALLOWLIST, HOST_HISTORY_WIRE } from '../../../src/core/session-channel/host-calls.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 
@@ -93,6 +95,27 @@ describe('a read in a window its host is expected back from', () => {
     expect(Date.now() - t0).toBeGreaterThanOrEqual(1_900)
     expect(Date.now() - t0).toBeLessThan(5_000)
     expect(answered()).toBe(0)
+  })
+
+  it('the wait stays under the slow-read line and the polled host-read wait', () => {
+    expect(STALE_WAIT_MS).toBeLessThan(SLOW_READ_MS)
+    expect(STALE_WAIT_MS).toBeLessThanOrEqual(POLLED_HOST_READ_MS)
+  })
+
+  it('after one wait ran out, the next reads answer stale at once until the give-up time passes', async () => {
+    setHostHistoryCaller(caller)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    expect(await read()).toBe('failed')
+    let t0 = performance.now()
+    expect(await read(undefined, 1)).toBe('failed')
+    expect(performance.now() - t0).toBeLessThan(1_000)
+    // Past the give-up time, still in the leader's start window: one more wait, answered this time.
+    vi.setSystemTime(Date.now() + GAVE_UP_MS + 1_000)
+    t0 = performance.now()
+    const got = read(undefined, 2)
+    setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 200)
+    expect(await got).toBe('from-host')
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(150)
   })
 
   it('a host gone longer than the window, or a stopping leader, answers stale at once', async () => {
