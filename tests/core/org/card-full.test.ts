@@ -164,7 +164,11 @@ describe('the rules', () => {
     for (const name of ['"the reviewer" when two were named', 'the change he approves, only a link', '"the other side" before the party is named', 'a bare code name']) expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')
     // A shape the model does not get says so with what it measured, never asserted as caught.
     for (const c of FULL_CASES.filter((x) => x.knownMiss)) expect(c.knownMiss, c.name).toMatch(/\d+ of \d+ runs/)
-    expect(FULL_CASES.filter((c) => c.knownMiss).map((c) => c.name).sort()).toEqual(['"the reviewer" when two were named', 'a bare code name', 'a settled set of no named kind', 'the change he approves, only a link', 'two switches, neither named'])
+    expect(FULL_CASES.filter((c) => c.knownMiss).map((c) => c.name).sort()).toEqual([
+      '"the reviewer" when two were named', 'a bare code name', 'a settled set of no named kind', 'a title count for a step long done', 'a title of an earlier wait, the summary past it',
+      'four reviews of the work it describes, awaited', 'four reviews, two found problems that block it', 'reviews of the work still running, ship or wait', 'the change he approves, only a link',
+      'the next line, still waiting on those reviews', 'two switches, neither named',
+    ])
   })
 
   it('on an answered card, a set the summary settles as a whole, of a kind the card names, is no gap; one settled in part or still open is', () => {
@@ -175,6 +179,18 @@ describe('the rules', () => {
     expect(FULL_ASK_RULES).not.toContain('settles as a whole')
     expect(FULL_CASES.filter((c) => c.gap === 'settled' && c.expect === 'WHOLE').map((c) => c.kind).sort()).toEqual(['answered', 'answered', 'ask'])
     for (const name of ['5 failing items still being compared, none named', '3 of 8 dropped, which 3 not said', 'a settled set of no named kind']) expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')
+  })
+
+  it('round 8: steps only awaited, a title the summary moved past and a nested count are measured cases, with no rule of their own', () => {
+    // 2026-12-04: each wording that read the awaited and the title shapes whole cost real answered cards their catches,
+    // so the rules hold neither and the shapes are known misses; the nested count read whole already.
+    for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES]) expect(rules).not.toMatch(/runs on itself|title is a label/)
+    expect(FULL_CASES.filter((c) => c.gap === 'awaited').map((c) => c.kind).sort()).toEqual(['answered', 'answered', 'answered', 'ask'])
+    expect(FULL_CASES.filter((c) => c.gap === 'title').every((c) => c.expect === 'WHOLE' && c.knownMiss)).toBe(true)
+    expect(FULL_CASES.filter((c) => c.gap === 'nested').map((c) => [c.expect, !!c.knownMiss])).toEqual([['WHOLE', false], ['WHOLE', false]])
+    for (const name of ['reviewers\' questions wait for his answer', 'awaited things of no named kind', 'the summary leans on the title\'s count of asks', 'the summary leans on the title\'s count of failures', 'a count written out short of its number', 'a count whose list names two of three']) {
+      expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')
+    }
   })
 
   it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {

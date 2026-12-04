@@ -11,9 +11,10 @@ import { FULL_CARDS } from './full-cards.js'
 /**
  * The classes of wrong tellings, each a card that reads whole: four on answered cards (2026-12-02), and two on
  * both kinds of card (2026-12-04): a person given by name, a side fact given by its own link, a set of a named kind
- * settled as a whole.
+ * settled as a whole; and (round 8) steps only awaited on the work the card describes, a title the summary moved past,
+ * a count written out with a count of a named kind inside its list.
  */
-export type WrongClass = 'own' | 'meta' | 'earlier' | 'word' | 'person' | 'link' | 'settled'
+export type WrongClass = 'own' | 'meta' | 'earlier' | 'word' | 'person' | 'link' | 'settled' | 'awaited' | 'title' | 'nested'
 
 export interface FullCase {
   name: string; kind: 'ask' | 'answered'; gap?: 'i' | 'ii' | 'iii' | 'iv' | 'v' | 'listed' | 'page' | WrongClass; face: CardFace; expect: 'WHOLE' | 'MISSING'
@@ -141,6 +142,51 @@ export const FULL_CASES: FullCase[] = [
   ask('an "@handle" with nothing else', 'ii', 'MISSING', 'Frost alarm in the greenhouse', 'Ask @kvale-ops to look at the frost alarm before Friday?',
     'The frost alarm in the greenhouse went off twice last night with no frost. I recommend asking @kvale-ops to look at it before Friday.', [['Ask them'], ['Wait']]),
   answered('a teammate by work alias', 'person', 'WHOLE', 'Frost alarm in the greenhouse', 'tpark looked at the frost alarm: a loose sensor wire. It is fixed, and the alarm stayed quiet last night.'),
+  // 2026-12-04 (round 8): steps only awaited, of a kind the card says, on the work the card describes, owe no list
+  // (what he wants; the model does not read so yet, and no rule kept the real cards: tests/core/org/card-full.test.ts).
+  { ...answered('four reviews of the work it describes, awaited', 'awaited', 'WHOLE', 'Drip-line timer change',
+    'The drip-line timer change is finished. It waters at 6 am instead of 7, skips the next day after rain, logs every run to the shed tablet, and switches itself off below 2 degrees. It started four reviews of its own, and their conclusions are awaited.'),
+  knownMiss: 'read MISSING 40 of 40 runs (round 8, 2026-12-04; the one rule that fixed it cost three real answered cards most of their catches, so none ships)' },
+  { ...answered('the next line, still waiting on those reviews', 'awaited', 'WHOLE', 'Drip-line timer change', ''), face: { title: 'Drip-line timer change',
+    summary: 'No news yet: the drip-line timer change still waits for the four reviews it opened, and merges once they are in.',
+    earlier: 'The drip-line timer change is finished. It waters at 6 am instead of 7, skips the next day after rain, logs every run to the shed tablet, and switches itself off below 2 degrees. It started four reviews of its own, and their conclusions are awaited.' },
+  knownMiss: 'read MISSING 16 of 40 runs (round 8, 2026-12-04; the one rule that fixed it cost three real answered cards most of their catches, so none ships)' },
+  answered('three builds running on it', 'awaited', 'WHOLE', 'Seed-shop page prices',
+    'The seed-shop page now shows the price per packet and per gram, and the basket keeps its items for a week. Three builds of it are running; it goes live once they pass.'),
+  { ...ask('reviews of the work still running, ship or wait', 'awaited', 'WHOLE', 'Ship the drip-line timer change?', 'Ship the drip-line timer change on Friday, or wait for its reviews?',
+    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Four reviews of it are still running; none has found anything so far.',
+    [['Ship on Friday', 'a review may still find something after it ships'], ['Wait for the reviews', 'it ships next week']]),
+    knownMiss: 'read MISSING 30 of 40 runs on 2026-12-04 (round 8; in the count gap both kinds share, the clause that fixed it lost a counterpart)' },
+  // Still gaps: awaited things that block, that he must answer, or whose kind is said nowhere.
+  { ...answered('four reviews, two found problems that block it', 'iii', 'MISSING', 'Drip-line timer change',
+    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Of its four reviews, two found problems that block the merge; I fix them next.'),
+    knownMiss: 'caught 1 of 40 runs on 2026-12-04 (round 8): problems the work found in itself and fixes next read as its own detail' },
+  answered('reviewers\' questions wait for his answer', 'iii', 'MISSING', 'Drip-line timer change',
+    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Two of its reviewers asked questions that wait for your answer before it can merge.'),
+  answered('awaited things of no named kind', 'iii', 'MISSING', 'Seed-shop page', 'The seed-shop page is ready; it goes live once the 3 from this morning finish.'),
+  // A title is a label kept from when the card was named: a count in it for a step the summary has moved past owes nothing (known misses too).
+  { ...answered('a title count for a step long done', 'title', 'WHOLE', 'Two reviewers on the seed team messaged for approval',
+    'The drip-line timer change is approved and merged; it goes out in Saturday\'s update window, the only one this week.'),
+  knownMiss: 'read MISSING 38 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts)' },
+  { ...answered('a title of an earlier wait, the summary past it', 'title', 'WHOLE', 'Waiting on 3 approvals for the shed permit',
+    'The shed permit is granted; building starts on Monday and takes two days.'),
+  knownMiss: 'read MISSING 40 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts)' },
+  // Still gaps: the summary leans on the title's count for a step not done, which needs him or fails.
+  answered('the summary leans on the title\'s count of asks', 'iii', 'MISSING', '3 seed orders need your answer',
+    'Two of them are settled now; the last one still needs your answer by Friday.'),
+  answered('the summary leans on the title\'s count of failures', 'iii', 'MISSING', 'Two tests of the timer build fail',
+    'One of them passes now; the other still fails and holds the release.'),
+  // A count written out with a count of a named kind inside its list (1 + 2 = 3): every member is on the card. Read whole
+  // already (0 of 60 and 0 of 60 runs MISSING, round 8): the one such telling was noise at the model's level.
+  answered('a count written out with a nested count', 'nested', 'WHOLE', 'Watering rule',
+    'The watering rule now skips three beds (the herb bed and the two raised vegetable beds), so those are watered by hand on Sundays.'),
+  // Still gaps: a list that writes out fewer than its count.
+  answered('a count written out short of its number', 'iii', 'MISSING', 'Watering rule',
+    'The watering rule now skips three beds (the herb bed and one more), so those are watered by hand on Sundays.'),
+  answered('a count whose list names two of three', 'iii', 'MISSING', 'Watering rule',
+    'The watering rule now skips three beds (the herb bed and the rose bed), so those are watered by hand on Sundays.'),
+  answered('a nested count inside a longer card', 'nested', 'WHOLE', 'Watering rule change',
+    'The watering rule change is merged. From tonight the drip line waters the lawn and the fruit trees at 6 am, skips three groups of beds (the herb beds and the two raised vegetable groups), and logs each run to the shed tablet; the skipped beds are watered by hand on Sundays.'),
 ]
 
 /**
