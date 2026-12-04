@@ -289,7 +289,7 @@ WALNUT_DEMO_UNIVERSAL=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_D
 if [ -n "$SIGNED_WITH" ]; then sign_app "$SIGNED_WITH"; else codesign --force --sign - "$APP_BUNDLE"; fi
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
-# notarize <file>: submit, wait, fail unless accepted (desktop/notarize.sh).
+# notarize <file>: submit, wait, fail unless accepted; staple <file>: retried (desktop/notarize.sh).
 source "$SCRIPT_DIR/notarize.sh"
 NOTARIZE=""
 if [ -n "${WALNUT_NOTARY_KEY:-}" ]; then
@@ -303,7 +303,7 @@ if [ -n "${WALNUT_NOTARY_KEY:-}" ]; then
     notarize "$APP_ZIP"
     rm -f "$APP_ZIP"
     # The ticket goes into the app too, so a copy dragged out of the DMG opens offline.
-    xcrun stapler staple "$APP_BUNDLE"
+    staple "$APP_BUNDLE"
 fi
 
 # Stapling the standalone Demo leaves the notarized parent unchanged.
@@ -315,7 +315,7 @@ if [ -n "$NOTARIZE" ]; then
     ditto -c -k --keepParent "$STANDALONE_DEMO" "$DEMO_ZIP"
     notarize "$DEMO_ZIP"
     rm -f "$DEMO_ZIP"
-    xcrun stapler staple "$STANDALONE_DEMO"
+    staple "$STANDALONE_DEMO"
 fi
 
 echo ""
@@ -342,7 +342,7 @@ if [ -n "$NOTARIZE" ]; then
     echo ""
     echo "=== Notarizing $APP_NAME.dmg ==="
     notarize "$DMG_OUT"
-    xcrun stapler staple "$DMG_OUT"
+    staple "$DMG_OUT"
     # What Gatekeeper decides for a DMG a browser downloaded.
     spctl -a -vv -t open --context context:primary-signature "$DMG_OUT"
 fi

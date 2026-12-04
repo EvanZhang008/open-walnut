@@ -469,8 +469,10 @@ describe('the Mac app', () => {
     expect(build).toContain('codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS"')
     expect(build).toContain('source "$SCRIPT_DIR/notarize.sh"')
     expect(read('desktop/notarize.sh')).toMatch(/xcrun notarytool submit "\$file"/)
-    expect(build).toContain('xcrun stapler staple "$APP_BUNDLE"')
-    expect(build).toContain('xcrun stapler staple "$DMG_OUT"')
+    // Each staple goes through notarize.sh's retried staple (tests/scripts/notarize-sh.test.ts).
+    expect(read('desktop/notarize.sh')).toMatch(/xcrun stapler staple "\$file"/)
+    expect(build).toContain('staple "$APP_BUNDLE"')
+    expect(build).toContain('staple "$DMG_OUT"')
     // Never an Apple Development certificate for other people's Macs.
     expect(build).not.toMatch(/grep -o '"\\\(Developer ID Application\\\|Apple Development/)
     const entitlements = read('desktop/Walnut.entitlements')

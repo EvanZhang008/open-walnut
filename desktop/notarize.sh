@@ -1,6 +1,7 @@
 #!/bin/bash
 # notarize <file>: submit to Apple's notary service and wait; print its log and
-# fail when it is not accepted. Sourced by build-release.sh; reads
+# fail when it is not accepted. staple <file>: staple its ticket, tried again on a
+# failure. Sourced by build-release.sh; reads
 # WALNUT_NOTARY_KEY, WALNUT_NOTARY_KEY_ID and WALNUT_NOTARY_ISSUER.
 #
 # Only Apple's answer ends the wait. A request that fails on the way (2026-10-23:
@@ -9,6 +10,8 @@
 # on again until the 45-minute budget runs out. It is never submitted twice.
 NOTARIZE_BUDGET_SECS=${NOTARIZE_BUDGET_SECS:-2700}
 NOTARIZE_RETRY_SECS=${NOTARIZE_RETRY_SECS:-30}
+STAPLE_TRIES=${STAPLE_TRIES:-5}
+STAPLE_RETRY_SECS=${STAPLE_RETRY_SECS:-30}
 
 # The submission id, from the JSON answer or from the URL in a transport error.
 notary_submission_id() {
@@ -55,4 +58,23 @@ notarize() {
             echo "Notarization of $(basename "$file") was not accepted." >&2
             return 1 ;;
     esac
+}
+
+# The stapler fetches the ticket from Apple's CDN, so it fails on the network as any
+# request does: 2026-12-04, Release archives 47414520654, the arm64 DMG of 0.6.42 was
+# notarized (Accepted) and its staple failed at once on "A server with the specified
+# hostname could not be found" (api.apple-cloudkit.com, Error 68), which failed the
+# release's Mac app. A ticket just issued can also be "not found" for a minute. Tried
+# again STAPLE_TRIES times, STAPLE_RETRY_SECS apart; only the last failure fails.
+staple() {
+    local file="$1" try=1
+    while ! xcrun stapler staple "$file"; do
+        if [ "$try" -ge "$STAPLE_TRIES" ]; then
+            echo "::error::Stapling $(basename "$file") failed $try times." >&2
+            return 1
+        fi
+        echo "Stapling $(basename "$file") failed (try $try of $STAPLE_TRIES); trying again in ${STAPLE_RETRY_SECS}s." >&2
+        try=$(( try + 1 ))
+        sleep "$STAPLE_RETRY_SECS"
+    done
 }
