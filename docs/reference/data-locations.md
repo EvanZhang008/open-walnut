@@ -155,6 +155,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/leader-op-runs.json` | leader-data | no | The processes of one machine that led this data in a row, so an op one of them began and never reported is known to come from this very data |
 | `~/.open-walnut/cache/leader-op-redelivered.json` | leader-data | no | Trigger fires an earlier leader began and left no result for that this data delivered again by their message id, so walnut leader status lists them as delivered again |
 | `~/.open-walnut/cache/leader-progress.json` | leader-data | no | The leader's last write progress stamp, so a standby copy can prove how far behind it is (automatic takeover) |
+| `~/.open-walnut/cache/asked-starts.json` | leader-data | no | Starts a session asked for while the Mac was away, kept until the Mac runs each once (offline-merge/asked-starts.ts) |
 | `~/.open-walnut/cache/leader-takeover/` | leader-data | no | Each automatic takeover of this Walnut: the copy it started from, and what the old leader wrote after it |
 | `~/.open-walnut/cache/leader-permit-number.json` | leader-data | no | The highest write-permission number this Walnut told its hosts, so a permit turned off after it was on never tells them 0 |
 | `~/.open-walnut/cache/plugin-backend-record.json` | leader-data | no | Plugins whose backend ran on the machine that led before, and those that wrote a credential of their own there, so their sends are counted once and the leader never runs those itself |

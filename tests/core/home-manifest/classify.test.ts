@@ -276,6 +276,7 @@ describe('the manifest against the backup\'s excluded dirs (src/core/backup/scan
     'browser-replays': 'replays are large; the backup leaves them out, a standby keeps them',
     'browser-replays.index': 'the replays\' step logs, inside browser/ (the same choice as browser-replays)',
     'config-history': 'the backup keeps its own dated history of config.yaml',
+    'cache.asked-starts': 'starts asked while the Mac was away, kept until the Mac runs each once: no other copy exists',
   }
 
   it('classes every excluded dir as not leader data, but the known disagreements', () => {

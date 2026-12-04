@@ -118,8 +118,8 @@ const RULES: readonly PathRule[] = [
 
   // Where sessions and subagents ran, and folders on hosts.
   {
-    id: 'host-places', stores: ['sessions-db', 'sessions-json', 'subagent-runs', 'subagents-open', 'frequent-dirs', 'mention-dirs', 'hosts', 'workspaces', 'tmp.file-history'],
-    file: ['sessions.sqlite', 'sessions.json', 'subagent-runs.json', 'subagents-open.json', 'frequent-directories.json', 'mention-directories.json', 'hosts/**', 'workspaces/**', 'tmp/file-history/**'],
+    id: 'host-places', stores: ['sessions-db', 'sessions-json', 'subagent-runs', 'subagents-open', 'frequent-dirs', 'mention-dirs', 'hosts', 'workspaces', 'tmp.file-history', 'cache.asked-starts'],
+    file: ['sessions.sqlite', 'sessions.json', 'subagent-runs.json', 'subagents-open.json', 'frequent-directories.json', 'mention-directories.json', 'hosts/**', 'workspaces/**', 'tmp/file-history/**', 'cache/asked-starts.json'],
     rule: 'keep', why: `${HOST_PLACE} (a session never moves with the leader: its transcript and its folder are on the machine that ran it; a sweep that removes left folders must find them where they were made)`,
   },
 
