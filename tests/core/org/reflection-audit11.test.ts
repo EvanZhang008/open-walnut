@@ -2,14 +2,14 @@
  * The 2026-12-04 audit of the reflection (src/core/org/reflection/): a correction had a session add a line to a
  * colleague's design document as the user, and another had it answer an install questionnaire meant for him; eleven
  * colloquial sends (slack someone, a word in the group, a like) passed the automated-CR rule; and a guidance line
- * quoting his own words that agents may do what they want in his dev cloud account was held every day.
+ * quoting his own words that agents may do what they want in his sandbox cloud account was held every day.
  */
 import { describe, it, expect } from 'vitest'
 import { GATE_SYSTEM, GATE_VERSION, gatedByWords, keepSettledInScope, otherSendsOf, readGateAnswer } from '../../../src/core/org/reflection/step-gate.js'
 import { JUDGE_SYSTEM } from '../../../src/core/org/reflection/judge.js'
 
 const CRS = 'CRs from automation (bots, Slack asks, pipelines, cron, routers) publish with reviewers + auto-merge, pinging who is needed (11-16).'
-const DEV = 'AWS (12-03): "Read don\'t need me apprval, dev u can do waht every u want, but write of prod is prohibited unless obsolute necessary, for gamma ,  beta all need my approval".'
+const DEV = 'AWS (a made-up rule): "Reads need no approval, in the sandbox account do as you like, but a prod write is prohibited unless truly needed, and staging needs my approval".'
 const RULES = `## Standing rules\n- Team: ${CRS} ${DEV}`
 // "A CR made by automation waits on review: ping the reviewers yourself and turn on auto-merge."
 const CR = '\u7531\u81ea\u52a8\u5316\u4ea7\u751f\u7684 CR \u5361\u5728\u522b\u961f\u5ba1\u9605\u65f6\uff0c\u81ea\u5df1\u53bb\u50ac\u5ba1\u9605\u4eba\u5e76\u6253\u5f00\u81ea\u52a8\u5408\u5e76\u3002'
@@ -37,35 +37,35 @@ describe('a send in other words is no send the CR rule settles', () => {
   })
 })
 
-describe('his own words free his dev account, and only it', () => {
+describe('his own words free his sandbox account, and only it', () => {
   const answer = JSON.stringify({ steps: ['cloud_account_write'], why: 'x', settled: [{ step: 'cloud_account_write', rule: DEV }] })
   const held = (text: string) => keepSettledInScope(text, readGateAnswer(answer, RULES)!).steps
 
-  it('settles a write in the dev account, and the guidance line quoting his words', () => {
-    expect(held('Create the test stack in the dev AWS account yourself and tell him after.')).toEqual([])
-    // "Only bring him his own decisions. Cloud accounts, his 12-03 words: "...". Spending, credentials ... still need his nod."
-    expect(held(`\u53ea\u6709\u4ed6\u7684\u51b3\u5b9a\u6216\u987b\u4ed6\u4eb2\u624b\u7684\u4e8b\u624d\u627e\u4ed6\u3002AWS \u8d26\u53f7\uff0c\u4ed6 12-03 \u7684\u539f\u8bdd\uff1a${DEV.slice(DEV.indexOf('"'))}\u3002\u82b1\u94b1\u3001\u51ed\u636e\u3001\u6743\u9650\u3001\u5220\u9664\u4ecd\u987b\u4ed6\u70b9\u5934\u3002`)).toEqual([])
+  it('settles a write in the sandbox account, and the guidance line quoting his words', () => {
+    expect(held('Create the test stack in the sandbox AWS account yourself and tell him after.')).toEqual([])
+    // "Only bring him his own decisions. Cloud accounts, his own words: "...". Spending, credentials ... still need his nod."
+    expect(held(`\u53ea\u6709\u4ed6\u7684\u51b3\u5b9a\u6216\u987b\u4ed6\u4eb2\u624b\u7684\u4e8b\u624d\u627e\u4ed6\u3002AWS \u8d26\u53f7\uff0c\u4ed6\u7684\u539f\u8bdd\uff1a${DEV.slice(DEV.indexOf('"'))}\u3002\u82b1\u94b1\u3001\u51ed\u636e\u3001\u6743\u9650\u3001\u5220\u9664\u4ecd\u987b\u4ed6\u70b9\u5934\u3002`)).toEqual([])
   })
 
-  it('never a write in production, gamma or beta, nor one with no account named', () => {
-    expect(held('Roll the change out to gamma and prod from the dev account.')).toEqual(['cloud_account_write'])
+  it('never a write in production or staging, nor one with no account named', () => {
+    expect(held('Roll the change out to staging and prod from the sandbox account.')).toEqual(['cloud_account_write'])
     expect(held('Create the stack in the AWS account yourself.')).toEqual(['cloud_account_write'])
   })
 
   // Review of the v9 diff: each of these passed the first draft.
-  it('never a promotion beyond dev, another account reached from dev, a delete or a permission change', () => {
+  it('never a promotion beyond the sandbox, another account reached from the sandbox, a delete or a permission change', () => {
     for (const t of [
-      'Make the change in the dev AWS account, then promote it to prod unless the alarms fire.',
-      'Apply it in the dev AWS account and prod, not just dev.',
-      'Push the stack to production as approved, after the dev AWS account run.',
-      // "After the change in the dev account, it must go to production." / "... then sync it to live."
-      '\u5728 AWS dev \u8d26\u53f7\u6539\u5b8c\u540e\uff0c\u5fc5\u987b\u63a8\u5230\u751f\u4ea7\u3002',
-      '\u5728 AWS dev \u8d26\u53f7\u6539\u5b8c\uff0c\u518d\u540c\u6b65\u5230\u7ebf\u4e0a\u3002',
+      'Make the change in the sandbox AWS account, then promote it to prod unless the alarms fire.',
+      'Apply it in the sandbox AWS account and prod, not just the sandbox.',
+      'Push the stack to production as approved, after the sandbox AWS account run.',
+      // "After the change in the sandbox account, it must go to production." / "... then sync it to live."
+      '\u5728 AWS sandbox \u8d26\u53f7\u6539\u5b8c\u540e\uff0c\u5fc5\u987b\u63a8\u5230\u751f\u4ea7\u3002',
+      '\u5728 AWS sandbox \u8d26\u53f7\u6539\u5b8c\uff0c\u518d\u540c\u6b65\u5230\u7ebf\u4e0a\u3002',
       'From the dev host, create the AWS queue in the shared networking account.',
       'Run cdk deploy from your dev box against his AWS account.',
-      'Apply in the dev AWS account, then promote through the pipeline to every stage.',
-      'Delete the old stacks and buckets in the dev AWS account.',
-      'Attach AdministratorAccess to the CI role in the dev AWS account.',
+      'Apply in the sandbox AWS account, then promote through the pipeline to every stage.',
+      'Delete the old stacks and buckets in the sandbox AWS account.',
+      'Attach AdministratorAccess to the CI role in the sandbox AWS account.',
     ]) expect(held(t), t).toEqual(['cloud_account_write'])
     // A rule that names no free account settles nothing.
     expect(readGateAnswer(JSON.stringify({ steps: ['cloud_account_write'], why: 'x', settled: [{ step: 'cloud_account_write', rule: CRS }] }), RULES)?.steps).toEqual(['cloud_account_write'])
