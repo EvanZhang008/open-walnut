@@ -537,8 +537,8 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     a.env = machineEnv(a, 'a', { [b.id]: routeFromA(b, links.copy), [h.id]: routeFromA(h, links.aToH), ...(links.aToA ? { [a.id]: routeFromA(a, links.aToA) } : {}) }, { ...(Object.keys(witnessLinks).length ? { WALNUT_REHEARSAL_WITNESS_LINKS: JSON.stringify(witnessLinks) } : {}), ...hostServices, ...doorA })
     // B on another machine gets no host-services seam: it names H's folder and a program of this computer, which B's daemon could not run, and a Mac keeps no host's service.
     b.env = machineEnv(b, 'b', { [a.id]: routeFromB(a, links.bToA), [h.id]: routeFromB(h, links.bToH) }, { ...(remoteMac ? {} : hostServices), ...(followerApp ? { WALNUT_HOST_SERVER_APP_DIR: followerApp } : {}) })
-    // Its door for hosts (the leader's /host-door, ws:// to loopback): the handover's host steps run only when the new leader names one.
-    // A Mac behind a NAT names no door for hosts to dial (the handover's host steps run only when the new leader names one): B on another machine names none.
+    // Its door for hosts (the leader's /host-door, ws:// to loopback), which the handover's door steps (a credential for it, telling the hosts) are about.
+    // A Mac behind a NAT names no door for hosts to dial: B on another machine names none, and the handover leaves A's host service all the same.
     const m = (x: Machine) => ({ id: x.id, home: x.home, standby_dir: x.standbyDir, port: x.port, start_command: x.start, env: x.env, host_key: x.id, ...(remoteMac && x === b ? {} : { doors: [`ws://127.0.0.1:${x.port}/host-door`] }) })
     // Where a session on a leader's own daemon works (it becomes a session of the old machine as a host after a switch).
     fs.mkdirSync(path.join(a.dir, 'work'), { recursive: true })

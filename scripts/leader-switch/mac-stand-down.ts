@@ -2,7 +2,7 @@
  * The experiment turned off on the Mac-shaped leader (docs/reference/leader-switch.md, "Turning it off"): the world of
  * rehearseMacShaped with the takeover on, switched to B (the Mac: it keeps no witness), then the stand-down's
  * leader-cut way (stand-down-rehearsal.ts) with B as the leader and A as its standby. B's witnesses are w-k (its door)
- * and w-h through the companion's relay (H's service); it reaches no way to w-a. Right before the cut, H's service runs
+ * and w-h through the companion's relay (H's service); w-a it reaches only through the host service the handover left on A. Right before the cut, H's service runs
  * with the experiment off (host-services.ts offFile, as the leader's Settings write reaching a host's config copy would
  * leave it): from then w-h takes proposals only from its record's machine and still answers reads ("A witness while the
  * experiment is off"), so B leads and stands down on w-h and w-k, and A's watch reads that stand-down on w-h (through

@@ -1571,7 +1571,8 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   // 0. H's service parks w-h's relay at the companion: a call there for w-h reaches w-h's own door on H (any answer
   // of that door, a challenge here), not the relay's own 503 no_relay. Whether B reaches it is B's check's (1, 3).
   // It waits for H's bridge: A's first push of H's bridge setting came before A held the permission (refused: no
-  // machine token), and the next comes with DaemonConnection's re-push, every 5 minutes. A fresh world only: on a
+  // machine token); since 044e483e5c it is pushed again as soon as the leader's doors open (the first run on olddev
+  // answered at 0.0 s), so the wait is a bound of 120 s, not the 5-minute re-push it once was. A fresh world only: on a
   // running Walnut the dev box's bridge stands long before any switch.
   const relayAnswer = async (): Promise<{ status: number; error?: string } | null> => {
     const res = await fetch(`http://127.0.0.1:${w.links.doorK.port}${WITNESS_DOOR_PATH}${WITNESS_RELAY_SUB}${WITNESS_DOOR_CHALLENGE}`, {
@@ -1586,7 +1587,7 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
     const r = await relayAnswer()
     return r && r.status === 200 ? r : null
   }, 120_000, 5_000).catch(async () => relayAnswer())
-  x.times['mac-shaped: the relay answered for w-h, after the boot'] = `${((Date.now() - parkWait) / 1000).toFixed(1)} s (H's bridge is pushed again when the leader's doors open; before 2026-11-26 it waited for the 5-minute re-push)`
+  x.times['mac-shaped: the relay answered for w-h, after the boot'] = `${((Date.now() - parkWait) / 1000).toFixed(1)} s (H's bridge is pushed again when the leader's doors open, since 044e483e5c; it once waited for the 5-minute re-push)`
   c.add('mac-shaped: the companion\'s relay answers for w-h with w-h\'s own door (H\'s service, a real follower of A on H\'s daemon, parked its streams at the companion over H\'s bridge)',
     parked?.status === 200, JSON.stringify(parked))
 
@@ -1692,7 +1693,7 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   if (w.isolation) {
     const hostServiceFile = path.join(A.home, 'local', 'leader-switch', 'host-service.json')
     const hostService = await text(hostServiceFile).catch((err: unknown) => `unreadable: ${err instanceof Error ? err.message : String(err)}`)
-    const left = hostService !== null && !hostService.startsWith('unreadable:') ? JSON.parse(hostService) as { switchId?: string; hostKey?: string; port?: number } : null
+    const left = (() => { try { return hostService !== null && !hostService.startsWith('unreadable:') ? JSON.parse(hostService) as { switchId?: string; hostKey?: string; port?: number } : null } catch { return null } })()
     c.add('mac-shaped (B names no door, as a Mac): the handover left the host service on A, under A\'s host key (the new leader keeps it: it holds A\'s witness door)',
       left !== null && left.hostKey === A.id && typeof left.port === 'number', hostService === null ? 'no host-service.json beside A\'s home' : (hostService ?? '').slice(0, 200))
     const heldA = await waitFor('w-a to hold B\'s record through A\'s host service', async () => {

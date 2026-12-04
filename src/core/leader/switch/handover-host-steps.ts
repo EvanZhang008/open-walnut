@@ -4,7 +4,8 @@
  * The steps themselves are host-follow.ts's; this file is the small interface the route compiles
  * against, so the order lives in one place and the steps can be set once they land:
  *
- *   before the handover record:  prepareOldMachineAsHost, pushNewLeaderDoors,
+ *   before the handover record:  prepareOldMachineAsHost, pushNewLeaderDoors (both about the new leader's
+ *                                doors: left out when it names none, a Mac behind a NAT),
  *                                configureOldMachineHostService, announceSwitchStop (last)
  *   after the record:            retellNetMembers (until every net host took the lists and the new
  *                                leader is let in: tried again for a while, else the handover is taken
@@ -19,8 +20,8 @@
  * restores anything, so nothing of the drop or the retell lands after the undo.
  *
  * Not set (a trial start, tests): no step runs, as before hosts followed. A leader's permit sets them
- * (boot.ts, host-follow-steps.ts). Set but the target machine names no `doors` or this machine no
- * `host_key`: no step runs either, and the handover says why in the log.
+ * (boot.ts, host-follow-steps.ts). Set but this machine has no `host_key` (the new leader's name for it): no step
+ * runs either, and the handover says why in the log. A target that names no `doors` runs all but the two door steps.
  */
 import type { MachinePlace } from './settings.js'
 import type { SwitchServiceRun } from '../../host-server/switch-held.js'
@@ -33,7 +34,7 @@ export interface HandoverHostSteps {
   prepareOldMachineAsHost(o: { walnutId: string; machineId: string; hostKey: string; doors: readonly string[] }): Promise<HostStepResult>
   pushNewLeaderDoors(doors: readonly string[]): Promise<HostStepResult>
   /**
-   * `doors`: the new leader's, as prepareOldMachineAsHost got them (none: the service is not told to dial).
+   * `doors`: the new leader's, as prepareOldMachineAsHost got them (none, a Mac: that step did not run, and the service is not told to dial).
    * `leaderHome`: the new leader's data dir as the switch names it (the target's home), the home the service follows.
    */
   configureOldMachineHostService(o: { home: string; leaderHome: string; walnutId: string; hostKey: string; switchId?: string; doors: readonly string[] }): Promise<BeforeRecordResult>
@@ -151,24 +152,23 @@ export async function beforeHandoverRecord(c: HostStepsContext): Promise<BeforeR
     const r = await step().catch((err: unknown): HostStepResult => ({ ok: false, why: err instanceof Error ? err.message : String(err) }))
     return r.ok ? r : { ok: false, why: `${name}: ${r.why}` }
   }
-  let service: BeforeRecordResult = { ok: true }
   // No doors (a Mac): nothing to issue a credential for and nobody to tell where a door is; the service is left all the same.
   const doorSteps = h.doors.length > 0
   if (!doorSteps) c.log('info', 'leader switch: the new leader names no doors: no door credential and no door push, the host service is left here as for any host', { to: c.target.id })
-  const list: Array<readonly [string, () => Promise<BeforeRecordResult>]> = []
   if (doorSteps) {
-    list.push(['prepareOldMachineAsHost', () => h.s.prepareOldMachineAsHost({ walnutId: c.walnutId, machineId: c.machineId, hostKey: h.hostKey, doors: h.doors })])
-    list.push(['pushNewLeaderDoors', () => h.s.pushNewLeaderDoors(h.doors)])
+    for (const [name, step] of [
+      ['prepareOldMachineAsHost', () => h.s.prepareOldMachineAsHost({ walnutId: c.walnutId, machineId: c.machineId, hostKey: h.hostKey, doors: h.doors })],
+      ['pushNewLeaderDoors', () => h.s.pushNewLeaderDoors(h.doors)],
+    ] as const) {
+      const r = await run(name, step)
+      if (!r.ok) { await undoHostSteps(c); return r }
+    }
   }
-  list.push(['configureOldMachineHostService', () => h.s.configureOldMachineHostService({ home: c.home, leaderHome: c.target.home, walnutId: c.walnutId, hostKey: h.hostKey, doors: h.doors, ...(c.switchId ? { switchId: c.switchId } : {}) })])
-  for (const [name, step] of list) {
-    const r = await run(name, step)
-    if (!r.ok) { await undoHostSteps(c); return r }
-    if (name === 'configureOldMachineHostService') service = r
-  }
+  const service = await run('configureOldMachineHostService', () => h.s.configureOldMachineHostService({ home: c.home, leaderHome: c.target.home, walnutId: c.walnutId, hostKey: h.hostKey, doors: h.doors, ...(c.switchId ? { switchId: c.switchId } : {}) }))
+  if (!service.ok) { await undoHostSteps(c); return service }
   // Last, right before the record: after it the outward door refuses every heartbeat.
   await h.s.announceSwitchStop(c.commitWindowMs).catch((err: unknown) => c.log('warn', 'leader switch: the switch stop was not announced', { error: String(err) }))
-  return service.ok && service.service ? { ok: true, service: service.service } : { ok: true }
+  return service.service ? { ok: true, service: service.service } : { ok: true }
 }
 
 /**

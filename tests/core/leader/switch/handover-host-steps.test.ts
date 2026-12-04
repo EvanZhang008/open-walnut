@@ -84,6 +84,15 @@ describe('the host steps of a handover', () => {
       expect(f.calls).toEqual(['configure', 'undo'])
     })
 
+    it('with the host network on and no network id known for the new leader, the retell still refuses the handover, as for any target: it is taken back and the daemon keeps its duties', async () => {
+      const f = fakeSteps()
+      f.steps.retellNetMembers = async () => { f.calls.push('retell'); return { ok: false, why: 'not told: the network does not let machine-b in (its network id is not known here: give box-b an endpoint in hosts)' } }
+      setHandoverHostSteps(f.steps)
+      const r = await afterHandoverRecord(noDoors({ retellWaitMs: 300, retellEveryMs: 50, retellMinTryMs: 50 }))
+      expect(r).toEqual({ ok: false, why: 'retellNetMembers: not told: the network does not let machine-b in (its network id is not known here: give box-b an endpoint in hosts)' })
+      expect(f.calls).not.toContain('drop')
+    })
+
     it('no host_key for this machine: still none run (the new leader has no name for it)', async () => {
       const f = fakeSteps()
       setHandoverHostSteps(f.steps)
