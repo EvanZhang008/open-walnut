@@ -71,9 +71,8 @@ defineOp({
   },
   bind: { method: 'POST', path: '/host-copy' },
   // The route waits up to a minute for the copy, after its grant check and two reads.
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 3 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body }) => copyOutcome(body),
   // Content, not a receipt: the answer is the copy it ran (done, or the copyId still copying).
   answer: COPY_ANSWER,
@@ -92,9 +91,8 @@ defineOp({
     wait_ms: z.number().int().min(0).max(60_000).optional().describe('Wait up to this long for the copy to end'),
   },
   bind: { method: 'GET', path: '/host-copy/:copy_id' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 2 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body }) => copyOutcome(body),
   answer: COPY_ANSWER,
   tags: { readonly: true, remote: 'allow', primaryOnly: true },

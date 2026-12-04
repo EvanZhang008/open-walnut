@@ -76,9 +76,8 @@ defineOp({
     wait_ms: z.number().int().min(0).optional().describe('With wait_for: how long the call waits for it, at most 600000 (default: a foreground run to its deadline, a background one 120000); timeout_ms stays the run\'s deadline'),
   },
   bind: { method: 'POST', path: '/hosts/:host/exec' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 11 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body, args }) => runOutcome(body, args),
   answer: RUN_ANSWER,
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
@@ -112,9 +111,8 @@ defineOp({
     wait_ms: z.number().int().min(0).optional().describe('With wait_for: how long the call waits for it, at most 600000 (default: a foreground run to its deadline, a background one 120000); timeout_ms stays the run\'s deadline'),
   },
   bind: { method: 'POST', path: '/host-exec/grants/:grant_id/exec' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 11 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body, args }) => runOutcome(body, args),
   answer: RUN_ANSWER,
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
@@ -144,9 +142,8 @@ defineOp({
   },
   bind: { method: 'GET', path: '/hosts/:host/exec/:job_id' },
   // With wait_for a read may wait 10 minutes (wait_ms 600000): the call must outlast it.
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 11 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body, args }) => runOutcome(body, args),
   answer: RUN_ANSWER,
   tags: { readonly: true, remote: 'allow', primaryOnly: true },

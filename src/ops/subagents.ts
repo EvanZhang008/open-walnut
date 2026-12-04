@@ -52,9 +52,8 @@ defineOp({
     tool_use_id: z.string().max(200).optional().describe('Filled in by Walnut\'s MCP server: leave it out'),
   },
   bind: { method: 'POST', path: '/subagents' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 11 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body }) => runOutcome(body),
   answer: ANSWERED,
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
@@ -75,9 +74,8 @@ defineOp({
     wait_ms: z.number().int().min(0).max(600_000).optional().describe('How long this call waits for the answer (default 600000; background: 0)'),
   },
   bind: { method: 'POST', path: '/subagents/:id/message' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 11 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body }) => runOutcome(body),
   answer: ANSWERED,
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
@@ -101,9 +99,8 @@ defineOp({
     return askedPart(args) ? pagedResult(read, 'answer', args, answerAgain(args.id), { fit: caller?.answer }) : read;
   },
   routes: [{ method: 'GET', path: '/subagents' }, { method: 'GET', path: '/subagents/:id' }],
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 11 * 60_000,
+  holdsToAnswerBy: true,
   answer: {
     kind: 'content', max: DOC_ANSWER_MAX_CHARS,
     shape: ({ result, args, max, surface }) => args.id ? pageOnce(result, () => pagedResult(result, 'answer', {}, answerAgain(args.id), { fit: { max, surface } })) : subagentRows(result),

@@ -12,6 +12,16 @@
  * over HTTP, an older daemon) too.
  */
 import type { WalnutOp } from './registry.js'
+import { defaultWaitMs } from './wait-args.js'
+
+/*
+ * Why two budgets: a route that holds by itself (holdsToAnswerBy) stops at its self-call's answer-by,
+ * the relay attempt's 20 s less the way back, because it was built to answer within one attempt. A
+ * wait_ms the executor cuts goes to the caller's whole wait (60 s less HOLD_ANSWER_MARGIN_MS, 55 s):
+ * those routes never read a deadline, the daemon asks the relay again after each 20 s attempt, and
+ * the server answers the attempt asked again with the first one's answer (gateway-answer.ts), so an
+ * answer at 55 s still reaches its caller.
+ */
 
 /** Left of the caller's wait for the answer to get back (the route, the relay, the tunnel, the daemon). */
 export const HOLD_ANSWER_MARGIN_MS = 5_000
@@ -19,17 +29,19 @@ export const HOLD_ANSWER_MARGIN_MS = 5_000
 export interface HoldCut { askedMs: number; waitMs: number }
 
 /** The args with `wait_ms` cut to what the caller still waits, and what was cut; the args as they are when nothing is. */
-export function clampHold(op: Pick<WalnutOp, 'input' | 'holdsToAnswerBy'>, args: Record<string, unknown>, callerWaitsUntil: number | undefined, now: number): { args: Record<string, unknown>; cut?: HoldCut } {
+export function clampHold(op: Pick<WalnutOp, 'name' | 'input' | 'holdsToAnswerBy'>, args: Record<string, unknown>, callerWaitsUntil: number | undefined, now: number): { args: Record<string, unknown>; cut?: HoldCut } {
   if (op.holdsToAnswerBy || callerWaitsUntil === undefined || !Number.isFinite(callerWaitsUntil) || !op.input.wait_ms) return { args }
-  const asked = args.wait_ms
+  // A call that names no wait_ms gets the op's default one (wait-args.ts), cut the same way.
+  const asked = args.wait_ms === undefined ? defaultWaitMs(op, args) : args.wait_ms
   if (typeof asked !== 'number' || !Number.isFinite(asked)) return { args }
   const left = Math.max(0, Math.floor(callerWaitsUntil - now - HOLD_ANSWER_MARGIN_MS))
   if (asked <= left) return { args }
   return { args: { ...args, wait_ms: left }, cut: { askedMs: asked, waitMs: left } }
 }
 
-/** What the answer says of a cut wait: a read is called again to wait more, a write goes on by itself. */
-export function holdCutNote(op: Pick<WalnutOp, 'tags'>, cut: HoldCut): string {
+/** What the answer says of a cut wait: a read is called again to wait more, a write says how to follow it (waitCutNext). */
+export function holdCutNote(op: Pick<WalnutOp, 'tags' | 'waitCutNext'>, cut: HoldCut): string {
   const waited = `It waited ${Math.round(cut.waitMs / 1000)}s of the ${Math.round(cut.askedMs / 1000)}s wait_ms asked: its caller stops waiting for this answer then.`
-  return op.tags.readonly ? `${waited} This is what it had; call it again to wait more.` : `${waited} It goes on by itself; the answer says where it stands.`
+  if (op.tags.readonly) return `${waited} This is what it had; call it again to wait more.`
+  return `${waited} ${op.waitCutNext ?? 'It goes on by itself; the answer says where it stands.'}`
 }

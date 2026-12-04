@@ -14,6 +14,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import http from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { CLIENT_HOLD_MAX_MS, executeOp } from '../../../src/ops/executor.js'
 import { getOp, listOps } from '../../../src/ops/index.js'
@@ -41,6 +43,8 @@ const WORK_BOUND: Record<string, { why: string; cap?: true }> = {
   // bw's sync and export, 120 s and 180 s (src/core/vault/sources/bitwarden/run.ts).
   password_sync_bitwarden: { why: 'a Bitwarden sync and export', cap: true },
   // The user's rule (2026-11-06, task-v1.ts AGENT_START_ANSWER_MS): an agent's start answers once its session is up.
+  // Known residual: that hold is 110 s against the MCP server's 60 s wait, so a slow start through a
+  // host's gateway ends hub_timeout and its client reads the answer with op_result (lost-call-follow.ts).
   task_create: { why: 'a start answers once its session is up or failed, never left to come up unseen' },
   task_start: { why: 'a start answers once its session is up or failed, never left to come up unseen' },
   session_start: { why: 'task_start under its retired name' },
@@ -53,6 +57,24 @@ const WORK_BOUND: Record<string, { why: string; cap?: true }> = {
 const CLIENT_LIMITS_MS = { bun: 360_000, node: 300_000 }
 
 afterEach(() => { vi.restoreAllMocks() })
+
+const ROOT = path.resolve(__dirname, '../../..')
+const READS_THE_DEADLINE = /withCallerAnswerBy|parseAnswerBy|budgetLeft|ambientAnswerBy/
+const normalize = (p: string) => p.replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ':x')
+
+/**
+ * The route files that register `path` (its params named any way), by the route strings they hold;
+ * with none, the files that register it under a router mounted at its first segment (cron.ts's
+ * '/check-test' under '/routines'), when what is left still names a segment of its own.
+ */
+function routeFilesOf(opPath: string): string[] {
+  const dir = path.join(ROOT, 'src/web/routes')
+  const holding = (want: string) => fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).filter((f) =>
+    [...fs.readFileSync(path.join(dir, f), 'utf-8').matchAll(/\.(?:get|post|put|patch|delete)\(\s*'([^']+)'/g)].some((m) => normalize(m[1]) === want))
+  const exact = holding(normalize(opPath))
+  const mounted = normalize(opPath.replace(/^\/[^/]+/, ''))
+  return exact.length || !/\/[^:/]/.test(mounted) ? exact : holding(mounted)
+}
 
 /** The shortest a session's call waits for its answer through its host's gateway (the MCP server's). */
 const SHORTEST_CLIENT_WAIT_MS = Math.min(mcpWaitMs({}), cliWaitMs({}))
@@ -84,6 +106,20 @@ describe('the client hold cap', () => {
     // Listed work still is: a name gone from the registry or now short is taken off the list.
     const stale = Object.keys(WORK_BOUND).filter((name) => { const op = getOp(name); return !op || longestMs(op) <= SHORTEST_CLIENT_WAIT_MS })
     expect(stale).toEqual([])
+  })
+
+  it('every op marked holdsToAnswerBy reaches a route that reads its caller\'s deadline', () => {
+    const marked = listOps({ includeDeprecated: true }).filter((op) => op.holdsToAnswerBy)
+    expect(marked.length).toBeGreaterThan(10)
+    const unread: string[] = []
+    for (const op of marked) {
+      const paths = [op.bind?.path, ...(op.routes ?? []).map((r) => r.path)].filter((p): p is string => !!p)
+      const files = paths.flatMap(routeFilesOf)
+      if (!files.length || !files.every((f) => READS_THE_DEADLINE.test(fs.readFileSync(path.join(ROOT, 'src/web/routes', f), 'utf-8')))) {
+        unread.push(`${op.name} (${paths.join(', ')}: ${files.join(', ') || 'no route found'})`)
+      }
+    }
+    expect(unread).toEqual([])
   })
 })
 

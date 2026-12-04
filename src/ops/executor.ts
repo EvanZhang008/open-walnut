@@ -774,7 +774,9 @@ export async function executeOp(
   // Inside its own keep mark, under its caller's: a route it reaches that says "never kept" marks both.
   const keep: KeepMark = { parent: keepScope.getStore() }
   const runMarked = async (): Promise<OpOutcome> => {
-    const o = await keepScope.run(keep, run)
+    const ran = await keepScope.run(keep, run)
+    // A cut wait says so in the answer runOnce keeps, so a copy under the same call id says it too.
+    const o = holdNote && ran.ok ? withNote(ran, holdNote) : ran
     return keep.notKept ? { ...o, notKept: keep.notKept } : o
   }
   const outcome = once ? await runOnce(once, op.name, args, explicitSid, runMarked, Date.now, () => sentWrites) : await runMarked()
@@ -782,7 +784,7 @@ export async function executeOp(
   const moved = parsed.renamed ? renameNote(op.name, parsed.renamed) : undefined
   // A refusal after a key was read under its right name says so too, or the caller cannot tell what it was told about.
   if (!outcome.ok && moved) return { ...outcome, message: `${outcome.message} (${moved})` }
-  const notes = [...(moved ? [moved] : []), ...(parsed.capNote ? [parsed.capNote] : []), ...(holdNote && outcome.ok ? [holdNote] : [])]
+  const notes = [...(moved ? [moved] : []), ...(parsed.capNote ? [parsed.capNote] : [])]
   // Text a session hands on gets one line back when it names a draft in a temp dir (tmp-draft-path.ts)
   // or, for the user, an id with no link to open it (missing-links.ts).
   if (!human && !pluginId) notes.push(...await handedTextNotes(op.name, args, outcome, origin, explicitSid))

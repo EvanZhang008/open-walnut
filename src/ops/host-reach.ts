@@ -63,9 +63,8 @@ defineOp({
     cwd: z.string().optional().describe('The project folder the server belongs to (and runs in)'),
   },
   bind: { method: 'GET', path: '/hosts/:host/mcp/:server/tools' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 3 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body }) => mcpOutcome(body),
   tags: { readonly: true, remote: 'allow', primaryOnly: true },
 });
@@ -88,9 +87,8 @@ defineOp({
     timeout_ms: z.number().int().min(1).max(600_000).optional().describe('Deadline in ms (default 60000, at most 600000)'),
   },
   bind: { method: 'POST', path: '/hosts/:host/mcp/:server/call' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 11 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body }) => mcpOutcome(body),
   // Its answer is the tool's answer (what it ran), not an object it changed: content, with a larger cap.
   answer: { kind: 'content', max: 12_000 },
@@ -110,9 +108,8 @@ defineOp({
     wait_ms: z.number().int().min(0).max(60_000).optional().describe('Wait up to this long for the answer'),
   },
   bind: { method: 'GET', path: '/hosts/:host/mcp-calls/:call_id' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 2 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body }) => mcpOutcome(body),
   // A call's answer as host_mcp_call frames it; a tools list (host_mcp_tools' late answer) holds none of its fields.
   outside: MCP_ANSWER_OUTSIDE,
@@ -137,9 +134,8 @@ defineOp({
     timeout_ms: z.number().int().min(1).max(300_000).optional().describe('Deadline in ms (default 30000)'),
   },
   bind: { method: 'POST', path: '/hosts/:host/http' },
-  // Its route answers by the caller's deadline (registry.ts holdsToAnswerBy).
-  holdsToAnswerBy: true,
   timeoutMs: 6 * 60_000,
+  holdsToAnswerBy: true,
   mapResult: ({ body }) => {
     const b = (body ?? {}) as Record<string, unknown>
     const notes = [b.truncated ? 'Only the first 256 KB of the body is here.' : '', b.redactedLines ? `${String(b.redactedLines)} line(s) that looked like a credential were hidden.` : ''].filter(Boolean).join(' ')

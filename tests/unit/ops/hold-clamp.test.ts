@@ -22,10 +22,24 @@ describe('clampHold', () => {
     expect(out.cut).toEqual({ askedMs: 180_000, waitMs: 60_000 - HOLD_ANSWER_MARGIN_MS })
   })
 
-  it('leaves a wait inside it, one with no wait_ms, and any call whose caller\'s wait is not known', () => {
+  it('leaves a wait inside it, and any call whose caller\'s wait is not known or not a number', () => {
     expect(clampHold(move, { id: 't1', wait_ms: 25_000 }, now + 60_000, now).cut).toBeUndefined()
     expect(clampHold(move, { id: 't1' }, now + 60_000, now).cut).toBeUndefined()
     expect(clampHold(move, { id: 't1', wait_ms: 180_000 }, undefined, now).cut).toBeUndefined()
+    expect(clampHold(move, { id: 't1', wait_ms: 180_000 }, Number.NaN, now).cut).toBeUndefined()
+    expect(clampHold(move, { id: 't1', wait_ms: 180_000 }, Number.POSITIVE_INFINITY, now).cut).toBeUndefined()
+  })
+
+  it('cuts a call that names no wait_ms from the op\'s default one', () => {
+    // task_move waits 25 s by default (ops/wait-args.ts): a caller with 20 s left gets 15.
+    const out = clampHold(move, { id: 't1', host: 'h' }, now + 20_000, now)
+    expect(out.args.wait_ms).toBe(20_000 - HOLD_ANSWER_MARGIN_MS)
+    expect(out.cut).toEqual({ askedMs: 25_000, waitMs: 20_000 - HOLD_ANSWER_MARGIN_MS })
+  })
+
+  it('a caller with no time left gets a wait of 0, never below', () => {
+    expect(clampHold(move, { id: 't1', wait_ms: 180_000 }, now + 1_000, now).args.wait_ms).toBe(0)
+    expect(clampHold(move, { id: 't1', wait_ms: 180_000 }, now - 5_000, now).args.wait_ms).toBe(0)
   })
 
   it('leaves an op whose route ends its holds at the caller\'s deadline as asked', () => {
@@ -36,7 +50,8 @@ describe('clampHold', () => {
 
   it('tells a read to call again, and a write that it goes on', () => {
     expect(holdCutNote({ tags: { readonly: true, remote: 'allow' } }, { askedMs: 180_000, waitMs: 55_000 })).toMatch(/waited 55s of the 180s .*call it again/i)
-    expect(holdCutNote(move, { askedMs: 180_000, waitMs: 55_000 })).toMatch(/goes on by itself/)
+    // A write says how its caller follows it, in its own words (WalnutOp.waitCutNext).
+    expect(holdCutNote(move, { askedMs: 180_000, waitMs: 55_000 })).toContain(move.waitCutNext!)
   })
 })
 
@@ -67,6 +82,18 @@ describe('an op run for a caller whose wait is known', () => {
     expect(sent).toBeLessThanOrEqual(60_000 - HOLD_ANSWER_MARGIN_MS)
     expect(sent).toBeGreaterThan(50_000)
     expect(String((out as { result: { walnut_note?: unknown } }).result.walnut_note)).toMatch(/of the 180s wait_ms asked/)
+  })
+
+  it('a copy under the same call id gets the first run\'s answer, its note too, and nothing runs twice', async () => {
+    bodies.length = 0
+    const opts = { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' as const, callId: 'oc-holdclamp-copy-0001' }
+    const args = { id: 't1', host: 'h', wait_ms: 180_000 }
+    const first = await executeOp('task_move', { ...args }, { ...opts, callerWaitsUntil: Date.now() + 60_000 })
+    // The copy comes on a later relay attempt, with less of the caller's wait left: matched all the same.
+    const copy = await executeOp('task_move', { ...args }, { ...opts, callerWaitsUntil: Date.now() + 30_000 })
+    expect(bodies).toHaveLength(1)
+    expect(copy).toEqual(first)
+    expect(String((copy as { result: { walnut_note?: unknown } }).result.walnut_note)).toMatch(/of the 180s wait_ms asked/)
   })
 
   it('sends the wait as asked with no caller wait known', async () => {

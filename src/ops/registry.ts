@@ -185,12 +185,16 @@ export interface WalnutOp {
    */
   timeoutMs?: number | ((args: Record<string, unknown>) => number)
   /**
-   * Its route ends a long wait at its caller's deadline (the self-call's x-walnut-answer-by,
-   * src/lib/answer-by.ts) and answers what it has, saying it still runs. The executor then leaves its
-   * `wait_ms` as asked (hold-clamp.ts cuts any other op's to what its caller still waits). Ratchet:
-   * tests/unit/ops/client-hold-cap.test.ts.
+   * Its route answers by its caller's deadline (the self-call's x-walnut-answer-by, src/lib/answer-by.ts):
+   * it ends a long wait then and answers what it has, saying it still runs (host_exec_read,
+   * subagent_read), or bounds its own work to that deadline (host_http's request). The executor then
+   * leaves its `wait_ms` as asked (hold-clamp.ts cuts any other op's to what its caller still waits).
+   * Ratchets: tests/unit/ops/client-hold-cap.test.ts (which ops need it), and that each marked op's
+   * route reads the deadline.
    */
   holdsToAnswerBy?: true
+  /** A write whose wait_ms the executor cut (hold-clamp.ts): how its caller follows it from there. */
+  waitCutNext?: string
   tags: {
     /** Read-only ops are advertised in --readonly mode and never prompt. */
     readonly: boolean

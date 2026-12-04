@@ -384,8 +384,11 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
       // holds an answer (host_exec, a read's wait) is held to it, as on the Mac's relay (daemon-connection.ts).
       const hub = gatewayHubTimeoutMs()
       const answerIn = typeof frame.answerInMs === 'number' && frame.answerInMs > 0 ? Math.min(hub, frame.answerInMs - ANSWER_MARGIN_MS) : hub
+      // A bridge relay is one attempt: the host's caller waits answerInMs for it, so a wait_ms past it is cut (ops/hold-clamp.ts).
+      const callerWaits = typeof frame.answerInMs === 'number' && Number.isFinite(frame.answerInMs) && frame.answerInMs > 0 ? Math.min(frame.answerInMs, 600_000) : undefined
       return withAnswerBy(receivedAt + Math.max(0, answerIn), () => executeOp(name, args, {
         callerSid: ctx.callerSid, callerHost: ctx.callerHost, origin: hostOrigin(ctx.callerHost), ...(ctx.callId ? { callId: ctx.callId } : {}),
+        ...(callerWaits !== undefined ? { callerWaitsUntil: receivedAt + callerWaits } : {}),
         ...(ctx.forAgent ? { forAgent: ctx.forAgent } : {}), ...(ctx.callerUnproven ? { callerUnproven: true } : {}),
       }), { fresh: true })
     },
