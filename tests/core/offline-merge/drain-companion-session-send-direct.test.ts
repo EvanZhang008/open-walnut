@@ -44,6 +44,15 @@ vi.mock('../../../src/core/session-message-queue.js', async (importOriginal) => 
   }),
 }))
 
+/** The lead session's transcript as the answer reader reads it (thread-answers.ts rowsSince); empty unless a case sets it. */
+const transcript = vi.hoisted(() => ({ rows: [] as Array<{ role: string; text: string; timestamp: string }> }))
+vi.mock('../../../src/core/session-projection.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/session-projection.js')>()),
+  buildSessionTranscript: vi.fn(async (_sid: string, opts: { since?: string } = {}) => ({
+    messages: transcript.rows.filter((r) => !opts.since || r.timestamp >= opts.since), truncated: false,
+  })),
+}))
+
 async function loadCompanion() {
   vi.resetModules()
   vi.doMock('../../../src/constants.js', () => ({ ...constantsBase, CLOUD_MODE: true }))
@@ -66,6 +75,8 @@ async function loadMac() {
     sessions: await import('../../../src/core/session-tracker.js'),
     org: await import('../../../src/core/org/org-store.js'),
     threads: await import('../../../src/core/org/threads-store.js'),
+    model: await import('../../../src/core/org/threads-model.js'),
+    view: await import('../../../src/core/org/thread-view.js'),
     voice: await import('../../../src/core/sessions/voice-reply.js'),
     tasks: await import('../../../src/core/task-manager.js'),
     asks: await import('../../../src/core/sessions/user-asks.js'),
@@ -126,10 +137,16 @@ const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms))
 const directRecords = () => companion.journal.companionJournalRecords().filter((r) => r.kind === 'session-send-direct')
 const leadThreads = async () => (await mac.threads.readThreads(leadId)).threads
 
-/** A thread of the lead it answered, as his view shows it before his Follow up. */
-async function answered(text: string): Promise<string> {
-  const filed = await mac.threads.fileThreadMessage(leadId, { text, via: 'chat', at: new Date(Date.now() - 600_000).toISOString() })
-  await mac.threads.patchThread(leadId, filed.thread.id, { state: 'answered', reply: `Done: ${text}.` }, `task:${leadId}`)
+const iso = (ms: number) => new Date(ms).toISOString()
+/** The lead's write of thread `id` at a time of its own (the store's doors write at now). */
+async function leadWrites(id: string, patch: Record<string, unknown>, atMs: number): Promise<void> {
+  await mac.threads.writeThreadsFor(leadId, (cur) => ({ file: mac.model.updateThread(cur, id, patch as never, `task:${leadId}`, iso(atMs)).file, out: null }))
+}
+
+/** A thread of the lead it answered `ago` ms back, as his view shows it before his Follow up. */
+async function answered(text: string, ago = 600_000): Promise<string> {
+  const filed = await mac.threads.fileThreadMessage(leadId, { text, via: 'chat', at: iso(Date.now() - ago - 60_000) })
+  await leadWrites(filed.thread.id, { state: 'answered', reply: `Done: ${text}.` }, Date.now() - ago)
   return filed.thread.id
 }
 
@@ -158,6 +175,40 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     expect(t.state).toBe('working')
     expect(list.find((x) => x.id === other)!.messages).toHaveLength(1)
     expect(delivered.sends, 'its words are in the session already').toEqual([])
+  })
+
+  it('the node answered it before the drain: the card stays answered and shown, the message in its place, its answer under it', async () => {
+    const now = Date.now()
+    const id = await answered('Plant the garlic by the gate')
+    const madeAt = now - 300_000
+    // The node answered his Follow up 3 minutes ago; the Mac took that line before this drain.
+    await leadWrites(id, { state: 'answered', reply: 'Planted the garlic in two rows by the gate.' }, now - 180_000)
+    await mac.sessions.updateSessionRecord(SID, { turnEnds: { last: iso(now - 170_000) } })
+    transcript.rows = [
+      { role: 'user', text: 'two rows please', timestamp: iso(madeAt) },
+      { role: 'assistant', text: 'Planted the garlic in two rows by the gate, a hand apart.', timestamp: iso(now - 180_000) },
+    ]
+    try {
+      const before = (await leadThreads()).find((x) => x.id === id)!
+      expect(mac.view.shownToHim(before)).toBe(true)
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000007', text: 'two rows please', threadId: id, madeAt, how: 'direct' })
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ replayed: 1, failed: 0 })
+      const t = (await leadThreads()).find((x) => x.id === id)!
+      expect(t.state).toBe('answered')
+      expect(t.updatedAt).toBe(before.updatedAt)
+      expect(mac.view.shownToHim(t)).toBe(true)
+      expect(t.messages.map((m) => m.text)).toEqual(['Plant the garlic by the gate', 'two rows please'])
+      // The answer the node gave after it, read from the session.
+      await vi.waitFor(async () => {
+        const m = (await leadThreads()).find((x) => x.id === id)!.messages[1]
+        expect(m.answer?.text).toBe('Planted the garlic in two rows by the gate, a hand apart.')
+      }, { timeout: 10_000, interval: 50 })
+      expect((await leadThreads()).find((x) => x.id === id)!.state).toBe('answered')
+      expect(delivered.sends).toEqual([])
+    } finally {
+      transcript.rows = []
+      await mac.sessions.updateSessionRecord(SID, { turnEnds: undefined })
+    }
   })
 
   it('no thread named: filed by Walnut\'s pick at the time it was sent; the voice block is not his words', async () => {

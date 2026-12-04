@@ -64,6 +64,7 @@ import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { ACK_PLACES, hasThreadNews, readAfter, readsWhatCameBefore, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothing } from './reads-nothing.js';
+import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { ackAnswersOn, ackSeenOf, type AckSeen } from './thread-answer-ack.js';
@@ -965,6 +966,11 @@ export interface FileMessageInput {
   key?: string;
   /** The node session it goes to (its answer is read there). */
   sid?: string;
+  /**
+   * When that session last ended a turn, for a message filed after the fact (a send the leader
+   * files when it drains its record): a turn ended after `at` makes the message late (thread-late.ts).
+   */
+  nodeAfter?: string;
   /** His reply from a card above the owner: its way there (thread-reply.ts). */
   delivery?: ThreadDelivery;
   answers?: ThreadMessage['answers'];
@@ -1092,6 +1098,11 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     ...(input.answers ? { answers: input.answers } : {}),
   };
   const named = input.threadId ? file.threads.find((t) => t.id === input.threadId) : undefined;
+  // Filed late on a thread closed since (thread-late.ts): kept in its place there, never opening it or a new one.
+  if (named?.closed && !named.movedTo && !named.mergedInto && isLateFor(named, input.at, input.nodeAfter)) {
+    const next = withLateMessage(named, message);
+    return { file: replace(file, next, next.updatedAt), thread: next, message, created: false, duplicate: false };
+  }
   // His message in a thread Walnut closed by itself opens it again too (thread-settle.ts settledByWalnut).
   const reopened = !!named && (closedByHimJustNow(named, input.at, input.reopenWithin ?? FOLLOW_UP_REOPENS_MS) || settledByWalnut(named));
   // threads_each_question (thread-question.ts): a question he types in the chat opens its own thread, never joins one.
@@ -1103,6 +1114,14 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const target = named ?? recent ?? reaction;
   if (readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
   if (target && (isOpen(target) || reopened)) {
+    // Filed after the node's newer write (thread-late.ts): in its place by time, the standing state and its options kept.
+    if (isLateFor(target, input.at, input.nodeAfter)) {
+      const filed: ThreadMessage = recent && !named ? { ...message, joined: 'recent' } : message;
+      const next = withLateMessage(readsNothing(filed) ? target : recordReaction(target, input.at), filed);
+      if (named) delete next.forNow;
+      const joined = target === reaction ? 'reaction' as const : recent && !named ? 'recent' as const : undefined;
+      return { file: replace(file, next, next.updatedAt), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}) };
+    }
     // A bare reaction moves nothing: it is his "ok" to what the node said, never an answer to a
     // decision nor a new turn for the node (review 2026-11-23).
     if (target === reaction) {

@@ -170,6 +170,8 @@ export async function prepareThreadCapture(input: {
   /** The node session it goes to: its answer is read there (thread-answers.ts). */
   sid?: string;
   now?: number;
+  /** A message filed after the fact: when its session last ended a turn (threads-model.ts FileMessageInput.nodeAfter). */
+  nodeAfter?: string;
   /** False where its hint is never sent (a filing alone): no related-threads lookup. */
   related?: boolean;
 }): Promise<ThreadCapture | null> {
@@ -209,6 +211,7 @@ export async function prepareThreadCapture(input: {
     // (it moved between this plan and the write) finds it filed (thread-follow.ts deliverMovedFollowUp).
     ...(input.key || input.threadId ? { key: input.key ?? `fu-${messageId}` } : {}),
     ...(input.sid ? { sid: input.sid } : {}),
+    ...(input.nodeAfter ? { nodeAfter: input.nodeAfter } : {}),
     newThreadId: newThreadId(), messageId, at,
     // The title the store will give a picture alone, in the letter language.
     lang: await walnutLetterLanguage(),

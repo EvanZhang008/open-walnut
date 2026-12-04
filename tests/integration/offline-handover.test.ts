@@ -326,8 +326,16 @@ describe('runOfflineHandover', () => {
       const lead = (await ensureProjectLead('Orchard')).id
       const S = '0c4a2d11-0005-4005-8005-000000000005'
       await createSessionRecord(S, lead, 'Orchard', '/work', { host: 'devbox', title: 'Orchard lead' })
-      const opened = await threads.fileThreadMessage(lead, { text: 'Prune the apple trees', via: 'chat', at: new Date(Date.now() - 600_000).toISOString() })
-      await threads.patchThread(lead, opened.thread.id, { state: 'answered', reply: 'Pruned them.' }, `task:${lead}`)
+      const { updateThread } = await import('../../src/core/org/threads-model.js')
+      /** The lead's own write at a time of its own (the store's doors write at now). */
+      const leadWrites = (id: string, reply: string, atMs: number) => threads.writeThreadsFor(lead, (cur) => ({ file: updateThread(cur, id, { state: 'answered', reply }, `task:${lead}`, new Date(atMs).toISOString()).file, out: null }))
+      const opened = await threads.fileThreadMessage(lead, { text: 'Prune the apple trees', via: 'chat', at: new Date(Date.now() - 900_000).toISOString() })
+      await leadWrites(opened.thread.id, 'Pruned them.', Date.now() - 600_000)
+      // The same order with the lead's answer to it taken before the drain (thread-late.ts): that card stays answered.
+      const plums = await threads.fileThreadMessage(lead, { text: 'Net the plum tree', via: 'chat', at: new Date(Date.now() - 900_000).toISOString() })
+      await leadWrites(plums.thread.id, 'Netted it.', Date.now() - 600_000)
+      await leadWrites(plums.thread.id, 'Netted it and pegged the net down.', Date.now() - 30_000)
+      const plumsBefore = (await threads.readThreads(lead)).threads.find((x) => x.id === plums.thread.id)!
       const sentAt = Date.now() - 60_000
       let drained = 0
       const send = async (cmd: string) => {
@@ -338,6 +346,7 @@ describe('runOfflineHandover', () => {
           { seq: 2, at: sentAt + 1000, kind: 'resume', sid: S, taskId: lead, messageId: 'qm-alone-orchard2', words: 'Order new stakes' },
           // An older host's record: no words, nothing filed, as before.
           { seq: 3, at: sentAt + 2000, kind: 'delivery', fromSessionId: '', toSessionId: S, messageId: 'qm-alone-orchard3' },
+          { seq: 4, at: sentAt, kind: 'delivery', fromSessionId: '', toSessionId: S, messageId: 'qm-alone-orchard4', words: 'peg it down', threadId: plums.thread.id },
         ], more: false }
       }
       await runOfflineHandover({ hostKey: 'devbox', send } as never)
@@ -346,7 +355,10 @@ describe('runOfflineHandover', () => {
       expect(t.messages.at(-1)).toMatchObject({ via: 'follow-up', text: 'the pears too', at: new Date(sentAt).toISOString() })
       expect(t.state).toBe('working')
       expect(list.find((x) => x.messages.some((m) => m.text === 'Order new stakes'))!.messages).toEqual([expect.objectContaining({ via: 'chat' })])
-      expect(list).toHaveLength(2)
+      expect(list).toHaveLength(3)
+      const p = list.find((x) => x.id === plums.thread.id)!
+      expect(p).toMatchObject({ state: 'answered', updatedAt: plumsBefore.updatedAt, reply: plumsBefore.reply })
+      expect(p.messages.map((m) => m.text)).toEqual(['Net the plum tree', 'peg it down'])
       // Drained again (the Mac crashed before its ack): one message each.
       drained = 0
       await runOfflineHandover({ hostKey: 'devbox', send } as never)

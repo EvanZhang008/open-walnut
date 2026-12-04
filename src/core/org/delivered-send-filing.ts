@@ -10,6 +10,10 @@
  *
  * Nothing is delivered: the words are already in the session. The node is not told which thread it
  * went to (a threads hint rides only a send this leader makes).
+ *
+ * The node may have answered it before this leader files it: the session's last turn end rides the
+ * filing, so a message older than the node's newer writes is filed late (thread-late.ts: in its
+ * place, the card's state kept), and its answer is then read from the session (thread-answers.ts).
  */
 import type { Task } from '../types.js';
 
@@ -34,13 +38,19 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   const [{ splitHinted }, { voiceReplyBlock }] = await Promise.all([import('../hints/hint-format.js'), import('../sessions/voice-reply.js')]);
   const words = splitHinted(input.text, [voiceReplyBlock()])?.text ?? input.text;
   const [{ prepareThreadCapture }, { prepareUserAskCapture }] = await Promise.all([import('./thread-capture.js'), import('../sessions/user-asks.js')]);
+  const nodeAfter = record.turnEnds?.last;
   const capture = await prepareThreadCapture({
     task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, related: false,
     ...(input.threadId ? { threadId: input.threadId } : {}),
+    ...(nodeAfter ? { nodeAfter } : {}),
   });
   const ask = await prepareUserAskCapture({ task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at });
   if (!capture && !ask) return 'none';
   await capture?.commit({ told: false });
   await ask?.commit();
+  // A turn of the node ended after it: its answer is in the session now (a read in the background, bounded there).
+  if (capture && nodeAfter && Date.parse(nodeAfter) > input.at) {
+    void import('./thread-answers.js').then((m) => m.resolveThreadAnswers(task.id, { endedAt: nodeAfter }));
+  }
   return 'filed';
 }
