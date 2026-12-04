@@ -22,7 +22,8 @@ import { answerErrorCode, unconfirmedWrite } from '../lib/unconfirmed-write.js'
 import { CALLER_KIND_HEADER, SENDER_LABEL_HEADER } from '../lib/cli-sender.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { TEST_RUN_HEADER, ambientTestRun, parseTestRunLabel } from '../core/test-run.js'
-import { CLIENT_HOLD_MAX_MS, answerByHeader } from '../lib/answer-by.js'
+import { CLIENT_HOLD_MAX_MS, ambientAnswerBy, answerByHeader } from '../lib/answer-by.js'
+import { readRetryMs, selfCallTimeoutMs } from './self-call-deadline.js'
 import { CALLER_UNPROVEN_HEADER } from '../lib/caller-unproven.js'
 import { answerNotKeptOf } from '../lib/answer-not-kept.js'
 import { noteAnswerPlatform, withAnswerPlatform } from './answer-platform.js'
@@ -73,7 +74,11 @@ import { API_ERROR_OPENING, LOCAL_ONLY_CODE, OwnRefusalError, SHORTENED_TEXT_COD
 import { codedRefusalOf, isBadArgumentStatus } from '../lib/coded-refusal.js'
 import { MCP_TOOL_HEADER, noteMcpToolCall } from '../core/sessions/loaded-tools.js'
 
-/** How long an op's call to the server waits by default (an op's own `timeoutMs` replaces it). */
+/**
+ * How long an op's call to the server waits by default (an op's own `timeoutMs` replaces it). For a
+ * caller whose deadline is known (a relayed call) it waits at least what that caller still waits
+ * (self-call-deadline.ts).
+ */
 export const REQUEST_TIMEOUT_MS = 10_000
 /** The longest one HTTP call to Walnut may hold before its route answers (src/lib/answer-by.ts). */
 export { CLIENT_HOLD_MAX_MS }
@@ -239,6 +244,9 @@ function noAddressMessage(root: string): string {
  * that itself starts with `/api/` is treated as SERVER-ROOT-absolute (the
  * `api` passthrough op needs to reach non-v1 routes too).
  */
+/** A raw request's outcome; `timedOut`: its own deadline ran out (selfRequest may ask a read once more). */
+type RawOutcome = OpOutcome & { timedOut?: true }
+
 async function rawRequest(
   base: string,
   method: string,
@@ -246,7 +254,7 @@ async function rawRequest(
   body: unknown,
   timeoutMs: number,
   prov: CallerProvenance,
-): Promise<OpOutcome> {
+): Promise<RawOutcome> {
   const serverRoot = base.replace(/\/api\/v1$/, '')
   // A CLI in a session or a check whose Walnut named no address (tools-daemon-fallback.ts
   // defaultAddressNotOurs): the default port may be another Walnut's on this account, so nothing
@@ -331,7 +339,7 @@ async function rawRequest(
     if (clientCut || (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError'))) {
       // Not our signal: the HTTP client's own limit cut it. Say how long it really ran.
       if (clientCut || !signal.aborted) return { ok: false, lost: true, message: `Walnut request timed out after ${Date.now() - sentAt}ms, cut by the HTTP client's own limit before its ${timeoutMs}ms deadline: ${method} ${path}` }
-      return { ok: false, lost: true, message: `Walnut request timed out after ${timeoutMs}ms: ${method} ${path}` }
+      return { ok: false, lost: true, timedOut: true, message: `Walnut request timed out after ${timeoutMs}ms: ${method} ${path}` }
     }
     return { ok: false, lost: true, message: `Walnut request failed: ${err instanceof Error ? err.message : String(err)}` }
   }
@@ -858,6 +866,29 @@ function reachedNoServer(prov: CallerProvenance): boolean {
   return prov.unreachedAny === true && prov.answeredAny !== true
 }
 
+/**
+ * One self-call of `op` to its own API, timed by its caller's deadline (self-call-deadline.ts): never
+ * shorter than what the caller still waits. A read whose own deadline ran out goes once more while
+ * the caller still waits; answered then, the first try's loss is not the call's.
+ */
+async function selfRequest(op: WalnutOp, base: string, method: string, path: string, body: unknown, opMs: number, prov: CallerProvenance): Promise<OpOutcome> {
+  const read = op.tags.readonly === true
+  const hadLost = prov.lostAny
+  const first = await rawRequest(base, method, path, body, selfCallTimeoutMs(opMs, read, ambientAnswerBy(), Date.now()), prov)
+  const againMs = read && first.timedOut ? readRetryMs(ambientAnswerBy(), Date.now()) : null
+  if (againMs === null) return withoutTimedOut(first)
+  const again = await rawRequest(base, method, path, body, againMs, prov)
+  if (!again.ok && again.lost) return withoutTimedOut(again)
+  prov.lostAny = hadLost
+  return withoutTimedOut(again)
+}
+
+function withoutTimedOut(r: RawOutcome): OpOutcome {
+  if (!r.timedOut) return r
+  const { timedOut: _mark, ...rest } = r
+  return rest as OpOutcome
+}
+
 async function runOp(
   op: WalnutOp,
   args: Record<string, unknown>,
@@ -872,7 +903,7 @@ async function runOp(
       const call = async (method: HttpBinding['method'], path: string, body?: unknown): Promise<unknown> => {
         const refused = selfCallRefusal(op.name, method, path, prov.origin)
         if (refused) { const r = localOnly(refused); throw new SelfCallError(r.message, false, r.status, r.code) }
-        const r = await rawRequest(base, method, path, body, timeoutMs, prov)
+        const r = await selfRequest(op, base, method, path, body, timeoutMs, prov)
         if (!r.ok) throw new SelfCallError(r.message, r.lost === true, r.status, r.code, r.retryAfterMs)
         return r.result
       }
@@ -916,7 +947,7 @@ async function runOp(
   }
   const refused = selfCallRefusal(op.name, op.bind!.method, materialized.path, prov.origin)
   if (refused) return localOnly(refused)
-  const r = await rawRequest(base, op.bind!.method, materialized.path, materialized.body, timeoutMs, prov)
+  const r = await selfRequest(op, base, op.bind!.method, materialized.path, materialized.body, timeoutMs, prov)
   if (!r.ok) return r
   try {
     const result = op.mapResult ? op.mapResult({ body: r.result, args, ...(fit ? { answer: fit } : {}), ...(agentSurface ? { surface: agentSurface } : {}) }) : r.result
