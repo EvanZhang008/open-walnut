@@ -105,15 +105,26 @@ export function companionJournalRecords(): JournalRecord[] {
   try { return journalOf().records(COMPANION_JOURNAL_HOME) } catch { return [] }
 }
 
-/** True when records wait for the Mac. */
+/**
+ * True when records wait for the Mac: of a kind its last drain named. A Mac taken back to a release
+ * that does not drain a kind leaves those records here (never acked, the next Mac takes them): asking
+ * that Mac to drain every sweep for them is asking it for nothing.
+ */
 export function companionJournalDue(): boolean {
-  return companionJournalRecords().length > 0
+  const records = companionJournalRecords()
+  if (records.length === 0) return false
+  const kinds = readDrains()
+  return kinds.size === 0 || records.some((r) => kinds.has(r.kind))
 }
 
-/** Tasks a record still names (their rows are held against copy rounds until the Mac has them). */
+/**
+ * Tasks a record still names (their rows are held against copy rounds until the Mac has them, and
+ * their queued ops wait behind them). Not a `start-asked`: it writes no field of the task, and one a
+ * rolled-back Mac leaves undrained would hold the task's row and its ops for good.
+ */
 export function companionJournalTaskIds(): Set<string> {
   const out = new Set<string>()
-  for (const r of companionJournalRecords()) if (typeof r.taskId === 'string') out.add(r.taskId)
+  for (const r of companionJournalRecords()) if (typeof r.taskId === 'string' && r.kind !== 'start-asked') out.add(r.taskId)
   return out
 }
 
@@ -184,13 +195,16 @@ export function journalTaskCreate(input: {
 /**
  * Save one start for the Mac to run when it is back: `start-asked`, of a task born here while it
  * leads (leader/start-kept.ts), with the task_start arguments its asking session gave
- * (lib/asked-start-args.ts). `opId`: the asking call's, so its retry is the same record. Null when
+ * (lib/asked-start-args.ts), whether its host proved the session (`unproven`) and which host it runs on
+ * (`callerHost`). `opId`: the asking call's, so its retry is the same record. Null when
  * the Mac does not drain the kind: the caller says to start it once the Mac answers, as before.
  */
-export function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string }): AppendResult | null {
+export function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string; unproven?: boolean; callerHost?: string }): AppendResult | null {
   if (!macDrains('start-asked')) return null
   const r = journalOf().append(COMPANION_JOURNAL_HOME, {
     kind: 'start-asked', taskId: input.taskId, args: input.args,
+    // What the asking caller was, for the Mac's start (asked-starts.ts): the same ceiling as online, its host.
+    ...(input.unproven ? { unproven: true as const } : {}), ...(input.callerHost ? { callerHost: input.callerHost } : {}),
   }, { ...(input.opId ? { opId: input.opId } : {}), limit: true, actor: { kind: 'session', sid: input.sid } })
   if (r.ok) {
     log.task.info('companion journal: saved a start for the Mac to run when it is back', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.duplicate ? { duplicate: true } : {}) })

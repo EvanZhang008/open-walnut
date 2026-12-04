@@ -23,7 +23,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => ({ ...createMockConstants('walnut-start-kept'), CLOUD_MODE: true }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalRecords, journalTaskCreate } from '../../../src/core/companion-journal.js'
+import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalDue, companionJournalRecords, companionJournalTaskIds, journalStartAsked, journalTaskCreate } from '../../../src/core/companion-journal.js'
 import { addTask } from '../../../src/core/task-manager.js'
 import { keepStartForMac, keptStartAnswer, madeWhileAway } from '../../../src/core/leader/start-kept.js'
 import { getOp } from '../../../src/ops/index.js'
@@ -69,6 +69,25 @@ describe('a session\'s start of a task the companion made while it leads', () =>
     expect(Object.keys(kept[0]!.args as object).sort()).toEqual(['cwd', 'host', 'message', 'workspace'])
   })
 
+  it('carries the caller\'s unproven mark, its host and the create\'s thread; holds neither the task\'s row nor the Mac\'s nudges', async () => {
+    const id = await madeHere('Marina trust')
+    expect(await keepStartForMac({ ref: id, body: { message: 'go', create_thread: 'th-0123456789ab' }, callerSid: SID, unproven: true, callerHost: 'devbox-7', opId: 'oc-trust000001-r1-1' })).not.toBeNull()
+    const kept = companionJournalRecords().find((r) => r.kind === 'start-asked' && r.taskId === id)!
+    expect(kept).toMatchObject({ unproven: true, callerHost: 'devbox-7', args: { message: 'go', thread: 'th-0123456789ab' } })
+    // Its create still holds the task's row; the start alone would not.
+    expect(companionJournalTaskIds().has(id)).toBe(true)
+    const startOnly = 'mstart00-0001'
+    expect(journalStartAsked({ taskId: startOnly, args: { message: 'go' }, sid: SID })).toMatchObject({ ok: true })
+    expect(companionJournalRecords().some((r) => r.taskId === startOnly)).toBe(true)
+    expect(companionJournalTaskIds().has(startOnly)).toBe(false)
+    // A Mac taken back to a release that drains none of what waits here is not asked to drain for it.
+    expect(companionJournalDue()).toBe(true)
+    macDrainsKinds(['task-fields'])
+    expect(companionJournalDue()).toBe(false)
+    macDrainsKinds(['task-fields', 'task-create', 'start-asked'])
+    expect(companionJournalDue()).toBe(true)
+  })
+
   it('never for an older Mac, a task this box did not make, or a call no session made', async () => {
     const id = await madeHere('Marina docs')
     const before = companionJournalRecords().length
@@ -106,6 +125,20 @@ describe('the op reads a kept start as one the Mac runs later', () => {
     expect(result.execution).toMatchObject({ state: 'not_started', kept_for_mac: true })
     expect(result.start_error).toBeUndefined()
     expect(op.resultError?.(result)).toBeUndefined()
+  })
+
+  it('task_create: a thread its create could not hand on (this box reads no Threads) rides the start as create_thread', async () => {
+    const op = getOp('task_create')!
+    const id = 'mkept000-0003'
+    const bodies: Array<Record<string, unknown>> = []
+    await op.handler!({ title: 'Marina thread', message: 'go', thread: 'th-0123456789ab' } as never, (async (method: string, p: string, body?: unknown) => {
+      if (method === 'POST' && p.startsWith('/tasks/')) { bodies.push(body as Record<string, unknown>); return keptStartAnswer(id) }
+      if (method === 'POST' && p === '/tasks') return { task: { id, title: 'Marina thread', phase: 'TODO', status: 'todo' }, thread_handoff: { moved: [], linked: [], refused: 'No open thread th-0123456789ab on your Threads: none was handed on.' } }
+      throw new Error(`unexpected ${method} ${p}`)
+    }) as never, {} as never)
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toMatchObject({ create_thread: 'th-0123456789ab' })
+    expect(bodies[0]!.thread_handed).toBeUndefined()
   })
 
   it('task_start: the same words', async () => {

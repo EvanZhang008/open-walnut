@@ -351,7 +351,9 @@ relayed to the companion (`follower-gateway-core.ts`). Integration: `tests/integ
 reached the companion, the task was made, its start answered "start it with task_start once your Mac
 answers", the caller never did, and the task sat not started for 80 minutes after the Mac was back).
 A session's start of a task made while away that its writer cannot run is kept in the writer's journal
-as `start-asked` (task_start's own arguments, the session as actor), only for a Mac that drains the
+as `start-asked` (task_start's own arguments with the mode the away ceiling capped, the create's thread,
+the session as actor, `unproven` when its host could not prove the session, and on the companion the
+asking host), only for a Mac that drains the
 kind: the companion for every start of a task it made (its create's start, or a task_start of it:
 `leader/start-kept.ts`, the start route and `backup-gateway.ts`), and a host's own server for a start
 of a task its journal made that it cannot run itself (another host, an engine, a field only the Mac
@@ -359,9 +361,14 @@ takes: `replica/away-starts.ts` keepForMac, the daemon's `follower.op` task_star
 202 `kept_for_mac`, and the op says the Mac starts it and not to start it again (`ops/task-execution.ts`
 startTaskKeptOutcome). The Mac's drain keeps the record on disk before its ack (`cache/asked-starts.json`)
 (a later ask of the same task replaces it) and runs it after the drain, at boot and each minute while it
-waits for its task or for its host's drain to end (`offline-merge/asked-starts.ts`): a task closed, already with a session or a queued start, or not made by
-that writer is dropped; otherwise task_start as the asking session, its call id from the record, so a
-run after a restart meets the first start in the applied-ops ledger. A start that fails tells its asker.
+waits for its task or for its host's drain to end (`offline-merge/asked-starts.ts`): a task closed, or
+already with a session or a queued start, is dropped; otherwise task_start as the asking session (unproven
+when the record says so, so the start-mode ceiling is the online one), its call id from the record, so a
+run after a restart meets the first start in the applied-ops ledger. A start that fails tells its asker,
+and so does a task its writer did not make, a task that never arrived (create it again), and an ask more
+than 72 hours old (a record a rolled-back Mac left undrained, taken by a later upgrade). A newer ask kept
+while an older one ran is never dropped with it. Undrained `start-asked` records hold no task row or
+queued op on the companion, and records of kinds the Mac's last drain did not name do not count as due.
 An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write
 and the host keeps its old refusal. E2E: `tests/e2e/away-asked-start-e2e.test.ts`.
 

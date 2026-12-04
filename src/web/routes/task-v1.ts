@@ -530,8 +530,12 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
       const { requestCaller } = await import('../../core/sessions/request-caller.js')
       const { keepStartForMac, keptStartAnswer } = await import('../../core/leader/start-kept.js')
       const opIdHeader = req.headers['x-walnut-op-id']
+      const hostHeader = req.headers['x-walnut-caller-host']
+      const trust = requestCaller(req)
+      // The unproven mark and the caller's host go with it: the Mac starts it under the same ceiling as online.
       const kept = await keepStartForMac({
-        ref: paramStr(req.params.id), body: req.body, callerSid: requestCaller(req).callerSid,
+        ref: paramStr(req.params.id), body: req.body, callerSid: trust.callerSid, unproven: trust.callerUnproven === true,
+        callerHost: (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader)?.trim() || undefined,
         opId: Array.isArray(opIdHeader) ? opIdHeader[0] : opIdHeader,
       })
       // Accepted, not started: the start runs later (as a queued start answers), never an error.

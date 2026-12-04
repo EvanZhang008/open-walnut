@@ -280,7 +280,7 @@ export type OfflineRecordV2 =
    * A session's start of a task this host made, which this host could not run: the Mac starts it after
    * the drain (offline-merge/asked-starts.ts), for a Mac that drains `start-asked`; task_start's arguments.
    */
-  | { kind: 'start-asked'; taskId: string; args: Record<string, unknown> }
+  | { kind: 'start-asked'; taskId: string; args: Record<string, unknown>; unproven?: true; callerHost?: string }
   /**
    * A new ask started on this host while the Mac was away (WP12, host-start-core.ts): the Mac adopts it on drain.
    * `routine`: a claude-code routine's run this host started (clock-host-start-v1), not an ask (no agent).
@@ -2585,9 +2585,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         // Only a session's: its reply goes back to it, and the Mac starts it as that session.
         if (actor.kind !== 'session') return fail('needs_leader', 'starting this task needs your Mac', { detail: { why: 'start_needs_mac' } })
         if (!OP_ID_RE.test(taskId)) return fail('bad_request', 'task_start needs "id"')
+        // `unproven`: the host server could not prove the session (lib/caller-unproven.ts); the record
+        // carries it, never as a start argument, so the Mac's start meets the same mode ceiling as online.
         const startArgs: Record<string, unknown> = {}
-        for (const [k, v] of Object.entries(args)) if (k !== 'id') startArgs[k] = v
-        record = { kind: 'start-asked', taskId, args: startArgs }
+        for (const [k, v] of Object.entries(args)) if (k !== 'id' && k !== 'unproven') startArgs[k] = v
+        record = { kind: 'start-asked', taskId, args: startArgs, ...(args.unproven === true ? { unproven: true as const } : {}) }
       } else if (kind === 'task-move') {
         if (!taskId) return fail('bad_request', 'task_move needs "id"')
         const an = args.anchor as { after?: unknown; before?: unknown } | null | undefined

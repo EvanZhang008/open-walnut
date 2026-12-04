@@ -133,6 +133,17 @@ describe('offline host: a session\'s start this host cannot run, kept for the Ma
     expect(h.journal.records(JHOME)).toHaveLength(1)
   })
 
+  it('the unproven mark rides the record, never its arguments: the Mac starts it as an unproven caller', () => {
+    const h = journalHost(journalTmpDir(), { now: T0 })
+    h.host.configure(jslice())
+    const session = { kind: 'session' as const, sid: SID_A }
+    expect(h.host.handleFollower(JHOME, { op: 'task_start', args: { id: TASK_A, message: 'go', mode: 'default', unproven: true }, actor: session, opId: 'op-start-kept-2' }))
+      .toMatchObject({ ok: true, result: { kind: 'start-asked' } })
+    const [rec] = h.journal.records(JHOME) as Array<Record<string, unknown>>
+    expect(rec).toMatchObject({ kind: 'start-asked', unproven: true, args: { message: 'go', mode: 'default' } })
+    expect(Object.keys(rec!.args as object)).not.toContain('unproven')
+  })
+
   it('a device\'s start, or an older Mac that drains no start-asked: needs the Mac, nothing kept', () => {
     const h = journalHost(journalTmpDir(), { now: T0 })
     h.host.configure(jslice())

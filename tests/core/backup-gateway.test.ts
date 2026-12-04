@@ -108,7 +108,10 @@ describe('backup gateway', () => {
     expect(a.result.outcome).toMatch(/^Task mtaskbbb-0002 did not start yet: your Mac is away.*Your Mac starts it when it is back/)
     expect(a.result.next).toContain('Do not start it again')
     expect(a.result.next).not.toContain('task_start')
-    expect(kept).toEqual([{ taskId: 'mtaskbbb-0002', args: { id: 'mtaskbbb', message: 'go on', host: 'oldbox' }, callerSid: CALLER, callId: 'oc-0123456789abcdef' }])
+    // With the asking host and whether its daemon proved the session (the Mac starts it under the same ceiling).
+    expect(kept).toEqual([{ taskId: 'mtaskbbb-0002', args: { id: 'mtaskbbb', message: 'go on', host: 'oldbox' }, callerSid: CALLER, callerHost: 'devbox', unproven: false, callId: 'oc-0123456789abcdef' }])
+    await h.gw.handle('devbox', h.frame({ name: 'task_start', args: { id: 'mtaskbbb' }, callerUnproven: true }))
+    expect(kept[1]).toMatchObject({ taskId: 'mtaskbbb-0002', callerHost: 'devbox', unproven: true })
     // Not kept (a Mac that takes no kept starts): refused with when it can start, as before.
     const old = harness({ madeWhileAway: async () => true, keepStart: async () => false })
     await old.gw.handle('devbox', old.frame({ name: 'task_start', args: { id: 'mtaskbbb' } }))
@@ -241,6 +244,15 @@ describe('backup gateway', () => {
     await h.gw.handle('devbox', h.frame({ name: 'task_complete', args: { id: 'x' } }))
     expect(h.answer()).toMatchObject({ errorCode: 'internal', error: 'refused: no such task' })
     expect(LEADER_OPS).not.toContain('session_start')
+  })
+
+  it('a call its daemon could not prove runs unproven (task_create\'s start meets the same ceiling as through the Mac)', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    const h = harness({ executeOp: async (_name, _args, ctx) => { calls.push(ctx as Record<string, unknown>); return { ok: true, result: {} } } })
+    await h.gw.handle('devbox', h.frame({ name: 'task_create', args: { title: 'x' }, callerUnproven: true }))
+    await h.gw.handle('devbox', h.frame({ name: 'task_create', args: { title: 'y' } }))
+    expect(calls[0]).toMatchObject({ callerSid: CALLER, callerUnproven: true })
+    expect(calls[1]!.callerUnproven).toBeUndefined()
   })
 
   it('a session\'s MCP server is held to the MCP surface, its CLI and an older client to the CLI\'s, a program and a call no session made to none', async () => {

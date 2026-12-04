@@ -23,7 +23,7 @@ vi.mock('../../src/core/task-manager.js', () => ({ getTask: async () => { throw 
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => null }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
 
-import { runOfflineHandover, runningHandover, type HandoverConnection } from '../../src/core/offline-handover.js'
+import { handoverRunningFor, runOfflineHandover, runningHandover, type HandoverConnection } from '../../src/core/offline-handover.js'
 import { _setLedgerFileForTesting, journalNamesOf, lookupDrained, lookupRemap, noteSameJournal, recordApplied, recordRemap } from '../../src/core/offline-merge/ledger.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
@@ -98,6 +98,20 @@ describe('two names of one daemon drain its journal as one', () => {
     expect(b).toBe(a)
     await a
     expect(executeOp).toHaveBeenCalledTimes(1)
+  })
+
+  it('a drain keyed by its journal is found by the host key its records name (a start asked while away waits for it)', async () => {
+    const journal = [held(5310)]
+    const a = runOfflineHandover(link('studio-net', journal, { aliases: ['studio', 'studio-net'] }))
+    // The map is keyed by the journal (instance:...), never by the host key a record carries
+    // (offline-merge/asked-starts.ts asked by that key and never saw a drain running).
+    expect(runningHandover('studio-net')).toBeUndefined()
+    expect(handoverRunningFor('studio-net')).toBe(true)
+    expect(handoverRunningFor('studio')).toBe(true)
+    expect(handoverRunningFor(JOURNAL)).toBe(true)
+    expect(handoverRunningFor('lab')).toBe(false)
+    await a
+    expect(handoverRunningFor('studio-net')).toBe(false)
   })
 
   it('a task one name created while away is found under the other name, and so is its drain row', () => {

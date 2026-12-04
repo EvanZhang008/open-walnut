@@ -110,8 +110,9 @@ describe('a session\'s start this host cannot run, of a task it made: kept for t
       taskId: 't2', started: false, kept_for_mac: true, offline: true,
       kept_why: 'This task\'s project runs its sessions on another machine; starting it needs your Mac',
     } })
-    // The op's own arguments (cwd_chosen is the op's mark, never an argument); nothing started here.
-    expect(h.submits).toEqual([{ op: 'task_start', args: { id: 't2', message: 'go', cwd: '/work/marina', workspace: false }, actor: { kind: 'session', sid: 'sess-default' } }])
+    // The op's own arguments (cwd_chosen is the op's mark, never an argument), with the mode the ceiling
+    // gave (a default session's start names its own); nothing started here.
+    expect(h.submits).toEqual([{ op: 'task_start', args: { id: 't2', message: 'go', cwd: '/work/marina', workspace: false, mode: 'default' }, actor: { kind: 'session', sid: 'sess-default' } }])
     expect(h.calls).toEqual([])
   })
 
@@ -123,6 +124,31 @@ describe('a session\'s start this host cannot run, of a task it made: kept for t
       expect(r.body.kept_for_mac).toBe(true)
       expect(h.submits).toHaveLength(1)
     }
+  })
+
+  it('keeps the mode the ceiling capped and the unproven mark, never the raw body: the Mac starts it under the same ceiling', async () => {
+    // A session its daemon could not prove, naming a bypass sibling's sid, asks with no mode.
+    const unproven = harness(asSession('sess-bypass'), { submit: kept })
+    const r = await unproven.post('/v1/tasks/t2/start', { message: 'go' }, 'op-1', { 'x-walnut-caller-unproven': '1' })
+    expect(r.status).toBe(202)
+    expect(unproven.submits[0]!.args).toEqual({ id: 't2', message: 'go', mode: 'default', unproven: true })
+    // Asking for bypass as an unproven caller is refused here, before anything is kept.
+    const loose = harness(asSession('sess-bypass'), { submit: kept })
+    expect((await loose.post('/v1/tasks/t2/start', { message: 'go', mode: 'bypass' }, 'op-1', { 'x-walnut-caller-unproven': '1' })).status).toBeGreaterThanOrEqual(400)
+    expect(loose.submits).toEqual([])
+    // A proven bypass session keeps what it asked for, unmarked.
+    const proven = harness(asSession('sess-bypass'), { submit: kept })
+    expect((await proven.post('/v1/tasks/t2/start', { message: 'go', mode: 'bypass' })).status).toBe(202)
+    expect(proven.submits[0]!.args).toEqual({ id: 't2', message: 'go', mode: 'bypass' })
+  })
+
+  it('the create\'s thread rides a kept start as its thread, and is no field a start here refuses', async () => {
+    const mac = harness(asSession('sess-default'), { submit: kept })
+    expect((await mac.post('/v1/tasks/t2/start', { message: 'go', create_thread: 'th-0123456789ab' })).status).toBe(202)
+    expect(mac.submits[0]!.args).toMatchObject({ thread: 'th-0123456789ab' })
+    const here = harness(asSession('sess-default'), { submit: kept })
+    expect((await here.post('/v1/tasks/t1/start', { message: 'go', create_thread: 'th-0123456789ab' })).status).toBe(200)
+    expect(here.submits).toEqual([])
   })
 
   it('a daemon or Mac that does not keep it (older: needs_leader): the refusal as before', async () => {

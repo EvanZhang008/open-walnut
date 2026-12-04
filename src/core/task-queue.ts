@@ -144,7 +144,6 @@ const liveInFlight = new Map<string, number>();
 /** Every live op on its way, the order ops (no task) included. */
 let liveOps = 0;
 
-/** Whether a live op for this task is on its way to the Mac (dispatchTaskOp). */
 /** Creates of tasks born here whose op is on its way (the Mac, the journal or the queue takes it next). */
 const createsInFlight = new Set<string>();
 
@@ -153,6 +152,7 @@ export function createInFlight(id: string): boolean {
   return createsInFlight.has(id);
 }
 
+/** Whether a live op for this task is on its way to the Mac (dispatchTaskOp). */
 export function taskOpInFlight(id: string): boolean {
   return liveInFlight.has(id);
 }

@@ -38,18 +38,41 @@ export async function madeWhileAway(taskId: string): Promise<boolean> {
   return (await listQueuedOps()).some((op) => op.type === 'create' && op.task?.id === taskId)
 }
 
+/** Who asks for a kept start: its session, whether its host proved it, which host it runs on. */
+export interface KeptStartCaller {
+  callerSid?: string
+  /** Its host could not prove the session (lib/caller-unproven.ts): the Mac starts it as an outside caller. */
+  unproven?: boolean
+  callerHost?: string
+  opId?: string
+}
+
 /**
  * Keep a session's start of a task made here for the Mac. Null when it is not kept (not a session's,
  * not a task made here, or a Mac that does not drain the kind): the caller answers as before.
  */
-export async function keepStartForMac(input: { ref: string; body: unknown; callerSid?: string; opId?: string }): Promise<{ id: string; title: string } | null> {
+export async function keepStartForMac(input: { ref: string; body: unknown } & KeptStartCaller): Promise<{ id: string; title: string } | null> {
   const sid = input.callerSid?.trim()
   if (!sid || sid === 'external') return null
   const { getTask } = await import('../task-manager.js')
   const task = await getTask(input.ref).catch(() => null)
   if (!task || !(await madeWhileAway(task.id))) return null
+  return (await journalKeptStart(task.id, input.body, input)) ? { id: task.id, title: task.title } : null
+}
+
+/**
+ * The journal half of keepStartForMac, for a caller that already found the task made here
+ * (backup-gateway.ts startWhileAway): true when the record was saved.
+ */
+export async function journalKeptStart(taskId: string, body: unknown, caller: KeptStartCaller): Promise<boolean> {
+  const sid = caller.callerSid?.trim()
+  if (!sid || sid === 'external') return false
   const { journalStartAsked } = await import('../companion-journal.js')
-  const opId = input.opId && /^[A-Za-z0-9_-]{1,80}$/.test(input.opId) ? input.opId : undefined
-  const r = journalStartAsked({ taskId: task.id, args: askedStartArgs(input.body), sid, ...(opId ? { opId } : {}) })
-  return r?.ok === true ? { id: task.id, title: task.title } : null
+  const opId = caller.opId && /^[A-Za-z0-9_-]{1,80}$/.test(caller.opId) ? caller.opId : undefined
+  const callerHost = caller.callerHost?.trim().slice(0, 200)
+  const r = journalStartAsked({
+    taskId, args: askedStartArgs(body), sid, ...(opId ? { opId } : {}),
+    ...(caller.unproven ? { unproven: true } : {}), ...(callerHost ? { callerHost } : {}),
+  })
+  return r?.ok === true
 }

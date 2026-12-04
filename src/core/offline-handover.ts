@@ -135,6 +135,18 @@ export function runningHandover(journal: string): Promise<HandoverResult> | unde
   return running.get(journal)?.job;
 }
 
+/**
+ * A handover of the host `hostKey` (a connection's hostKey or one of its aliases, as a drain's records
+ * name it) runs now. The map is keyed by journal, which may be another name (`instance:<id>`):
+ * asked-starts.ts asks by the records' host key, so it looks through every running one.
+ */
+export function handoverRunningFor(hostKey: string): boolean {
+  for (const { conn } of running.values()) {
+    if (conn.hostKey === hostKey || journalOf(conn) === hostKey || (conn.aliases ?? []).includes(hostKey)) return true;
+  }
+  return false;
+}
+
 /** Resolves when every running or due handover has finished (or after HANDOVER_WAIT_MS). */
 export async function waitForOfflineHandovers(maxMs = HANDOVER_WAIT_MS): Promise<void> {
   pruneDue();

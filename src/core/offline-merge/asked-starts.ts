@@ -25,7 +25,12 @@
  *           dropped; otherwise task_start as its asker (the session, so its reply goes back to it), the
  *           call id from the record, so a run again after a restart meets the first try's start in the
  *           applied-ops ledger and never starts it twice.
- *   failed  the asker is told, as a start that fails online answers its caller.
+ *   failed  the asker is told, as a start that fails online answers its caller; so is an ask older
+ *           than MAX_ASK_AGE_MS (a record a rolled-back Mac left undrained, taken much later), and one
+ *           whose task its writer did not make.
+ *   trust   the record carries what the ask's caller was: `unproven` (its host could not prove the
+ *           session, lib/caller-unproven.ts), so the Mac's start meets the same start-mode ceiling as
+ *           online, and `callerHost` (the companion's: the host whose session asked).
  *
  * Only a task the record's own writer made while away: its create was drained from that host's
  * journal (the ledger), or, for the companion, sent through its task queue (the create's
@@ -54,6 +59,12 @@ const RETRY_MS = 60_000;
 const BOOT_RUN_MS = 30_000;
 /** Tries of a start whose run threw (not a refusal) before its asker is told. */
 const MAX_TRIES = 3;
+/**
+ * The oldest ask still started, from when it was asked. 72 h covers a Mac away over a long weekend
+ * (the asker still wants the work); an older one is a record a rolled-back Mac left undrained and a
+ * later upgrade took, whose asker has long moved on: it is told instead, never started days late.
+ */
+export const MAX_ASK_AGE_MS = 72 * 60 * 60_000;
 
 export interface AskedStart {
   taskId: string;
@@ -64,6 +75,10 @@ export interface AskedStart {
   /** task_start's arguments, without `id`. */
   args: Record<string, unknown>;
   actor?: JournalActorLike;
+  /** Its host could not prove the asking session (lib/caller-unproven.ts): started as an outside caller. */
+  unproven?: true;
+  /** The host the asking session runs on, as the companion's gateway named it (a host's own record is its host). */
+  callerHost?: string;
   /** When it was asked (this Mac's clock), and kept here. */
   askedAt: number;
   keptAt: number;
@@ -129,22 +144,30 @@ export function noteDrainEnded(hostKey: string, pending: boolean): void {
   if (pending) drainsLeftRecords.add(hostKey); else drainsLeftRecords.delete(hostKey);
 }
 
-function drop(taskId: string): Promise<void> {
+/** The kept ask is still `s` (no later ask of its task replaced it meanwhile). */
+const sameAsk = (a: AskedStart | undefined, s: AskedStart): boolean => !!a && a.opId === s.opId && a.rev === s.rev && a.hostKey === s.hostKey;
+
+/** Drop `s` once it ran; false when a later ask of its task replaced it meanwhile (that one runs next). */
+function drop(s: AskedStart): Promise<boolean> {
+  const taskId = s.taskId;
   return locked(async () => {
     const map = load();
-    if (!map.has(taskId)) return;
+    if (!sameAsk(map.get(taskId), s)) return false;
     const next = new Map(map);
     next.delete(taskId);
     await save(next);
     cache = next;
+    return true;
   });
 }
 
-function bump(taskId: string): Promise<number> {
+/** Count a try of `s` that threw; 0 when a later ask replaced it (that one starts fresh). */
+function bump(ran: AskedStart): Promise<number> {
+  const taskId = ran.taskId;
   return locked(async () => {
     const map = load();
     const s = map.get(taskId);
-    if (!s) return 0;
+    if (!s || !sameAsk(s, ran)) return 0;
     const next = new Map(map);
     const tries = (s.tries ?? 0) + 1;
     next.set(taskId, { ...s, tries });
@@ -170,8 +193,12 @@ async function madeBy(hostKey: string, task: Task): Promise<boolean> {
   return hostKey === COMPANION_HOST && (task.applied_ops ?? []).includes(`${COMPANION_HOST}|${task.created_by_op}|1`);
 }
 
-/** The asker hears that the start it was promised did not happen, and why. */
-async function tellAsker(s: AskedStart, reason: string): Promise<void> {
+/** What the asker does about a start that did not run: start the task itself (it exists), or make it again. */
+const START_IT = (id: string) => `Fix the cause, then start it with task_start '{"id":"${id}"}'. Do not create another task.`;
+const MAKE_IT = 'That task is not on your Mac: if the work is still wanted, create it again with task_create.';
+
+/** The asker hears that the start it was promised did not happen, why, and what to do. */
+async function tellAsker(s: AskedStart, reason: string, next = START_IT(s.taskId)): Promise<void> {
   log.session.warn('asked starts: a start asked while away did not run', { taskId: s.taskId, host: s.hostKey, opId: s.opId, reason });
   if (s.actor?.kind !== 'session') return;
   const [{ tellCallers }, { buildWalnutMessage }] = await Promise.all([
@@ -183,7 +210,7 @@ async function tellAsker(s: AskedStart, reason: string): Promise<void> {
     body: [
       'While your Mac was away you asked for this task to start, and were told your Mac would start it when it is back. It did not start:',
       ...items.map((u) => `- task ${u.taskId}: ${u.reason}`),
-      `Fix the cause, then start it with task_start '{"id":"${s.taskId}"}'. Do not create another task.`,
+      next,
     ].join('\n'),
   }), 'a start asked while away');
 }
@@ -193,14 +220,18 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
   // Its host's drain runs, or left records on it: a session the host started for the task may be among
   // them. Waited for, not for ever: a host that never drains again does not hold the start.
   if (Date.now() - s.keptAt < TASK_WAIT_MS) {
-    const { runningHandover } = await import('../offline-handover.js');
-    if (drainsLeftRecords.has(s.hostKey) || runningHandover(s.hostKey)) return 'wait';
+    const { handoverRunningFor } = await import('../offline-handover.js');
+    if (drainsLeftRecords.has(s.hostKey) || handoverRunningFor(s.hostKey)) return 'wait';
   }
   const { exactTask } = await import('./apply-fields.js');
   const task = await exactTask(s.taskId);
+  // Asked too long ago (a record a rolled-back Mac left on its writer, taken by a later upgrade): told, never run late.
+  const tooOld = Date.now() - s.askedAt > MAX_ASK_AGE_MS;
+  const tooOldWhy = `it was asked more than ${Math.round(MAX_ASK_AGE_MS / 3_600_000)} hours ago and reached your Mac only now, so it was not started this late`;
   if (!task) {
+    if (tooOld) { await tellAsker(s, tooOldWhy, MAKE_IT); return 'done'; }
     if (Date.now() - s.keptAt < TASK_WAIT_MS) return 'wait';
-    await tellAsker(s, 'the task never reached your Mac (its create was refused or lost), so nothing was started');
+    await tellAsker(s, 'the task never reached your Mac (its create was refused or lost), so nothing was started', MAKE_IT);
     return 'done';
   }
   if (task.phase === 'COMPLETE' || task.status === 'done') {
@@ -211,22 +242,27 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
     log.session.info('asked starts: the task already started; not started again', { taskId: task.id, host: s.hostKey });
     return 'done';
   }
+  if (tooOld) { await tellAsker(s, tooOldWhy, START_IT(task.id)); return 'done'; }
   if (!(await madeBy(s.hostKey, task))) {
-    log.session.warn('asked starts: the task was not made by the host that asked for its start; not started', { taskId: task.id, host: s.hostKey });
+    await tellAsker(s, `it was not made while your Mac was away by the machine that asked for its start (${s.hostKey}), so your Mac did not start it`);
     return 'done';
   }
   const [{ executeOp }, { actorOptions }] = await Promise.all([import('../../ops/index.js'), import('./journal-actor.js')]);
   const opts = await actorOptions(s.hostKey, s.actor);
-  // A companion's record names no machine of the session: the session's own host is its caller's.
+  // A companion's record: the asking session's own host, as its gateway named it (else as this Mac knows the session).
   if (s.actor?.kind === 'session' && s.hostKey === COMPANION_HOST) {
-    const { getSessionByClaudeId } = await import('../session-tracker.js');
-    const rec = await getSessionByClaudeId(s.actor.sid).catch(() => null);
-    const host = rec?.host ? String(rec.host) : '';
+    let host = s.callerHost ?? '';
+    if (!host) {
+      const { getSessionByClaudeId } = await import('../session-tracker.js');
+      const rec = await getSessionByClaudeId(s.actor.sid).catch(() => null);
+      host = rec?.host ? String(rec.host) : '';
+    }
     if (host) Object.assign(opts, { callerHost: host, origin: (await import('../../lib/caller-origin.js')).hostOrigin(host) });
   }
   // One call id per ask: a run again (a restart before the drop below) meets the first start.
   const callId = journalCallId(`asked-start:${s.hostKey}`, s.opId, s.rev);
-  const r = await executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId });
+  // An unproven caller online reads as an outside caller for the start-mode ceiling: the same here.
+  const r = await executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId, ...(s.unproven ? { callerUnproven: true } : {}) });
   // A start still coming up (start_unconfirmed) goes on by itself; one that met a session (its asker
   // started it a moment ago) is that start: neither is a failure to tell.
   if (r.ok || r.code === 'start_unconfirmed' || r.code === 'session_exists') {
@@ -241,6 +277,13 @@ let running: Promise<void> | null = null;
 let again = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Run again in a minute (one timer at a time): every path that leaves kept starts unrun arms it. */
+function armRetry(): void {
+  if (retryTimer || askedStarts().length === 0) return;
+  retryTimer = setTimeout(() => { retryTimer = null; void runAskedStarts('retry'); }, RETRY_MS);
+  retryTimer.unref?.();
+}
+
 /** Run every kept start once (single-flight: a call while one runs runs once more after it). Never rejects. */
 export function runAskedStarts(why: string): Promise<void> {
   if (running) { again = true; return running; }
@@ -251,30 +294,35 @@ export function runAskedStarts(why: string): Promise<void> {
       again = false;
       const { role } = await import('../server-role.js');
       const { homeWritesStopped } = await import('../../lib/leader-clocks.js');
-      if (role() !== 'leader' || homeWritesStopped()) return;
+      // Not this server's to run now (a replica, a leader switch's stop): kept, and asked again later.
+      if (role() !== 'leader' || homeWritesStopped()) { armRetry(); return; }
       let waiting = false;
       for (const s of askedStarts()) {
         try {
           if ((await runOne(s)) === 'wait') { waiting = true; continue; }
-          await drop(s.taskId);
+          // A later ask of the task, kept while this one ran: it runs next (and finds the task started).
+          if (!(await drop(s))) again = true;
         } catch (err) {
           const error = err instanceof Error ? err.message : String(err);
           log.session.warn('asked starts: a run threw; tried again later', { taskId: s.taskId, host: s.hostKey, why, error });
-          const tries = await bump(s.taskId).catch(() => MAX_TRIES);
+          const tries = await bump(s).catch(() => MAX_TRIES);
           if (tries >= MAX_TRIES) {
             await tellAsker(s, `the start could not run: ${error}`).catch(() => undefined);
-            await drop(s.taskId).catch(() => undefined);
-          } else waiting = true;
+            if (!(await drop(s).catch(() => true))) again = true;
+          } else if (tries === 0) again = true;
+          else waiting = true;
         }
       }
-      if (waiting && !retryTimer) {
-        retryTimer = setTimeout(() => { retryTimer = null; void runAskedStarts('retry'); }, RETRY_MS);
-        retryTimer.unref?.();
-      }
+      if (waiting) armRetry();
     } while (again);
   })().catch((err) => {
     log.session.warn('asked starts: the run failed', { why, error: err instanceof Error ? err.message : String(err) });
-  }).finally(() => { running = null; });
+    armRetry();
+  }).finally(() => {
+    running = null;
+    // A call that came after the loop's last check: run again now, never left without a run.
+    if (again) { again = false; void runAskedStarts(`${why}+again`); }
+  });
   return running;
 }
 
@@ -288,7 +336,7 @@ export function startAskedStarts(): void {
 /** Apply one `start-asked` record (apply-v2.ts): kept, never run inside the drain. */
 export async function applyStartAsked(
   ctx: { hostKey: string; at: number; remap: Map<string, string>; result: { replayed: number; skipped: number } },
-  record: { seq: number; opId?: string; rev?: number; taskId?: unknown; args?: unknown; actor?: JournalActorLike },
+  record: { seq: number; opId?: string; rev?: number; taskId?: unknown; args?: unknown; actor?: JournalActorLike; unproven?: unknown; callerHost?: unknown },
 ): Promise<void> {
   const { RefusedWrite } = await import('./patch-check.js');
   const { resolveTaskId } = await import('./apply-fields.js');
@@ -298,6 +346,9 @@ export async function applyStartAsked(
   const replaced = await keepAskedStart({
     taskId, hostKey: ctx.hostKey, opId: record.opId ?? `seq-${record.seq}`, rev: record.rev ?? 1,
     args: askedStartArgs(record.args), ...(record.actor ? { actor: record.actor } : {}), askedAt: ctx.at,
+    ...(record.unproven === true ? { unproven: true as const } : {}),
+    // Only the companion names the host of a session; a host's own record is its host's.
+    ...(ctx.hostKey === COMPANION_HOST && typeof record.callerHost === 'string' && record.callerHost ? { callerHost: record.callerHost.slice(0, 200) } : {}),
   });
   ctx.result.replayed++;
   log.session.info('offline handover: a start asked while away is kept; it runs after the drain', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, ...(replaced ? { replaced } : {}) });

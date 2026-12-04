@@ -744,6 +744,9 @@ defineOp({
     const handoff = (created as { thread_handoff?: HandOffResult } | undefined)?.thread_handoff
     // The create handed the named thread on: the start that follows guesses none beside it (core/org/thread-follow.ts linkAwaiting).
     if (handoff && (handoff.moved.length || handoff.linked.length)) launch.thread_handed = true
+    // Not handed (a create on the companion or a host's own server reads no Threads): the thread rides the
+    // start, so a start kept for the Mac hands it on there (lib/asked-start-args.ts); an online start ignores it.
+    else if (typeof fields.thread === 'string' && fields.thread) launch.create_thread = fields.thread
     // threads_one_id: the thread went to the new task before it had a session, so its first message says which it is.
     const sameId = sameIdLineFor(handoff, id)
     if (sameId && typeof launch.message === 'string') launch.message = `${launch.message}\n\n${sameId}`
@@ -764,9 +767,9 @@ defineOp({
     }
     try {
       const started = await startTask(id, launch, call)
-      // An older server's queued start (core/sessions/start-queue.ts), or one kept for the Mac while it is
-      // away (task-execution.ts startTask), has no session yet.
-      const queued = (started.execution as { state?: string } | undefined)?.state === 'queued' || started.kept_for_mac === true
+      // An older server's queued start (core/sessions/start-queue.ts) has no session yet; nor has one kept
+      // for the Mac while it is away (task-execution.ts startTask), said by its own words below.
+      const queued = (started.execution as { state?: string } | undefined)?.state === 'queued'
       // Kept on this host's journal for the Mac too (a host's own server while the Mac is away).
       const keptHere = started.kept_for_mac === true && (created as { queued?: unknown }).queued === true
       return withOutcome(
