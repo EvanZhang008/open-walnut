@@ -345,8 +345,8 @@ function withReplyMarks(t: OrgThread, line: StatusThreadLine, plan: LinePlan): L
  * time reads a part the turn before wrote at its end as this turn's). A closed thread, or one that
  * waits on him, keeps its own reason (review round 1, M2: a thread he thanked closes again). A
  * message his request was handed on under (its holding words name the task: ThreadAnswer.handedTo)
- * waits on that task, not on this reply: the status answer writes its state and latest line there,
- * never a fill (thread-handed-on.ts; tests/e2e/reply-handed-on.test.ts). Pure.
+ * waits on that task and not on this turn's words, so the status answer writes its state and its
+ * latest line there, never a fill (thread-handed-on.ts; tests/e2e/reply-handed-on.test.ts). Pure.
  */
 export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'part'>): boolean {
   if (line.part || !endsMatter(line.state) || t.closed || t.state === 'needs') return false;
