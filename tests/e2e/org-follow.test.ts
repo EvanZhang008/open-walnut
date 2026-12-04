@@ -91,7 +91,9 @@ describe('a VP follows its top-level tasks', () => {
     expect(row.message).toContain('A task you follow, "Tune the cache"')
     expect(row.message).not.toContain('Your subtask')
     expect(row.message.match(/about-task="[^"]+"/g)?.filter((m) => m.includes(topId))).toHaveLength(1)
-    expect(row.message.endsWith('What moved?')).toBe(true)
+    // A person's words lead the line; the notice follows them (src/core/sessions/person-words-first.ts).
+    expect(row.message.indexOf('What moved?')).toBeGreaterThanOrEqual(0)
+    expect(row.message.indexOf('What moved?')).toBeLessThan(row.message.indexOf('A task you follow, "Tune the cache"'))
     expect(ridingKeys(VP_SID)).not.toContain(topId)
   }, 30_000)
 
