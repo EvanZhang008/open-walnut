@@ -20,6 +20,29 @@ final class SessionChangesUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", fragment)).firstMatch
     }
 
+    /// Chooses the row `id` of one of the Changed page's menus (a `DiffMenu`, shown in a popover)
+    /// once it is reachable and holds still, and waits for the menu to close on it.
+    ///
+    /// A row tapped while its popover still settles is dropped. CI run 47307534860 (2026-12-04):
+    /// the Compare menu's Uncommitted row was tapped half a second after the menu's picture, the
+    /// menu stayed open with This session still checked, the check after it found "Uncommitted
+    /// changes" in the menu's own row, and the next tap on Compare, under the open menu, could not
+    /// reach it. tests/web/ios-ui-test-menu-row-guard.test.ts keeps every tap on such a row here.
+    private func chooseMenuRow(_ app: XCUIApplication, _ id: String) {
+        let row = element(app, id)
+        XCTAssertTrue(waitToMatch(row, "isHittable == true", timeout: 10), "\(id) is not reachable in its menu")
+        XCTAssertTrue(waitStill(row), "\(id)'s menu did not hold still")
+        row.tap()
+        XCTAssertTrue(pollUntil(timeout: 10) { readOnce(row) == nil }, "the menu did not close on \(id)")
+    }
+
+    /// True once the Compare key names `label` as the comparison: read on the key itself, never as
+    /// a word anywhere on the screen, which the Compare menu's own rows also show.
+    private func compareShows(_ app: XCUIApplication, _ label: String) -> Bool {
+        let key = element(app, "changes.compare")
+        return pollUntil(timeout: 10) { readOnce(key)?.label.contains(label) ?? false }
+    }
+
     private func shot(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -131,12 +154,12 @@ final class SessionChangesUITests: XCTestCase {
         element(app, "diff.more").tap()
         let wrapToggle = element(app, "diff.wrap")
         XCTAssertTrue(wrapToggle.waitForExistence(timeout: 5))
-        wrapToggle.tap()
+        chooseMenuRow(app, "diff.wrap")
         beat()
         shot(app, "5-wrapped")
         element(app, "diff.more").tap()
         XCTAssertTrue(wrapToggle.waitForExistence(timeout: 5))
-        wrapToggle.tap()
+        chooseMenuRow(app, "diff.wrap")
 
         // A fold of unchanged lines opens.
         let fold = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'diff.fold.'")).firstMatch
@@ -203,8 +226,8 @@ final class SessionChangesUITests: XCTestCase {
         XCTAssertTrue(uncommitted.waitForExistence(timeout: 5), "no Uncommitted in the Compare menu")
         beat()
         shot(app, "d2-compare-menu")
-        uncommitted.tap()
-        XCTAssertTrue(text(app, containing: "Uncommitted changes").waitForExistence(timeout: 10))
+        chooseMenuRow(app, "changes.compare.uncommitted")
+        XCTAssertTrue(compareShows(app, "Uncommitted changes"), "Compare does not name Uncommitted changes")
         XCTAssertTrue(table.waitForExistence(timeout: 20))
         table.tap()
 
@@ -255,11 +278,11 @@ final class SessionChangesUITests: XCTestCase {
         XCTAssertTrue(uncommitted.waitForExistence(timeout: 5), "no Uncommitted in the Compare menu")
         beat()
         shot(app, "c1-compare-menu")
-        uncommitted.tap()
-        XCTAssertTrue(text(app, containing: "Uncommitted changes").waitForExistence(timeout: 10))
+        chooseMenuRow(app, "changes.compare.uncommitted")
+        XCTAssertTrue(compareShows(app, "Uncommitted changes"), "Compare does not name Uncommitted changes")
         XCTAssertTrue(element(app, "changes.file.\(Self.tablePath)").waitForExistence(timeout: 20))
         element(app, "changes.compare").tap()
-        element(app, "changes.compare.other").tap()
+        chooseMenuRow(app, "changes.compare.other")
         let search = element(app, "compare.search")
         XCTAssertTrue(search.waitForExistence(timeout: 10), "no search in the picker")
         // The field shows under the title as it opens, not folded into a blank round
@@ -368,8 +391,8 @@ final class SessionChangesUITests: XCTestCase {
 
         // From another comparison, the review opens the comment's own diff at it.
         element(app, "changes.compare").tap()
-        element(app, "changes.compare.session").tap()
-        XCTAssertTrue(text(app, containing: "What this session changed").waitForExistence(timeout: 10))
+        chooseMenuRow(app, "changes.compare.session")
+        XCTAssertTrue(compareShows(app, "What this session changed"), "Compare does not name What this session changed")
         element(app, "changes.review").tap()
         let row = app.buttons.matching(identifier: "review.row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -381,7 +404,7 @@ final class SessionChangesUITests: XCTestCase {
         // Copy, then swipe the comment away: the review is empty and sends nothing.
         element(app, "changes.review").tap()
         element(app, "review.more").tap()
-        element(app, "review.copy").tap()
+        chooseMenuRow(app, "review.copy")
         XCTAssertTrue(app.alerts["Copied"].waitForExistence(timeout: 5))
         app.alerts["Copied"].buttons["OK"].tap()
         beat()
