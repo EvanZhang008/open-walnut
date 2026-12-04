@@ -197,11 +197,14 @@ export function toldPastItsFile(
  * `leader`: a session this server runs and judges itself that is not a host's own row (the leader's
  * own sessions, experiment sessions_attach_read_on; 2026-12-04: a reply and its result written while
  * the leader restarted for a deploy were never read). It has no told line, so only the judged floor
- * applies, under three more bounds: the record's stream epoch is this file's when both know one; the
- * floor is taken for a turn still running past it too (its words streamed before the restart are
- * read again, so its end is read with them); and the stretch to read again is at most `maxSpan`
- * bytes (over it: null, today's attach, and `over` says by how much). The lines of that stretch are
- * read again for the session's state and the turn's words only (claude-code-session.ts catch-up).
+ * applies, under more bounds: the record's stream epoch is this file's when both know one; the
+ * watermark is past 0 (a turn end's line never ends at 0, and the stale-watermark heal writes 0 for a
+ * new file: reading on from it would say every old turn end again); the floor is taken for a turn
+ * still running past it too (its words streamed before the restart are read again, so its end is
+ * read with them); the stretch to read again is at most `maxSpan` bytes; and `admit` (the boot's
+ * budget) takes it. Each refusal is null, today's attach, and `skipped` says why. The lines of that
+ * stretch are read again for the session's state and the turn's words only (claude-code-session.ts
+ * catch-up).
  */
 export function judgedReplayFloor(
   ownHostJudged: boolean, watermark: number, evidence: StreamEvidence, told?: { epoch?: string; v: number; end?: true } | null,
@@ -209,7 +212,7 @@ export function judgedReplayFloor(
   file?: { fileSize: number; streamEpoch?: string } | null,
   /** The stale-watermark heal found the record's watermark past this file (a new file). */
   healed = false,
-  leader?: { recordEpoch?: string; maxSpan: number; over?: (span: number) => void },
+  leader?: { recordEpoch?: string; maxSpan: number; admit?: (span: number) => boolean; skipped?: (why: 'zero-watermark' | 'over-cap', span: number) => void },
 ): { floor: number; from: 'told' | 'judged'; atTurnEnd: boolean } | null {
   if (!ownHostJudged && !leader) return null
   const at = typeof evidence === 'string' ? file ?? null : evidence
@@ -223,14 +226,55 @@ export function judgedReplayFloor(
   if (leader.recordEpoch && evidence.streamEpoch && leader.recordEpoch !== evidence.streamEpoch) return null
   if (!resultPast && evidence.fold.turnEnded) return null
   const span = evidence.fileSize - watermark
-  if (span > leader.maxSpan) { leader.over?.(span); return null }
+  if (watermark === 0) { leader.skipped?.('zero-watermark', span); return null }
+  if (span > leader.maxSpan) { leader.skipped?.('over-cap', span); return null }
+  if (leader.admit && !leader.admit(span)) return null
   return { floor: watermark, from: 'judged', atTurnEnd: true }
 }
 
 /**
  * The most a leader's attach reads again (judgedReplayFloor `leader`): the daemon's own catch-up cap
  * (daemon-session-tailer.ts REPLAY_BACKFILL_MAX_BYTES), so the daemon never cuts a read-on short (a
- * cut one would start past the turn's first line). The daemon sends it one line per frame, so the
- * leader handles it a socket read at a time, never as one block on its event loop.
+ * cut one would start past the turn's first line). The daemon reads that stretch in one go and sends
+ * it one line per ws frame; the leader's ws receiver handles every frame of one socket read in one
+ * task, so the leader's event loop takes it a socket read at a time (measured: 8.4 MB of lines,
+ * 183 ms of handling in all), never as one 8 MB block.
  */
 export const LEADER_READ_ON_MAX_BYTES = 8 * 1024 * 1024
+/**
+ * The boot's bound on read-ons (S5 of the 2026-12-04 review): at most this many open at once, each
+ * one's daemon reading its stretch in one block, and at most this many bytes read on in all by one
+ * server process, so a deploy that finds many sessions mid-turn never replays them all. Four full
+ * stretches is 32 MB, about three quarters of a second of handling by the measure above; a deploy's
+ * read-on is a few sessions of about a megabyte (the 2026-12-04 one: 1.06 MB).
+ */
+export const LEADER_READ_ON_MAX_OPEN = 4
+export const LEADER_READ_ON_BOOT_BYTES = 4 * LEADER_READ_ON_MAX_BYTES
+
+/** One server process's read-ons: how many read now, how many bytes in all, and whether one more may start. */
+export interface ReadOnBudget {
+  /** Null: it may (its bytes are taken); else why not. */
+  admit(span: number): 'open' | 'bytes' | null
+  /** A read-on's window opened, and later read its last line or closed. */
+  started(): void
+  ended(): void
+  readonly reading: number
+  readonly bytes: number
+}
+
+export function createReadOnBudget(maxOpen = LEADER_READ_ON_MAX_OPEN, maxBytes = LEADER_READ_ON_BOOT_BYTES): ReadOnBudget {
+  let reading = 0
+  let bytes = 0
+  return {
+    admit(span) {
+      if (reading >= maxOpen) return 'open'
+      if (bytes + span > maxBytes) return 'bytes'
+      bytes += span
+      return null
+    },
+    started() { reading++ },
+    ended() { reading = Math.max(0, reading - 1) },
+    get reading() { return reading },
+    get bytes() { return bytes },
+  }
+}

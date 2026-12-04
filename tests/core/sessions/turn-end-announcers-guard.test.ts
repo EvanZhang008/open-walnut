@@ -46,10 +46,12 @@ function settleEmits(files = FILES): Array<{ file: string; source: string | null
       // The data object ends where the destinations begin (`}, ['*']`): the emit's own options name a source too.
       // A source chosen between two literals (`kind === 'x' ? 'a' : 'b'`) names both.
       const data = call.slice(0, call.search(/\}\s*,\s*\[/))
-      const pick = /\bsource:\s*[^?,}]*?\?\s*'([^']+)'\s*:\s*'([^']+)'/.exec(data)
-      const lit = pick ? null : /\bsource:\s*'([^']+)'/.exec(data)
-      if (pick) out.push({ file: f.rel, source: pick[1] }, { file: f.rel, source: pick[2] })
-      else out.push({ file: f.rel, source: lit ? lit[1] : null })
+      // A source chosen among literals (`k === 'x' ? 'a' : k === 'y' ? 'b' : 'c'`) names each of them.
+      const expr = /\bsource:\s*([^,}]+)/.exec(data)?.[1] ?? ''
+      const picks = expr.includes('?') ? [...expr.matchAll(/[?:]\s*'([^']+)'/g)].map((m) => m[1]!) : []
+      const lit = picks.length ? null : /^'([^']+)'/.exec(expr.trim())
+      if (picks.length) for (const p of picks) out.push({ file: f.rel, source: p })
+      else out.push({ file: f.rel, source: lit ? lit[1]! : null })
     }
   }
   return out
@@ -168,7 +170,8 @@ describe('every way out of the runner\'s result handler says its end, or why not
     expect(start).toBeGreaterThan(0)
     const end = text.indexOf('\n      case \'', start + 10)
     const body = text.slice(start, end)
-    const ways = body.split(/\n\s*break\n/).slice(0, -1)
+    // Every `break` token of the code (an inline `{ ...; break }` included: review S3), comments left out.
+    const ways = body.split('\n').filter((l) => !/^\s*(\*|\/\/)/.test(l)).join('\n').split(/\bbreak\b/).slice(0, -1)
     expect(ways.length).toBeGreaterThanOrEqual(5)
     for (const [i, w] of ways.entries()) {
       // What the handler did between the last way out and this one.

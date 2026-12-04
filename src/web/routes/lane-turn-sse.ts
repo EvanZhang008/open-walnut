@@ -26,6 +26,7 @@ import { bus, EventNames } from '../../core/event-bus.js'
 import { toolDetail, toolResultPreview, toolInputPreview } from '../../core/tool-summary.js'
 import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
 import { LiveReplyHold } from '../../lib/reply-language-live.js'
+import { drawnBefore } from '../../core/sessions/caught-up.js'
 
 /** Emit one frame on the conversation's SSE channel. */
 export type LaneFrameEmitter = (event: string, data: unknown) => void
@@ -101,9 +102,9 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
       toolName?: string; toolUseId?: string; input?: unknown; result?: string; msgId?: string; msgIds?: unknown
     }
     if (turnSettled) return
-    // Own lane only, and never a `replayed` event (JSONL history being re-read,
-    // not this turn happening). Identical gate for all four event kinds.
-    if (laneSessionId === null || d.sessionId !== laneSessionId || d.replayed || event.caughtUp) return
+    // Own lane only, and never a line drawn before (JSONL history being re-read, or read on after
+    // a restart: core/sessions/caught-up.ts drawnBefore), not this turn happening.
+    if (laneSessionId === null || d.sessionId !== laneSessionId || drawnBefore(event)) return
     // `parentToolUseId` = a SUBAGENT's nested activity. Dropped for every kind:
     // this channel drives ONE activity line for the main turn, and a subagent's
     // tools would overwrite "Task (investigate the crash)" with whatever the

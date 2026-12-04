@@ -269,12 +269,16 @@ export interface BusEvent {
 
 /**
  * What an emit is marked with by where it is emitted from (BusEvent.late, BusEvent.caughtUp): set by
- * the session runner, asked on each emit only while one is installed. Null: nothing.
+ * the session runner, asked on each emit only while one is installed. Null: nothing. `outside` runs a
+ * subscriber of a marked event out of the emitter's own context, so what the subscriber starts is not
+ * read as the marked line's own handling (the runner's line scope).
  */
 export type EmitStamp = (name: string, data: unknown) => { late?: true; caughtUp?: true } | null;
 let emitStamp: EmitStamp | null = null;
-export function setEmitStamp(fn: EmitStamp | null): void {
+let stampOutside: (<T>(run: () => T) => T) | null = null;
+export function setEmitStamp(fn: EmitStamp | null, outside?: <T>(run: () => T) => T): void {
   emitStamp = fn;
+  stampOutside = outside ?? null;
 }
 
 export interface EmitOptions {
@@ -460,10 +464,12 @@ export class EventBus {
       ...(options?.reemit ? { reemit: true } : {}),
       ...(options?.late ? { late: true } : {}),
     };
+    let outside: (<T>(run: () => T) => T) | null = null;
     if (emitStamp) {
       const stamp = emitStamp(name, data);
       if (stamp?.late) event.late = true;
       if (stamp?.caughtUp) event.caughtUp = true;
+      if (stamp) outside = stampOutside;
     }
 
     // Ring buffer for live debugging
@@ -507,7 +513,7 @@ export class EventBus {
 
       try {
         log.bus.debug('event delivered', { name, subscriber: subscriber.name, traceId: event.traceId });
-        const result = subscriber.handler(event);
+        const result = outside ? outside(() => subscriber.handler(event)) : subscriber.handler(event);
         // If handler returns a promise, catch async errors too
         if (result && typeof result.then === 'function') {
           result.then(

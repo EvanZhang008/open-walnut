@@ -130,12 +130,13 @@ const settle = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** What the bus carried for this session: each result, each withheld end, and each drawn reply with its marks. */
 function watch(sid: string) {
-  const seen = { results: [] as string[], withheld: [] as string[], deltas: [] as Array<{ delta: string; caughtUp?: true }> }
+  const seen = { results: [] as string[], withheld: [] as string[], earlier: [] as string[], deltas: [] as Array<{ delta: string; caughtUp?: true }> }
   bus.subscribe(`attach-read-on-${sid}`, (e) => {
     const d = e.data as { sessionId?: string; result?: string; source?: string; delta?: string }
     if (d.sessionId !== sid) return
     if (e.name === EventNames.SESSION_RESULT) seen.results.push(String(d.result))
     if (e.name === EventNames.SESSION_TURN_SETTLED && d.source === 'withheld-result') seen.withheld.push(String(d.result))
+    if (e.name === EventNames.SESSION_TURN_SETTLED && d.source === 'earlier-result') seen.earlier.push(String(d.result))
     if (e.name === EventNames.SESSION_TEXT_DELTA && d.delta?.includes('wax cylinder')) seen.deltas.push({ delta: d.delta, ...(e.caughtUp ? { caughtUp: true as const } : {}) })
   }, { global: true })
   return seen
@@ -244,6 +245,110 @@ describe('a reply written while the leader restarted', () => {
       expect((await thread(vent)).messages[0].answer?.text ?? '').not.toContain('wax cylinder')
       session.detach()
     } finally { warn.mockRestore() }
+    await settleStatusQuestion(sid, 10_000)
+  }, 90_000)
+})
+
+/** The calls the runner made to hand this session its next queued line (startFlow spies processNext). */
+const handOns = (sid: string) => ((sessionRunner as unknown as { processNext: { mock: { calls: unknown[][] } } }).processNext.mock.calls).filter((c) => c[0] === sid).length
+
+/**
+ * Review round 1 of the read-on (2026-12-04): a withheld reply said before a restart is never read
+ * again by the drain after one (M1), and a read-on says no old turn end live (M2).
+ */
+describe('a read-on reads each turn end once, at its own time', () => {
+  /** He asks, a helper runs, and the runner says the withheld reply (the read-on of a first restart). */
+  async function withheldSaid(): Promise<{ sid: string; vent: string; card: string; seen: ReturnType<typeof watch>; s1: ClaudeCodeSession; L: ReturnType<typeof line> }> {
+    await readOn(true)
+    const { sid, pid } = await freshTask()
+    const vent = await heAsks()
+    const L = line(sid)
+    const card = `${VENT}\n\n<walnut-card thread="${vent}" state="answered"/>`
+    const watermark = await writeStream(sid, pid, [L.init(), L.user('Good morning.'), L.said('Morning.', 'msg-0'), L.result('Morning.')], [
+      L.idle(), L.user('Is the greenhouse vent fixed?'), L.init(), L.started('agent-a'), L.said(card, 'msg-vent'), L.result(card),
+    ])
+    const seen = watch(sid)
+    const s1 = await restartAttach(sid)
+    await vi.waitFor(async () => { expect((await thread(vent)).messages[0].answer?.text).toContain('wax cylinder') }, { timeout: 10_000, interval: 200 })
+    await vi.waitFor(async () => { expect((await getSessionByClaudeId(sid))?.followupSaidV ?? -1).toBeGreaterThan(watermark) }, { timeout: 5_000, interval: 100 })
+    return { sid, vent, card, seen, s1, L }
+  }
+
+  for (const on of [true, false]) {
+    it(`M1: said before a restart, drained after a second one with his new message between: the drain says nothing again (${on ? 'the experiment on' : 'off at the second restart, the control'})`, async () => {
+      const { sid, vent, seen, s1, L } = await withheldSaid()
+      s1.detach()
+      await say('And is the door hinge oiled?', vent)
+      await cliAnswers(await cliTakes())
+      if (!on) await readOn(false)
+      const s2 = await restartAttach(sid)
+      await settle(1500)
+      append(sid, [L.finished('agent-a'), L.idle()])
+      await vi.waitFor(() => { expect(seen.results.length).toBe(1) }, { timeout: 10_000, interval: 100 })
+      await settle(2000)
+      const t = await thread(vent)
+      expect(seen.withheld, 'the withheld end said once in all').toHaveLength(1)
+      expect(t.messages[0].answer?.text, 'the reply stays under his first message').toContain('wax cylinder')
+      expect(t.messages[1]?.answer?.text ?? '', 'his second message does not get the first reply').not.toContain('wax cylinder')
+      s2.detach()
+      await settleStatusQuestion(sid, 10_000)
+    }, 90_000)
+  }
+
+  it('M1, no restart between: withheld, his second message, the drain: the drain reads as before', async () => {
+    const { sid, vent, seen, s1, L } = await withheldSaid()
+    await say('And is the door hinge oiled?', vent)
+    await cliAnswers(await cliTakes())
+    append(sid, [L.finished('agent-a'), L.idle()])
+    await vi.waitFor(() => { expect(seen.results.length).toBe(1) }, { timeout: 10_000, interval: 100 })
+    await settle(2000)
+    const t = await thread(vent)
+    expect(seen.withheld).toHaveLength(1)
+    expect(t.messages[0].answer?.text).toContain('wax cylinder')
+    expect(t.messages[1]?.answer?.text ?? '', 'heard by the hooks: not filed again').not.toContain('wax cylinder')
+    s1.detach()
+    await settleStatusQuestion(sid, 10_000)
+  }, 90_000)
+
+  it('M2: a record whose watermark is 0 (the heal writes it), three old turns: today\'s attach, nothing said', async () => {
+    await readOn(true)
+    const { sid, pid } = await freshTask()
+    const L = line(sid)
+    await writeStream(sid, pid, [], [1, 2, 3].flatMap((i) => [L.init(), L.user(`Old question ${i}`), L.said(`Old answer ${i}`, `msg-old-${i}`), L.result(`Old answer ${i}`), L.idle()]))
+    const seen = watch(sid)
+    const before = handOns(sid)
+    const s = await restartAttach(sid)
+    expect(lastAttach(sid), 'a watermark of 0 is no judged turn end').toBe(Number.MAX_SAFE_INTEGER)
+    await settle(3000)
+    expect(seen.results).toEqual([])
+    expect(seen.earlier).toEqual([])
+    expect(handOns(sid) - before).toBe(0)
+    s.detach()
+    await settleStatusQuestion(sid, 10_000)
+  }, 90_000)
+
+  it('M2: a window with two turn ends: the first has its card line read and nothing else live, the last is live, once', async () => {
+    await readOn(true)
+    const { sid, pid } = await freshTask()
+    const vent = await heAsks()
+    const L = line(sid)
+    const card = `${VENT}\n\n<walnut-card thread="${vent}" state="answered"/>`
+    const DOOR = 'I also oiled the door hinge.'
+    await writeStream(sid, pid, [L.init(), L.user('Good morning.'), L.said('Morning.', 'msg-0'), L.result('Morning.')], [
+      L.idle(), L.user('Is the greenhouse vent fixed?'), L.init(), L.said(card, 'msg-vent'), L.result(card), L.idle(),
+      L.init(), L.said(DOOR, 'msg-door'), L.result(DOOR), L.idle(),
+    ])
+    const seen = watch(sid)
+    const before = handOns(sid)
+    const s = await restartAttach(sid)
+    await vi.waitFor(() => { expect(seen.results).toEqual([DOOR]) }, { timeout: 10_000, interval: 100 })
+    await vi.waitFor(async () => { expect((await thread(vent)).messages[0].answer?.text).toContain('wax cylinder') }, { timeout: 10_000, interval: 200 })
+    await settle(1500)
+    expect(seen.results, 'only the last end is a result event: one push, one triage').toEqual([DOOR])
+    expect(seen.earlier, 'the first end: its card lines, once').toEqual([card])
+    expect(handOns(sid) - before, 'the queue is handed on once, for the last end').toBe(1)
+    expect((await thread(vent)).messages).toHaveLength(1)
+    s.detach()
     await settleStatusQuestion(sid, 10_000)
   }, 90_000)
 })

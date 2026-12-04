@@ -66,14 +66,32 @@ import { callThrough, sessionPort, type SessionQueuePort } from '../core/session
 const lineScope = new AsyncLocalStorage<{ session: object; v: number }>()
 /** The experiment that lets a session the leader runs read on from its last judged turn end at attach. */
 const readOnSwitch = experimentCache('sessions_attach_read_on')
-/** How many sessions have a catch-up window open now (ClaudeCodeSession.openCatchUp): the stamp below is free at 0. */
+/** How many sessions have a catch-up window now (ClaudeCodeSession.openCatchUp): the stamp below is free at 0. */
 let openCatchUps = 0
+/**
+ * This process's read-ons: those not read to the end of their window yet, and the bytes read on in
+ * all (attach-evidence.ts LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_BOOT_BYTES).
+ */
+const readOnBudget = createReadOnBudget()
+/** May one more read-on of `span` bytes start? Taken when yes; one log row when no, and the attach is today's. */
+function admitReadOn(sessionId: string | null, span: number): boolean {
+  const why = readOnBudget.admit(span)
+  if (why) {
+    log.session.warn('attachToExisting: the boot\'s read-on budget is spent: future lines only, as before', {
+      sessionId, span, why, reading: readOnBudget.reading, maxOpen: LEADER_READ_ON_MAX_OPEN, readBytes: readOnBudget.bytes, budget: LEADER_READ_ON_BOOT_BYTES,
+    })
+  }
+  return why === null
+}
 /** The events of a turn's end: the first reading of that end, never marked late (its hooks run as live). */
 const TURN_END_EVENTS: ReadonlySet<string> = new Set([EventNames.SESSION_RESULT, EventNames.SESSION_TURN_SETTLED, EventNames.SESSION_ERROR])
 /**
- * An event a caught-up line's handling emits (now or after an await: lineScope) for its own session is
- * `caughtUp` (no chat draws it again) and, unless it is a turn's end, `late` (only the turn-end kind of
- * hook acts on it, and the turn's state and words still follow it: session-hooks/dispatcher.ts).
+ * An event a caught-up line's own handling emits (now or after an await of that handling: lineScope)
+ * for its own session is `caughtUp` (no chat draws it again) and, unless it is a turn's end, `late`
+ * (only the turn-end kind of hook acts on it, and the turn's state and words still follow it:
+ * session-hooks/dispatcher.ts). The subscribers of a marked event run outside the line's scope, so
+ * what they start (a queued message processNext delivers after a caught-up result) is live and
+ * unmarked (review S1, 2026-12-04).
  */
 setEmitStamp((name, data) => {
   if (openCatchUps === 0) return null
@@ -81,7 +99,7 @@ setEmitStamp((name, data) => {
   if (!at || !(at.session instanceof ClaudeCodeSession) || !at.session.lineCaughtUp(at.v)) return null
   if ((data as { sessionId?: unknown } | null)?.sessionId !== at.session.sessionId) return null
   return TURN_END_EVENTS.has(name) ? { caughtUp: true } : { late: true, caughtUp: true }
-})
+}, (run) => lineScope.exit(run))
 const queueFn = <K extends keyof SessionQueuePort>(name: K) => callThrough(() => sessionPort().messages.queue, name)
 const enqueueMessage = queueFn('enqueueMessage')
 const markNextProcessing = queueFn('markNextProcessing')
@@ -131,7 +149,7 @@ import { lineAnswerFrame, type LineFate } from './line-fate-core.js'
 import { registerEchoClaims, revokeEchoClaims } from '../core/echo-claims.js'
 import { matchesRetryExhaustion } from '../core/session-auto-continue.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
-import { readAttachEvidence, judgedReplayFloor, LEADER_READ_ON_MAX_BYTES, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
+import { readAttachEvidence, judgedReplayFloor, LEADER_READ_ON_MAX_BYTES, LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_BOOT_BYTES, createReadOnBudget, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
 import { lineBeingRead, lineInSaidWindow, openSaidWindow, readingLine, saidLineOf, type SaidWindow } from '../core/session-channel/host-judged-lines.js'
 // Image transfer for remote sessions: RemoteSessionManager.prepareOutbound() uploads
 // local images via daemon and rewrites paths inside start() and writeMessage().
@@ -1207,7 +1225,7 @@ export class ClaudeCodeSession {
    * handled by the process before this server's restart. Each rebuilds the session's state and its
    * turn's words; none is drawn again, answered again or settled again (lineCaughtUp, the emit stamp).
    */
-  private _catchUp: { from: number; upTo: number } | undefined
+  private _catchUp: { from: number; upTo: number; lastEndAt: number; reading: boolean } | undefined
   /**
    * An attach's read of lines an earlier read already said (host-judged-lines.ts readingLine):
    * below `upTo` (fact-log.ts saidLine), each line after `last`. Ends at the first line that is not
@@ -1887,7 +1905,7 @@ export class ClaudeCodeSession {
    *  instead of rewriting an error to success. Cleared on spawn, on a new turn's
    *  writeMessage (the user moving on outranks the hold — upstream's hand-off contract),
    *  and on interrupt/process-death teardown. */
-  private _deferredOutcome: { isError: boolean; interrupted?: boolean; resultText?: string; totalCost?: number; duration?: number } | undefined
+  private _deferredOutcome: { isError: boolean; interrupted?: boolean; resultText?: string; totalCost?: number; duration?: number; saidText?: string } | undefined
   /** Workflow name from the most recent task_started with task_type==='local_workflow'. */
   private _workflowName: string | undefined
   /** The workflow script Claude generated (task_started.prompt) + its description —
@@ -2166,14 +2184,19 @@ export class ClaudeCodeSession {
    * result carries the LAST reply's words (fullText), so this reply's card lines were read only if no
    * later reply spoke for the same thread (2026-12-04). Said here with its words, `withheld`: its
    * card lines are read now, and the drain's result reads only words it has not heard.
+   *
+   * `kind` 'earlier': a turn end a leader's read-on finds before the last one of its window
+   * (_isEarlierCaughtUpEnd): its card lines only, and no result event says it.
+   *
+   * Answers whether the end is said: now, or by an earlier read (its line at or below the said line).
    */
-  private announceOwnEnd(text: string, withheld: boolean, kind: 'followup' | 'withheld' = 'followup'): void {
+  private announceOwnEnd(text: string, withheld: boolean, kind: 'followup' | 'withheld' | 'earlier' = 'followup'): boolean {
     const sid = this.claudeSessionId
-    if (!sid || !text.trim() || this.writeAwaitsItsTurn()) return
+    if (!sid || !text.trim() || this.writeAwaitsItsTurn()) return false
     const v = this._currentEventV
     if (v !== undefined && (v <= this._followupSaidV || lineBeingRead(sid)?.said === true)) {
       log.session.info(`${kind} result: its turn end was said already (a read of the stream again)`, { sessionId: sid, taskId: this.taskId, v })
-      return
+      return true
     }
     if (v !== undefined && v < Number.MAX_SAFE_INTEGER) {
       this._followupSaidV = v
@@ -2182,9 +2205,10 @@ export class ClaudeCodeSession {
     }
     log.session.info(`${kind} result: its turn end said with its words`, { sessionId: sid, taskId: this.taskId, chars: text.length, ...(withheld ? { withheld: true } : {}) })
     bus.emit(EventNames.SESSION_TURN_SETTLED, {
-      sessionId: sid, ...(this.taskId ? { taskId: this.taskId } : {}), source: kind === 'withheld' ? 'withheld-result' : 'followup-result', result: text, turnGen: this._turnGen,
+      sessionId: sid, ...(this.taskId ? { taskId: this.taskId } : {}), source: kind === 'withheld' ? 'withheld-result' : kind === 'earlier' ? 'earlier-result' : 'followup-result', result: text, turnGen: this._turnGen,
       ...(v !== undefined ? { v } : {}), ...(withheld ? { withheld: true as const } : {}),
     }, ['*'], { source: 'session-runner' })
+    return true
   }
 
   /** Emit the withheld turn-over (NEED_ACTION + SESSION_RESULT) exactly once. Called by
@@ -2269,6 +2293,8 @@ export class ClaudeCodeSession {
       // that summary IS the turn's real answer). Error: the stored error text is
       // the signal; fullText would be pre-error prose.
       result: outcome?.isError ? (outcome.resultText ?? this.fullText) : this.fullText,
+      // The words its withheld result already said (announceOwnEnd 'withheld'): heard, not read again.
+      ...(!isError && outcome?.saidText !== undefined && outcome.saidText === this.fullText ? { wordsSaid: true as const } : {}),
       isError,
       ...this.safeguardStopFields(isError),
       ...((interrupted || outcome?.interrupted) && !isError ? { interrupted: true } : {}),
@@ -4388,7 +4414,10 @@ export class ClaudeCodeSession {
     const replay = judgedReplayFloor(ownJudged, session._consumedOffset, streamEvidence, told, file, healed, leaderReadsOn ? {
       ...(record.streamEpoch ? { recordEpoch: record.streamEpoch } : {}),
       maxSpan: LEADER_READ_ON_MAX_BYTES,
-      over: (span) => log.session.warn('attachToExisting: the stretch to read on is over the cap: future lines only, as before', {
+      admit: (span) => admitReadOn(record.claudeSessionId, span),
+      skipped: (why, span) => log.session.warn(why === 'over-cap'
+        ? 'attachToExisting: the stretch to read on is over the cap: future lines only, as before'
+        : 'attachToExisting: a watermark of 0 is no judged turn end: future lines only, as before', {
         sessionId: record.claudeSessionId, span, cap: LEADER_READ_ON_MAX_BYTES, floor: session._consumedOffset,
       }),
     } : undefined)
@@ -4409,7 +4438,7 @@ export class ClaudeCodeSession {
       // (a result's line, or the idle that drained a withheld turn), so that turn is never ended
       // again: a companion idle read next only confirms idle (the idle handler's last branch), and
       // no idle is owed, since the floor's line may be a drain's idle that owes none.
-      session.openCatchUp(replay.floor, streamEvidence.fileSize)
+      session.openCatchUp(replay.floor, streamEvidence.fileSize, streamEvidence.fold.lastResult?.endOffset)
       session.resultEmitted = true
       log.session.info('attachToExisting: reads on from its last judged turn end', {
         sessionId: record.claudeSessionId, floor: replay.floor, upTo: streamEvidence.fileSize, span: streamEvidence.fileSize - replay.floor,
@@ -7729,21 +7758,41 @@ export class ClaudeCodeSession {
       const run = (): void => lineScope.run({ session: this, v }, () => this._handleStreamLine(line, v, parsed))
       if (this.claudeSessionId) readingLine(this.claudeSessionId, v, this._lineAlreadySaid(v), run)
       else run()
+      // The window's last line was read: the read-on no longer counts against the boot's bound (the
+      // window itself stays, so what that line's handling emits later is still marked).
+      if (this._catchUp?.reading && v >= this._catchUp.upTo) { this._catchUp.reading = false; readOnBudget.ended() }
     } else this._handleStreamLine(line, v, parsed)
   }
 
-  /** Open the catch-up window of a leader's read-on: lines in (from, upTo]. */
-  openCatchUp(from: number, upTo: number): void {
+  /**
+   * Open the catch-up window of a leader's read-on: lines in (from, upTo]. `lastEndAt`: where the last
+   * turn end of the window the attach's evidence saw ends (its last real result); a result line
+   * before it is an earlier turn end (_isEarlierCaughtUpEnd). Past upTo when the window ends inside a
+   * turn: every result in it is then an earlier one.
+   */
+  openCatchUp(from: number, upTo: number, lastEndAt?: number): void {
     if (!(upTo > from)) return
     if (!this._catchUp) openCatchUps++
-    this._catchUp = { from, upTo }
+    if (!this._catchUp?.reading) readOnBudget.started()
+    this._catchUp = { from, upTo, lastEndAt: lastEndAt ?? upTo + 1, reading: true }
   }
 
   /** The read-on reached past its window, or the session let go of its stream: no line is caught up any more. */
   closeCatchUp(): void {
     if (!this._catchUp) return
+    if (this._catchUp.reading) readOnBudget.ended()
     this._catchUp = undefined
     openCatchUps = Math.max(0, openCatchUps - 1)
+  }
+
+  /**
+   * The result being handled is a turn end of the window that came before its last one (a deploy
+   * found the session several turns past its watermark): only its card lines are read, with its own
+   * words, once; nothing else of it is live (review M2, 2026-12-04).
+   */
+  private _isEarlierCaughtUpEnd(): boolean {
+    const v = this._currentEventV
+    return v !== undefined && !!this._catchUp && this.lineCaughtUp(v) && v < this._catchUp.lastEndAt
   }
 
   /** Is line `v` one a leader's read-on reads again (written before this attach)? */
@@ -8974,7 +9023,7 @@ export class ClaudeCodeSession {
               const command = (block.input as { command: string }).command
               this._openBashCalls.set(block.id, command)
               if (this._openBashCalls.size > 50) this._openBashCalls.delete(this._openBashCalls.keys().next().value!)
-              void this.noteAllowedByRule(block.id, command).catch(() => {})
+              if (!this._isCaughtUpLine()) void this.noteAllowedByRule(block.id, command).catch(() => {})
             }
 
             // Cache image file paths from tool inputs (e.g. Read tool's file_path).
@@ -9136,7 +9185,7 @@ export class ClaudeCodeSession {
             // because it needs the live control pipe + per-turn state; the
             // hooks.overrides toggle is honored via isInlineHookEnabled.
             if (block.name === 'AskUserQuestion' && !this._permissionPromptEnabled
-              && !this._askUserIntercepted && this._transport?.hasPipe) {
+              && !this._askUserIntercepted && this._transport?.hasPipe && !this._isHistoryLine()) {
               this._askUserIntercepted = true
               const correction = 'You are running in non-interactive (-p) mode. '
                 + 'The user cannot see AskUserQuestion — it will always fail here. '
@@ -9229,7 +9278,7 @@ export class ClaudeCodeSession {
           // vantage point every path shares. Fire-and-forget; all placeholder/
           // attempt guards live inside.
           if (isWalnutInjected && this.claudeSessionId && this.taskId
-              && typeof msg.message?.content === 'string') {
+              && typeof msg.message?.content === 'string' && !this._isHistoryLine()) {
             const sid = this.claudeSessionId
             const tid = this.taskId
             const content = msg.message.content
@@ -9358,6 +9407,18 @@ export class ClaudeCodeSession {
           log.session.info('suppressing replayed result (at/below consumed watermark)', {
             sessionId: this.claudeSessionId, taskId: this.taskId,
             v: this._currentEventV, consumedOffset: this._consumedOffset,
+          })
+          this._turnResultEmitted = true
+          break
+        }
+        // ── A turn end of a leader's read-on before its window's last one (review M2) ──
+        // Its card lines are read with its own words, once (announceOwnEnd 'earlier', card lines
+        // only); nothing else of it is live: no result event (no push, no triage, no phase, no
+        // processNext). The lines after it rebuild the session's state; the window's last end is live.
+        if (this._isEarlierCaughtUpEnd()) {
+          if (!result.is_error && typeof result.result === 'string') this.announceOwnEnd(result.result, true, 'earlier')
+          log.session.info('suppressing an earlier turn end of the read-on (card lines only)', {
+            sessionId: this.claudeSessionId, taskId: this.taskId, v: this._currentEventV,
           })
           this._turnResultEmitted = true
           break
@@ -9568,7 +9629,10 @@ export class ClaudeCodeSession {
           }
           // Its reply is said now, withheld (card lines only): the drain's result carries the last
           // reply's words, so this one is read here or not at all (announceOwnEnd).
-          if (!this._deferredOutcome.isError && !this._deferredOutcome.interrupted && typeof result.result === 'string') this.announceOwnEnd(result.result, true, 'withheld')
+          // Said now or by the read before a restart (its line at or below the said line, SessionRecord.followupSaidV):
+          // the drain that carries these same words reads them as heard, whatever the hooks remember (review M1).
+          if (!this._deferredOutcome.isError && !this._deferredOutcome.interrupted && typeof result.result === 'string'
+            && this.announceOwnEnd(result.result, true, 'withheld')) this._deferredOutcome.saidText = result.result
           this._processStatus = 'running'
           this._activity = this._workflowName ? `Workflow: ${this._workflowName}` : 'Background tasks running'
           this.emitStatusChanged('IN_PROGRESS')

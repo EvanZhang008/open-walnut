@@ -58,6 +58,10 @@ export const TURN_END_ANNOUNCERS: Readonly<Record<string, TurnEndAnnouncer>> = {
     file: 'src/providers/claude-code-session.ts', event: 'session:turn-settled', words: 'result', datedAtIdle: false, ownEnd: true,
     why: 'a result of the user\'s turn came while background work still runs: the runner withholds the turn, and the result the drain sends carries the last reply\'s words, so this reply is said now with its text, `withheld` (its card lines only), once per result line (the same said line as a follow-up\'s, SessionRecord.followupSaidV)',
   },
+  'earlier-result': {
+    file: 'src/providers/claude-code-session.ts', event: 'session:turn-settled', words: 'result', datedAtIdle: false, ownEnd: true,
+    why: 'a leader\'s read-on after its restart (experiment sessions_attach_read_on) found a turn end before its window\'s last one: its card lines only (`withheld`), with its own words, once per result line; no result event says it, so nothing else of it acts now (no push, triage, phase or next send)',
+  },
   snapshot: {
     file: 'src/core/session-snapshot-apply.ts', event: 'session:turn-settled', words: 'streamed', datedAtIdle: true,
     why: 'a snapshot saw the session go idle while no live runner reported the turn (a restart, a detach, an idle the snapshot gate dropped)',

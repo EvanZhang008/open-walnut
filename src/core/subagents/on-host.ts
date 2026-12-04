@@ -24,7 +24,7 @@ import { engineCaps } from '../agents/engine-registry.js'
 import type { SessionMode } from '../types.js'
 import { LightSubagentError, RESUME_PROMPT, SUBAGENT_LANE_PREFIX, type LightRunResult, type LightRunSpec, type ReturnedFile } from './types.js'
 import type { WorkCopy } from './work-copy.js'
-import { caughtUpUndrawn } from '../sessions/caught-up.js'
+import { drawnBefore } from '../sessions/caught-up.js'
 
 const LOCAL = '__local__'
 export { SUBAGENT_LANE_PREFIX }
@@ -404,7 +404,7 @@ export class SubagentSession {
       const d = event.data as { sessionId?: string; delta?: string; toolName?: string; parentToolUseId?: string; inputTokens?: number }
       if (d?.sessionId !== sessionId) return
       // A line read again after a restart (BusEvent.caughtUp) is neither new activity nor new words.
-      if (caughtUpUndrawn(event)) return
+      if (drawnBefore(event)) return
       this.activeAt = Date.now()
       if (d.parentToolUseId) return
       const progress = this.progress

@@ -48,6 +48,7 @@ import {
 } from './lane-turn-gate.js';
 import { releaseTurnSlotWhile } from '../turn-slot.js';
 import { LaneTurnJoins, MAX_JOINS_PER_TURN, type LaneTurnJoiner } from './lane-turn-joins.js';
+import { drawnBefore } from './caught-up.js';
 
 export type { LaneTurnJoiner } from './lane-turn-joins.js';
 
@@ -570,7 +571,8 @@ export async function runLaneTurn(
     // consumer uses). Deliberately NO streaming events (text/thinking deltas):
     // stream liveness comes from session-progress.ts, polled on the tick.
     bus.subscribe(subName, (event) => {
-      if (mode === 'done') return;
+      // A line read again (a replay, a read-on after a restart) is no progress of this turn.
+      if (mode === 'done' || drawnBefore(event)) return;
       if (sessionId === null) {
         if (early.length < EARLY_BUFFER_MAX) early.push(event);
         return;

@@ -387,6 +387,108 @@ describe('a session the leader runs itself, attached after its restart (experime
   })
 })
 
+/** Lines and their ends, written as a session's stream. */
+function writeLines(sid: string, pid: number, lines: string[]): number[] {
+  const ends: number[] = []
+  let at = 0
+  for (const l of lines) { at += Buffer.byteLength(l) + 1; ends.push(at) }
+  fs.writeFileSync(path.join(streams, `${sid}.jsonl`), lines.map((l) => l + '\n').join(''))
+  daemon.seedSession(sid, { pid, alive: true })
+  return ends
+}
+const askUser = (id: string) => JSON.stringify({ type: 'assistant', message: { id: `msg-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question: 'Which bed first?', header: 'Bed', multiSelect: false, options: [{ label: 'North', description: 'n' }, { label: 'South', description: 's' }] }] } }] } })
+const running = () => JSON.stringify({ type: 'system', subtype: 'session_state_changed', state: 'running' })
+/** The CLI's init line, which it writes at the start of every turn. */
+const init = (sid: string) => JSON.stringify({ type: 'system', subtype: 'init', session_id: sid, cwd: '/tmp', model: 'mock-model', tools: [], mcp_servers: [], permissionMode: 'default' })
+
+/**
+ * Review round 1 of the read-on (2026-12-04): what a window may say live, and what a line read
+ * again may write or start.
+ */
+describe('a leader\'s read-on, bounded (review round 1)', () => {
+  beforeEach(async () => {
+    own.hostKey = ''
+    await updateConfig({ experimental: { sessions_attach_read_on: true } } as never)
+  })
+
+  it('M2: a watermark of 0 (the stale-watermark heal writes it) is no judged turn end: today\'s attach, one log row, no old end said', async () => {
+    const sid = 'jr-lead-zero'
+    writeLines(sid, 6140, [1, 2, 3].flatMap((i) => [running(), user(`Old question ${i}`), result(sid, `Old answer ${i}`), idle()]))
+    const results = resultsOf(sid)
+    const warn = vi.spyOn(log.session, 'warn')
+    try {
+      const session = await attach(sid, 6140, 0, 'IN_PROGRESS', 'leader')
+      expect(lastAttach(sid)).toBe(Number.MAX_SAFE_INTEGER)
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes('a watermark of 0'))).toHaveLength(1)
+      await settle(500)
+      expect(results).toEqual([])
+      session.detach()
+    } finally { warn.mockRestore() }
+  })
+
+  it('M2: a window with two turn ends: the first says its card lines only (no result event), the last is live, each once', async () => {
+    const sid = 'jr-lead-two-ends'
+    const ends = writeLines(sid, 6141, [
+      running(), init(sid), user('ROUND one'), result(sid, 'echo: ROUND one'), idle(),
+      running(), init(sid), user('ROUND two'), result(sid, 'echo: ROUND two'), idle(),
+      running(), init(sid), user('ROUND three'), result(sid, 'echo: ROUND three'), idle(),
+    ])
+    const results = resultsOf(sid)
+    const earlier: Array<{ result: unknown; withheld: unknown; late: unknown }> = []
+    bus.subscribe(`judged-replay-earlier-${sid}`, (e) => {
+      const d = e.data as { sessionId?: string; source?: string; result?: unknown; withheld?: unknown }
+      if (e.name === EventNames.SESSION_TURN_SETTLED && d.sessionId === sid) earlier.push({ result: d.source === 'earlier-result' ? d.result : `other:${d.source}`, withheld: d.withheld, late: e.late })
+    }, { global: true })
+    const session = await attach(sid, 6141, ends[4]!, 'IN_PROGRESS', 'leader')
+    expect(lastAttach(sid)).toBe(ends[4])
+    await vi.waitFor(() => expect(results).toEqual(['echo: ROUND three']), { timeout: 5_000 })
+    await settle(300)
+    expect(results, 'only the window\'s last end is a result event').toEqual(['echo: ROUND three'])
+    expect(earlier, 'the earlier end: its card lines only, once, as a turn end (not late)').toEqual([{ result: 'echo: ROUND two', withheld: true, late: undefined }])
+    session.detach()
+  })
+
+  it('M3: a caught-up AskUserQuestion call writes nothing into the live CLI; the same call live still does', async () => {
+    await updateConfig({ session: { permission_prompt: false } } as never)
+    const sid = 'jr-lead-ask'
+    const ends = writeLines(sid, 6142, [running(), user('ROUND one'), result(sid, 'echo: ROUND one'), idle(), running(), user('ROUND ask'), askUser('toolu_ask_old')])
+    const sends = () => daemon.getCommandHistoryFor('send').filter((c) => c.payload.sid === sid)
+    const session = await attach(sid, 6142, ends[3]!, 'IN_PROGRESS', 'leader')
+    expect(lastAttach(sid)).toBe(ends[3])
+    const tools = eventsOf(sid, EventNames.SESSION_TOOL_USE)
+    fs.appendFileSync(path.join(streams, `${sid}.jsonl`), toolUse('toolu_live_probe') + '\n')
+    await vi.waitFor(() => expect(tools.length).toBeGreaterThan(0), { timeout: 5_000 })
+    await settle(300)
+    expect(sends(), 'a line read again writes nothing into the CLI').toEqual([])
+    // The control: the same call as a live line is answered with the correction.
+    fs.appendFileSync(path.join(streams, `${sid}.jsonl`), askUser('toolu_ask_live') + '\n')
+    await vi.waitFor(() => expect(sends().length).toBe(1), { timeout: 5_000 })
+    session.detach()
+    await updateConfig({ session: { permission_prompt: true } } as never)
+  })
+
+  it('S1: what a subscriber starts after a caught-up result (now, or after an await) is live and unmarked', async () => {
+    const sid = 'jr-lead-follow-on'
+    const ends = writeLines(sid, 6143, [running(), user('ROUND one'), result(sid, 'echo: ROUND one'), idle(), running(), user('ROUND two'), result(sid, 'echo: ROUND two'), idle()])
+    const marks: Array<[string, boolean | undefined, boolean | undefined]> = []
+    bus.subscribe(`judged-replay-follow-on-${sid}`, (e) => {
+      const d = e.data as { sessionId?: string }
+      if (d.sessionId !== sid) return
+      if (e.name === EventNames.SESSION_RESULT && e.caughtUp) {
+        // As the runner's subscriber does after a result: processNext delivers a queued line.
+        bus.emit(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: sid, count: 1, messageIds: ['qm-follow-on'] }, ['main-ai'], { source: 'test' })
+        void Promise.resolve().then(() => bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: sid, process_status: 'running' } as never, ['main-ai'], { source: 'test' }))
+      }
+      if (e.name === EventNames.SESSION_MESSAGES_DELIVERED || e.name === EventNames.SESSION_STATUS_CHANGED) marks.push([e.name, e.caughtUp, e.late])
+    }, { global: true })
+    const session = await attach(sid, 6143, ends[3]!, 'IN_PROGRESS', 'leader')
+    await vi.waitFor(() => expect(marks.filter((m) => m[0] === EventNames.SESSION_MESSAGES_DELIVERED)).toHaveLength(1), { timeout: 5_000 })
+    await vi.waitFor(() => expect(marks.some((m) => m[0] === EventNames.SESSION_STATUS_CHANGED && m[1] === undefined && m[2] === undefined)).toBe(true), { timeout: 5_000 })
+    expect(marks.filter((m) => m[0] === EventNames.SESSION_MESSAGES_DELIVERED)).toEqual([[EventNames.SESSION_MESSAGES_DELIVERED, undefined, undefined]])
+    session.detach()
+  })
+})
+
 /**
  * 2026-11-25: a result withheld for background work held the told line at its start while the turn's
  * tool calls went on; after a daemon update the attach read them all again from there and the leader

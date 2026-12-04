@@ -286,6 +286,9 @@ export interface SessionResultEvent {
   compactionStopped?: boolean;
   /** The runner saw its process die and reports that as the turn's end (no result line came). */
   processDied?: boolean;
+  /** A withheld turn drained with the very words its withheld result already said (withheld-result,
+   *  before a restart too): its words are heard, never read again (session-hooks/derive/session.ts). */
+  wordsSaid?: true;
   /** CLI's cumulative cost for the current process (running total, restarts at 0
    *  on each --resume). For DISPLAY only — do NOT bill this; it would re-charge the
    *  whole running total every turn (the 13× session-cost inflation bug). */

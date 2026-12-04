@@ -5,7 +5,7 @@
  * on these reads before their lines were written.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { readAttachEvidence, EVIDENCE_TIMEOUT, type AttachEvidenceDeps, type StreamEvidence } from '../../src/providers/attach-evidence.js'
+import { readAttachEvidence, createReadOnBudget, judgedReplayFloor, EVIDENCE_TIMEOUT, type AttachEvidenceDeps, type StreamEvidence } from '../../src/providers/attach-evidence.js'
 
 const record = { claudeSessionId: 'sid-1', host: 'devbox', cwd: '/w', consumedOffset: 42 }
 const fold = { fold: { turnEnded: true }, fileSize: 10 } as unknown as StreamEvidence
@@ -126,5 +126,30 @@ describe('readAttachEvidence', () => {
     const readCostState = vi.fn(async () => null)
     await readAttachEvidence({ ...record, host: undefined }, { needCost: true, budgetMs: 1000 }, deps({ readCostState }))
     expect(readCostState).toHaveBeenCalledWith('__local__', 'sid-1', '/w')
+  })
+})
+
+describe('a leader\'s read-on: its floor and the boot\'s budget (review round 1)', () => {
+  const evidence = (fileSize: number, lastEnd: number | null, turnEnded = true) => ({ fileSize, fold: { lastResult: lastEnd === null ? null : { isError: false, endOffset: lastEnd }, turnEnded } }) as unknown as StreamEvidence
+  it('a watermark of 0 is no floor, and says why', () => {
+    const skipped = vi.fn()
+    expect(judgedReplayFloor(false, 0, evidence(900, 800), undefined, null, false, { maxSpan: 8_000_000, skipped })).toBeNull()
+    expect(skipped).toHaveBeenCalledWith('zero-watermark', 900)
+    expect(judgedReplayFloor(false, 100, evidence(900, 800), undefined, null, false, { maxSpan: 8_000_000, skipped })).toEqual({ floor: 100, from: 'judged', atTurnEnd: true })
+  })
+  it('the budget refuses a read-on past the open ones or past the bytes, and takes the bytes of one it admits', () => {
+    const admit = vi.fn(() => false)
+    expect(judgedReplayFloor(false, 100, evidence(900, 800), undefined, null, false, { maxSpan: 8_000_000, admit })).toBeNull()
+    expect(admit).toHaveBeenCalledWith(800)
+    const b = createReadOnBudget(2, 1000)
+    expect(b.admit(400)).toBeNull()
+    b.started()
+    expect(b.admit(400)).toBeNull()
+    b.started()
+    expect(b.admit(10), 'two read now').toBe('open')
+    b.ended()
+    expect(b.admit(300), 'the bytes of this process are spent').toBe('bytes')
+    expect(b.admit(200)).toBeNull()
+    expect(b.bytes).toBe(1000)
   })
 })

@@ -45,6 +45,7 @@ import { log } from '../logging/index.js';
 import { createGitStatus, type GitRepoStatus } from '../providers/git-diff-core.js';
 import { memoryPressureShedding } from './memory-pressure.js';
 import { needCapability } from '../providers/daemon-capability-need.js'
+import { drawnBefore } from './sessions/caught-up.js'
 
 export type { GitRepoStatus } from '../providers/git-diff-core.js';
 
@@ -607,8 +608,9 @@ export function startSessionGitStatus(): () => void {
   if (started) return () => {};
   started = true;
   bus.subscribe('session-git-status', (event) => {
-    const data = event.data as { sessionId?: unknown; replayed?: unknown } | undefined;
-    if (!data || typeof data.sessionId !== 'string' || data.replayed === true) return;
+    const data = event.data as { sessionId?: unknown } | undefined;
+    // A line read again (a replay, a read-on after a restart) is no activity now.
+    if (!data || typeof data.sessionId !== 'string' || drawnBefore(event)) return;
     if (isWatched(data.sessionId)) stamp(activeAt, data.sessionId, deps.now());
     noteSessionActivity(data.sessionId);
   }, { global: true, interest: [EventNames.SESSION_TOOL_RESULT, EventNames.SESSION_RESULT] });

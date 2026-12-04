@@ -13,7 +13,7 @@
  *     caught-up.ts), a turn's end (its first reading here), the session's state now, or never emitted
  *     while a line is handled. A new emit fails until it is classed.
  *  4. Each reader that draws a session's stream, or adds its words to an answer, skips what is drawn
- *     already (caughtUpUndrawn, or the caughtUp mark itself).
+ *     already: one predicate, core/sessions/caught-up.ts drawnBefore.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -51,6 +51,17 @@ describe('one floor function for every runner that judges a stream here', () => 
     const at = SESSION.indexOf('judgedReplayFloor(ownJudged')
     expect(at).toBeGreaterThan(start)
     expect(at).toBeLessThan(Math.min(...ends))
+  })
+
+  it('every attach to a stream in src/providers is one of the known ones (a new one, from any offset, fails here)', () => {
+    // Every `.attach({` (a transport's or a link's attach) and every native `send('attach'`, in every
+    // provider file: a new one must take its start from the floor function or a cursor (review S3).
+    const found: Record<string, number> = {}
+    for (const f of FILES.filter((x) => x.rel.startsWith('src/providers/'))) {
+      const n = count(f.text, /\.attach\(\{/) + count(f.text, /\bsend\(\s*['"`]attach['"`]/)
+      if (n > 0) found[f.rel] = n
+    }
+    expect(found).toEqual({ 'src/providers/claude-code-session.ts': 1, 'src/providers/remote-session-manager.ts': 5 })
   })
 
   it('the runner has one transport attach, and it sends the judged floor when there is one', () => {
@@ -104,6 +115,7 @@ const STATE_NOW: Record<string, string> = {
   [EventNames.SESSION_PERMISSION_REQUEST]: 'a control_request read again is skipped (the attach names one still open); the rest re-emit the live open one',
   [EventNames.SESSION_PERMISSION_RESOLVED]: 'an answer the user or a rule gave now',
   [EventNames.SESSION_MESSAGES_DELIVERED]: 'once per row (takeUntold); the started marks are gated by the history-line check',
+  [EventNames.SESSION_USER_LINE]: 'never for a line drawn before: the started mark that emits it checks the history line',
 }
 const NOT_IN_LINES: Record<string, string> = {
   [EventNames.SESSION_SEND]: 'a send', [EventNames.SESSION_MESSAGE_QUEUED]: 'a send', [EventNames.SESSION_QUEUED_CANCELLED]: 'a cancel',
@@ -124,17 +136,30 @@ describe('each event the runner emits is classed for a line read again', () => {
 
 /** A reader that does not draw a session's stream or add its words to an answer, and why. */
 const NOT_A_DRAWING_READER: Record<string, string> = {
-  'src/providers/claude-code-session.ts': 'the emitter; its runner\'s own subscriber reads results and sends',
   'src/core/session-channel/stand-down-held.ts': 'a host\'s held flows: a catch-up opens only on a leader',
+  'src/core/sessions/missing-walnut-tool.ts': 'acts on a live tool result only, by `late` (every event of a line read on but a turn end is late) and `replayed`',
 }
 
+/** An event name of the undrawn set, by its constant or its string. */
+const UNDRAWN_NAMES = [...CAUGHT_UP_UNDRAWN].flatMap((name) => {
+  const key = Object.entries(EventNames).find(([, v]) => v === name)?.[0]
+  return [`'${name}'`, ...(key ? [`EventNames.${key}`] : [])]
+})
+
 describe('every reader that draws a session\'s stream skips what is drawn already', () => {
-  it('each subscriber of a session\'s words checks the caught-up mark', () => {
+  it('each subscriber of a kind a chat draws asks drawnBefore', () => {
+    // Classed by any event of the undrawn set it names (a reader of tool calls alone included: review S3).
+    // A name it emits is not one it reads: emit calls are left out first.
+    const read = (text: string) => code(text).replace(/\.emit\(\s*(?:EventNames\.[A-Z_]+|'[a-z:-]+')/g, '.emit(')
     const readers = FILES.filter((f) => /\.subscribe\(/.test(code(f.text))
-      && /EventNames\.SESSION_TEXT_DELTA|'session:text-delta'|emitSessionEventSse\(/.test(code(f.text)))
+      && (UNDRAWN_NAMES.some((n) => read(f.text).includes(n)) || /emitSessionEventSse\(/.test(code(f.text))))
     expect(readers.length).toBeGreaterThanOrEqual(6)
-    const missing = readers.filter((f) => !(f.rel in NOT_A_DRAWING_READER) && !/\bcaughtUpUndrawn\(|\.caughtUp\b/.test(code(f.text))).map((f) => f.rel)
-    expect(missing, 'skip a caught-up line (caught-up.ts caughtUpUndrawn)').toEqual([])
+    const missing = readers.filter((f) => !(f.rel in NOT_A_DRAWING_READER) && !/\bdrawnBefore\(/.test(code(f.text))).map((f) => f.rel)
+    expect(missing, 'skip a line drawn before (core/sessions/caught-up.ts drawnBefore)').toEqual([])
     for (const rel of Object.keys(NOT_A_DRAWING_READER)) expect(readers.some((f) => f.rel === rel), `${rel} is listed but reads no words any more`).toBe(true)
+    // One predicate: no reader checks the marks by hand beside it.
+    const byHand = FILES.filter((f) => f.rel !== 'src/core/sessions/caught-up.ts' && f.rel !== 'src/core/event-bus.ts' && f.rel !== 'src/providers/claude-code-session.ts'
+      && /\bevent\.caughtUp\b|\bcaughtUpUndrawn\(/.test(code(f.text))).map((f) => f.rel)
+    expect(byHand).toEqual([])
   })
 })

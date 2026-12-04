@@ -378,7 +378,10 @@ export function deriveSessionHookPoints(
 
       const replies = takeReplies(state);
       // The same words an earlier end of this turn was read with: this is that end heard again.
-      const seen = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result', endGen(data), replies.length > 0);
+      const heard = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result', endGen(data), replies.length > 0);
+      // The runner knows its withheld result said these words (its said line survives a restart, the
+      // memory above does not): heard (review M1, 2026-12-04).
+      const seen: { heard?: true; again?: true } = !endedOnError && !isError && data.wordsSaid === true ? { heard: true } : heard;
       if (isError) {
         results.push({
           hookPoint: 'onTurnError',
