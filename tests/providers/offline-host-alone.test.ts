@@ -117,6 +117,17 @@ describe('deliverHuman', () => {
     for (const r of recs) { expect('words' in r).toBe(false); expect('threadId' in r).toBe(false) }
   })
 
+  it('keeps a person\'s words on at most maxKeptWords pending records; past it the record stays, its words do not', async () => {
+    const logs: string[] = []
+    const h = harness({ maxKeptWords: 2, log: (_l, msg) => { logs.push(String(msg)) } })
+    for (const n of [1, 2, 3]) await h.host.deliverHuman(HOME, LIVE, `row ${n} of the beans`, `qm-alone-bd${n}`, { person: true })
+    const recs = h.host.drain(HOME).records
+    expect(recs.map((r) => r.kind)).toEqual(['delivery', 'delivery', 'delivery'])
+    expect(recs.map((r) => (r as { words?: string }).words)).toEqual(['row 1 of the beans', 'row 2 of the beans', undefined])
+    expect(logs.filter((m) => /bound is reached/.test(m))).toHaveLength(1)
+    expect(h.delivered.map((d) => d.text)).toHaveLength(3)
+  })
+
   it('gives a message id of another shape a fresh one', async () => {
     const h = harness()
     const r = await h.host.deliverHuman(HOME, LIVE, 'hi', 'not an id')

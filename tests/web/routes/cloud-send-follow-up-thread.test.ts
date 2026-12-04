@@ -65,6 +65,7 @@ import { enqueueSessionSend, flushSendQueue, listBankedSends, readSendOutcome } 
 import { markDirectIntent } from '../../../src/core/send-outcomes.js'
 import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalRecords } from '../../../src/core/companion-journal.js'
 import { APPLIED_V2_KINDS } from '../../../src/core/offline-merge/apply-v2.js'
+import { SESSION_SEND_DIRECT_MAX, _setSentWithoutLeaderMaxForTesting } from '../../../src/core/sessions/sent-without-leader.js'
 
 const THREAD = 'th-0a1b2c3d4e5f'
 
@@ -235,6 +236,22 @@ describe('a send delivered without the leader is journaled for its Threads', () 
     bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
     expect((await post({ text: 'his own words', messageId: 'qm-mobile-fut000000032' })).status).toBe(202)
     expect((await listBankedSends())[0]).toMatchObject({ person: true })
+  })
+
+  it('its own bound: past SESSION_SEND_DIRECT_MAX waiting records a send is delivered and not saved, so other kinds keep their room', async () => {
+    _setSentWithoutLeaderMaxForTesting(2)
+    try {
+      hostWithoutLeader()
+      for (const n of [1, 2, 3]) expect((await post({ text: `bed ${n}`, messageId: `qm-mobile-fut00000004${n}` })).status).toBe(202)
+      expect(directSends()).toEqual(['bed 1', 'bed 2', 'bed 3'])
+      expect(journaled().map((r) => r.text)).toEqual(['bed 1', 'bed 2'])
+      // A retry of one already saved is still that record.
+      expect((await post({ text: 'bed 2', messageId: 'qm-mobile-fut000000042' })).status).toBe(202)
+      expect(journaled()).toHaveLength(2)
+    } finally {
+      _setSentWithoutLeaderMaxForTesting(null)
+    }
+    expect(SESSION_SEND_DIRECT_MAX).toBe(200)
   })
 
   it('a direct delivery whose answer was lost is never journaled', async () => {

@@ -20,6 +20,7 @@
  */
 
 import type { RetiredLead } from './org/retired-lead.js';
+import { withoutChatWords } from './offline-merge/words-at-rest.js';
 import { thisMachine } from './own-machine.js';
 import { WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
@@ -587,7 +588,8 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
       if (!attached) return false;
     }
     const ending = NOT_TAKEN.has(kind) ? refusedRunWords(record, host) : '';
-    const entry = { kind, seq: record.seq, ...(opId ? { opId } : {}), recordKind: record.kind, ...(taskId ? { taskId } : {}), reason: reason + ending, record, ...(actor ? { actor } : {}), ...attached };
+    // A chat message's words stay out of the log (words-at-rest.ts): its length is kept.
+    const entry = { kind, seq: record.seq, ...(opId ? { opId } : {}), recordKind: record.kind, ...(taskId ? { taskId } : {}), reason: reason + ending, record: withoutChatWords(record), ...(actor ? { actor } : {}), ...attached };
     let written: boolean;
     try {
       batch.conflicts.addDurable([entry]);

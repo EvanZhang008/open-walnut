@@ -186,7 +186,8 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard/)
     expect(read('src/providers/follower-entry-core.ts')).toMatch(/deliverHuman\(home, t\.sid, cmd\.text, cmd\.messageId, \{ threadId: cmd\.threadId, person: cmd\.person \}\)/)
     // Only a person's send keeps its words there.
-    expect(human.slice(0, 2000)).toMatch(/const heard = sender\.person === true \? \{ words: body/)
+    expect(human.slice(0, 3000)).toMatch(/const keep = sender\.person === true && kept < MAX_KEPT_WORDS/)
+    expect(human.slice(0, 3000)).toMatch(/const heard = keep \? \{ words: body/)
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toMatch(/case 'delivery': \{[\s\S]{0,300}fileHostDelivery\(/)
     expect(handover).toMatch(/case 'resume': \{[\s\S]{0,300}fileHostDelivery\(/)

@@ -15,13 +15,25 @@
  * drains the kind; an older one gets no record, and the words stay unfiled as before.
  *
  * The record holds the person's words: it lives in the companion's journal (`cache/journal/`, the
- * private data home, never git) until the leader's ack removes it. Log rows name ids and lengths only.
+ * private data home, never git). The leader's ack marks it dead, and the journal's compaction
+ * (offline-journal-core.ts maybeCompact: once dead lines are half the file or 4 MB) removes its
+ * line. After a leader downgrade (one that does not drain the kind) records already written wait,
+ * with their words, until a leader that drains it returns; nothing new is written meanwhile.
+ * Bounded on its own: at most SESSION_SEND_DIRECT_MAX of them wait, so a long absence full of sends
+ * never takes the journal's shared room (COMPANION_JOURNAL_MAX_RECORDS) from the other kinds; past
+ * it a send is delivered as before and not saved (one log row). Log rows name ids and lengths only.
  */
 import { createHash } from 'node:crypto'
 import { log } from '../../logging/index.js'
-import { appendForMac, tellMacJournalDue } from '../companion-journal.js'
+import { appendForMac, companionJournalRecords, tellMacJournalDue } from '../companion-journal.js'
 
 export const SESSION_SEND_DIRECT = 'session-send-direct'
+
+/** Waiting `session-send-direct` records at most: a fifth of the journal's 1000 (COMPANION_JOURNAL_MAX_RECORDS). */
+export const SESSION_SEND_DIRECT_MAX = 200
+let maxWaiting = SESSION_SEND_DIRECT_MAX
+/** Tests only: a smaller bound (null: the default). */
+export function _setSentWithoutLeaderMaxForTesting(n: number | null): void { maxWaiting = n ?? SESSION_SEND_DIRECT_MAX }
 
 export interface SentWithoutLeader {
   sessionId: string
@@ -51,10 +63,16 @@ export async function noteSentWithoutLeader(s: SentWithoutLeader): Promise<void>
     return
   }
   try {
+    const opId = sentWithoutLeaderOpId(s.sessionId, s.messageId)
+    const waiting = companionJournalRecords().filter((r) => r.kind === SESSION_SEND_DIRECT)
+    if (waiting.length >= maxWaiting && !waiting.some((r) => r.opId === opId)) {
+      log.session.warn('companion journal: a send delivered without the leader is not saved for it (its bound is reached)', { ...ids, waiting: waiting.length, bound: maxWaiting })
+      return
+    }
     const r = appendForMac({
       kind: 'session-send-direct', sessionId: s.sessionId, messageId: s.messageId, text: s.text,
       ...(s.threadId ? { threadId: s.threadId } : {}), madeAt: s.madeAt, how: s.how, person: true,
-    }, { opId: sentWithoutLeaderOpId(s.sessionId, s.messageId), limit: true, coalesce: false })
+    }, { opId, limit: true, coalesce: false })
     if (!r) {
       log.session.info('companion journal: the leader does not take sends delivered without it; not filed', ids)
       return

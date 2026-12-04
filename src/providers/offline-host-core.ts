@@ -453,6 +453,8 @@ export interface OfflineHostDeps {
   drainsOf?: (home: string) => string[] | null
   /** Pending records per Walnut before a write is refused (default OFFLINE_MAX_RECORDS). */
   maxRecords?: number
+  /** Pending delivery and resume records per Walnut that keep a person's words (default 500, deliverHuman). */
+  maxKeptWords?: number
 }
 
 /** A message the leader routes to a session of this host (`leader.deliver`). */
@@ -553,6 +555,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   // OFFLINE_MAX_RECORDS (module scope, so the twins and the journal store share it): not
   // referenced here, the factory body is inlined as text.
   const MAX_RECORDS = deps.maxRecords ?? 10_000
+  /** A person's words kept on pending delivery and resume records, per Walnut: past it the record stays, its words do not. */
+  const MAX_KEPT_WORDS = deps.maxKeptWords ?? 500
   const MAX_ARGS_BYTES = 256 * 1024
   const WRITE_BUDGET = 30
   const WRITE_WINDOW_MS = 60_000
@@ -3756,8 +3760,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (!body) return fail('bad_request', 'text must be a non-empty string')
       // The person's words and his Follow up's thread ride the record: the server files them in its
       // Threads. Only a send its server judged his (`person`); an agent's is delivered and kept as before.
+      // Bounded: past MAX_KEPT_WORDS pending records with words, the message is delivered and
+      // journaled as before, without its words (one log row), so a long absence never fills the journal.
       const thread = sender.threadId
-      const heard = sender.person === true ? { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread } : {}) } : {}
+      const kept = sender.person === true ? recordsOf(home).filter((r) => (r.kind === 'delivery' || r.kind === 'resume') && typeof (r as { words?: unknown }).words === 'string').length : 0
+      const keep = sender.person === true && kept < MAX_KEPT_WORDS
+      if (sender.person === true && !keep) deps.log('warn', 'offline host: a person\'s message is delivered without its words kept for the server\'s Threads (the bound is reached)', { home, sid, kept, bound: MAX_KEPT_WORDS })
+      const heard = keep ? { words: body, ...(typeof thread === 'string' && /^th-[a-f0-9]{6,32}$/.test(thread) ? { threadId: thread } : {}) } : {}
       // An ACP session is never resumed here as a CLI: the server's ACP worker delivers it.
       if (sessionOf(home, sid)?.acp) return fail('not_running', 'this session runs on an ACP engine; the Walnut server delivers it when it is back')
       if (!liveHere(home, sid)) {

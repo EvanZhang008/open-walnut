@@ -24,6 +24,7 @@
  * (vi.resetModules + doMock) over one temp home, as drain-companion-inbox-reply.test.ts.
  */
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { Server } from 'node:http'
@@ -359,6 +360,19 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
       expect(directRecords()).toEqual([])
     }, { timeout: 10_000, interval: 20 })
     expect(JSON.stringify(await leadThreads())).toBe(before)
+    // Given up into the conflict log with the record attached: without his words (words-at-rest.ts).
+    const journalDir = companion.journal.companionJournalDir()
+    const holding: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (p.startsWith(journalDir)) continue
+        if (e.isDirectory()) walk(p)
+        else if (fs.readFileSync(p).includes('nobody holds this')) holding.push(path.relative(HOME, p))
+      }
+    }
+    walk(HOME)
+    expect(holding, 'no file but the companion\'s journal holds his words').toEqual([])
   })
 
   it('an older Mac (its drain does not name the kind) gets no record', async () => {
