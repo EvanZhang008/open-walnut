@@ -39,8 +39,10 @@
 #   logs/          one log per deploy   runner.log    the runner's own lines
 #   busy, moving   why next-at waits (a busy Mac, a move production runs)
 #   disk           why a deploy waits for room on the data disk (with next-at: until when)
+#   holding        what the running deploy's built server waits on before it stops production
+#                  (the gap, a move, the Mac asleep): "<since> <pid> <reason>"; dq_hold_note reads it
 # Ratchet: tests/scripts/deploy-queue.test.ts. Needs SERVE_ROOT, JS_RUN and DQ_SCRIPT (the runner;
-# dev-prod.sh sources it for dq_hold_moves only).
+# dev-prod.sh sources it for its holds before the stop: dq_hold_gap, dq_hold_moves, dq_hold_set).
 
 # 1200 since 2026-11-26 (300 from 2026-11-23, 600 before). The 5-minute gap made every land its own
 # restart: 104 restarts in a day (42 to 69 a day before it), and each one, short as its stop is
@@ -196,14 +198,15 @@ dq_hold_moves() {
   [[ -n "$moving" ]] || return 0
   start="$(date +%s)"
   dq_log "production runs a move ($moving): stopping it waits for the move to end, until $(dq_clock "$(( start + DQ_MOVE_HOLD ))") at the latest"
+  dq_hold_set "for a move production runs ($moving) to end, until $(dq_utc "$(( start + DQ_MOVE_HOLD ))") at the latest"
   while :; do
     sleep "$poll"
     moving="$(dq_moving)"
-    if [[ -z "$moving" ]]; then dq_log "the move ended: production stops now"; return 0; fi
+    if [[ -z "$moving" ]]; then dq_log "the move ended: production stops now"; dq_hold_clear; return 0; fi
     now="$(date +%s)"
     if (( now - start >= DQ_MOVE_HOLD )); then
       dq_log "the move ($moving) still runs at the end of its ${DQ_MOVE_HOLD}s hold: production stops, and the move runs again after the restart"
-      return 0
+      dq_hold_clear; return 0
     fi
   done
 }
@@ -220,11 +223,46 @@ dq_hold_gap() {
   now="$(date +%s)"
   (( at > now && at - now <= DQ_GAP )) || return 0
   dq_log "the build is ready: production stops at $(dq_clock "$at"), once the gap since the last restart is over (at most one restart per $(( DQ_GAP / 60 )) min)"
+  dq_hold_set "for the gap since the last restart to end at $(dq_utc "$at") (at most one restart per $(( DQ_GAP / 60 )) min)"
   # Never longer than a gap by this shell's own clock, whatever the wall clock does meanwhile.
   while (( now < at && SECONDS - start < DQ_GAP )); do
     sleep $(( at - now < poll ? at - now : poll ))
     now="$(date +%s)"
   done
+  dq_hold_clear
+}
+
+# ── What a started deploy waits on, where its readers look (2026-12-04) ──────
+# Once the runner logs "deploying <commit>", a wait inside dev-prod.sh (the gap above, a move, the
+# Mac asleep: wait_for_full_wake) was written only to that deploy's own log, so runner.log and
+# every caller's line said "deploying" for as long as it lasted. 2026-12-04: the Mac slept with its
+# lid closed from 02:57Z to 05:09Z, the deploy of 8f2d04cecc waited for it to wake as it must (a
+# restart in a dark wake left :3456 dark on 11-21), and two agents read the queue as stalled. Each
+# such wait calls dq_hold_set before it waits and dq_hold_clear when it goes on: the reason goes to
+# runner.log and to $(dq_dir)/holding ("<since> <pid> <reason>"), which dq_hold_note reads for a
+# caller (dq_request) and for `walnut-cloud live`. Guard: tests/scripts/deploy-hold-note.test.ts.
+dq_utc() { date -u -r "$1" '+%H:%MZ' 2>/dev/null || date -u -d "@$1" '+%H:%MZ' 2>/dev/null || printf '%s' "$1"; }
+dq_hold_set() {
+  local q; q="$(dq_dir)"
+  mkdir -p "$q" 2>/dev/null || return 0
+  { printf '%s %s %s\n' "$(date +%s)" "$$" "$1" > "$q/holding.$$" && mv -f "$q/holding.$$" "$q/holding"; } 2>/dev/null || true
+  dq_log "the deploy's build is ready; it waits $1" >> "$q/runner.log" 2>/dev/null || true
+}
+dq_hold_clear() {
+  local q; q="$(dq_dir)"
+  [[ -f "$q/holding" ]] || return 0
+  rm -f "$q/holding"
+  dq_log "the deploy goes on" >> "$q/runner.log" 2>/dev/null || true
+}
+# "waits <reason> (since HH:MMZ)" while a live deploy waits ($1 = the queue dir); nothing otherwise
+# (no wait, or the deploy that wrote it has ended).
+dq_hold_note() {
+  local q="${1:-$(dq_dir)}" since pid why
+  [[ -f "$q/holding" ]] || return 0
+  read -r since pid why < "$q/holding" 2>/dev/null || return 0
+  [[ "$since" =~ ^[0-9]+$ && "$pid" =~ ^[0-9]+$ ]] || return 0
+  kill -0 "$pid" 2>/dev/null || return 0
+  printf 'waits %s (since %s)' "$why" "$(dq_utc "$since")"
 }
 
 # The deploy ceiling: the commit `git config walnut.deployCeiling` names in SERVE_ROOT; nothing
@@ -421,7 +459,7 @@ dq_lock() {
 dq_unlock() {
   local q="$1"
   [[ "$(cat "$q/runner.lock/pid" 2>/dev/null || true)" == "$$" ]] || return 0
-  rm -f "$q/current" "$q/next-at" "$q/disk" "$q/runner.lock/pid"
+  rm -f "$q/current" "$q/next-at" "$q/disk" "$q/holding" "$q/runner.lock/pid"
   rmdir "$q/runner.lock" 2>/dev/null || true
 }
 
@@ -600,7 +638,7 @@ dq_runner() {
     before="$built"
     code=0
     WALNUT_DEPLOY_RUNNER=1 WALNUT_DEPLOY_WEB="$web" bash "$DQ_SCRIPT" "$target" > "$log" 2>&1 < /dev/null || code=$?
-    rm -f "$q/current" "$q/stop-at"
+    rm -f "$q/current" "$q/stop-at" "$q/holding"
     if (( code == 75 )); then
       # The web app could not be swapped (deploy-web.sh says why): this target restarts, after the gap.
       dq_log "the web app of ${target:0:12} could not be swapped under the running server ($(grep -m1 '^Web swap refused' "$log" 2>/dev/null || echo 'see its log')); it deploys with a restart, after the gap"
@@ -676,7 +714,7 @@ dq_answer() {
 # 1 its deploy failed or was refused, 3 still waiting at the cap (the runner goes on), 4 held
 # past the deploy ceiling (walnut.deployCeiling).
 dq_request() {
-  local sha="$1" q id served served_sha said="" line now deadline target log next rc knobs disk
+  local sha="$1" q id served served_sha said="" line now deadline target log next rc knobs disk hold
   q="$(dq_dir)"
   mkdir -p "$q/requests" "$q/results" "$q/logs"
   knobs="$(dq_caller_knobs | tr '\n' ' ')"
@@ -715,6 +753,8 @@ dq_request() {
       else
         line="Deploying ${target:0:12}; your commit ${sha:0:12} goes with the next one."
       fi
+      hold="$(dq_hold_note "$q")"
+      [[ -z "$hold" ]] || line="$line Its build is ready and $hold; production keeps serving meanwhile."
     elif [[ -f "$q/next-at" && -f "$q/moving" ]]; then
       next="$(dq_num "$q/next-at")"
       line="Deploy queued: production runs a move ($(cat "$q/moving" 2>/dev/null)); the next deploy goes once it ends, at $(dq_clock "$next") at the latest, with the newest commit then, which includes ${sha:0:12}."
@@ -731,7 +771,8 @@ dq_request() {
     if [[ -n "$line" && "$line" != "$said" ]]; then echo "$line"; said="$line"; fi
     now="$(date +%s)"
     if (( now >= deadline )); then
-      echo "Still waiting after ${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD ))}s; the queue goes on without this call (state $q). Run the deploy again to wait for it." >&2
+      hold="$(dq_hold_note "$q")"
+      echo "Still waiting after ${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD ))}s${hold:+: the deploy $hold}; the queue goes on without this call (state $q). Run the deploy again to wait for it." >&2
       return 3
     fi
     sleep 3

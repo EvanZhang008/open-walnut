@@ -1468,13 +1468,16 @@ wait_for_full_wake() {
   local max="${WALNUT_DEVPROD_WAKE_WAIT_SECS:-43200}" start=$SECONDS
   full_wake && return 0
   echo "The Mac is asleep (a dark wake): the running server keeps serving until it is awake." >&2
+  dq_hold_set "for the Mac to wake fully: it is asleep (lid closed or idle), waking only for seconds at a time (dark wakes), and production restarts only in a full wake; the running server keeps serving"
   until full_wake; do
     if (( SECONDS - start >= max )); then
       echo "The Mac was not awake within ${max}s: this deploy ends here and the running server keeps serving." >&2
+      dq_hold_clear
       exit 1
     fi
     sleep "${WALNUT_DEVPROD_WAKE_POLL_SECS:-10}"
   done
+  dq_hold_clear
   echo "The Mac is awake: the deploy goes on." >&2
 }
 wait_for_full_wake

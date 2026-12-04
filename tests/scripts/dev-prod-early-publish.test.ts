@@ -107,6 +107,8 @@ describe('only an awake Mac stops its server', () => {
         // Each call answers the next state; the last one repeats.
         'pmset() { local n s; n=$(cat "$D/polls" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "$D/polls"; s=$(sed -n "${n}p" "$D/states"); [[ -n "$s" ]] || s=$(tail -n 1 "$D/states"); [[ "$s" == none ]] && return 1; echo "Current System Capabilities are: $s"; }',
         `WALNUT_DEVPROD_WAKE_POLL_SECS=0 ${extra}`,
+        // The queue library's hold note (tests/scripts/deploy-hold-note.test.ts covers it).
+        'dq_hold_set() { :; }', 'dq_hold_clear() { :; }',
         fn('full_wake'), fn('wait_for_full_wake'), 'wait_for_full_wake; echo STOPS >&2',
       ].join('\n')
       const r = spawnSync('bash', ['-c', body], { encoding: 'utf-8', timeout: 20_000 })
