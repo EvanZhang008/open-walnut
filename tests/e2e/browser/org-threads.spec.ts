@@ -23,7 +23,7 @@
  *     where it came from; his Follow up lands under it;
  *  5. five asks with three answers (two pairs answered at once), the last answer long, Markdown,
  *     with its tasks line: the card holds the summary and only the last answer (what it answers
- *     in one line, not yet known, folded with Expand on it, no raw markup, its task as a live
+ *     in one line, not yet known, whole, no raw markup, its task as a live
  *     pill), nothing of the two exchanges he wrote after; the Conversation toggle in the body
  *     shows all five with every answer; a real CJK title keeps one line per word.
  * The fixture is shared, so this file makes its own project and removes what it made.
@@ -327,11 +327,10 @@ test('a long Unicode request reads in full; an Acknowledge the server refuses pu
   await openThreads(page)
   const c = card(page, thread.id)
   await expect(c.getByTestId('org-thread-title')).toHaveText(`微信的 org 非常乱 ${STAMP}`)
-  // Not answered yet: nothing of it on the card but its title; the conversation holds it, folded to a few lines.
+  // Not answered yet: nothing of it on the card but its title; the conversation holds it, whole (no Show more: 2026-12-04).
   await expect(c).not.toContainText('Paragraph 1:')
   await c.getByTestId('org-thread-history').click()
-  await c.getByTestId('org-thread-words-more').click()
-  await expect(c.getByTestId('org-thread-words-more')).toContainText('Show less')
+  await expect(c.getByTestId('org-thread-words-more')).toHaveCount(0)
   await expect(c.getByTestId('org-thread-message')).toContainText('Paragraph 12:')
   // No horizontal overflow from the long words.
   const overflow = await page.getByTestId('org-threads').evaluate((el) => el.scrollWidth - el.clientWidth)
@@ -482,11 +481,11 @@ test('a long thread\'s card is its summary and the answer he has not seen; the c
   await expect(answer.locator('strong')).toHaveText('Where the small model runs')
   await expect(answer.getByTestId('msg-about').locator(`a[data-task-id="${work}"]`)).toContainText(`Small model task ${STAMP}`)
   await expect(c).not.toContainText('<walnut-')
+  // Whole, no box scrolling inside the card and no Show more (2026-12-04).
   const body = answer.getByTestId('org-thread-answer-body')
-  await expect(body).toHaveCSS('max-height', '240px')
-  await expect(body).toHaveCSS('overflow-y', 'auto')
-  await answer.getByTestId('org-thread-answer-body-more').click()
   await expect(body).toHaveCSS('max-height', 'none')
+  await expect(body).toHaveCSS('overflow-y', 'visible')
+  await expect(answer.getByTestId('org-thread-answer-body-more')).toHaveCount(0)
   await expect(body).toContainText('Background job 10')
   await shot(page, 'conversation')
   // The whole conversation, from the toggle in the card body: five messages, three answers, the first two known.
@@ -818,8 +817,8 @@ test('Snooze puts a thread aside in its Snoozed section until its time; it comes
   expect((await stored('th-00000000c002'))?.snoozed).toBeUndefined()
 })
 
-test('asks and structured bodies stay whole; plain long answers still expand without fading', async ({ page, request }) => {
-  // This real-density matrix operates 90 cards, each with repeated expand/collapse input.
+test('asks, structured bodies and plain long answers are whole on an open card, never faded', async ({ page, request }) => {
+  // This real-density matrix reads 90 cards.
   test.setTimeout(300_000)
   const project = `Threads readable ${STAMP} ${test.info().project.name}`
   await createTask(request, `Readable work ${STAMP}`, project)
@@ -861,30 +860,12 @@ test('asks and structured bodies stay whole; plain long answers still expand wit
     // Its news folds under the summary: one click shows it.
     await c.getByTestId('org-thread-unread-toggle').click()
     const body = c.getByTestId('org-thread-answer-body')
-    const plainFold = t.state !== 'needs' && / plain(?:-code)? /.test(t.title)
     await expect(body).toHaveCount(1)
     await expect(body).toHaveCSS('mask-image', 'none')
-    const toggle = c.getByTestId('org-thread-answer-body-more')
-    if (t.state !== 'needs' && !t.title.includes(' short ')) {
-      await expect(toggle).toContainText('Show more')
-      if (!plainFold) {
-        await expect(body).toHaveCSS('overflow-y', 'auto')
-        await expect(body).toHaveCSS('max-height', '240px')
-      }
-      const foldedHeight = await body.evaluate((e) => e.clientHeight)
-      await toggle.click()
-      await expect(body).toHaveCSS('display', 'block')
-      expect(await body.evaluate((e) => e.clientHeight)).toBeGreaterThan(foldedHeight)
-      expect(await body.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1)
-      await toggle.click()
-      await expect(toggle).toContainText('Show more')
-    } else {
-      await expect(toggle).toHaveCount(0)
-      if (!t.title.includes(' short ')) {
-        await expect(body).toHaveCSS('max-height', 'none')
-        expect(await body.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1)
-      }
-    }
+    // Whole on an open card, every kind of answer (2026-12-04: no fold, no box scrolling inside).
+    await expect(c.getByTestId('org-thread-answer-body-more')).toHaveCount(0)
+    await expect(body).toHaveCSS('max-height', 'none')
+    expect(await body.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(1)
   }
   await page.setViewportSize({ width: 1000, height: 900 })
   const needs = seeded.find((t) => t.title === 'needs code opener')!

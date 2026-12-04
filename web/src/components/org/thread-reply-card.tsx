@@ -7,28 +7,28 @@
  *                     when the thread has one of its own not older than the description (the folded
  *                     row, where the description is out of sight, falls back to its first sentence)
  *   You asked         his first message's start and date; a click opens the conversation there
- *   the description   the reply as markdown, in a box of about 12 lines that fades at its end with
- *                     "Show all (N more lines)"; opened, the same box at the same height scrolls
- *                     inside itself, with a thin scrollbar and its end fading while words remain
- *                     below, and "Show less" scrolls back to its top and cuts it again. The
- *                     buttons and the Follow up box under it never move. A short one shows whole.
+ *   the description   the reply as markdown, whole, at its natural height (2026-12-04, the user: no
+ *                     fold, the card shows everything by itself; the list scrolls as one). Only the
+ *                     card above a chat (CardTextFolds) keeps it in a box of about 12 lines that
+ *                     fades at its end with "Show all (N more lines)"; opened, the same box at the
+ *                     same height scrolls inside itself, and "Show less" cuts it again.
  *   the previous summary  what the card said before this reply: the result the reply replaced
  *                     while he had not seen it (the earlier note) and a stored description older than
  *                     the answer (thread-card-entries.ts `previous`), under ONE folded line of its own,
  *                     "Previous summary", closed by default, after the answer's footer: never between
  *                     an answer and its footer, never read as a second current reply (U3)
  *
- * Whether the description is open is read for one look, never kept (as every fold: TextFold.tsx):
- * a new description, or the card drawn again, starts cut.
+ * Above a chat, whether the description is open is read for one look, never kept (as every fold:
+ * TextFold.tsx): a new description, or the card drawn again, starts cut.
  */
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { AgentText } from '@/components/common/AgentText';
 import { FOLD_LABELS, useHiddenLines, useTextFold } from '@/components/common/TextFold';
 import { DisclosureButton } from '@/components/controls';
 import { hidePeek } from '@/utils/truncation-peek';
 import { clockTime, dayDate, fullTime, lineStart, pointInTime } from '@/utils/time';
 import type { AgentTextSource } from '@/utils/agent-text-source';
-import { CardWords } from './thread-card-text';
+import { CardTextFolds, CardWords } from './thread-card-text';
 import { earlierNote } from './thread-reply-card-model';
 import '@/styles/thread-reply-card.css';
 
@@ -48,8 +48,20 @@ export function ThreadYouAsked({ ask, now, onOpen }: { ask: { id: string; at: st
   );
 }
 
-/** The node's reply on the card, whole up to about 12 lines, the rest in the same box behind Show all. */
+/** The node's reply on the card, whole; above a chat (CardTextFolds) up to about 12 lines, the rest in the same box behind Show all. */
 export function ThreadReplyDescription({ text, source }: { text: string; source: AgentTextSource }) {
+  if (!useContext(CardTextFolds)) {
+    return (
+      <div className="org-thread-desc" data-testid="org-thread-desc">
+        <CardWords testId="org-thread-reply" data={{ 'data-is': 'reply' }}><AgentText text={text} compact pictures shortLinks {...source} /></CardWords>
+      </div>
+    );
+  }
+  return <FoldedDescription text={text} source={source} />;
+}
+
+/** The reply in its box of about 12 lines with Show all: the card above a chat only. */
+function FoldedDescription({ text, source }: { text: string; source: AgentTextSource }) {
   const fold = useTextFold({ slack: 2 });
   const lines = useHiddenLines(fold.ref, fold);
   const { setWhole } = fold;

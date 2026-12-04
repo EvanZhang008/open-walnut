@@ -18,11 +18,13 @@
 }
 .org-thread-asked:hover .org-thread-asked-words { color: var(--fg-secondary); }
 
-/* The description's box: the summary's own type, at most 12 of its lines. Cut, it fades at its end;
-   opened, the same box at the same height scrolls inside itself, so nothing under it moves. */
-.org-thread-desc {
+/* The description: the summary's own type, whole at its natural height (the list scrolls as one).
+   Above a chat only (the folding box, [data-text-fold]): at most 12 of its lines; cut, it fades at
+   its end; opened, the same box at the same height scrolls inside itself. */
+.org-thread-desc { font-size: var(--font-size-md); line-height: 1.5; min-width: 0; }
+.org-thread-desc[data-text-fold] {
   --desc-bar: 6px;
-  font-size: var(--font-size-md); line-height: 1.5; max-height: 18em; overflow: hidden; min-width: 0;
+  max-height: 18em; overflow: hidden;
   /* Cut, the room its scrollbar takes once opened: the words keep their width, so no line rewraps. */
   padding-right: var(--desc-bar); box-sizing: border-box;
 }

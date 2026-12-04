@@ -1,10 +1,14 @@
 /**
- * The words on a thread card (OrgThreads.tsx): its summary, whole (CardWords); the node's answer as
- * its chat shows it and his own words, each folded to a few lines with the rest one click away
+ * The words on a thread card (OrgThreads.tsx): its summary, the node's answer as its chat shows it
+ * and his own words, every one whole on an open card (2026-12-04, the user, of an answer cut behind
+ * "Show all" and a third message he could not scroll to: no fold, the card shows everything by
+ * itself). Only the card above a chat folds them (CardTextFolds, given by TopThread.tsx alone): one
+ * compact card by design, its long words a few lines with the rest one click away
  * (common/TextFold.tsx). A long path or address in any of them reads as a short name, the whole
- * one its tooltip (utils/short-link-labels.ts; tests/web/thread-card-words-guard.test.ts).
+ * one its tooltip (utils/short-link-labels.ts; tests/web/thread-card-words-guard.test.ts,
+ * tests/web/thread-card-whole-text.test.ts).
  */
-import { useCallback, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import { TextFold } from '@/components/common/TextFold';
 import { AgentText } from '@/components/common/AgentText';
@@ -24,8 +28,15 @@ function clock(at: string, now: number): string {
   return words.startsWith('today ') ? clockTime(at) : words;
 }
 
-/** Long words fold to a few lines, the toggle under them at the left (org-threads.css cuts them). */
+/**
+ * Whether a card's long words fold here: only in the card above a chat (TopThread.tsx), which is one
+ * compact card by design; every other place draws a card's words whole, at their natural height.
+ */
+export const CardTextFolds = createContext(false);
+
+/** Long words, whole; above a chat folded to a few lines, the toggle under them at the left (org-threads.css cuts them). */
 function Fold({ children, className, testId }: { children: ReactNode; className: string; testId: string }) {
+  if (!useContext(CardTextFolds)) return <div className={className} data-testid={testId}>{children}</div>;
   return <TextFold className={`org-thread-fold ${className}`} testId={testId} toggleClassName="org-thread-toggle">{children}</TextFold>;
 }
 
@@ -43,7 +54,7 @@ export function CardWords({ children, testId, className = '', data }: {
 }
 
 /**
- * The node's answer as its chat shows it, folded to a few lines with the rest one click away. A
+ * The node's answer as its chat shows it, whole (folded above a chat: Fold). A
  * path or a picture in it is its writer's (`source`): this block opens and loads from that machine
  * itself and keeps the click, so nothing around it opens the same link a second time.
  */

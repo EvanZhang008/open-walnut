@@ -7,10 +7,9 @@
  *     one older than the description) no grey line at all, since the description starts with it.
  *  2. You asked: his first message and its date (when no entry draws it, phase 2); a click opens the conversation at that message. A
  *     thread the node opened (no message of his) has none.
- *  3. The description: the reply as markdown (its table drawn), cut at about 12 lines with a fade and
- *     "Show all (N more lines)"; Show all keeps the same box at the same height, scrolling inside;
- *     Show less scrolls it back to its top and cuts it again; the buttons and the Follow up box
- *     never move. A short one shows whole, with no toggle.
+ *  3. The description: the reply as markdown (its table drawn), whole at its natural height, with no
+ *     fade, no Show all and nothing scrolling inside it (2026-12-04, the user: no fold, the card
+ *     shows everything by itself). A short one shows whole too.
  *  4. A thread with no reply after its answer: the answer is the description, whole, and is not
  *     listed again under "N new answers"; in the conversation it is one line, not the words again.
  *  5. Folded by its x: one row "subject · latest", the subject whole, the latest line giving way,
@@ -21,8 +20,8 @@
  *     the chat under it never moving when the box opens or closes.
  *  8. Dark: the open card and the folded rows, the grey line's contrast measured.
  *  9. The switch off, or on without the card lines and one matter it needs: none of it (the card as before).
- * 10. The earlier note (the result the reply replaced while he had not read it): under the box,
- *     outside it, once, in sight while the box is cut; opening the box moves nothing above it.
+ * 10. The earlier note (the result the reply replaced while he had not read it): under the
+ *     description, outside it, once, behind its own Previous summary line.
  *
  * The switches are pinned on the page only (page-flags.ts); the threads are written into the node's
  * file before its first read, so every field is the one under test.
@@ -136,7 +135,7 @@ async function openLead(page: Page): Promise<void> {
 
 const cardIn = (root: Locator | Page, id: string) => root.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
 
-test('the card with the reply as its description: two titles, You asked, the clamp, Show all and Show less', async ({ page }) => {
+test('the card with the reply as its description: two titles, You asked, the description whole', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
   await isolateUiPrefs(page)
@@ -165,25 +164,24 @@ test('the card with the reply as its description: two titles, You asked, the cla
   expect((await asked.boundingBox())!.y).toBeLessThan((await desc.boundingBox())!.y)
   await expect(cardIn(rail, T.opener).getByTestId('org-thread-asked')).toHaveCount(0)
 
-  // 3. The description: markdown (its table), cut at about 12 lines with a fade and Show all (N more lines).
+  // 3. The description: markdown (its table), whole at its natural height (2026-12-04, the user: no
+  // fold, the card shows everything by itself): no cut, no fade, no Show all, nothing scrolling inside.
   await expect(desc.locator('table')).toHaveCount(1)
-  const cut = await desc.evaluate((el) => {
+  const whole = await desc.evaluate((el) => {
     const s = getComputedStyle(el)
-    return { ch: el.clientHeight, sh: el.scrollHeight, line: Number.parseFloat(s.lineHeight), mask: s.maskImage || s.getPropertyValue('-webkit-mask-image'), cls: el.className }
+    return { ch: el.clientHeight, sh: el.scrollHeight, line: Number.parseFloat(s.lineHeight), mask: s.maskImage || s.getPropertyValue('-webkit-mask-image'), oy: s.overflowY, fold: el.hasAttribute('data-text-fold') }
   })
-  expect(cut.cls).toContain('is-folded')
-  expect(cut.mask).toContain('gradient')
-  expect(Math.round(cut.ch / cut.line)).toBeGreaterThanOrEqual(11)
-  expect(Math.round(cut.ch / cut.line)).toBeLessThanOrEqual(12)
-  expect(cut.sh).toBeGreaterThan(cut.ch + cut.line)
-  const more = card.getByTestId('org-thread-desc-more')
-  await expect(more).toHaveText(/^Show all \(\d+ more lines\)$/)
-  const n = Number(/\((\d+) more/.exec((await more.textContent()) ?? '')![1])
-  expect(n).toBe(Math.ceil((cut.sh - cut.ch) / cut.line))
+  expect(whole.fold).toBe(false)
+  expect(whole.mask).not.toContain('gradient')
+  expect(whole.oy).toBe('visible')
+  expect(whole.sh).toBeLessThanOrEqual(whole.ch + 1)
+  expect(Math.round(whole.ch / whole.line), 'longer than the old 12-line box').toBeGreaterThan(12)
+  await expect(card.getByTestId('org-thread-desc-more')).toHaveCount(0)
+  await expect(desc).toContainText('Background: the farm shop delivers on Thursdays')
   // The answer that is the description is not listed again.
   await expect(card.getByTestId('org-thread-unread-toggle')).toHaveCount(0)
   // The earlier note: under its own folded line after the answer (UI fixes U3), closed; opened, once,
-  // outside the box, in sight while the box is cut.
+  // outside the description, under it.
   await expect(card.getByTestId('org-thread-earlier')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-previous-toggle')).toHaveText('Previous summary')
   await card.getByTestId('org-thread-previous-toggle').click()
@@ -197,52 +195,8 @@ test('the card with the reply as its description: two titles, You asked, the cla
   await expect(note).toBeInViewport({ ratio: 1 })
   expect((await note.boundingBox())!.y).toBeGreaterThanOrEqual((await desc.boundingBox())!.y + (await desc.boundingBox())!.height)
   await card.scrollIntoViewIfNeeded()
-  await shot(card, 'open-clamped-earlier')
-  await more.scrollIntoViewIfNeeded()
-  const before = await actionsAt(card)
-  expect(before.box, 'the card has its Follow up box').not.toBeNull()
-  const placed = () => Promise.all([title, asked, desc, note].map(async (el) => Math.round((await el.boundingBox())!.y)))
-  const placedBefore = await placed()
-
-  // Show all: the same box at the same height, scrolling inside; nothing under it moves.
-  await more.click()
-  await expect(more).toHaveText('Show less')
-  const whole = await desc.evaluate((el) => ({ ch: el.clientHeight, oy: getComputedStyle(el).overflowY, cls: el.className, bar: el.offsetWidth - el.clientWidth, more: el.getAttribute('data-more') }))
-  expect(whole.cls).toContain('is-whole')
-  expect(whole.oy).toBe('scroll')
-  // A scrollbar in sight, and the end fading while words remain below.
-  expect(whole.bar).toBeGreaterThanOrEqual(6)
-  expect(whole.more).toBe('true')
-  expect(Math.abs(whole.ch - cut.ch)).toBeLessThanOrEqual(1)
-  expect(await actionsAt(card)).toEqual(before)
-  // Opening the box moves nothing: the head, You asked, the box and the note where they were.
-  expect(await placed()).toEqual(placedBefore)
-  const dBox = (await desc.boundingBox())!
-  await page.mouse.move(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2)
-  await page.mouse.wheel(0, 240)
-  await expect.poll(() => desc.evaluate((el) => el.scrollTop)).toBeGreaterThan(100)
-  await expect(desc).toContainText('Background: the farm shop delivers on Thursdays')
-  expect(await actionsAt(card)).toEqual(before)
-  await page.mouse.move(dBox.x + dBox.width / 2, dBox.y - 40)
-  await shot(card, 'open-expanded')
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
-  await shot(card, 'open-expanded-dark')
-  await page.emulateMedia({ colorScheme: 'light' })
-  // At its end the fade goes: nothing more below.
-  await page.mouse.move(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2)
-  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 400)
-  await expect(desc).not.toHaveAttribute('data-more', 'true')
-  expect(await actionsAt(card)).toEqual(before)
-
-  // Show less: back to its top, cut again, the buttons where they were.
-  await more.click()
-  await expect(more).toHaveText(/^Show all/)
-  expect(await desc.evaluate((el) => el.scrollTop)).toBe(0)
-  await expect(desc).toHaveClass(/is-folded/)
-  expect(await actionsAt(card)).toEqual(before)
-
-  // 8. Dark: the fade over the dark card, the grey lines readable.
+  await shot(card, 'open-whole-earlier')
+  // 8. Dark: the grey lines readable.
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true)
   await card.scrollIntoViewIfNeeded()
@@ -251,7 +205,7 @@ test('the card with the reply as its description: two titles, You asked, the cla
   expect(dark.latest).toBeGreaterThanOrEqual(4.5)
   expect(dark.words).toBeGreaterThanOrEqual(7)
   expect(await contrastOf(note)).toBeGreaterThanOrEqual(4.5)
-  await shot(card, 'open-clamped-earlier-dark')
+  await shot(card, 'open-whole-earlier-dark')
   await page.emulateMedia({ colorScheme: 'light' })
   expect(await contrastOf(latest)).toBeGreaterThanOrEqual(4.5)
   expect(await contrastOf(note)).toBeGreaterThanOrEqual(4.5)
@@ -352,16 +306,13 @@ test('Threads only shows the same card', async ({ page, request }) => {
     await expect(card.getByTestId('org-thread-title')).toHaveText(SUBJECT_LONG)
     await expect(card.getByTestId('org-thread-latest')).toHaveText(LATEST)
     await expect(card.getByTestId('org-thread-asked')).toContainText('You asked')
-    await expect(card.getByTestId('org-thread-desc')).toHaveClass(/is-folded/)
+    // Whole, as in the Threads beside the chat: no Show all.
+    await expect(card.getByTestId('org-thread-desc')).not.toHaveAttribute('data-text-fold')
+    await expect(card.getByTestId('org-thread-desc-more')).toHaveCount(0)
     await card.getByTestId('org-thread-previous-toggle').click()
     await expect(card.getByTestId('org-thread-earlier')).toHaveText(`Earlier on this card: ${EARLIER}`)
-    await card.getByTestId('org-thread-desc-more').scrollIntoViewIfNeeded()
     const before = await actionsAt(card)
     expect(before.box, 'the card has its Follow up box').not.toBeNull()
-    await card.getByTestId('org-thread-desc-more').click()
-    await expect(card.getByTestId('org-thread-desc-more')).toHaveText('Show less')
-    expect(await actionsAt(card)).toEqual(before)
-    await card.getByTestId('org-thread-desc-more').click()
     await card.scrollIntoViewIfNeeded()
     await shot(card, 'threads-only')
   } finally {

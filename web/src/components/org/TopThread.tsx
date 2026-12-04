@@ -42,6 +42,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
+import { CardTextFolds } from './thread-card-text';
 import '@/styles/top-thread.css';
 
 /** The card's blocks of words that scroll inside themselves in the top (top-thread.css): the one list. */
@@ -216,11 +217,14 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
         {/* Its × folds the top to one line that counts the threads (the Show line), never closes one. */}
         <NoticeClose onClose={() => setHidden(true)} label="Fold it to one line that counts the threads" testId="top-thread-hide" className="top-thread-close" />
       </div>
+      {/* One compact card by design: its long words fold here, and only here (thread-card-text.tsx CardTextFolds). */}
+      <CardTextFolds.Provider value>
       <ul className="org-thread-list top-thread-list" data-testid="top-thread-list">
         <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
           name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} {...(readWhole ? { onReadWhole: readWhole } : {})}
           compact={{ onShowAll: readWhole ?? (() => openThread(task.id, t.id)) }} />
       </ul>
+      </CardTextFolds.Provider>
     </div>
   );
 }

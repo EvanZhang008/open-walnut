@@ -12,15 +12,18 @@
  *     (`shortLinks` on each AgentText and RichMarkdown; utils/short-link-labels.ts).
  *  2. A card's own words (its summary, Walnut's stand-in, a held ask's question and reply) go
  *     through CardWords (thread-card-text.tsx), which never cuts them: no line clamp, no fold, no
- *     max height. No other element takes the summary's class or test id. One exception, only with
- *     the experiment threads_reply_is_card on (2026-12-01, the user's pick of the two-titles card,
- *     whose description is the node's whole reply): that description sits in one box of about 12
- *     lines with Show all, drawn by ThreadReplyDescription (thread-reply-card.tsx) alone, styled by
- *     thread-reply-card.css alone, and mounted by OrgThreads.tsx only behind that switch. The
- *     earlier note the reply keeps (the view's summary.earlier) sits UNDER that box, outside it,
- *     never cut, at every mount (review round 1b: inside the box a long part hid it behind Show all).
- *  3. One fold where folds exist (the ask card outside threads, a thread's answers and his own
- *     words): common/TextFold.tsx, Show more / Show less; nothing else measures a cut by hand.
+ *     max height. No other element takes the summary's class or test id. With the experiment
+ *     threads_reply_is_card on (2026-12-01, the user's pick of the two-titles card, whose
+ *     description is the node's whole reply) that description is drawn by ThreadReplyDescription
+ *     (thread-reply-card.tsx) alone, mounted by OrgThreads.tsx only behind that switch: whole on an
+ *     open card (2026-12-04, the user: no fold, the card shows everything by itself); only the card
+ *     above a chat keeps it in a box of about 12 lines with Show all, styled by
+ *     thread-reply-card.css alone (tests/web/thread-card-whole-text.test.ts). The earlier note the
+ *     reply keeps (the view's summary.earlier) sits UNDER that box, outside it, never cut, at every
+ *     mount (review round 1b: inside the box a long part hid it behind Show all).
+ *  3. One fold where folds exist (the ask card outside threads, and above a chat a thread's answers
+ *     and his own words): common/TextFold.tsx, Show more / Show less; nothing else measures a cut
+ *     by hand.
  *  4. The ask card inside a thread card (a thread of a task below, a held ask) has no line clamp.
  *  5. A card's summary (the node's own, a held ask's, a card from below) draws a picture's path as
  *     the picture, as the chat does (`pictures` on its AgentText; 2026-11-23).
@@ -170,19 +173,21 @@ describe('thread card words', () => {
     expect(cut).toEqual([]);
   });
 
-  it("the one clamp on a card's words is the reply box, behind threads_reply_is_card only", () => {
+  it("the one clamp on a card's words is the reply box above a chat, behind threads_reply_is_card only", () => {
     // Only its component draws the box.
     const drawers = cardFiles().filter((f) => /\borg-thread-desc\b/.test(read(f))).map((f) => path.basename(f))
     expect(drawers).toEqual(['thread-reply-card.tsx'])
     const box = read(path.join(ORG, 'thread-reply-card.tsx'))
     expect(box).toMatch(/export function ThreadReplyDescription/)
-    expect(box, 'it opens with Show all (N more lines), from the one fold').toMatch(/FOLD_LABELS\.all\(/)
+    expect(box, 'above a chat it opens with Show all (N more lines), from the one fold').toMatch(/FOLD_LABELS\.all\(/)
     // Only its stylesheet cuts it.
     for (const f of fs.readdirSync(path.join(WEB, 'styles')).filter((x) => x.endsWith('.css'))) {
       for (const rule of read(path.join(WEB, 'styles', f)).split('}')) {
         const [sel, body = ''] = rule.split('{')
         if (!/\.org-thread-desc\b/.test(sel) || !/max-height|line-clamp:\s*\d/.test(body)) continue
         expect(f, `${sel.trim()} cuts the reply box outside its own stylesheet`).toBe('thread-reply-card.css')
+        // Only the folding box (the card above a chat) is cut: an open card's description is whole.
+        expect(sel, `${sel.trim()} cuts an open card's description`).toMatch(/\[data-text-fold\]/)
       }
     }
     // And only behind its switch: every mount in OrgThreads sits under `replyCard &&`, read from the experiment.

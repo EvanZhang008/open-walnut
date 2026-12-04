@@ -6,7 +6,8 @@
  * only what is not drawn above ("Earlier").
  *
  *  1. Three questions typed apart, each answered by its own reply's part: three entries in order,
- *     the long one clamped with Show all, the description inside the last; "Acknowledge all · 3".
+ *     the long one whole with no Show all (2026-12-04: an open card shows everything by itself), the
+ *     description inside the last; "Acknowledge all · 3".
  *  2. One reply that spoke for two threads, filed as each thread's part: each card shows its own
  *     words, never the other's, and no "one reply to this and another thread".
  *  3. A thread waiting on his decision with an unread earlier answer: that answer has its own
@@ -231,10 +232,11 @@ test('three questions asked apart: three entries in order, each answer whole, th
   await expect(entriesOf(card).nth(0).getByTestId('org-thread-message')).toContainText('Which gates need new hinges?')
   await expect(entriesOf(card).nth(0).getByTestId('org-thread-reply')).toHaveText(A1)
   await expect(entriesOf(card).nth(1).getByTestId('org-thread-reply')).toHaveText(A2)
-  // The long one clamped with Show all, like the reply box of phase 1.
+  // The long one whole, no Show all: an open card shows everything by itself (2026-12-04).
   const third = entriesOf(card).nth(2)
-  await expect(third.getByTestId('org-thread-desc')).toHaveClass(/is-folded/)
-  await expect(third.getByTestId('org-thread-desc-more')).toHaveText(/^Show all \(\d+ more lines\)$/)
+  await expect(third.getByTestId('org-thread-desc')).not.toHaveAttribute('data-text-fold')
+  await expect(third.getByTestId('org-thread-desc-more')).toHaveCount(0)
+  expect(await third.getByTestId('org-thread-desc').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
   // No description apart: every box is an entry's, and nothing of the conversation is left to fold.
   await expect(card.getByTestId('org-thread-desc')).toHaveCount(3)
   await expect(card.locator('[data-testid="org-thread-desc"]:not([data-testid="org-thread-entry"] *)')).toHaveCount(0)
