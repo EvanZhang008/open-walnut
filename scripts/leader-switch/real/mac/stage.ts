@@ -65,7 +65,7 @@ The only things Evan does: says go, taps Allow once, and renews his own sign-in 
 
 S1  (its own step: read only, nothing is written on the Mac; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
     waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
-    then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${stg} --gate ${i.evidence}/preflight.txt ...
+    then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt ...
 S2  make the root (inline; run/started is the start second the cleanup compares process starts with):
     umask 077 && [ ! -e ${R} ] && mkdir -p ${R}/run ${R}/code ${R}/bin ${R}/tmp ${R}/tls ${R}/machine ${R}/decoy ${R}/stage && perl -e 'print time' > ${R}/run/started && echo ${i.run} > ${R}/run/id && : > ${R}/run/pids.jsonl && touch /private/tmp/wrb-${i.run}.since
 S3  the ssh master, as its own background job (wait_for file ${R}/run/c), cwd ${R}/run:
