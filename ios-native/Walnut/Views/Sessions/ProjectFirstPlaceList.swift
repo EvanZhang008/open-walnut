@@ -25,13 +25,19 @@ struct ProjectFirstPlaceList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            HStack(spacing: Theme.Space.md) {
-                ProjectFirstPlaceOrderSwitch(order: $order, identifier: "newTask.placeOrder")
-                Spacer(minLength: 0)
-                Button("Browse folders", action: onBrowse)
-                    .buttonStyle(.walnut(.secondary, size: .small))
-                    .accessibilityIdentifier("newTask.browseFolders")
-                    .accessibilityHint("Every folder on every host")
+            // One row while both fit at their own width; at the accessibility sizes the button
+            // takes its own line, where it broke "Browse folders" mid-word in a narrow column
+            // beside the switch (largest-type run, 2026-12-04).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Space.md) {
+                    orderSwitch
+                    Spacer(minLength: 0)
+                    browseButton
+                }
+                VStack(alignment: .leading, spacing: Theme.Space.sm) {
+                    orderSwitch
+                    browseButton
+                }
             }
             VStack(spacing: 0) {
                 ForEach(rows) { row in
@@ -47,6 +53,17 @@ struct ProjectFirstPlaceList: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("newTask.places")
         }
+    }
+
+    private var orderSwitch: some View {
+        ProjectFirstPlaceOrderSwitch(order: $order, identifier: "newTask.placeOrder")
+    }
+
+    private var browseButton: some View {
+        Button("Browse folders", action: onBrowse)
+            .buttonStyle(.walnut(.secondary, size: .small))
+            .accessibilityIdentifier("newTask.browseFolders")
+            .accessibilityHint("Every folder on every host")
     }
 
     private func rowView(_ row: ProjectFirst.PlaceRow) -> some View {

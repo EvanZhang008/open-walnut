@@ -246,6 +246,14 @@ final class ProjectFirstStartUITests: XCTestCase {
         reach(whereRow, "the Where field")
         reach(element(app, "newTask.project"), "the Repo or package field")
         assertSameFrame(composer, composerFrame(app), "after scrolling the page")
+        // Browse folders reads whole: beside the switch it was a narrow column that broke its
+        // words mid-word ("Brows / e / folders"), taller than wide (largest-type run, 2026-12-04).
+        let browse = element(app, "newTask.browseFolders")
+        reach(browse, "Browse folders")
+        XCTAssertGreaterThan(browse.frame.width, browse.frame.height,
+                             "Browse folders is squeezed into a column: \(browse.frame)")
+        browse.tap()
+        XCTAssertTrue(element(app, "where.search").waitForExistence(timeout: 10), "Browse folders did not open the Where sheet")
     }
 
     /// A typed path: one that is a project's folder names the project, one that is not there
