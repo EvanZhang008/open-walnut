@@ -28,6 +28,21 @@ import { answerNotKeptOf } from '../lib/answer-not-kept.js'
 import { noteAnswerPlatform, withAnswerPlatform } from './answer-platform.js'
 const humanCallerScope = new AsyncLocalStorage<boolean>()
 const explicitCallerScope = new AsyncLocalStorage<{ sid?: string; kind: 'person' | 'agent'; pluginId?: string; unproven?: true }>()
+
+/**
+ * Run `fn` outside any caller an enclosing op call set (a nested op keeps its parent's caller, and a
+ * person's drops the sid and the unproven mark): for work on behalf of a caller a record names, such
+ * as a start asked while the Mac was away (core/offline-merge/asked-starts.ts), whose drain may run
+ * inside anyone's call.
+ */
+export function outsideCallerScope<T>(fn: () => T): T {
+  return humanCallerScope.exit(() => explicitCallerScope.exit(fn))
+}
+
+/** Tests only: run `fn` as inside a caller's op call (a person's: `{ kind: 'person' }`). */
+export function _inCallerScopeForTesting<T>(scope: { sid?: string; kind: 'person' | 'agent' }, fn: () => T): T {
+  return humanCallerScope.run(scope.kind === 'person', () => explicitCallerScope.run(scope, fn))
+}
 /**
  * The op calls a self-call runs inside, innermost first (an op run inside another op's handler
  * has its caller's as `parent`): a route that says its answer is never kept marks every one of

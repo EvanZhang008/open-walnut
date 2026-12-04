@@ -27,7 +27,7 @@ import type { OfflineRecord } from '../providers/offline-host-core.js';
 import { requestOfRow } from './offline-merge/request-row.js';
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from './types.js';
 import { APPLIED_V2_KINDS, RefusedWrite, replayFailure, applyV2, devicePaired, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
-import { noteSameJournal, recordRemap } from './offline-merge/ledger.js';
+import { journalNamesOf, noteSameJournal, recordRemap } from './offline-merge/ledger.js';
 import { endRefusedRun, refusedRunWords } from './offline-merge/apply-session.js';
 import { isCallId, journalCallId } from '../lib/op-call-id.js';
 import { mergeJournalFill, noteJournalFill, readJournalFill, type JournalFill } from './offline-merge/journal-fill.js';
@@ -196,7 +196,8 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
   // this drain is over, never inside it; a drain that left records on the host holds its own host's.
   // Loaded with this file: a drain with no kept start does no more work, not even a module load.
   const afterDrain = (pending: boolean) => {
-    noteDrainEnded(conn.hostKey, pending);
+    // Under every name of the journal (as handoverRunningFor matches): a record names whichever drained it.
+    noteDrainEnded([...new Set([...journalNamesOf(conn.hostKey), ...(conn.aliases ?? []), journal])], pending);
     void runAskedStarts(`drain:${conn.hostKey}`);
   };
   job.then((r) => afterDrain(r.pending === true || r.held === true), () => afterDrain(true));

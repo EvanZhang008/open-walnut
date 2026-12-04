@@ -351,7 +351,7 @@ relayed to the companion (`follower-gateway-core.ts`). Integration: `tests/integ
 reached the companion, the task was made, its start answered "start it with task_start once your Mac
 answers", the caller never did, and the task sat not started for 80 minutes after the Mac was back).
 A session's start of a task made while away that its writer cannot run is kept in the writer's journal
-as `start-asked` (task_start's own arguments with the mode the away ceiling capped, the create's thread,
+as `start-asked` (task_start's own arguments with a mode only as named, the create's thread,
 the session as actor, `unproven` when its host could not prove the session, and on the companion the
 asking host), only for a Mac that drains the
 kind: the companion for every start of a task it made (its create's start, or a task_start of it:
@@ -365,8 +365,10 @@ waits for its task or for its host's drain to end (`offline-merge/asked-starts.t
 already with a session or a queued start, is dropped; otherwise task_start as the asking session (unproven
 when the record says so, so the start-mode ceiling is the online one), its call id from the record, so a
 run after a restart meets the first start in the applied-ops ledger. A start that fails tells its asker,
-and so does a task its writer did not make, a task that never arrived (create it again), and an ask more
-than 72 hours old (a record a rolled-back Mac left undrained, taken by a later upgrade). A newer ask kept
+and so does a task its writer did not make, a task that did not arrive within 30 minutes however old
+the ask (look for it, then create it again), and an ask more than 7 days old once its task is here (a
+record a rolled-back Mac left undrained, taken by a later upgrade). It starts outside any caller scope
+the drain ran in, and a companion record's origin stays the companion's. A newer ask kept
 while an older one ran is never dropped with it. Undrained `start-asked` records hold no task row or
 queued op on the companion, and records of kinds the Mac's last drain did not name do not count as due.
 An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write

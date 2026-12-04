@@ -12,6 +12,7 @@
  *   - a run while this server is not the leader (or stops for a leader switch) asks again later.
  */
 import fs from 'node:fs'
+import path from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -48,6 +49,7 @@ vi.mock('../../../src/core/sessions/caller-notice.js', () => ({
   },
 }))
 vi.mock('../../../src/ops/index.js', () => ({
+  outsideCallerScope: (fn: () => unknown) => fn(),
   executeOp: async (name: string, args: Record<string, unknown>, opts: Record<string, unknown>) => {
     h.calls.push({ name, args, opts })
     const during = h.during
@@ -59,7 +61,7 @@ vi.mock('../../../src/ops/index.js', () => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, askedStarts, keepAskedStart, runAskedStarts, type AskedStart,
+  MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, askedStarts, keepAskedStart, noteDrainEnded, runAskedStarts, type AskedStart,
 } from '../../../src/core/offline-merge/asked-starts.js'
 
 const SID = '3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d'
@@ -112,7 +114,42 @@ describe('the Mac runs a start asked while away', () => {
     await keepAskedStart(ask(id, 'companion', { callerHost: 'devbox-7' }))
     await runAskedStarts('test')
     expect(h.calls).toHaveLength(1)
-    expect(h.calls[0]!.opts).toMatchObject({ callerSid: SID, callerHost: 'devbox-7' })
+    // The host is the label; the origin stays the companion's.
+    expect(h.calls[0]!.opts).toMatchObject({ callerSid: SID, callerHost: 'devbox-7', origin: 'host:companion' })
+  })
+
+  it('a companion record naming the Mac itself (__local__) never makes the start a local call', async () => {
+    const id = `ask${(++n).toString(36).padStart(5, '0')}`
+    h.tasks.set(id, { id, title: 'Marina local claim', phase: 'TODO', status: 'todo', created_by_op: 'op-c2', applied_ops: ['companion|op-c2|1'] })
+    await keepAskedStart(ask(id, 'companion', { callerHost: '__local__' }))
+    await runAskedStarts('test')
+    expect(h.calls).toHaveLength(1)
+    // Not the record's name: the session's own host as this Mac knows it, under the companion's origin.
+    expect(h.calls[0]!.opts).toMatchObject({ callerHost: 'guessed-host', origin: 'host:companion' })
+    expect(JSON.stringify(h.calls[0]!.opts)).not.toContain('__local__')
+  })
+
+  it('the file is read by each start\'s own task id, so a start it holds is dropped once it ran', async () => {
+    const id = madeTask('devbox')
+    const s = { ...ask(id, 'devbox'), keptAt: Date.now() }
+    fs.mkdirSync(path.join(WALNUT_HOME, 'cache'), { recursive: true })
+    fs.writeFileSync(path.join(WALNUT_HOME, 'cache', 'asked-starts.json'), JSON.stringify({ v: 1, starts: { 'not-its-id': s } }))
+    _resetAskedStartsForTesting()
+    await runAskedStarts('test')
+    expect(h.calls).toHaveLength(1)
+    expect(askedStarts()).toEqual([])
+  })
+
+  it('waits while any name of its host\'s journal left records on it', async () => {
+    const id = madeTask('devbox')
+    noteDrainEnded(['devbox-net', 'devbox', 'instance:devbox'], true)
+    await keepAskedStart(ask(id, 'devbox'))
+    await runAskedStarts('test')
+    expect(h.calls).toEqual([])
+    // A later drain under another name of the same journal took the rest.
+    noteDrainEnded(['devbox-net', 'devbox', 'instance:devbox'], false)
+    await runAskedStarts('test')
+    expect(h.calls).toHaveLength(1)
   })
 
   it('a newer ask kept while the older one ran is not dropped with it: it runs next', async () => {
@@ -166,12 +203,20 @@ describe('the Mac runs a start asked while away', () => {
     await runAskedStarts('test')
     expect(h.calls).toEqual([])
     expect(h.told).toHaveLength(1)
-    expect(h.told[0]!.reason).toContain('72 hours')
+    expect(h.told[0]!.reason).toContain('7 days')
     expect(h.told[0]!.text).toContain(`task_start '{"id":"${id}"}'`)
     expect(askedStarts()).toEqual([])
   })
 
-  it('a task that never came: the asker is told to create it again, never to start an id that does not exist', async () => {
+  it('an old ask whose task is not here yet still waits for it (its create may come through the queue after the journal)', async () => {
+    const id = 'askslow01'
+    await keepAskedStart(ask(id, 'companion', { askedAt: Date.now() - MAX_ASK_AGE_MS - 60_000 }))
+    await runAskedStarts('test')
+    expect(h.told).toEqual([])
+    expect(askedStarts().map((s) => s.taskId)).toEqual([id])
+  })
+
+  it('a task that never came: the asker is told to look for it, then create it again, never to start an id that does not exist', async () => {
     const id = 'askgone01'
     await keepAskedStart(ask(id, 'devbox'))
     // Kept long ago (its wait for the task is over).
@@ -180,6 +225,8 @@ describe('the Mac runs a start asked while away', () => {
     await runAskedStarts('test')
     expect(h.told).toHaveLength(1)
     expect(h.told[0]!.text).toContain('create it again')
+    expect(h.told[0]!.text).toContain(`task_get '{"id":"${id}"}'`)
+    expect(h.told[0]!.text).toContain('task_list')
     expect(h.told[0]!.text).not.toContain('task_start')
     expect(h.told[0]!.text).not.toContain('Do not create another task')
   })

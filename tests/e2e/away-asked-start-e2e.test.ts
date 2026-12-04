@@ -19,7 +19,9 @@
  *   - an asked start whose task is not here yet waits for it, and runs once it arrives; a later ask of
  *     the same task (its caller asked again with other settings) replaces the earlier one;
  *   - an ask its host could not prove the session of (`unproven`), naming no mode, starts in the mode an
- *     online start of that caller gets (the outside caller's ceiling), never in the bypass session's own.
+ *     online start of that caller gets (the outside caller's ceiling), never in the bypass session's own;
+ *   - a drain that runs inside a person's op call still starts as the record's caller: its reply goes to
+ *     that session, and an unproven ask for bypass is still refused.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -38,6 +40,7 @@ import { createSessionRecord, getSessionsForTask } from '../../src/core/session-
 import { listAllSessionRequests } from '../../src/core/session-requests.js'
 import { _resetOfflineHandoverForTesting, runOfflineHandover, type HandoverConnection } from '../../src/core/offline-handover.js'
 import { askedStarts, runAskedStarts } from '../../src/core/offline-merge/asked-starts.js'
+import { _inCallerScopeForTesting } from '../../src/ops/executor.js'
 
 const SID = '7c1e2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f'
 let server: Server
@@ -174,6 +177,24 @@ describe('a start asked while the Mac was away', () => {
     const loose = newId()
     const looseWords = 'Away unproven bypass marina start.'
     await drain([createRecord(loose, 'Marina away loose'), askedRecord(loose, { message: looseWords, cwd: WALNUT_HOME, mode: 'bypass', expect_reply: false }, { unproven: true })])
+    await new Promise((r) => setTimeout(r, 1_500))
+    expect(startsWith(looseWords)).toHaveLength(0)
+    expect(askedStarts()).toEqual([])
+  }, 90_000)
+
+  it('a drain inside a person\'s op call starts as the record\'s caller, never as the person', async () => {
+    const id = newId()
+    const words = 'Person-scoped drain marina start.'
+    const loose = newId()
+    const looseWords = 'Person-scoped unproven bypass marina start.'
+    await _inCallerScopeForTesting({ kind: 'person' }, () => drain([
+      createRecord(id, 'Marina person scope'), askedRecord(id, { message: words, cwd: WALNUT_HOME }),
+      createRecord(loose, 'Marina person scope loose'), askedRecord(loose, { message: looseWords, cwd: WALNUT_HOME, mode: 'bypass', expect_reply: false }, { unproven: true }),
+    ]))
+    await vi.waitFor(() => expect(startsWith(words)).toHaveLength(1), { timeout: 30_000 })
+    // As the session: its reply request names it (a person's start would name none).
+    await vi.waitFor(async () => expect((await listAllSessionRequests()).filter((r) => r.toTaskId === id).map((r) => r.fromSessionId)).toEqual([SID]), { timeout: 20_000 })
+    // As an unproven caller: bypass is refused (a person's start would have run it).
     await new Promise((r) => setTimeout(r, 1_500))
     expect(startsWith(looseWords)).toHaveLength(0)
     expect(askedStarts()).toEqual([])

@@ -42,7 +42,7 @@ import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { writeJsonFile } from '../../utils/fs.js';
-import { askedStartArgs } from '../../lib/asked-start-args.js';
+import { askedStartArgs, askerHostLabel } from '../../lib/asked-start-args.js';
 import { journalCallId } from '../../lib/op-call-id.js';
 import type { Task } from '../types.js';
 import type { JournalActorLike } from './journal-actor.js';
@@ -60,11 +60,14 @@ const BOOT_RUN_MS = 30_000;
 /** Tries of a start whose run threw (not a refusal) before its asker is told. */
 const MAX_TRIES = 3;
 /**
- * The oldest ask still started, from when it was asked. 72 h covers a Mac away over a long weekend
- * (the asker still wants the work); an older one is a record a rolled-back Mac left undrained and a
- * later upgrade took, whose asker has long moved on: it is told instead, never started days late.
+ * The oldest ask still started, from when it was asked, once its task is here. Seven days: a long trip
+ * with the Mac away is legitimate, and its asker still wants the work. The bound is for a record a
+ * rolled-back Mac left undrained that a much later upgrade takes, whose asker has long moved on: it is
+ * told instead, never started weeks late.
  */
-export const MAX_ASK_AGE_MS = 72 * 60 * 60_000;
+export const MAX_ASK_AGE_MS = 7 * 24 * 60 * 60_000;
+/** Passes of one run over the kept starts (a newer ask kept meanwhile runs in the next): never a spin. */
+const MAX_PASSES = 5;
 
 export interface AskedStart {
   taskId: string;
@@ -102,7 +105,8 @@ function load(): Map<string, AskedStart> {
   cache = new Map();
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(), 'utf8')) as { starts?: Record<string, AskedStart> };
-    for (const [id, s] of Object.entries(raw?.starts ?? {})) if (s && typeof s.taskId === 'string') cache.set(id, s);
+    // Keyed by the start's own task id, as drop and bump look it up (never the file's key).
+    for (const s of Object.values(raw?.starts ?? {})) if (s && typeof s.taskId === 'string' && s.taskId) cache.set(s.taskId, s);
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') log.session.warn('asked starts: the file could not be read; starting with none', { error: err instanceof Error ? err.message : String(err) });
   }
@@ -139,9 +143,13 @@ export function keepAskedStart(s: Omit<AskedStart, 'keptAt'>): Promise<boolean> 
 /** Hosts whose last drain left records on them (offline-handover.ts): their starts wait for the rest. */
 const drainsLeftRecords = new Set<string>();
 
-/** A drain of `hostKey` ended (offline-handover.ts): `pending`, records are still on the host. */
-export function noteDrainEnded(hostKey: string, pending: boolean): void {
-  if (pending) drainsLeftRecords.add(hostKey); else drainsLeftRecords.delete(hostKey);
+/**
+ * A drain ended (offline-handover.ts): `pending`, records are still on the host. `names`: every name
+ * its journal goes by (the link's host key, its aliases, ledger.ts journalNamesOf), so a start whose
+ * record another name drained waits for it too, and a later drain under any name clears it.
+ */
+export function noteDrainEnded(names: readonly string[], pending: boolean): void {
+  for (const n of names) if (pending) drainsLeftRecords.add(n); else drainsLeftRecords.delete(n);
 }
 
 /** The kept ask is still `s` (no later ask of its task replaced it meanwhile). */
@@ -195,7 +203,7 @@ async function madeBy(hostKey: string, task: Task): Promise<boolean> {
 
 /** What the asker does about a start that did not run: start the task itself (it exists), or make it again. */
 const START_IT = (id: string) => `Fix the cause, then start it with task_start '{"id":"${id}"}'. Do not create another task.`;
-const MAKE_IT = 'That task is not on your Mac: if the work is still wanted, create it again with task_create.';
+const MAKE_IT = (id: string) => `Look for it first with task_get '{"id":"${id}"}' and task_list: it may still be on its way. Only if it is not there and the work is still wanted, create it again with task_create.`;
 
 /** The asker hears that the start it was promised did not happen, why, and what to do. */
 async function tellAsker(s: AskedStart, reason: string, next = START_IT(s.taskId)): Promise<void> {
@@ -225,15 +233,16 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
   }
   const { exactTask } = await import('./apply-fields.js');
   const task = await exactTask(s.taskId);
-  // Asked too long ago (a record a rolled-back Mac left on its writer, taken by a later upgrade): told, never run late.
-  const tooOld = Date.now() - s.askedAt > MAX_ASK_AGE_MS;
-  const tooOldWhy = `it was asked more than ${Math.round(MAX_ASK_AGE_MS / 3_600_000)} hours ago and reached your Mac only now, so it was not started this late`;
+  // Its task not here yet: waited for however old the ask (the companion's create comes through its task
+  // queue after the journal), so the asker is never told to make a second one too soon.
   if (!task) {
-    if (tooOld) { await tellAsker(s, tooOldWhy, MAKE_IT); return 'done'; }
     if (Date.now() - s.keptAt < TASK_WAIT_MS) return 'wait';
-    await tellAsker(s, 'the task never reached your Mac (its create was refused or lost), so nothing was started', MAKE_IT);
+    await tellAsker(s, 'the task did not reach your Mac in the 30 minutes after its start did (its create may have been refused or lost), so nothing was started', MAKE_IT(s.taskId));
     return 'done';
   }
+  // Asked too long ago (a record a rolled-back Mac left on its writer, taken by a later upgrade): told, never run late.
+  const tooOld = Date.now() - s.askedAt > MAX_ASK_AGE_MS;
+  const tooOldWhy = `it was asked more than ${Math.round(MAX_ASK_AGE_MS / 86_400_000)} days ago and reached your Mac only now, so it was not started this late`;
   if (task.phase === 'COMPLETE' || task.status === 'done') {
     log.session.info('asked starts: the task was closed meanwhile; not started', { taskId: task.id, host: s.hostKey });
     return 'done';
@@ -247,22 +256,26 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
     await tellAsker(s, `it was not made while your Mac was away by the machine that asked for its start (${s.hostKey}), so your Mac did not start it`);
     return 'done';
   }
-  const [{ executeOp }, { actorOptions }] = await Promise.all([import('../../ops/index.js'), import('./journal-actor.js')]);
+  const [{ executeOp, outsideCallerScope }, { actorOptions }] = await Promise.all([import('../../ops/index.js'), import('./journal-actor.js')]);
   const opts = await actorOptions(s.hostKey, s.actor);
-  // A companion's record: the asking session's own host, as its gateway named it (else as this Mac knows the session).
+  // A companion's record: the asking session's own host as its label, as its gateway named it (else as
+  // this Mac knows the session). Its origin stays the companion's (host:companion): a name a record
+  // carries never makes the start a call from this Mac itself (`__local__`, askerHostLabel).
   if (s.actor?.kind === 'session' && s.hostKey === COMPANION_HOST) {
-    let host = s.callerHost ?? '';
+    let host = askerHostLabel(s.callerHost);
     if (!host) {
       const { getSessionByClaudeId } = await import('../session-tracker.js');
       const rec = await getSessionByClaudeId(s.actor.sid).catch(() => null);
-      host = rec?.host ? String(rec.host) : '';
+      host = askerHostLabel(rec?.host);
     }
-    if (host) Object.assign(opts, { callerHost: host, origin: (await import('../../lib/caller-origin.js')).hostOrigin(host) });
+    if (host) opts.callerHost = host;
   }
   // One call id per ask: a run again (a restart before the drop below) meets the first start.
   const callId = journalCallId(`asked-start:${s.hostKey}`, s.opId, s.rev);
   // An unproven caller online reads as an outside caller for the start-mode ceiling: the same here.
-  const r = await executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId, ...(s.unproven ? { callerUnproven: true } : {}) });
+  // Outside any caller scope the drain ran in (a person's would drop the sid and the mark, an agent's
+  // would replace the sid): the record names who asks.
+  const r = await outsideCallerScope(() => executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId, ...(s.unproven ? { callerUnproven: true } : {}) }));
   // A start still coming up (start_unconfirmed) goes on by itself; one that met a session (its asker
   // started it a moment ago) is that start: neither is a failure to tell.
   if (r.ok || r.code === 'start_unconfirmed' || r.code === 'session_exists') {
@@ -290,7 +303,10 @@ export function runAskedStarts(why: string): Promise<void> {
   // Nothing kept (every drain but a few): no work at all, so a drain's own follow-ups are not delayed.
   if (askedStarts().length === 0) return Promise.resolve();
   running = (async () => {
+    let passes = 0;
     do {
+      // A bad file (one that keeps a replaced ask coming back) never spins: the rest waits for the retry.
+      if (++passes > MAX_PASSES) { log.session.warn('asked starts: a run took its passes; the rest runs on its retry', { why, passes: MAX_PASSES }); again = false; armRetry(); return; }
       again = false;
       const { role } = await import('../server-role.js');
       const { homeWritesStopped } = await import('../../lib/leader-clocks.js');
@@ -348,7 +364,7 @@ export async function applyStartAsked(
     args: askedStartArgs(record.args), ...(record.actor ? { actor: record.actor } : {}), askedAt: ctx.at,
     ...(record.unproven === true ? { unproven: true as const } : {}),
     // Only the companion names the host of a session; a host's own record is its host's.
-    ...(ctx.hostKey === COMPANION_HOST && typeof record.callerHost === 'string' && record.callerHost ? { callerHost: record.callerHost.slice(0, 200) } : {}),
+    ...(ctx.hostKey === COMPANION_HOST && askerHostLabel(record.callerHost) ? { callerHost: askerHostLabel(record.callerHost) } : {}),
   });
   ctx.result.replayed++;
   log.session.info('offline handover: a start asked while away is kept; it runs after the drain', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, ...(replaced ? { replaced } : {}) });

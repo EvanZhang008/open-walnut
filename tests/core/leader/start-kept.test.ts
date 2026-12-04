@@ -23,9 +23,9 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => ({ ...createMockConstants('walnut-start-kept'), CLOUD_MODE: true }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalDue, companionJournalRecords, companionJournalTaskIds, journalStartAsked, journalTaskCreate } from '../../../src/core/companion-journal.js'
+import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalDue, companionJournalRecords, companionJournalTaskIds, journalTaskCreate } from '../../../src/core/companion-journal.js'
 import { addTask } from '../../../src/core/task-manager.js'
-import { keepStartForMac, keptStartAnswer, madeWhileAway } from '../../../src/core/leader/start-kept.js'
+import { journalStartAsked, keepStartForMac, keptStartAnswer, madeWhileAway } from '../../../src/core/leader/start-kept.js'
 import { getOp } from '../../../src/ops/index.js'
 
 const SID = '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a'
@@ -74,10 +74,14 @@ describe('a session\'s start of a task the companion made while it leads', () =>
     expect(await keepStartForMac({ ref: id, body: { message: 'go', create_thread: 'th-0123456789ab' }, callerSid: SID, unproven: true, callerHost: 'devbox-7', opId: 'oc-trust000001-r1-1' })).not.toBeNull()
     const kept = companionJournalRecords().find((r) => r.kind === 'start-asked' && r.taskId === id)!
     expect(kept).toMatchObject({ unproven: true, callerHost: 'devbox-7', args: { message: 'go', thread: 'th-0123456789ab' } })
+    // The Mac's own name is never a record's asking host.
+    const local = await madeHere('Marina local claim')
+    expect(await keepStartForMac({ ref: local, body: { message: 'go' }, callerSid: SID, callerHost: '__local__' })).not.toBeNull()
+    expect(companionJournalRecords().find((r) => r.kind === 'start-asked' && r.taskId === local)!.callerHost).toBeUndefined()
     // Its create still holds the task's row; the start alone would not.
     expect(companionJournalTaskIds().has(id)).toBe(true)
     const startOnly = 'mstart00-0001'
-    expect(journalStartAsked({ taskId: startOnly, args: { message: 'go' }, sid: SID })).toMatchObject({ ok: true })
+    expect(await journalStartAsked({ taskId: startOnly, args: { message: 'go' }, sid: SID })).toMatchObject({ ok: true })
     expect(companionJournalRecords().some((r) => r.taskId === startOnly)).toBe(true)
     expect(companionJournalTaskIds().has(startOnly)).toBe(false)
     // A Mac taken back to a release that drains none of what waits here is not asked to drain for it.

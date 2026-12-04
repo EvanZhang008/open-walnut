@@ -190,9 +190,10 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
     if (!deps.madeHere(taskId)) return needsLeaderAnswer('task_made_on_mac', 'This task was made on your Mac, or your Mac has its create already; its first start needs your Mac.')
     const extra = Object.keys(b).filter((k) => !START_KEYS.has(k) && b[k] !== undefined)
     // From here on the task is this host's own create, and a start it cannot run here is kept for the Mac (keepForMac):
-    // with the mode the ceiling above capped (never the raw body's), and the caller's unproven mark, so the
-    // Mac's start meets the same ceiling as online.
-    const ask: Record<string, unknown> = { ...askedStartArgs(b), ...(capped ? { mode: capped } : {}), ...(callerUnprovenOf(req) ? { unproven: true } : {}) }
+    // with the caller's unproven mark, so the Mac's start meets the same ceiling as online, and a mode
+    // only when the body named one (the ceiling above passed it): an implied mode stays implied, for the Mac.
+    const ask: Record<string, unknown> = { ...askedStartArgs(b), ...(callerUnprovenOf(req) ? { unproven: true } : {}) }
+    if (ask.mode !== undefined) { if (capped) ask.mode = capped; else delete ask.mode }
     const mac = (refusal: PortAnswer) => keepForMac(w, actor, taskId, ask, refusal)
     if (extra.length) return mac(needsLeaderAnswer('start_needs_mac', `${extra.join(', ')} can only be used while your Mac answers; nothing was started.`, { fields: extra }))
     if (str(b.host) && str(b.host) !== deps.hostKey) return mac(needsLeaderAnswer('task_runs_elsewhere', 'Starting on another machine needs your Mac.'))

@@ -26,7 +26,7 @@
  * reply to a letter, or the option picked on it, while the Mac was away: replica-state.ts
  * shows it at once, offline-merge/apply-inbox-reply.ts delivers it), `inbox-reply-pictures`
  * (the same with pictures, their bytes as blobs), `start-asked` (a start of a task born here, which
- * this box cannot run: the Mac runs it when it is back, offline-merge/asked-starts.ts); the other queues are unchanged until their slice. A record carries no device actor
+ * this box cannot run: leader/start-kept.ts writes it, offline-merge/asked-starts.ts runs it); the other queues are unchanged until their slice. A record carries no device actor
  * yet: the companion's pairing ids are not always the Mac's, and the Mac drops a
  * record whose device it does not know.
  *
@@ -38,7 +38,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
-import { createOfflineJournal, type AppendResult, type JournalRecord, type OfflineJournal } from '../providers/offline-journal-core.js'
+import { createOfflineJournal, type AppendOpts, type AppendResult, type JournalRecord, type OfflineJournal } from '../providers/offline-journal-core.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { followerKind } from './server-role.js'
 
@@ -193,25 +193,20 @@ export function journalTaskCreate(input: {
 }
 
 /**
- * Save one start for the Mac to run when it is back: `start-asked`, of a task born here while it
- * leads (leader/start-kept.ts), with the task_start arguments its asking session gave
- * (lib/asked-start-args.ts), whether its host proved the session (`unproven`) and which host it runs on
- * (`callerHost`). `opId`: the asking call's, so its retry is the same record. Null when
- * the Mac does not drain the kind: the caller says to start it once the Mac answers, as before.
+ * The kinds whose writer lives in its own module, through appendForMac: each names its kind literally at
+ * its call (`start-asked`: leader/start-kept.ts journalStartAsked), where the class guard reads it
+ * (tests/web/routes/v1-forward-held.test.ts).
  */
-export function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string; unproven?: boolean; callerHost?: string }): AppendResult | null {
-  if (!macDrains('start-asked')) return null
-  const r = journalOf().append(COMPANION_JOURNAL_HOME, {
-    kind: 'start-asked', taskId: input.taskId, args: input.args,
-    // What the asking caller was, for the Mac's start (asked-starts.ts): the same ceiling as online, its host.
-    ...(input.unproven ? { unproven: true as const } : {}), ...(input.callerHost ? { callerHost: input.callerHost } : {}),
-  }, { ...(input.opId ? { opId: input.opId } : {}), limit: true, actor: { kind: 'session', sid: input.sid } })
-  if (r.ok) {
-    log.task.info('companion journal: saved a start for the Mac to run when it is back', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.duplicate ? { duplicate: true } : {}) })
-    for (const fn of listeners) { try { fn() } catch { /* a listener never loses the record */ } }
-  } else {
-    log.task.error('companion journal: a start for the Mac was refused', { taskId: input.taskId, code: r.code, why: r.why, error: r.message })
-  }
+export type KindWrittenElsewhere = 'start-asked'
+
+/**
+ * Append one record for the Mac, of a kind whose words live in its own module, and tell the listeners.
+ * Null when the Mac does not drain the kind. The caller logs what it saved.
+ */
+export function appendForMac(body: Record<string, unknown> & { kind: KindWrittenElsewhere }, opts: AppendOpts): AppendResult | null {
+  if (!macDrains(body.kind)) return null
+  const r = journalOf().append(COMPANION_JOURNAL_HOME, body, opts)
+  if (r.ok) for (const fn of listeners) { try { fn() } catch { /* a listener never loses the record */ } }
   return r
 }
 

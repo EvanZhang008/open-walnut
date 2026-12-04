@@ -126,14 +126,34 @@ describe('the forward keeps a call behind what the companion holds for the Mac',
   })
 })
 
+/** Every .ts file under `dir`. */
+function listSources(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name)
+    return e.isDirectory() ? listSources(p) : e.name.endsWith('.ts') ? [p] : []
+  })
+}
+
 describe('every kind the companion journal holds for the Mac is classed (the class guard)', () => {
   const source = fs.readFileSync(path.join(process.cwd(), 'src/core/companion-journal.ts'), 'utf8')
   // Every write into the companion's journal: append, appendBlobs, appendNote (its kind is `note`), and any new one.
-  const writers = [...source.matchAll(/\.append(\w*)\(\s*COMPANION_JOURNAL_HOME\s*,\s*(?:\{\s*kind:\s*'([a-z][a-z0-9-]*)')?/g)]
-  const kinds = writers.map((m) => m[2] ?? (m[1] === 'Note' ? 'note' : `(a kind this test cannot read: .append${m[1]})`))
+  const direct = [...source.matchAll(/\.append(\w*)\(\s*COMPANION_JOURNAL_HOME\s*,\s*(body\s*,)?(?:\{\s*kind:\s*'([a-z][a-z0-9-]*)')?/g)]
+  // appendForMac's own append carries its caller's body: its kinds are read at each call, in any module under src/.
+  const generic = direct.filter((m) => m[2])
+  const elsewhere = listSources(path.join(process.cwd(), 'src')).flatMap((f) => [...fs.readFileSync(f, 'utf8').matchAll(/\bappendForMac\(\s*(?:\{\s*kind:\s*'([a-z][a-z0-9-]*)')?/g)])
+  // Its calls, not its definition.
+  const calls = elsewhere.filter((m) => !m.input!.slice(Math.max(0, m.index! - 16), m.index!).includes('function '))
+  const writers = [...direct.filter((m) => !m[2]), ...calls]
+  const kinds = [
+    ...direct.filter((m) => !m[2]).map((m) => m[3] ?? (m[1] === 'Note' ? 'note' : `(a kind this test cannot read: .append${m[1]})`)),
+    ...calls.map((m) => m[1] ?? '(a kind this test cannot read: appendForMac)'),
+  ]
 
   it('each writer names its kind where this test can read it, and each kind is in HELD_FOR_MAC; no stale entry', () => {
     expect(writers.length).toBeGreaterThan(5)
+    // The one generic writer (appendForMac), and at least its start-asked call read where it is.
+    expect(generic).toHaveLength(1)
+    expect(calls.map((m) => m[1])).toContain('start-asked')
     // A writer whose kind is computed would be a kind nobody classed.
     expect(kinds.filter((k) => k.startsWith('('))).toEqual([])
     expect([...new Set(kinds)].sort()).toEqual(Object.keys(HELD_FOR_MAC).sort())

@@ -25,3 +25,13 @@ export function askedStartArgs(body: unknown): Record<string, unknown> {
   if (out.thread === undefined && typeof b.create_thread === 'string' && b.create_thread) out.thread = b.create_thread
   return out
 }
+
+/**
+ * The asking host a kept start's record may name (the companion's: the host whose session asked):
+ * trimmed, bounded, and never `__local__`, the Mac's own name (caller-origin.ts LOCAL_ORIGIN), which
+ * would make the Mac's start a call from the Mac itself. Undefined when there is none to name.
+ */
+export function askerHostLabel(host: unknown): string | undefined {
+  const h = typeof host === 'string' ? host.trim().slice(0, 200) : ''
+  return h && h !== '__local__' ? h : undefined
+}

@@ -13,7 +13,8 @@
  * caller hears the old words (start it once your Mac answers).
  */
 
-import { askedStartArgs } from '../../lib/asked-start-args.js'
+import { askedStartArgs, askerHostLabel } from '../../lib/asked-start-args.js'
+import type { AppendResult } from '../../providers/offline-journal-core.js'
 
 /** Why a start kept here did not run now (the op says what happens instead: task-execution.ts keptOutcome). */
 export const START_KEPT_WHY = 'your Mac is away, and the cloud companion that leads meanwhile runs no sessions'
@@ -67,12 +68,31 @@ export async function keepStartForMac(input: { ref: string; body: unknown } & Ke
 export async function journalKeptStart(taskId: string, body: unknown, caller: KeptStartCaller): Promise<boolean> {
   const sid = caller.callerSid?.trim()
   if (!sid || sid === 'external') return false
-  const { journalStartAsked } = await import('../companion-journal.js')
   const opId = caller.opId && /^[A-Za-z0-9_-]{1,80}$/.test(caller.opId) ? caller.opId : undefined
-  const callerHost = caller.callerHost?.trim().slice(0, 200)
-  const r = journalStartAsked({
+  // A label of where the session runs, never the Mac's own name: a record's caller is never this Mac itself.
+  const callerHost = askerHostLabel(caller.callerHost)
+  const r = await journalStartAsked({
     taskId, args: askedStartArgs(body), sid, ...(opId ? { opId } : {}),
     ...(caller.unproven ? { unproven: true } : {}), ...(callerHost ? { callerHost } : {}),
   })
   return r?.ok === true
+}
+
+/**
+ * Save one start for the Mac to run when it is back: `start-asked`, of a task born here while it
+ * leads, with the task_start arguments its asking session gave (lib/asked-start-args.ts), whether its
+ * host proved the session (`unproven`) and which host it runs on (`callerHost`). `opId`: the asking
+ * call's, so its retry is the same record. Null when the Mac does not drain the kind: the caller says
+ * to start it once the Mac answers, as before.
+ */
+export async function journalStartAsked(input: { opId?: string; taskId: string; args: Record<string, unknown>; sid: string; unproven?: boolean; callerHost?: string }): Promise<AppendResult | null> {
+  const [{ appendForMac }, { log }] = await Promise.all([import('../companion-journal.js'), import('../../logging/index.js')])
+  const r = appendForMac({
+    kind: 'start-asked', taskId: input.taskId, args: input.args,
+    // What the asking caller was, for the Mac's start (asked-starts.ts): the same ceiling as online, its host.
+    ...(input.unproven ? { unproven: true as const } : {}), ...(input.callerHost ? { callerHost: input.callerHost } : {}),
+  }, { ...(input.opId ? { opId: input.opId } : {}), limit: true, actor: { kind: 'session', sid: input.sid } })
+  if (r?.ok) log.task.info('companion journal: saved a start for the Mac to run when it is back', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.duplicate ? { duplicate: true } : {}) })
+  else if (r) log.task.error('companion journal: a start for the Mac was refused', { taskId: input.taskId, code: r.code, why: r.why, error: r.message })
+  return r
 }
