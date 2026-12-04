@@ -53,6 +53,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/human-inbox/letter-threads.ts': [['short', 'syncAllLetterThreads: store writes of letters and threads']],
   'src/core/boards/choice-threads.ts': [['short', 'syncAllChoiceThreads: store writes of Board choices\' threads']],
   'src/core/sign-in-places.ts': [['short', 'readSignInPlaces: reads only']],
+  'src/core/org/card-owed-doors.ts': [['short', 'the thread door\'s standing cards: reads the threads of the nodes whose status has one waiting on him, at most LIST_MAX']],
   'src/core/org/thread-merged-ids.ts': [['short', 'keepOldMergedIds\' read of every node (its writes, a loop of their own, ask the gate before each task)']],
 }
 

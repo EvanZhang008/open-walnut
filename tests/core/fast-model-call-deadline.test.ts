@@ -128,7 +128,7 @@ describe('auditRead under its caller\'s deadline', () => {
     expect(timers).toContain(3_000 - ANSWER_RETURN_MS);
     expect(longestTimer()).toBeLessThanOrEqual(3_000 - ANSWER_RETURN_MS);
     const none = await withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => auditRead('whole', { system: 's', input: 'i', taskId: 't', capMs: 8_000 }));
-    expect(none).toEqual({ text: null, called: false, ms: 0 });
+    expect(none).toEqual({ text: null, called: false, ms: 0, miss: 'no_time' });
     expect(calls).toBe(1);
   });
 

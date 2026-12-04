@@ -17,6 +17,7 @@ import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-
 import { stampSaidDecision } from '../ask-decision.js';
 import { withFileLock } from '../../utils/file-lock.js';
 import type { CardFace, DoorRead } from '../org/card-whole.js';
+import type { AskReadMark } from '../org/ask-read-mark.js';
 
 export interface ReportChange {
   state: 'needs' | 'working' | 'waiting';
@@ -183,6 +184,18 @@ export async function setTaskReport(
 /** The ask's card as he reads it: its task's title, the ask, ask_more and the buttons. The one builder, the door's and the later read's (org/card-owed.ts). Pure. */
 export function reportFace(title: string, r: Pick<StatusReport, 'ask' | 'ask_more' | 'ask_kind' | 'ask_options'>): CardFace {
   return { title, question: r.ask, summary: r.ask_more, buttons: choiceShapes(r.ask_options, r.ask_kind) };
+}
+
+/**
+ * Keep the card read `mark` (org/ask-read-mark.ts, org/card-owed.ts) with the task's ask, under the
+ * task's lock, while the ask is still the one read (a new one since is its own door's). Quiet.
+ */
+export async function keepReportRead(taskId: string, mark: AskReadMark): Promise<void> {
+  const [{ updateTaskRaw }, { wholeSig }] = await Promise.all([import('../task-manager.js'), import('../org/card-whole.js')]);
+  await updateTaskRaw(taskId, (cur) => {
+    const r = cur.status_report;
+    return reportIsDoorCard(r) && wholeSig(reportFace(cur.title, r)) === mark.sig ? { status_report: { ...r, ask_read: mark } } : null;
+  }, { push: false, source: 'card-owed' });
 }
 
 /** A report whose ask a call set (this file), not a person and not a turn end's own words: the card its door read. Pure. */

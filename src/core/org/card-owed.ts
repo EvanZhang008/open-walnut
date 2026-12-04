@@ -108,6 +108,8 @@ function armSoon(door: WholeDoor, ref: string, n: number): void {
   if (IS_EPHEMERAL || soon.has(key) || soon.size >= SOON_MAX || n >= OWED_SOON_MS.length) return;
   const timer = setTimeout(() => {
     soon.delete(key);
+    // A leader switch's stop: no read and no re-arm (the next leader's clock reads what is stored).
+    if (homeWritesStopped()) return;
     void readOwed(door, ref).then((r) => { if (r === 'unknown' || r === 'budget') armSoon(door, ref, n + 1); });
   }, OWED_SOON_MS[n]);
   timer.unref?.();

@@ -27,6 +27,7 @@ const SRC = path.resolve(import.meta.dirname, '../../../src/core/org/threads-sto
 const WRITERS: Record<string, string> = {
   markNeedsBuzzed: 'stamps the record on the node that holds it',
   markFullTold: 'stamps the card-full tellings on the record of the node that holds it',
+  markAskRead: 'stamps the card check\'s read on the record of the node that holds it (card-owed.ts)',
   fileThreadMessage: 'files on the node holding the thread, following a move, never a copy',
   openNodeThread: 'a new record on the node that opens it',
   patchThread: 'changes the record in place',
@@ -48,8 +49,9 @@ const WRITERS: Record<string, string> = {
 }
 // openNodeThreadChecks: openNodeThread's refusals alone, nothing written.
 // ThreadChangedError: the refusal of a merge decided on an earlier read (mergeThread's `when`), nothing written.
+// askReadSig: the signature of one record's own words, nothing read or written.
 // askThreadsPlaced: the task's ask placed on a copy of its own file (ask_threads, ask-threads.ts), nothing written.
-const READERS = ['threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced']
+const READERS = ['askReadSig', 'threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced']
 
 describe('every export of the threads store is classified', () => {
   it('a new export fails until it says how it keeps one record', () => {

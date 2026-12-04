@@ -43,12 +43,7 @@ const report: OwedDoor = {
       && t.user_status?.state === 'needs' && t.user_status.source === 'session' && reportIsDoorCard(t.status_report)).slice(0, LIST_MAX).map((t) => t.id);
   },
   async keep(ref, mark) {
-    const [{ updateTaskRaw }, { reportFace, reportIsDoorCard }, { wholeSig }] = await Promise.all([import('../task-manager.js'), import('../sessions/report-set.js'), import('./card-whole.js')]);
-    // Under the task's lock: only the ask that was read (a new one since is its own door's).
-    await updateTaskRaw(ref, (cur) => {
-      const r = cur.status_report;
-      return reportIsDoorCard(r) && wholeSig(reportFace(cur.title, r)) === mark.sig ? { status_report: { ...r, ask_read: mark } } : null;
-    }, { push: false, source: 'card-owed' });
+    await (await import('../sessions/report-set.js')).keepReportRead(ref, mark);
   },
 };
 

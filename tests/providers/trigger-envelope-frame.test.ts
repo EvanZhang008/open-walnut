@@ -182,6 +182,7 @@ describe('guards: every way watched items reach a session goes through the frame
       'src/core/sessions/machine-wake.ts': 'a machine this task waited on is fixed',
       'src/core/status-consistency.ts': "the session's own park note",
       'src/core/changes/watch.ts': 'a linked change\'s state, named by its link',
+      'src/core/org/card-owed.ts': 'a card this session wrote, and what the card check read of it',
     }
     const builders = FILES.filter((f) => /kind:\s*'trigger'\s*,\s*attrs/.test(f.text)).map((f) => f.rel).sort()
     expect(builders).toEqual([...Object.keys(FRAMED), ...Object.keys(WALNUT_WORDS)].sort())

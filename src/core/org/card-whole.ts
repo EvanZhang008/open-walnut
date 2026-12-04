@@ -261,8 +261,8 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
   const text = cardFaceText(face);
   if (!text.trim()) return { verdict: 'unknown', why: 'empty', sig, called: false, ms: 0 };
   const read = (async (): Promise<WholeJudgement> => {
-    const budget = opts.background ? {} : { directMs: WHOLE_DIRECT_MS, capMs: WHOLE_CAP_MS };
-    const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker(), opts.rules), taskId, ...budget, maxTokens: opts.maxTokens ?? WHOLE_MAX_TOKENS });
+    // A door's read is capped (a write waits on it); the owed read later (card-owed.ts) is background work, no cap.
+    const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker(), opts.rules), taskId, directMs: opts.background ? undefined : WHOLE_DIRECT_MS, capMs: opts.background ? undefined : WHOLE_CAP_MS, maxTokens: opts.maxTokens ?? WHOLE_MAX_TOKENS });
     const answer = readWholeAnswer(r.text);
     if (!answer) return { verdict: 'unknown', why: r.miss ?? 'unreadable', sig, called: r.called, ms: r.ms };
     if (answer.whole) { bounded(whole, sig, now); if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: r.called, ms: r.ms }; }
