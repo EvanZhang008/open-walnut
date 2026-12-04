@@ -42,19 +42,27 @@ async function load(): Promise<Map<string, Streak>> {
   return loading
 }
 
+function write(): Promise<void> {
+  const m = streaks
+  if (!m) return Promise.resolve()
+  const tmp = `${file()}.${process.pid}.tmp`
+  return fsp.mkdir(path.dirname(file()), { recursive: true })
+    .then(() => fsp.writeFile(tmp, JSON.stringify(Object.fromEntries(m))))
+    .then(() => fsp.rename(tmp, file()))
+    .catch(() => fsp.rm(tmp, { force: true }).catch(() => {}))
+}
+
 function writeSoon(): void {
   if (writeTimer) return
-  writeTimer = setTimeout(() => {
-    writeTimer = null
-    const m = streaks
-    if (!m) return
-    const tmp = `${file()}.${process.pid}.tmp`
-    void fsp.mkdir(path.dirname(file()), { recursive: true })
-      .then(() => fsp.writeFile(tmp, JSON.stringify(Object.fromEntries(m))))
-      .then(() => fsp.rename(tmp, file()))
-      .catch(() => fsp.rm(tmp, { force: true }).catch(() => {}))
-  }, WRITE_AFTER_MS)
+  writeTimer = setTimeout(() => { writeTimer = null; void write() }, WRITE_AFTER_MS)
   writeTimer.unref?.()
+}
+
+/** Write what waits to be written now (a test, or a server on its way out). */
+export function flushAnswerRepeats(): Promise<void> {
+  if (!writeTimer) return Promise.resolve()
+  clearTimeout(writeTimer); writeTimer = null
+  return write()
 }
 
 /** One more answer under `key` at `now`: the streak it is part of now (a copy). */

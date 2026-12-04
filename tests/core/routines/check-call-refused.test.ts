@@ -49,7 +49,7 @@ import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
 import { getOp } from '../../../src/ops/index.js'
 import { answerKey, CHECK_CALL_REFUSED_OP } from '../../../src/providers/check-call-report.js'
 import { setSelfApiRoot } from '../../../src/lib/self-api-root.js'
-import { _resetAnswerRepeatsForTesting, STREAK_GAP_MS } from '../../../src/core/routines/check-answer-repeats.js'
+import { _resetAnswerRepeatsForTesting, flushAnswerRepeats, STREAK_GAP_MS } from '../../../src/core/routines/check-answer-repeats.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -231,8 +231,8 @@ describe('every op, and every way a check calls it', () => {
     const t0 = Date.parse('2026-12-04T05:15:00Z')
     const report = () => relay({ name: CHECK_CALL_REFUSED_OP, args: { op: 'task_start', message: 'The task already has a session', answer: '409 session_exists' }, triggerCaller: by })
     for (let i = 0; i < 7; i++) { vi.setSystemTime(t0 + i * 5 * 60_000); await report() }
-    // A deploy restarts the server: its memory is gone, the file is not (written a moment after a change).
-    await new Promise((r) => setTimeout(r, 2_500))
+    // A deploy restarts the server: its memory is gone, the file is not (written a moment after a change; flushed here instead of waited for).
+    await flushAnswerRepeats()
     _resetAnswerRepeatsForTesting()
     for (let i = 7; i <= REPEAT_RUNS; i++) { vi.setSystemTime(t0 + i * 5 * 60_000); await report() }
     await vi.waitFor(() => expect(told).toHaveLength(1), { timeout: 5_000 })

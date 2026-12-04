@@ -255,6 +255,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/local/held-session-marks.json` | machine | no | Engine switch marks waiting for their new session's row to arrive from its host |
 | `~/.open-walnut/local/planned-restart.json` | machine | no | A restart this server planned |
 | `~/.open-walnut/local/last-planned-stop.json` | machine | no | Why the last server stopped, for the next boot |
+| `~/.open-walnut/local/check-answer-repeats.json` | machine | no | How often each trigger check got the same answer to its call, so a restart keeps the streak |
 | `~/.open-walnut/local/spawn-journal.jsonl` | machine (daemon state) | no | Sessions this host's daemon started |
 | `~/.open-walnut/local/cli-owners/` | machine (daemon state) | no | Which daemon owns each running CLI of this host, beside the spawn journal |
 | `~/.open-walnut/local/acp-runtimes.jsonl` | machine (daemon state) | no | Which Walnut started each ACP worker of this host, beside the spawn journal |
