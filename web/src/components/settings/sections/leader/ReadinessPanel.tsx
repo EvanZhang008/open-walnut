@@ -18,6 +18,7 @@ import { DetailsPart } from '../DetailsPart';
 import { checkHead, readinessRowWords, sentence } from './leader-hosts-model';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { switchConfirm } from './switch-plan-model';
+import { startOffered } from './switch-model';
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -38,7 +39,7 @@ export function ReadinessPanel({ host, name, onClosed }: { host: string; name: s
   // The server's gate for a start from here (absent from an older server: the command line, as before).
   const offer = facts.switchOffer && facts.switchOffer.host === host ? facts.switchOffer : null;
   const ready = c?.verdict === 'ready' && !running;
-  const canStart = ready && facts.canAct === true && !!offer && offer.refusal === null;
+  const canStart = startOffered(facts, host);
   const start = async () => {
     if (!c || starting) return;
     const w = switchConfirm(facts, c, name, names);

@@ -70,6 +70,17 @@ export interface SwitchView {
   downSince: number | null;
 }
 
+/**
+ * This window offers "Switch to <host>..." now: a finished check of that host found it ready (a way back included),
+ * and the server's gate for a start from a window is open (`switchOffer`: that check is fresh, this Walnut holds the
+ * permission, no switch is open). The readiness panel's key and More settings' words read it here.
+ */
+export function startOffered(f: LeaderHostsFacts, host: string): boolean {
+  const c = f.check && f.check.host === host ? f.check : null;
+  const offer = f.switchOffer && f.switchOffer.host === host ? f.switchOffer : null;
+  return !!c?.finishedAt && c.verdict === 'ready' && f.canAct === true && !!offer && offer.refusal === null;
+}
+
 /** How long Walnut has been down, as the standby page says it (core/leader/switch/standby-page.ts downWords). */
 export const downWords = (s: number): string => ago(s);
 

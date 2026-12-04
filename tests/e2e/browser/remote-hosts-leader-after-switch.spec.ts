@@ -86,6 +86,64 @@ async function shot(page: Page, name: string, target?: ReturnType<Page['locator'
   const box = target ? await target.boundingBox() : null
   await page.screenshot({ path: path.join(dir, `${name}.png`), ...(box ? { clip: box } : {}) })
 }
+const TAKEOVER_HERE = ['This window can change them now, except turning the takeover on. A phone only reads them.', 'Here'] as const
+const CHECK_HERE = ['This window can check readiness; a ready check offers the switch.', 'Check here'] as const
+
+/** More settings > Main Walnut's two rows of what this window may do, first in the group, drawn as its other rows are. */
+async function expectWindowActs(page: Page, takeover: readonly [string, string], start: readonly [string, string]) {
+  for (const [key, label, [help, value]] of [['takeover', 'Automatic takeover settings', takeover], ['switch', 'Start, resume or cancel a switch', start]] as const) {
+    const row = page.getByTestId(`rh-main-acts-${key}`)
+    await expect(row.locator('.settings-row-label')).toHaveText(label)
+    await expect(page.getByTestId(`rh-main-acts-${key}-help`)).toHaveText(help)
+    await expect(page.getByTestId(`rh-main-acts-${key}-value`)).toHaveText(value)
+  }
+  const rows = page.getByTestId('rh-main-walnut').locator('.settings-row')
+  await expect(rows.nth(0)).toHaveAttribute('data-testid', 'rh-main-acts-takeover')
+  await expect(rows.nth(1)).toHaveAttribute('data-testid', 'rh-main-acts-switch')
+  await expect(rows.nth(2)).toHaveAttribute('data-testid', 'rh-main-witnesses')
+  // Same row style as its neighbours: the label's font and the left edge of the Witnesses row.
+  const look = (id: string) => page.getByTestId(id).locator('.settings-row-label').first().evaluate((e) => {
+    const cs = getComputedStyle(e)
+    return { font: `${cs.fontSize} ${cs.fontWeight}`, color: cs.color, left: Math.round(e.getBoundingClientRect().left) }
+  })
+  const witnesses = await look('rh-main-witnesses')
+  expect(await look('rh-main-acts-takeover')).toEqual(witnesses)
+  expect(await look('rh-main-acts-switch')).toEqual(witnesses)
+}
+
+/** The colour of Settings' text links (.settings-addons-link), read off a probe of that class. */
+async function linkColour(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const probe = document.createElement('button')
+    probe.className = 'settings-addons-link'
+    document.querySelector('.settings-main, main, body')!.appendChild(probe)
+    const c = getComputedStyle(probe).color
+    probe.remove()
+    return c
+  })
+}
+
+/** "Your Walnut runs on": both machine names in the link colour, the focus ring there from the keyboard. */
+async function expectStripLinks(page: Page) {
+  const colour = await linkColour(page)
+  const nameColour = (id: string) => page.getByTestId(id).locator('.pc-server-name').evaluate((e) => getComputedStyle(e).color)
+  await expect.poll(() => nameColour('walnut-server-this-mac')).toBe(colour)
+  expect(await nameColour('walnut-server-host:downbox')).toBe(colour)
+  // The words beside a name keep their muted look.
+  expect(await page.getByTestId('walnut-server-host:downbox').locator('.pc-server-short').evaluate((e) => getComputedStyle(e).color)).not.toBe(colour)
+  const beta = page.getByTestId('walnut-server-host:downbox')
+  await page.getByTestId('walnut-server-this-mac').focus()
+  await page.keyboard.press('Tab')
+  await expect(beta).toBeFocused()
+  expect(await beta.evaluate((e) => e.matches(':focus-visible') && getComputedStyle(e).outlineStyle)).toBe('solid')
+}
+
+/** Closes the fixture's notification toasts (its hosts' warnings) by their own Dismiss, so a picture shows the page. */
+async function closeToasts(page: Page) {
+  const close = page.locator('[data-testid="notification-toast"] .notification-toast-close')
+  while (await close.count()) await close.first().click()
+}
+
 async function hold(page: Page) {
   if (process.env.LEADER_VIDEO_SLOWMO) await page.waitForTimeout(2_500)
 }
@@ -200,6 +258,8 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await expect(page.getByTestId('rh-main-takeover-help')).toHaveText('On: Beta box takes over 10 min after your main Walnut is gone. You can turn it off here, but not back on.')
     await expect(page.getByTestId('rh-main-takeover-switch')).toBeEnabled()
     await expect(page.getByTestId('rh-main-ends')).toContainText('shutting Alpha box down')
+    // Above the witnesses, what this window may do: change the takeover here; check readiness (no fresh ready check yet).
+    await expectWindowActs(page, TAKEOVER_HERE, CHECK_HERE)
     await shot(page, '02-main-walnut', page.getByTestId('rh-main-walnut'))
     await hold(page)
     // ... and turns it off: turned off here, Beta box has not confirmed (it holds no copy and runs no watch yet).
@@ -208,6 +268,8 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await expect(page.getByTestId('rh-main-takeover-word')).toHaveText('Still active')
     await expect(page.getByTestId('rh-main-takeover-help')).toHaveText("Turned off here. Beta box hasn't confirmed yet, so it may still take over.")
     await expect(page.getByTestId('rh-main-takeover-switch')).not.toBeChecked()
+    // Off from here: no window turns it on again, so this window now only reads the takeover's settings.
+    await expectWindowActs(page, ['This window reads them: it cannot turn the takeover on now.', 'Read only'], CHECK_HERE)
     await hold(page)
     // After the hold: the switch's own slide has ended.
     await shot(page, '02b-turned-off', page.getByTestId('rh-main-walnut'))
@@ -234,6 +296,7 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await expect(main).toContainText('main')
     await expect(page.getByTestId('walnut-server-host:downbox')).toContainText('copying')
     await shot(page, '04-strip', page.getByTestId('walnut-servers'))
+    await expectStripLinks(page)
     await hold(page)
     await main.click()
     await local.waitFor({ state: 'attached' })
@@ -250,8 +313,58 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
     await page.getByTestId('rh-main-takeover').scrollIntoViewIfNeeded()
     await expect(page.getByTestId('rh-main-takeover-switch')).toBeDisabled()
+    // A phone reads, and says nothing of what a window may do (the design's phone frames have no such rows).
+    await expect(page.getByTestId('rh-main-acts-takeover')).toHaveCount(0)
+    await expect(page.getByTestId('rh-main-acts-switch')).toHaveCount(0)
     await shot(page, '05-phone', page.getByTestId('rh-main-walnut'))
     await hold(page)
+    expect(errors).toEqual([])
+  })
+
+  test('at 390 wide: the two rows of what this window may do and the strip\'s links fit the window', async ({ page, request }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    const stub = new AfterSwitch()
+    stub.connected = true
+    await stub.install(page)
+    await openFixturePane(page, request, { folded: true, serverMachine: 'Alpha box' })
+    // The phone layout opens the list of panes first: open the pane wide, then narrow the window.
+    await page.setViewportSize({ width: 390, height: 844 })
+    const toggle = page.getByTestId('remote-hosts-more-toggle')
+    await toggle.scrollIntoViewIfNeeded()
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+    const group = page.getByTestId('rh-main-walnut')
+    await group.scrollIntoViewIfNeeded()
+    await expectWindowActs(page, TAKEOVER_HERE, CHECK_HERE)
+    // Inside the window: each row, its help and its value; nothing wider than the window.
+    for (const key of ['takeover', 'switch']) {
+      for (const id of [`rh-main-acts-${key}`, `rh-main-acts-${key}-help`, `rh-main-acts-${key}-value`]) {
+        const b = (await page.getByTestId(id).boundingBox())!
+        expect(b.x, id).toBeGreaterThanOrEqual(0)
+        expect(b.x + b.width, id).toBeLessThanOrEqual(390)
+      }
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    const dir = process.env.LEADER_AFTER_SHOTS
+    // The window as the phone shows it, the group's head at its top (the group is taller than the window).
+    await group.evaluate((e) => e.scrollIntoView({ block: 'start' }))
+    await closeToasts(page)
+    await expect(page.getByTestId('rh-main-acts-switch')).toBeInViewport()
+    if (dir) await page.screenshot({ path: path.join(dir, '07-main-walnut-390.png') })
+
+    // Phones & Cloud at the same width, as a phone goes there: back to the list of panes, then its item.
+    await page.locator('.phone-topbar').getByRole('button', { name: 'Back' }).click()
+    await page.getByTestId('settings-nav-devices').click()
+    await expect(page.getByTestId('walnut-server-host:downbox')).toContainText('copying')
+    const strip = page.getByTestId('walnut-servers')
+    await strip.scrollIntoViewIfNeeded()
+    await closeToasts(page)
+    // The pane settles inside the window once the narrow layout has slid it in.
+    await expect.poll(async () => (await strip.boundingBox())!.x).toBeGreaterThanOrEqual(0)
+    const sb = (await strip.boundingBox())!
+    expect(sb.x + sb.width).toBeLessThanOrEqual(390)
+    if (dir) await page.screenshot({ path: path.join(dir, '08-strip-390.png'), clip: { x: 0, y: 0, width: 390, height: Math.min(844, sb.y + sb.height + 80) } })
+    await expectStripLinks(page)
     expect(errors).toEqual([])
   })
 

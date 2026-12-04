@@ -20,7 +20,7 @@ import { SettingsButton } from '../../inputs/SettingsButton';
 import { ToggleSwitch } from '../../inputs/ToggleSwitch';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { SegmentedControl } from '../../inputs/SegmentedControl';
-import { WHEN_IT_ACTS, mainWitnesses, minutesText, takeoverLimitRows, takeoverRow, whatEndsPermission, withTurnOff, type TakeoverLimitRow } from './main-walnut-model';
+import { WHEN_IT_ACTS, mainWitnesses, minutesText, takeoverLimitRows, takeoverRow, whatEndsPermission, windowActsRows, withTurnOff, type TakeoverLimitRow } from './main-walnut-model';
 import { useTakeoverOff } from './useTakeoverOff';
 import { useTakeoverLimits, type TakeoverLimitsSave } from './useTakeoverLimits';
 
@@ -62,6 +62,16 @@ export function MainWalnutGroup() {
   const shown = details && w.details.length > 0;
   return (
     <SettingsGroup heading="Main Walnut" data-testid="rh-main-walnut">
+      {/* At a machine that does not lead (it acts through the main Walnut's console): what this window may do. */}
+      {windowActsRows(facts, names)?.map((r) => (
+        <SettingsRow
+          key={r.key}
+          label={r.label}
+          data-testid={`rh-main-acts-${r.key}`}
+          help={<span data-testid={`rh-main-acts-${r.key}-help`}>{r.help}</span>}
+          control={<span className="settings-row-value" data-testid={`rh-main-acts-${r.key}-value`}>{r.value}</span>}
+        />
+      ))}
       <SettingsRow
         label="Witnesses"
         data-testid="rh-main-witnesses"

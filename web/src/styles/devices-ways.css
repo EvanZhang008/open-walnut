@@ -48,6 +48,9 @@
 a.pc-server:hover .pc-server-name { text-decoration: underline; text-underline-offset: 2px; }
 a.pc-server:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pc-server-name { font-weight: 600; }
+/* A machine's row in Remote Hosts after a switch (walnut-servers.ts `link`): the colour of Settings' text links
+   (.settings-addons-link); hover underline and focus ring as above. */
+a.pc-server[data-link='true'] .pc-server-name { color: var(--accent); }
 .pc-server-short { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted); }
 @media (max-width: 560px) {
   .pc-servers { padding: 0 var(--settings-row-pad-x, 16px); }

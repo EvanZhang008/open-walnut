@@ -29,6 +29,8 @@ describe('walnutServerRows', () => {
     expect(rows.map((r) => [r.name, r.short])).toEqual([['This Mac', 'main'], ['Cloud companion', 'companion.example.test'], ['Big box', 'carries Acme Tunnel']])
     // This Mac opens nothing; every copy opens its own settings.
     expect(rows.map((r) => !!r.href)).toEqual([false, true, true])
+    // With no leader part (the experiment off) no name takes the link look.
+    expect(rows.some((r) => r.link)).toBe(false)
   })
   it('one machine under two rows is one server, by the name the person gave it, with the tunnel it carries', () => {
     const big = rows.filter((r) => r.name === 'Big box')

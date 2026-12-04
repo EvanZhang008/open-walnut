@@ -29,6 +29,9 @@ export interface WalnutServerRow {
   dot: 'done' | 'pending' | 'action' | 'error';
   /** A Settings hash that opens its own settings (none for this Mac). */
   href?: string;
+  /** Drawn as a link (the app's link colour): a machine's row in Remote Hosts, while this window is not at the main
+   * Walnut (after a switch, at the old leader's window). Otherwise the name stays as it was. */
+  link?: true;
 }
 
 export interface WalnutServersInput {
@@ -94,6 +97,7 @@ export function walnutServerRows(i: WalnutServersInput): WalnutServerRow[] {
     // Not this computer (the main Walnut moved): its row in Remote Hosts says where it runs. Its own host row is folded
     // into that row (leader/own-host-fold.ts), the tunnel's settings with it (OwnHostRowPart.tsx).
     ...(elsewhere || selfCarrier ? { href: `#${hostRowId(LOCAL_ROW)}` } : {}),
+    ...(elsewhere ? { link: true as const } : {}),
   }];
   if (i.companion || i.companionError) {
     rows.push({
@@ -138,6 +142,7 @@ export function walnutServerRows(i: WalnutServersInput): WalnutServerRow[] {
       // The row whose server this is: its switch and its tunnel's settings live there
       // (HostServersGroup.tsx reads one row's settings), not always the named twin's.
       href: `#${hostRowId((carrier ?? lead).hostKey)}`,
+      ...(elsewhere ? { link: true as const } : {}),
     });
   }
   return rows;

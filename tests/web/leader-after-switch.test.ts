@@ -134,6 +134,8 @@ describe('"Your Walnut runs on" after a switch', () => {
     expect(rows.map((r) => r.id)).toEqual(['this-mac', 'host:home-mac']);
     expect(rows[0]).toMatchObject({ id: 'this-mac', name: 'Cloud box', short: 'main', href: '#rh-host-__local__', line: 'The main Walnut: your tasks, notes and sessions live there.' });
     expect(rows.find((r) => r.id === 'host:home-mac')).toMatchObject({ name: 'Home Mac', short: 'copying' });
+    // Both machine names are drawn as links to their rows (the app's link colour, WalnutServersStrip.tsx).
+    expect(rows.map((r) => r.link)).toEqual([true, true]);
     // Not connected yet: the retry waiting for the link sends nothing, and is no "copying"; nor is a first batch that
     // only started (it is under way before it reaches the host).
     const waiting = after({ standby: standby((k) => { outOfReach(k); k.started(AT); }) });
@@ -155,6 +157,8 @@ describe('"Your Walnut runs on" after a switch', () => {
     const at = stripLeader(after({}, { atCaller: true }), {});
     const rows = walnutServerRows({ companion: null, hosts: [homeMac], tunnelTitle: 'Tunnel', leader: at });
     expect(rows[0]!.href).toBeUndefined();
+    // At it, nothing is drawn as a link (the names keep their look).
+    expect(rows.some((r) => r.link)).toBe(false);
     expect(rows[0]!.name).not.toBe('Cloud box');
     expect(rows.find((r) => r.id === 'host:home-mac')?.short).toBe('a copy');
     expect(rows[0]!.line).toBe('The main Walnut: your tasks, notes and sessions live here, and every other server keeps a copy.');

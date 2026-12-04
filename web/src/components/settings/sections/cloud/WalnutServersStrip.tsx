@@ -60,7 +60,7 @@ function ServerPill({ row }: { row: WalnutServerRow }) {
   );
   const label = `${row.name}: ${row.line}`;
   return row.href
-    ? <a className="pc-server" href={row.href} title={row.line} aria-label={label} data-server={row.id} data-testid={`walnut-server-${row.id}`}>{body}</a>
+    ? <a className="pc-server" href={row.href} title={row.line} aria-label={label} data-server={row.id} data-link={row.link ? 'true' : undefined} data-testid={`walnut-server-${row.id}`}>{body}</a>
     : (
       <span className="pc-server" title={row.line} data-server={row.id} data-testid={`walnut-server-${row.id}`}>
         {body}

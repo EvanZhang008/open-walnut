@@ -13,8 +13,9 @@
  */
 import { TAKEOVER_AFTER_CHOICES_S, TAKEOVER_MAX_BEHIND_CHOICES_S, type LeaderHostsFacts, type TakeoverOffResult } from '@/api/leader-hosts';
 import type { NoticeTone } from '@/components/common/NoticeCard';
-import { ago, clock, listWords, witnessWhere, type Names } from './leader-hosts-model';
+import { ago, cap, clock, listWords, rowBits, witnessWhere, type Names } from './leader-hosts-model';
 import { readBackWords } from './standby-part-model';
+import { startOffered, switchEnded, switchView } from './switch-model';
 
 /** A reason inside a sentence: as written, one full stop. */
 const reason = (s: string) => `${s.trim().replace(/[.]+$/, '')}.`;
@@ -188,6 +189,71 @@ export function takeoverLimitRows(f: LeaderHostsFacts, n: Names): TakeoverLimitR
     row('after', 'Wait before takeover', t.afterS, use?.standby?.afterS, TAKEOVER_AFTER_CHOICES_S),
     row('behind', 'Copy behind by at most', t.maxBehindS, use?.standby?.maxBehindS, TAKEOVER_MAX_BEHIND_CHOICES_S),
   ];
+}
+
+export interface WindowActsRow { key: 'takeover' | 'switch'; label: string; help: string; value: string }
+
+/** A help line stays one short line (standard.md). */
+const HELP_MAX = 120;
+
+/**
+ * What this window may do, said at the top of Main Walnut where the person sits at a machine that does not lead (after
+ * a switch the old leader's window acts through the main Walnut's console, docs/reference/leader-switch-console.md):
+ * the takeover's settings, and a switch's start, resume and cancel. Each from the facts the rest of the page shows:
+ * the takeover row's switch (takeoverRow), the readiness panel's start (startOffered), the standby row's menu item
+ * (rowBits) and the switch's own view (switchView), so a row never claims a key the page does not draw. Null at the
+ * main Walnut's own window (nothing new to say), for a window that acts on nothing (a phone: its page has no such
+ * rows), while the main Walnut is away, and with the experiment off.
+ */
+export function windowActsRows(f: LeaderHostsFacts, n: Names): WindowActsRow[] | null {
+  if (!f.on || f.away || f.canAct !== true || f.here?.atCaller !== false) return null;
+  const t = takeoverRow(f, n);
+  // It turns the takeover off and changes its two numbers while on; no window turns it on again (takeover-window.ts).
+  const takeover = t.canTurnOff
+    ? { help: 'This window can change them now, except turning the takeover on. A phone only reads them.', value: 'Here' }
+    : { help: `This window reads them: it cannot ${t.on ? 'change them' : 'turn the takeover on'} now.`, value: 'Read only' };
+  return [
+    { key: 'takeover', label: 'Automatic takeover settings', ...takeover },
+    { key: 'switch', label: 'Start, resume or cancel a switch', ...switchActs(f, n) },
+  ];
+}
+
+function switchActs(f: LeaderHostsFacts, n: Names): { help: string; value: string } {
+  // A switch under way: the keys its own view draws under the host's row (SwitchPanel.tsx), named here.
+  const v = switchView(f, n);
+  if (v && !switchEnded(v)) {
+    const cancel = v.cancel === 'offer';
+    if (v.resume === 'recheck') {
+      return cancel
+        ? { help: 'This window rechecks and resumes the stopped switch, or requests cancellation.', value: 'Resume, cancel here' }
+        : { help: 'This window rechecks and resumes the stopped switch. Cancelling is no longer offered.', value: 'Resume here' };
+    }
+    if (v.finish) return { help: 'The switch only goes forward now: this window finishes it.', value: 'Finish here' };
+    // Only the command line goes on: the one-way gate is closed, or the job stopped while it rolled back.
+    if (v.resume === 'command' || (v.phase === 'rolling-back' && v.command)) {
+      return { help: `The stopped switch goes on by a command on ${n.localWords}.${cancel ? ' This window requests cancellation.' : ''}`, value: cancel ? 'Cancel here' : 'Follow here' };
+    }
+    return cancel
+      ? { help: 'This window requests cancellation while the handover runs.', value: 'Cancel here' }
+      : { help: `This window follows the switch under ${v.target}'s row.`, value: 'Follow here' };
+  }
+  const checked = f.check?.host ?? null;
+  if (checked && startOffered(f, checked)) {
+    return { help: 'This window starts a switch, then resumes it or requests cancellation while those are safe.', value: 'Start, cancel here' };
+  }
+  // The check opens from the standby's row menu ("Move main Walnut here..."), while it is enabled.
+  const host = f.standby?.host ?? null;
+  const item = host ? rowBits(f, { alias: host, local: false }, n)?.item ?? null : null;
+  if (item?.key === 'leader-move' && !item.disabled) {
+    return { help: 'This window can check readiness; a ready check offers the switch.', value: 'Check here' };
+  }
+  // Neither the check nor a start: why, as the menu item says it, while that fits one line.
+  const why = item?.key === 'leader-move' ? item.why ?? null : null;
+  const help = why && why.length <= HELP_MAX ? why
+    : why && host ? `Not offered now: "${item!.label}" in ${n.host(host)}'s menu says why.`
+      : !f.here?.leads ? `${cap(n.localWords)} does not hold the write permission now.`
+        : 'There is no standby copy to move to yet.';
+  return { help, value: 'Not now' };
 }
 
 export const WHEN_IT_ACTS = 'All three: most witnesses agree the permission ran out, for the whole wait, and the copy is fresh enough.';
