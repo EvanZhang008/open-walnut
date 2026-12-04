@@ -46,15 +46,17 @@ import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { ThreadSentWords } from './ThreadSentWords';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
+import type { FoldHints } from './thread-fold-default';
+import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { ThreadReplyBody } from './thread-reply-body';
-import { cardView, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
-import { useExperimentalFlags } from '@/hooks/useExperimental';
+import { cardView, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
+import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
 
-export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals }: {
+export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldHints, focused = false }: {
   node: string;
   /** The node that may back its own threads (backingNode), as every list passes it; a thread of a task below is never backed by it. */
   backing?: string;
@@ -71,6 +73,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   foldable?: boolean;
   /** The approvals its work waits on (ThreadApprovals.tsx), answered here too. */
   approvals?: ReactNode;
+  /** Where the list draws it, for the fold its word starts with (thread-fold-default.ts). */
+  foldHints?: FoldHints;
+  /** A chat's thread link just opened it (thread-focus.ts): a folded card opens. */
+  focused?: boolean;
 }) {
   const openTask = useOpenTask();
   const [failed, setFailed] = useState<string | null>(null);
@@ -86,6 +92,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const detail = t.heldAsk ? [t.heldAsk.more, t.heldAsk.reply].filter((x) => x?.trim()).join('\n\n') : t.reply;
   // threads_reply_is_card in force: the body the node's own cards draw (thread-reply-body.tsx), never the raw summary.
   const replyCard = replyIsCardIn(useExperimentalFlags());
+  const foldByState = useExperimental('threads_fold_by_state');
   const card = useMemo(() => (replyCard && !t.heldAsk ? cardView(t, NO_SHARED, { reply: true }) : null), [t, replyCard]);
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
   // holds it; then forgotten, so a message split or moved away later never comes back from here.
@@ -118,8 +125,10 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   });
   const shownFailure = failed ?? leave.failure?.why ?? null;
   // Its ×: one line in this list, the thread as it is (it never acknowledges, snoozes or closes it).
-  const fold = useThreadFold(t, group, foldable);
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
+  // A chat's thread link opens it only where cards start folded by their word (off: as before).
+  const fold = useThreadFold(t, badge, foldable, { focused: focused && foldByState, hints: foldHints });
+  // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} {...(fold.byState ? { latest: replyCard ? latestLine(t, card?.summary.whole ? card.summary : null)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   return (
     <li className="org-thread is-popped" data-testid="org-thread" data-thread-id={t.id} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined}>
       <AskCardFrame

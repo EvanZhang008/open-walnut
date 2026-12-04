@@ -14,6 +14,8 @@ import './ask-fold.css';
 
 const isText = (v: unknown): v is string => typeof v === 'string';
 const SAME = (kept: string, now: string) => kept === now;
+/** The name his Show on a card that starts folded is kept under, beside its place's fold. */
+export const OPENED = '-opened';
 
 /**
  * Whether the user folded this card, kept per card id (a view choice, utils/view-memory.ts): the
@@ -25,16 +27,36 @@ const SAME = (kept: string, now: string) => kept === now;
  * a place with no card: nothing to fold or drop. `same(kept, now)`: whether what it asks now is
  * still what was folded (default: the same words); a card of several asks folds while it asks
  * nothing it did not ask then (one answered keeps it folded, a new one opens it).
+ *
+ * `startsFolded` (a Threads card, experiment threads_fold_by_state; left out, a card starts open
+ * as before): whether the card starts folded with no choice of his. His Show on it is kept as
+ * "opened for this signature" under a name of its own (`<place>-opened`), so the fold's stored
+ * value keeps its one meaning (folded for this signature: an older client's folds stay folded) and
+ * an older client, which reads only the fold, never sees the new value. Each choice clears the
+ * other, and a new signature drops both, so the card's new word starts as its rule says.
  */
-export function useAskFold(place: string, id: string, signature: string, same: (kept: string, now: string) => boolean = SAME): { folded: boolean; fold: () => void; show: () => void } {
+export function useAskFold(place: string, id: string, signature: string, same: (kept: string, now: string) => boolean = SAME, startsFolded?: boolean): { folded: boolean; byDefault: boolean; fold: () => void; show: () => void } {
   const [at, setAt] = usePageViewOf('ask-fold', place, id, '', isText);
+  const byRule = startsFolded !== undefined;
+  const [opened, setOpened] = usePageViewOf('ask-fold', `${place}${OPENED}`, byRule ? id : '', '', isText);
   const kept = !!id && at !== '' && !!signature;
-  const folded = kept && same(at, signature);
+  const foldedByHim = kept && same(at, signature);
+  const openKept = byRule && !!id && opened !== '' && !!signature;
+  const openedByHim = openKept && opened === signature;
+  const byDefault = !foldedByHim && !openedByHim && !!startsFolded && !!id && !!signature;
   // A new ask drops the fold; a folded card whose asks narrowed (one answered) keeps only the rest,
   // so one of them asked again later is new to it.
-  const next = !kept || at === signature ? null : folded ? signature : '';
+  const next = !kept || at === signature ? null : foldedByHim ? signature : '';
   useEffect(() => { if (next !== null) setAt(next); }, [next, setAt]);
-  return { folded, fold: () => { if (signature) setAt(signature); }, show: () => setAt('') };
+  // A new ask drops his Show too.
+  const dropOpened = openKept && !openedByHim;
+  useEffect(() => { if (dropOpened) setOpened(''); }, [dropOpened, setOpened]);
+  return {
+    folded: foldedByHim || byDefault,
+    byDefault,
+    fold: () => { if (!signature) return; setAt(signature); if (byRule && opened !== '') setOpened(''); },
+    show: () => { setAt(''); if (startsFolded && signature) setOpened(signature); },
+  };
 }
 
 /** `same` for a card of several asks whose signature is their ids, one per line (foldIds). */

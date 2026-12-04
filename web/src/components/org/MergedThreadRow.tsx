@@ -23,7 +23,8 @@ export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = t
 }) {
   const openThread = useOpenThread();
   const badge = threadBadge(t, listed, now, useAtWork(), backing);
-  const fold = useThreadFold(t, badge.group, foldable);
+  // One line already: it never starts folded (thread-fold-default.ts); his × still folds it.
+  const fold = useThreadFold(t, badge, foldable, { line: true });
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
   const into = t.mergedInto!;
   const where = into.task ?? node;

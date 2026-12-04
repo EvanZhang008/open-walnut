@@ -4,23 +4,35 @@
  * card that moves to another group or holds a new ask opens again by itself. Both kinds of card
  * fold this way: the node's own (OrgThreads ThreadCard) and a thread of a task below
  * (PoppedThreadCard). The top of a chat folds as a whole instead (TopThread's ×).
+ *
+ * With experiment threads_fold_by_state a card also starts folded by the word it shows
+ * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
+ * unread (the unread dot) with the newest words.
  */
 import { useEffect } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
+import { useExperimental } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
 import type { ThreadBadge } from './thread-badge';
+import { cardStartsFolded, foldGroupOf, type FoldHints } from './thread-fold-default';
 
 /**
  * The card's fold, kept per thread until its group, its held ask or the decision it asks changes
  * (useAskFold drops it then, so a thread back in Needs you with a new question opens). A card the
  * user opened from a chat's thread link (`focused`) opens too, so its focus mark shows on the card.
+ * With threads_fold_by_state on, a card with no choice of his starts as its word's rule says
+ * (`hints`: where the list draws it); `line`: a card that is one line already (a merged record)
+ * never starts folded. `byState` tells the card its folded line says the news.
  */
-export function useThreadFold(t: OrgThread, group: string, on: boolean, focused = false) {
-  const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`);
+export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, hints, line = false }: { focused?: boolean; hints?: FoldHints; line?: boolean } = {}) {
+  const byState = useExperimental('threads_fold_by_state');
+  const group = byState ? foldGroupOf(badge) : badge.group;
+  const starts = byState ? !line && cardStartsFolded(badge, hints) : undefined;
+  const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts);
   const { folded, show } = fold;
   useEffect(() => { if (focused && folded) show(); }, [focused, folded, show]);
-  return fold;
+  return { ...fold, byState };
 }
 
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';
@@ -29,8 +41,10 @@ export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread 
  * `latest` (experiment threads_reply_is_card): the row reads "subject \u00b7 latest", the subject
  * whole (it wraps), the latest line giving way with an ellipsis, on the next line when a short part of
  * it would be all that fits beside the subject; Show opens the card to read it whole.
+ * `unread` (threads_fold_by_state): a reply he has not read waits on it, the one unread dot every
+ * list uses (.task-unread-dot) before Show. `byDefault`: folded by its word's rule, not by him.
  */
-export function ThreadFoldedItem({ t, badge, onShow, latest }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null }) {
+export function ThreadFoldedItem({ t, badge, onShow, latest, unread = false, byDefault = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; unread?: boolean; byDefault?: boolean }) {
   const words = latest
     ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
         <span className="org-thread-folded-subject" data-testid="org-thread-title">{t.title}</span>
@@ -40,9 +54,10 @@ export function ThreadFoldedItem({ t, badge, onShow, latest }: { t: OrgThread; b
       </span>)
     : <span className={FOLD_WORDS} data-testid="org-thread-title">{t.title}</span>;
   return (
-    <li className="org-thread-folded" data-testid="org-thread" data-thread-id={t.id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true">
+    <li className="org-thread-folded" data-testid="org-thread" data-thread-id={t.id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined}>
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={onShow} title="Show this thread's card"
-        mark={<ThreadState badge={badge} />} words={words} />
+        mark={<ThreadState badge={badge} />} words={words}
+        extra={unread ? <i className="task-unread-dot org-thread-folded-unread" role="img" aria-label="A reply you have not read" title="A reply you have not read" data-testid="org-thread-folded-unread" /> : undefined} />
     </li>
   );
 }

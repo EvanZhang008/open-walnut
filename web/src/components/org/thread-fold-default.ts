@@ -1,0 +1,66 @@
+/**
+ * Whether a Threads card starts open or folded to its one line (experiment threads_fold_by_state;
+ * 2026-12-04, the user, of two Waiting cards drawn whole on a task's page: every card should fold,
+ * the ones that need him and the ones to review stay open, the others start folded). One rule, read
+ * from the word the card shows (thread-badge.ts threadBadge): his own Show or fold wins over it
+ * (actions/AskFold.tsx useAskFold), and a change of the word or of what the card asks brings the
+ * rule back. Every word threadBadge can give has its default here
+ * (tests/web/thread-fold-by-state.test.ts reads threadBadge's returns). Pure.
+ */
+import type { ThreadGroup } from '@open-walnut/thread-groups';
+import type { ThreadBadge } from './thread-badge';
+import { TRIAGE_LABEL } from './thread-triage';
+
+/**
+ * The word a card shows, one per kind threadBadge returns: its group's, a card drawn for him for a
+ * reply he has not read (its work's word, `stands`), or Pending triage's.
+ */
+export type CardWord = ThreadGroup | 'working-unread' | 'waiting-unread' | 'triage';
+
+export function cardWord(b: ThreadBadge): CardWord {
+  if (b.stands) return `${b.stands}-unread`;
+  if (b.label === TRIAGE_LABEL) return 'triage';
+  return b.group;
+}
+
+/**
+ * How each word starts. Open: a decision of his (Needs you), a result to review (Done / To review),
+ * and Pending triage, whose cards keep how they showed before this rule. Folded: the agent's move or
+ * nothing of his (Working, Waiting, Acknowledged, the finished Done, Closed, Archived), a Waiting or
+ * Working card with an unread reply too: its line says the news (thread-fold.tsx).
+ */
+export const CARD_STARTS: Readonly<Record<CardWord, 'open' | 'folded'>> = {
+  needs: 'open',
+  read: 'open',
+  triage: 'open',
+  working: 'folded',
+  waiting: 'folded',
+  'working-unread': 'folded',
+  'waiting-unread': 'folded',
+  known: 'folded',
+  finished: 'folded',
+  done: 'folded',
+  archived: 'folded',
+};
+
+/**
+ * Where the list draws a card, beyond its word: in Pending triage (its group keeps the cards as they
+ * were), or with an approval waiting on it (ThreadApprovals.tsx: such a card is never folded away).
+ */
+export interface FoldHints { triage?: boolean; approval?: boolean }
+
+/** Whether a card with this word starts folded where it is drawn. Pure. */
+export function cardStartsFolded(b: ThreadBadge, hints: FoldHints = {}): boolean {
+  if (hints.triage || hints.approval) return false;
+  return CARD_STARTS[cardWord(b)] === 'folded';
+}
+
+/**
+ * The group his fold choice is kept for (the signature's first part, thread-fold.tsx): the group
+ * whose word the card shows. A card drawn for him for an unread reply shows its work's word, so news
+ * on a Waiting card keeps his choice (one he folded stays one line, one he opened stays open), while
+ * a card that comes to need him, or whose result is in, takes its new word's default.
+ */
+export function foldGroupOf(b: ThreadBadge): string {
+  return b.stands ?? b.group;
+}
