@@ -221,6 +221,26 @@ describe('a reply written while the leader restarted', () => {
     }, 90_000)
   }
 
+  it('five read-ons at once: four read on now, the fifth waits for one to end and reads on too', async () => {
+    await readOn(true)
+    const info = vi.spyOn(log.session, 'info')
+    try {
+      const five: Array<{ sid: string; watermark: number }> = []
+      for (let i = 0; i < 5; i++) {
+        const { sid, pid } = await freshTask()
+        const L = line(sid)
+        const watermark = await writeStream(sid, pid, [L.init(), L.user('Good morning.'), L.said('Morning.', 'msg-0'), L.result('Morning.')], [
+          L.idle(), L.user(`Is bed ${i + 1} weeded?`), L.init(), L.said(`Bed ${i + 1} is weeded.`, `msg-bed-${i + 1}`), ...padding(sid, 64 * 1024),
+        ])
+        five.push({ sid, watermark })
+      }
+      const sessions = await Promise.all(five.map(({ sid }) => restartAttach(sid)))
+      for (const { sid, watermark } of five) expect(lastAttach(sid), 'each reads on from its judged turn end').toBe(watermark)
+      expect(info.mock.calls.filter((c) => String(c[0]).includes('a read-on waits for one of the open ones to end')).length, 'the fifth waited its turn').toBeGreaterThanOrEqual(1)
+      for (const s of sessions) s.detach()
+    } finally { info.mockRestore() }
+  }, 90_000)
+
   it('a stretch to read again over the cap: today\'s attach, its card not read, and one log row names the span', async () => {
     await readOn(true)
     const { sid, pid } = await freshTask()

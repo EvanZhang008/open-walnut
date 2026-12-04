@@ -129,7 +129,7 @@ describe('readAttachEvidence', () => {
   })
 })
 
-describe('a leader\'s read-on: its floor and the boot\'s budget (review round 1)', () => {
+describe('a leader\'s read-on: its floor and the bound on open read-ons (review rounds 1 and 2)', () => {
   const evidence = (fileSize: number, lastEnd: number | null, turnEnded = true) => ({ fileSize, fold: { lastResult: lastEnd === null ? null : { isError: false, endOffset: lastEnd }, turnEnded } }) as unknown as StreamEvidence
   it('a watermark of 0 is no floor, and says why', () => {
     const skipped = vi.fn()
@@ -137,19 +137,46 @@ describe('a leader\'s read-on: its floor and the boot\'s budget (review round 1)
     expect(skipped).toHaveBeenCalledWith('zero-watermark', 900)
     expect(judgedReplayFloor(false, 100, evidence(900, 800), undefined, null, false, { maxSpan: 8_000_000, skipped })).toEqual({ floor: 100, from: 'judged', atTurnEnd: true })
   })
-  it('the budget refuses a read-on past the open ones or past the bytes, and takes the bytes of one it admits', () => {
-    const admit = vi.fn(() => false)
-    expect(judgedReplayFloor(false, 100, evidence(900, 800), undefined, null, false, { maxSpan: 8_000_000, admit })).toBeNull()
-    expect(admit).toHaveBeenCalledWith(800)
-    const b = createReadOnBudget(2, 1000)
-    expect(b.admit(400)).toBeNull()
-    b.started()
-    expect(b.admit(400)).toBeNull()
-    b.started()
-    expect(b.admit(10), 'two read now').toBe('open')
-    b.ended()
-    expect(b.admit(300), 'the bytes of this process are spent').toBe('bytes')
-    expect(b.admit(200)).toBeNull()
-    expect(b.bytes).toBe(1000)
+  it('the bound counts only the read-ons open now: a fifth waits for one to end, and one that waits too long gets none', async () => {
+    vi.useFakeTimers()
+    try {
+      const b = createReadOnBudget(4, 5_000)
+      const open = await Promise.all([1, 2, 3, 4].map(() => b.take(8_000_000)))
+      expect(open.every((r) => typeof r === 'function')).toBe(true)
+      expect(b.bytes).toBe(32_000_000)
+      let fifth: (() => void) | null | undefined
+      void b.take(1_000).then((r) => { fifth = r })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(fifth, 'the fifth waits its turn').toBeUndefined()
+      expect(b.waiting).toBe(1)
+      open[0]!()
+      open[0]!()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(typeof fifth, 'one ended (its release given once): the fifth reads on').toBe('function')
+      expect(b.reading).toBe(4)
+      expect(b.bytes).toBe(24_001_000)
+      // A sixth while all four still read: it waits out its time and gets none, and while no slot has
+      // come back since, the next one does not wait at all.
+      let sixth: (() => void) | null | undefined
+      void b.take(1_000).then((r) => { sixth = r })
+      await vi.advanceTimersByTimeAsync(5_001)
+      expect(sixth).toBeNull()
+      expect(await b.take(1_000), 'stalled: no second wait').toBeNull()
+      fifth!()
+      expect(typeof await b.take(1_000), 'a slot came back: read-ons go on').toBe('function')
+    } finally { vi.useRealTimers() }
+  })
+  it('a leader that reads on again and again over a long life keeps reading on, each read still at most the cap', async () => {
+    const b = createReadOnBudget()
+    for (let i = 0; i < 200; i++) {
+      const release = await b.take(8_000_000)
+      expect(release, `read-on ${i + 1}`).toBeTypeOf('function')
+      release!()
+    }
+    expect(b.reading).toBe(0)
+    expect(b.bytes).toBe(0)
+    const skipped = vi.fn()
+    expect(judgedReplayFloor(false, 100, evidence(8_000_200, 8_000_100), undefined, null, false, { maxSpan: 8_000_000, skipped }), 'one stretch over the cap').toBeNull()
+    expect(skipped).toHaveBeenCalledWith('over-cap', 8_000_100)
   })
 })

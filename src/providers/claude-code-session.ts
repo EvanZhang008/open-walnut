@@ -71,19 +71,21 @@ const readOnSwitch = experimentCache('sessions_attach_read_on')
 /** How many sessions have a catch-up window now (ClaudeCodeSession.openCatchUp): the stamp below is free at 0. */
 let openCatchUps = 0
 /**
- * This process's read-ons: those not read to the end of their window yet, and the bytes read on in
- * all (attach-evidence.ts LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_BOOT_BYTES).
+ * This process's read-ons not read to the end of their window yet, at most LEADER_READ_ON_MAX_OPEN
+ * at once; one more waits its turn for a while (attach-evidence.ts createReadOnBudget).
  */
 const readOnBudget = createReadOnBudget()
-/** May one more read-on of `span` bytes start? Taken when yes; one log row when no, and the attach is today's. */
-function admitReadOn(sessionId: string | null, span: number): boolean {
-  const why = readOnBudget.admit(span)
-  if (why) {
-    log.session.warn('attachToExisting: the boot\'s read-on budget is spent: future lines only, as before', {
-      sessionId, span, why, reading: readOnBudget.reading, maxOpen: LEADER_READ_ON_MAX_OPEN, readBytes: readOnBudget.bytes, budget: LEADER_READ_ON_BOOT_BYTES,
+/** A slot for one more read-on of `span` bytes, or null with one log row (the attach is then today's). */
+async function readOnSlot(sessionId: string | null, span: number): Promise<(() => void) | null> {
+  const waiting = readOnBudget.reading >= LEADER_READ_ON_MAX_OPEN
+  if (waiting) log.session.info('attachToExisting: a read-on waits for one of the open ones to end', { sessionId, span, reading: readOnBudget.reading, waiting: readOnBudget.waiting })
+  const release = await readOnBudget.take(span)
+  if (!release) {
+    log.session.warn('attachToExisting: no read-on slot came back in time: future lines only, as before', {
+      sessionId, span, reading: readOnBudget.reading, maxOpen: LEADER_READ_ON_MAX_OPEN, bytesOpen: readOnBudget.bytes, waitedMs: LEADER_READ_ON_WAIT_MS,
     })
   }
-  return why === null
+  return release
 }
 /** The events of a turn's end: the first reading of that end, never marked late (its hooks run as live). */
 const TURN_END_EVENTS: ReadonlySet<string> = new Set([EventNames.SESSION_RESULT, EventNames.SESSION_TURN_SETTLED, EventNames.SESSION_ERROR])
@@ -151,7 +153,7 @@ import { lineAnswerFrame, type LineFate } from './line-fate-core.js'
 import { registerEchoClaims, revokeEchoClaims } from '../core/echo-claims.js'
 import { matchesRetryExhaustion } from '../core/session-auto-continue.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
-import { readAttachEvidence, judgedReplayFloor, LEADER_READ_ON_MAX_BYTES, LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_BOOT_BYTES, createReadOnBudget, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
+import { readAttachEvidence, judgedReplayFloor, LEADER_READ_ON_MAX_BYTES, LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_WAIT_MS, createReadOnBudget, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
 import { lineBeingRead, lineInSaidWindow, openSaidWindow, readingLine, saidLineOf, type SaidWindow } from '../core/session-channel/host-judged-lines.js'
 // Image transfer for remote sessions: RemoteSessionManager.prepareOutbound() uploads
 // local images via daemon and rewrites paths inside start() and writeMessage().
@@ -1234,7 +1236,7 @@ export class ClaudeCodeSession {
    * handled by the process before this server's restart. Each rebuilds the session's state and its
    * turn's words; none is drawn again, answered again or settled again (lineCaughtUp, the emit stamp).
    */
-  private _catchUp: { from: number; upTo: number; lastEndAt: number; reading: boolean } | undefined
+  private _catchUp: { from: number; upTo: number; lastEndAt: number; reading: boolean; release?: () => void } | undefined
   /**
    * An attach's read of lines an earlier read already said (host-judged-lines.ts readingLine):
    * below `upTo` (fact-log.ts saidLine), each line after `last`. Ends at the first line that is not
@@ -4452,16 +4454,19 @@ export class ClaudeCodeSession {
       await (await import('../core/session-channel/host-judged-lines.js')).forgetToldLines(record.claudeSessionId)
       told = undefined
     }
-    const replay = judgedReplayFloor(ownJudged, session._consumedOffset, streamEvidence, told, file, healed, leaderReadsOn ? {
+    let replay = judgedReplayFloor(ownJudged, session._consumedOffset, streamEvidence, told, file, healed, leaderReadsOn ? {
       ...(record.streamEpoch ? { recordEpoch: record.streamEpoch } : {}),
       maxSpan: LEADER_READ_ON_MAX_BYTES,
-      admit: (span) => admitReadOn(record.claudeSessionId, span),
       skipped: (why, span) => log.session.warn(why === 'over-cap'
         ? 'attachToExisting: the stretch to read on is over the cap: future lines only, as before'
         : 'attachToExisting: a watermark of 0 is no judged turn end: future lines only, as before', {
         sessionId: record.claudeSessionId, span, cap: LEADER_READ_ON_MAX_BYTES, floor: session._consumedOffset,
       }),
     } : undefined)
+    // A read-on takes a slot of the bound on open ones (waiting its turn a while); none: today's attach.
+    const slot = replay && leaderReadsOn && typeof streamEvidence !== 'string'
+      ? await readOnSlot(record.claudeSessionId, streamEvidence.fileSize - replay.floor) : undefined
+    if (slot === null) replay = null
     const judgedFloor = replay?.floor ?? null
     // No fold of the stream to read on from (a turn longer than the evidence's tail window, a read
     // that failed or timed out): future lines only, as before, and one row says so. No other read
@@ -4479,7 +4484,7 @@ export class ClaudeCodeSession {
       // (a result's line, or the idle that drained a withheld turn), so that turn is never ended
       // again: a companion idle read next only confirms idle (the idle handler's last branch), and
       // no idle is owed, since the floor's line may be a drain's idle that owes none.
-      session.openCatchUp(replay.floor, streamEvidence.fileSize, streamEvidence.fold.lastResult?.endOffset)
+      session.openCatchUp(replay.floor, streamEvidence.fileSize, streamEvidence.fold.lastResult?.endOffset, slot ?? undefined)
       session.resultEmitted = true
       log.session.info('attachToExisting: reads on from its last judged turn end', {
         sessionId: record.claudeSessionId, floor: replay.floor, upTo: streamEvidence.fileSize, span: streamEvidence.fileSize - replay.floor,
@@ -7801,9 +7806,9 @@ export class ClaudeCodeSession {
       const run = (): void => lineScope.run({ session: this, v }, () => this._handleStreamLine(line, v, parsed))
       if (this.claudeSessionId) readingLine(this.claudeSessionId, v, this._lineAlreadySaid(v), run)
       else run()
-      // The window's last line was read: the read-on no longer counts against the boot's bound (the
-      // window itself stays, so what that line's handling emits later is still marked).
-      if (this._catchUp?.reading && v >= this._catchUp.upTo) { this._catchUp.reading = false; readOnBudget.ended() }
+      // The window's last line was read: the read-on gives its slot back (the window itself stays,
+      // so what that line's handling emits later is still marked).
+      if (this._catchUp?.reading && v >= this._catchUp.upTo) { this._catchUp.reading = false; this._catchUp.release?.() }
     } else this._handleStreamLine(line, v, parsed)
   }
 
@@ -7813,17 +7818,17 @@ export class ClaudeCodeSession {
    * before it is an earlier turn end (_isEarlierCaughtUpEnd). Past upTo when the window ends inside a
    * turn: every result in it is then an earlier one.
    */
-  openCatchUp(from: number, upTo: number, lastEndAt?: number): void {
-    if (!(upTo > from)) return
+  openCatchUp(from: number, upTo: number, lastEndAt?: number, release?: () => void): void {
+    if (!(upTo > from)) { release?.(); return }
     if (!this._catchUp) openCatchUps++
-    if (!this._catchUp?.reading) readOnBudget.started()
-    this._catchUp = { from, upTo, lastEndAt: lastEndAt ?? upTo + 1, reading: true }
+    if (this._catchUp?.reading) this._catchUp.release?.()
+    this._catchUp = { from, upTo, lastEndAt: lastEndAt ?? upTo + 1, reading: true, ...(release ? { release } : {}) }
   }
 
   /** The read-on reached past its window, or the session let go of its stream: no line is caught up any more. */
   closeCatchUp(): void {
     if (!this._catchUp) return
-    if (this._catchUp.reading) readOnBudget.ended()
+    if (this._catchUp.reading) this._catchUp.release?.()
     this._catchUp = undefined
     openCatchUps = Math.max(0, openCatchUps - 1)
   }

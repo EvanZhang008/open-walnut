@@ -201,10 +201,10 @@ export function toldPastItsFile(
  * watermark is past 0 (a turn end's line never ends at 0, and the stale-watermark heal writes 0 for a
  * new file: reading on from it would say every old turn end again); the floor is taken for a turn
  * still running past it too (its words streamed before the restart are read again, so its end is
- * read with them); the stretch to read again is at most `maxSpan` bytes; and `admit` (the boot's
- * budget) takes it. Each refusal is null, today's attach, and `skipped` says why. The lines of that
- * stretch are read again for the session's state and the turn's words only (claude-code-session.ts
- * catch-up).
+ * read with them); and the stretch to read again is at most `maxSpan` bytes. Each refusal is null,
+ * today's attach, and `skipped` says why. The caller then takes a slot of the read-on bound
+ * (createReadOnBudget). The lines of that stretch are read again for the session's state and the
+ * turn's words only (claude-code-session.ts catch-up).
  */
 export function judgedReplayFloor(
   ownHostJudged: boolean, watermark: number, evidence: StreamEvidence, told?: { epoch?: string; v: number; end?: true } | null,
@@ -212,7 +212,7 @@ export function judgedReplayFloor(
   file?: { fileSize: number; streamEpoch?: string } | null,
   /** The stale-watermark heal found the record's watermark past this file (a new file). */
   healed = false,
-  leader?: { recordEpoch?: string; maxSpan: number; admit?: (span: number) => boolean; skipped?: (why: 'zero-watermark' | 'over-cap', span: number) => void },
+  leader?: { recordEpoch?: string; maxSpan: number; skipped?: (why: 'zero-watermark' | 'over-cap', span: number) => void },
 ): { floor: number; from: 'told' | 'judged'; atTurnEnd: boolean } | null {
   if (!ownHostJudged && !leader) return null
   const at = typeof evidence === 'string' ? file ?? null : evidence
@@ -228,7 +228,6 @@ export function judgedReplayFloor(
   const span = evidence.fileSize - watermark
   if (watermark === 0) { leader.skipped?.('zero-watermark', span); return null }
   if (span > leader.maxSpan) { leader.skipped?.('over-cap', span); return null }
-  if (leader.admit && !leader.admit(span)) return null
   return { floor: watermark, from: 'judged', atTurnEnd: true }
 }
 
@@ -242,39 +241,77 @@ export function judgedReplayFloor(
  */
 export const LEADER_READ_ON_MAX_BYTES = 8 * 1024 * 1024
 /**
- * The boot's bound on read-ons (S5 of the 2026-12-04 review): at most this many open at once, each
- * one's daemon reading its stretch in one block, and at most this many bytes read on in all by one
- * server process, so a deploy that finds many sessions mid-turn never replays them all. Four full
- * stretches is 32 MB, about three quarters of a second of handling by the measure above; a deploy's
- * read-on is a few sessions of about a megabyte (the 2026-12-04 one: 1.06 MB).
+ * The bound on read-ons open at once (S5 of the 2026-12-04 review; S-a of its round 2): each one's
+ * daemon reads its stretch in one block and this server handles its lines, so at most this many run
+ * together, which also bounds the bytes in flight: 4 stretches of at most LEADER_READ_ON_MAX_BYTES,
+ * 32 MB, about three quarters of a second of handling by the measure above (a deploy's read-on is a
+ * few sessions of about a megabyte; the 2026-12-04 one: 1.06 MB). Only read-ons open now count, so a
+ * leader that runs for days and attaches again many times keeps reading on.
  */
 export const LEADER_READ_ON_MAX_OPEN = 4
-export const LEADER_READ_ON_BOOT_BYTES = 4 * LEADER_READ_ON_MAX_BYTES
+/**
+ * How long one more read-on waits for a slot when LEADER_READ_ON_MAX_OPEN read now: a stretch of
+ * 8 MB is handled in about 0.2 s once its lines arrive, so a slot comes back well within this unless
+ * a host's link stalls. After it, today's attach with one log row; and while a wait has run out with
+ * no slot back since, the next read-on does not wait either, so stalled read-ons never hold the
+ * boot's attaches (which run one after another) for more than this once.
+ */
+export const LEADER_READ_ON_WAIT_MS = 5_000
 
-/** One server process's read-ons: how many read now, how many bytes in all, and whether one more may start. */
+/** This process's read-ons: how many read now, their bytes, and a slot for one more. */
 export interface ReadOnBudget {
-  /** Null: it may (its bytes are taken); else why not. */
-  admit(span: number): 'open' | 'bytes' | null
-  /** A read-on's window opened, and later read its last line or closed. */
-  started(): void
-  ended(): void
+  /**
+   * A slot for a read-on of `span` bytes: at once while fewer than the bound read, else when one
+   * ends, waiting at most `waitMs`. Null when none came in time. The release (callable more than
+   * once) gives the slot back.
+   */
+  take(span: number, waitMs?: number): Promise<(() => void) | null>
   readonly reading: number
+  /** Bytes of the read-ons open now. */
   readonly bytes: number
+  readonly waiting: number
 }
 
-export function createReadOnBudget(maxOpen = LEADER_READ_ON_MAX_OPEN, maxBytes = LEADER_READ_ON_BOOT_BYTES): ReadOnBudget {
+export function createReadOnBudget(maxOpen = LEADER_READ_ON_MAX_OPEN, defaultWaitMs = LEADER_READ_ON_WAIT_MS): ReadOnBudget {
   let reading = 0
   let bytes = 0
+  let stalled = false
+  const waiters: Array<{ span: number; grant: (release: () => void) => void }> = []
+  const slot = (span: number): (() => void) => {
+    reading++
+    bytes += span
+    let given = false
+    return () => {
+      if (given) return
+      given = true
+      reading = Math.max(0, reading - 1)
+      bytes = Math.max(0, bytes - span)
+      stalled = false
+      const next = waiters.shift()
+      if (next) next.grant(slot(next.span))
+    }
+  }
   return {
-    admit(span) {
-      if (reading >= maxOpen) return 'open'
-      if (bytes + span > maxBytes) return 'bytes'
-      bytes += span
-      return null
+    take(span, waitMs = defaultWaitMs) {
+      if (reading < maxOpen && !waiters.length) return Promise.resolve(slot(span))
+      if (stalled || waitMs <= 0) return Promise.resolve(null)
+      return new Promise((resolve) => {
+        const waiter = {
+          span,
+          grant: (release: () => void) => { clearTimeout(timer); resolve(release) },
+        }
+        const timer = setTimeout(() => {
+          const at = waiters.indexOf(waiter)
+          if (at >= 0) waiters.splice(at, 1)
+          stalled = true
+          resolve(null)
+        }, waitMs)
+        timer.unref?.()
+        waiters.push(waiter)
+      })
     },
-    started() { reading++ },
-    ended() { reading = Math.max(0, reading - 1) },
     get reading() { return reading },
     get bytes() { return bytes },
+    get waiting() { return waiters.length },
   }
 }
