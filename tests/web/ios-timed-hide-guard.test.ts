@@ -77,7 +77,6 @@ const KNOWN: KnownHide[] = [
   k('Views/Org/OrgThreadsView.swift', 'highlight = nil', 'a tint UI tests read through testMark; holding it longer would show under the next push\'s held sheet (expectHeld)'),
   k('Views/Tasks/TasksView.swift', 'highlightedTaskId = nil', 'a row tint, nothing to read or tap, no UI test reads it'),
   k('Views/Sessions/FileSourceLinesView.swift', 'flash = false', 'a line tint after a jump, nothing to read or tap'),
-  k('Timeline/TimelineTextCells.swift', 'showCopied(false)', 'its Copied label is read by polling with no tap between, and CodeBlockUITests checks it comes back within 5 s'),
   k('Timeline/TimelineHarnessView.swift', 'self?.streaming = false', 'the debug timeline harness\'s scripted stream'),
   k('Timeline/TimelineHarnessView.swift', 'self.streaming = false', 'the debug timeline harness\'s scripted stream'),
   k('Timeline/TimelineHarnessView.swift', 'self.activity = nil', 'the debug timeline harness\'s scripted stream'),

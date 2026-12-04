@@ -27,7 +27,8 @@ final class CodeBlockUITests: XCTestCase {
         copy.tap()
         XCTAssertTrue(waitFor(copy, label: "Copied"), "Copy never said Copied: \(copy.label)")
         attach("2-copied")
-        XCTAssertTrue(waitFor(copy, label: "Copy code"), "Copy did not come back: \(copy.label)")
+        // Copied stays `NoticeTiming.uiTestFloor` (8 s) in a UI-test launch, then Copy is back.
+        XCTAssertTrue(waitFor(copy, label: "Copy code", timeout: 15), "Copy did not come back: \(copy.label)")
 
         let wraps = app.buttons.matching(identifier: "timeline.code.wrap")
         let wrap = wraps.element(boundBy: 0)
@@ -110,12 +111,7 @@ final class CodeBlockUITests: XCTestCase {
     }
 
     private func waitFor(_ element: XCUIElement, label: String, timeout: TimeInterval = 5) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if element.exists && element.label == label { return true }
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        return false
+        pollUntil(timeout: timeout) { readOnce(element)?.label == label }
     }
 
     private func attach(_ name: String) {

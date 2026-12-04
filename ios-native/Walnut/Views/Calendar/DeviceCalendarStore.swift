@@ -90,15 +90,34 @@ final class DeviceCalendarStore {
     private var fetchedMonths: Set<String> = []
     private var inFlightMonths: Set<String> = []
 
-    init(provider: CalendarEventProvider = EventKitProvider(), calendar: Calendar = .current) {
+    init(
+        provider: CalendarEventProvider = EventKitProvider(), calendar: Calendar = .current,
+        defaults: UserDefaults = .standard
+    ) {
         self.provider = provider
         self.calendar = calendar
         switch provider.authorizationStatus {
         case .fullAccess: access = .granted
-        case .notDetermined: access = .undetermined
+        case .notDetermined: access = DeviceCalendarStore.uiTestLaunchDeclines(defaults) ? .denied : .undetermined
         // writeOnly can't read events — treat like denied for this feature.
         default: access = .denied
         }
+    }
+
+    /// True in a UI-test launch of a debug build (`-walnut.uiTestKeychain`, UITestLaunch): the
+    /// calendar then reads as denied without asking iOS. iOS asks in a SpringBoard alert a moment
+    /// after the calendar first opens, at no point a test can wait for, and the denied hint that
+    /// follows the answer moves the page: XCTest dismissed the alert (Don't Allow) in the middle of
+    /// a tap on the calendar's + and then sent the tap where + had been, which was now the hint's
+    /// Open Settings, and the test went on in iOS Settings (2026-12-04, CI run 47223383274:
+    /// SegmentedSwitchLargeTypeUITests "the create sheet did not open"). Release builds and every
+    /// other launch ask as before. tests/web/ios-permission-prompt-guard.test.ts holds every ask.
+    static func uiTestLaunchDeclines(_ defaults: UserDefaults) -> Bool {
+        #if DEBUG
+        return defaults.bool(forKey: KeychainHelper.Namespace.uiTestArgument)
+        #else
+        return false
+        #endif
     }
 
     /// Lazy permission ask — called on first calendar open. No-op unless the

@@ -475,7 +475,7 @@ final class TimelineCodeCell: UICollectionViewCell {
         copiedReset?.cancel()
         let reset = DispatchWorkItem { [weak self] in self?.showCopied(false) }
         copiedReset = reset
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: reset)
+        DispatchQueue.main.asyncAfter(deadline: .now() + NoticeTiming.seconds(1.6), execute: reset)
     }
 
     private func showCopied(_ copied: Bool) {
