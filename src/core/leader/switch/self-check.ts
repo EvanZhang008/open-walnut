@@ -27,7 +27,7 @@ import { CONFIG_HISTORY_DIR_NAME } from '../../config-history-name.js'
 import type { BatchFile } from '../../standby/types.js'
 import type { SwitchSide } from './side.js'
 import { pickReadBackNote, readBackThroughServer, type ReadBackNote } from '../../trial-start/read-back.js'
-import { describeHit, judgePathHits, keptPlace, ruleCoversFile, scanHomePaths, unscannedProblems, type PathHit, type PathRoot, type PathRule, type ScanOptions } from './home-paths.js'
+import { describeHit, judgePathHits, keptPlace, objectsKept, ruleCoversFile, scanHomePaths, unscannedProblems, type PathHit, type PathRoot, type PathRule, type ScanOptions } from './home-paths.js'
 
 export interface CheckOutcome { ok: boolean; problems: string[]; detail: Record<string, unknown> }
 
@@ -35,7 +35,8 @@ const TASK_QUERY = 'SELECT id, title FROM tasks ORDER BY updated_at DESC LIMIT 1
 
 /** Old-machine paths the promotion left in the home that no rule keeps, as problems. */
 export function leftoverPaths(home: string, roots: readonly PathRoot[], rules: readonly PathRule[], opts: Pick<ScanOptions, 'maxFileBytes' | 'maxDbBytes'> = {}): { problems: string[]; detail: Record<string, unknown> } {
-  const scan = scanHomePaths(home, roots, { ...opts, skip: keptPlace(rules) })
+  const keptObject = objectsKept(rules)
+  const scan = scanHomePaths(home, roots, { ...opts, skip: keptPlace(rules), ...(keptObject ? { keptObject } : {}) })
   const j = judgePathHits(scan.hits, rules)
   const problems: string[] = []
   const list = (hits: PathHit[]) => `${hits.slice(0, 8).map(describeHit).join('; ')}${hits.length > 8 ? `; ... ${hits.length - 8} more` : ''}`

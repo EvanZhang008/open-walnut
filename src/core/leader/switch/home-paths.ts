@@ -58,6 +58,8 @@ export interface ScanOptions {
    * kept does not have to be read). The ratchet reads everything.
    */
   skip?: (file: string, at?: string) => boolean
+  /** An object of a JSON or YAML file a rule keeps whole (PathRule.exceptObjects): nothing in it is a hit. */
+  keptObject?: (file: string, at: string, obj: Record<string, unknown>) => boolean
 }
 
 export interface ScanResult {
@@ -188,19 +190,29 @@ function child(at: string, key: string): string {
 }
 
 /** Every string (and object key) of a parsed value that holds a root, with its key path. */
-function walkValue(v: unknown, at: string, roots: readonly PathRoot[], hit: (at: string, s: string, m: Match) => void): void {
+function walkValue(v: unknown, at: string, roots: readonly PathRoot[], hit: (at: string, s: string, m: Match) => void, keptObject?: ObjectKept): void {
   if (typeof v === 'string') { for (const m of findRoots(v, roots)) hit(at, v, m); return }
-  if (Array.isArray(v)) { for (const x of v) walkValue(x, `${at}[]`, roots, hit); return }
+  if (Array.isArray(v)) { for (const x of v) walkValue(x, `${at}[]`, roots, hit, keptObject); return }
   if (v && typeof v === 'object') {
+    // An object a rule keeps whole (PathRule.exceptObjects): its paths are not hits.
+    if (keptObject?.(at, v as Record<string, unknown>)) return
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       for (const m of findRoots(k, roots)) hit(at ? `${at}.{key}` : '{key}', k, m)
-      walkValue(x, child(at, k), roots, hit)
+      walkValue(x, child(at, k), roots, hit, keptObject)
     }
   }
 }
 
+/** Whether the object at key path `at` is one a rule keeps whole (PathRule.exceptObjects). */
+type ObjectKept = (at: string, obj: Record<string, unknown>) => boolean
+
 /** The roots to move at a place (`under`: at it or anywhere under it); `all` is every root of the move. */
-interface RootsAt { (at: string, under?: boolean): readonly PathRoot[]; all: readonly PathRoot[] }
+interface RootsAt {
+  (at: string, under?: boolean): readonly PathRoot[]
+  all: readonly PathRoot[]
+  /** Objects of a JSON file the rewrite leaves alone, with everything in them. */
+  keptObject?: ObjectKept
+}
 
 /**
  * `text` (JSON) with the roots moved inside the string tokens whose place has roots to move, and
@@ -211,34 +223,40 @@ interface RootsAt { (at: string, under?: boolean): readonly PathRoot[]; all: rea
  */
 export function spliceJson(text: string, rootsAt: RootsAt): { text: string; count: number } | null {
   const edits: { start: number; end: number; token: string }[] = []
+  // The parsed value walks beside the text, only to hand an object to `keptObject`.
+  let parsedValue: unknown
+  if (rootsAt.keptObject) { try { parsedValue = JSON.parse(text) } catch { return null } }
   let i = 0
   const ws = () => { while (i < text.length && (text[i] === ' ' || text[i] === '\t' || text[i] === '\n' || text[i] === '\r')) i++ }
   const fail = (): never => { throw new SyntaxError('not JSON') }
-  const str = (at: string): string => {
+  const str = (at: string, frozen = false): string => {
     if (text[i] !== '"') fail()
     const start = i++
     while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1
     if (i >= text.length) fail()
     const end = ++i
     const value = JSON.parse(text.slice(start, end)) as string
-    const roots = rootsAt(at)
+    const roots = frozen ? [] : rootsAt(at)
     if (roots.length) {
       const next = replaceRoots(value, rootsAt.all, roots)
       if (next !== value) edits.push({ start, end, token: JSON.stringify(next) })
     }
     return value
   }
-  const value = (at: string): void => {
+  const member = (node: unknown, key: string | number): unknown =>
+    node && typeof node === 'object' && Object.hasOwn(node, key) ? (node as Record<string | number, unknown>)[key] : undefined
+  const value = (at: string, node: unknown, frozen: boolean): void => {
     ws()
     const c = text[i]
     if (c === '{') {
+      const kept = frozen || (!!rootsAt.keptObject && !!node && typeof node === 'object' && !Array.isArray(node) && rootsAt.keptObject(at, node as Record<string, unknown>))
       i++; ws()
       if (text[i] === '}') { i++; return }
       for (;;) {
         ws()
-        const key = str(at ? `${at}.{key}` : '{key}')
+        const key = str(at ? `${at}.{key}` : '{key}', kept)
         ws(); if (text[i++] !== ':') fail()
-        value(child(at, key))
+        value(child(at, key), member(node, key), kept)
         ws()
         if (text[i] === ',') { i++; continue }
         if (text[i++] !== '}') fail()
@@ -248,21 +266,22 @@ export function spliceJson(text: string, rootsAt: RootsAt): { text: string; coun
     if (c === '[') {
       i++; ws()
       if (text[i] === ']') { i++; return }
+      let n = 0
       for (;;) {
-        value(`${at}[]`)
+        value(`${at}[]`, member(node, n++), frozen)
         ws()
         if (text[i] === ',') { i++; continue }
         if (text[i++] !== ']') fail()
         return
       }
     }
-    if (c === '"') { str(at); return }
+    if (c === '"') { str(at, frozen); return }
     const m = /^(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(i, i + 400))
     if (!m) fail()
     i += m![0].length
   }
   try {
-    value('')
+    value('', parsedValue, false)
     ws()
     if (i !== text.length) return null
   } catch { return null }
@@ -378,6 +397,7 @@ export function scanHomePaths(home: string, roots: readonly PathRoot[], opts: Sc
   const fromMatch = (file: string, at: string, s: string, m: Match, extra: Partial<PathHit> = {}) =>
     add({ file, at, ...extra, path: s.slice(m.index, m.end), root: m.root.kind })
   const needles = sqlNeedles(roots)
+  const keptIn = (file: string): ObjectKept | undefined => (opts.keptObject ? (at, obj) => opts.keptObject!(file, at, obj) : undefined)
   for (const { rel, size } of listFiles(home)) {
     if (SQLITE_SIBLING.test(rel)) continue // read through its database
     if (opts.skip?.(rel)) continue
@@ -392,20 +412,20 @@ export function scanHomePaths(home: string, roots: readonly PathRoot[], opts: Sc
     const text = fs.readFileSync(path.join(home, rel), 'utf8')
     if (kind === 'json') {
       const j = tryJson(text)
-      if (j.ok) { walkValue(j.v, '', roots, (at, s, m) => fromMatch(rel, at, s, m)); continue }
+      if (j.ok) { walkValue(j.v, '', roots, (at, s, m) => fromMatch(rel, at, s, m), keptIn(rel)); continue }
     }
     if (kind === 'yaml') {
       let v: unknown
       let ok = true
       try { v = YAML.parse(text) } catch { ok = false }
-      if (ok) { walkValue(v, '', roots, (at, s, m) => fromMatch(rel, at, s, m)); continue }
+      if (ok) { walkValue(v, '', roots, (at, s, m) => fromMatch(rel, at, s, m), keptIn(rel)); continue }
     }
     const lines = text.split('\n')
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]!
       if (!roots.some((r) => line.includes(r.from) || line.includes(JSON.stringify(r.from).slice(1, -1)))) continue
       const j = kind === 'jsonl' || looksJson(line) ? tryJson(line) : { ok: false as const }
-      if (j.ok) walkValue(j.v, '', roots, (at, s, m) => fromMatch(rel, at, s, m, { line: i + 1 }))
+      if (j.ok) walkValue(j.v, '', roots, (at, s, m) => fromMatch(rel, at, s, m, { line: i + 1 }), keptIn(rel))
       else for (const m of findRoots(line, roots)) fromMatch(rel, '', line, m, { line: i + 1 })
     }
   }
@@ -464,6 +484,13 @@ export interface PathRule {
   apply?: (home: string, ctx: RewriteContext) => number
   /** The value a custom rewrite sets names the old machine on purpose: a hit after it is expected. */
   remains?: true
+  /**
+   * A `rewrite` rule for a JSON file that leaves some of its objects alone: the object at key path `at`
+   * (as a hit's `at` names it: `jobs[].check`) that `test` accepts keeps every path in it, and the
+   * trial's scan does not call them leftovers. A trigger's check that runs on another machine names that
+   * machine's own paths (check-hosts.ts).
+   */
+  exceptObjects?: { at: string; test: (obj: Record<string, unknown>) => boolean }
 }
 
 export interface RewriteContext {
@@ -564,6 +591,13 @@ export function keptPlace(rules: readonly PathRule[]): (file: string, at?: strin
     const kept = (root: RootKind) => ruleFor(mine, { file, at, root })?.rule === 'keep'
     return kept('home') && kept('account') && !mine.some((r) => r.rule === 'rewrite' && ruleUnderColumn(r, at))
   }
+}
+
+/** The objects the rules keep whole (PathRule.exceptObjects), for the rewrite and the trial's scan. */
+export function objectsKept(rules: readonly PathRule[]): ((file: string, at: string, obj: Record<string, unknown>) => boolean) | undefined {
+  const mine = rules.filter((r) => r.rule === 'rewrite' && r.exceptObjects)
+  if (!mine.length) return undefined
+  return (file, at, obj) => mine.some((r) => r.exceptObjects!.at === at && ruleCoversFile(r, file) && r.exceptObjects!.test(obj))
 }
 
 /**
@@ -706,6 +740,7 @@ export function rewriteHomePaths(home: string, rules: readonly PathRule[], ctx: 
     if (r.rule === 'rewrite' && r.apply) done.push({ file: list(r.file).join(', '), rules: [r.id], values: r.apply(home, ctx) })
   }
   const moves = (r: PathRule | undefined) => r?.rule === 'rewrite' && !r.apply
+  const kept = objectsKept(rules)
   if (!ctx.roots.length || !rules.some(moves)) return done
   for (const { rel } of listFiles(home)) {
     if (SQLITE_SIBLING.test(rel) || rel.endsWith('.switch.tmp') || homePathClass(rel) !== 'leader-data') continue
@@ -718,7 +753,7 @@ export function rewriteHomePaths(home: string, rules: readonly PathRule[], ctx: 
     const rootsAt: RootsAt = Object.assign((at: string, under?: boolean) => ctx.roots.filter((root) => {
       if (moves(ruleFor(mine, { file: rel, at, root: root.kind }))) return true
       return under === true && mine.some((r) => moves(r) && (!r.root || r.root === root.kind) && ruleUnderColumn(r, at))
-    }), { all: ctx.roots })
+    }), { all: ctx.roots, ...(kept ? { keptObject: (at: string, obj: Record<string, unknown>) => kept(rel, at, obj) } : {}) })
     const values = rewriteFile(abs, kind, rootsAt)
     if (values) done.push({ file: rel, rules: mine.filter(moves).map((r) => r.id), values })
   }

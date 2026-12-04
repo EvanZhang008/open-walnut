@@ -40,6 +40,7 @@ import { holdsMachineRuntime, isMachineRuntimePath } from '../../home-manifest/i
 import { readPromoted, writePromoted } from './records.js'
 import { pathRoots, rewriteHomePaths, type PathRoot, type RewriteDone } from './home-paths.js'
 import { homePathRules, LEDGER_RULE } from './home-path-rules.js'
+import { moveCheckHosts, type CheckHostsResult } from './check-hosts.js'
 import { moveSessionHosts, type SessionHostsResult } from './session-hosts.js'
 import { moveMachineFacts, type MachineFactsResult } from './machine-facts.js'
 import { keepSwitchService, validSwitchServiceRun } from '../../host-server/switch-held.js'
@@ -76,6 +77,8 @@ export interface PromoteInput {
   skipLedgerRewrite?: boolean
   /** Tests only: called right after the copy is in the home (the rehearsal kills the switch there). */
   afterRename?: () => void
+  /** Tests only: called after the checks' hosts moved, before the paths are rewritten. */
+  afterCheckHosts?: () => void
 }
 
 export interface PromoteResult {
@@ -86,6 +89,8 @@ export interface PromoteResult {
   rewritten: RewriteDone[]
   /** Sessions whose host the switch between machines moved, and those in the data home that moved or ended (session-hosts.ts). */
   sessionHosts?: SessionHostsResult
+  /** Checks whose host the switch between machines moved (check-hosts.ts). */
+  checkHosts?: CheckHostsResult
   /** Between machines: the machines' descriptions moved to their keys (machine-facts.ts). */
   machineFacts?: MachineFactsResult
   alreadyDone: boolean
@@ -214,6 +219,12 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   }
   await makeWritable(o.home)
   await o.beforeRewrite?.(o.home)
+  // Between machines the checks follow the machines first (check-hosts.ts): a check of the old leader's own daemon is the
+  // old machine's now and keeps the paths it has there, so this goes before the rewrite, which leaves a host's checks alone.
+  const checkHosts = o.reverseStandbyHost
+    ? moveCheckHosts(o.home, o.switchId, { oldMachine: o.reverseStandbyHost, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}) })
+    : undefined
+  o.afterCheckHosts?.()
   const rewritten = rewriteHomePaths(o.home, homePathRules({ skipLedgerRewrite: o.skipLedgerRewrite }), {
     roots: moveRoots(o),
     reverseStandbyDir: o.reverseStandbyDir,
@@ -239,7 +250,7 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
     keepSwitchService(path.join(o.home, HOST_SERVERS_FILE), o.oldMachineService.rowKey ?? machineFacts.oldHost, o.switchId, o.oldMachineService)
   }
   writePromoted(o.home, { switchId: o.switchId, state: 'promoted', from: o.previousHome, at: new Date().toISOString() })
-  return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
+  return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(checkHosts ? { checkHosts } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
 }
 
 /**

@@ -1,0 +1,120 @@
+/**
+ * Where a trigger's check runs, after a switch between machines (promote.ts, run before the path
+ * rewrite, beside the sessions' hosts: session-hosts.ts).
+ *
+ * A check names the daemon that runs it by host: no host (unset, '' or `__local__`) is the leader's own
+ * daemon. Its script and folder are that machine's files. So in the promoted home:
+ *
+ *   - a check of the old leader's own daemon names the old machine's host row (`oldMachine`): the old
+ *     machine is a host of the new leader now, its daemon still has the script where the check says;
+ *   - a check that names the new machine's own row (`newMachine`) is `__local__`: that daemon is the
+ *     new leader's own now.
+ *
+ * Any other host is another machine's and stays. Without the old machine's host key nothing moves
+ * (there is no row to name), and with one key for both machines there is nothing to swap.
+ *
+ * The paths of a check on a host are that host's own: the path rewrite (home-path-rules.ts,
+ * `cron-home-places`) leaves them alone, so this step runs first, and the check keeps the old
+ * home's path on the old machine, where the old home stays as it was.
+ *
+ * Run once per switch: the swap is not its own inverse. The checks it moves are written down first
+ * (`local/leader-switch/check-hosts-<switch>.json`), then changed, then the record is marked done, so a
+ * promotion resumed after a kill gives what one run gives and moves nothing it did not name.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { jsonFileText } from '../../../utils/fs.js'
+import { writeAtomic } from './home-paths.js'
+
+/** The store this step changes. */
+export const CHECK_HOSTS_FILE = 'cron-jobs.json'
+const LOCAL = '__local__'
+
+export interface CheckHostsMove {
+  /** The old leader machine's host key, as the new leader's config names it in hosts. */
+  oldMachine?: string
+  /** The new leader machine's host key, when the config gives it one. */
+  newMachine?: string
+}
+
+export interface CheckHostsResult {
+  toOldMachine: number
+  toOwnDaemon: number
+  alreadyDone: boolean
+}
+
+/** Tests only: where a kill lands. */
+export interface CheckHostsHooks {
+  afterRecord?: () => void
+  afterWrite?: () => void
+}
+
+interface CheckHostsRecord {
+  v: 1
+  oldMachine: string
+  newMachine: string | null
+  /** The ids of the checks that moved to the old machine's row, and of those that became `__local__`. */
+  toOld: string[]
+  toLocal: string[]
+  at: string
+  done?: true
+}
+
+/** The record of switch `switchId`'s check-hosts step in `home`. */
+export function checkHostsFile(home: string, switchId: string): string {
+  return path.join(home, 'local', 'leader-switch', `check-hosts-${switchId}.json`)
+}
+
+function readRecord(file: string): CheckHostsRecord | null {
+  try {
+    const v = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<CheckHostsRecord> | null
+    return v && v.v === 1 && Array.isArray(v.toOld) && Array.isArray(v.toLocal) ? v as CheckHostsRecord : null
+  } catch { return null }
+}
+
+/** Whether this step finished for `switchId` in `home`. */
+export function checkHostsMarked(home: string, switchId: string): boolean {
+  return readRecord(checkHostsFile(home, switchId))?.done === true
+}
+
+type Job = { id?: unknown; check?: { host?: unknown } | null }
+
+const isLocalHost = (host: unknown): boolean => typeof host !== 'string' || host === '' || host === LOCAL
+
+export function moveCheckHosts(home: string, switchId: string, move: CheckHostsMove, hooks: CheckHostsHooks = {}): CheckHostsResult {
+  const none: CheckHostsResult = { toOldMachine: 0, toOwnDaemon: 0, alreadyDone: false }
+  const { oldMachine, newMachine } = move
+  if (!oldMachine || oldMachine === newMachine) return none
+  const recordFile = checkHostsFile(home, switchId)
+  let record = readRecord(recordFile)
+  if (record?.done) return { ...none, alreadyDone: true }
+  const file = path.join(home, CHECK_HOSTS_FILE)
+  if (!fs.existsSync(file)) return none
+  const store = JSON.parse(fs.readFileSync(file, 'utf8')) as { jobs?: Job[] }
+  const jobs = Array.isArray(store.jobs) ? store.jobs : []
+  if (!record) {
+    // The checks as the copy holds them, read once: the swap below is decided from this, never from the file as a kill left it.
+    const named = (j: Job): j is Job & { id: string; check: { host?: unknown } } => typeof j?.id === 'string' && !!j.check && typeof j.check === 'object'
+    record = {
+      v: 1, oldMachine, newMachine: newMachine ?? null,
+      toOld: jobs.filter(named).filter((j) => isLocalHost(j.check.host)).map((j) => j.id),
+      toLocal: newMachine ? jobs.filter(named).filter((j) => j.check.host === newMachine).map((j) => j.id) : [],
+      at: new Date().toISOString(),
+    }
+    fs.mkdirSync(path.dirname(recordFile), { recursive: true })
+    writeAtomic(recordFile, `${JSON.stringify(record, null, 2)}\n`)
+  }
+  hooks.afterRecord?.()
+  const toOld = new Set(record.toOld)
+  const toLocal = new Set(record.toLocal)
+  let changed = false
+  for (const j of jobs) {
+    if (typeof j?.id !== 'string' || !j.check || typeof j.check !== 'object') continue
+    const next = toOld.has(j.id) ? record.oldMachine : toLocal.has(j.id) ? LOCAL : undefined
+    if (next !== undefined && j.check.host !== next) { j.check.host = next; changed = true }
+  }
+  if (changed) writeAtomic(file, jsonFileText(store))
+  hooks.afterWrite?.()
+  writeAtomic(recordFile, `${JSON.stringify({ ...record, done: true }, null, 2)}\n`)
+  return { toOldMachine: record.toOld.length, toOwnDaemon: record.toLocal.length, alreadyDone: false }
+}
