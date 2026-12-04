@@ -490,6 +490,8 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     } finally {
       // A follow-up end while work is still held open reads its lines only: the threads settle at the turn's own end.
       if (asks && !input.withheld) await settle();
+      // threads_hand_quoted: a thread this turn listed a task on by his quoted words goes on, or stays, once its lines are written.
+      if (!input.withheld) await import('./thread-hand-quote-settle.js').then((m) => m.settleQuotedAtTurnEnd(task, sessionId), () => 0);
     }
   }).finally(() => noted(undefined));
   return ended;

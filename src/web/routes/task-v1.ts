@@ -632,7 +632,7 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
       // (threads_hand_quoted), else lists the task on the thread his waiting message is on (one still
       // waiting for a host slot too), unless its create already handed one on (`thread_handed`).
       const { handOffThread } = await import('../../core/org/thread-follow.js')
-      const threadHandoff = await handOffThread({ callerSid, target: started.taskId, threadId: str('thread'), handsOn: !!str('hands_on'), told: sameId.told, asks: (!!started.requestId || !!started.queued) && b.thread_handed !== true, text: b.thread_handed !== true ? str('message') : undefined })
+      const threadHandoff = await handOffThread({ callerSid, target: started.taskId, threadId: str('thread'), handsOn: !!str('hands_on'), told: sameId.told, asks: (!!started.requestId || !!started.queued) && b.thread_handed !== true, text: b.thread_handed !== true ? str('message') : undefined, ...(sameId.quoted ? { quoted: sameId.quoted } : {}) })
       // An agent's start is a sync call (2026-11-06, the user: "if it did not start, it must be an
       // error"): one whose session did not confirm in time answers an error, never a 202 the caller
       // reads as started. The start itself goes on: it may still come up.

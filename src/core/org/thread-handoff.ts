@@ -21,7 +21,7 @@
 import { threadIdNow, type MoveEnd, type OrgThread, type ThreadMessage } from './threads-model.js';
 import type { FollowTask, OrgPlaces } from './thread-follow.js';
 import { keepsThreads } from './keeps-threads.js';
-import { isBelow, oneIdDecision, oneIdOn, openTask, sameIdTaskLine, type OneIdDecision } from './thread-one-id.js';
+import { isBelow, oneIdDecision, oneIdOn, openTask, quotedTaskLine, sameIdTaskLine, type OneIdDecision } from './thread-one-id.js';
 
 export interface HandOffResult {
   /**
@@ -114,7 +114,10 @@ export function handOffLine(r: HandOffResult | null | undefined): string {
     parts.push(l.guessed
       // No thread named: what was linked and the call that takes it off, in one line.
       ? `Thread ${l.id} ${q(l.title)} lists this task now: his message waiting on it is what you are answering, and you named no thread. Not for it: thread_update ${JSON.stringify({ id: l.id, tasks: l.guessed.was })}.`
-      : `${head(l)} lists this task now${l.stays ? `; it stays on yours: ${l.stays}` : ''}.`);
+      : l.quoted
+        // threads_hand_quoted: listed at the send; the sender's turn end decides the rest (thread-hand-quote.ts quoteSettleDecision).
+        ? `${head(l)} lists this task now. When your turn ends it goes with the work as if you had named it, unless your reply answers it or asks him, or you quoted it to another task too.`
+        : `${head(l)} lists this task now${l.stays ? `; it stays on yours: ${l.stays}` : ''}.`);
   }
   if (r.unnamed?.threads.length) {
     const u = r.unnamed;
@@ -141,17 +144,22 @@ export function sameIdDecision(input: { from: FollowTask; target: FollowTask; th
   });
 }
 
-/** The line the handing message carries, and the threads it told the task of (handOffThread's `told`). */
-export interface LineBeforeSend { line: string; told: string[] }
+/**
+ * The line the handing message carries; the named threads it told the task of (handOffThread's
+ * `told`); and, with no thread named, the threads whose waiting words of his the text quotes
+ * (`quoted`, with those messages: handOffThread reads this same answer; absent when none was looked for).
+ */
+export interface LineBeforeSend { line: string; told: string[]; quoted?: Array<{ thread: string; messages: string[] }> }
 export const NO_LINE: LineBeforeSend = { line: '', told: [] };
 
 /**
  * Before the send: the line the message that hands the work over carries when the thread it names
  * will go to the target under its id (sameIdDecision), else none. With no thread named, the threads
  * the handed `text` quotes his waiting words from (experiment threads_hand_quoted,
- * thread-hand-quote.ts quotedThreads) are named so, each as if named. Reads only; the move runs
- * after the send succeeded (handOffThread), so a failed send moves nothing. `target`: a task id or a
- * unique prefix of one. Never throws.
+ * thread-hand-quote.ts quotedMatches): the send only lists the task on them and they may move at
+ * the sender's turn end, so their line says only what holds either way (quotedTaskLine). Reads
+ * only; the hand-off runs after the send succeeded (handOffThread), so a failed send changes
+ * nothing. `target`: a task id or a unique prefix of one. Never throws.
  */
 export async function sameIdLineBeforeSend(input: { callerSid?: string; target?: string; threadId?: string; text?: string }): Promise<LineBeforeSend> {
   if (!input.target || !(input.threadId || input.text) || !(await oneIdOn())) return NO_LINE;
@@ -165,12 +173,13 @@ export async function sameIdLineBeforeSend(input: { callerSid?: string; target?:
     const { readThreads } = await import('./threads-store.js');
     // The thread as it is named there now: an id a merge put under another thread names that one.
     const file = await readThreads(from.id);
-    const picked = quote
-      ? quote.quotedThreads({ threads: file.threads, text: input.text!, nowMs: Date.now(), target: target.id })
-      : file.threads.filter((x) => x.id === threadIdNow(file, input.threadId!) && !x.closed);
+    const matches = quote ? quote.quotedMatches({ threads: file.threads, text: input.text!, nowMs: Date.now(), target: target.id }) : [];
+    const picked = quote ? matches.map((m) => m.thread) : file.threads.filter((x) => x.id === threadIdNow(file, input.threadId!) && !x.closed);
     const to = follow.handOffTo(from, target, p);
     const moving = picked.filter((t) => sameIdDecision({ from, target, thread: t, to, p }).move);
-    return { line: moving.map((t) => sameIdTaskLine(t.id, t.title)).join(' '), told: moving.map((t) => t.id) };
+    if (!quote) return { line: moving.map((t) => sameIdTaskLine(t.id, t.title)).join(' '), told: moving.map((t) => t.id) };
+    const holder = (await import('./org-tree.js')).orgDisplayTitle(from);
+    return { line: moving.map((t) => quotedTaskLine(t.id, t.title, holder)).join(' '), told: [], quoted: matches.map((m) => ({ thread: m.thread.id, messages: m.messages })) };
   } catch {
     return NO_LINE;
   }

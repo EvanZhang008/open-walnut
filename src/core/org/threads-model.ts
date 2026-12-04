@@ -309,6 +309,19 @@ export interface ThreadSnoozed {
 }
 
 /** A thread went from one node to another with its work (thread-follow.ts): the other node, and why. */
+/** One hand-off that listed a task on a thread by his quoted words (OrgThread.handQuoted). */
+export interface HandQuoteMark {
+  /** The task the work went to. */
+  task: string;
+  /** The caller's session that sent it: its turn end settles the mark. */
+  sid?: string;
+  at: string;
+  /** His messages the text quoted. */
+  messages: string[];
+}
+/** Marks kept on one thread at most (a hand-off to the same task again replaces its mark). */
+export const HAND_QUOTE_MARKS_MAX = 8;
+
 export interface ThreadMove {
   /** The other node's task id. */
   task: string;
@@ -457,6 +470,12 @@ export interface OrgThread extends ReplyCardThreadFields {
   fullTold?: ThreadFullTold;
   /** The read its card got while it asks him (ask-read-mark.ts, card-owed.ts): none for its words now, it is owed one. An older version keeps it unread. */
   askRead?: AskReadMark;
+  /**
+   * Tasks a hand-off listed on it because its text quoted his waiting words (experiment
+   * threads_hand_quoted, thread-hand-quote.ts): settled at the caller's turn end (handed on as if
+   * named, or left listed), then taken off; a move never carries it. An older version keeps it unread.
+   */
+  handQuoted?: HandQuoteMark[];
   /** When a node last put it in needs (thread-return.ts: his words after it bring it back only with an answer first). */
   needsAt?: string;
   /** Walnut woke the node about the overdue stretch that began at `since` (thread-recheck.ts): once per stretch. */
@@ -679,6 +698,15 @@ export function withoutErrorAnswer<M extends { answer?: { text?: unknown } }>(m:
   return rest as M;
 }
 
+/** OrgThread.handQuoted as kept: well-formed marks only, at most HAND_QUOTE_MARKS_MAX. Pure. */
+function normalizeHandQuoted(raw: unknown): HandQuoteMark[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((m): m is HandQuoteMark => !!m && typeof m === 'object' && isStr(m.task) && isStr(m.at)
+    && Array.isArray(m.messages) && m.messages.every(isStr) && (m.sid === undefined || isStr(m.sid)))
+    .map((m) => ({ task: m.task, at: m.at, messages: m.messages.slice(0, 20), ...(m.sid ? { sid: m.sid } : {}) }))
+    .slice(-HAND_QUOTE_MARKS_MAX);
+}
+
 /** One thread read from disk: what every reader relies on is there, or the thread is left out. */
 function normalizeThread(t: unknown): OrgThread | null {
   if (!t || typeof t !== 'object') return null;
@@ -721,6 +749,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.layersRead !== undefined && !(isStr(next.layersRead) && Number.isFinite(Date.parse(next.layersRead)))) delete next.layersRead;
   if (next.fullTold !== undefined) { const f = normalizeFullTold(next.fullTold); if (f) next.fullTold = f; else delete next.fullTold; }
   if (next.askRead !== undefined) { const m = normalizeAskRead(next.askRead); if (m) next.askRead = m; else delete next.askRead; }
+  if (next.handQuoted !== undefined) { const q = normalizeHandQuoted(next.handQuoted); if (q.length) next.handQuoted = q; else delete next.handQuoted; }
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
@@ -2059,7 +2088,8 @@ export function relocateThreadOut(file: ThreadsFile, id: string, to: MoveEnd, by
  */
 export function moveThreadIn(file: ThreadsFile, thread: OrgThread, from: MoveEnd, by: ThreadWriter, at: string, why?: string, kind: ThreadMoveKind = 'work', owners?: string): { file: ThreadsFile; thread: OrgThread; prior?: OrgThread } {
   // Its parent goes with it (branchOf): this node's list shows it under that parent's name too (thread-layers.ts, rule 3).
-  const { closed: _c, movedTo: _t, recheck: _r, ...rest } = thread;
+  // A mark of a quoted hand-off (handQuoted) is the old holder's to settle: it never moves.
+  const { closed: _c, movedTo: _t, recheck: _r, handQuoted: _q, ...rest } = thread;
   const movedFrom: ThreadMove = {
     task: from.task, title: from.title, at, by, kind,
     ...(why ? { why: clip(why, THREAD_ASK_MAX) } : {}), ...(kind === 'hand' && owners !== undefined ? { owners } : {}),

@@ -185,18 +185,33 @@ describe('work handed on with no thread named still puts the task on his card (t
     }
   })
 
-  it('a thread his quoted words are on goes as if named, through the named path, and then nothing is guessed', () => {
+  it('a thread his quoted words are on is listed at the send, and only its sender\'s turn end hands it on, through the named path', () => {
     const src = code(read('src/core/org/thread-follow.ts'))
-    const hand = src.slice(at(src, 'export async function handOffThread(', 'handOffThread'), at(src, 'async function linkAwaiting(', 'linkAwaiting'))
-    // The quoted threads join the picked list the named path walks: no second path of their own.
-    expect(hand).toMatch(/const picked = named\s*\? open\.filter\(\(t\) => t\.id === named\)\s*: \[\.\.\.\(input\.handsOn \? [^\n]+\), \.\.\.quoted\]/)
-    expect(hand.match(/runMove\(/g)?.length, 'the named path\'s two moves, none added').toBe(2)
-    expect(hand).toContain('const asNamed = (t: OrgThread): boolean => !!named || byQuote.has(t.id)')
-    expect(hand).toContain('const same = oneId && asNamed(t) ? sameIdDecision(')
-    expect(hand).toContain('if (!asNamed(t) && to.org_role !== \'lead\')')
-    // The decision is one pure function, and only the two hand-off readers ask it.
-    expect(hand).toContain('.quotedNow(mine, input.text, target.id)')
-    expect(callersOf('quotedThreads').sort()).toEqual(['src/core/org/thread-hand-quote.ts', 'src/core/org/thread-handoff.ts'])
+    const hand = src.slice(at(src, 'export async function handOffThread(', 'handOffThread'), at(src, 'export interface HandOneContext', 'the named path after handOffThread'))
+    // The named path walks only named and hands_on threads; the quoted ones are listed beside it.
+    expect(hand).toMatch(/const picked = named\s*\? open\.filter\(\(t\) => t\.id === named\)\s*: input\.handsOn \? open\.filter\(\(t\) => \(t\.tasks \?\? \[\]\)\.includes\(target\.id\)\) : \[\]/)
+    expect(hand).toContain('if (quoted.length) await listByQuote(')
+    expect(hand, 'nothing moves at the send but through the named path').not.toMatch(/runMove\(|moveThread/)
+    const list = src.slice(at(src, 'async function listByQuote(', 'listByQuote'), at(src, 'async function linkAwaiting(', 'linkAwaiting'))
+    expect(list, 'a quote lists and marks, never moves').not.toMatch(/runMove\(|moveThread|handOne\(/)
+    expect(list).toContain('noteHandQuoted(')
+    // The settle moves only through the named path, after taking its marks and asking the one decision.
+    const settle = code(read('src/core/org/thread-hand-quote-settle.ts'))
+    expect(settle).not.toMatch(/runMove\(|moveThread\(/)
+    const take = at(settle, 'takeHandQuoted(', 'the settle takes its marks under the lock')
+    const decide = at(settle, 'quoteSettleDecision(', 'the settle asks the one decision')
+    const move = at(settle, '.handOne(', 'the settle hands on through the named path')
+    expect(take).toBeLessThan(decide)
+    expect(decide).toBeLessThan(move)
+    expect(settle.slice(move, move + 240)).toContain('named: true')
+    // At the turn end once the lines are written, and in the follow pass for a turn end that never came.
+    const card = code(read('src/core/org/reply-card.ts'))
+    const ended = card.slice(at(card, 'export function turnEndedWith(', 'turnEndedWith'))
+    expect(at(ended, 'settleQuotedAtTurnEnd(', 'the turn end settles')).toBeGreaterThan(at(ended, 'await applyReplyCards(', 'the lines are written first'))
+    expect(src).toContain('.settleStaleQuoted(')
+    // The decision is one pure function; the readers of the quote rule are the hand-off's.
+    expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])
+    expect(callersOf('quotedMatches').sort()).toEqual(['src/core/org/thread-hand-quote.ts', 'src/core/org/thread-handoff.ts'])
   })
 
   it('the guess runs only when no thread was named, lists the task on one thread, and never moves one or lists a node', () => {

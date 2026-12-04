@@ -125,7 +125,7 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
       // (threads_hand_quoted), else still lists the task on the thread his waiting message is on.
       const { handOffThread } = await import('../../core/org/thread-follow.js')
       const threadHandoff = result.targetTaskId && !result.repliedTo
-        ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, told: sameId.told, asks: !!result.requestId, text: str(b.text) })
+        ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, told: sameId.told, asks: !!result.requestId, text: str(b.text), ...(sameId.quoted ? { quoted: sameId.quoted } : {}) })
         : null
       res.status(202).json({ ...result, ...(waiting ? { waiting } : {}), ...(threadHandoff ? { thread_handoff: threadHandoff } : {}) })
     } catch (err) {

@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, setAnswers, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { QUOTE_MIN_WIDTH, quoteTokens, quotedThreads } from '../../../src/core/org/thread-hand-quote.js'
+import { QUOTE_MIN_WIDTH, quoteSettleDecision, quoteTokens, quotedThreads } from '../../../src/core/org/thread-hand-quote.js'
+import type { HandQuoteMark } from '../../../src/core/org/threads-model.js'
 import { awaitingMessages, awaitingThreads } from '../../../src/core/org/thread-handoff.js'
 
 const NODE = 'orchard-quote-node'
@@ -141,5 +142,35 @@ describe('awaitingMessages is awaitingThreads with the messages that wait', () =
     const rows = awaitingMessages(b.file.threads, NOW)
     expect(rows.map((r) => r.thread.id)).toEqual(awaitingThreads(b.file.threads, NOW).map((t) => t.id))
     expect(rows.map((r) => r.messages.map((m) => m.text))).toEqual([['Is the cider press booked for Saturday?'], ['And the pear trees by the gate?']])
+  })
+})
+
+describe('at the caller\'s turn end: does a thread listed by quote go on? (quoteSettleDecision)', () => {
+  const base = () => ask(emptyThreads(NODE), 'Please mend the north fence before the frost.', 3)
+  const mark = (t: OrgThread, task = TARGET): HandQuoteMark => ({ task, at: at(2), messages: [t.messages[0].id] })
+  const withState = (t: OrgThread, patch: Partial<OrgThread>): OrgThread => ({ ...t, ...patch })
+
+  it('a holding line, working, waiting, pending or no line at all: it goes to the one task quoted to', () => {
+    const { thread } = base()
+    for (const state of ['new', 'working', 'pending'] as const) expect(quoteSettleDecision(withState(thread, { state }), [mark(thread)]), state).toEqual({ move: true, task: TARGET })
+    const held = withState(thread, { state: 'working', messages: thread.messages.map((m) => ({ ...m, answer: { text: 'On it.', at: at(1), interim: true } })) })
+    expect(quoteSettleDecision(held, [mark(thread)])).toEqual({ move: true, task: TARGET })
+  })
+
+  it('the turn gave it a result or an ask of its own: it stays', () => {
+    const { thread } = base()
+    expect(quoteSettleDecision(withState(thread, { state: 'answered' }), [mark(thread)])).toEqual({ move: false, stay: 'answered' })
+    expect(quoteSettleDecision(withState(thread, { state: 'working', doneAt: at(1) }), [mark(thread)])).toEqual({ move: false, stay: 'answered' })
+    expect(quoteSettleDecision(withState(thread, { state: 'needs' }), [mark(thread)])).toEqual({ move: false, stay: 'asks' })
+    const whole = withState(thread, { state: 'working', messages: thread.messages.map((m) => ({ ...m, answer: { text: 'The fence is mended.', at: at(1) } })) })
+    expect(quoteSettleDecision(whole, [mark(thread)])).toEqual({ move: false, stay: 'answered' })
+  })
+
+  it('two tasks quoted to: it stays (the caller combines their answers); closed or moved: it stays', () => {
+    const { thread } = base()
+    expect(quoteSettleDecision(thread, [mark(thread), mark(thread, 'orchard-other-task')])).toEqual({ move: false, stay: 'several' })
+    expect(quoteSettleDecision(thread, [mark(thread), mark(thread)])).toEqual({ move: true, task: TARGET })
+    expect(quoteSettleDecision(withState(thread, { closed: { at: at(1), how: 'acked', by: 'human' } }), [mark(thread)])).toEqual({ move: false, stay: 'gone' })
+    expect(quoteSettleDecision(undefined, [mark(thread)])).toEqual({ move: false, stay: 'gone' })
   })
 })

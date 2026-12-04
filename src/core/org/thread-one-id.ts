@@ -99,6 +99,15 @@ export function sameIdTaskLine(id: string, title: string): string {
   return `This work is thread ${id} ${q(title)}, on your Threads now: answer the user there and open no second thread for it.`;
 }
 
+/**
+ * The line a handing message carries for a thread its text quoted him from (threads_hand_quoted):
+ * true whether or not the thread later comes to the task (it moves at the sender's turn end, only
+ * when that turn leaves it to the task: thread-hand-quote.ts quoteSettleDecision).
+ */
+export function quotedTaskLine(id: string, title: string, holder: string): string {
+  return `This work is the user's thread ${id} ${q(title)}, on ${holder}'s Threads, which lists you now. If it comes to your Threads, Walnut tells you: answer him there then, and open no second thread for it.`;
+}
+
 /** The task's line for a create's outcome (src/ops/tasks.ts puts it in the first message: the task had no session when it moved). */
 export function sameIdLineFor(r: { moved?: ReadonlyArray<{ id: string; title: string; to: { task: string }; same_card?: boolean }> } | null | undefined, taskId: string): string {
   return (r?.moved ?? []).filter((m) => m.same_card && m.to.task === taskId).map((m) => sameIdTaskLine(m.id, m.title)).join(' ');

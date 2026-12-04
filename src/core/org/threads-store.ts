@@ -21,7 +21,8 @@ import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  addMovedMessages, carryHisWords, closeAskOf, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread,
+  addMovedMessages, carryHisWords, closeAskOf, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, HAND_QUOTE_MARKS_MAX,
+  type HandQuoteMark,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
@@ -326,6 +327,43 @@ export async function markNeedsBuzzed(taskId: string, threadId: string, at: stri
     file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId ? { ...t, needsBuzzedAt: at } : t)) },
     out: undefined,
   }));
+}
+
+/**
+ * A hand-off listed `mark.task` on this thread by his quoted words (thread-hand-quote.ts): kept until
+ * the caller's turn end settles it; a mark for the same task again replaces the older one. Quiet:
+ * nothing he sees changed (the listing itself is the patch that wrote the task).
+ */
+export async function noteHandQuoted(taskId: string, threadId: string, mark: HandQuoteMark): Promise<void> {
+  if (isFollower()) return;
+  await mutateThreads(taskId, (cur) => ({
+    file: { ...cur, threads: cur.threads.map((t) => (t.id === threadId && !t.closed && !t.movedTo
+      ? { ...t, handQuoted: [...(t.handQuoted ?? []).filter((m) => m.task !== mark.task), mark].slice(-HAND_QUOTE_MARKS_MAX) } : t)) },
+    out: undefined,
+  }));
+}
+
+/**
+ * Takes off the quoted hand-off marks `pick` chooses, under the lock, and answers each thread they
+ * were on (as it is after the take) with them: only one caller gets a mark, so a second turn end or
+ * a pass running beside it settles nothing twice. Quiet.
+ */
+export async function takeHandQuoted(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean): Promise<Array<{ thread: OrgThread; marks: HandQuoteMark[] }>> {
+  if (isFollower()) return [];
+  if (!(await readThreads(taskId)).threads.some((t) => t.handQuoted?.length)) return [];
+  return mutateThreads(taskId, (cur) => {
+    const taken: Array<{ thread: OrgThread; marks: HandQuoteMark[] }> = [];
+    const threads = cur.threads.map((t) => {
+      const marks = (t.handQuoted ?? []).filter((m) => pick(t, m));
+      if (!marks.length) return t;
+      const rest = (t.handQuoted ?? []).filter((m) => !marks.includes(m));
+      const { handQuoted: _all, ...bare } = t;
+      const next: OrgThread = rest.length ? { ...bare, handQuoted: rest } : bare;
+      taken.push({ thread: next, marks });
+      return next;
+    });
+    return { file: taken.length ? { ...cur, threads } : cur, out: taken };
+  });
 }
 
 /**
