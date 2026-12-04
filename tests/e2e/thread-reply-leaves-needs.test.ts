@@ -80,10 +80,11 @@ const PATHS: Record<string, string> = {
   'src/core/org/thread-capture.ts fileThreadMessage': 'chat Follow up naming a thread of its own',
   'src/core/org/thread-follow.ts fileThreadMessage': 'chat Follow up naming a thread that moved on',
   'src/core/org/threads-store.ts fileThreadMessage': 'chat Follow up naming a thread that moved on',
-  'src/web/routes/session-chat.ts answerLetterOnThread': 'tests/e2e/letter-thread-follow-up.test.ts',
-  'src/web/routes/session-send-v1.ts answerLetterOnThread': 'tests/e2e/letter-thread-follow-up.test.ts',
-  'src/web/routes/session-chat.ts answerChoiceOnThread': 'tests/e2e/brief-off.test.ts',
-  'src/web/routes/session-send-v1.ts answerChoiceOnThread': 'tests/e2e/brief-off.test.ts',
+  // Every arrival of a Follow up (the console, the send route, the companion's relay, a drain) reaches
+  // these through the one judgment, org/follow-up-answer.ts (tests/e2e/follow-up-answers-decision.test.ts
+  // walks the relay and the drain).
+  'src/core/org/follow-up-answer.ts answerLetterOnThread': 'tests/e2e/letter-thread-follow-up.test.ts',
+  'src/core/org/follow-up-answer.ts answerChoiceOnThread': 'tests/e2e/brief-off.test.ts',
 }
 const covered = new Set<string>()
 
