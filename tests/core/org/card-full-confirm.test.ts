@@ -25,6 +25,7 @@ import { emptyThreads, openThread, type OrgThread } from '../../../src/core/org/
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { log } from '../../../src/logging/index.js'
 import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
+import { withAnswerBy } from '../../../src/lib/answer-by.js'
 
 const AT = '2026-12-01T10:00:00.000Z'
 const TASK = 'garden-task'
@@ -186,6 +187,14 @@ describe('the read\'s own deadline', () => {
     expect(confirmRows()[0]?.data).toMatchObject({ verdict: 'none', why: 'timeout' })
   })
 
+  it('a caller\'s deadline nearer than the cap counts: under CONFIRM_MIN_MS left of it, no call', async () => {
+    // 2026-12-04 review: the cap had room, the caller's own deadline did not; a call would start only to time out.
+    confirmSays('NOT_NEEDED: OTHER')
+    const r = await withAnswerBy(Date.now() + 1_200, () => confirmGap({ card: THIN, gap: GAP, taskId: TASK, capMs: 5_000 }))
+    expect(r).toEqual({ verdict: 'none', ms: 0, called: false })
+    expect(confirmInputs).toHaveLength(0)
+  })
+
   it('under CONFIRM_MIN_MS no call is made at all', async () => {
     confirmSays('NOT_NEEDED: x')
     expect(await confirmGap({ card: THIN, gap: GAP, taskId: TASK, capMs: CONFIRM_MIN_MS - 1 })).toEqual({ verdict: 'none', ms: 0, called: false })
@@ -269,6 +278,23 @@ describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every
     confirmSays('NEEDED: REFERENCE')
     expect(await opCardRead({ taskId: TASK, by, before: t2, after: { ...t, reply: `${THIN} Third words.` }, door: 'thread_update' })).toEqual({})
     expect(rows.some((r) => r.msg === 'card full: the same gap told already')).toBe(true)
+  })
+
+  it('a rule K read keeps a whole read before it: a gap told earlier that comes back after both is told again', async () => {
+    // 2026-12-04 review: the rule K read overwrote the whole mark, so the gap that came back was kept quiet by sameGap.
+    const by = `task:${TASK}`
+    const t = answered(`${THIN} Gap first.`)
+    confirmSays('NEEDED: REFERENCE')
+    expect((await opCardRead({ taskId: TASK, by, before: undefined, after: t, door: 'thread_update' })).card_note).toBe(fullNote(t.id, GAP))
+    setAuditReadOverride('whole', async () => { wholeCalls++; return 'Cannot place: nothing\nWHOLE' })
+    const whole = { ...t, reply: `${THIN} Read whole.` }
+    expect(await opCardRead({ taskId: TASK, by, before: t, after: whole, door: 'thread_update' })).toEqual({ card_whole: true })
+    setAuditReadOverride('whole', async () => { wholeCalls++; return `Cannot place: the reviews\nMISSING: ${GAP}` })
+    confirmSays('NEEDED: COUNT_MEMBERS')
+    const counted = { ...t, reply: `${THIN} A count.` }
+    expect(await opCardRead({ taskId: TASK, by, before: whole, after: counted, door: 'thread_update' })).toEqual({ card_whole: true })
+    confirmSays('NEEDED: REFERENCE')
+    expect((await opCardRead({ taskId: TASK, by, before: counted, after: { ...t, reply: `${THIN} The gap is back.` }, door: 'thread_update' })).card_note).toBe(fullNote(t.id, GAP))
   })
 
   it('a card that asks him, at every ask door: refused for every label, COUNT_MEMBERS included', async () => {

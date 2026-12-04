@@ -81,7 +81,9 @@ export function outOfScopeOnAnswered(c: { verdict: ConfirmVerdict; label?: GapLa
 export async function confirmGap(input: { card: string; gap: string; taskId: string; ref?: string; capMs?: number }): Promise<{ verdict: ConfirmVerdict; label?: GapLabel; ms: number; called: boolean }> {
   const { taskId, ref } = input;
   try {
-    if (input.capMs !== undefined && input.capMs < CONFIRM_MIN_MS) {
+    // The time left as the call would get it (its caller's deadline may be nearer than the cap: fitToCaller).
+    const left = input.capMs === undefined ? undefined : ((await import('../fast-model-call.js')).fitToCaller(input.capMs) ?? 0);
+    if (left !== undefined && left < CONFIRM_MIN_MS) {
       log.task.info('card full: gap confirm', { taskId, ...(ref ? { ref } : {}), verdict: 'none', why: 'no_time', called: false, ms: 0 });
       return { verdict: 'none', ms: 0, called: false };
     }

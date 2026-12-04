@@ -210,6 +210,9 @@ describe('the rules', () => {
       expect([c.kind, c.expect, !!c.knownMiss], c.name).toEqual(['answered', 'MISSING', false])
       expect(c.outOfScope, c.name).toMatch(/^out of scope since rule K \(2026-12-04, round 11\): told after the confirm \d+ of 20 runs, after rule K \d+ of 20/)
     }
+    // A count shape still told on most runs (the confirm labels it another kind) says so in its own text.
+    for (const c of out) expect(Number(/after rule K (\d+) of 20/.exec(c.outOfScope!)![1]) >= 10, c.name).toBe(/STILL TOLD/.test(c.outOfScope!))
+    expect(out.filter((c) => /STILL TOLD/.test(c.outOfScope!)).map((c) => c.name).sort()).toEqual(['reviewers\' questions wait for his answer', 'the summary leans on the title\'s count of failures'])
     expect(WRITE_CASES.filter((w) => w.outOfScope).map((w) => w.shape)).toEqual(['f'])
     // The same kind of gap on a card that asks him stays in scope.
     expect(FULL_CASES.some((c) => c.kind === 'ask' && c.outOfScope)).toBe(false)

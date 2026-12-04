@@ -196,7 +196,7 @@ async function readOne(door: WholeDoor, ref: string, now: number, pass?: OwedPas
   // A read that made no call (no model here now) spends none.
   if (!j.called) { const i = calls.lastIndexOf(now); if (i >= 0) calls.splice(i, 1); }
   // A row a watch counts: each owed read, its verdict and its try. No card text.
-  log.task.info('card owed: read', { door, ref, taskId: card.taskId, verdict: j.verdict, try: n, called: j.called, ms: j.ms, ...(j.why ? { why: j.why } : {}) });
+  log.task.info('card owed: read', { door, ref, taskId: card.taskId, verdict: j.verdict, try: n, called: j.called, ms: j.ms, ...(j.why ? { why: j.why } : {}), ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}) });
   if (j.why === 'stopped') return 'off';
   // The card as it stands after the call (seconds later): answered, rewritten or judged by another
   // reader meanwhile, this verdict is for words he no longer reads, and nobody is told.

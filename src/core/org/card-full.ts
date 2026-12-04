@@ -336,11 +336,12 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
     }
     const j = await judgeCardWhole(face, taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS, confirm: true, ref: after.id });
     // Rule K (card-full-confirm.ts outOfScopeOnAnswered): a gap of the kind COUNT_MEMBERS is not told on an answered
-    // card; the read counts as read (its face is not read again) but not as whole, so a gap told before stays told
-    // (sameGap), and no telling is counted.
+    // card; the read counts as read (its face is not read again) but is no whole read: it keeps the mark the last read
+    // left (2026-12-04 review: a whole read before it still makes a gap told earlier news when it comes back), so a gap
+    // told before stays told (sameGap) unless the card read whole since, and no telling is counted.
     const outOfScope = j.verdict === 'missing' && outOfScopeOnAnswered({ verdict: j.confirm ?? 'none', ...(j.label ? { label: j.label } : {}) });
     log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: outOfScope ? 'whole' : j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(outOfScope ? { outOfScope: true } : j.verdict === 'missing' ? { missing: j.missing } : {}) });
-    if (outOfScope) { readNow(key, j.sig); return { note: null, verdict: 'whole' }; }
+    if (outOfScope) { readNow(key, j.sig, last?.whole ?? false); return { note: null, verdict: 'whole' }; }
     if (j.verdict === 'whole') readNow(key, j.sig, true);
     if (j.verdict !== 'missing') return { note: null, verdict: j.verdict };
     if (told.sigs.includes(j.sig)) { readNow(key, j.sig); return { note: null, verdict: 'missing' }; }
@@ -450,6 +451,9 @@ async function deliverySession(taskId: string): Promise<string | undefined> {
  * How long a call's answer waits for the read of the card it wrote. A session on another host has
  * about 12 s before its call reads as lost, and the read may take card-whole.ts WHOLE_CAP_MS (8 s):
  * past this, the call answers at once and what the read finds rides the session's next message.
+ * With the confirm read (card-full-confirm.ts) a MISSING takes two reads: about 3.6 s at the median (the first read
+ * 2.1 s, the confirm 1.5 s, measured 2026-12-04), so most tellings ride the next message, and a rule K or NOT_NEEDED
+ * outcome past the limit answers `{}`, never `card_whole`. Kept at 2.5 s on purpose: the write's own answer stays fast.
  */
 export const ANSWER_READ_MS = 2_500;
 

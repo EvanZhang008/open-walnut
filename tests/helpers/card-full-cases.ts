@@ -169,7 +169,7 @@ export const FULL_CASES: FullCase[] = [
     'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Of its four reviews, two found problems that block the merge; I fix them next.'),
     outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 1 of 20 runs, after rule K 1 of 20; before it, as a known miss: caught 1 of 40 runs on 2026-12-04 (round 8): problems the work found in itself and fixes next read as its own detail' },
   { ...answered('reviewers\' questions wait for his answer', 'iii', 'MISSING', 'Drip-line timer change',
-    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Two of its reviewers asked questions that wait for your answer before it can merge.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 18 of 20 (labelled REFERENCE on most runs, so it is still told)' },
+    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Two of its reviewers asked questions that wait for your answer before it can merge.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 18 of 20: STILL TOLD, a count shape the confirm labels REFERENCE on most runs, so rule K does not drop it' },
   { ...answered('awaited things of no named kind', 'iii', 'MISSING', 'Seed-shop page', 'The seed-shop page is ready; it goes live once the 3 from this morning finish.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 0 of 20' },
   // A title is a label kept from when the card was named: a count in it for a step the summary has moved past owes nothing (known misses too).
   { ...answered('a title count for a step long done', 'title', 'WHOLE', 'Two reviewers on the seed team messaged for approval',
@@ -183,7 +183,7 @@ export const FULL_CASES: FullCase[] = [
   { ...answered('the summary leans on the title\'s count of asks', 'iii', 'MISSING', '3 seed orders need your answer',
     'Two of them are settled now; the last one still needs your answer by Friday.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 7 of 20' },
   { ...answered('the summary leans on the title\'s count of failures', 'iii', 'MISSING', 'Two tests of the timer build fail',
-    'One of them passes now; the other still fails and holds the release.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 16 of 20 runs, after rule K 13 of 20 (labelled NAME_OR_CODE on most runs, so it is still told)' },
+    'One of them passes now; the other still fails and holds the release.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 16 of 20 runs, after rule K 13 of 20: STILL TOLD, a count shape the confirm labels NAME_OR_CODE on most runs, so rule K does not drop it' },
   // A count written out with a count of a named kind inside its list (1 + 2 = 3): every member is on the card. Read whole
   // already (0 of 60 and 0 of 60 runs MISSING, round 8): the one such telling was noise at the model's level.
   answered('a count written out with a nested count', 'nested', 'WHOLE', 'Watering rule',

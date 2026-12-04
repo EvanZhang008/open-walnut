@@ -76,6 +76,20 @@ describe('what a door\'s read leaves with the card', () => {
     expect(JSON.stringify(info.mock.calls.filter((c) => c[0] === 'card whole: let through with no verdict'))).not.toContain('spring planting')
   })
 
+  it('with threads_card_full, the owed read\'s row carries the confirm\'s verdict and label: ids, verdict, label, timing, no card text', async () => {
+    setExperimentConfigReader(async () => ({ experimental: { threads_card_whole: true, threads_card_full: true } }))
+    setAuditReadOverride('confirm', async () => 'Thinking about the spring planting.\nNEEDED: CHOICE')
+    const info = vi.spyOn(log.task, 'info')
+    try {
+      stored.a = card('a')
+      expect(await readOwed('report', 'a')).toBe('missing')
+      const row = info.mock.calls.find((c) => c[0] === 'card owed: read')?.[1]
+      expect(row).toEqual({ door: 'report', ref: 'a', taskId: 'task-a', verdict: 'missing', try: expect.any(Number), called: true, ms: expect.any(Number), confirm: 'needed', label: 'CHOICE' })
+      const text = JSON.stringify(info.mock.calls.filter((c) => c[0] === 'card owed: read' || c[0] === 'card full: gap confirm'))
+      for (const words of ['spring planting', 'three questions', 'Thinking']) expect(text, words).not.toContain(words)
+    } finally { setAuditReadOverride('confirm', null) }
+  })
+
   it('whole: a mark for its words; refused: no mark; let through after its refusals in a row: a mark that it stands', async () => {
     answer = async () => 'WHOLE'
     const w = await cardNotWholeRefusal(face('Pick one: tulips or roses?'), 'thread', 'task-a', 'th-1')
