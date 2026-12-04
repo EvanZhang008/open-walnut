@@ -456,6 +456,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     // same (small) text the server will echo back.
     try {
       message = await spillOversizedText(message);
+      acked?.mark('spill');
     } catch (e) {
       const err = e as Error;
       log.error('send', 'paste spill failed', { sessionId, error: err.message });
@@ -466,6 +467,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     // Hints a surface asked for on this session's next send (utils/pending-hints.ts), under the send's own.
     const hinted = hasPendingHintsSource(sessionId) ? await takePendingHintsAsync(sessionId, opts?.hints, message) : takePendingHints(sessionId, opts?.hints);
     if (hinted) opts = { ...(opts ?? {}), hints: hinted };
+    acked?.mark('hints');
     opts = withOwnedUuid(sessionId, opts);
     dropSupersededFailed(opts?.draftOrigin);
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -511,7 +513,9 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.draftOrigin?.saved ? { savedClaim: opts.draftOrigin.saved } : {}),
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.
+      acked?.mark('bubble');
       const res = await sendSessionMessage({ ...rpcPayload, ...dictationField(opts?.draftOrigin?.dictation) } as typeof rpcPayload & { sessionId: string; message: string });
+      acked?.mark('rpc');
       // Accepted: what the answer changes below draws in the next frame, where the measure ends.
       acked?.done();
       if (followRedirect(res, tempId, sessionId)) return true;
@@ -564,6 +568,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
 
     try {
       message = await spillOversizedText(message);
+      acked?.mark('spill');
     } catch (e) {
       const err = e as Error;
       log.error('send', 'paste spill failed (interrupt)', { sessionId, error: err.message });
@@ -574,6 +579,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     // Hints a surface asked for on this session's next send (utils/pending-hints.ts), under the send's own.
     const hinted = hasPendingHintsSource(sessionId) ? await takePendingHintsAsync(sessionId, opts?.hints, message) : takePendingHints(sessionId, opts?.hints);
     if (hinted) opts = { ...(opts ?? {}), hints: hinted };
+    acked?.mark('hints');
     opts = withOwnedUuid(sessionId, opts);
     dropSupersededFailed(opts?.draftOrigin);
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -602,7 +608,9 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),
         ...(opts?.hints ? { hints: opts.hints } : {}),
       };
+      acked?.mark('bubble');
       const res = await sendSessionMessage({ ...rpcPayload, ...dictationField(opts?.draftOrigin?.dictation) } as typeof rpcPayload & { sessionId: string; message: string });
+      acked?.mark('rpc');
       acked?.done();
       if (followRedirect(res, tempId, sessionId)) return true;
       if (res?.messageId) adoptAnswer(tempId, res);

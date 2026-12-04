@@ -19,7 +19,8 @@
  * the page was hidden during is dropped: a hidden page draws no frames, so its time is the hiding.
  * No network per sample: a sample is a few array writes.
  */
-import { BudgetWindow, MAX_REPORT_N, type BudgetName, type BudgetReport } from '../../../src/core/usage-watch/client-budgets';
+import { BudgetWindow, CLIENT_BUDGETS, MAX_REPORT_N, type BudgetName, type BudgetReport } from '../../../src/core/usage-watch/client-budgets';
+import { log } from './log';
 
 const FLUSH_MS = 60_000;
 /** Cmd+N waits this long for its composer, then counts as never opened (dropped). */
@@ -34,6 +35,12 @@ export interface ClientBudgetDeps {
   task: (cb: () => void) => void;
   hidden: () => boolean;
   send: BudgetSender;
+  /**
+   * A measure over its budget, with where its time went, or one that never ended: one log line each
+   * (2026-12-04: sends were over budget with the server's part under 100 ms and nothing said where
+   * the rest went; Cmd+N had no sample in four days and nothing said why).
+   */
+  note: (message: string, data: Record<string, unknown>) => void;
 }
 
 function channelTask(): (cb: () => void) => void {
@@ -60,6 +67,7 @@ function browserDeps(): ClientBudgetDeps {
     task: channelTask(),
     hidden: () => document.visibilityState === 'hidden',
     send: (report, how) => sender(report, how),
+    note: (message, data) => log.info('budget', message, data),
   };
 }
 
@@ -68,14 +76,31 @@ export interface ClientBudgets {
   record(name: BudgetName, ms: number): void;
   /** Runs `then` with the time once the frame after now has been drawn. */
   afterPaint(then: (at: number) => void): void;
-  /** A measure from `startedAt` (performance.now() base) that ends at the frame after `done()`, drawn. */
-  start(name: BudgetName, startedAt?: number): { done(): void };
+  /**
+   * A measure from `startedAt` (performance.now() base) that ends at the frame after `done()`, drawn.
+   * `mark(step)` notes when a step of it ended: a measure over its budget logs them.
+   */
+  start(name: BudgetName, startedAt?: number): BudgetMeasure;
   /** A measure from `startedAt` that ends at the first frame `ready()` holds on, drawn; never ready in time is dropped. */
   until(name: BudgetName, startedAt: number, ready: () => boolean): void;
   /** Sends the window and starts the next one, if it holds anything; `beacon` when the page is going away. */
   flush(how: 'live' | 'beacon'): void;
   /** The page went hidden (visibilitychange): measures running through it are dropped. */
   noteHidden(): void;
+}
+
+export interface BudgetMeasure {
+  mark(step: string): void;
+  done(): void;
+}
+
+/** What has the caret, in a few words: a measure that never ended says where the page was. */
+function describeActive(): string {
+  if (typeof document === 'undefined') return '';
+  const el = document.activeElement;
+  if (!el || el === document.body) return 'body';
+  const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join('.') : '';
+  return `${el.tagName.toLowerCase()}${cls ? `.${cls}` : ''}`;
 }
 
 export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): ClientBudgets {
@@ -87,8 +112,20 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
     const now = deps.now();
     return startedAt !== undefined && Number.isFinite(startedAt) && startedAt > 0 && startedAt <= now ? startedAt : now;
   };
-  const finish = (name: BudgetName, t0: number) => {
-    api.afterPaint((at) => { if (!hiddenSince(t0)) api.record(name, at - t0); });
+  const end = (name: BudgetName, ms: number, steps?: Array<[string, number]>) => {
+    api.record(name, ms);
+    if (ms <= CLIENT_BUDGETS[name]) return;
+    const data: Record<string, unknown> = { ms: Math.round(ms), budget: CLIENT_BUDGETS[name] };
+    if (steps?.length) {
+      // Each step's own time, then what the paint after the last one took.
+      let at = 0;
+      data.steps = Object.fromEntries(steps.map(([step, t]) => { const d = Math.round(t - at); at = t; return [step, d]; }));
+      data.paint = Math.round(ms - at);
+    }
+    deps.note(`${name} over budget`, data);
+  };
+  const finish = (name: BudgetName, t0: number, steps?: Array<[string, number]>) => {
+    api.afterPaint((at) => { if (!hiddenSince(t0)) end(name, at - t0, steps); });
   };
   const api: ClientBudgets = {
     // A window at the most one report may carry (MAX_REPORT_N) leaves at once, so none is refused.
@@ -97,16 +134,21 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
     start(name, startedAt) {
       const t0 = startOf(startedAt);
       let ended = false;
-      return { done() { if (!ended) { ended = true; finish(name, t0); } } };
+      const steps: Array<[string, number]> = [];
+      return {
+        mark(step) { if (!ended) steps.push([step, deps.now() - t0]); },
+        done() { if (!ended) { ended = true; finish(name, t0, steps); } },
+      };
     },
     until(name, startedAt, ready) {
       const t0 = startOf(startedAt);
       const look = (inFrame: boolean) => {
-        if (hiddenSince(t0) || deps.now() - t0 > READY_GIVE_UP_MS) return;
+        if (hiddenSince(t0)) return;
+        if (deps.now() - t0 > READY_GIVE_UP_MS) { deps.note(`${name} never ready`, { waitedMs: Math.round(deps.now() - t0), active: describeActive() }); return; }
         if (!ready()) { deps.raf(() => look(true)); return; }
         // Ready inside a frame's callbacks: this frame draws it, so the task after it ends the
         // measure (another frame would add one to the number). Ready at once: the next frame's.
-        if (inFrame) deps.task(() => { if (!hiddenSince(t0)) api.record(name, deps.now() - t0); });
+        if (inFrame) deps.task(() => { if (!hiddenSince(t0)) end(name, deps.now() - t0); });
         else finish(name, t0);
       };
       look(false);

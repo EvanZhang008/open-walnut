@@ -19,7 +19,9 @@ function harness() {
   const tasks: Array<() => void> = [];
   const sent: Array<{ report: BudgetReport; how: 'live' | 'beacon' }> = [];
   const send: BudgetSender = (report, how) => { sent.push({ report, how }); };
+  const notes: Array<{ message: string; data: Record<string, unknown> }> = [];
   const b = createClientBudgets({
+    note: (message, data) => { notes.push({ message, data }); },
     now: () => t,
     raf: (cb) => { frames.push(cb); },
     task: (cb) => { tasks.push(cb); },
@@ -34,7 +36,7 @@ function harness() {
     for (const cb of tasks.splice(0)) cb();
   };
   return {
-    b, sent, frame, frames,
+    b, sent, frame, frames, notes,
     setTime: (v: number) => { t = v; },
     hide: (v: boolean) => { hidden = v; if (v) b.noteHidden(); },
     stats: () => { b.flush('live'); return sent.at(-1)?.report.stats; },
@@ -91,6 +93,29 @@ describe('createClientBudgets', () => {
     for (let at = 1_016; at < 12_000; at += 1_000) h.frame(at);
     expect(h.frames).toHaveLength(0); // it stopped looking
     expect(h.stats()).toBeUndefined();
+    // It says so, once: a Cmd+N whose composer never came is never silent.
+    expect(h.notes).toEqual([{ message: 'newTask never ready', data: expect.objectContaining({ waitedMs: expect.any(Number) }) }]);
+  });
+
+  it('a measure over its budget says where its time went, step by step, and one within says nothing', () => {
+    const h = harness();
+    const m = h.b.start('send', 1_000);
+    h.setTime(1_030); m.mark('hints');
+    h.setTime(1_040); m.mark('bubble');
+    h.setTime(1_190); m.mark('rpc');
+    m.done();
+    h.frame(1_230); // painted at 1,234
+    expect(h.notes).toEqual([{ message: 'send over budget', data: { ms: 234, budget: 200, steps: { hints: 30, bubble: 10, rpc: 150 }, paint: 44 } }]);
+    h.setTime(2_000);
+    const fast = h.b.start('send', 2_000);
+    h.setTime(2_050); fast.mark('rpc'); fast.done();
+    h.frame(2_060);
+    expect(h.notes).toHaveLength(1);
+    // A Cmd+N over its budget says so too (no steps: its measure has none).
+    h.setTime(3_000);
+    h.b.until('newTask', 3_000, () => true);
+    h.frame(3_200);
+    expect(h.notes.at(-1)).toEqual({ message: 'newTask over budget', data: { ms: 204, budget: 150 } });
   });
 
   it('drops a measure the page was hidden during', () => {
