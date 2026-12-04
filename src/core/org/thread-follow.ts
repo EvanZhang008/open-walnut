@@ -22,7 +22,9 @@
  *      send or start that asks for work and names no thread lists the task on the one thread his
  *      waiting message is on (`asks`; thread-handoff.ts awaitingThreads), so his card carries the
  *      task either way. Listing it moves nothing then (only a task of the lead's own team is
- *      listed); a later hand-off or a task that changes teams still takes the thread along;
+ *      listed); a later hand-off or a task that changes teams still takes the thread along.
+ *      With threads_hand_quoted on, a hand-off whose text quotes his waiting words whole takes
+ *      the threads they are on as if named (thread-hand-quote.ts), and guesses nothing beside;
  *   4. by hand: thread_move (POST /tasks/:id/threads/:thread/move).
  *
  * Main's threads never move by themselves (every team is under Main); Main moves one by handing it
@@ -377,10 +379,13 @@ export async function runThreadFollowPass(opts: { now?: number } = {}): Promise<
  * its node when that is another lead. `told`: threads whose line the handing message carried
  * (thread-handoff.ts). `asks`: the send or start asks the target for work (it expects a reply, or
  * starts its session); with no thread named, the threads his waiting messages are on list the
- * target (linkAwaiting). Null when nothing was asked of a thread. Never throws.
+ * target (linkAwaiting). `text`: the words handed on; with no thread named, each thread of the
+ * caller's whose waiting words of his it quotes whole goes as if named (experiment
+ * threads_hand_quoted, thread-hand-quote.ts), and then nothing is guessed. Null when nothing was
+ * asked of a thread. Never throws.
  */
-export async function handOffThread(input: { callerSid?: string; target: string; threadId?: string; handsOn?: boolean; told?: readonly string[]; asks?: boolean }): Promise<HandOffResult | null> {
-  if (!input.threadId && !input.handsOn && !input.asks) return null;
+export async function handOffThread(input: { callerSid?: string; target: string; threadId?: string; handsOn?: boolean; told?: readonly string[]; asks?: boolean; text?: string }): Promise<HandOffResult | null> {
+  if (!input.threadId && !input.handsOn && !input.asks && !input.told?.length) return null;
   try {
     const refuse = (why: string): HandOffResult | null => (input.threadId ? { moved: [], linked: [], refused: why } : null);
     const parties = await handOffParties(input.callerSid, input.target);
@@ -393,15 +398,21 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     const now = (id: string) => threadIdNow({ threads: mine }, id);
     const named = input.threadId ? now(input.threadId) : undefined;
     const told = input.told?.map(now);
+    // threads_hand_quoted: none named, and the text quotes his waiting words (a send or start that
+    // hands work on, or one whose message already told the task): those threads go as if named.
+    const quoted = !named && input.text && (input.asks || input.handsOn || !!told?.length) ? await (await import('./thread-hand-quote.js')).quotedNow(mine, input.text, target.id) : [];
+    const byQuote = new Set(quoted.map((t) => t.id));
+    const asNamed = (t: OrgThread): boolean => !!named || byQuote.has(t.id);
     const picked = named
       ? open.filter((t) => t.id === named)
-      : input.handsOn ? open.filter((t) => (t.tasks ?? []).includes(target.id)) : [];
+      : [...(input.handsOn ? open.filter((t) => (t.tasks ?? []).includes(target.id)) : []), ...quoted];
     const gone = named && !picked.length ? mine.find((t) => t.id === named)?.movedTo : undefined;
     if (input.threadId && !picked.length) return refuse(gone ? `Thread ${input.threadId} is on ${gone.title}'s Threads already (${gone.task}): it was handed on before, so it stays there.` : `No open thread ${input.threadId} on your Threads: none was handed on.`);
     const to = handOffTo(from, target, p);
     const writer: ThreadWriter = `task:${from.id}`;
     const out: HandOffResult = { moved: [], linked: [] };
-    const oneId = !!input.threadId && await oneIdOn();
+    const oneId = (!!input.threadId || byQuote.size > 0) && await oneIdOn();
+    const mark = (t: OrgThread) => (byQuote.has(t.id) ? { quoted: true as const } : {});
     // A thread named, or listing the task a request was handed on to, was given away on purpose: a
     // reply of this turn filed under his message waiting there is holding words, not his answer
     // (thread-handed-on.ts). Never the guessed link below (linkAwaiting): that keeps its chip only.
@@ -410,26 +421,29 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     for (const t of picked) {
       const why = `${orgDisplayTitle(from as Task)} handed it to ${q(target.title)}`;
       // threads_one_id: a thread named for a task of the caller's own team that keeps Threads goes to that task, same id.
-      const same = oneId ? sameIdDecision({ from, target, thread: t, to, p }) : null;
+      const same = oneId && asNamed(t) ? sameIdDecision({ from, target, thread: t, to, p }) : null;
       const toLine = told?.includes(t.id) ? '' : sameIdTaskLine(t.id, t.title);
       if (same?.move && await runMove({ from, to: target, threadId: t.id, title: t.title, why }, writer, { tellFrom: false, owners: ownersKey(t.tasks, p), toLine }, 'hand')) {
-        out.moved.push({ id: t.id, title: t.title, to: end(target), same_card: true });
+        out.moved.push({ id: t.id, title: t.title, to: end(target), same_card: true, ...mark(t) });
         continue;
       }
       const stays = stayWords(same);
-      const link = () => out.linked.push({ id: t.id, title: t.title, ...(stays ? { stays } : {}) });
+      const link = () => out.linked.push({ id: t.id, title: t.title, ...(stays ? { stays } : {}), ...mark(t) });
       // The thread lists the task it went to (a node needs no chip of itself).
       if (to?.id !== target.id && !(t.tasks ?? []).includes(target.id)) {
         await store.patchThread(from.id, t.id, { add_tasks: [target.id] }, writer).catch(() => {});
       }
       if (!to || to.id === from.id || !openTask(to)) { link(); continue; }
-      // hands_on alone moves it only to another lead's team; a thread named moves wherever its work went.
-      if (!input.threadId && to.org_role !== 'lead') { link(); continue; }
+      // hands_on alone moves it only to another lead's team; a thread named (or quoted) moves wherever its work went.
+      if (!asNamed(t) && to.org_role !== 'lead') { link(); continue; }
       const tasks = (t.tasks ?? []).includes(target.id) || to?.id === target.id ? t.tasks : [...(t.tasks ?? []), target.id];
       const moved = await runMove({ from, to, threadId: t.id, title: t.title, why }, writer, { tellFrom: false, owners: ownersKey(tasks, p) }, 'hand');
-      if (moved) out.moved.push({ id: t.id, title: t.title, to: end(to) });
+      if (moved) out.moved.push({ id: t.id, title: t.title, to: end(to), ...mark(t) });
     }
-    if (!input.threadId && input.asks) await linkAwaiting({ from, target, p, mine, writer, out });
+    // One row per hand-off that took a thread by his quoted words: ids only, never the words.
+    if (quoted.length) log.task.info('org threads: work handed on, thread taken from his quoted words', { taskId: from.id, target: target.id, taken: quoted.map((t) => t.id), moved: out.moved.filter((m) => m.quoted).map((m) => m.id), byQuote: true });
+    // His quoted words said which thread the work is for: nothing is guessed beside them.
+    if (!input.threadId && input.asks && !quoted.length) await linkAwaiting({ from, target, p, mine, writer, out });
     return out.moved.length || out.linked.length || out.unnamed ? out : null;
   } catch (err) {
     log.task.warn('org threads: hand-off failed', { target: input.target, threadId: input.threadId, error: err instanceof Error ? err.message : String(err) });

@@ -18,19 +18,24 @@
  * two threads waiting each would list the other's task, and a node listed on a thread never
  * completes, so the thread would never end).
  */
-import { threadIdNow, type MoveEnd, type OrgThread } from './threads-model.js';
+import { threadIdNow, type MoveEnd, type OrgThread, type ThreadMessage } from './threads-model.js';
 import type { FollowTask, OrgPlaces } from './thread-follow.js';
 import { keepsThreads } from './keeps-threads.js';
 import { isBelow, oneIdDecision, oneIdOn, openTask, sameIdTaskLine, type OneIdDecision } from './thread-one-id.js';
 
 export interface HandOffResult {
-  /** `same_card`: moved to the task itself under threads_one_id; the caller shows that one card (thread-one-id-view.ts). */
-  moved: Array<{ id: string; title: string; to: MoveEnd; same_card?: true }>;
+  /**
+   * `same_card`: moved to the task itself under threads_one_id; the caller shows that one card
+   * (thread-one-id-view.ts). `quoted`: no thread was named, and the handed text quoted his words
+   * waiting on it (threads_hand_quoted, thread-hand-quote.ts): it went as if named.
+   */
+  moved: Array<{ id: string; title: string; to: MoveEnd; same_card?: true; quoted?: true }>;
   /**
    * `stays`: why it stayed on the caller with threads_one_id on. `guessed`: no thread was named and
    * his message waiting on this one made it the thread (awaitingThreads); `was`: its tasks before.
+   * `quoted`: as on `moved`.
    */
-  linked: Array<{ id: string; title: string; stays?: string; guessed?: { was: string[] } }>;
+  linked: Array<{ id: string; title: string; stays?: string; guessed?: { was: string[] }; quoted?: true }>;
   /**
    * No thread was named and none was linked by itself: the threads his waiting messages are on, and
    * the task the work went to. `node`: that task is an Org node, which a thread never lists (the
@@ -55,23 +60,28 @@ export const AWAITING_NAMED_MAX = 3;
  * spoke). Pure.
  */
 export function awaitingThreads(threads: readonly OrgThread[], nowMs: number): OrgThread[] {
+  return awaitingMessages(threads, nowMs).map((x) => x.thread);
+}
+
+/**
+ * The same reading as awaitingThreads, with the messages of his that wait on each thread (the
+ * quote rule compares them: thread-hand-quote.ts). Pure.
+ */
+export function awaitingMessages(threads: readonly OrgThread[], nowMs: number): Array<{ thread: OrgThread; messages: ThreadMessage[] }> {
   let spoke = '';
   for (const t of threads) for (const m of t.messages) if (m.answer?.at && m.answer.at > spoke) spoke = m.answer.at;
-  const waits = (t: OrgThread): string => {
-    let at = '';
-    for (const m of t.messages) {
-      if (m.answer || m.letter || m.at <= spoke || m.at <= at) continue;
-      const ms = Date.parse(m.at);
-      if (Number.isFinite(ms) && nowMs - ms <= AWAITING_MAX_MS) at = m.at;
-    }
-    return at;
-  };
+  const waiting = (t: OrgThread): ThreadMessage[] => t.messages.filter((m) => {
+    if (m.answer || m.letter || m.at <= spoke) return false;
+    const ms = Date.parse(m.at);
+    return Number.isFinite(ms) && nowMs - ms <= AWAITING_MAX_MS;
+  });
+  const latest = (ms: readonly ThreadMessage[]): string => ms.reduce((at, m) => (m.at > at ? m.at : at), '');
   return threads
     .filter((t) => !t.closed && !t.movedTo)
-    .map((t) => ({ t, at: waits(t) }))
+    .map((t) => { const messages = waiting(t); return { thread: t, messages, at: latest(messages) }; })
     .filter((x) => x.at)
     .sort((a, b) => b.at.localeCompare(a.at))
-    .map((x) => x.t);
+    .map(({ thread, messages }) => ({ thread, messages }));
 }
 
 const q = (s: string) => JSON.stringify(s);
@@ -97,12 +107,14 @@ export async function handOffParties(callerSid: string | undefined, targetRef: s
 export function handOffLine(r: HandOffResult | null | undefined): string {
   if (!r) return '';
   const parts: string[] = [];
-  for (const m of r.moved) parts.push(`Thread ${m.id} ${q(m.title)} ${m.same_card ? `is on ${m.to.title}'s Threads now, same id: your Threads show that one card while it has something for the user` : `moved to ${m.to.title}'s Threads with the work; it is closed on yours`}.`);
+  // threads_hand_quoted: a thread nobody named says why it went.
+  const head = (x: { id: string; title: string; quoted?: true }) => `Thread ${x.id} ${q(x.title)}${x.quoted ? ' (taken from his words you quoted; you named no thread)' : ''}`;
+  for (const m of r.moved) parts.push(`${head(m)} ${m.same_card ? `is on ${m.to.title}'s Threads now, same id: your Threads show that one card while it has something for the user` : `moved to ${m.to.title}'s Threads with the work; it is closed on yours`}.`);
   for (const l of r.linked) {
     parts.push(l.guessed
       // No thread named: what was linked and the call that takes it off, in one line.
       ? `Thread ${l.id} ${q(l.title)} lists this task now: his message waiting on it is what you are answering, and you named no thread. Not for it: thread_update ${JSON.stringify({ id: l.id, tasks: l.guessed.was })}.`
-      : `Thread ${l.id} ${q(l.title)} lists this task now${l.stays ? `; it stays on yours: ${l.stays}` : ''}.`);
+      : `${head(l)} lists this task now${l.stays ? `; it stays on yours: ${l.stays}` : ''}.`);
   }
   if (r.unnamed?.threads.length) {
     const u = r.unnamed;
@@ -129,28 +141,38 @@ export function sameIdDecision(input: { from: FollowTask; target: FollowTask; th
   });
 }
 
+/** The line the handing message carries, and the threads it told the task of (handOffThread's `told`). */
+export interface LineBeforeSend { line: string; told: string[] }
+export const NO_LINE: LineBeforeSend = { line: '', told: [] };
+
 /**
  * Before the send: the line the message that hands the work over carries when the thread it names
- * will go to the target under its id (sameIdDecision), else ''. Reads only; the move runs after the
- * send succeeded (handOffThread), so a failed send moves nothing. `target`: a task id or a unique
- * prefix of one. Never throws.
+ * will go to the target under its id (sameIdDecision), else none. With no thread named, the threads
+ * the handed `text` quotes his waiting words from (experiment threads_hand_quoted,
+ * thread-hand-quote.ts quotedThreads) are named so, each as if named. Reads only; the move runs
+ * after the send succeeded (handOffThread), so a failed send moves nothing. `target`: a task id or a
+ * unique prefix of one. Never throws.
  */
-export async function sameIdLineBeforeSend(input: { callerSid?: string; target?: string; threadId?: string }): Promise<string> {
-  if (!input.threadId || !input.target || !(await oneIdOn())) return '';
+export async function sameIdLineBeforeSend(input: { callerSid?: string; target?: string; threadId?: string; text?: string }): Promise<LineBeforeSend> {
+  if (!input.target || !(input.threadId || input.text) || !(await oneIdOn())) return NO_LINE;
   try {
+    const quote = input.threadId ? null : await import('./thread-hand-quote.js');
+    if (quote && !(await quote.handQuotedOn())) return NO_LINE;
     const follow = await import('./thread-follow.js');
     const parties = await handOffParties(input.callerSid, input.target, { prefix: true });
-    if ('refused' in parties) return '';
+    if ('refused' in parties) return NO_LINE;
     const { from, target, p } = parties;
     const { readThreads } = await import('./threads-store.js');
     // The thread as it is named there now: an id a merge put under another thread names that one.
     const file = await readThreads(from.id);
-    const named = threadIdNow(file, input.threadId);
-    const t = file.threads.find((x) => x.id === named && !x.closed);
-    if (!t) return '';
-    return sameIdDecision({ from, target, thread: t, to: follow.handOffTo(from, target, p), p }).move ? sameIdTaskLine(t.id, t.title) : '';
+    const picked = quote
+      ? quote.quotedThreads({ threads: file.threads, text: input.text!, nowMs: Date.now(), target: target.id })
+      : file.threads.filter((x) => x.id === threadIdNow(file, input.threadId!) && !x.closed);
+    const to = follow.handOffTo(from, target, p);
+    const moving = picked.filter((t) => sameIdDecision({ from, target, thread: t, to, p }).move);
+    return { line: moving.map((t) => sameIdTaskLine(t.id, t.title)).join(' '), told: moving.map((t) => t.id) };
   } catch {
-    return '';
+    return NO_LINE;
   }
 }
 

@@ -587,13 +587,17 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
     const { SubtaskLimitError } = await import('../../core/sessions/subtask-limits.js')
     const { HostsFullError } = await import('../../core/sessions/host-admission.js')
     const { launchErrorCodeOf } = await import('../../core/sessions/mobile-launch.js')
-    // threads_one_id: the message that hands the work over says which thread it is (core/org/thread-handoff.ts).
-    const { sameIdLineBeforeSend, withSameIdLine } = await import('../../core/org/thread-handoff.js')
-    const sameId = str('thread') && str('message') ? await sameIdLineBeforeSend({ callerSid, target: id, threadId: str('thread') }) : ''
+    // threads_one_id: the message that hands the work over says which thread it is (core/org/thread-handoff.ts):
+    // the one it names, or (threads_hand_quoted) the ones whose waiting words of his it quotes, unless
+    // its create already handed one on (`thread_handed`).
+    const { NO_LINE, sameIdLineBeforeSend, withSameIdLine } = await import('../../core/org/thread-handoff.js')
+    const { handQuotedOn } = await import('../../core/org/thread-hand-quote.js')
+    const sameId = str('message') && (str('thread') || (b.thread_handed !== true && await handQuotedOn()))
+      ? await sameIdLineBeforeSend({ callerSid, target: id, threadId: str('thread'), text: str('message') }) : NO_LINE
     try {
       const started = await startSessionForTask({
         taskIdPrefix: id,
-        message: sameId ? withSameIdLine(str('message')!, sameId) : str('message'),
+        message: sameId.line ? withSameIdLine(str('message')!, sameId.line) : str('message'),
         cwd: str('cwd'),
         // The person picked that folder: a VP or lead keeps it instead of its own directory (org-own-folder.ts).
         ...(b.cwd_chosen === true ? { cwdChosen: true } : {}),
@@ -624,10 +628,11 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
       })
       // One of the starter's Threads goes with the work it handed on (core/org/thread-follow.ts),
       // also when the start is still coming up: the work went there either way.
-      // A start that names no thread lists the task on the thread his waiting message is on (one still
+      // A start that names no thread takes the threads whose waiting words of his its message quotes
+      // (threads_hand_quoted), else lists the task on the thread his waiting message is on (one still
       // waiting for a host slot too), unless its create already handed one on (`thread_handed`).
       const { handOffThread } = await import('../../core/org/thread-follow.js')
-      const threadHandoff = await handOffThread({ callerSid, target: started.taskId, threadId: str('thread'), handsOn: !!str('hands_on'), told: sameId ? [str('thread')!] : [], asks: (!!started.requestId || !!started.queued) && b.thread_handed !== true })
+      const threadHandoff = await handOffThread({ callerSid, target: started.taskId, threadId: str('thread'), handsOn: !!str('hands_on'), told: sameId.told, asks: (!!started.requestId || !!started.queued) && b.thread_handed !== true, text: b.thread_handed !== true ? str('message') : undefined })
       // An agent's start is a sync call (2026-11-06, the user: "if it did not start, it must be an
       // error"): one whose session did not confirm in time answers an error, never a 202 the caller
       // reads as started. The start itself goes on: it may still come up.

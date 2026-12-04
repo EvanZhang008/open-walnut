@@ -174,10 +174,36 @@ describe('work handed on with no thread named still puts the task on his card (t
     for (const rel of Object.keys(NAMED_ONLY)) expect(HANDOFF_ROUTES.map((r) => r.file), rel).toContain(rel)
   })
 
+  it('each send or start route hands handOffThread the words it hands on, and decides the handing line from them (threads_hand_quoted, thread-hand-quote.ts)', () => {
+    for (const r of HANDOFF_ROUTES) {
+      if (NAMED_ONLY[r.file]) { expect(callOf(r.file), `${r.file} guesses no thread: it passes no text either`).not.toMatch(/\btext:/); continue }
+      expect(callOf(r.file), `${r.file}: pass the handed words to handOffThread as text`).toMatch(/\btext:/)
+      const src = code(read(r.file))
+      const i = at(src, 'sameIdLineBeforeSend({', `${r.file} decides the handing line`)
+      expect(src.slice(i, i + 240).split('\n')[0], `${r.file}: pass the handed words to sameIdLineBeforeSend as text`).toMatch(/\btext:/)
+      expect(src.slice(at(src, 'handOffThread(', r.file)).split('\n')[0], `${r.file}: the threads the line told go to the move as told`).toMatch(/told: sameId\.told/)
+    }
+  })
+
+  it('a thread his quoted words are on goes as if named, through the named path, and then nothing is guessed', () => {
+    const src = code(read('src/core/org/thread-follow.ts'))
+    const hand = src.slice(at(src, 'export async function handOffThread(', 'handOffThread'), at(src, 'async function linkAwaiting(', 'linkAwaiting'))
+    // The quoted threads join the picked list the named path walks: no second path of their own.
+    expect(hand).toMatch(/const picked = named\s*\? open\.filter\(\(t\) => t\.id === named\)\s*: \[\.\.\.\(input\.handsOn \? [^\n]+\), \.\.\.quoted\]/)
+    expect(hand.match(/runMove\(/g)?.length, 'the named path\'s two moves, none added').toBe(2)
+    expect(hand).toContain('const asNamed = (t: OrgThread): boolean => !!named || byQuote.has(t.id)')
+    expect(hand).toContain('const same = oneId && asNamed(t) ? sameIdDecision(')
+    expect(hand).toContain('if (!asNamed(t) && to.org_role !== \'lead\')')
+    // The decision is one pure function, and only the two hand-off readers ask it.
+    expect(hand).toContain('.quotedNow(mine, input.text, target.id)')
+    expect(callersOf('quotedThreads').sort()).toEqual(['src/core/org/thread-hand-quote.ts', 'src/core/org/thread-handoff.ts'])
+  })
+
   it('the guess runs only when no thread was named, lists the task on one thread, and never moves one or lists a node', () => {
     const src = code(read('src/core/org/thread-follow.ts'))
     const hand = src.slice(at(src, 'export async function handOffThread(', 'handOffThread'), at(src, 'async function linkAwaiting(', 'linkAwaiting'))
-    expect(hand).toMatch(/if \(!input\.threadId && input\.asks\) await linkAwaiting\(/)
+    // His quoted words named the thread (threads_hand_quoted): nothing is guessed beside them.
+    expect(hand).toMatch(/if \(!input\.threadId && input\.asks && !quoted\.length\) await linkAwaiting\(/)
     const link = src.slice(at(src, 'async function linkAwaiting(', 'linkAwaiting'), at(src, 'export async function moveThreadTo(', 'the function after linkAwaiting'))
     expect(link).toContain('awaitingThreads(')
     expect(link).toContain('add_tasks')

@@ -60,16 +60,18 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
     // src/lib/cli-sender.ts; a local process with no proof of the person's client: person-caller.ts):
     // an anonymous sender that names itself, never the user, in every proof mode (changed-by.ts wordsCallerSid).
     const automationCaller = !callerSidHeader(req) && wordsCallerSid(req) === OUTSIDE_CALLER_SID
-    // threads_one_id: the message that hands the work over says which thread it is (core/org/thread-handoff.ts).
+    // threads_one_id: the message that hands the work over says which thread it is (core/org/thread-handoff.ts):
+    // the one it names, or (threads_hand_quoted) the ones whose waiting words of his it quotes.
     const { oneIdOn } = await import('../../core/org/thread-one-id.js')
-    const { sameIdLineBeforeSend, withSameIdLine } = await import('../../core/org/thread-handoff.js')
-    const named = str(b.thread) && str(b.to) && !b.in_reply_to && await oneIdOn()
+    const { handQuotedOn } = await import('../../core/org/thread-hand-quote.js')
+    const { NO_LINE, sameIdLineBeforeSend, withSameIdLine } = await import('../../core/org/thread-handoff.js')
+    const named = str(b.to) && !b.in_reply_to && (str(b.thread) || (b.expect_reply !== false && str(b.text) && await handQuotedOn())) && await oneIdOn()
       ? await (await import('../../core/sessions/session-send-core.js')).resolveSendTarget(str(b.to)!).catch(() => null) : null
-    const sameId = named ? await sameIdLineBeforeSend({ callerSid: trust.callerSid, target: named.taskId ?? named.session.taskId, threadId: str(b.thread) }) : ''
+    const sameId = named ? await sameIdLineBeforeSend({ callerSid: trust.callerSid, target: named.taskId ?? named.session.taskId, threadId: str(b.thread), text: str(b.text) }) : NO_LINE
     try {
       const result = await performSessionSend({
         to: str(b.to),
-        text: withSameIdLine(typeof b.text === 'string' ? b.text : '', sameId),
+        text: withSameIdLine(typeof b.text === 'string' ? b.text : '', sameId.line),
         // Its client is told "retry" on a timeout: the send gets a deadline that stores nothing
         // when it passes, so the retry never delivers it twice (lib/send-deadline.ts).
         deadline: true,
@@ -119,10 +121,11 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
       // A held note (wake=false) waits for the target's next message, not behind its host.
       const waiting = result.messageId && result.targetSessionId && result.delivery !== 'held' ? await sessionDeliveryWait(result.targetSessionId) : null
       // One of the sender's Threads goes with the work it handed on (core/org/thread-follow.ts). A send
-      // that asks for a reply and names none still lists the task on the thread his waiting message is on.
+      // that asks for a reply and names none takes the threads whose waiting words of his it quotes
+      // (threads_hand_quoted), else still lists the task on the thread his waiting message is on.
       const { handOffThread } = await import('../../core/org/thread-follow.js')
       const threadHandoff = result.targetTaskId && !result.repliedTo
-        ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, told: sameId ? [str(b.thread)!] : [], asks: !!result.requestId })
+        ? await handOffThread({ callerSid: trust.callerSid, target: result.targetTaskId, threadId: str(b.thread), handsOn: !!result.handedOn?.length, told: sameId.told, asks: !!result.requestId, text: str(b.text) })
         : null
       res.status(202).json({ ...result, ...(waiting ? { waiting } : {}), ...(threadHandoff ? { thread_handoff: threadHandoff } : {}) })
     } catch (err) {

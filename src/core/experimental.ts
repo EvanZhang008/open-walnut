@@ -303,6 +303,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_hand_quoted',
+    name: 'Work handed on with your words takes their thread',
+    description: 'When Main, a VP or a lead hands work to a task, names no thread, and the message it sends quotes one of your messages still waiting for its answer on its Threads, that thread goes with the work as if it had been named (with "One thread across a hand-off" on, to a task of its team that keeps Threads under the same id). A short reply such as "ok" never counts. Off: such a hand-off only lists the task on the thread, and only when one thread waits. "Every experiment on" does not turn this on: it moves your cards, and its effect is measured alone, so it keeps its own switch.',
+    summary: 'Work a lead hands on quoting your waiting message takes that message\'s thread with it, as if the thread was named.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_reminder',
     name: 'Thread reminders now and then',
     description: 'Instead of asking an agent about every open thread after each turn, Walnut asks only about the threads that need a line now (the ones it is working on, the ones you just wrote in) and reminds it of the rest now and then (every fifth question, sooner when one went overdue), the way a to-do list is kept. Off: the question after each turn lists the threads, as before. "Every experiment on" does not turn this on: its effect is measured alone, so it keeps its own switch.',
