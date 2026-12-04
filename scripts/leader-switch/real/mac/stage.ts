@@ -69,8 +69,18 @@ S1  (its own step: read only, nothing is written on the Mac; design/mac-step-com
     waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
     then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt ...
 F1  only after S1 says go and the deploy freeze is live (the lead says so): hold the Mac's deploy queue for the run (inline):
-    cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ${i.run}" && bash scripts/deploy-freeze.sh status
-    the status must say frozen; anything else stops here (nothing of the run is made yet). Save the answer as ${i.evidence}/freeze-start.txt
+    cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ${i.run}" && bash scripts/deploy-freeze.sh status && { tail -1 ${shq(`${i.home}/.local/state/open-walnut/deploy-queue/runner.log`)} 2>/dev/null || echo "runner.log missing"; }
+    The status must say "frozen until ... (leader-switch drill ${i.run})"; anything else stops here (nothing of the run is made yet).
+    The runner's last line (deploy-queue.sh's own dq_log lines) goes on only when no deploy is under way, that is when it is one of:
+      "runner <pid> done: nothing waits"
+      "deploys are frozen (leader-switch drill ${i.run}): the deploy waits until ..."   (a deploy waits in the queue)
+      "the deploy's build is ready; it waits for a freeze (leader-switch drill ${i.run}) to end at ..."   (a built deploy waits before it stops production)
+    "the freeze ended: ..." (an earlier freeze's end: a deploy went on then) or any other line (a deploy under way): keep the freeze,
+    read the line again each minute until it is one of the three, then start the freeze again (start overwrites it: 45 minutes from
+    then) and read S1 again (production's "before" may have changed); go on only if it says go. Wait 30 minutes at most: when the
+    line is still none of the three by then, run F2, do not run this time, and report to the lead (a new time is made with Evan).
+    No line ("runner.log missing", or nothing printed: the file is empty): stop, run F2, report to the lead.
+    Save the answer as ${i.evidence}/freeze-start.txt
 S2  make the root (inline; run/started is the start second the cleanup compares process starts with):
     umask 077 && [ ! -e ${R} ] && mkdir -p ${R}/run ${R}/code ${R}/bin ${R}/tmp ${R}/tls ${R}/machine ${R}/decoy ${R}/stage && perl -e 'print time' > ${R}/run/started && echo ${i.run} > ${R}/run/id && : > ${R}/run/pids.jsonl && touch /private/tmp/wrb-${i.run}.since
 S3  the ssh master, as its own background job (wait_for file ${R}/run/c), cwd ${R}/run:

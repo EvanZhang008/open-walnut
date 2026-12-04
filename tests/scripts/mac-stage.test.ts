@@ -47,7 +47,24 @@ describe('the sheet', () => {
   it('has every step with its values filled in', () => {
     for (const s of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C1', 'C2', 'F1', 'F2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
     // The deploy hold: started after the gate and before anything is made, ended last (also after a VOID or an ABORT).
-    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && bash scripts/deploy-freeze.sh status`)
+    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && bash scripts/deploy-freeze.sh status && { tail -1 '/Users/sam/.local/state/open-walnut/deploy-queue/runner.log' 2>/dev/null || echo "runner.log missing"; }`)
+    // A deploy already stopping or starting production when the freeze came is not held: the runner's last line says so. The three
+    // lines that go on are deploy-queue.sh's own dq_log lines, with this run's reason (a stale line of another freeze does not count).
+    expect(sheet).toContain('"runner <pid> done: nothing waits"')
+    expect(sheet).toContain('"deploys are frozen (leader-switch drill ab12cd): the deploy waits until ..."')
+    expect(sheet).toContain('"the deploy\'s build is ready; it waits for a freeze (leader-switch drill ab12cd) to end at ..."')
+    expect(sheet).toMatch(/"the freeze ended: \.\.\." \(an earlier freeze's end/)
+    expect(sheet).toMatch(/then read S1 again|and read S1 again/)
+    // A deploy that never ends must not drag the run past Evan's window: the wait has a cap, then F2 and no run.
+    expect(sheet).toMatch(/Wait 30 minutes at most: when the\s+line is still none of the three by then, run F2, do not run this time, and report to the lead/)
+    expect(sheet).toMatch(/No line \("runner.log missing", or nothing printed: the file is empty\): stop, run F2/)
+    // The sheet's three lines are what scripts/lib/deploy-queue.sh writes: a reworded dq_log there fails here, not on the Mac.
+    const dq = fs.readFileSync(path.join(import.meta.dirname, '../../scripts/lib/deploy-queue.sh'), 'utf8')
+    expect(dq).toContain('dq_log "runner $$ done: nothing waits"')
+    expect(dq).toContain('dq_log "deploys are frozen (${frozen#* }): the deploy waits until')
+    expect(dq).toContain('dq_log "the deploy\'s build is ready; it waits $1"')
+    expect(dq).toContain('dq_hold_set "for a freeze (${frozen#* }) to end at')
+    expect(dq).toContain('dq_log "the freeze ended: ')
     expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status`)
     expect(sheet.indexOf('\nF1 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
     expect(sheet.indexOf('\nF1 ')).toBeLessThan(sheet.indexOf('\nS2 '))
