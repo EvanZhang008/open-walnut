@@ -34,7 +34,10 @@ struct ProjectFirstPlaceList: View {
                     Spacer(minLength: 0)
                     browseButton
                 }
-                VStack(alignment: .leading, spacing: Theme.Space.sm) {
+                // Wide enough apart that a tap in the switch's reach under its drawing (6.5 pt)
+                // lies nearer the switch than the button: at 8 pt a tap 4 pt under Most used was
+                // halfway between and opened Browse folders (largest-type run, 2026-12-04).
+                VStack(alignment: .leading, spacing: Theme.Space.lg) {
                     orderSwitch
                     browseButton
                 }
