@@ -45,7 +45,7 @@ describe('every stored turn-end status answer reaches the answered check', () =>
     const src = read('src/core/sessions/status-question.ts')
     const save = src.slice(src.indexOf('async function saveStatusAnswer('), src.indexOf('export function statusQuestionPending('))
     const lines = save.indexOf('await applyThreadLines(')
-    const check = save.indexOf('checkTurnAnswers(taskId, sessionId, turnEndedMs, storedAt, opts.turn)')
+    const check = save.indexOf('checkTurnVerdict(taskId, sessionId, turnEndedMs, storedAt, opts.turn)')
     // `since` is when the answer was stored, taken right before the check is sent (never when a queued check starts).
     expect(save.lastIndexOf('const storedAt = Date.now()', check)).toBeGreaterThan(lines)
     expect(lines).toBeGreaterThan(0)
@@ -73,7 +73,9 @@ describe('every stored turn-end status answer reaches the answered check', () =>
     expect(body).toMatch(/await judge\(listed, prose, taskId\)[\s\S]*confirmNamed\(asked, prose, taskId\), left, null\)[\s\S]*const ids = \(sure\?\.yes \?\? \[\]\)\.map\(\(c\) => c\.thread\.id\)[\s\S]*markAnsweredGroup\(cur, ids,/)
     expect(body.match(/\bconst ids\b/g)).toHaveLength(1)
     const confirm = src.slice(src.indexOf('async function confirmNamed('), src.indexOf('function within<T>('))
-    expect(confirm).toMatch(/readConfirm\(text, prose\) === true/)
+    // Only a YES that quotes the reply confirms; a NO is a verdict of no answer, no verdict is neither.
+    expect(confirm).toMatch(/return readConfirm\(text, prose\);/)
+    expect(confirm).toMatch(/yes: read\.filter\(\(_, i\) => verdicts\[i\] === true\), no: read\.filter\(\(_, i\) => verdicts\[i\] === false\)/)
   })
 })
 

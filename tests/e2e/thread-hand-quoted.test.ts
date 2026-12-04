@@ -18,12 +18,12 @@
  *      both marks and goes; nothing of the subject is left open on the lead;
  *   3. the lead answers him itself and quotes him to a helper: its answer stands on its card, the helper
  *      is listed; the same words to two tasks: both listed, the card stays; a needs line in the same
- *      turn: it stays; no card line for it: it waits for the turn's answered check, else the follow
- *      pass (tests/e2e/thread-hand-quoted-plain.test.ts runs the answered check itself);
+ *      turn: it stays; no card line for it: it waits for the turn's answered check and moves only on its verdict, else stays
+ *      listed (tests/e2e/thread-hand-quoted-plain.test.ts runs the answered check itself);
  *   4. a task that keeps no Threads: listed, stays; a task of another lead's team: the follow pass
  *      leaves it while it is marked, and the turn end sends it to that lead, or keeps the lead's answer;
- *   5. a restart between the send and the turn end: the follow pass settles it; a mark past its
- *      longest life is dropped and moves nothing;
+ *   5. a restart between the send and the turn end: the follow pass drops the mark and moves
+ *      nothing (no answered check judged it); a mark past its longest life is dropped too;
  *   6. task_start quoting him: the same; a thread waiting on his decision stays.
  *
  * What's real: server, task store, threads store, the message and start routes, the turn-end path
@@ -322,7 +322,7 @@ describe('what the lead\'s own turn says wins', () => {
     await answerAll()
   }, 60_000)
 
-  it('no card line for it in the turn: the turn end leaves it marked; with no answered check for that turn, the follow pass settles it once old enough, and it goes', async () => {
+  it('no card line for it in the turn: the turn end leaves it marked; with no answered check for that turn, the follow pass drops the mark once old enough, and it stays listed (no verdict, no move)', async () => {
     const other = await hisWords('Water the young pear trees on Monday.')
     const a = await hisWords('Stake the young plum trees by the gate.')
     await send(fence.taskId, 'He wrote: "Stake the young plum trees by the gate." Yours.')
@@ -332,11 +332,13 @@ describe('what the lead\'s own turn says wins', () => {
     expect(await cardsWritten(vp.sid)).toBe(true)
     expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
     expect((await on(a.id)).handQuoted?.map((m) => m.task)).toEqual([fence.taskId])
-    // The leads' status questions are never answered here, so no answered check runs: the pass is the fallback.
+    // The leads' status questions are never answered here, so no answered check runs: nothing judged it.
     await runThreadFollowPass()
     expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
     await runThreadFollowPass({ now: Date.now() + QUOTE_SETTLE_AFTER_MS + 1000 })
-    expect(await copiesOf(a.id)).toEqual({ open: [fence.taskId], closed: [vp.taskId] })
+    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
+    expect((await on(a.id)).handQuoted).toBeUndefined()
+    expect((await on(a.id)).tasks).toEqual([fence.taskId])
     await answerAll()
   }, 60_000)
 })
@@ -392,7 +394,7 @@ describe('where the named path sends it at the turn end', () => {
 })
 
 describe('a restart between the send and the turn end', () => {
-  it('the mark is on the thread itself, and the follow pass settles it once the sender is in no turn', async () => {
+  it('the mark is on the thread itself; the follow pass drops it once the sender is in no turn, moving nothing (no check is on record)', async () => {
     const a = await hisWords('Which bottle labels should we print for the cider?', walnut)
     await send(bottles.taskId, 'He asked: "Which bottle labels should we print for the cider?" Compare them.', walnut)
     // Kept in the thread's own record: a restart reads it back.
@@ -401,10 +403,12 @@ describe('a restart between the send and the turn end', () => {
     await runThreadFollowPass()
     expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
     await runThreadFollowPass({ now: Date.now() + QUOTE_SETTLE_AFTER_MS + 1000 })
-    expect(await copiesOf(a.id)).toEqual({ open: [bottles.taskId], closed: [walnut.taskId] })
-    // The turn end that comes after all settles nothing twice.
+    expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
+    expect((await on(a.id, walnut)).handQuoted).toBeUndefined()
+    expect((await on(a.id, walnut)).tasks).toEqual([bottles.taskId])
+    // The turn end that comes after all settles nothing.
     turnEnds(walnut, 'Done.')
-    expect(await copiesOf(a.id)).toEqual({ open: [bottles.taskId], closed: [walnut.taskId] })
+    expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
     await answerAll(walnut)
   }, 60_000)
 })

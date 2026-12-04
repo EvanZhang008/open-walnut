@@ -353,9 +353,10 @@ export async function runThreadFollowPass(opts: { now?: number } = {}): Promise<
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return 0;
   const { orgTaskView } = await import('./org-store.js');
-  // threads_hand_quoted: a quoted hand-off whose sender's turn ended with no turn-end hook (a restart,
-  // a crash) is settled first, so the plan below reads what it left; younger marks hold their threads.
-  let n = await (await import('./thread-hand-quote-settle.js')).settleStaleQuoted(opts.now ?? Date.now()).catch(() => 0);
+  // threads_hand_quoted: a quoted hand-off mark no turn end or answered check settled (a restart, a
+  // crash) is dropped first, moving nothing (no verdict, no move), so the plan below reads what it
+  // left; younger marks hold their threads.
+  let n = await (await import('./thread-hand-quote-settle.js')).dropStaleQuoted(opts.now ?? Date.now()).catch(() => 0);
   const quoteHeld = await (await import('./thread-hand-quote.js')).handQuotedOn();
   const p = orgPlaces(await orgTaskView());
   const nodes = await readAllNodes(p);

@@ -12,12 +12,15 @@
  *     turnEndedWith), a thread a line of the sender spoke for since the send (lines-spoken.ts: a
  *     state line, a merge line, a decision): the line is the sender's word on it;
  *  2. a thread no line spoke for waits for that turn's answered check (sessions/status-question.ts,
- *     after the turn's status answer is stored: org/thread-answered-check.ts reads a plain-words
- *     answer of the sender as his question's answer, the thread reads answered and stays). So the
- *     decision reads the turn's answer whether the sender wrote a line or only chat words;
+ *     after the turn's status answer is stored: org/thread-answered-check.ts checkTurnVerdict), and
+ *     moves only on its verdict: the check read his quoted message beside the turn's reply and found
+ *     no answer (a plain-words answer it reads makes the thread answered, and it stays). A thread the
+ *     check reached no verdict on (it did not run, had no model, failed, timed out, or did not look
+ *     at that thread) stays listed (`stay: 'unjudged'`): no verdict, no move;
  *  3. a turn that never got either (a restart, a crash, no status answer stored, a sender that is no
- *     session any more): the thread follow pass (thread-follow.ts runThreadFollowPass), for a mark
- *     older than QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own.
+ *     session any more): the thread follow pass (thread-follow.ts runThreadFollowPass) drops a mark
+ *     older than QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own (dropStaleQuoted): no
+ *     check is on record for it, so it moves nothing, and the thread stays listed.
  *
  * A mark lives at most QUOTE_MARK_MAX_MS: an older one is dropped wherever it is read, with one log
  * row, and its thread stays listed. With the switch off nothing is read: a mark left from when it was
@@ -26,6 +29,7 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { HandQuoteMark, OrgThread } from './threads-model.js';
+import type { QuoteSettle } from './thread-hand-quote.js';
 import { AWAITING_MAX_MS, type HandOffResult } from './thread-handoff.js';
 
 /** A mark the turn-end hook left this long is settled by the follow pass (the hook runs within seconds of a turn end). */
@@ -42,9 +46,11 @@ const expired = (m: HandQuoteMark, nowMs: number): boolean => !(nowMs - Date.par
 
 /**
  * Settle the marks `pick` chooses on `taskId`'s threads (and any past its longest life). Returns how
- * many threads moved. With the switch off it reads nothing and the marks stay. Never throws.
+ * many threads moved. `judged`: the threads a check reached a verdict on (TurnVerdict.read); given, a
+ * thread moves only when it is one of them (by its id or one merged into it), else it stays
+ * `unjudged`. With the switch off it reads nothing and the marks stay. Never throws.
  */
-async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean, nowMs = Date.now()): Promise<number> {
+async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean, nowMs = Date.now(), judged?: ReadonlySet<string>): Promise<number> {
   try {
     const { isFollower } = await import('../server-role.js');
     if (isFollower()) return 0;
@@ -71,7 +77,10 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
       }
       const marks = all.filter((m) => !expired(m, nowMs));
       if (!marks.length) continue;
-      const d = quoteSettleDecision(thread, marks);
+      const decided = quoteSettleDecision(thread, marks);
+      // No verdict, no move: a thread no line spoke for goes on only once the check judged it.
+      const unjudged = decided.move && !!judged && !judged.has(thread.id) && !(thread.was ?? []).some((id) => judged.has(id));
+      const d: QuoteSettle = unjudged ? { move: false, stay: 'unjudged' } : decided;
       const target = d.move ? p.byId.get(d.task) : undefined;
       const out: HandOffResult = { moved: [], linked: [] };
       if (d.move && target) {
@@ -111,18 +120,20 @@ export async function settleQuotedAtTurnEnd(task: Pick<Task, 'id'>, sessionId: s
 }
 
 /**
- * The answered check of the turn of `sessionId` that ended at `turnEndedMs` has run (whatever it
- * found): settle every mark that turn made, a plain-words answer it filed now on the thread.
+ * The answered check of the turn of `sessionId` that ended at `turnEndedMs` has run: settle every mark
+ * that turn made. `judged`: the threads it reached a verdict on (TurnVerdict.read); only those may
+ * move, a plain-words answer it read now on the thread.
  */
-export async function settleQuotedAfterAnswers(taskId: string, sessionId: string, turnEndedMs: number): Promise<number> {
-  return settle(taskId, (_t, m) => madeBy(m, sessionId) && Date.parse(m.at) <= turnEndedMs);
+export async function settleQuotedAfterAnswers(taskId: string, sessionId: string, turnEndedMs: number, judged: readonly string[]): Promise<number> {
+  return settle(taskId, (_t, m) => madeBy(m, sessionId) && Date.parse(m.at) <= turnEndedMs, Date.now(), new Set(judged));
 }
 
 /**
- * The follow pass: every node's marks the turn-end hook left (older than QUOTE_SETTLE_AFTER_MS,
- * their sender in no turn of its own). Switch off: none are read. Returns how many threads moved.
+ * The follow pass: drops every node's marks the turn end and the check left (older than
+ * QUOTE_SETTLE_AFTER_MS, their sender in no turn of its own). No check is on record for them, so
+ * nothing moves by it: each thread stays listed (`unjudged`). Switch off: none are read. Returns 0.
  */
-export async function settleStaleQuoted(nowMs: number): Promise<number> {
+export async function dropStaleQuoted(nowMs: number): Promise<number> {
   const { handQuotedOn } = await import('./thread-hand-quote.js');
   if (!(await handQuotedOn())) return 0;
   const store = await import('./threads-store.js');
@@ -133,7 +144,7 @@ export async function settleStaleQuoted(nowMs: number): Promise<number> {
   for (const node of await store.listThreadNodes()) {
     const file = await store.readThreads(node);
     if (!file.threads.some((t) => t.handQuoted?.some(stale))) continue;
-    n += await settle(node, (_t, m) => stale(m), nowMs);
+    n += await settle(node, (_t, m) => stale(m), nowMs, new Set());
   }
   return n;
 }

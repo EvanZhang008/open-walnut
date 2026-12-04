@@ -211,7 +211,7 @@ describe('work handed on with no thread named still puts the task on his card (t
     const card = code(read('src/core/org/reply-card.ts'))
     const ended = card.slice(at(card, 'export function turnEndedWith(', 'turnEndedWith'))
     expect(at(ended, 'settleQuotedAtTurnEnd(', 'the turn end settles')).toBeGreaterThan(at(ended, 'await applyReplyCards(', 'the lines are written first'))
-    expect(code(read('src/core/org/thread-follow.ts'))).toContain('.settleStaleQuoted(')
+    expect(code(read('src/core/org/thread-follow.ts'))).toContain('.dropStaleQuoted(')
     // One reader of the switch, and it needs threads_each_question too (its answered check keeps a plain answer).
     expect(code(read('src/core/org/thread-hand-quote.ts'))).toMatch(/return \(await flag\.on\(\)\) && \(await eachQuestionOn\(\)\);/)
     expect(callersOf('experimentCache').filter((f) => read(f).includes("experimentCache('threads_hand_quoted')"))).toEqual(['src/core/org/thread-hand-quote.ts'])
@@ -221,7 +221,9 @@ describe('work handed on with no thread named still puts the task on his card (t
     expect(at(body, 'await handQuotedOn()', 'the switch')).toBeLessThan(at(body, 'takeHandQuoted(', 'the first read'))
     // A thread no line spoke for is settled once the turn's answered check ran, never before it.
     const status = code(read('src/core/sessions/status-question.ts'))
-    expect(at(status, '.settleQuotedAfterAnswers(', 'the settle after the answered check')).toBeGreaterThan(at(status, '.checkTurnAnswers(', 'the answered check'))
+    expect(at(status, '.settleQuotedAfterAnswers(', 'the settle after the answered check')).toBeGreaterThan(at(status, '.checkTurnVerdict(', 'the answered check'))
+    // It moves only what the check judged: its verdict is handed on, never read again.
+    expect(status.slice(at(status, '.settleQuotedAfterAnswers(', 'the settle')).split('\n')[0]).toMatch(/turnEndedMs, v\.read\)/)
     expect(callersOf('settleQuotedAfterAnswers').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/sessions/status-question.ts'])
     // The decision is one pure function; the readers of the quote rule are the hand-off's.
     expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])

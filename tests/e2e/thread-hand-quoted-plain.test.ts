@@ -23,6 +23,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-hand-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import { log } from '../../src/logging/index.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
@@ -95,10 +96,10 @@ describe('the sender answers in plain words, with no card line for the thread', 
   }, 60_000)
 
   it('plain holding words: the answered check finds no answer, and the thread goes to the helper as if named', async () => {
-    await say('Please check the gate posts by the orchard well.')
+    await say('Could you check the gate posts by the orchard well?')
     const rows = await cliTakes()
     const id = filedUnder(rows[0])
-    const handed = await handOn('He wrote: "Please check the gate posts by the orchard well." Yours.')
+    const handed = await handOn('He wrote: "Could you check the gate posts by the orchard well?" Yours.')
     expect(handed?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
     flow.statusAnswer = STATUS
     const ended = await turnEnds(rows, HOLDING)
@@ -112,5 +113,56 @@ describe('the sender answers in plain words, with no card line for the thread', 
     const moved = (await holders(id)).helper
     expect(moved?.answer).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
     expect(moved?.answer?.judged).toBeUndefined()
+  }, 60_000)
+})
+
+describe('no verdict, no move: the check judged nothing for that thread (review 2026-12-04, C2)', () => {
+  /** The settle's one row for thread `id`, once it is written: what it decided (it comes after any move it made). */
+  async function settledRow(id: string): Promise<Record<string, unknown>> {
+    let row: Record<string, unknown> | undefined
+    await vi.waitFor(() => {
+      row = info.mock.calls.find((c) => c[0] === 'org threads: quoted hand-off settled' && (c[1] as { thread?: string } | undefined)?.thread === id)?.[1] as Record<string, unknown> | undefined
+      expect(row).toBeDefined()
+    }, { timeout: 15_000, interval: 100 })
+    return row!
+  }
+  let info: ReturnType<typeof vi.spyOn<typeof log.task, 'info'>>
+  beforeAll(() => { info = vi.spyOn(log.task, 'info') })
+  afterAll(() => { info.mockRestore() })
+
+  /** He asks, the planner quotes him to the helper and says only holding words; the check ends as `judgeWith` makes it. */
+  async function holdingTurn(question: string, judgeWith: Parameters<typeof setAnsweredJudgeOverride>): Promise<string> {
+    setAnsweredJudgeOverride(...judgeWith)
+    try {
+      await say(question)
+      const rows = await cliTakes()
+      const id = filedUnder(rows[0])
+      expect((await handOn(`He wrote: "${question}" Yours.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
+      flow.statusAnswer = STATUS
+      await questionAfter(await turnEnds(rows, HOLDING))
+      // The check ran and judged nothing for it: the settle says so, and the thread stays where it is, listed.
+      expect(await settledRow(id)).toMatchObject({ stay: 'unjudged' })
+      return id
+    } finally {
+      setAnsweredJudgeOverride(judge, confirm)
+    }
+  }
+
+  it('the check\'s model call fails: the thread stays on the sender, the helper listed', async () => {
+    const id = await holdingTurn('Can you oil the cider press hinges this week?', [async () => { throw new Error('model down') }, null])
+    expect(await holders(id)).toMatchObject({ planner: { closed: false, tasks: [helper], marked: false } })
+    expect((await holders(id)).helper).toBeUndefined()
+  }, 60_000)
+
+  it('his words ask no question (a request): the check reads no question of his there, so it stays on the sender, listed', async () => {
+    const id = await holdingTurn('Please stack the empty crates behind the barn.', [judge, confirm])
+    expect(await holders(id)).toMatchObject({ planner: { closed: false, tasks: [helper], marked: false } })
+    expect((await holders(id)).helper).toBeUndefined()
+  }, 60_000)
+
+  it('no model to ask (background AI off): the thread stays on the sender, the helper listed', async () => {
+    const id = await holdingTurn('Could you sweep the apple loft before Monday?', [null, null])
+    expect(await holders(id)).toMatchObject({ planner: { closed: false, tasks: [helper], marked: false } })
+    expect((await holders(id)).helper).toBeUndefined()
   }, 60_000)
 })

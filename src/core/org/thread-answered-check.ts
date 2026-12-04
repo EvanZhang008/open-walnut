@@ -107,6 +107,9 @@ const END_SLACK_MS = 5_000;
 const LOOK_BACK_MS = 2 * 3600_000;
 /** The whole check's own deadline: past it no call starts and nothing is written. */
 const CHECK_DEADLINE_MS = 120_000;
+let checkDeadlineMs = CHECK_DEADLINE_MS;
+/** Test-only: the check's deadline (null: as shipped), so a test sees a check that runs out of time. */
+export function __setCheckDeadline(ms: number | null): void { checkDeadlineMs = ms ?? CHECK_DEADLINE_MS; }
 const ROWS_DEADLINE_MS = 15_000;
 const JUDGE_DIRECT_MS = 20_000;
 /** At most this many questions one reply's list call named get the second read; one past it stays as it was. */
@@ -400,7 +403,16 @@ function judgedBefore(taskId: string, key: string): boolean {
   return false;
 }
 
-async function judge(cands: readonly AnswerCandidate[], prose: string, taskId: string): Promise<{ named: number[]; ms: number }> {
+/**
+ * The list call's verdict, strictly (readAnsweredList's reading): the numbers named (none for NONE),
+ * or null when the answer holds no verdict line, so nothing can be said of the list. Pure.
+ */
+export function readAnsweredVerdict(answer: string, count: number): number[] | null {
+  return answer.split(/\r?\n/).some((l) => VERDICT_LINE.test(l)) ? readAnsweredList(answer, count) : null;
+}
+
+/** `read`: the model gave a verdict line (NONE counts); false for no answer, an error or an unreadable one. */
+async function judge(cands: readonly AnswerCandidate[], prose: string, taskId: string): Promise<{ named: number[]; ms: number; read: boolean }> {
   const marker = `<<${crypto.randomBytes(8).toString('hex')}>>`;
   const input = answeredJudgeInput(cands, prose, marker);
   const started = Date.now();
@@ -408,18 +420,20 @@ async function judge(cands: readonly AnswerCandidate[], prose: string, taskId: s
     const text = override ? await override(input) : (await (await import('../fast-model-call.js')).callFastModel({
       system: JUDGE_SYSTEM, input, source: 'thread-answered-check', taskId, directMs: JUDGE_DIRECT_MS,
     })).text;
-    return { named: readAnsweredList(text, cands.length), ms: Date.now() - started };
+    const named = readAnsweredVerdict(text, cands.length);
+    return { named: named ?? [], ms: Date.now() - started, read: named !== null };
   } catch (err) {
     log.task.debug('thread answered check: no answer from the model, the threads stay', { taskId, error: err instanceof Error ? err.message : String(err) });
-    return { named: [], ms: Date.now() - started };
+    return { named: [], ms: Date.now() - started, read: false };
   }
 }
 
 /**
  * The second read of the questions the list call named, each alone beside the reply, side by side
- * (at most CONFIRM_MAX): the ones the model says YES to, quoting the reply. Never throws.
+ * (at most CONFIRM_MAX): the ones the model says YES to, quoting the reply; `no`, the ones it gave a
+ * verdict on that is not that (a NO, or a YES with no quote of the reply). Never throws.
  */
-async function confirmNamed(cands: readonly AnswerCandidate[], prose: string, taskId: string): Promise<{ yes: AnswerCandidate[]; read: AnswerCandidate[]; ms: number }> {
+async function confirmNamed(cands: readonly AnswerCandidate[], prose: string, taskId: string): Promise<{ yes: AnswerCandidate[]; no: AnswerCandidate[]; read: AnswerCandidate[]; ms: number }> {
   const started = Date.now();
   const read = cands.slice(0, CONFIRM_MAX);
   const verdicts = await Promise.all(read.map(async (c) => {
@@ -429,13 +443,13 @@ async function confirmNamed(cands: readonly AnswerCandidate[], prose: string, ta
       const text = override ? await (confirmOverride ?? (async () => ''))(input) : (await (await import('../fast-model-call.js')).callFastModel({
         system: CONFIRM_SYSTEM, input, source: 'thread-answered-check', taskId, directMs: JUDGE_DIRECT_MS,
       })).text;
-      return readConfirm(text, prose) === true;
+      return readConfirm(text, prose);
     } catch (err) {
       log.task.debug('thread answered check: no second read from the model, the thread stays', { taskId, error: err instanceof Error ? err.message : String(err) });
-      return false;
+      return null;
     }
   }));
-  return { yes: read.filter((_, i) => verdicts[i]), read, ms: Date.now() - started };
+  return { yes: read.filter((_, i) => verdicts[i] === true), no: read.filter((_, i) => verdicts[i] === false), read, ms: Date.now() - started };
 }
 
 function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -446,8 +460,16 @@ function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
 /** A turn as its end saw it, handed on by value from that end (reply-card.ts turnEndedWith). */
 type TurnEnded = ReplyTurn | Promise<ReplyTurn | undefined>;
 
-async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number, ended?: TurnEnded): Promise<number> {
-  const deadline = Date.now() + CHECK_DEADLINE_MS;
+/**
+ * What one check found for its turn: how many threads it marked answered, and `read`, the threads it
+ * reached a verdict on: his question read beside the turn's reply (or a reply with no prose at all),
+ * answered or not. A thread not in it was not judged (not run, no model, failed, timed out, not a
+ * candidate): a quoted hand-off never moves on that (thread-hand-quote-settle.ts).
+ */
+export interface TurnVerdict { marked: number; read: string[] }
+
+async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number, ended: TurnEnded | undefined, v: TurnVerdict): Promise<number> {
+  const deadline = Date.now() + checkDeadlineMs;
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return 0;
   const { eachQuestionOn } = await import('./thread-question.js');
@@ -478,7 +500,9 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const at = turnReply(rows, turnEndedMs);
   const row = at >= 0 ? rows[at] : null;
   const prose = row ? replyProse(row.text) : null;
-  if (!row || !prose) return 0;
+  if (!row) return 0;
+  // The turn's reply says nothing worth judging (short, only an acknowledgement): no answer, a verdict.
+  if (!prose) { v.read.push(...open.map((c) => c.thread.id)); return 0; }
   // The threads a line of the node spoke for since this reply are the node's (lines-spoken.ts), read again at the write.
   const { linesSpokenSince } = await import('./lines-spoken.js');
   // A line written at or after the reply is the node's word on it (its own turn's lines come after its reply).
@@ -487,7 +511,9 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   if (!all.length || judgedBefore(taskId, replyKey(row))) return 0;
   const listed = all.slice(0, LIST_MAX);
   if (all.length > listed.length) log.task.debug('thread answered check: more questions wait than one list holds', { taskId, listed: listed.length, waiting: all.length - listed.length });
-  const { named, ms } = await judge(listed, prose, taskId);
+  const { named, ms, read: listRead } = await judge(listed, prose, taskId);
+  // A verdict on every question the list call read and did not name; none when it gave no verdict line.
+  if (listRead) v.read.push(...listed.filter((_, i) => !named.includes(i + 1)).map((c) => c.thread.id));
   // Each question the list call named is read once more, alone beside the reply: only a confirmed one is written.
   const asked = named.map((n) => listed[n - 1]);
   // Within what is left of the check's time: past it nothing is confirmed and nothing written.
@@ -509,6 +535,8 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const refused = [...read].filter((id) => !ids.includes(id));
   const unread = asked.map((c) => c.thread.id).filter((id) => !read.has(id));
   const late = asked.length > 0 && (!sure || (ids.length > 0 && !done));
+  // The second read's NO is a verdict; its YES is one once written (the thread it was written to, and those merged into it).
+  v.read.push(...(sure?.no ?? []).map((c) => c.thread.id), ...(done?.marked ? [done.marked, ...done.merged] : []));
   log.task.info('org threads: answered check', { taskId, sessionId, candidates: listed.length, named: asked.map((c) => c.thread.id), refused, unread, ...(late ? { late: true } : {}), marked: done?.marked ?? null, merged: done?.merged ?? [], left: done?.left ?? [], ms, confirmMs: sure?.ms ?? 0 });
   return done?.marked ? 1 : 0;
 }
@@ -516,15 +544,21 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
 /**
  * Judge the turn that ended at `turnEndedMs` in session `sessionId` of node `taskId` against the
  * threads his questions opened (one check at a time per node, in order). Never throws; resolves to
- * how many threads it marked answered.
+ * what it found (TurnVerdict: a check that failed reached no verdict).
  */
-export function checkTurnAnswers(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number = Date.now(), turn?: TurnEnded): Promise<number> {
-  let marked = 0;
+export function checkTurnVerdict(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number = Date.now(), turn?: TurnEnded): Promise<TurnVerdict> {
+  const v: TurnVerdict = { marked: 0, read: [] };
   const prev = tails.get(taskId) ?? Promise.resolve();
-  const run = prev.then(() => checkOnce(taskId, sessionId, turnEndedMs, storedAtMs, turn)).then((n) => { marked = n; }).catch((err) => {
+  const run = prev.then(() => checkOnce(taskId, sessionId, turnEndedMs, storedAtMs, turn, v)).then((n) => { v.marked = n; }).catch((err) => {
+    v.read = [];
     log.task.warn('org threads: answered check failed, nothing changed', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });
   });
   tails.set(taskId, run);
   void run.finally(() => { if (tails.get(taskId) === run) tails.delete(taskId); });
-  return run.then(() => marked);
+  return run.then(() => ({ marked: v.marked, read: [...new Set(v.read)] }));
+}
+
+/** checkTurnVerdict, answering how many threads it marked answered. */
+export function checkTurnAnswers(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number = Date.now(), turn?: TurnEnded): Promise<number> {
+  return checkTurnVerdict(taskId, sessionId, turnEndedMs, storedAtMs, turn).then((v) => v.marked);
 }

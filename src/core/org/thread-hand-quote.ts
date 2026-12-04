@@ -182,7 +182,8 @@ export async function quotedNow(threads: readonly OrgThread[], text: string, tar
 }
 
 /** Why a thread listed by quote stays on the caller at its turn end. */
-export type QuoteStay = 'gone' | 'answered' | 'asks' | 'several';
+/** `unjudged`: the settle's own (thread-hand-quote-settle.ts): no verdict of the answered check, no move. */
+export type QuoteStay = 'gone' | 'answered' | 'asks' | 'several' | 'unjudged';
 export type QuoteSettle = { move: true; task: string } | { move: false; stay: QuoteStay };
 
 /**
