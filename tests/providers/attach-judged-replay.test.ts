@@ -37,6 +37,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import type { SessionRecord } from '../../src/core/types.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { LEADER_READ_ON_MAX_BYTES } from '../../src/providers/attach-evidence.js'
+import { RemoteSessionManager } from '../../src/providers/remote-session-manager.js'
 import { log } from '../../src/logging/index.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
@@ -453,17 +454,27 @@ describe('a leader\'s read-on, bounded (review round 1)', () => {
     const sid = 'jr-lead-ask'
     const ends = writeLines(sid, 6142, [running(), user('ROUND one'), result(sid, 'echo: ROUND one'), idle(), running(), user('ROUND ask'), askUser('toolu_ask_old')])
     const sends = () => daemon.getCommandHistoryFor('send').filter((c) => c.payload.sid === sid)
+    // The pipe as the real daemon has it while the read-on's lines arrive (the mock can stream them before its attach answer).
+    const pipe = vi.spyOn(RemoteSessionManager.prototype, 'hasPipe', 'get').mockReturnValue(true)
+    // The correction is written once per turn, after a config read and a module load: count what reaches the transport.
+    await import('../../src/core/hooks/registry.js')
+    const writes = vi.spyOn(RemoteSessionManager.prototype, 'writeMessage')
+    const corrections = () => writes.mock.calls.filter((c) => String(c[0]).includes('non-interactive (-p) mode')).length
     const session = await attach(sid, 6142, ends[3]!, 'IN_PROGRESS', 'leader')
     expect(lastAttach(sid)).toBe(ends[3])
     const tools = eventsOf(sid, EventNames.SESSION_TOOL_USE)
     fs.appendFileSync(path.join(streams, `${sid}.jsonl`), toolUse('toolu_live_probe') + '\n')
     await vi.waitFor(() => expect(tools.length).toBeGreaterThan(0), { timeout: 5_000 })
-    await settle(300)
-    expect(sends(), 'a line read again writes nothing into the CLI').toEqual([])
+    await settle(1000)
+    expect(corrections(), 'a line read again writes nothing into the CLI').toBe(0)
+    expect(sends()).toEqual([])
     // The control: the same call as a live line is answered with the correction.
     fs.appendFileSync(path.join(streams, `${sid}.jsonl`), askUser('toolu_ask_live') + '\n')
+    await vi.waitFor(() => expect(corrections()).toBe(1), { timeout: 5_000 })
     await vi.waitFor(() => expect(sends().length).toBe(1), { timeout: 5_000 })
     session.detach()
+    writes.mockRestore()
+    pipe.mockRestore()
     await updateConfig({ session: { permission_prompt: true } } as never)
   })
 
