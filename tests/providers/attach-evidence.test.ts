@@ -5,7 +5,7 @@
  * on these reads before their lines were written.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { readAttachEvidence, createReadOnBudget, judgedReplayFloor, EVIDENCE_TIMEOUT, type AttachEvidenceDeps, type StreamEvidence } from '../../src/providers/attach-evidence.js'
+import { readAttachEvidence, readOnPastTailWindow, createReadOnBudget, judgedReplayFloor, EVIDENCE_TIMEOUT, type AttachEvidenceDeps, type PastTailWindowDeps, type StreamEvidence } from '../../src/providers/attach-evidence.js'
 
 const record = { claudeSessionId: 'sid-1', host: 'devbox', cwd: '/w', consumedOffset: 42 }
 const fold = { fold: { turnEnded: true }, fileSize: 10 } as unknown as StreamEvidence
@@ -178,5 +178,43 @@ describe('a leader\'s read-on: its floor and the bound on open read-ons (review 
     const skipped = vi.fn()
     expect(judgedReplayFloor(false, 100, evidence(8_000_200, 8_000_100), undefined, null, false, { maxSpan: 8_000_000, skipped }), 'one stretch over the cap').toBeNull()
     expect(skipped).toHaveBeenCalledWith('over-cap', 8_000_100)
+  })
+})
+
+describe('readOnPastTailWindow: a read-on past a tail window with no turn anchor (item 4, 2026-12-04)', () => {
+  const rec = { claudeSessionId: 'sid-2', host: null, streamEpoch: '1:2:3' }
+  const file = { path: '/s/sid-2.jsonl', size: 3_000_100, epoch: '1:2:3' }
+  const folded = { fold: { turnEnded: true, lastResult: { endOffset: 3_000_000 } }, fileSize: 3_000_100, streamEpoch: '1:2:3' } as unknown as Exclude<StreamEvidence, string>
+  const pastDeps = (over: Partial<PastTailWindowDeps> = {}): PastTailWindowDeps => ({ stat: async () => file, fold: async () => folded, now: () => Date.now(), ...over })
+  const slots = () => { const released = vi.fn(); const slot = vi.fn(async () => released); return { slot, released } }
+
+  it('folds the stretch after the watermark with a slot of the bound, and hands both on', async () => {
+    const { slot, released } = slots()
+    const fold = vi.fn(async () => folded)
+    const r = await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot }, pastDeps({ fold }))
+    expect(r?.evidence).toBe(folded)
+    expect(slot).toHaveBeenCalledWith(3_000_000)
+    expect(fold).toHaveBeenCalledWith('sid-2', null, file, 100)
+    expect(released).not.toHaveBeenCalled()
+  })
+  it('reads nothing, and takes no slot, when the watermark is at the end, over the cap, or not a position of this file', async () => {
+    const { slot } = slots()
+    const fold = vi.fn(async () => folded)
+    for (const [w, r] of [[3_000_100, rec], [50, rec], [0, rec], [3_000_200, rec], [100, { ...rec, streamEpoch: '9:9:9' }], [100, { ...rec, streamEpoch: undefined }]] as const) {
+      expect(await readOnPastTailWindow(r, w, { maxBytes: 3_000_000, slot }, pastDeps({ fold })), `watermark ${w}`).toBeNull()
+    }
+    expect(slot).not.toHaveBeenCalled()
+    expect(fold).not.toHaveBeenCalled()
+  })
+  it('gives its slot back when the fold fails or does not come back in time; no slot: no fold', async () => {
+    const a = slots()
+    expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: a.slot }, pastDeps({ fold: async () => 'stream-read-failed' }))).toBeNull()
+    expect(a.released).toHaveBeenCalledTimes(1)
+    const b = slots()
+    expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: b.slot, budgetMs: 20 }, pastDeps({ fold: () => never() }))).toBeNull()
+    expect(b.released).toHaveBeenCalledTimes(1)
+    const fold = vi.fn(async () => folded)
+    expect(await readOnPastTailWindow(rec, 100, { maxBytes: 8_000_000, slot: async () => null }, pastDeps({ fold }))).toBeNull()
+    expect(fold).not.toHaveBeenCalled()
   })
 })

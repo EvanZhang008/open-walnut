@@ -697,6 +697,24 @@ export async function fetchStreamTailFold(
     // suggests a live turn streaming. Let a later tick converge it.
     return 'tail-window-exhausted'
   }
+  return foldAfterWatermark(sessionId, host, { path: streamPath, size, ...(streamEpoch !== undefined ? { epoch: streamEpoch } : {}) }, watermark, reader)
+}
+
+/**
+ * The stream's lines after `watermark` (a turn-end position of this very file, which the caller
+ * checked: 0 < watermark < file.size), folded from a synthetic anchor there. The reconciler's
+ * whale-turn fallback above reads at most TAIL_WINDOW_MAX_BYTES this way; a leader's read-on past a
+ * tail window with no anchor reads up to its own cap (attach-evidence.ts readOnPastTailWindow).
+ */
+export async function foldAfterWatermark(
+  sessionId: string,
+  host: string | null | undefined,
+  file: { path: string; size: number; epoch?: string },
+  watermark: number,
+  given?: { readFileRange(p: string, start: number): Promise<{ content: string } | null> },
+): Promise<{ fold: SessionTailFold; fileSize: number; streamEpoch?: string } | 'no-stream-file' | 'stream-read-failed'> {
+  const reader = given ?? new (await import('./daemon-file-reader.js')).DaemonFileReader(host ?? '__local__')
+  const { path: streamPath, size, epoch: streamEpoch } = file
   let content: string
   try {
     const res = await reader.readFileRange(streamPath, watermark)

@@ -153,7 +153,7 @@ import { lineAnswerFrame, type LineFate } from './line-fate-core.js'
 import { registerEchoClaims, revokeEchoClaims } from '../core/echo-claims.js'
 import { matchesRetryExhaustion } from '../core/session-auto-continue.js'
 import { DaemonFileReader } from '../core/daemon-file-reader.js'
-import { readAttachEvidence, judgedReplayFloor, LEADER_READ_ON_MAX_BYTES, LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_WAIT_MS, createReadOnBudget, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
+import { readAttachEvidence, readOnPastTailWindow, judgedReplayFloor, LEADER_READ_ON_MAX_BYTES, LEADER_READ_ON_MAX_OPEN, LEADER_READ_ON_WAIT_MS, createReadOnBudget, toldPastItsFile, ON_DEMAND_ATTACH_EVIDENCE_MS, EVIDENCE_TIMEOUT, type StreamEvidence } from './attach-evidence.js'
 import { lineBeingRead, lineInSaidWindow, openSaidWindow, readingLine, saidLineOf, type SaidWindow } from '../core/session-channel/host-judged-lines.js'
 // Image transfer for remote sessions: RemoteSessionManager.prepareOutbound() uploads
 // local images via daemon and rewrites paths inside start() and writeMessage().
@@ -4400,7 +4400,29 @@ export class ClaudeCodeSession {
     // consumedOffset armed its whale-turn watermark fallback (incident 57b125ab: a
     // 37-min turn pushed the anchor beyond the tail-window cap, so every attach
     // returned 'tail-window-exhausted' and the stuck record never healed).
-    const streamEvidence = evidence.stream
+    // A session this host judges itself: what its CLI wrote while no runner read it is read on from
+    // where the leader was last told (attach-evidence.ts judgedReplayFloor), which is also the replay
+    // watermark from here. The replay itself ends a turn that ended in the gap, so the downgrade
+    // below leaves it alone.
+    const hereKey = thisHostKey()
+    const ownJudged = rowOwnedHere(record, hereKey) && !hostStandsDown()
+    // A session the leader runs itself reads on from its last judged turn end too (experiment
+    // sessions_attach_read_on): what its CLI wrote while this server restarted is read once, for its
+    // state and its turn's words (the catch-up window below). Off: future-only, as before.
+    const leaderReadsOn = !ownJudged && !hereKey && !!record.claudeSessionId && await readOnSwitch.on()
+    let streamEvidence = evidence.stream
+    // A tail window with no turn anchor (a turn longer than it since his last line): the read-on folds
+    // the stretch after its watermark itself, when the file proves the watermark is one of its own
+    // positions, and that fold is this attach's evidence (attach-evidence.ts readOnPastTailWindow).
+    let readOnHeld: (() => void) | undefined
+    if (leaderReadsOn && streamEvidence === 'tail-window-exhausted') {
+      const past = await readOnPastTailWindow(record, session._consumedOffset, {
+        maxBytes: LEADER_READ_ON_MAX_BYTES,
+        slot: (span) => readOnSlot(record.claudeSessionId, span),
+        ...(opts?.evidenceBudgetMs !== undefined ? { budgetMs: opts.evidenceBudgetMs } : {}),
+      })
+      if (past) { streamEvidence = past.evidence; readOnHeld = past.release }
+    }
     if (typeof streamEvidence !== 'string') {
       session.resultEmitted = record.process_status === 'error'
         || (streamEvidence.fold.turnEnded && taskPhasePastInProgress)
@@ -4425,16 +4447,6 @@ export class ClaudeCodeSession {
     const watermarkBeforeHeal = session._consumedOffset
     if (typeof streamEvidence !== 'string') await ClaudeCodeSession.healStaleWatermark(session, record, streamEvidence)
     const healed = watermarkBeforeHeal >= 0 && session._consumedOffset < 0
-    // A session this host judges itself: what its CLI wrote while no runner read it is read on from
-    // where the leader was last told (attach-evidence.ts judgedReplayFloor), which is also the replay
-    // watermark from here. The replay itself ends a turn that ended in the gap, so the downgrade
-    // below leaves it alone.
-    const hereKey = thisHostKey()
-    const ownJudged = rowOwnedHere(record, hereKey) && !hostStandsDown()
-    // A session the leader runs itself reads on from its last judged turn end too (experiment
-    // sessions_attach_read_on): what its CLI wrote while this server restarted is read once, for its
-    // state and its turn's words (the catch-up window below). Off: future-only, as before.
-    const leaderReadsOn = !ownJudged && !hereKey && !!record.claudeSessionId && await readOnSwitch.on()
     let told = ownJudged && record.claudeSessionId ? (await import('../core/session-channel/host-judged-lines.js')).toldLineOf(record.claudeSessionId) : undefined
     // A fold with no verdict (no turn anchor in its window) still had a file: its size and epoch place the told line.
     let file: { fileSize: number; streamEpoch?: string } | null = null
@@ -4464,14 +4476,15 @@ export class ClaudeCodeSession {
       }),
     } : undefined)
     // A read-on takes a slot of the bound on open ones (waiting its turn a while); none: today's attach.
+    // A fold past the tail window took its slot already, and gives it back when no read-on follows.
+    if (!replay) readOnHeld?.()
     const slot = replay && leaderReadsOn && typeof streamEvidence !== 'string'
-      ? await readOnSlot(record.claudeSessionId, streamEvidence.fileSize - replay.floor) : undefined
+      ? readOnHeld ?? await readOnSlot(record.claudeSessionId, streamEvidence.fileSize - replay.floor) : undefined
     if (slot === null) replay = null
     const judgedFloor = replay?.floor ?? null
-    // No fold of the stream to read on from (a turn longer than the evidence's tail window, a read
-    // that failed or timed out): future lines only, as before, and one row says so. No other read
-    // measures the stretch here: every host read before the attach is the evidence's, in its budget.
-    if (leaderReadsOn && typeof streamEvidence === 'string') {
+    // No fold of the stream to read on from (a read that failed or timed out): future lines only, as
+    // before, and one row says so. A tail window with no anchor said its own row above.
+    if (leaderReadsOn && typeof streamEvidence === 'string' && streamEvidence !== 'tail-window-exhausted') {
       log.session.warn('attachToExisting: no stream evidence to read on from: future lines only, as before', {
         sessionId: record.claudeSessionId, reason: streamEvidence, floor: session._consumedOffset,
       })

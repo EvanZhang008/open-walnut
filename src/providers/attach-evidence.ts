@@ -315,3 +315,74 @@ export function createReadOnBudget(maxOpen = LEADER_READ_ON_MAX_OPEN, defaultWai
     get waiting() { return waiters.length },
   }
 }
+
+/** How long a leader's read-on waits for its fold past a tail window with no anchor (readOnPastTailWindow) on a startup attach. */
+export const LEADER_READ_ON_FOLD_MS = 5_000
+
+export interface PastTailWindowDeps {
+  stat: (sessionId: string, host: string | null | undefined) => Promise<{ path: string; size: number; epoch?: string } | string>
+  fold: (sessionId: string, host: string | null | undefined, file: { path: string; size: number; epoch?: string }, watermark: number) => Promise<StreamEvidence>
+  now: () => number
+}
+
+const PAST_DEPS: PastTailWindowDeps = {
+  stat: async (sid, host) => (await import('../core/session-reconcile.js')).statStreamFile(sid, host),
+  fold: async (sid, host, file, watermark) => (await import('../core/session-reconcile.js')).foldAfterWatermark(sid, host, file, watermark),
+  now: () => Date.now(),
+}
+
+/**
+ * A leader's read-on when the evidence had no verdict because its tail window held no turn anchor
+ * ('tail-window-exhausted': a turn of more than 2 MB since the last real user line, with more than
+ * the reconciler's 2 MB after the watermark, or none): 2026-12-04, the first restart with the read-on
+ * on logged this for 2 of 9 sessions, so a long turn that ended in the restart gap was read by nobody.
+ * The file itself proves the watermark is a position of it (the record's epoch and the file's, both
+ * known and the same; 0 < watermark < size), so the stretch after it is folded, up to the read-on's
+ * own cap and with a slot of its bound, and the attach reads on from it with that fold as its
+ * evidence. The reconciler's own fold (fetchStreamTailFold) is unchanged for its other callers.
+ *
+ * Null: today's attach, and one row says why. Nothing after the watermark (it is at the file's end:
+ * an idle session) is an info row; every other refusal skipped something and is a warn, the stretch
+ * over the cap with its span.
+ */
+export async function readOnPastTailWindow(
+  record: Pick<SessionRecord, 'claudeSessionId' | 'host' | 'streamEpoch'>,
+  watermark: number,
+  opts: { maxBytes: number; slot: (span: number) => Promise<(() => void) | null>; budgetMs?: number },
+  deps: PastTailWindowDeps = PAST_DEPS,
+): Promise<{ evidence: Exclude<StreamEvidence, string>; release: () => void } | null> {
+  const sessionId = record.claudeSessionId
+  const host = record.host // the file the evidence's own fold looked at (readAttachEvidence)
+  const skip = (why: string, more: Record<string, unknown> = {}): null => {
+    log.session.warn('attachToExisting: no stream evidence to read on from: future lines only, as before', {
+      sessionId, reason: 'tail-window-exhausted', why, floor: watermark, ...more,
+    })
+    return null
+  }
+  const file = await deps.stat(sessionId, host).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+  if (typeof file === 'string') return skip('stat', { error: file })
+  if (watermark === file.size) {
+    log.session.info('attachToExisting: nothing after the watermark to read on from', { sessionId, floor: watermark, fileSize: file.size })
+    return null
+  }
+  if (!Number.isSafeInteger(watermark) || watermark <= 0 || watermark > file.size) return skip('not-a-position-of-this-file', { fileSize: file.size })
+  if (!record.streamEpoch || !file.epoch || record.streamEpoch !== file.epoch) {
+    return skip('epoch', { recordEpoch: record.streamEpoch ?? null, fileEpoch: file.epoch ?? null })
+  }
+  const span = file.size - watermark
+  if (span > opts.maxBytes) {
+    log.session.warn('attachToExisting: the stretch to read on is over the cap: future lines only, as before', {
+      sessionId, span, cap: opts.maxBytes, floor: watermark, reason: 'tail-window-exhausted',
+    })
+    return null
+  }
+  const release = await opts.slot(span)
+  if (!release) return null // readOnSlot logged it
+  const read = Promise.resolve().then(() => deps.fold(sessionId, host, file, watermark)).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+  const r = await until(read, deps.now() + (opts.budgetMs ?? LEADER_READ_ON_FOLD_MS), deps.now)
+  if (!r.done || typeof r.value === 'string') {
+    release()
+    return skip(r.done ? 'fold' : 'fold-timeout', r.done ? { error: r.value, span } : { span, waitedMs: opts.budgetMs ?? LEADER_READ_ON_FOLD_MS })
+  }
+  return { evidence: r.value, release }
+}
