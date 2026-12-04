@@ -374,6 +374,14 @@ queued op on the companion, and records of kinds the Mac's last drain did not na
 An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write
 and the host keeps its old refusal. E2E: `tests/e2e/away-asked-start-e2e.test.ts`.
 
+**A relay carries two words for a lost call and a long hold** (2026-12-04). A server whose own call to
+its API got no answer says `readOnly` on its `hub_timeout` for a core read (`src/core/peers/lost-answer.ts`;
+the leader's relay and the companion's), and the daemon passes only the literal `true` on, from the
+leader, its bridge and this host's own server (`gatewayReadOnlyOf`); its own timeouts carry none. The
+session's client sends such a read again once under its call id (`src/providers/lost-call-follow.ts`).
+Every relay attempt names `callerWaitsMs`, how long its caller still waits (the companion's bridge frame
+names `answerInMs`); the server cuts a `wait_ms` past it to it (`src/ops/hold-clamp.ts`).
+
 ## A task whose session host is gone is never stuck
 
 **A task whose session host is gone is never stuck** (`src/core/sessions/host-lost.ts`; 2026-11-07:
