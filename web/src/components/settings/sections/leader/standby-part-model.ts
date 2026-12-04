@@ -4,6 +4,7 @@
  * it was stopped, when.
  */
 import type { LeaderHostsFacts } from '@/api/leader-hosts';
+import { serverMachineOr } from '@/utils/host-display-label';
 import { clockTime } from '@/utils/time';
 import { ago } from './leader-hosts-model';
 
@@ -68,7 +69,7 @@ export function readBackWords(r: { code?: string; step?: string; why?: string } 
     case 'unreached': return `Walnut could not reach a witness to ask about ${name}`;
     case 'no-note': return `no witness has heard from ${name}'s takeover check yet (it may not run there)`;
     case 'stale': return `${name} last checked too long ago to tell what it does now`;
-    case 'ahead': return `${name}'s last check is dated ahead of this computer's clock`;
+    case 'ahead': return `${name}'s last check is dated ahead of ${serverMachineOr('this computer')}'s clock`;
     case 'not-yet': return `${name} has not checked since it was turned off; it checks when the next copy arrives`;
     case 'active': return `when it last checked, ${name} ${ACTIVE[r.step ?? ''] ?? `was ${r.step}`}`;
     default: return r?.why ?? 'Walnut could not tell';

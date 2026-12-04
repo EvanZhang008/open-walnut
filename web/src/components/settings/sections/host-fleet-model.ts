@@ -5,7 +5,7 @@
  */
 import type { FleetBucket, FleetHost } from '@/api/hosts-fleet';
 import { clockTime, fullTime, pointInTime, timeAgo } from '@/utils/time';
-import { localHostLabel, localHostWords, thisMachineLabel } from '@/utils/host-display-label';
+import { localHostLabel, localHostWords, serverMachineOr, thisMachineLabel } from '@/utils/host-display-label';
 
 export interface FleetRow { key: string; label: string; value: string; tone?: 'good' | 'warn' | 'bad' | 'muted'; title?: string }
 
@@ -47,11 +47,12 @@ export function usd(v: number): string {
 
 /**
  * The local machine's name from its own reading: "This Mac" on macOS, "This computer" on any other
- * system (core/own-machine.ts); with no reading, the server's own platform's (localHostLabel).
+ * system (core/own-machine.ts); with no reading, the server's own platform's (localHostLabel). Its name
+ * instead for a window elsewhere after a leader switch (serverMachineOr).
  */
 export function localMachineName(h: Pick<FleetHost, 'system' | 'capabilities'>): string {
   const os = h.capabilities?.os ?? (h.system?.platform === 'darwin' ? 'macos' : h.system?.platform ? 'other' : null);
-  return os ? thisMachineLabel(os === 'macos' ? 'darwin' : os) : localHostLabel();
+  return os ? serverMachineOr(thisMachineLabel(os === 'macos' ? 'darwin' : os)) : localHostLabel();
 }
 
 /** How a host is connected, in the words its Connection row starts with. */

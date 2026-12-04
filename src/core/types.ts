@@ -1888,6 +1888,9 @@ export interface Config {
   /** Only in a host replica's config copy, never in config.yaml: the leader's platform where it is
    *  not a Mac (replication/leader-words.ts), so the replica says "Walnut's leader", not "your Mac". */
   leader_machine?: { platform: string };
+  /** Only in a host replica's config copy, never in config.yaml: the leader machine's name after a leader switch
+   *  (leader/switch/own-host-row.ts ownMachineLabelOf), so a window there names `__local__` by it (web/server-machine.ts). */
+  leader_name?: string;
   /** Startup warmup of every explicitly configured host's session daemon.
    *  On by default: without it the FIRST folder-picker open on a host pays the
    *  whole first-connect cost (runtime install + daemon upload, minutes).

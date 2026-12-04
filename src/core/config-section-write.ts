@@ -77,6 +77,7 @@ export const CONFIG_SECTION_WRITE: { readonly [K in keyof Required<Config>]: Con
   hosts_run_sessions: 'replace',
   leader_capabilities: 'replace',
   leader_machine: 'merge',
+  leader_name: 'replace',
   host_engines: 'replace',
   api_keys: 'replace',
   push_tokens: 'replace',

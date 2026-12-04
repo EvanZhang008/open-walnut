@@ -11,6 +11,7 @@ import { WALNUT_INSTALL_DIR } from '../../constants.js'
 import { notesRoot } from '../../core/notes/note-paths.js'
 import { isCompanion, isFollower, isHostReplicaProgram, placement, role } from '../../core/server-role.js'
 import { serverFacts } from '../server-facts.js'
+import { serverMachineFact } from '../server-machine.js'
 import { NeedsLeaderError } from '../../core/replication/needs-leader.js'
 import { VALID_PRIORITIES } from '../../core/types.js'
 import { log } from '../../logging/index.js'
@@ -161,7 +162,7 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // that run here, so the console tells a session here from one on the Mac. Absent
     // everywhere else (the Mac, the companion): their answer is unchanged.
     const replicaHostKey = role() === 'replica' && placement() === 'host' ? (process.env.WALNUT_HOST_KEY ?? '').trim() : ''
-    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), configWrites: 'merge', webAssets, selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
+    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), ...(await serverMachineFact(_req, config as never)), configWrites: 'merge', webAssets, selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
   } catch (err) {
     next(err)
   }

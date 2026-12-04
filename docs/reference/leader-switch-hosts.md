@@ -65,8 +65,26 @@ turning it off with 409 `own_host_row` (`hostsWriteRefusal`, an agent's merging 
 DELETE /machines/:host, `switch-host-guard.ts`) while `leader_switch.machines` names this machine; editing its address
 stays allowed. With the experiment off, an older server (no `here.host`) or no own row, Remote Hosts is as before.
 Known gaps: only the row `here.host` names folds (another row of the same machine, `old-machine-rows.ts`, stays drawn);
-a window's first paint draws it once until the first answer; a joined (net) own row folds with no address part; the
-words inside the folded parts and the notices about that row elsewhere in the app still say "this Mac" or its own name.
+a window's first paint draws it once until the first answer; a joined (net) own row folds with no address part.
+
+The server's machine has one name for a window that is not on it: its own row's label, else that row's key (a key
+that is a machine id: its hostname's first part), at most 60 characters (`ownMachineLabelOf`, `own-host-row.ts`). The
+rule is the row, not the switch: the Mac leading again with its row kept is named to a phone the same way. GET /api/config says it as `serverMachine` (`web/server-machine.ts`) only
+with the experiment on, an own row in the config, and a caller not on this machine (`isOnThisMachine` false); GET
+/api/leader-hosts `here.label` reads the same function. A follower (a host replica, through its config copy) gives the
+leader's name, never one of its own: the leader sends it as the copy-only row `leader_name` (`config-allowlist.ts`,
+absent while it has no own row, so the replica's copy drops it after a switch back;
+`tests/e2e/replica-leader-name-e2e.test.ts`). The cloud companion keeps no config copy and says none: a phone it
+answers by itself while the leader is away reads the words as before. The window notes it with the platform
+(`noteServerPlatform`), and every word for the server's machine follows: `localHostLabel()`, `localHostWords()`,
+`mainMachineWords()` ("your Mac") and `serverMachineOr(<words>)` ("this computer's clock") say the name, so the
+Connection row, "A browser there reaches Alpha box.", "Alpha box has 80 notes now" and a notice about `__local__` name it as
+the row does; the subscription (`useServerPlatform`, snapshot `serverWordsKey`) draws again when only the name changes.
+Without it every sentence reads as before, byte for byte (`tests/web/server-machine-words.test.ts`,
+`settings-machine-words.test.ts`); the folded parts and the notices write none of these words by hand
+(`tests/web/server-machine-words-guard.test.ts`). The words the server makes itself are unchanged (`own-machine.ts`
+`thisMachine` / `yourMachine`, `answer-platform.ts`, the platform header), and so are sentences that assume the main
+Walnut is at home (Phones & Cloud's "on the same Wi-Fi ... reaches Alpha box directly", `ways-model.ts`).
 
 ## Who may act
 

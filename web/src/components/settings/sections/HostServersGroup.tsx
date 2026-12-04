@@ -23,6 +23,7 @@ import { copiesSummary, COPYLESS_OFF_TEXT, describeHostServer, HOST_SERVER_BY_DE
 import { ReplicaCopyRows } from './ReplicaCopyRows';
 import { useHostSettings } from './host-settings-data';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { mainMachineWords, serverMachineOr } from '@/utils/host-display-label';
 import { StandbyCopyEntry } from './leader/StandbyCopyEntry';
 import { useLeaderHostLocks } from './leader/useLeaderRow';
 import '@/styles/browser-access.css';
@@ -101,7 +102,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
           <>
             <span className="browser-access-state" data-testid={`host-server-state-${host.hostKey}`}>
               <span className="browser-access-dot" data-dot={on ? line.dot : 'off'} aria-hidden="true" />
-              <span>{on ? line.text : host.view?.copyless ? COPYLESS_OFF_TEXT : 'Off: no Walnut runs there, so a browser there cannot open Walnut while your Mac is away.'}</span>
+              <span>{on ? line.text : host.view?.copyless ? COPYLESS_OFF_TEXT : `Off: no Walnut runs there, so a browser there cannot open Walnut while ${mainMachineWords()} is away.`}</span>
             </span>
             {offHeld && <span className="rh-leader-held-note" id={heldId} data-testid={heldId}>{offHeld}</span>}
             {partsHeld && <span className="rh-leader-held-note" id={`${heldId}-parts`} data-testid={`${heldId}-parts`}>{partsHeld}</span>}
@@ -149,7 +150,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
           id={`host-server-copies-${host.hostKey}`}
           indent
           label="Kept on this host"
-          help="What this host still shows while your Mac sleeps."
+          help={`What this host still shows while ${mainMachineWords()} sleeps.`}
           summary={copiesSummary(host.settings.copies)}
           data-testid={`host-server-copies-toggle-${host.hostKey}`}
         >
@@ -159,7 +160,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
               copies={host.settings.copies}
               busy={hostBusy}
               heading={false}
-              help="What this host still shows while your Mac sleeps."
+              help={`What this host still shows while ${mainMachineWords()} sleeps.`}
               onChange={(patch) => { void write(host.hostKey, { copies: patch }); }}
             />
           </div>
@@ -173,7 +174,7 @@ export function HostServerPart({ hostKey }: { hostKey: string }) {
             help={
               <span className="browser-access-state" data-testid={`host-server-tunnel-state-${host.hostKey}`}>
                 <span className="browser-access-dot" data-dot={running ? tunnelLine.dot : 'pending'} aria-hidden="true" />
-                <span>Runs this computer&apos;s tunnel: change it in Phones &amp; Cloud, Open from a browser.</span>
+                <span>{`Runs ${serverMachineOr('this computer')}'s tunnel: change it in Phones & Cloud, Open from a browser.`}</span>
               </span>
             }
             data-testid={`host-server-carries-${host.hostKey}`}

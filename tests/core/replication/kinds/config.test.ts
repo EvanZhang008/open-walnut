@@ -84,8 +84,9 @@ beforeEach(async () => {
 
 describe('a round of the full fixture config', () => {
   it('copies only allowlisted keys; no planted secret is anywhere in the replica data dir', async () => {
-    // leader_machine is sent only by a leader that is not a Mac (replication/leader-words.ts).
-    const n = Object.keys(CONFIG_COPY_ALLOWLIST).length - (ownPlatform() === 'darwin' ? 1 : 0)
+    // leader_machine is sent only by a leader that is not a Mac (replication/leader-words.ts); leader_name only while a
+    // host row of the leader's config is its own machine (the switchable leader, off here).
+    const n = Object.keys(CONFIG_COPY_ALLOWLIST).length - (ownPlatform() === 'darwin' ? 1 : 0) - 1
     expect(await round()).toMatchObject({ action: 'synced', sent: n })
     expect(stepsSince(h.calls)).toEqual(['sync:config', `put:config:${n}`])
     expect(fs.statSync(copyFile()).mode & 0o777).toBe(0o600)

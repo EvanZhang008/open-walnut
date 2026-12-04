@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { turnTakeoverOff, type TakeoverOffResult } from '@/api/leader-hosts';
 import { ApiError } from '@/api/api-error';
 import { log } from '@/utils/log';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { refusalOf } from './useStandbyStop';
 
@@ -34,6 +35,8 @@ function answered(err: unknown): TakeoverOffResult | null {
 /** `host`: the standby's row the page shows (null: a folder on this machine); `name`: its name. */
 export function useTakeoverOff(host: string | null, name: string): TakeoverOff {
   const ctx = useLeaderHosts();
+  // A refusal is worded when a press fails (the server machine's name included): subscribed like every reader of the words.
+  useServerPlatform();
   const [busy, setBusy] = useState<TakeoverOff['busy']>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TakeoverOffResult | null>(null);

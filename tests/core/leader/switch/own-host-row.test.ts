@@ -6,7 +6,7 @@
  * neutral stand-ins.
  */
 import { describe, expect, it } from 'vitest'
-import { isOwnHostRow, machineOfHost, ownHostRow, ownHostRows, ownHostRowsOf } from '../../../../src/core/leader/switch/own-host-row.js'
+import { isOwnHostRow, machineOfHost, ownHostRow, ownHostRows, ownHostRowsOf, ownMachineLabelOf, OWN_MACHINE_NAME_MAX } from '../../../../src/core/leader/switch/own-host-row.js'
 import { parseSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
 
 const LEADER_SWITCH = {
@@ -60,5 +60,30 @@ describe('from a config already read', () => {
     expect(ownHostRowsOf({ experimental: { switchable_leader: true }, hosts: HOSTS }, { machine: 'machine-b' })).toEqual([])
     expect(ownHostRowsOf({ ...on(), hosts: null }, { machine: 'machine-b' })).toEqual([])
     expect(ownHostRowsOf({ ...on(), leader_switch: { witnesses: [], machines: [] } }, { machine: 'machine-b' })).toEqual([])
+  })
+})
+
+describe('this machine\'s name, for a window not on it (ownMachineLabelOf)', () => {
+  it('its own row\'s label, trimmed, else the row\'s key', () => {
+    expect(ownMachineLabelOf(on({ ...HOSTS, 'cloud-box': { hostname: 'cloud-box.example.net', label: '  Alpha box ' } }), { machine: 'machine-b' })).toBe('Alpha box')
+    expect(ownMachineLabelOf(on(), { machine: 'machine-b' })).toBe('cloud-box')
+    expect(ownMachineLabelOf(on({ ...HOSTS, 'cloud-box': { label: '   ' } }), { machine: 'machine-b' })).toBe('cloud-box')
+    expect(ownMachineLabelOf(on({ ...HOSTS, 'cloud-box': { label: 7 } }), { machine: 'machine-b' })).toBe('cloud-box')
+  })
+  it('a key that is a machine id names no one: its hostname\'s first part (an IP whole), else none; a long label is cut', () => {
+    const id = '0123456789abcdef0123456789abcdef'
+    const byId = (row: Record<string, unknown>) => ({ experimental: { switchable_leader: true }, leader_switch: { ...LEADER_SWITCH, machines: [...LEADER_SWITCH.machines, { id, home: '/d/home', standby_dir: '/d/standby', port: 4953 }] }, hosts: { [id]: row } })
+    expect(ownMachineLabelOf(byId({ hostname: 'alpha.example.net' }), { machine: id })).toBe('alpha')
+    expect(ownMachineLabelOf(byId({ hostname: '10.0.0.7' }), { machine: id })).toBe('10.0.0.7')
+    expect(ownMachineLabelOf(byId({ hostname: 'fd00::7' }), { machine: id })).toBe('fd00::7')
+    expect(ownMachineLabelOf(byId({}), { machine: id })).toBeNull()
+    expect(ownMachineLabelOf(byId({ label: 'Alpha box', hostname: 'alpha.example.net' }), { machine: id })).toBe('Alpha box')
+    expect(ownMachineLabelOf(on({ ...HOSTS, 'cloud-box': { label: 'x'.repeat(80) } }), { machine: 'machine-b' })).toBe('x'.repeat(OWN_MACHINE_NAME_MAX))
+  })
+  it('null with no row of its own, the experiment off, or a machine outside leader_switch', () => {
+    expect(ownMachineLabelOf(on({ 'build-box': {} }), { machine: 'machine-b' })).toBeNull()
+    expect(ownMachineLabelOf({ ...on(), experimental: { switchable_leader: false } }, { machine: 'machine-b' })).toBeNull()
+    expect(ownMachineLabelOf({ hosts: HOSTS }, { machine: 'machine-b' })).toBeNull()
+    expect(ownMachineLabelOf(on(), { machine: 'machine-z' })).toBeNull()
   })
 })

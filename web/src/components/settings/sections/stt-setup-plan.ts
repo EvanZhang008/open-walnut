@@ -5,7 +5,7 @@
  */
 import type { DetectionResult } from '@/api/stt';
 import { MODEL_CATALOG, MLX_MODEL } from '@/api/stt';
-import { localHostWords } from '@/utils/host-display-label';
+import { getServerPlatform, localHostWords, thisMachine } from '@/utils/host-display-label';
 
 export type SttEngine = 'qwen' | 'whisper-cpp' | 'whisper-server' | 'sherpa-onnx' | 'openai' | 'mlx';
 /** The engines the one-button setup knows how to install. */
@@ -26,7 +26,8 @@ const QWEN: EngineOption = { value: 'qwen', label: 'Qwen3-ASR', badge: 'Local', 
 const QWEN_MLX: EngineOption = { value: 'mlx', label: 'Qwen3-ASR (set up by hand)', badge: 'Local', description: 'Runs on this Mac (Apple Silicon), with a Python setup made by hand or by an older Set up.' };
 /** Whisper and the cloud API name the server's own machine by its platform, so they are built when offered. */
 function whisperOption(): EngineOption {
-  const machine = localHostWords().replace(/^this /, '');
+  // The kind of machine by the server's platform ("Mac", "computer"), never its name after a leader switch.
+  const machine = thisMachine(getServerPlatform()).replace(/^this /, '');
   return { value: 'whisper-server', label: 'Whisper', badge: 'Local', description: `Runs on ${localHostWords()}; works on any ${machine}.` };
 }
 function openaiOption(): EngineOption {

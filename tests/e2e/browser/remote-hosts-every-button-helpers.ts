@@ -116,6 +116,8 @@ export class PaneRoutes {
   readonly removed = new Set<string>()
   /** Laid over GET /api/config: null until the editor saves, then what it saved. */
   hosts: Record<string, Record<string, unknown>> | null = null
+  /** Laid over GET /api/config's answer itself (beside `config`): what the server says of itself, e.g. serverMachine. */
+  answer: Record<string, unknown> = {}
   limits: Record<string, number> = { devbox: 3 }
   readonly found: Record<string, Record<string, unknown>> = { 'lab-mac': { hostname: '10.0.0.9', user: 'sam', discovered: true, connect: 'ask', enabled: false } }
   alphaFixed = false
@@ -227,7 +229,7 @@ export class PaneRoutes {
       const body = await res.json() as { config: Record<string, unknown> }
       const real = (body.config.hosts ?? {}) as Record<string, unknown>
       const hosts = this.hosts ?? { ...real, ...this.found }
-      return route.fulfill({ response: res, json: { ...body, config: { ...body.config, hosts, session_limits: this.limits } } })
+      return route.fulfill({ response: res, json: { ...body, ...this.answer, config: { ...body.config, hosts, session_limits: this.limits } } })
     })
     await page.route('**/api/hosts/*/found-answer', async (route) => {
       const call = this.record(route)
@@ -483,12 +485,14 @@ export async function askThenCancel(page: Page, routes: PaneRoutes, button: Loca
 /**
  * The fixture's hosts, every route, then Settings > Remote Hosts by clicks, with each group shown. `folded`: Alpha box
  * (devbox) is the server's own host row after a leader switch, folded into the local row (leader/own-host-fold.ts).
+ * `serverMachine`: the server's machine as GET /api/config names it to a window not on it (src/web/server-machine.ts).
  */
-export async function openFixturePane(page: Page, request: APIRequestContext, o: { folded?: boolean } = {}): Promise<PaneRoutes> {
+export async function openFixturePane(page: Page, request: APIRequestContext, o: { folded?: boolean; serverMachine?: string } = {}): Promise<PaneRoutes> {
   await isolatePrefs(page)
   await loadFixture(request, FILE)
   await hostFixture(request, { action: 'check-slow', host: 'devbox', ms: 800 })
   const routes = new PaneRoutes(page)
+  if (o.serverMachine) routes.answer = { serverMachine: o.serverMachine }
   await routes.install()
   await page.context().route(/(downloads\.example\.com|alpha-tunnel\.example\.dev)/, (route) => route.fulfill({ contentType: 'text/html', body: '<title>stub</title>ok' }))
   // WebKit knows no clipboard permission (browser-spec-ratchets.test.ts).

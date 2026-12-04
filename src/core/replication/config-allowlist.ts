@@ -79,6 +79,9 @@ const ALLOW: Record<string, AllowSpec> = {
   // Copy-only too: the leader's machine when it is not a Mac (replication/leader-words.ts), so a
   // replica and its console say "Walnut's leader" where they said "your Mac".
   leader_machine: { platform: true },
+  // Copy-only too: the leader machine's name after a leader switch (leader/switch/own-host-row.ts), a row of its own so
+  // an older replica refuses only it, never leader_machine; absent while no switch left the leader a row of its own.
+  leader_name: true,
   // Copy-only (derived from hosts.*.engines): each host's own engine provider, so a host's service
   // starts Codex on the provider the leader set for it (providers/codex-engine-config.ts
   // codexProviderForPlace). A row of its own: an older replica refuses only it, never the hosts row.
@@ -361,8 +364,8 @@ export interface ConfigCopyRows {
  * sameDaemonKeysNow), so a host's own engine settings written under one name reach the service
  * that goes by another.
  */
-export function configCopyRows(leaderConfig: Readonly<Record<string, unknown>>, options: { aliasesOf?: (hostKey: string) => readonly string[]; platform?: string } = {}): ConfigCopyRows {
-  const config = withHostsRunSessions(leaderConfig, options.aliasesOf, options.platform)
+export function configCopyRows(leaderConfig: Readonly<Record<string, unknown>>, options: { aliasesOf?: (hostKey: string) => readonly string[]; platform?: string; leaderName?: string | null } = {}): ConfigCopyRows {
+  const config = withHostsRunSessions(leaderConfig, options.aliasesOf, options.platform, options.leaderName)
   const rows: ConfigCopyRow[] = []
   const refused: ConfigCopyRows['refused'] = []
   const unknown: string[] = []
@@ -416,16 +419,18 @@ function hostEnginesOf(hosts: unknown, aliasesOf?: (hostKey: string) => readonly
  * The copy-only rows: `hosts_run_sessions`, the hosts the leader's config turns on by themselves
  * (`hosts.<name>.runs_sessions: true`), none when no host is; `host_engines`, each host's own
  * engine settings (`hosts.<name>.engines`); `leader_capabilities`; `leader_machine`, the leader's
- * platform where it is not a Mac (so a Mac that leads, and an older replica, see no new row).
+ * platform where it is not a Mac (so a Mac that leads, and an older replica, see no new row); `leader_name`, the
+ * leader machine's name (`name`, kinds/config.ts leaderNameOf: leader/switch/own-host-row.ts ownMachineLabelOf), only
+ * while a row of the leader's config is its own machine.
  * Whatever config.yaml says under those keys is never copied: only the hosts map and this process
  * decide them.
  */
-function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliasesOf?: (hostKey: string) => readonly string[], platform: string = ownPlatform()): Readonly<Record<string, unknown>> {
+function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliasesOf?: (hostKey: string) => readonly string[], platform: string = ownPlatform(), name?: string | null): Readonly<Record<string, unknown>> {
   const rest = dropCopyOnlyConfigKeys({ ...config })
   const on = hostsTurnedOn(Array.isArray(config.hosts) ? null : config.hosts as Config['hosts'])
   const hostEngines = hostEnginesOf(config.hosts, aliasesOf)
   const machine = platform === 'darwin' ? null : { platform }
-  const withOn = { ...rest, ...(on.length > 0 ? { hosts_run_sessions: on } : {}), ...(hostEngines ? { host_engines: hostEngines } : {}), ...(machine ? { leader_machine: machine } : {}) }
+  const withOn = { ...rest, ...(on.length > 0 ? { hosts_run_sessions: on } : {}), ...(hostEngines ? { host_engines: hostEngines } : {}), ...(machine ? { leader_machine: machine } : {}), ...(name ? { leader_name: name } : {}) }
   // While the switch is on for any host (so an older replica, which refuses this row, sees nothing
   // new while it is off), and only from a leader that runs the session channel.
   const speaks = process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0' && hostRunsSessionsAny(config as Partial<Config>)

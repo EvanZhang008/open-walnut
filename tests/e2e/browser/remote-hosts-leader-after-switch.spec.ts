@@ -91,7 +91,9 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     page.on('pageerror', (e) => errors.push(String(e)))
     const stub = new AfterSwitch()
     await stub.install(page)
-    const routes = await openFixturePane(page, request, { folded: true })
+    // The server names its machine to this window, not on it (GET /api/config serverMachine: its own row's label after
+    // a switch; tests/web/server-machine.test.ts and tests/e2e/replica-leader-name-e2e.test.ts prove the server's side).
+    const routes = await openFixturePane(page, request, { folded: true, serverMachine: 'Alpha box' })
     const local = page.locator('[data-host-alias="__local__"]').first()
     // The server's own row: Alpha box, the main Walnut; never "This computer" for a machine the person is not at.
     await expect(local).toContainText('Alpha box')
@@ -161,6 +163,20 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await page.getByTestId('rh-details-part-reached-walnut').click()
     await expect(page.locator('[data-part="reached-walnut"]')).toContainText('Walnut on this host')
     await expect(page.locator('[data-part="reached-walnut"]')).toContainText('alpha-tunnel.example.dev')
+    // Every folded part names the server's machine as the row does, never "This Mac" or "this computer".
+    await expect(page.locator('[data-part="status"] [data-row="connection"]').first()).toContainText(/^ConnectionAlpha box/)
+    await expect(page.locator('[data-part="reached-walnut"]')).toContainText('A browser there reaches Alpha box.')
+    // The words the web makes; a sentence the server wrote (the host server's notice, core/host-server/manager.ts
+    // olderNotice, here the fixture's stand-in) keeps the server's own words, unchanged by this (leader-switch-hosts.md).
+    for (const part of ['status', 'this-host', 'reached', 'reached-walnut']) {
+      const t = (await page.locator(`[data-part="${part}"]`).first().textContent() ?? '').replace('It runs an older build than this computer.', '')
+      expect(t, part).not.toMatch(/\b(?:[Tt]his (?:Mac|computer)|[Yy]our Mac)\b/)
+    }
+    await page.locator('[data-part="status"]').first().scrollIntoViewIfNeeded()
+    await shot(page, '01f-status-named', page.locator('[data-part="status"]').first())
+    await page.locator('[data-part="reached-walnut"]').scrollIntoViewIfNeeded()
+    await shot(page, '01g-walnut-named', page.locator('[data-part="reached-walnut"]'))
+    await hold(page)
     await page.locator('[data-part="reached"]').scrollIntoViewIfNeeded()
     await shot(page, '01e-own-row-walnut', page.locator('[data-part="reached"]'))
     await hold(page)

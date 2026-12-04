@@ -21,6 +21,7 @@ import yaml from 'js-yaml'
 import { CONFIG_FILE } from '../../../constants.js'
 import { log } from '../../../logging/index.js'
 import { configCopyRows, configRowAdmissible, type ConfigCopyRow } from '../config-allowlist.js'
+import { experimentalEnabled, type ExperimentalFlags } from '../../experimental.js'
 import { sha12 } from '../kind.js'
 import type { CopyKind } from './copy-kind.js'
 import { taskFree } from '../host-private.js'
@@ -53,10 +54,22 @@ export async function readLeaderConfig(): Promise<Record<string, unknown>> {
 
 let lastWarned = ''
 
+/**
+ * The leader machine's name for the copy-only row `leader_name`: its own host row's (leader/switch/own-host-row.ts
+ * ownMachineLabelOf, the one source), null while none is. The switch's code is reached only with its experiment on
+ * (tests/core/leader/switch/flag-off-imports.test.ts).
+ */
+export async function leaderNameOf(config: Record<string, unknown>): Promise<string | null> {
+  if (!experimentalEnabled(config.experimental as ExperimentalFlags | undefined, 'switchable_leader')) return null
+  const { ownMachineLabelOf } = await import('../../leader/switch/own-host-row.js')
+  return ownMachineLabelOf(config)
+}
+
 async function leaderRows(): Promise<ConfigCopyRow[]> {
   // A host's own engine settings reach it under each name its machine goes by (one live daemon).
   const { sameDaemonKeysNow } = await import('../../session-channel/revoked-hosts.js')
-  const { rows, refused, unknown } = configCopyRows(await readLeaderConfig(), { aliasesOf: sameDaemonKeysNow })
+  const leaderConfig = await readLeaderConfig()
+  const { rows, refused, unknown } = configCopyRows(leaderConfig, { aliasesOf: sameDaemonKeysNow, leaderName: await leaderNameOf(leaderConfig) })
   const note = JSON.stringify({ refused: refused.map((r) => [r.key, r.findings.map((f) => `${f.path}:${f.reason}`)]), unknown })
   if ((refused.length > 0 || unknown.length > 0) && note !== lastWarned) {
     lastWarned = note

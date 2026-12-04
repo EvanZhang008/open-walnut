@@ -47,3 +47,27 @@ export function ownHostRowsOf(config: OwnRowConfig, o: { machine?: string | null
 export function isOwnHostRow(config: OwnRowConfig, alias: string, o: { machine?: string | null; withFlagOff?: boolean } = {}): boolean {
   return ownHostRowsOf(config, o).includes(alias)
 }
+
+/** The longest name a window is given: a label is free text, and the name rides every config answer and copy. */
+export const OWN_MACHINE_NAME_MAX = 60
+
+/** A machine id (machine-id.ts: 32 hex characters) names no machine a person knows. */
+const MACHINE_ID_KEY = /^[0-9a-f]{32}$/i
+
+/**
+ * This machine's name as the leader set's config knows it, for a window that is not on it: its own host row's label,
+ * else that row's key, else (a key that is a machine id) its hostname's first part (an IP address whole); null when
+ * no row is this machine (the experiment off, or no row names it) or nothing names it. At most OWN_MACHINE_NAME_MAX
+ * characters. The one source of that name: GET /api/config `serverMachine` (web/server-machine.ts), GET
+ * /api/leader-hosts `here.label` and a replica's `leader_name` (replication/config-allowlist.ts) all read it.
+ */
+export function ownMachineLabelOf(config: OwnRowConfig, o: { machine?: string | null } = {}): string | null {
+  const key = ownHostRowsOf(config, o)[0]
+  if (!key) return null
+  const row = config.hosts?.[key] as { label?: unknown; hostname?: unknown } | undefined
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const host = text(row?.hostname)
+  const fromHost = host && (/^[\d.]+$/.test(host) || host.includes(':') ? host : host.split('.')[0])
+  const name = text(row?.label) ?? (MACHINE_ID_KEY.test(key) ? fromHost || null : key)
+  return name ? name.slice(0, OWN_MACHINE_NAME_MAX).trimEnd() : null
+}

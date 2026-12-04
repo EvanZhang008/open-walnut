@@ -26,7 +26,8 @@ export interface Names {
 export function elsewhereName(f: LeaderHostsFacts | null, labels: Record<string, string>): string | null {
   const h = f?.on ? f.here : undefined;
   if (!h || !(h.atCaller === false || (h.atCaller === undefined && f!.canAct === false))) return null;
-  return (h.host ? labels[h.host] ?? h.host : null) ?? (h.name || null);
+  // The server's own name for itself (own-host-row.ts ownMachineLabelOf), the one source; an older server names none.
+  return h.label || (h.host ? labels[h.host] ?? h.host : null) || (h.name || null);
 }
 
 /**

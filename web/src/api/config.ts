@@ -9,16 +9,28 @@ const CONFIG_URL = '/api/config';
 // After a reconnect the answer may predate a change whose event this socket missed.
 const CONFIG_CHANGE_EVENTS = ['config:changed', '_ws:reconnected'] as const;
 
+/** Each config request in the order it was sent, and the newest one whose answer named the server's machine. */
+let configAsked = 0;
+let platformNotedFor = 0;
+
 /** fetchConfig and the page-lifetime helpers below read ONE shared request. */
 function fetchConfigResponse<T>(): Promise<T> {
-  return sharedGet(CONFIG_URL, () => apiGet<T>(CONFIG_URL).then((res) => {
-    // A host replica names this host (`replica.hostKey`), so its own sessions keep
-    // their composer while the Mac is away; absent on the Mac and the companion.
-    noteReplicaConfig(res);
-    // The platform the server runs on names its own machine ("This Mac", "This computer").
-    noteServerPlatform(res);
-    return res;
-  }), { invalidateOn: CONFIG_CHANGE_EVENTS });
+  return sharedGet(CONFIG_URL, () => {
+    const asked = ++configAsked;
+    return apiGet<T>(CONFIG_URL).then((res) => {
+      // A host replica names this host (`replica.hostKey`), so its own sessions keep
+      // their composer while the Mac is away; absent on the Mac and the companion.
+      noteReplicaConfig(res);
+      // The platform the server runs on names its own machine ("This Mac", "This computer"),
+      // and after a leader switch its name (`serverMachine`): an answer to an older request
+      // that arrives after a newer one (a change event re-asked meanwhile) says nothing.
+      if (asked > platformNotedFor) {
+        platformNotedFor = asked;
+        noteServerPlatform(res);
+      }
+      return res;
+    });
+  }, { invalidateOn: CONFIG_CHANGE_EVENTS });
 }
 
 export async function fetchConfig(): Promise<Config & { _envTokenHint?: string }> {

@@ -11,17 +11,20 @@
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import { getAllHostStatus, getHostStatus, subscribeHostStatus } from '@/hooks/useHostStatus';
-import { getServerPlatform, hostDisplayLabel, hostRoute, subscribeServerPlatform, type HostRoute } from '@/utils/host-display-label';
+import { hostDisplayLabel, hostRoute, serverWordsKey, subscribeServerPlatform, type HostRoute } from '@/utils/host-display-label';
 
 /**
  * The platform of the server's own machine (utils/host-display-label.ts getServerPlatform), live:
- * the ONE subscription behind every word for that machine ("this Mac", "this computer"). The server
- * names its platform on its first config answer, so a component that shows those words, itself or
- * through a model or copy function, calls this (or a hook built on it) and draws again then; a value
- * it memoizes from them lists the platform in its deps (tests/web/server-platform-render-guard.test.ts).
+ * the ONE subscription behind every word for that machine ("this Mac", "this computer", or its name
+ * after a leader switch). The server names its platform on its first config answer, so a component
+ * that shows those words, itself or through a model or copy function, calls this (or a hook built on
+ * it) and draws again then; a value it memoizes from them lists the result in its deps
+ * (tests/web/server-platform-render-guard.test.ts). The result is serverWordsKey: the platform, with
+ * the machine's name added once a switch names it, so a dep changes with either; never read it as a
+ * platform (getServerPlatform is that).
  */
 export function useServerPlatform(): string {
-  return useSyncExternalStore(subscribeServerPlatform, getServerPlatform, getServerPlatform);
+  return useSyncExternalStore(subscribeServerPlatform, serverWordsKey, serverWordsKey);
 }
 
 /** One host's name. No host, or `__local__`, is the server's machine ("This Mac", "This computer"). */

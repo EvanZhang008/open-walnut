@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { stopStandbyCopy, type TakeoverOffResult } from '@/api/leader-hosts';
 import { ApiError } from '@/api/api-error';
 import { log } from '@/utils/log';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { readBackWords, type StopRefusal } from './standby-part-model';
 
@@ -44,6 +45,8 @@ export function refusalOf(err: unknown, name: string): StopRefusal {
 /** `name`: the page's name of the host that keeps the copy; `host`: its row (null: a folder on this machine). */
 export function useStandbyStop(name: string, host: string | null): StandbyStop {
   const ctx = useLeaderHosts();
+  // A refusal is worded when a press fails (the server machine's name included): subscribed like every reader of the words.
+  useServerPlatform();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<StopRefusal | null>(null);
   const [stopped, setStopped] = useState(false);

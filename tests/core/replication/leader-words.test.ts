@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net'
 import { leaderOnMacOf, leaderWordsFor, leaderWordsInBody } from '../../../src/core/replication/leader-words.js'
 import { NEEDS_LEADER_MESSAGE, NeedsLeaderError, leaderOnMac, needsLeaderBody, noteLeaderMachine } from '../../../src/core/replication/needs-leader.js'
 import { configCopyRows } from '../../../src/core/replication/config-allowlist.js'
+import { leaderNameOf } from '../../../src/core/replication/kinds/config.js'
 import { COPY_ONLY_CONFIG_KEYS } from '../../../src/core/replication/copy-only-keys.js'
 import { leaderWordsAnswers } from '../../../src/replica/leader-words-answers.js'
 
@@ -29,6 +30,25 @@ describe('the leader\'s machine, as its config copy says it', () => {
     expect(linux?.value).toEqual({ platform: 'linux' })
     expect(configCopyRows({ leader_machine: { platform: 'linux' } }, { platform: 'darwin' }).rows.find((r) => r.key === 'leader_machine')).toBeUndefined()
     expect(COPY_ONLY_CONFIG_KEYS).toContain('leader_machine')
+  })
+})
+
+describe('the leader machine\'s name after a switch (leader_name)', () => {
+  const nameRow = (config: Record<string, unknown>, leaderName?: string | null) =>
+    configCopyRows(config, { platform: 'linux', ...(leaderName === undefined ? {} : { leaderName }) }).rows.find((r) => r.key === 'leader_name')?.value
+
+  it('the copy says the name the leader gives it (its own host row\'s, kinds/config.ts leaderNameOf), never one from config.yaml', () => {
+    expect(nameRow({}, 'Alpha box')).toBe('Alpha box')
+    expect(COPY_ONLY_CONFIG_KEYS).toContain('leader_name')
+    // No name (a Mac leading as always, the experiment off): no row at all, so an older replica sees nothing new.
+    expect(nameRow({})).toBeUndefined()
+    expect(nameRow({}, null)).toBeUndefined()
+    expect(nameRow({ leader_name: 'Forged' })).toBeUndefined()
+  })
+
+  it('with the experiment off the leader names none, and the switch\'s code is never loaded for it', async () => {
+    expect(await leaderNameOf({ hosts: { 'alpha-box': { label: 'Alpha box' } } })).toBeNull()
+    expect(await leaderNameOf({ experimental: { switchable_leader: false }, hosts: { 'alpha-box': { label: 'Alpha box' } } })).toBeNull()
   })
 })
 

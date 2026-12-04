@@ -21,13 +21,35 @@ export { thisMachine, thisMachineLabel, type MachineWords };
  * older server that names none, a Mac.
  */
 let serverPlatform = 'darwin';
+/**
+ * The name of the server's machine for a window that is not on it, after a leader switch left that machine a host row
+ * (GET /api/config `serverMachine`, src/web/server-machine.ts, the one source): "This Mac" becomes that name. Null for
+ * an older server, with the experiment off, with no such row, and for a window on that machine: the words as they were.
+ */
+let serverMachine: string | null = null;
 const platformListeners = new Set<() => void>();
 
 export function noteServerPlatform(answer: unknown): void {
-  const a = answer && typeof answer === 'object' ? answer as { platform?: unknown } : null;
-  if (!a || typeof a.platform !== 'string' || !a.platform || a.platform === serverPlatform) return;
-  serverPlatform = a.platform;
+  const a = answer && typeof answer === 'object' ? answer as { platform?: unknown; serverMachine?: unknown } : null;
+  if (!a) return;
+  const platform = typeof a.platform === 'string' && a.platform ? a.platform : serverPlatform;
+  const machine = typeof a.serverMachine === 'string' && a.serverMachine.trim() ? a.serverMachine.trim() : null;
+  if (platform === serverPlatform && machine === serverMachine) return;
+  serverPlatform = platform;
+  serverMachine = machine;
   for (const fn of platformListeners) fn();
+}
+/** The server machine's name when the window is not on it (see serverMachine), else null. */
+export function getServerMachine(): string | null {
+  return serverMachine;
+}
+/**
+ * What the server's machine words are made of, as one value that changes when either part does: the platform alone
+ * while no name is known (so it is the platform, as before), else the platform and the name. The snapshot of
+ * useServerPlatform (web/src/hooks/useHostDisplayLabel.ts), so a name noted on a later answer draws the words again.
+ */
+export function serverWordsKey(): string {
+  return serverMachine === null ? serverPlatform : `${serverPlatform}\n${serverMachine}`;
 }
 export function getServerPlatform(): string {
   return serverPlatform;
@@ -37,13 +59,21 @@ export function subscribeServerPlatform(fn: () => void): () => void {
   return () => { platformListeners.delete(fn); };
 }
 
-/** The server's own machine as a label or at a sentence's start: "This Mac", "This computer". */
+/** The server's own machine as a label or at a sentence's start: "This Mac", "This computer", or its name (serverMachine). */
 export function localHostLabel(): string {
-  return thisMachineLabel(serverPlatform);
+  return serverMachine ?? thisMachineLabel(serverPlatform);
 }
-/** The same inside a sentence: "this Mac", "this computer". */
+/** The same inside a sentence: "this Mac", "this computer", or its name. */
 export function localHostWords(): string {
-  return thisMachine(serverPlatform);
+  return serverMachine ?? thisMachine(serverPlatform);
+}
+/** The machine the main Walnut runs on, as an owner says it: "your Mac", or its name after a switch (serverMachine). */
+export function mainMachineWords(): string {
+  return serverMachineOr('your Mac');
+}
+/** The server's own machine in words a sentence keeps on every platform ("this computer"), or its name (serverMachine). */
+export function serverMachineOr(words: string): string {
+  return serverMachine ?? words;
 }
 
 /** The cloud companion's host alias (core/hosts/cloud-box-host.ts), and its name when nothing else is known. */

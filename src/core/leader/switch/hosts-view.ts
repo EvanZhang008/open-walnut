@@ -66,7 +66,7 @@ export interface LeaderHostsFacts {
   /** This server: its machine id, whether it is the main Walnut, and its permission. */
   /** `host`: this machine's own host row, when the config has one (the new leader after a switch is a host of the old one's
    * config); `atCaller`: the caller sits at this machine (false through the old leader's console, a phone, a browser elsewhere). */
-  here?: { machine: string | null; name: string; host?: string | null; atCaller?: boolean; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number; /** The machine the witnesses named when this server lost the permission. */ lostTo?: string } | null }
+  here?: { machine: string | null; name: string; host?: string | null; label?: string | null; atCaller?: boolean; leads: boolean; permit: { state: string; mayAct: boolean; remainingMs: number; /** The machine the witnesses named when this server lost the permission. */ lostTo?: string } | null }
   /** The standby copy (null: standby.dir not set), with how far behind it is by this server's clock. */
   standby?: (CopyState & { behindS: number | null }) | null
   witnesses?: WitnessFacts | null

@@ -85,6 +85,14 @@ describe('Settings names the server\'s own machine by its platform', () => {
     expect(sentences()).toEqual(MAC)
   })
 
+  it('names the machine after a leader switch, for a window elsewhere (serverMachine), and goes back when it is gone', () => {
+    noteServerPlatform({ platform: 'linux', role: 'leader', serverMachine: 'Alpha box' })
+    expect(sentences()).toEqual(MAC.map((s) => s.replaceAll('this Mac', 'Alpha box').replaceAll('This Mac', 'Alpha box').replace('any Mac', 'any computer')))
+    // The switch back (or the window moved to that machine): the next answer names none, and the words are the platform's.
+    noteServerPlatform({ platform: 'darwin' })
+    expect(sentences()).toEqual(MAC)
+  })
+
   it('a pane\'s sentence is read when shown, so Find a setting matches the words on screen', () => {
     expect(corePaneFilterEntry('devices-wifi').descriptions?.[0]).toBe(MAC[12])
     noteServerPlatform({ platform: 'linux', role: 'leader' })

@@ -124,3 +124,22 @@ describe('the web reads the same field names the server sends', () => {
     for (const k of ['role', 'placement', 'serverCapabilities']) expect(web).toMatch(new RegExp(`\\n\\s*${k}\\?:`))
   })
 })
+
+describe('the server machine\'s name (serverMachine), noted in the order the answers were asked for', () => {
+  it('an older answer arriving after a newer one leaves the newer name', async () => {
+    const { getServerMachine, noteServerPlatform } = await import('../../web/src/utils/host-display-label')
+    noteServerPlatform({ platform: 'darwin' })
+    let releaseOld!: (v: unknown) => void
+    mocks.apiGet.mockImplementationOnce(() => new Promise((r) => { releaseOld = r }))
+    mocks.apiGet.mockImplementationOnce(() => Promise.resolve({ ...facts, platform: 'darwin' }))
+    const old = fetchInstallDir()
+    // A change event re-asks while the first answer is on its way: the second answer (the switch back) names none.
+    _resetServerFactsForTest()
+    await fetchInstallDir()
+    expect(getServerMachine()).toBeNull()
+    releaseOld({ ...facts, platform: 'darwin', serverMachine: 'Alpha box' })
+    await old
+    expect(getServerMachine()).toBeNull()
+    expect(mocks.apiGet).toHaveBeenCalledTimes(2)
+  })
+})

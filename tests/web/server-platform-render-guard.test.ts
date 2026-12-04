@@ -235,7 +235,7 @@ function subscribes(graph: ModuleGraph, found: Found, id: string): boolean {
 }
 
 const key = (file: string, name: string) => `${stripExt(path.join(WEB, file))}#${name}`
-const WORDS = ['localHostWords', 'localHostLabel', 'getServerPlatform'].map((n) => key('utils/host-display-label.ts', n))
+const WORDS = ['localHostWords', 'localHostLabel', 'getServerPlatform', 'getServerMachine', 'mainMachineWords', 'serverMachineOr', 'serverWordsKey'].map((n) => key('utils/host-display-label.ts', n))
 const BASE_HOOK = key('hooks/useHostDisplayLabel.ts', 'useServerPlatform')
 
 describe('the words for the server\'s own machine follow the platform the server names', () => {
