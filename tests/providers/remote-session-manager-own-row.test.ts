@@ -1,19 +1,21 @@
 /**
- * What is pinned for a session recorded on the leading machine's own row (leader/switch/own-host-row.ts), as of this commit.
+ * What is pinned for a session on the leading machine's own row (leader/switch/own-host-row.ts), as of this commit.
  *
- * Its RemoteSessionManager is registered under the ROW's name (`host` is `cloud-box`, the output sentinel `remote://cloud-box/<sid>`,
- * `isRemote` true): the constructor takes the name the start gave. Its connection is this machine's own daemon, because
- * `ensureConnected` asks `link(<row>)` each time and link() answers the own row with `__local__` (tests/core/hosts/link-dial-gate.test.ts).
- * The pool, though, holds that connection under `__local__` only: a reader that asks the pool by the session's host name
- * (`getConnectedDaemonConnection('cloud-box')`) finds nothing. A new start addressed to the row therefore keeps the row's name on
- * its record; the switch itself moves the rows that exist at the switch to the local one (session-hosts.ts).
+ * A session never keeps the row's name. A start addressed to the row (task-launch-plan.ts, handleStart), a resume, a
+ * reinitialize and an attach of a record on it all run on this machine's own daemon: they pass no host, so their manager is
+ * `__local__`'s (tests/providers/start-own-row.test.ts, tests/core/sessions/launch-plan-own-row.test.ts). The reason is
+ * the pool: it holds this machine's daemon under `__local__` only, so a reader that asks it by the row's name
+ * (`getConnectedDaemonConnection('cloud-box')`) finds nothing, and about 86 readers ask by a session's host name.
+ *
+ * What stays true below the start paths: a manager someone does make for the row's name still asks `link(<row>)`, which
+ * answers the own row with `__local__` (tests/core/hosts/link-dial-gate.test.ts), so it reaches this machine's daemon.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { RemoteSessionManager } from '../../src/providers/remote-session-manager.js'
 import { getConnectedDaemonConnection, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
 
 describe('a session manager made for the own row', () => {
-  it('is registered under the row\'s name, and asks link() for the row, which answers with this machine\'s daemon', async () => {
+  it('a manager made for the row\'s name directly still asks link() for the row, which answers with this machine\'s daemon', async () => {
     const mgr = new RemoteSessionManager('sid-own-row', 'cloud-box', { hostname: 'cloud-box.invalid' })
     expect(mgr.host).toBe('cloud-box')
     expect(mgr.isRemote).toBe(true)

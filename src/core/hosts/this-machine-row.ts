@@ -49,6 +49,16 @@ export function asLocalIfOwn(config: OwnRowConfig, alias: string): string {
 }
 
 /**
+ * The host a session starts or resumes on, by `config`: none (this machine) when `host` is the leading machine's own row,
+ * else `host` as it was. A session never keeps the row's name: the daemon pool is keyed by host name, and this machine's
+ * daemon is pooled as `__local__` only, so a reader asking for the row's name would find no connection (2026-12-04).
+ */
+export function startHostOf(config: OwnRowConfig, host: string | null | undefined): string | undefined {
+  if (!host) return undefined
+  return ownHostRowsOf(config).includes(host) ? undefined : host
+}
+
+/**
  * A session record as the terminal and VS Code read it: a session recorded on the own row is a session of this machine, so its
  * host is dropped (as `__local__` reads) and nothing builds an ssh target for the row. Any other record comes back as it is.
  */

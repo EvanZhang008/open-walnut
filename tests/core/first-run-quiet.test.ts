@@ -84,7 +84,7 @@ describe('a feature the Demo turns off is no problem on its hosts', () => {
     expect(src('core/hosts/fleet.ts')).toMatch(/IS_EPHEMERAL && !e\.local \? \{ throwaway: true \}/)
     expect(src('core/hosts/remote-terminals-here.ts')).toMatch(/REMOTE_TERMINALS_HERE = !IS_DEMO/)
     // The Demo really opens no remote terminal: the rule above holds only while spawn refuses one.
-    expect(src('web/terminal/spawn.ts')).toMatch(/if \(IS_DEMO && \(!persistent \|\| record\.host && record\.host !== '__local__'\)\)/)
+    expect(src('web/terminal/spawn.ts')).toMatch(/if \(IS_DEMO && \(!persistent \|\| recorded\.host && recorded\.host !== '__local__'\)\)/)
   })
 })
 

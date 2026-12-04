@@ -490,4 +490,15 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
     expect(read('src/core/session-vscode-uri.ts')).toMatch(/!ownRowsOf\(config!\)\.includes\(recordedHost!\)/)
     expect(read('src/core/host-server/manager.ts')).toMatch(/deps\.ownRows\?\.\(\)[^\n]*includes\(hostKey\)\) return asThisComputer\(/)
   })
+
+  it('a session starts, resumes and attaches on this machine when its host is the own row: no ssh target is built for the row', () => {
+    // Every place that builds the target of a session's host asks startHostOf first (this-machine-row.ts), within the lines above it.
+    const lines = read('src/providers/claude-code-session.ts').split('\n')
+    const sites = lines.flatMap((l, i) => (/linkTarget\((execHost|data\.host)/.test(l) ? [i] : []))
+    expect(sites.length).toBeGreaterThanOrEqual(4)
+    for (const i of sites) {
+      expect(lines.slice(Math.max(0, i - 25), i + 1).join('\n'), `claude-code-session.ts:${i + 1}`).toMatch(/startHostOf\(/)
+    }
+    expect(read('src/core/sessions/task-launch-plan.ts')).toMatch(/if \(startHostOf\(config, host\) === undefined\) host = ''/)
+  })
 })

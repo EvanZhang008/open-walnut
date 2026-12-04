@@ -79,6 +79,7 @@ steps (`takeBackSwitchLeftovers`) already take back the one a switch left. The g
 `config.hosts` honest is `tests/core/hosts/link-ratchet.test.ts` (OWN_ROW_AWARE, WALKS_NO_DIAL); the rehearsal checks it
 after the switch and after the switch back (`checkOwnRowQuiet`, remote-rehearsal.ts).
 A session recorded on the row is read as a session of this machine for its terminal (`session-of.ts`, `resolveSpawnForSession`, the dtach probe: local dtach, the local socket, no ssh; `resolveTerminalRoute` refuses the row as a backstop) and for Open in VS Code (this machine's folder, a `vscode://file/` address).
+A session started on the row keeps no host name: the launch plan (`task-launch-plan.ts`), `handleStart` and the SDK start give it none, and a resume, a reinitialize and an attach of a record that names the row run it on this machine's daemon (`startHostOf`), because the daemon pool holds this machine's daemon under `__local__` only and a lookup by the row's name finds nothing. A record the switch itself moved (`session-hosts.ts`) already has no host; a record that still names the row is not rewritten (its host field belongs to its judge), it is only run here.
 Known gaps: only the row `here.host` names folds (another row of the same machine, `old-machine-rows.ts`, stays drawn);
 a window's first paint draws it once until the first answer; a joined (net) own row folds with no address part.
 

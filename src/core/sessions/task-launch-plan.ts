@@ -6,6 +6,7 @@ import { resolveModelSwitchValue, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODEL_
 import type { Task } from '../types.js';
 import type { SessionStartParams } from './task-start.js';
 import { isAcpEngine, normalizeEngine } from '../agents/engine-registry.js';
+import { startHostOf } from '../hosts/this-machine-row.js';
 import { workspaceStartPlace } from '../workspaces/launch.js';
 import { belongsToWorkspace, isLaunchReady } from '../workspaces/decisions.js';
 
@@ -83,15 +84,21 @@ export async function resolveTaskLaunchReadOnly(task: Task, params: SessionStart
     else pair = undefined;
   }
   const requestedHost = wsPlace ? wsPlace.host : params.host ?? (pair ? pair.host : (cwd ? recordHost : undefined) ?? metadata?.default_host);
-  const host = requestedHost === '__local__' || requestedHost === 'local' ? '' : requestedHost;
+  let host = requestedHost === '__local__' || requestedHost === 'local' ? '' : requestedHost;
+  // The folder defaults a project keeps for a host are read by the row's name; the start itself runs here.
+  const rowHost = host;
   if (host) {
     const { getConfig } = await import('../config-manager.js');
-    const entry = (await getConfig()).hosts?.[host];
+    const config = await getConfig();
+    const entry = config.hosts?.[host];
     if (!entry || entry.enabled === false) throw new QuickStartError(`Unknown host: ${host}`, 400);
+    // This machine's own host row is this machine (this-machine-row.ts): the plan names no host, so the session record never
+    // keeps the row's name (the daemon pool answers by `__local__` for this machine).
+    if (startHostOf(config, host) === undefined) host = '';
   }
   // A host the caller handed on without a folder counts as named: only a default on it applies.
   const onHost = named || (!!pair && !pair.cwd);
-  cwd ||= pair?.cwd || (onHost ? defaultCwdOnHost(metadata, host) : metadata?.default_cwd);
+  cwd ||= pair?.cwd || (onHost ? defaultCwdOnHost(metadata, rowHost) : metadata?.default_cwd);
   let createTaskDir = false;
   // A VP or lead runs in its own task directory, whatever the task or its project recorded,
   // unless a person named the folder for this start (org-own-folder.ts). A workspace (the

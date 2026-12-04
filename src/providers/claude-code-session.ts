@@ -156,6 +156,7 @@ import { lineBeingRead, lineInSaidWindow, openSaidWindow, readingLine, saidLineO
 // local images via daemon and rewrites paths inside start() and writeMessage().
 import type { SshTarget } from './session-io.js'
 import { linkTarget } from '../core/hosts/link.js'
+import { startHostOf } from '../core/hosts/this-machine-row.js'
 import { createSessionManager, getRegisteredSessionManager, registerSessionManager, unregisterSessionManager } from './session-manager.js'
 import type { SessionManager } from './session-manager.js'
 import type { DaemonTaskState } from './daemon-connection.js'
@@ -4482,12 +4483,14 @@ export class ClaudeCodeSession {
     // different directory after server restart (e.g. if WALNUT_HOME changed).
     if (record.claudeSessionId) {
       let sshTarget: SshTarget | undefined
-      const execHost = execHostOf(record)
+      let execHost = execHostOf(record)
       if (execHost) {
         try {
           const { getConfig } = await sessionPort().config.loadConfigManager()
           const config = await getConfig()
-          if (config.hosts?.[execHost]) sshTarget = linkTarget(execHost, config)
+          // A record on this machine's own host row attaches through this machine's daemon (this-machine-row.ts startHostOf).
+          if (startHostOf(config, execHost) === undefined) execHost = undefined
+          else if (config.hosts?.[execHost]) sshTarget = linkTarget(execHost, config)
         } catch {
           log.session.warn('failed to resolve host config for attach', {
             sessionId: record.claudeSessionId,
@@ -15364,6 +15367,11 @@ export class SessionRunner {
     // (10s), and the first local start after it threw 'Local daemon not
     // running', losing the session. Join or restart the daemon spawn first, as
     // processNext does for a queued message.
+    // A start addressed to this machine's own host row is a local start (this-machine-row.ts startHostOf).
+    if (data.host && data.host !== '__local__') {
+      const { getConfig } = await sessionPort().config.loadConfigManager()
+      if (startHostOf(await getConfig(), data.host) === undefined) data.host = ''
+    }
     if (!CLOUD_MODE && !this._testDaemonUrl && (!data.host || data.host === '__local__')) {
       try {
         const { ensureLocalDaemon } = await import('./session-manager.js')
@@ -15610,6 +15618,10 @@ export class SessionRunner {
       log.session.info('spawn takes a launch default', { taskId, project, from: spawnDefaults.from, model: resolvedModel ?? null, effort: resolvedEffort ?? null })
     }
 
+    // A start addressed to this machine's own host row runs here, as a start with no host: the session never keeps the row's name
+    // (this-machine-row.ts startHostOf), and this machine's daemon is up as for any local start.
+    if (data.host && startHostOf(config, data.host) === undefined) data.host = ''
+
     // Resolve SSH host config if specified
     let sshTarget: SshTarget | undefined
     if (data.host) {
@@ -15830,6 +15842,11 @@ export class SessionRunner {
     let systemPrompt: string | undefined
     if (data.appendSystemPrompt) {
       systemPrompt = data.appendSystemPrompt
+    }
+    // The own host row is this machine (this-machine-row.ts startHostOf): the session carries no host.
+    if (data.host) {
+      const { getConfig } = await sessionPort().config.loadConfigManager()
+      if (startHostOf(await getConfig(), data.host) === undefined) data.host = ''
     }
     try {
       const { buildSessionContext } = await sessionPort().launch.loadSessionContext()
@@ -17200,7 +17217,8 @@ export class SessionRunner {
     // An unresolvable host must FAIL, not fall through — sshTarget=undefined would
     // route the send to the LOCAL daemon and silently resume a remote session here.
     let sshTarget: SshTarget | undefined
-    const execHost = execHostOf(record)
+    // A record on this machine's own host row respawns here (this-machine-row.ts startHostOf).
+    const execHost = startHostOf(cfg, execHostOf(record))
     if (execHost) {
       const hostDef = cfg.hosts?.[execHost]
       if (!hostDef) throw new Error(`reinitialize: host "${execHost}" not found in config.hosts`)
@@ -17300,7 +17318,7 @@ export class SessionRunner {
     // Empty message ⇒ daemon spawns idle: init event + SessionStart hook fire,
     // no user turn runs. onSpawnSettled reports spawn success/failure only.
     await new Promise<void>((resolve, reject) => {
-      target.send('', record.cwd ?? undefined, sessionId, resumeMode, model, resumePrompt, execHostOf(record), sshTarget, undefined, cfg.session?.permission_prompt, undefined, cfg.session?.stream_partial_messages, effort,
+      target.send('', record.cwd ?? undefined, sessionId, resumeMode, model, resumePrompt, startHostOf(cfg, execHostOf(record)), sshTarget, undefined, cfg.session?.permission_prompt, undefined, cfg.session?.stream_partial_messages, effort,
         (ok, err) => {
           if (ok) {
             // No turn runs here, so the record says idle: Running would promise a
@@ -18371,7 +18389,8 @@ export class SessionRunner {
 
           // Resolve SSH target if session has a stored host
           let sshTarget: SshTarget | undefined
-          const execHost = execHostOf(record)
+          // A record on this machine's own host row resumes here (this-machine-row.ts startHostOf).
+          const execHost = startHostOf(resumeConfig, execHostOf(record))
           if (execHost) {
             try {
               if (resumeConfig.hosts?.[execHost]) sshTarget = linkTarget(execHost, resumeConfig)
