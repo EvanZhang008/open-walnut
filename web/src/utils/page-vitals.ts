@@ -8,7 +8,10 @@
  * stayed flat. Nothing in a test browser shows what grows in that window, so the page says it.
  *
  * Cheap reads only (a few DOM counts, the running animations, image and canvas sizes, the
- * scroll heights of the chat columns), one line every SAMPLE_MS, hidden or not.
+ * scroll heights of the chat columns), one line every SAMPLE_MS, hidden or not, and one more
+ * RETURN_SAMPLE_MS after the page shows again from a long hidden stretch: the person's return is
+ * when a page catches up (2026-12-04 18:45 UTC: back after 12 hidden hours, the Mac app's page went
+ * from 1.7 to 2.5 GB in a minute and the watchdog reloaded it, with no sample of what it showed).
  */
 import { log } from './log';
 import { collectLayerCandidates } from './page-layer-candidates';
@@ -16,6 +19,10 @@ import { installCanvasCensus, readCanvasCensus } from './canvas-census';
 import { installFrameCensus, readFrameCensus } from './frame-census';
 
 const SAMPLE_MS = 5 * 60_000;
+/** A hidden stretch at least this long counts as being away. */
+export const AWAY_MS = 10 * 60_000;
+/** How long after the return its own sample is read: within the minute the page catches up. */
+export const RETURN_SAMPLE_MS = 60_000;
 
 type Probe = () => number;
 const probes = new Map<string, Probe>();
@@ -90,6 +97,27 @@ export function readPageVitals(doc: Document = document, win: Window = window): 
   return out;
 }
 
+/**
+ * Calls `sample` RETURN_SAMPLE_MS after the page shows again from a hidden stretch of AWAY_MS or
+ * more (once per return; a page hidden again meanwhile skips it). Returns the listener's remover.
+ */
+export function sampleOnReturn(sample: () => void, doc: Document = document, now: () => number = Date.now): () => void {
+  let hiddenAt = doc.visibilityState === 'visible' ? null : now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onChange = () => {
+    if (doc.visibilityState !== 'visible') {
+      hiddenAt ??= now();
+      if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+      return;
+    }
+    const away = hiddenAt !== null && now() - hiddenAt >= AWAY_MS;
+    hiddenAt = null;
+    if (away && timer === undefined) timer = setTimeout(() => { timer = undefined; sample(); }, RETURN_SAMPLE_MS);
+  };
+  doc.addEventListener('visibilitychange', onChange);
+  return () => { doc.removeEventListener('visibilitychange', onChange); if (timer !== undefined) clearTimeout(timer); };
+}
+
 let started = false;
 
 /** Start the periodic sample (idempotent). */
@@ -110,4 +138,5 @@ export function initPageVitals(): void {
     log.info('page-vitals', 'sample', { ...vitals, ...layers } as unknown as Record<string, unknown>);
   };
   setInterval(() => { void sample(); }, SAMPLE_MS);
+  sampleOnReturn(() => { void sample(); });
 }

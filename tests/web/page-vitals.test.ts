@@ -138,3 +138,44 @@ describe('frame census: who asked', () => {
       .toBe('j@https://x/assets/vendor-XyZ.js:9:876')
   })
 })
+
+describe('a sample on the return from a long hidden stretch', () => {
+  it('samples once a minute after the page shows again from 10 hidden minutes, never after a short hide', async () => {
+    const { vi } = await import('vitest')
+    const { sampleOnReturn, AWAY_MS, RETURN_SAMPLE_MS } = await import('../../web/src/utils/page-vitals')
+    vi.useFakeTimers()
+    try {
+      let state: DocumentVisibilityState = 'visible'
+      let clock = 0
+      const listeners: Array<() => void> = []
+      const doc = {
+        get visibilityState() { return state },
+        addEventListener: (_: string, fn: () => void) => { listeners.push(fn) },
+        removeEventListener: () => {},
+      } as unknown as Document
+      const set = (s: DocumentVisibilityState) => { state = s; for (const fn of listeners) fn() }
+      const sample = vi.fn()
+      const off = sampleOnReturn(sample, doc, () => clock)
+
+      // Hidden for a minute, shown again: not a return.
+      set('hidden'); clock += 60_000; set('visible')
+      vi.advanceTimersByTime(RETURN_SAMPLE_MS * 2)
+      expect(sample).not.toHaveBeenCalled()
+
+      // Hidden for the away stretch: one sample a minute after it shows.
+      set('hidden'); clock += AWAY_MS; set('visible')
+      vi.advanceTimersByTime(RETURN_SAMPLE_MS - 1)
+      expect(sample).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(sample).toHaveBeenCalledTimes(1)
+
+      // Hidden again before the minute is up: the return sample is dropped.
+      set('hidden'); clock += AWAY_MS; set('visible'); set('hidden')
+      vi.advanceTimersByTime(RETURN_SAMPLE_MS * 2)
+      expect(sample).toHaveBeenCalledTimes(1)
+      off()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
