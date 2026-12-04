@@ -73,8 +73,20 @@ let hostDaemon: { proc: ChildProcess; dir: string; port: number } | null = null
 const hostDirs = { home: '', daemon: '', streams: '', cwd: '' }
 let guardDir = ''
 let leadId = ''
-/** The Mac's link to the host: `up` false fails its redial, as a dead ssh does. */
-const link = { up: true }
+/** The Mac's link to the host: `up` false holds its redial until it is set again, as a dead ssh does. */
+const link = { up: true, back: null as null | (() => void), whenUp: Promise.resolve() }
+function setLink(up: boolean): void {
+  link.up = up
+  if (up) { link.back?.(); link.back = null; link.whenUp = Promise.resolve() }
+  else link.whenUp = new Promise((r) => { link.back = r })
+}
+/**
+ * The host daemon's beat (WALNUT_TRUSTED_CLIENT_BEAT_MS) and the Mac's ping, short here: the host
+ * calls the Mac quiet three beats after its last frame (daemon-standalone.ts TRUSTED_CLIENT_QUIET_MS),
+ * so the direct case waits seconds for that, not the 45 s of the defaults.
+ */
+const HOST_BEAT_MS = 2_000
+const MAC_PING_MS = 1_000
 let severedAt = 0
 /** The Garden lead's session, on the host. */
 const SID = crypto.randomUUID()
@@ -166,6 +178,7 @@ async function startHostDaemon(): Promise<{ proc: ChildProcess; dir: string; por
     WALNUT_SPAWN_JOURNAL: path.join(hostDirs.daemon, 'spawn-journal.jsonl'),
     MOCK_CLAUDE_TRANSCRIPT_DIR: path.join(hostDirs.home, '.claude', 'projects'),
     MOCK_CLAUDE_QUEUE_MIDTURN: '1',
+    WALNUT_TRUSTED_CLIENT_BEAT_MS: String(HOST_BEAT_MS),
   }
   const proc = spawn(BUN!, [path.join(REPO_ROOT, 'src/providers/daemon-standalone.ts'), '--start'], { env, stdio: ['ignore', 'ignore', 'pipe'], cwd: REPO_ROOT })
   let err = ''
@@ -218,12 +231,16 @@ async function bridgeHosts(): Promise<string[]> {
 /** The Mac's link to the host, through the proxy (a direct WebSocket standing in for ssh). */
 async function connectLink(): Promise<void> {
   const { DaemonConnection, setPooledConnectionForTest } = await import('../../src/providers/daemon-connection.js')
+  // Pinged faster than the host's beat, so the host hears the live Mac in every beat.
+  ;(DaemonConnection as unknown as { PING_INTERVAL_MS: number }).PING_INTERVAL_MS = MAC_PING_MS
   const conn = new DaemonConnection(HOST, { hostname: `${HOST}.invalid` })
   const url = `ws://127.0.0.1:${proxy.port}`
   type Internals = { reconnect: () => Promise<void>; connectWebSocket: (u: string) => Promise<void>; verifyCapabilities: () => Promise<boolean>; setConnected: (v: boolean) => void; startPing: () => void }
   const internals = conn as unknown as Internals
   internals.reconnect = async () => {
-    if (!link.up) { await sleep(2_000); throw new Error(`the link to ${HOST} is down`) }
+    // A redial while the link is down hangs until it is back, as a dial into a dead tunnel does, then
+    // fails: the connection's own retry dials again (one socket, never one per hung redial).
+    if (!link.up) { await link.whenUp; throw new Error(`the link to ${HOST} was down`) }
     await internals.connectWebSocket(url)
     await internals.verifyCapabilities()
     internals.setConnected(true)
@@ -304,8 +321,8 @@ afterAll(async () => {
   await proxy?.close()
   if (hostDaemon && hostDaemon.proc.exitCode === null) {
     hostDaemon.proc.kill('SIGTERM')
-    await Promise.race([new Promise((r) => hostDaemon!.proc.once('exit', r)), sleep(5_000)])
-    if (hostDaemon.proc.exitCode === null) hostDaemon.proc.kill('SIGKILL')
+    await waitFor(() => hostDaemon!.proc.exitCode !== null || hostDaemon!.proc.signalCode !== null, 5_000, 'the host daemon to exit').catch(() => {})
+    if (hostDaemon.proc.exitCode === null && hostDaemon.proc.signalCode === null) hostDaemon.proc.kill('SIGKILL')
   }
   for (const f of fs.existsSync(hostDirs.streams) ? fs.readdirSync(hostDirs.streams) : []) {
     if (!f.endsWith('.pgid')) continue
@@ -351,9 +368,11 @@ describe.skipIf(!BUN)('a phone Follow up through the companion lands in its thre
 
   it('the phone\'s resend of a Follow up already filed is one message and one turn', async () => {
     const mulch = (await threads()).find((t) => t.messages.some((m) => m.text === 'snapshot-clean-turn:fu-held'))!
+    // Its outcome is known (delivered), so the resend is answered from it and sent nowhere (cloud-session-send.ts).
+    expect((await phone(`/sessions/${SID}/messages/qm-mobile-futhrd00002`)).json?.state).toBe('delivered')
     const again = await followUp('fu-held', 'qm-mobile-futhrd00002', mulch.id)
     expect(again.status, again.body).toBe(202)
-    await sleep(3_000)
+    expect(again.json?.queued, 'answered from its outcome, not held to send').toBeUndefined()
     await expectFiledIn(mulch.id, 'fu-held')
     expect(answers('fu-held'), 'exactly once').toBe(1)
   }, 120_000)
@@ -364,13 +383,13 @@ describe.skipIf(!BUN)('a phone Follow up through the companion lands in its thre
     const { getQueue } = await import('../../src/core/session-message-queue.js')
     await waitFor(async () => (await getQueue(SID)).length === 0, 60_000, 'the Mac\'s queue empty')
     proxy.setMode('severed')
-    link.up = false
+    setLink(false)
     severedAt = Date.now()
     const { isDaemonConnected } = await import('../../src/providers/daemon-connection.js')
     await waitFor(() => !isDaemonConnected(HOST), 120_000, 'the Mac to notice the dead link')
-    // The host must have given up on the Mac's dead socket, or the relay waits on it (the rig's own wait).
-    const wait = 50_000 - (Date.now() - severedAt)
-    if (wait > 0) await sleep(wait)
+    // The host gives up on the Mac's dead socket three beats after its last frame (the rig's own wait:
+    // the daemon shows no state for it). With the beat set short above, seconds.
+    await waitFor(() => Date.now() - severedAt > 3 * HOST_BEAT_MS + MAC_PING_MS + 500, 30_000, 'the host to call the Mac quiet')
     const before = (await threads()).length
     const sent = await followUp('fu-direct', 'qm-mobile-futhrd00003', roses.id)
     expect(sent.status, sent.body).toBe(202)
@@ -387,11 +406,15 @@ describe.skipIf(!BUN)('a phone Follow up through the companion lands in its thre
   }, 300_000)
 
   it('the link comes back: nothing delivered directly arrives again, and each is filed once', async () => {
-    link.up = true
     proxy.setMode('pass')
+    setLink(true)
     const { isDaemonConnected } = await import('../../src/providers/daemon-connection.js')
     await waitFor(() => isDaemonConnected(HOST), 120_000, 'the Mac back on the host')
-    await sleep(5_000)
+    // What the reconnect would replay has run: the host's journal handed over, the Mac's queue for the session empty.
+    const { waitForOfflineHandovers } = await import('../../src/core/offline-handover.js')
+    await waitForOfflineHandovers()
+    const { getQueue } = await import('../../src/core/session-message-queue.js')
+    await waitFor(async () => (await getQueue(SID)).length === 0, 60_000, 'the Mac\'s queue empty')
     expect(answers('fu-direct'), 'exactly once').toBe(1)
     expect(answers('fu-direct-plain'), 'exactly once').toBe(1)
     const list = await threads()

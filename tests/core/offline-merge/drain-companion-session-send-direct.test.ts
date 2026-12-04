@@ -146,7 +146,6 @@ afterAll(async () => {
 
 beforeEach(() => { delivered.sends.length = 0 })
 
-const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms))
 const directRecords = () => companion.journal.companionJournalRecords().filter((r) => r.kind === 'session-send-direct')
 const leadThreads = async () => (await mac.threads.readThreads(leadId)).threads
 
@@ -177,7 +176,6 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     infos.mockRestore()
 
     const result = await mac.drain.drainCompanionJournalNow()
-    await settle()
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
     expect(directRecords(), 'the record leaves once the Mac took it').toEqual([])
     const list = await leadThreads()
@@ -230,7 +228,6 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     const text = `Fix the gate latch\n\n${mac.voice.voiceReplyBlock()}`
     await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000002', text, madeAt, how: 'host', person: true })
     await mac.drain.drainCompanionJournalNow()
-    await settle()
     const list = await leadThreads()
     expect(list).toHaveLength(before + 1)
     const made = list.find((x) => x.messages.some((m) => m.text === 'Fix the gate latch'))!
@@ -258,7 +255,6 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     for (let round = 0; round < 2; round++) {
       mac.handover._resetOfflineHandoverForTesting()
       await mac.handover.runOfflineHandover(conn as never)
-      await settle()
     }
     expect(acked).toEqual([1])
     const t = (await leadThreads()).find((x) => x.id === latch.id)!
@@ -270,7 +266,6 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     const rec = { sessionId: WORKER_SID, messageId: 'qm-mobile-sd0000000006', text: 'use the clay pots', madeAt, how: 'direct' as const, person: true }
     await companion.sent.noteSentWithoutLeader(rec)
     await mac.drain.drainCompanionJournalNow()
-    await settle()
     // The same send journaled and drained again (a second record of one message id): one ask.
     await companion.sent.noteSentWithoutLeader(rec)
     const again = await mac.drain.drainCompanionJournalNow()
