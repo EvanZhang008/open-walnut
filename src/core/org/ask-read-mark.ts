@@ -82,41 +82,38 @@ export function owedNow(mark: AskReadMark | null | undefined, sig: string, now: 
   return null;
 }
 
-/**
- * A v1 answer with no card-read mark on its letters (`askRead`, org/ask-read-mark.ts: Walnut's own
- * bookkeeping, with the model's words for what a card leaves out): `letter`, and each of `letters`.
- * Anything else passes as it is. Pure.
- */
-export function withoutLetterBookkeeping<T>(payload: T): T {
-  const strip = (l: unknown): unknown => {
-    if (!l || typeof l !== 'object' || !('askRead' in l)) return l;
-    const { askRead: _mark, ...rest } = l as Record<string, unknown>;
-    return rest;
-  };
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
-  const p = payload as Record<string, unknown>;
-  const letter = 'letter' in p ? strip(p.letter) : undefined;
-  const letters = Array.isArray(p.letters) ? p.letters.map(strip) : undefined;
-  if (letter === p.letter && (!letters || letters.every((l, i) => l === (p.letters as unknown[])[i]))) return payload;
-  return { ...p, ...('letter' in p ? { letter } : {}), ...(letters ? { letters } : {}) } as T;
+/** `obj` without the key at the end of `path` (copied along the path), or `obj` itself when it has none there. Pure. */
+function withoutAt(obj: unknown, path: readonly string[]): unknown {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !path.length || !Object.hasOwn(obj, path[0]!)) return obj;
+  const copy: Record<string, unknown> = { ...(obj as Record<string, unknown>) };
+  const [key, ...rest] = path as [string, ...string[]];
+  if (!rest.length) { delete copy[key]; return copy; }
+  const inner = withoutAt(copy[key], rest);
+  if (inner === copy[key]) return obj;
+  copy[key] = inner;
+  return copy;
 }
 
-/**
- * A v1 answer with no card-read mark on its tasks' asks (`status_report.ask_read`, org/ask-read-mark.ts:
- * Walnut's own bookkeeping): the answer itself when it is a task, `task`, and each of `tasks`.
- * Anything else passes as it is. Pure.
- */
-export function withoutReportBookkeeping<T>(payload: T): T {
-  const strip = (t: unknown): unknown => {
-    const r = t && typeof t === 'object' ? (t as { status_report?: unknown }).status_report : undefined;
-    if (!r || typeof r !== 'object' || !('ask_read' in r)) return t;
-    const { ask_read: _mark, ...report } = r as Record<string, unknown>;
-    return { ...(t as object), status_report: report };
-  };
+/** `payload` with `strip` applied to its own `one` key and to each item of its `many` key. Pure. */
+function withEach(payload: unknown, one: string, many: string, strip: (v: unknown) => unknown): unknown {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
-  const p = strip(payload) as Record<string, unknown>;
-  const task = 'task' in p ? strip(p.task) : undefined;
-  const tasks = Array.isArray(p.tasks) ? p.tasks.map(strip) : undefined;
-  if (p === payload && task === p.task && (!tasks || tasks.every((t, i) => t === (p.tasks as unknown[])[i]))) return payload;
-  return { ...p, ...('task' in p ? { task } : {}), ...(tasks ? { tasks } : {}) } as T;
+  const p = payload as Record<string, unknown>;
+  const single = Object.hasOwn(p, one) ? strip(p[one]) : p[one];
+  const list = Array.isArray(p[many]) ? (p[many] as unknown[]).map(strip) : undefined;
+  if (single === p[one] && (!list || list.every((v, i) => v === (p[many] as unknown[])[i]))) return payload;
+  const copy: Record<string, unknown> = { ...p };
+  if (single !== p[one]) copy[one] = single;
+  if (list) copy[many] = list;
+  return copy;
+}
+
+/** A v1 answer with no card-read mark (`askRead`: Walnut's own bookkeeping, with the model's words) on its `letter` or any of its `letters`. Pure. */
+export function withoutLetterBookkeeping<T>(payload: T): T {
+  return withEach(payload, 'letter', 'letters', (l) => withoutAt(l, ['askRead'])) as T;
+}
+
+/** A v1 answer with no card-read mark (`status_report.ask_read`) on its tasks' asks: the answer itself when it is a task, its `task`, each of its `tasks`. Pure. */
+export function withoutReportBookkeeping<T>(payload: T): T {
+  const strip = (t: unknown): unknown => withoutAt(t, ['status_report', 'ask_read']);
+  return withEach(strip(payload), 'task', 'tasks', strip) as T;
 }
