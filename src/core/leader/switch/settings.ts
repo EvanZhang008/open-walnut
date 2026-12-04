@@ -45,6 +45,7 @@ import { checkTiming } from '../permit/rules.js'
 import { experimentalEnabled, type ExperimentalFlags } from '../../experimental.js'
 import { log } from '../../../logging/index.js'
 import { relayUrlOf } from './witness-wire.js'
+import { isHostKey } from './machine-rows.js'
 
 /** A witness whose record is a directory on this computer (one-computer rehearsals and tests). */
 export interface LocalWitnessPlace { id: string; dir: string }
@@ -272,7 +273,7 @@ export function parseSwitchSettings(raw: unknown): { settings: LeaderSwitchSetti
       }
       doors = (x.doors as string[]).map((d) => d.replace(/\/+$/, ''))
     }
-    if (x.host_key !== undefined && !(typeof x.host_key === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(x.host_key))) {
+    if (x.host_key !== undefined && !isHostKey(x.host_key)) {
       return { settings: null, problem: `leader_switch.machines: ${x.id}'s host_key must be a host name (letters, digits, . _ -)` }
     }
     const hostKey = typeof x.host_key === 'string' ? x.host_key : undefined

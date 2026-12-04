@@ -14,22 +14,25 @@
  */
 import { experimentalEnabled, type ExperimentalFlags } from '../../experimental.js'
 import { permitHolderId } from '../../machine-id.js'
-import { parseSwitchSettings, type LeaderSwitchSettings } from './settings.js'
+import { machineRowsOf, type MachineRow } from './machine-rows.js'
+
+/** What the rule reads of the switch's settings: the machines' ids and host_keys (a full LeaderSwitchSettings is one). */
+export interface MachineRows { machines: readonly MachineRow[] }
 
 /** Every key of `hosts` that names `machine`: its host_key first, then its id. */
-export function ownHostRows(settings: LeaderSwitchSettings | null, machine: string | null, hosts: Record<string, unknown> | undefined): string[] {
+export function ownHostRows(settings: MachineRows | null, machine: string | null, hosts: Record<string, unknown> | undefined): string[] {
   const m = machine ? settings?.machines.find((x) => x.id === machine) : undefined
   if (!m) return []
   return [...new Set([m.hostKey, m.id])].filter((h): h is string => !!h && !!hosts?.[h])
 }
 
 /** This machine's own host row, the one the page folds and the guard keeps: its host_key's, else its id's; or null. */
-export function ownHostRow(settings: LeaderSwitchSettings | null, machine: string | null, hosts: Record<string, unknown> | undefined): string | null {
+export function ownHostRow(settings: MachineRows | null, machine: string | null, hosts: Record<string, unknown> | undefined): string | null {
   return ownHostRows(settings, machine, hosts)[0] ?? null
 }
 
 /** A host row's machine: a machine whose id or host_key is that alias (the beginRefusal rule, final-stop.ts). */
-export function machineOfHost(settings: LeaderSwitchSettings | null, alias: string): string | undefined {
+export function machineOfHost(settings: MachineRows | null, alias: string): string | undefined {
   return settings?.machines.find((m) => m.id === alias || m.hostKey === alias)?.id
 }
 
@@ -40,7 +43,8 @@ export interface OwnRowConfig { experimental?: unknown; leader_switch?: unknown;
 export function ownHostRowsOf(config: OwnRowConfig, o: { machine?: string | null; withFlagOff?: boolean } = {}): string[] {
   if (!o.withFlagOff && !experimentalEnabled(config.experimental as ExperimentalFlags | undefined, 'switchable_leader')) return []
   const machine = o.machine === undefined ? permitHolderId() : o.machine
-  return ownHostRows(parseSwitchSettings(config.leader_switch).settings, machine, config.hosts ?? undefined)
+  // The machines alone (machine-rows.ts), not the whole section: one wrong witness must not hide this machine's own row.
+  return ownHostRows({ machines: machineRowsOf(config.leader_switch) }, machine, config.hosts ?? undefined)
 }
 
 /** Whether host row `alias` is this machine (ownHostRowsOf): not a remote host to dial. */

@@ -17,6 +17,14 @@ describe('the switchable leader with the experiment off', () => {
     expect(staticImports(read('src/core/leader/switch/replica-doors.ts'))).toEqual([])
   })
 
+  it('own-host-row.ts, which about 35 files import to ask which host row is this machine, loads nothing of the permit', () => {
+    // Its static imports are the experiment flags, the machine id and the machine list's own leaf, which imports nothing:
+    // not settings.ts (which loads the permit rules, ops and the witness wire), so a server with the experiment off loads none of it.
+    expect(staticImports(read('src/core/leader/switch/own-host-row.ts'))).toEqual(['../../experimental.js', '../../machine-id.js', './machine-rows.js'])
+    expect(staticImports(read('src/core/leader/switch/machine-rows.ts'))).toEqual([])
+    expect(staticImports(read('src/core/experimental.ts'))).toEqual([])
+  })
+
   it('boot.ts imports nothing at load: the settings, the machine id and the runtime come behind the checks', () => {
     expect(staticImports(read('src/core/leader/switch/boot.ts'))).toEqual([])
   })
@@ -29,12 +37,7 @@ describe('the switchable leader with the experiment off', () => {
         if (e.isDirectory()) { walk(rel); continue }
         if (!/\.tsx?$/.test(e.name) || rel.startsWith(path.join('src', 'core', 'leader'))) continue
         for (const spec of staticImports(read(rel))) {
-          // own-host-row.js is the one rule for which host row is this machine (a leader switch leaves the new leader's own
-          // row in its config), asked in place by every part that dials hosts, most of them synchronously: it holds no
-          // permit and reads nothing with the experiment off (its first line answers no row). It loads settings.js, pure
-          // parsing of a config section.
-          if (/leader\/switch\/own-host-row\.js$/.test(spec)) continue
-          if (/leader\/switch\/(?!doors\.js)/.test(spec) || /leader\/permit\//.test(spec)) offenders.push(`${rel}: ${spec}`)
+          if (/leader\/switch\/(?!doors\.js|own-host-row\.js)/.test(spec) || /leader\/permit\//.test(spec)) offenders.push(`${rel}: ${spec}`)
         }
       }
     }
