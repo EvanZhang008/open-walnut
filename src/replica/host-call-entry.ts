@@ -142,6 +142,8 @@ export function createHostCallEntry(deps: HostCallEntryDeps): HostCallEntry {
       } catch (err) {
         if (wasNotSent(err)) return unavailable(res, 503, 'no_daemon_link', 'the line never reached this host\'s daemon; use the daemon socket')
         deps.log('warn', 'host call entry: no answer from the daemon', { op: parsed.request.op, error: (err as Error).message })
+        // No readOnly here or below: the daemon's answer is what was lost, so no server named the op.
+        // Its client asks op_result (providers/lost-call-follow.ts).
         return send(res, 200, { ok: false, error: { code: 'hub_timeout', message: 'this host\'s daemon did not answer in time; the call may have run, read it before trying again' } })
       }
       if (reply.ok === true && reply.response && typeof reply.response === 'object') return send(res, 200, reply.response)

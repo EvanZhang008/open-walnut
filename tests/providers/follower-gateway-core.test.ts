@@ -138,6 +138,12 @@ describe('follower gateway', () => {
     expect(g.responseOf({})).toEqual({ ok: false, error: { code: 'internal', message: 'gateway request failed' } })
   })
 
+  it('a lost read this host\'s server names readOnly keeps the word, and only the literal true counts', () => {
+    const { g } = setup()
+    expect(g.responseOf({ error: 'lost', errorCode: 'hub_timeout', readOnly: true })).toEqual({ ok: false, error: { code: 'hub_timeout', message: 'lost', readOnly: true } })
+    expect(g.responseOf({ error: 'lost', errorCode: 'hub_timeout', readOnly: 'yes' })).toEqual({ ok: false, error: { code: 'hub_timeout', message: 'lost' } })
+  })
+
   it('one rule for "away": a follower that may not write yet takes no call, and a session\'s goes its own way', () => {
     const s = setup()
     s.state.mayWrite = false

@@ -16,11 +16,17 @@
  * A write is answered as it was: the next server would run it a second time. A server too old
  * to say server_restarting (it said host_offline) is answered as before.
  *
+ * A core read whose answer was lost outright (a timeout, not a restart) goes again once under its id
+ * too, by the rule every client follows (resendLostRead, providers/lost-call-follow.ts).
+ *
  * Client processes only (the CLI, the MCP servers): inside a server an op's self-call must pass
  * the answer on, so the daemon that relayed it can hold it for the next server.
  */
 import { executeOp, type ExecuteOpOptions, type OpOutcome } from './executor.js'
-import { getOp, type WalnutOp } from './registry.js'
+import { getOp, getOpOwner, type WalnutOp } from './registry.js'
+import { callStarted, recoverLostCall } from '../providers/lost-call-follow.js'
+import type { AwakeMark } from '../lib/awake-deadline.js'
+import { argsWithWaitLeft, defaultWaitMs } from './wait-args.js'
 import { waitThroughRestart } from '../lib/wait-through-restart.js'
 
 /** The error code a stopping server answers a call it cut short with. */
@@ -47,39 +53,7 @@ function notBackYet(r: OpOutcome): boolean {
   return !r.ok && (restartingAnswer(r) || r.unreachable === true || (r.lost === true && r.result === undefined))
 }
 
-/**
- * How long a read waits when its call names no wait_ms, where the op's schema gives no default
- * (the server's own): a resend waits only what is left of it (argsWithWaitLeft). Every readonly
- * op that waits names its default here or in its schema (tests/ops/restart-ride.test.ts).
- */
-const SERVER_DEFAULT_WAIT_MS: Record<string, (args: Record<string, unknown>) => number> = {
-  // core/hosts/host-exec-jobs.ts readOn: no wait without wait_for, HOST_WAIT_MAX_MS with it.
-  host_exec_read: (args) => args.wait_for !== undefined ? 60_000 : 0,
-  // core/hosts/host-copy.ts copyResult: HOLD_MAX_MS.
-  host_copy_result: () => 60_000,
-  // core/hosts/host-mcp.ts hostMcpResult: no wait.
-  host_mcp_result: () => 0,
-}
-
-/** The wait a call of `op` gets when it names none: the server's default, else its schema's, else unknown. */
-export function defaultWaitMs(op: Pick<WalnutOp, 'name' | 'input'> | undefined, args: Record<string, unknown>): number | undefined {
-  if (!op) return undefined
-  const own = SERVER_DEFAULT_WAIT_MS[op.name]
-  if (own) return own(args)
-  const parsed = op.input.wait_ms?.safeParse(undefined)
-  return parsed?.success && typeof parsed.data === 'number' ? parsed.data : undefined
-}
-
-/**
- * The call's wait less the time it already waited (never below 0): its own wait_ms, or with none
- * the wait it gets by default (`defaultMs`), so a resend never waits a whole default again.
- */
-export function argsWithWaitLeft(args: Record<string, unknown>, spentMs: number, defaultMs?: number): Record<string, unknown> {
-  const given = args.wait_ms
-  const wait = typeof given === 'number' && Number.isFinite(given) ? given : given === undefined ? defaultMs : undefined
-  if (wait === undefined || (given === undefined && wait <= 0)) return args
-  return { ...args, wait_ms: Math.max(0, Math.round(wait - Math.max(0, spentMs))) }
-}
+export { argsWithWaitLeft, defaultWaitMs } from './wait-args.js'
 
 export interface RestartRideDeps {
   execute?: typeof executeOp
@@ -90,6 +64,36 @@ export interface RestartRideDeps {
   rideMs?: number
   /** This process's environment: a trigger check's call (WALNUT_CHECK_TOKEN) never rides. */
   env?: NodeJS.ProcessEnv
+  /** The caller named the call's id itself (`_call_id`, a re-run): a lost read is never sent again. */
+  rerun?: boolean
+  /** How long this process's caller waits for the call in all: a lost read goes again only inside it. */
+  lostWaitMs?: number
+}
+
+/** A process that names no wait of its own gives a lost read the `walnut` CLI's (gateway-request.ts cliWaitMs). */
+export const LOST_READ_WAIT_MS = 90_000
+
+/**
+ * A core read whose answer was lost (its self-call timed out or its connection reset) sent again
+ * once under its id, by the one rule every client follows (providers/lost-call-follow.ts
+ * recoverLostCall): the Mac's own CLI and MCP server run ops in their process, so their lost read
+ * comes back here, not as a gateway `hub_timeout`. Its answer, or null when it is not sent again.
+ */
+async function resendLostRead(name: string, args: Record<string, unknown>, options: ExecuteOpOptions, deps: RestartRideDeps, startedAt: AwakeMark, execute: typeof executeOp): Promise<OpOutcome | null> {
+  const op = getOp(name)
+  if (!op?.tags.readonly || getOpOwner(name) !== 'core' || deps.rerun || Object.hasOwn(args, '_call_id')) return null
+  let again: OpOutcome | null = null
+  const defaultMs = defaultWaitMs(op, args)
+  await recoverLostCall({
+    callId: options.callId ?? 'oc-in-process', startedAt, rerun: false, readOnly: true, waitMs: deps.lostWaitMs ?? LOST_READ_WAIT_MS,
+    read: () => Promise.reject(new Error('a read is never followed')),
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+    resend: async (_leftMs, spentMs) => {
+      again = await execute(name, argsWithWaitLeft(args, spentMs, defaultMs), options)
+      return again.ok ? { ok: true, result: {} } : { ok: false, error: { code: 'internal', message: again.message } }
+    },
+  })
+  return again
 }
 
 /** A person's terminal only: a script or an agent's shell parses stderr with the answer. */
@@ -116,10 +120,16 @@ export async function executeOpRidingRestart(
   const execute = deps.execute ?? executeOp
   const now = deps.now ?? Date.now
   const startedAt = now()
-  const first = await execute(name, args, options)
+  const awakeAt = callStarted()
+  let first = await execute(name, args, options)
   const op = getOp(name)
+  // Never inside a trigger check either: its own limit is short, and its loss reads as the machine's.
+  const check = !!(deps.env ?? process.env).WALNUT_CHECK_TOKEN?.trim()
+  if (!first.ok && first.lost && first.result === undefined && !restartingAnswer(first) && !check) {
+    first = (await resendLostRead(name, args, options, deps, awakeAt, execute)) ?? first
+  }
   if (!restartingAnswer(first) || !ridesServerRestart(op)) return first
-  if ((deps.env ?? process.env).WALNUT_CHECK_TOKEN?.trim()) return first
+  if (check) return first
   const defaultMs = defaultWaitMs(op, args)
   const deadline = now() + (deps.rideMs ?? RESTART_READ_RIDE_MS)
   const away = waitThroughRestart({ who: `walnut ${name}`, say: deps.say ?? sayToTerminal, deadline, now, ...(deps.sleep ? { sleep: deps.sleep } : {}) })

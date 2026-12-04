@@ -62,6 +62,7 @@ export async function runMcpClient(argv: string[], options: { apiUrl?: string } 
   const { LOCAL_ORIGIN } = await import('../lib/caller-origin.js')
   // Each call's id (src/lib/op-call-id.ts): a lost answer says how to read it, never a bare timeout.
   const { lostCallLines, newCallId } = await import('../lib/op-call-id.js')
+  const { mcpWaitMs } = await import('../providers/gateway-request.js')
   const { cliOpCaller } = await import('../lib/cli-sender.js')
   const { noteSessionAnswered, noteSessionFailure } = await import('../providers/session-no-answer.js')
   const { toolErrorCode } = await import('../core/usage-watch/normalize.js')
@@ -70,7 +71,8 @@ export async function runMcpClient(argv: string[], options: { apiUrl?: string } 
     const callId = newCallId()
     const r = await executeOpRidingRestart(name, args, {
       origin: LOCAL_ORIGIN, ...caller, callId, ...(options.apiUrl ? { apiBase: options.apiUrl } : {}),
-    })
+    // A lost read goes again once inside what an MCP call waits (ops/restart-ride.ts); a `_call_id` re-run never.
+    }, { lostWaitMs: mcpWaitMs() })
     if (!r.ok && r.lost) console.error(lostCallLines(name, args, callId).join('\n'))
     // A call no Walnut answered is kept under the code its agent reads in the printed message, and
     // a call a server answered tells what the session kept (providers/session-no-answer.ts).

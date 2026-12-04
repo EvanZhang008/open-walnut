@@ -48,6 +48,7 @@ import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpo
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { AFTER_WAKE_CALLER_GRACE_MS, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 import { callStarted, recoverLostCall } from './lost-call-follow.js'
+import { argsWithWaitLeft } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
 import { RESTART_MARK_FRESH_SECS, RESTART_MARK_NAME, RESTART_POLL_MS, RESTART_RIDE_MAX_MS, restartMarkFresh } from './daemon-restart-mark.js'
@@ -1129,10 +1130,21 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
     // Its answer lost: what it did, or, when nothing of it can apply twice, the same call again under
     // its id within what is left of this call's wait (lost-call-follow.ts, the one rule).
     if (!resp.ok && resp.error.code === 'hub_timeout' && parsed.kind === 'tools.call') {
+      // A read is known only by the lost answer's `readOnly`: this CLI carries no op catalog (its bundle
+      // stays small), so a server too old to say it leaves a read to op_result's rule, as a write.
+      const readOnly = resp.error.readOnly === true
       const end = await recoverLostCall({
-        callId, startedAt, rerun: callIdNamed, readOnly: resp.error.readOnly === true, waitMs: waitMs ?? cliWaitMs(),
+        callId, startedAt, rerun: callIdNamed, readOnly, waitMs: waitMs ?? cliWaitMs(),
         read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: 'cli' }, ms)),
-        resend: (leftMs) => requestRidingRestart(socketPath, gatewayLineAgain(lineFor(), leftMs)),
+        // Its own wait is mostly spent by then: an op_result that gets no answer either ends the follow.
+        stopOnNoAnswer: true,
+        // A read waits only what is left of its wait_ms; any other call goes as it went (its call id matches it).
+        resend: (leftMs, spentMs) => {
+          const line = lineFor()
+          const inline = args.args && typeof args.args === 'object' ? args.args as Record<string, unknown> : undefined
+          const again = readOnly && inline ? { ...line, req: { ...line.req, args: { ...line.req.args, args: argsWithWaitLeft(inline, spentMs) } } } : line
+          return requestRidingRestart(socketPath, gatewayLineAgain(again, leftMs))
+        },
         ...(noticeToStderr() ? { note: (l: string) => { process.stderr.write(`walnut: ${l}\n`) } } : {}),
       })
       if (end) resp = end.resp

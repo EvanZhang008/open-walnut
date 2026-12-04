@@ -344,6 +344,8 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     // The call's id (src/lib/op-call-id.ts): a resend runs it at most once, and op_result reads
     // what it did when its answer is lost. A caller re-running a lost call passes "_call_id".
     const { callIdFor, lostCallDetail, lostCallLines, newCallId } = await import('../lib/op-call-id.js')
+    // A re-run under its earlier id (`_call_id`) is never sent again by itself (ops/restart-ride.ts).
+    const rerun = Object.hasOwn(parsed, '_call_id')
     const given = callIdFor(parsed)
     if (given.bad) {
       fail('invalid_call_id', given.bad, 2)
@@ -436,7 +438,8 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     const answerReader = !process.env.WALNUT_SESSION_ID?.trim() && process.env.WALNUT_CHECK_TOKEN?.trim() ? 'program' as const : undefined
     // A read the server's own restart cut short goes again to the next server (ops/restart-ride.ts).
     const { executeOpRidingRestart } = await import('../ops/restart-ride.js')
-    let r = await executeOpRidingRestart(name, parsed, { origin: LOCAL_ORIGIN, callId, forAgent, ...(answerReader ? { answerReader } : {}), ...caller })
+    const { cliWaitMs } = await import('../providers/gateway-request.js')
+    let r = await executeOpRidingRestart(name, parsed, { origin: LOCAL_ORIGIN, callId, forAgent, ...(answerReader ? { answerReader } : {}), ...caller }, { rerun, lostWaitMs: cliWaitMs() })
     // A server older than the run id refused it before anything ran: the same call without it.
     if (!r.ok && runId && refusedRunId(name, r.message)) {
       dropRunId(name, parsed)

@@ -29,7 +29,13 @@
  * says nothing about whether a copy applies twice; the server's word above does. So the sleep is
  * only noted now, and still grants the copy a whole wait (resendWaitMs).
  *
- * Used by the session's MCP server (walnut-mcp-stdio.ts) and the `walnut` CLI (wn-cli.ts).
+ * A read goes again after a pause of 1 to 2 s with jitter, its wait_ms less what was spent. Worst
+ * case for one lost call: two sends of it by this client (each run at most once per server run, by
+ * the relay's dedupe), within the caller's wait for a read; a write's follow adds LOST_FOLLOW_MS
+ * at most (the CLI stops following when op_result itself gets no answer).
+ *
+ * Used by the session's MCP server (walnut-mcp-stdio.ts), the `walnut` CLI (wn-cli.ts), and the
+ * Mac's own CLI and MCP server, which run ops in their process (ops/restart-ride.ts).
  * Ratchet: tests/providers/lost-call-decision-ratchet.test.ts (every op, every hub_timeout producer).
  */
 import { GATEWAY_MIN_RELAY_MS, type GatewayResponse } from './gateway-core.js'
@@ -61,6 +67,8 @@ export interface LostFollowDeps {
   followMs?: number
   pollMs?: number
   sleep?: (ms: number) => Promise<void>
+  /** An op_result read that itself got no answer ends the follow (the CLI: its own wait is spent by then). */
+  stopOnNoAnswer?: boolean
 }
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -90,7 +98,7 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
         return { kind: 'ended', state: 'unknown', ...(Number.isFinite(at) ? { heldSince: at } : {}) }
       }
       if (b.state !== 'running') return null
-    } else if (read.error.code !== 'hub_timeout') return null
+    } else if (read.error.code !== 'hub_timeout' || deps.stopOnNoAnswer) return null
     if (waited.ms() + pollMs > followMs) return null
     await sleep(pollMs)
   }
@@ -132,8 +140,14 @@ export interface LostCallInput extends LostFollowDeps {
   readOnly: boolean
   /** How long the caller waits for the call in all (its gateway wait). */
   waitMs: number
-  /** The same call under its own id, waiting at most `leftMs`. */
-  resend: (leftMs: number) => Promise<GatewayResponse>
+  /**
+   * The same call under its own id, waiting at most `leftMs`, `spentMs` of the caller's wait gone. A
+   * read's wait_ms is cut by what was spent (ops/wait-args.ts argsWithWaitLeft); any other call goes
+   * exactly as it went, so the server matches it to its call id.
+   */
+  resend: (leftMs: number, spentMs: number) => Promise<GatewayResponse>
+  /** Before a read goes again (tests): READ_RESEND_PAUSE_MS and its jitter. */
+  pauseMs?: () => number
   /** One line for this process's log, never the model's answer. */
   note?: (line: string) => void
 }
@@ -153,13 +167,20 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
     const read = await followLostCall(c.callId, c)
     if (read?.kind === 'done') return { kind: 'answered', resp: read.resp }
     if (!resendIsSafe(read, c.startedAt)) return null
+  } else if (resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) {
+    // A moment first, spread: the reads a starved server lost together do not all come back at once.
+    await (c.sleep ?? pause)((c.pauseMs ?? readResendPauseMs)())
   }
   const leftMs = resendWaitMs(c.startedAt, c.waitMs, slept)
   if (leftMs < LOST_RESEND_MIN_MS) return null
   const why: ResendWhy = c.readOnly ? 'read' : 'nothing_applied'
   c.note?.(`a lost call sent again under its id ${c.callId} (${why === 'read' ? 'it only reads' : 'op_result says nothing of it applied'}; ${slept ? 'the machine slept under it' : 'awake'}; waits ${Math.round(leftMs / 1000)}s)`)
-  try { return { kind: 'resent', resp: await c.resend(leftMs), why, slept } } catch { return null }
+  try { return { kind: 'resent', resp: await c.resend(leftMs, c.waitMs - leftMs), why, slept } } catch { return null }
 }
+
+/** Before a lost read goes again: this, and up to as much again at random. */
+export const READ_RESEND_PAUSE_MS = 1_000
+const readResendPauseMs = (): number => READ_RESEND_PAUSE_MS + Math.floor(Math.random() * READ_RESEND_PAUSE_MS)
 
 /** When a call goes out: what recoverLostCall measures its wait and a sleep from. */
 export function callStarted(): AwakeMark {

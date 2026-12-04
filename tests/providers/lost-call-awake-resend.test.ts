@@ -35,7 +35,7 @@ function gateway(first: GatewayResponse, opResult: GatewayResponse, during: () =
     if (++calls === 1) { during(); return first }
     return { ok: true, result: { id: 't1', answered: true } }
   }
-  return { sent, handle: createWalnutMcpHandler({ request, formatError, lostFollowMs: 1, callWaitMs: 60_000 }) }
+  return { sent, handle: createWalnutMcpHandler({ request, formatError, lostFollowMs: 1, lostPauseMs: 0, callWaitMs: 60_000 }) }
 }
 
 async function call(handle: ReturnType<typeof createWalnutMcpHandler>, name: string, args: Record<string, unknown> = { id: 't1' }) {
@@ -59,12 +59,51 @@ describe('a lost call on an awake machine', () => {
     expect(calls[1].waitMs).toBe(42_000)
   })
 
-  it('a read the server\'s catalog names read-only goes again too, when the lost answer says nothing', async () => {
+  it('a core read the server\'s catalog names goes again too, when the lost answer says nothing', async () => {
     const c = armAwakeForTest(T0)
-    const { sent, handle } = gateway(NO_ANSWER, NO_ANSWER, () => c.awake(20_000), [{ name: 'task_get', readonly: true, inputSchema: { type: 'object' } }])
+    const { sent, handle } = gateway(NO_ANSWER, NO_ANSWER, () => c.awake(20_000), [{ name: 'task_get', readonly: true, resendsLost: true, inputSchema: { type: 'object' } }])
     await handle({ jsonrpc: '2.0', id: 0, method: 'tools/list', params: {} })
     expect((await call(handle, 'task_get')).isError).toBeFalsy()
     expect(ofOp(sent, 'task_get')).toHaveLength(2)
+  })
+
+  it('a plugin\'s op its catalog only tags readonly is a write to this rule: op_result decides', async () => {
+    const c = armAwakeForTest(T0)
+    const { sent, handle } = gateway(NO_ANSWER, NO_ANSWER, () => c.awake(20_000), [{ name: 'acme_read', readonly: true, inputSchema: { type: 'object' } }])
+    await handle({ jsonrpc: '2.0', id: 0, method: 'tools/list', params: {} })
+    expect((await call(handle, 'acme_read')).isError).toBe(true)
+    expect(ofOp(sent, 'acme_read')).toHaveLength(1)
+    expect(ofOp(sent, 'op_result')).toHaveLength(1)
+  })
+
+  it('a read goes again with its wait_ms less what was spent; a write goes exactly as it went', async () => {
+    let c = armAwakeForTest(T0)
+    const read = gateway(LOST_READ, NO_ANSWER, () => c.awake(18_000))
+    await call(read.handle, 'host_exec_read', { host: 'h', job_id: 'hx-abcd', wait_ms: 30_000 })
+    expect(ofOp(read.sent, 'host_exec_read').map((s) => s.args?.wait_ms)).toEqual([30_000, 12_000])
+    c = armAwakeForTest(T0)
+    const write = gateway(LOST, { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 0, writes_unanswered: 0 } }, () => c.awake(18_000))
+    await call(write.handle, 'task_move', { id: 't1', host: 'h', wait_ms: 180_000 })
+    const moves = ofOp(write.sent, 'task_move')
+    expect(moves).toHaveLength(2)
+    expect(moves[1].args).toEqual(moves[0].args)
+  })
+
+  it('one lost read runs at most twice, all of it inside the caller\'s wait, however its copy ends', async () => {
+    const c = armAwakeForTest(T0)
+    let sends = 0
+    let spent = 0
+    const request = async (_op: string, _payload: Record<string, unknown>, ms?: number): Promise<GatewayResponse> => {
+      sends++
+      // The first send ends at a relay attempt's 20 s; its copy takes all it may wait.
+      const took = ms ?? 20_000
+      c.awake(took); spent += took
+      return LOST_READ
+    }
+    const handle = createWalnutMcpHandler({ request, formatError, lostFollowMs: 1, lostPauseMs: 0, callWaitMs: 60_000 })
+    expect((await call(handle, 'task_get')).isError).toBe(true)
+    expect(sends).toBe(2)
+    expect(spent).toBeLessThanOrEqual(60_000)
   })
 
   it('a write goes again once op_result says it ended having written nothing', async () => {
@@ -122,12 +161,40 @@ describe('the one rule (recoverLostCall)', () => {
     const waits: number[] = []
     const lines: string[] = []
     const end = await recoverLostCall({
-      callId: 'oc-0123456789abcdef', startedAt, rerun: false, readOnly: true, waitMs: 90_000,
+      callId: 'oc-0123456789abcdef', startedAt, rerun: false, readOnly: true, waitMs: 90_000, pauseMs: () => 0,
       read: async () => NO_ANSWER, resend: async (ms) => { waits.push(ms); return { ok: true, result: {} } }, note: (l) => lines.push(l),
     })
     expect(end).toMatchObject({ kind: 'resent', why: 'read', slept: true })
     expect(waits).toEqual([90_000])
     expect(lines.join('\n')).toContain('the machine slept under it')
+  })
+
+  it('pauses a read 1 to 2 s before it goes again, inside the wait', async () => {
+    const c = armAwakeForTest(T0)
+    const startedAt = c.mark()
+    c.awake(10_000)
+    const pauses: number[] = []
+    const waits: number[] = []
+    await recoverLostCall({
+      callId: 'oc-0123456789abcdef', startedAt, rerun: false, readOnly: true, waitMs: 60_000,
+      read: async () => NO_ANSWER, sleep: async (ms) => { pauses.push(ms); c.awake(ms) },
+      resend: async (ms) => { waits.push(ms); return { ok: true, result: {} } },
+    })
+    expect(pauses).toHaveLength(1)
+    expect(pauses[0]).toBeGreaterThanOrEqual(1_000)
+    expect(pauses[0]).toBeLessThan(2_000)
+    expect(waits).toEqual([60_000 - 10_000 - pauses[0]])
+  })
+
+  it('the CLI stops following when op_result itself gets no answer', async () => {
+    armAwakeForTest(T0)
+    let reads = 0
+    const end = await recoverLostCall({
+      callId: 'oc-0123456789abcdef', startedAt: armAwakeForTest(T0).mark(), rerun: false, readOnly: false, waitMs: 90_000, stopOnNoAnswer: true, pollMs: 0,
+      read: async () => { reads++; return NO_ANSWER }, resend: async () => NO_ANSWER,
+    })
+    expect(end).toBeNull()
+    expect(reads).toBe(1)
   })
 
   it('a done answer op_result read is the answer, with no resend', async () => {

@@ -4928,10 +4928,8 @@ function relayAttemptEnded(relayId: number): void {
     return entry.respond(call.stoppedAnswer)
   }
   logMsg('info', 'gateway: primary timed out', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts })
-  // A read its server names read-only says so: its client sends it again under its id (lost-call-follow.ts).
-  const lost = gatewayError('hub_timeout', 'primary server timed out')
-  if (!lost.ok && call.readOnly) lost.error.readOnly = true
-  entry.respond(lost)
+  // No readOnly here: the call's whole wait is spent, so its client has none left to send it again in.
+  entry.respond(gatewayError('hub_timeout', 'primary server timed out'))
 }
 
 // A relay is answered by whom it went to: the trusted walnut client, or, for a

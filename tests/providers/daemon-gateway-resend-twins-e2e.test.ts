@@ -337,6 +337,20 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
     expect(resp).toMatchObject({ ok: false, error: { api: { status: 503, code: 'host_offline' } } })
   }, 90_000)
 
+  it('a lost read the server names readOnly reaches the caller with that word; nothing else becomes it', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a', ['task_get'])
+    const read = externalCall(20_000, 0, 'task_get')
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[0].relayId, error: 'the Walnut server\'s own call to its API got no answer', errorCode: 'hub_timeout', readOnly: true })
+    expect((await read).resp).toMatchObject({ ok: false, error: { code: 'hub_timeout', readOnly: true } })
+    const forged = externalCall(20_000, 0, 'task_get')
+    expect(await waitFor(() => first.requests.length === 2)).toBe(true)
+    await rpc(first.ws, { cmd: 'gateway-result', relayId: first.requests[1].relayId, error: 'lost', errorCode: 'hub_timeout', readOnly: 'yes' })
+    const { resp } = await forged
+    expect((resp as { error?: Record<string, unknown> }).error).not.toHaveProperty('readOnly')
+  }, 90_000)
+
   it('a hello that names no run (a diagnostic probe) on the next run\'s socket keeps its list', async () => {
     const port = await boot()
     const first = await connect(port, 'run-a', ['host_list'])

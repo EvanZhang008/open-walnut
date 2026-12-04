@@ -93,7 +93,7 @@ async function defaultDeps(): Promise<CapabilityRouterDeps> {
 function err(
   code: GatewayError['code'],
   message: string,
-  extra?: { retryAfterMs?: number; detail?: unknown; api?: GatewayError['api']; readOnly?: true },
+  extra?: { retryAfterMs?: number; detail?: unknown; api?: GatewayError['api'] },
 ): CapabilityOutcome {
   return { ok: false, error: { code, message, ...extra } };
 }
@@ -242,6 +242,8 @@ async function handleToolsList(payload: Record<string, unknown>, host: string, c
         title: o.title,
         description: o.description,
         readonly: o.tags.readonly,
+        // A core read: its MCP server sends a lost call of it again at once (lost-answer.ts, lost-call-follow.ts).
+        ...(o.tags.readonly && getOpOwner(o.name) === 'core' ? { resendsLost: true } : {}),
         ...(o.tags.destructive !== undefined ? { destructive: o.tags.destructive } : {}),
         inputSchema: cachedInputSchema(o, opInputJsonSchema),
       }));
@@ -543,7 +545,10 @@ callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { caller
   // The server's own call to its API went out and got no answer: the caller hears the answer
   // was lost (hub_timeout), so its client names the call id and the read, never a bare error.
   // Nothing answering at all (a refused connection) ran nothing and stays `internal`.
-  if (!r.ok && r.lost) return lostSelfCallError(op, r);
+  if (!r.ok && r.lost) {
+    const { lostSelfCallError } = await import('./lost-answer.js');
+    return { ok: false, error: lostSelfCallError(op, r, getOpOwner(name)) };
+  }
   // Arguments the op does not take are the caller's to fix (bad_request), never an internal fault.
   // The code stays what older CLIs already read; `opStatus` tells the relay's log the API answered.
   // `api` is how the API answered (its status and code), for a trigger check's machine faults
@@ -563,16 +568,4 @@ callerSid, callerHost: host, origin: hostOrigin(host), ...(proofToken ? { caller
     ? r.result as Record<string, unknown>
     : { value: r.result };
   return { ok: true, result };
-}
-
-/**
- * The server's own call to its API went out and got no answer: `hub_timeout`, the answer lost. A read
- * says so (`readOnly`), so its client sends it again under its call id at once (lost-call-follow.ts);
- * any other op's client asks op_result first.
- */
-export function lostSelfCallError(op: { name: string; tags: { readonly: boolean } }, r: { message: string; result?: unknown }): CapabilityOutcome {
-  return err('hub_timeout', `the Walnut server's own call to its API got no answer, so ${op.name} may have run: ${r.message}`, {
-    ...(r.result === undefined ? {} : { detail: r.result }),
-    ...(op.tags.readonly ? { readOnly: true as const } : {}),
-  });
 }

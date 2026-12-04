@@ -231,6 +231,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
       return
     }
     deps.log('warn', 'gateway: this host\'s Walnut server did not answer', { relayId, why, op })
+    // No readOnly: no server spoke, and only a server's word on its op counts (core/peers/lost-answer.ts).
     e.respond({ ok: false, error: { code: 'hub_timeout', message: 'this host\'s Walnut server did not answer in time; the call may have run, read before trying again' } })
   }
 

@@ -50,7 +50,7 @@ export interface GatewayRequestFrame {
 
 type Outcome =
   | { ok: true; result: Record<string, unknown> }
-  | { ok: false; code: string; message: string; detail?: unknown; api?: { status: number; code?: string } }
+  | { ok: false; code: string; message: string; detail?: unknown; api?: { status: number; code?: string }; readOnly?: true }
 
 export interface BackupGatewayDeps {
   leader: BackupLeader
@@ -295,7 +295,12 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     const lost = !r.ok && r.lost === true
     // `api`: how the API answered, for a trigger check's machine faults (trigger-check-core.ts machineFaultOf).
     const api = !lost && typeof r.status === 'number' ? { status: r.status, ...(r.code ? { code: r.code } : {}) } : undefined
-    if (!r.ok) return { ok: false, code: lost ? 'hub_timeout' : 'internal', message: r.message ?? `${name} failed`, ...(r.result !== undefined ? { detail: r.result } : {}), ...(api ? { api } : {}) }
+    // A lost read says so, as on the Mac's relay (lost-answer.ts): its client sends it again at once.
+    if (!r.ok && lost) {
+      const [{ lostSelfCallError }, { getOp, getOpOwner }] = await Promise.all([import('../peers/lost-answer.js'), import('../../ops/registry.js')])
+      return { ok: false, ...lostSelfCallError(getOp(name) ?? { name, tags: { readonly: false } }, r, getOpOwner(name)) }
+    }
+    if (!r.ok) return { ok: false, code: 'internal', message: r.message ?? `${name} failed`, ...(r.result !== undefined ? { detail: r.result } : {}), ...(api ? { api } : {}) }
     const result = r.result && typeof r.result === 'object' && !Array.isArray(r.result) ? r.result as Record<string, unknown> : { value: r.result }
     return { ok: true, result: { ...result, viaLeader: true } }
   }

@@ -1,0 +1,66 @@
+/**
+ * The Mac's own CLI and MCP server run ops in their process (src/commands/tools.ts, mcp-client.ts),
+ * so a lost read comes back to them as an outcome, not a gateway hub_timeout. It goes again once
+ * under its id by the same rule (src/ops/restart-ride.ts resendLostRead, providers/lost-call-follow.ts),
+ * a core read only, never a re-run, never a write, and never inside the server (no retry there).
+ */
+import { describe, expect, it } from 'vitest'
+import '../../src/ops/index.js'
+import type { OpOutcome } from '../../src/ops/index.js'
+import type { ExecuteOpOptions } from '../../src/ops/executor.js'
+import { executeOpRidingRestart } from '../../src/ops/restart-ride.js'
+import { definePluginOp, removePluginOps } from '../../src/ops/registry.js'
+import { z } from 'zod'
+
+const LOST: OpOutcome = { ok: false, lost: true, message: 'Walnut request timed out after 10000ms: GET /tasks/t1' }
+const ANSWER: OpOutcome = { ok: true, result: { id: 't1' } }
+const OPTIONS = { origin: 'local', callId: 'oc-lost-read-test' } as unknown as ExecuteOpOptions
+
+function fake(answers: OpOutcome[]) {
+  const calls: Array<{ name: string; args: Record<string, unknown>; options: ExecuteOpOptions }> = []
+  const execute = (async (name: string, args: Record<string, unknown>, options: ExecuteOpOptions) => {
+    calls.push({ name, args, options })
+    return answers[Math.min(calls.length - 1, answers.length - 1)]!
+  }) as never
+  return { calls, execute }
+}
+const noPause = async () => {}
+
+describe('a lost read in the Mac\'s own CLI and MCP server', () => {
+  it('a core read goes again once under its call id, and its answer is the call\'s', async () => {
+    const f = fake([LOST, ANSWER])
+    expect(await executeOpRidingRestart('task_get', { id: 't1' }, OPTIONS, { execute: f.execute, sleep: noPause, env: {} })).toEqual(ANSWER)
+    expect(f.calls).toHaveLength(2)
+    expect(f.calls[1].options.callId).toBe('oc-lost-read-test')
+  })
+
+  it('goes again only once: a copy lost too is the answer', async () => {
+    const f = fake([LOST, LOST, ANSWER])
+    expect(await executeOpRidingRestart('task_get', { id: 't1' }, OPTIONS, { execute: f.execute, sleep: noPause, env: {} })).toEqual(LOST)
+    expect(f.calls).toHaveLength(2)
+  })
+
+  it('never a re-run under an earlier id, a write, a plugin\'s read, or a trigger check\'s call', async () => {
+    definePluginOp('acme', { name: 'acme_read', title: 't', description: 't', input: { x: z.string().optional() }, bind: { method: 'GET', path: '/acme' }, tags: { readonly: true, remote: 'allow' } })
+    try {
+      for (const [name, args, deps] of [
+        ['task_get', { id: 't1' }, { rerun: true }],
+        ['task_get', { id: 't1', _call_id: 'oc-0123456789abcdef' }, {}],
+        ['task_update', { id: 't1', phase: 'WAITING' }, {}],
+        ['acme_read', {}, {}],
+        ['task_get', { id: 't1' }, { env: { WALNUT_CHECK_TOKEN: 'tok' } }],
+      ] as Array<[string, Record<string, unknown>, Record<string, unknown>]>) {
+        const f = fake([LOST, ANSWER])
+        expect(await executeOpRidingRestart(name, args, OPTIONS, { execute: f.execute, sleep: noPause, env: {}, ...deps }), name).toEqual(LOST)
+        expect(f.calls, name).toHaveLength(1)
+      }
+    } finally { removePluginOps('acme') }
+  })
+
+  it('a read\'s copy waits only what is left of its wait_ms', async () => {
+    const f = fake([LOST, ANSWER])
+    await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'hx-abcd', wait_ms: 30_000 }, OPTIONS, { execute: f.execute, sleep: noPause, env: {} })
+    expect(f.calls).toHaveLength(2)
+    expect(f.calls[1].args.wait_ms as number).toBeLessThanOrEqual(30_000)
+  })
+})

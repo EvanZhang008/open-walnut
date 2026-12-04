@@ -43,7 +43,7 @@ function gateway(during: () => void, opResult: GatewayResponse) {
     if (++calls === 1) { during(); return LOST }
     return { ok: true, result: { id: 't1', phase: 'WAITING' } }
   }
-  return { sent, handle: createWalnutMcpHandler({ request, formatError, lostFollowMs: 1 }) }
+  return { sent, handle: createWalnutMcpHandler({ request, formatError, lostFollowMs: 1, lostPauseMs: 0 }) }
 }
 
 async function taskUpdate(handle: ReturnType<typeof createWalnutMcpHandler>) {

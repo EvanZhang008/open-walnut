@@ -92,7 +92,7 @@ describe('every client sends a call id with tools.call', () => {
     // the call's own id, and name the client whose surface the answer is held to (ops/answer.ts: a
     // call naming none gets the CLI's smaller cap) ... (with the client's cancel signal, so a
     // cancelled call is never sent late)
-    expect(mcp.match(/deps\.request\('tools\.call', (?:spilled \? \{ name, argsFile: spilled, callId, client: 'mcp' \} : )?\{ name, args, callId, client: 'mcp' \}(?:, (?:undefined|leftMs), signal)?\)/g)?.length).toBe(3)
+    expect(mcp.match(/deps\.request\('tools\.call', (?:spilled \? \{ name, argsFile: spilled, callId, client: 'mcp' \} : )?\{ name, args(?:: again)?, callId, client: 'mcp' \}(?:, (?:undefined|leftMs), signal)?\)/g)?.length).toBe(3)
     // ... and the op_result read of a lost answer names that call, under an id of its own.
     expect(mcp).toMatch(/deps\.request\('tools\.call', \{ name: 'op_result', args: \{ call_id: callId \}, callId: newCallId\(\), client: 'mcp' \}(?:, ms)?\)/)
     expect(mcp.match(/deps\.request\('tools\.call'/g)?.length).toBe(4)

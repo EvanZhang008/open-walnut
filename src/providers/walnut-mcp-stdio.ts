@@ -34,6 +34,7 @@ import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call
 import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { callStarted, recoverLostCall } from './lost-call-follow.js'
+import { argsWithWaitLeft } from '../ops/wait-args.js'
 
 /** MCP protocol versions this server speaks; the first is offered when the client's is unknown. */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
@@ -120,6 +121,8 @@ export interface WalnutMcpDeps {
   answerDir?: string
   /** Overrides LOST_FOLLOW_MS (lost-call-follow.ts; tests). */
   lostFollowMs?: number
+  /** Overrides the pause before a lost read goes again (lost-call-follow.ts READ_RESEND_PAUSE_MS; tests). */
+  lostPauseMs?: number
   /** One line for this server's own log (its stderr, which the client keeps apart from the model's answer). */
   log?: (line: string) => void
   /** The last whole list this session was given, kept across its processes (fileToolListCache). */
@@ -233,6 +236,8 @@ interface HubOpRow {
   title?: string
   description?: string
   readonly?: boolean
+  /** A core read (capability-router.ts): a lost call of it goes again at once (lost-call-follow.ts). */
+  resendsLost?: boolean
   destructive?: boolean
   inputSchema?: Record<string, unknown>
   signature?: string
@@ -288,6 +293,8 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
   // 2026-11-22: sessions started while the Mac was away or Walnut restarted got an empty
   // or short list and ran turns without their Walnut tools until it came.
   let fullList: Record<string, unknown>[] | null = null
+  /** The core reads the hub's catalog named (`resendsLost`): a lost call of one goes again at once. */
+  const lostReads = new Set<string>()
   const listAnswerMs = deps.listAnswerMs ?? mcpListAnswerMs()
   let retry: ReturnType<typeof setTimeout> | null = null
   let spillSeq = 0
@@ -303,6 +310,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     }
     if (!resp.ok) return { error: deps.formatError(resp.error).join('\n'), away: resp.error.code === 'hub_unreachable' }
     const rows = Array.isArray(resp.result.ops) ? resp.result.ops as HubOpRow[] : []
+    for (const r of rows) if (r.resendsLost === true && typeof r.name === 'string') lostReads.add(r.name)
     // `partial`: read while the hub's plugins load (capability-router.ts), so their tools are missing.
     const partial = resp.result.partial === true
     return { tools: rows.map(mcpToolOf), full: rows.length > 0 && rows.every((r) => r.inputSchema) && !partial, partial, offline: resp.result.offline === true }
@@ -429,9 +437,6 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     return reply
   }
 
-  /** The server's catalog names the op read-only (its row's `readonly`): a lost read is sent again at once. */
-  const listedReadOnly = (name: string): boolean => ((fullList ?? given ?? []) as Array<{ name?: unknown; annotations?: { readOnlyHint?: unknown } }>)
-    .some((t) => t.name === name && t.annotations?.readOnlyHint === true)
 
   /** One progress notification after GATEWAY_WAIT_NOTICE_MS, only for a call whose client gave a progressToken. */
   const waitingNotice = (meta: unknown): ReturnType<typeof setTimeout> | undefined => {
@@ -520,13 +525,18 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
       if (resp.error.code === 'hub_timeout') {
         // The call may have run: what it did is the answer, a success included; or, when nothing of it
         // can apply twice, the same call again under its id (lost-call-follow.ts, the one rule).
+        const readOnly = resp.error.readOnly === true || lostReads.has(name)
         const end = await recoverLostCall({
-          callId, startedAt, rerun,
-          readOnly: resp.error.readOnly === true || listedReadOnly(name),
+          callId, startedAt, rerun, readOnly,
           waitMs: deps.callWaitMs ?? MCP_CALL_WAIT_MS,
           read: (_id, ms) => deps.request('tools.call', { name: 'op_result', args: { call_id: callId }, callId: newCallId(), client: 'mcp' }, ms),
           ...(deps.lostFollowMs !== undefined ? { followMs: deps.lostFollowMs } : {}),
-          resend: (leftMs) => signal?.aborted ? Promise.reject(new Error('cancelled')) : deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, leftMs, signal),
+          ...(deps.lostPauseMs !== undefined ? { pauseMs: () => deps.lostPauseMs! } : {}),
+          // A read waits only what is left of its wait_ms; any other call goes as it went (its call id matches it).
+          resend: (leftMs, spentMs) => {
+            const again = readOnly ? argsWithWaitLeft(args, spentMs) : args
+            return signal?.aborted ? Promise.reject(new Error('cancelled')) : deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args: again, callId, client: 'mcp' }, leftMs, signal)
+          },
           ...(deps.log ? { note: deps.log } : {}),
         })
         const again = end?.resp
