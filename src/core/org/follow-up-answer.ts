@@ -97,14 +97,24 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
 /** The quiet note's source: Walnut's own, so it is held for the session's next message (sessions/quiet-notes.ts). */
 export const FOLLOW_UP_ANSWER_SOURCE = 'follow-up-answer';
 
-/** The note's words (English: the models read them). Exported for tests. */
-export function settledInSessionNote(words: string, answer: FollowUpAnswer): string {
+/**
+ * The note's words (English: the models read them). Exported for tests. A letter's half reads as the
+ * leader's own reply frame does (letter-ops.ts buildLetterDeliveryText): the letter is answered by his
+ * message, and how to read words with no button is the same sentence that frame carries
+ * (`wordsAnswerLine`, which the caller hands in), so unclear words still get one specific question, never a pick he did not make
+ * (2026-12-04 review, M3: "K" on a letter with no recommended option). It says only that the same
+ * question must not go out again as if unanswered. A Board choice's half names what the Board recorded
+ * (choiceWordsPick picks only an option his words name).
+ */
+export function settledInSessionNote(words: string, answer: FollowUpAnswer, wordsLine = ''): string {
   const quoted = words.trim().replace(/\s+/g, ' ');
   const his = `The user's message "${quoted.length > 120 ? `${quoted.slice(0, 117)}...` : quoted}", which reached you while Walnut's leader was away,`;
-  const what = answer.kind === 'letter'
-    ? `answered your letter ${answer.letterId} on thread ${answer.threadId}: the letter is answered with those words`
-    : `answered your Board choice ${answer.choiceId} on thread ${answer.threadId}${answer.option ? ` with the option "${answer.option}"` : ' with those words as his note'}`;
-  return `${his} ${what}, and the thread is settled. Act on it as that answer; do not ask him again.`;
+  if (answer.kind === 'letter') {
+    return `${his} was recorded as the answer to your letter ${answer.letterId} (thread ${answer.threadId}): the letter no longer waits on`
+      + ` him, so do not send it again as if unanswered.${wordsLine ? ` ${wordsLine}` : ''}`;
+  }
+  return `${his} was recorded by the Board as the answer to your choice ${answer.choiceId} (thread ${answer.threadId})`
+    + `${answer.option ? `: the option "${answer.option}".` : ', as his note with no option.'}`;
 }
 
 /**
@@ -114,8 +124,15 @@ export function settledInSessionNote(words: string, answer: FollowUpAnswer): str
  */
 export async function tellSettledInSession(sessionId: string, messageId: string, words: string, answer: FollowUpAnswer): Promise<void> {
   try {
+    // The letter's own buttons decide the reading rule, as on the leader's route (letter-ops.ts wordsAnswerLine).
+    const wordsLine = answer.kind === 'letter'
+      ? (await import('../human-inbox/letter-ops.js')).wordsAnswerLine(
+        (await (await import('../human-inbox/store.js')).getLetter(answer.letterId, { deferBodies: true }).catch(() => null))?.actions)
+      : '';
     const { performSessionSend } = await import('../sessions/session-send-core.js');
-    await performSessionSend({ to: sessionId, text: settledInSessionNote(words, answer), wake: false, source: FOLLOW_UP_ANSWER_SOURCE, messageId: `${messageId}-answered` });
+    await performSessionSend({
+      to: sessionId, text: settledInSessionNote(words, answer, wordsLine), wake: false, source: FOLLOW_UP_ANSWER_SOURCE, messageId: `${messageId}-answered`,
+    });
   } catch (err) {
     log.notif.info('follow-up answer: the session was not told its decision was answered', { sessionId, messageId, error: err instanceof Error ? err.message : String(err) });
   }

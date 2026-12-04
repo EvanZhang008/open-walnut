@@ -98,6 +98,8 @@ async function loadMac() {
     model: await import('../../../src/core/org/threads-model.js'),
     view: await import('../../../src/core/org/thread-view.js'),
     voice: await import('../../../src/core/sessions/voice-reply.js'),
+    held: await import('../../../src/core/sessions/held-notices-store.js'),
+    letterOps: await import('../../../src/core/human-inbox/letter-ops.js'),
     tasks: await import('../../../src/core/task-manager.js'),
     asks: await import('../../../src/core/sessions/user-asks.js'),
     config: await import('../../../src/core/config-manager.js'),
@@ -431,6 +433,32 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
       expect((await mac.letters.getLetter(letter.id))!.thread.filter((t) => t.from === 'human')).toHaveLength(1)
       expect((await leadThreads()).flatMap((x) => x.messages).filter((m) => m.text === 'Lay them on Saturday')).toEqual([])
       expect(delivered.sends).toEqual([])
+    } finally {
+      await mac.config.updateConfig({ experimental: { letters_as_threads: false, threads_one_card: false } } as never)
+    }
+  })
+
+  it('words that settle a letter with no recommended option: the node is told how to read them, never told not to ask', async () => {
+    await mac.config.updateConfig({ experimental: { letters_as_threads: true, threads_one_card: true } } as never)
+    try {
+      const letter = await mac.letters.sendLetter({
+        subject: 'Which mulch for the beds?', type: 'action_required',
+        markdown: 'The beds need mulch before the dry weeks. Straw is cheaper; pine bark lasts two seasons.',
+        actions: [{ id: 'straw', label: 'Straw' }, { id: 'bark', label: 'Pine bark' }],
+        sender: { sessionId: SID, taskId: leadId },
+      } as never)
+      await mac.letterThreads.syncLetterThread(letter)
+      const id = mac.letterModel.letterThreadId(letter.id)
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000040', text: 'K', threadId: id, madeAt: Date.now(), how: 'direct', person: true })
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ replayed: 1, failed: 0 })
+      expect((await mac.letters.getLetter(letter.id))!.thread.filter((t) => t.from === 'human').map((t) => t.text)).toEqual(['K'])
+      const notes = [...(mac.held.held.get(SID)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ text: string; mid?: string }>)
+        .filter((n) => n.mid === 'qm-mobile-sd0000000040-answered')
+      expect(notes).toHaveLength(1)
+      // The leader's own reply frame's rule: a bare yes names no option here, so the node asks which.
+      expect(notes[0].text).toContain(mac.letterOps.WORDS_ANSWER_ASK_LINE)
+      expect(notes[0].text).toContain(letter.id)
+      expect(notes[0].text, 'never an instruction against asking').not.toMatch(/do not ask|don't ask|never ask/i)
     } finally {
       await mac.config.updateConfig({ experimental: { letters_as_threads: false, threads_one_card: false } } as never)
     }

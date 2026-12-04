@@ -31,7 +31,7 @@ vi.mock('../../../src/core/boards/board-choice-answer.js', () => ({ answerBoardC
 vi.mock('../../../src/core/boards/board-store.js', () => ({ getBoard: async () => h.board }))
 vi.mock('../../../src/core/org/card-answer-thread.js', () => ({ cardAnswerLetter: async () => h.card }))
 
-import { answerFollowUp } from '../../../src/core/org/follow-up-answer.js'
+import { answerFollowUp, settledInSessionNote } from '../../../src/core/org/follow-up-answer.js'
 import { voiceReplyBlock } from '../../../src/core/sessions/voice-reply.js'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
 
@@ -167,6 +167,24 @@ describe('answerFollowUp', () => {
     // Live, an ended choice is never answered.
     h.board = { choices: { 'gate-color': { option: 'blue', at: at(10) } } }
     expect(await answerFollowUp({ ...base, threadId: CHOICE_TH, text: 'Blue', ...inSession() })).toBeNull()
+  })
+
+  it('the drained answer\'s note reads as the leader\'s reply frame: the reading rule, never an instruction against asking', async () => {
+    // A letter with no recommended option and unclear words: the note carries the reading rule its caller
+    // hands in (letter-ops.ts wordsAnswerLine for the letter's buttons, the frame's own sentence; the drain
+    // test reads the real one), and adds no instruction against asking.
+    const rule = 'A bare yes ("ok", "K") names none of your options: ask them which one.'
+    const letter = settledInSessionNote('K', { kind: 'letter', letterId: 'lt-beans', threadId: LETTER_TH, delivery: { status: 'queued' } }, rule)
+    expect(letter).toContain(rule)
+    expect(letter).toContain('lt-beans')
+    expect(letter).toContain('"K"')
+    expect(letter.replace(rule, '')).not.toMatch(/\bask\b/i)
+    // The Board half names what the Board recorded and says nothing about asking.
+    for (const option of ['blue', undefined]) {
+      const board = settledInSessionNote('Blue', { kind: 'choice', board: 'lead-1', choiceId: 'gate-color', threadId: CHOICE_TH, ...(option ? { option } : {}) })
+      expect(board).toContain('gate-color')
+      expect(board).not.toMatch(/\bask\b/i)
+    }
   })
 
   it('a store refusal (answered a moment ago) leaves a follow-up', async () => {
