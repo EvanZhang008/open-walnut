@@ -162,6 +162,8 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/core/sessions/engine-switch-resume.ts': { kind: 'resend', why: 'one id per engine switch' },
   'src/web/routes/session-send-v1.ts': { kind: 'resend', why: "the phone's message id, kept on its retry" },
   'src/providers/daemon-connection.ts': { kind: 'resend', why: 'a phone message the companion relayed' },
+  'src/core/boards/board-delivery.ts': { kind: 'resend', why: "a Board choice's prompt delivered for a phone message the companion relayed, under that relay's id (sessions/relayed-row.ts): the same send again" },
+  'src/core/org/follow-up-answer.ts': { kind: 'resend', why: "<send id>-answered: one quiet note for one drained send's answer, the same on a redrain" },
   'src/providers/claude-code-session.ts': { kind: 'resend', why: "a session's carried first line" },
   'src/providers/follower-trigger-delivery-core.ts': { kind: 'forward', why: "a trigger fire's own message id (fireMessageId), handed to the host's server that delivers it" },
   'src/core/sessions/handed-holds-back.ts': { kind: 'forward', why: "a leader queues the held lines its host kept for a session it took back under the row ids they had (QueuedLine.id), once: an id it recorded or holds is not queued again" },
