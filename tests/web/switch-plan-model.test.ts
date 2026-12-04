@@ -31,7 +31,7 @@ const facts = (over: Partial<LeaderHostsFacts> = {}): LeaderHostsFacts => ({ on:
 describe('the confirm before a start', () => {
   it('the four groups, as the design draws them', () => {
     expect(confirmPlanRows(facts(), check, 'Cloud box', names).map((r) => [r.label, r.text])).toEqual([
-      ['Moves', 'Main and your routines (4 sessions in the data folder); the Mail and Calendar plugins, which run here. Leads and VPs follow one at a time.'],
+      ['Moves', 'The CEO and your routines (4 sessions in the data folder); the Mail and Calendar plugins, which run here. Leads and VPs follow one at a time.'],
       ['Stays on its host', 'Sessions on Cloud box and Home PC; 2 sessions of other tasks on this Mac; the Browser plugin, which runs on Home PC.'],
       ['To confirm', 'The Notes plugin: Automatic would place it on this Mac after the switch. Where it runs shows once this Mac reports it.'],
       ['Needs attention', 'Scratch ends: its folder is outside the data folder. An agent that cannot move keeps working on this Mac.'],
@@ -42,7 +42,7 @@ describe('the confirm before a start', () => {
     const only = { ...plan, plugins: [{ id: 'notes', name: 'Notes', group: 'confirm' as const, host: 'home-pc' }], sessions: { hosts: [], here: 0 } };
     const rows = confirmPlanRows(facts({ switchPlan: only }), { ...check, rows: [] }, 'Cloud box', names);
     expect(rows.map((r) => r.key)).toEqual(['moves', 'confirm', 'attention']);
-    expect(rows[0]!.text).toBe('Main and your routines. Leads and VPs follow one at a time.');
+    expect(rows[0]!.text).toBe('The CEO and your routines. Leads and VPs follow one at a time.');
     expect(rows[1]!.text).toBe('The Notes plugin: placed on Home PC, it runs on Cloud box until Home PC reports it.');
   });
 
@@ -85,7 +85,7 @@ describe('after a switch: Switched', () => {
 
   it('the four rows, as the design draws them', () => {
     expect(switchedRows(switched, at).map((r) => [r.label, r.text, r.word?.text ?? null])).toEqual([
-      ['Moved', 'Main and your routines (4 sessions in the data folder); the Mail plugin runs here now. Leads and VPs: 3 of 3 moved.', 'Done'],
+      ['Moved', 'The CEO and your routines (4 sessions in the data folder); the Mail plugin runs here now. Leads and VPs: 3 of 3 moved.', 'Done'],
       ['Stayed on its host', 'Sessions on Home PC; the Browser plugin, which runs on Home PC.', null],
       ['To confirm', 'The Notes plugin is placed on Home Mac by Automatic; it runs here until Home Mac reports it running.', 'Runs here'],
       ['Needs attention', 'Scratch ended: its folder is outside the data folder; its transcript stays on Home Mac. Copying back starts when Home Mac reconnects.', '2 items'],
@@ -95,7 +95,7 @@ describe('after a switch: Switched', () => {
   it('agents still moving, one that stayed, no copy back to wait for', () => {
     const rows = switchedRows({ ...switched, agents: { moved: 1, of: 3, waiting: 1, stayed: [{ title: 'Ops lead', why: 'its folder is on Home Mac only.' }] }, sessions: { moved: 0, ended: [], hosts: [] }, plugins: [], copyBack: { host: 'home-mac', state: 'landed', unreachable: false } }, at);
     expect(rows.map((r) => [r.key, r.text, r.word?.text])).toEqual([
-      ['moves', 'Main and your routines. Leads and VPs: 1 of 3 moved, 1 still moving.', 'Moving'],
+      ['moves', 'The CEO and your routines. Leads and VPs: 1 of 3 moved, 1 still moving.', 'Moving'],
       ['attention', 'Ops lead stayed on Home Mac: its folder is on Home Mac only.', '1 item'],
     ]);
   });

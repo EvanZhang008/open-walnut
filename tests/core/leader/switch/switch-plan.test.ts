@@ -38,6 +38,14 @@ describe('pluginBefore', () => {
   })
 })
 
+describe('pluginAfter on this machine\'s own host row', () => {
+  it('a plugin placed on the row that is this machine runs here: moved, nothing to confirm', () => {
+    expect(pluginAfter(p({ placedOn: 'cloud-box' }), 'cloud-box')).toEqual({ id: 'mail', name: 'Mail', group: 'moves', host: null })
+    expect(pluginAfter(p({ placedOn: 'cloud-box', runsOn: 'cloud-box' }), 'cloud-box').group).toBe('moves')
+    expect(pluginAfter(p({ placedOn: 'home-pc' }), 'cloud-box')).toMatchObject({ group: 'confirm', host: 'home-pc' })
+  })
+})
+
 describe('pluginAfter', () => {
   it('runs here now, stays on its host, or is to confirm while its host has not taken it', () => {
     expect(pluginAfter(p()).group).toBe('moves')

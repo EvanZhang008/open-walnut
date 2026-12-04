@@ -360,6 +360,8 @@ test.describe('Settings > Remote Hosts: turning the automatic takeover off', () 
     await page.getByTestId('rh-main-limit-behind-retry').click()
     await expect(page.getByTestId('rh-main-limit-behind-900')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('rh-main-walnut').getByRole('alert')).toHaveCount(0)
+    // Retry went away as it saved: the focus is on the row's choice, not lost to the page.
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="rh-main-limit-behind"]'))).toBe(true)
     expect(stub.limitsPosts).toEqual([{ afterS: 1800 }, { maxBehindS: 60 }, { maxBehindS: 900 }, { maxBehindS: 900 }])
     // Lost again, then changed elsewhere before Retry: the page's next read drops the Retry and its error.
     stub.limitsAnswer = 'lost'

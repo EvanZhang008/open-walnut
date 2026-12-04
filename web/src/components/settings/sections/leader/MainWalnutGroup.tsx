@@ -9,6 +9,7 @@
  * at the main Walnut turns it off (useTakeoverOff.ts): "Still active" under it until the standby reads back that it
  * will not start one, with Check again. The words are main-walnut-model.ts's.
  */
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { focusLanded } from '@/utils/focus-landed';
 import { DisclosureButton } from '@/components/controls/Disclosure';
@@ -152,6 +153,7 @@ export function MainWalnutGroup() {
 
 /** One of the takeover's two numbers: what is saved and what the standby's copy has, and the choice while it may change. */
 function LimitRow({ row, save, canChange }: { row: TakeoverLimitRow; save: TakeoverLimitsSave; canChange: boolean }) {
+  const control = useRef<HTMLSpanElement>(null);
   const busy = save.busy?.key === row.key;
   const err = save.error?.key === row.key ? save.error.text : null;
   // A save with no answer: once read back, Retry only while what is saved is still not what was asked (the hook
@@ -169,7 +171,7 @@ function LimitRow({ row, save, canChange }: { row: TakeoverLimitRow; save: Takeo
       help={<span data-testid={`rh-main-limit-${row.key}-help`}>{busy ? `Saving ${minutesText(save.busy!.value)}...` : note ? `${note} ${row.help}` : row.help}</span>}
       error={error ?? undefined}
       control={
-        <span className="rh-main-takeover-control">
+        <span className="rh-main-takeover-control" ref={control}>
           {row.inUse !== null && <NoticeStatus tone="live" whole>{`Uses ${minutesText(row.inUse)}`}</NoticeStatus>}
           {canChange ? (
             <SegmentedControl
@@ -183,7 +185,17 @@ function LimitRow({ row, save, canChange }: { row: TakeoverLimitRow; save: Takeo
             />
           ) : <span className="rh-main-takeover-word" data-testid={`rh-main-limit-${row.key}-value`}>{minutesText(row.value)}</span>}
           {lost && !confirmed && !save.readingBack && canChange && (
-            <SettingsButton data-testid={`rh-main-limit-${row.key}-retry`} holdFocus onClick={() => { void save.save(lost.key, lost.value); }}>Retry</SettingsButton>
+            <SettingsButton
+              data-testid={`rh-main-limit-${row.key}-retry`}
+              holdFocus
+              onClick={() => {
+                // Retry goes away as it saves: the focus moves to the row's choice, never to the page.
+                control.current?.querySelector<HTMLElement>('[aria-checked="true"], [role="radio"]')?.focus();
+                void save.save(lost.key, lost.value);
+              }}
+            >
+              Retry
+            </SettingsButton>
           )}
         </span>
       }

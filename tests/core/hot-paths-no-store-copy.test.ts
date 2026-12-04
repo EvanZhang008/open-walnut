@@ -17,6 +17,8 @@ const HOT_FUNCTIONS: Record<string, string[]> = {
   'src/core/user-status-sync.ts': ['readPass'],
   // Every threads read of a node (routes, the Board's thread states, the status pass).
   'src/core/org/threads-store.ts': ['withTaskAsks'],
+  // GET /api/leader-hosts reads the confirm's and the result's session rows on every poll of every window.
+  'src/core/leader/switch/switch-plan-read.ts': ['sessionRows'],
 }
 const bodyOf = (src: string, fn: string): string => {
   const start = src.search(new RegExp(`(async )?function ${fn}(<[^(]*>)?\\(`))

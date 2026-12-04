@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from 'react';
 import { saveTakeoverLimits, type TakeoverLimits } from '@/api/leader-hosts';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { log } from '@/utils/log';
 import { useLeaderHosts } from './LeaderHostsContext';
 import { refusalOf } from './useStandbyStop';
@@ -32,6 +33,8 @@ const field = (key: LimitKey): keyof TakeoverLimits => (key === 'after' ? 'after
 
 export function useTakeoverLimits(): TakeoverLimitsSave {
   const ctx = useLeaderHosts();
+  // A refusal's words name this machine (refusalOf): they follow the platform the server names.
+  useServerPlatform();
   const [busy, setBusy] = useState<TakeoverLimitsSave['busy']>(null);
   const [readingBack, setReadingBack] = useState(false);
   const [error, setError] = useState<TakeoverLimitsSave['error']>(null);

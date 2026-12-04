@@ -272,7 +272,7 @@ test.describe('Settings > Remote Hosts after a switch, at the old leader\'s wind
     await page.waitForTimeout(300)
     expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="rh-switched-panel"]'))).toBe(false)
     console.log(`video-mark ${Date.now() - start}`)
-    await expect(page.getByTestId('rh-switched-moves')).toContainText('Main and your routines (4 sessions in the data folder); the Mail plugin runs here now. Leads and VPs: 2 of 3 moved, 1 still moving.')
+    await expect(page.getByTestId('rh-switched-moves')).toContainText('The CEO and your routines (4 sessions in the data folder); the Mail plugin runs here now. Leads and VPs: 2 of 3 moved, 1 still moving.')
     await expect(page.getByTestId('rh-switched-moves')).toContainText('Moving')
     await expect(page.getByTestId('rh-switched-stays')).toContainText('Sessions on Beta box.')
     await expect(page.getByTestId('rh-switched-confirm')).toContainText('The Notes plugin is placed on Beta box by Automatic; it runs here until Beta box reports it running.')

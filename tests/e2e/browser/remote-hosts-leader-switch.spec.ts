@@ -118,7 +118,7 @@ test.describe('Settings > Remote Hosts: a leader switch from the window', () => 
     await expect(dlg).toContainText('Switch your main Walnut to Alpha box?')
     await expect(dlg).toContainText('down 7 to 29 s with a small Walnut, 19 to 42 s with 20 GB')
     // The design's four groups (section 4), from the check's plan.
-    await expect(page.getByTestId('rh-switch-confirm-moves')).toHaveText('Moves Main and your routines (1 session in the data folder); the Mail plugin, which runs here. Leads and VPs follow one at a time.')
+    await expect(page.getByTestId('rh-switch-confirm-moves')).toHaveText('Moves The CEO and your routines (1 session in the data folder); the Mail plugin, which runs here. Leads and VPs follow one at a time.')
     await expect(page.getByTestId('rh-switch-confirm-stays')).toHaveText('Stays on its host Sessions on Alpha box; 2 sessions of other tasks on this Mac; the Browser plugin, which runs on Alpha box.')
     await expect(page.getByTestId('rh-switch-confirm-confirm')).toHaveText('To confirm The Notes plugin: Automatic would place it on this Mac after the switch. Where it runs shows once this Mac reports it.')
     await expect(page.getByTestId('rh-switch-confirm-attention')).toHaveText('Needs attention An agent that cannot move keeps working on this Mac.')

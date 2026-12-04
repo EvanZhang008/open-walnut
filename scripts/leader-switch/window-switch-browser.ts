@@ -53,7 +53,7 @@ async function startByClicks(k: Walk, w: SwitchWalk, prefix: string): Promise<st
     const dlg = p.getByRole('dialog')
     await dlg.waitFor({ state: 'visible', timeout: 10_000 })
     const text = await dlg.innerText()
-    for (const want of [/down 7 to 29 s with a small Walnut, 19 to 42 s with 20 GB/, /Moves Main and your routines/, /Leads and VPs follow one at a time/, /Needs attention .*An agent that cannot move keeps working on /, /Offered until Walnut stops here and rolls it back/, /waits for a whole copy back here/]) {
+    for (const want of [/down 7 to 29 s with a small Walnut, 19 to 42 s with 20 GB/, /Moves The CEO and your routines/, /Leads and VPs follow one at a time/, /Needs attention .*An agent that cannot move keeps working on /, /Offered until Walnut stops here and rolls it back/, /waits for a whole copy back here/]) {
       if (!want.test(text)) throw new Error(`the confirm misses ${want}: ${text.slice(0, 600)}`)
     }
     await k.shot(`${prefix}2-confirm`)

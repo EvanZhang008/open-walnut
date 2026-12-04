@@ -95,7 +95,7 @@ export async function switchPlanOf(o: { home: string; check: ReadinessCheckState
  * The switch by hand that made this machine lead, while it is the last change of leader and under SWITCHED_SHOWN_MS
  * old; null otherwise (a takeover is `takenOver`'s). `copy`: this server's standby copy (the copy back), or null.
  */
-export async function switchedOf(o: { home: string; machine: string | null; settings: LeaderSwitchSettings | null; copy: { host: string | null; held?: { takenAt?: string } | null; underWay?: unknown; unreachable?: boolean } | null; now?: number }): Promise<SwitchedFacts | null> {
+export async function switchedOf(o: { home: string; machine: string | null; settings: LeaderSwitchSettings | null; copy: { host: string | null; held?: { takenAt?: string } | null; underWay?: unknown; unreachable?: boolean } | null; ownRow?: string | null; now?: number }): Promise<SwitchedFacts | null> {
   const [{ readHistory, readPromoted }, { readTargetState }, { machineById }, { readFollow }, fsp, path, { takeoverDir }] = await Promise.all([
     import('./records.js'), import('./flow.js'), import('./settings.js'), import('../../org/agents-follow.js'), import('node:fs/promises'), import('node:path'), import('./takeover-job.js'),
   ])
@@ -117,7 +117,7 @@ export async function switchedOf(o: { home: string; machine: string | null; sett
     ledAt, downtimeMs: t?.downtimeMs ?? null,
     sessions: { ...own, hosts: sessionsStaying(rows).hosts },
     agents: agentsOf(readFollow(o.home), last.switchId),
-    plugins: plugins.map(pluginAfter),
+    plugins: plugins.map((p) => pluginAfter(p, o.ownRow ?? null)),
     copyBack: copyBackOf(o.copy, ledAt),
   }
 }

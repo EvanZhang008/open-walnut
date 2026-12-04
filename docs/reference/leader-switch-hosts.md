@@ -300,7 +300,7 @@ person who may act and only for a finished check whose verdict is ready, kept pe
 3 s deadline and a failed one leaves the plan out (the confirm then says only what the check found). The confirm uses
 the plan only when it is of the same check (`checkId`).
 
-- **Moves**: Main and your routines, with the sessions in the data folder the check counted; each plugin that is on,
+- **Moves**: The CEO and your routines, with the sessions in the data folder the check counted; each plugin that is on,
   runs a backend and runs on the leader now (`plugins/backend-places.ts whereBackendRuns`). "Leads and VPs follow one
   at a time."
 - **Stays on its host**: the hosts whose daemons run live sessions, this machine's own live sessions outside the data
@@ -315,8 +315,10 @@ the plan only when it is of the same check (`checkId`).
 
 Once the switch stops Walnut here (step 3 of 5 on), the view says "Walnut has been down N s", counted every second
 from when this page first failed to read (the source job writes `stoppedAt` into its record only after its final
-mark; a record that has it wins), in the Switching, No update and stopped lines. The standby page says the same from
-the record's `stoppedAt` ([On the standby page](#on-the-standby-page-after-the-switch-stop)).
+mark; a record that has it wins), in the Switching, No update and stopped lines. A switch stopped after its commit says
+instead "Walnut on this Mac stopped N ago.": the new leader may run by then. The standby page says the same from the
+record's `stoppedAt` ([On the standby page](#on-the-standby-page-after-the-switch-stop)), "stopped N ago" once the
+switch is past its commit (its record or the witnesses'), handed over, or the leader cannot be verified.
 
 ### After the switch: Switched
 
@@ -325,13 +327,15 @@ made this machine lead (`records.ts` history; a takeover is `takenOver`'s), for 
 Your main Walnut runs on This Mac since 10:04 AM. Walnut was down 12 s." (the target job's `downtimeMs`), and under
 the main Walnut's row a part "Switched to This Mac at 10:04 AM" lists:
 
-- **Moved**: Main and your routines with the sessions it moved (each row's `leaderSwitch` stamp), the plugins that run
+- **Moved**: The CEO and your routines with the sessions it moved (each row's `leaderSwitch` stamp), the plugins that run
   here now, and the leads and VPs (`org/agents-follow.ts`: "3 of 4 moved, 1 still moving"; pill Moving or Done).
 - **Stayed on its host**: the hosts that run live sessions, and the plugins a host runs.
 - **To confirm**: a plugin placed on a host that does not run it yet ("it runs here until home-pc reports it running",
   pill Runs here).
 - **Needs attention**: the sessions it ended (their transcripts stay on the old machine), the agents that stayed, and
-  "Copying back starts when <old machine> reconnects." while no copy back has landed (pill "N items").
+  while no copy back taken since the switch has landed: "Copying back starts when <old machine> reconnects." when it
+  is out of reach, else "The first copy back to <old machine> has not landed yet." (pill "N items").
+- A plugin placed on this machine's own host row runs here: Moved, nothing to confirm.
 
 Close hides it for that switch, kept per page (`usePageView` `leader.switchedClosed`); "Agent move progress" opens
 Phones & Cloud. With the experiment off, none of it is read.
@@ -383,7 +387,7 @@ home's `config.yaml` does not read.
 | The standby reads | It shows | Keys |
 |---|---|---|
 | the job's lock held | Switching: its step now; no action needed, and the status command | none |
-| (any of these, once the record has `stoppedAt`) | "Walnut has been down N s", counted every second | as the row says |
+| (any of these, once the record has `stoppedAt`) | "Walnut has been down N s", counted every second; past the commit, handed over or the leader unknown: "Walnut on this computer stopped N ago." | as the row says |
 | a key's command runs, its job not holding the lock yet | Switching: asked; past 30 s, the status command too | none while it runs (`busy`) |
 | the switch's record does not read | the status command | none |
 | the marker says handed over (the hand-off ran) | the command to finish it | none: both refused, `handed_over` |

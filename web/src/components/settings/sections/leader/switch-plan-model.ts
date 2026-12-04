@@ -39,7 +39,7 @@ export function confirmPlanRows(f: LeaderHostsFacts, check: ReadinessCheck, targ
   const home = facts?.moves ? ` (${sessionsCount(facts.moves)} in the data folder)` : '';
   const rows: PlanRow[] = [{
     key: 'moves', label: 'Moves',
-    text: `Main and your routines${home}${moving.length ? `; ${plugins(moving)}, which ${moving.length > 1 ? 'run' : 'runs'} here` : ''}. Leads and VPs follow one at a time.`,
+    text: `The CEO and your routines${home}${moving.length ? `; ${plugins(moving)}, which ${moving.length > 1 ? 'run' : 'runs'} here` : ''}. Leads and VPs follow one at a time.`,
   }];
   const stays = [
     ...(plan?.sessions.hosts.length ? [`Sessions on ${listWords(plan.sessions.hosts.map(n.host))}`] : []),
@@ -79,7 +79,7 @@ export function switchedRows(s: SwitchedFacts, n: Names): PlanRow[] {
   const home = s.sessions.moved ? ` (${sessionsCount(s.sessions.moved)} in the data folder)` : '';
   const rows: PlanRow[] = [{
     key: 'moves', label: 'Moved',
-    text: `Main and your routines${home}${moving.length ? `; ${plugins(moving)} ${moving.length > 1 ? 'run' : 'runs'} here now` : ''}. ${agents}`,
+    text: `The CEO and your routines${home}${moving.length ? `; ${plugins(moving)} ${moving.length > 1 ? 'run' : 'runs'} here now` : ''}. ${agents}`,
     word: a?.waiting ? { text: 'Moving', tone: 'live' } : { text: 'Done', tone: 'ok' },
   }];
   const stays = [

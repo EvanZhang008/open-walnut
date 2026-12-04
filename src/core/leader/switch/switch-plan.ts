@@ -70,11 +70,14 @@ export function pluginBefore(p: PluginNow, auto: AutomaticAfter, place: typeof i
   return { ...base, group: 'moves', host: null }
 }
 
-/** After a switch, on the new leader: where each plugin runs now. */
-export function pluginAfter(p: PluginNow): PluginPlan {
+/**
+ * After a switch, on the new leader: where each plugin runs now. `ownRow`: this machine's own host row (own-host-row.ts):
+ * a plugin placed on it runs here, the leader, with nothing to confirm.
+ */
+export function pluginAfter(p: PluginNow, ownRow: string | null = null): PluginPlan {
   const base = { id: p.id, name: p.name }
-  if (p.runsOn !== LOCAL) return { ...base, group: 'stays', host: p.runsOn }
-  if (p.placedOn) return { ...base, group: 'confirm', host: p.placedOn, ...(p.automatic ? { automatic: true as const } : {}) }
+  if (p.runsOn !== LOCAL && p.runsOn !== ownRow) return { ...base, group: 'stays', host: p.runsOn }
+  if (p.placedOn && p.placedOn !== ownRow) return { ...base, group: 'confirm', host: p.placedOn, ...(p.automatic ? { automatic: true as const } : {}) }
   return { ...base, group: 'moves', host: null }
 }
 

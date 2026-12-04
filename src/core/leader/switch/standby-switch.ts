@@ -116,8 +116,11 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
   // The switch stop's moment, as the record has it (flow.ts SwitchState.stoppedAt): the downtime runs from it.
   const stopped = f?.id === marker.switchId && f.stoppedAt ? Date.parse(f.stoppedAt) : NaN
   const base = { switchId: marker.switchId, to: marker.to, host: t, readAt: i.live?.at ?? null, ended: null as string | null, downSince: Number.isFinite(stopped) ? stopped : null }
+  // Past the commit (the record, or the witnesses' record), handed over, or the leader unknown: the new leader may run,
+  // whatever runs here now (a Finish under way included), so the page never says Walnut is down then.
+  let past = false
   const view = (v: Omit<StandbyRecovery, 'switchId' | 'to' | 'host' | 'readAt' | 'ended' | 'key' | 'downSince' | 'downCommitted'> & { ended?: string | null }): StandbyRecovery => {
-    const out = { ...base, ...v, ended: v.ended ?? null, downCommitted: v.phase === 'handed-over' || v.phase === 'stopped-committed' }
+    const out = { ...base, ...v, ended: v.ended ?? null, downCommitted: past || v.phase === 'handed-over' || v.phase === 'stopped-committed' || v.phase === 'cant-verify' }
     return { ...out, key: [out.phase, f?.step ?? '', out.keys.join('+'), out.ended ? 'ended' : '', out.command ?? '', i.command && !i.command.exit ? 'asked' : ''].join('|') }
   }
   if (!f || f.id !== marker.switchId) {
@@ -128,6 +131,7 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
     })
   }
   if (f.step === 'done' || f.step === 'rolled-back') return null
+  past = !!f.committed || (!!i.live?.known && committedRecord(i.live.record, { handover: f.handover ?? undefined, to: f.to }))
   const index = SWITCH_STEPS.indexOf(f.step as (typeof SWITCH_STEPS)[number]) + 1
   const rows = index > 0 ? SWITCH_STEPS.map((k, n) => ({ key: k, title: stepTitle(k, t), state: (n + 1 < index ? 'done' : n + 1 === index ? 'now' : 'next') as 'done' | 'now' | 'next' })) : []
   // In their order, as the window shows them: the title says "step N of 5", so the Nth row is that step.

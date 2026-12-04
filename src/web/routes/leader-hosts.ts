@@ -90,7 +90,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
     switchNeeds: (await (await import('../../core/leader/switch/switch-host-needs.js')).switchHostNeedsNow(WALNUT_HOME, config.hosts ?? {}, config.experimental))?.needs ?? null,
     standbyStop: (await import('../../core/leader/switch/standby-stop.js')).lastStandbyStop(),
     // The confirm's lists (only for a caller who may start one) and, on the new leader, the switch that made it lead.
-    ...await planFacts({ canAct, machine, settings, copy: standby ? { host: standby.host ?? null, held: copy?.held, underWay: copy?.underWay, unreachable: copy?.unreachable } : null, experimental: config.experimental }),
+    ...await planFacts({ canAct, machine, settings, copy: standby ? { host: standby.host ?? null, held: copy?.held, underWay: copy?.underWay, unreachable: copy?.unreachable } : null, ownRow: ownHostRow(settings, machine, config.hosts as Record<string, unknown> | undefined), experimental: config.experimental }),
     takeoverOff: await (async () => {
       const m = await import('../../core/leader/switch/standby-stop.js')
       return m.lastTakeoverOff({ record: m.takeoverOffStore(WALNUT_HOME), takeoverOn: !!settings?.takeover, readAt: now })
@@ -99,7 +99,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
 }
 
 /** switch-plan-read.ts's two reads, each within its deadline: a read that fails or is slow leaves its part out. */
-async function planFacts(o: { canAct: boolean; machine: string | null; settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings | null; copy: Parameters<typeof import('../../core/leader/switch/switch-plan-read.js').switchedOf>[0]['copy']; experimental: unknown }) {
+async function planFacts(o: { canAct: boolean; machine: string | null; settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings | null; copy: Parameters<typeof import('../../core/leader/switch/switch-plan-read.js').switchedOf>[0]['copy']; ownRow: string | null; experimental: unknown }) {
   const [read, { readinessCheck }, { experimentalEnabled }, { withDeadline }, { log }] = await Promise.all([
     import('../../core/leader/switch/switch-plan-read.js'), import('../../core/leader/switch/readiness.js'), import('../../core/experimental.js'),
     import('../../lib/with-deadline.js'), import('../../logging/index.js'),
@@ -107,7 +107,7 @@ async function planFacts(o: { canAct: boolean; machine: string | null; settings:
   const guard = <T>(what: string, p: Promise<T | null>) => withDeadline(p.catch((err: unknown) => { log.web.warn(`leader hosts: the ${what} was not read`, { error: err instanceof Error ? err.message : String(err) }); return null }), PLAN_DEADLINE_MS, () => null)
   const [switchPlan, switched] = await Promise.all([
     o.canAct ? guard('switch plan', read.switchPlanOf({ home: WALNUT_HOME, check: readinessCheck(), experiment: (n) => experimentalEnabled(o.experimental as never, n) })) : Promise.resolve(null),
-    guard('switched facts', read.switchedOf({ home: WALNUT_HOME, machine: o.machine, settings: o.settings, copy: o.copy })),
+    guard('switched facts', read.switchedOf({ home: WALNUT_HOME, machine: o.machine, settings: o.settings, copy: o.copy, ownRow: o.ownRow })),
   ])
   return { switchPlan, switched }
 }

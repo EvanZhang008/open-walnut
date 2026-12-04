@@ -148,7 +148,7 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       const dlg = p.getByRole('dialog')
       await dlg.waitFor({ state: 'visible', timeout: 10_000 })
       const groups = (await dlg.locator('[data-testid^="rh-switch-confirm-"]').allInnerTexts()).map((g) => g.replace(/\s+/g, ' ').trim())
-      for (const want of [/^Moves Main and your routines/, /^Needs attention .*An agent that cannot move keeps working on /]) {
+      for (const want of [/^Moves The CEO and your routines/, /^Needs attention .*An agent that cannot move keeps working on /]) {
         if (!groups.some((g) => want.test(g))) throw new Error(`the confirm misses ${want}: ${groups.join(' | ')}`)
       }
       confirm = groups.filter((g) => /^(Moves|Stays on its host|To confirm|Needs attention) /.test(g)).join(' | ')

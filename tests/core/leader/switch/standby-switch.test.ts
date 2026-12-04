@@ -64,6 +64,10 @@ describe('how long Walnut has been down', () => {
     expect(committed.phase).toBe('stopped-committed')
     expect(pageOf(committed)).toContain(`<p id="rec-down">Walnut on this computer stopped <span data-down-since="${T0 + 10_000}">7 s</span> ago.</p>`)
     expect(pageOf(committed)).not.toContain('Walnut has been down')
+    // A Finish running after the commit: still only since when this computer stopped.
+    const finishing = recoveryOf(input({ facts: facts({ committed: true, running: true, stoppedAt }) }))!
+    expect([finishing.phase, finishing.downCommitted]).toEqual(['running', true])
+    expect(pageOf(finishing)).not.toContain('Walnut has been down')
     expect(recoveryOf(input())!.downSince).toBeNull()
     const none = standbyPage({ home: '/h', leader: 'machine-b', leaderDoors: [], switchId: 'sw1', message: 'm', marker: marker() } as never, { on: true, recovery: recoveryOf(input())!, person: true })
     expect(none).not.toContain('rec-down')
