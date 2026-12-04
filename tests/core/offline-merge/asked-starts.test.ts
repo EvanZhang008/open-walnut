@@ -61,7 +61,7 @@ vi.mock('../../../src/ops/index.js', () => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, askedStarts, keepAskedStart, noteDrainEnded, runAskedStarts, type AskedStart,
+  MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, askedStarts, keepAskedStart, noteDrainEnded, runAskedStarts, startAskedStarts, type AskedStart,
 } from '../../../src/core/offline-merge/asked-starts.js'
 
 const SID = '3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d'
@@ -138,6 +138,21 @@ describe('the Mac runs a start asked while away', () => {
     await runAskedStarts('test')
     expect(h.calls).toHaveLength(1)
     expect(askedStarts()).toEqual([])
+  })
+
+  it('server boot: a start kept on disk before the restart (nothing in memory yet) runs after the boot delay', async () => {
+    const id = madeTask('devbox')
+    fs.mkdirSync(path.join(WALNUT_HOME, 'cache'), { recursive: true })
+    fs.writeFileSync(path.join(WALNUT_HOME, 'cache', 'asked-starts.json'), JSON.stringify({ v: 1, starts: { [id]: { ...ask(id, 'devbox'), keptAt: Date.now() } } }))
+    _resetAskedStartsForTesting()
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      startAskedStarts()
+      // The file is read off the event loop first, then the run waits out the boot delay.
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1))
+      vi.runOnlyPendingTimers()
+    } finally { vi.useRealTimers() }
+    await vi.waitFor(() => expect(h.calls.map((c) => c.args.id)).toEqual([id]))
   })
 
   it('waits while any name of its host\'s journal left records on it', async () => {

@@ -230,7 +230,7 @@ export function startTaskKeptOutcome(taskId: string, started: Record<string, unk
   const why = /^[A-Z][a-z]/.test(given) ? given[0]!.toLowerCase() + given.slice(1) : given
   return withOutcome(
     { ...started, execution: { state: 'not_started', kept_for_mac: true } },
-    `Task ${taskId} did not start yet: ${why}. Your Mac starts it when it is back, with these start settings.`,
+    `Task ${taskId} did not start yet: ${clause(why)}. Your Mac starts it when it is back, with these start settings.`,
     `Do not start it again and do not create another task: your Mac starts ${taskId} once it answers`
       + `${body.expect_reply === false ? '' : ', and its reply comes to you then'}. Do not do its work yourself.`,
   )

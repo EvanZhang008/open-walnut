@@ -14,6 +14,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   lead('cache.leader-op-runs', 'cache/leader-op-runs.json', 'file', 'The processes of one machine that led this data in a row, so an op one of them began and never reported is known to come from this very data'),
   lead('cache.leader-op-redelivered', 'cache/leader-op-redelivered.json', 'file', 'Trigger fires an earlier leader began and left no result for that this data delivered again by their message id, so walnut leader status lists them as delivered again'),
   lead('cache.leader-progress', 'cache/leader-progress.json', 'file', 'The leader\'s last write progress stamp, so a standby copy can prove how far behind it is (automatic takeover)'),
+  lead('cache.asked-starts', 'cache/asked-starts.json', 'file', 'Starts a session asked for while the Mac was away, kept until the Mac runs each once (offline-merge/asked-starts.ts)'),
   lead('cache.leader-takeover', 'cache/leader-takeover', 'dir', 'Each automatic takeover of this Walnut: the copy it started from, and what the old leader wrote after it'),
   lead('cache.leader-permit-number','cache/leader-permit-number.json', 'file', 'The highest write-permission number this Walnut told its hosts, so a permit turned off after it was on never tells them 0'),
   lead('cache.plugin-backend-record', 'cache/plugin-backend-record.json', 'file', 'Plugins whose backend ran on the machine that led before, and those that wrote a credential of their own there, so their sends are counted once and the leader never runs those itself'),

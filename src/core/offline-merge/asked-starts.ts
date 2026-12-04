@@ -100,17 +100,25 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-function load(): Map<string, AskedStart> {
-  if (cache) return cache;
-  cache = new Map();
-  try {
-    const raw = JSON.parse(fs.readFileSync(fileOf(), 'utf8')) as { starts?: Record<string, AskedStart> };
-    // Keyed by the start's own task id, as drop and bump look it up (never the file's key).
-    for (const s of Object.values(raw?.starts ?? {})) if (s && typeof s.taskId === 'string' && s.taskId) cache.set(s.taskId, s);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') log.session.warn('asked starts: the file could not be read; starting with none', { error: err instanceof Error ? err.message : String(err) });
-  }
-  return cache;
+let loading: Promise<Map<string, AskedStart>> | null = null;
+
+/** The kept starts, read once from the file (off the event loop) and then kept in memory. */
+function load(): Promise<Map<string, AskedStart>> {
+  if (cache) return Promise.resolve(cache);
+  loading ??= (async () => {
+    const map = new Map<string, AskedStart>();
+    try {
+      const raw = JSON.parse(await fs.promises.readFile(fileOf(), 'utf8')) as { starts?: Record<string, AskedStart> };
+      // Keyed by the start's own task id, as drop and bump look it up (never the file's key).
+      for (const s of Object.values(raw?.starts ?? {})) if (s && typeof s.taskId === 'string' && s.taskId) map.set(s.taskId, s);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') log.session.warn('asked starts: the file could not be read; starting with none', { error: err instanceof Error ? err.message : String(err) });
+    }
+    cache ??= map;
+    loading = null;
+    return cache;
+  })();
+  return loading;
 }
 
 async function save(map: Map<string, AskedStart>): Promise<void> {
@@ -120,7 +128,7 @@ async function save(map: Map<string, AskedStart>): Promise<void> {
 
 /** The starts kept here, waiting to run. */
 export function askedStarts(): AskedStart[] {
-  return [...load().values()];
+  return cache ? [...cache.values()] : [];
 }
 
 /**
@@ -130,7 +138,7 @@ export function askedStarts(): AskedStart[] {
  */
 export function keepAskedStart(s: Omit<AskedStart, 'keptAt'>): Promise<boolean> {
   return locked(async () => {
-    const map = load();
+    const map = await load();
     const replaced = map.has(s.taskId);
     const next = new Map(map);
     next.set(s.taskId, { ...s, args: askedStartArgs(s.args), keptAt: map.get(s.taskId)?.keptAt ?? Date.now() });
@@ -159,7 +167,7 @@ const sameAsk = (a: AskedStart | undefined, s: AskedStart): boolean => !!a && a.
 function drop(s: AskedStart): Promise<boolean> {
   const taskId = s.taskId;
   return locked(async () => {
-    const map = load();
+    const map = await load();
     if (!sameAsk(map.get(taskId), s)) return false;
     const next = new Map(map);
     next.delete(taskId);
@@ -173,7 +181,7 @@ function drop(s: AskedStart): Promise<boolean> {
 function bump(ran: AskedStart): Promise<number> {
   const taskId = ran.taskId;
   return locked(async () => {
-    const map = load();
+    const map = await load();
     const s = map.get(taskId);
     if (!s || !sameAsk(s, ran)) return 0;
     const next = new Map(map);
@@ -301,8 +309,9 @@ function armRetry(): void {
 export function runAskedStarts(why: string): Promise<void> {
   if (running) { again = true; return running; }
   // Nothing kept (every drain but a few): no work at all, so a drain's own follow-ups are not delayed.
-  if (askedStarts().length === 0) return Promise.resolve();
+  if (cache && cache.size === 0) return Promise.resolve();
   running = (async () => {
+    await load();
     let passes = 0;
     do {
       // A bad file (one that keeps a replaced ask coming back) never spins: the rest waits for the retry.
@@ -344,9 +353,12 @@ export function runAskedStarts(why: string): Promise<void> {
 
 /** Server boot (the leader): what a drain kept before a restart runs once the stores have settled. */
 export function startAskedStarts(): void {
-  if (askedStarts().length === 0) return;
-  const t = setTimeout(() => { void runAskedStarts('boot'); }, BOOT_RUN_MS);
-  t.unref?.();
+  // The file is read first (nothing is in memory yet at boot): a start kept before the restart runs.
+  void load().then((kept) => {
+    if (kept.size === 0) return;
+    const t = setTimeout(() => { void runAskedStarts('boot'); }, BOOT_RUN_MS);
+    t.unref?.();
+  });
 }
 
 /** Apply one `start-asked` record (apply-v2.ts): kept, never run inside the drain. */
@@ -373,6 +385,7 @@ export async function applyStartAsked(
 /** Tests only. */
 export function _resetAskedStartsForTesting(): void {
   cache = null;
+  loading = null;
   chain = Promise.resolve();
   again = false;
   drainsLeftRecords.clear();
