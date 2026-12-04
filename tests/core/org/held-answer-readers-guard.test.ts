@@ -57,6 +57,7 @@ function readers(): Map<string, boolean> {
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
   'src/core/org/card-full.ts > answeredFace': 'the words an unread entry shows under the summary: holding words are words the node said',
+  'src/core/org/card-full.ts > stoodBefore': 'whether the same words stood under the same message before the write: holding words that stood there are older words the same way',
   'src/core/org/reflection/candidates.ts > threadCandidates': 'a reflection signal quotes what the node said; it decides nothing about his question',
   'src/core/org/reflection/context.ts > threadLater': 'the reflection reads what the node said later, holding words included',
   'src/core/org/reflection/context.ts > threadTurns': 'the reflection replays the exchange as it was, holding words included',
