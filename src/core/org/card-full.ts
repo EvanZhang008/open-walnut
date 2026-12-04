@@ -403,13 +403,17 @@ export function readLinesLater(input: { taskId: string; sessionId?: string; befo
 
 /**
  * The threads a status answer's or a reply's lines changed whose card the read reads after the turn (status-threads.ts
- * applyThreadLines): a thread its lines opened, and one a line wrote words or a state on. Not one a line closes: the
- * session ended it, so a fallback the thread took in place of a refused close (answered, its old words) is no summary
- * of its (2026-12-04: a card the status answer ended, back in sight on words a day old, was read and told). Nor one
- * only Walnut moved in the same write (the ask's place, a split, a merge into one reply), nor a mark alone. Pure.
+ * applyThreadLines): a thread its lines opened, and one a line wrote words or a state on. A close the session ended
+ * it with is read only for the words its fallback carries (a close the card refuses is written answered with the
+ * line's words, which reach him: review 2026-12-04); a fallback with none brings the card back on its old words, no
+ * summary of the session's (2026-12-04: a card the status answer ended, back in sight on words a day old, was read
+ * and told), and a close made puts nothing in his sight. Nor one only Walnut moved in the same write (the ask's
+ * place, a split), nor a mark alone. Left: a line's card merged into an older one saying the same reply
+ * (thread-one-reply.ts) brings its words to that older card, which is not read. Pure.
  */
-export function linesToRead(changed: readonly string[], writes: readonly { id: string; patch: ThreadPatch }[], had: ReadonlySet<string>): string[] {
-  const wrote = new Set(writes.filter((w) => !w.patch.close && (w.patch.state !== undefined || w.patch.reply !== undefined || w.patch.title !== undefined)).map((w) => w.id));
+export function linesToRead(changed: readonly string[], writes: readonly { id: string; patch: ThreadPatch; fallback?: ThreadPatch }[], had: ReadonlySet<string>): string[] {
+  const words = (p: ThreadPatch | undefined) => !!p && (p.reply !== undefined || p.title !== undefined);
+  const wrote = new Set(writes.filter((w) => (w.patch.close ? words(w.fallback) : w.patch.state !== undefined || words(w.patch))).map((w) => w.id));
   return changed.filter((id) => wrote.has(id) || !had.has(id));
 }
 

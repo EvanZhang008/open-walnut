@@ -35,11 +35,12 @@ const BY = `task:${TASK}`
 const REVIEWS = 'The drip-line timer change is finished: it waters at 6 am instead of 7. It started four reviews of its own; their conclusions are awaited.'
 
 let calls = 0
-let gap = 'the four reviews it started are not named or described'
+const FIRST = 'the four reviews the drip-line change opened, which he is waiting on, are not named or described'
+let gap = FIRST
 beforeEach(async () => {
   setExperimentConfigReader(async () => ({ experimental: { threads_card_full: true, threads_card_whole: true } }))
   calls = 0
-  gap = 'the four reviews it started are not named or described'
+  gap = FIRST
   setAuditReadOverride('whole', async () => { calls++; return `Cannot place: reviews\nMISSING: ${gap}` })
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 })
@@ -50,13 +51,25 @@ const answered = (reply: string): OrgThread =>
   openThread(emptyThreads('vp'), { title: 'Drip-line timer change', text: 'The timer change starts today.', from: 'task', state: 'answered', reply }, BY, AT).thread
 
 describe('the same gap in other words (sameGap)', () => {
-  it('two wordings of one gap are one; another thing of the same count or kind is not', () => {
-    expect(sameGap('the four reviews it started are not named or described', 'which 4 reviews it opened, and what each covers')).toBe(true)
-    expect(sameGap('which 2 reviewers were messaged', 'the two reviewers the title says were messaged, not named')).toBe(true)
+  it('two wordings of one gap are one; another thing on the same card, of the same count or kind, is not', () => {
+    // The two wordings of one gap production told on one card (its subject invented here).
+    expect(sameGap(FIRST, 'the four reviews the drip-line change awaits are not named or described')).toBe(true)
+    expect(sameGap('which 2 reviewers on the seed team were messaged', 'the two reviewers on the seed team the title says were messaged, not named')).toBe(true)
     expect(sameGap('which 2 reviewers were messaged', 'the 2 checks that still fail')).toBe(false)
     expect(sameGap('which 2 tickets wait for approval', 'which 3 tickets were dropped')).toBe(false)
+    // Different gaps that share the card's subject (review 2026-12-04: a bar of two shared words took five of six for one).
+    for (const [a, b] of [
+      ['The deploy target for the bakery order is not said.', 'The bakery order total is not stated.'],
+      ['What the bakery rollout date is is unclear.', 'Which bakery stores take part in the rollout is unclear.'],
+      ['The 3 failing tests are not named.', 'The 3 failing tests were fixed by which change is not said.'],
+      ['The 2 people in the title are not named.', 'The 2 people deadline is not said.'],
+      ['The error in the migration step is not described.', 'The migration owner is not named.'],
+      ['which seed packets the drip-line order dropped', 'when the drip-line order ships'],
+    ]) expect(sameGap(a, b), `${a} / ${b}`).toBe(false)
     // Too few words that say which thing, or a script with no spaces: never the same, so it is told as before.
     expect(sameGap('which ones', 'which ones')).toBe(false)
+    expect(sameGap('which changes still wait', 'Which changes still wait.')).toBe(true)
+    expect(sameGap('which changes still wait', 'which changes still wait for the build')).toBe(false)
     expect(sameGap('\u54ea\u56db\u4e2a\u8bc4\u5ba1', '\u56db\u4e2a\u8bc4\u5ba1\u662f\u4ec0\u4e48')).toBe(false)
   })
 
@@ -74,7 +87,7 @@ describe('a card told a gap is not told it again in other words, nor read again 
     const t = answered(REVIEWS)
     expect((await opCardRead({ taskId: TASK, by: BY, before: undefined, after: t, door: 'thread_update' })).card_note).toMatch(/four reviews/)
     const next = { ...t, reply: 'No news yet: the change still waits for the four reviews it opened.' }
-    gap = 'which 4 reviews it opened, and what each covers'
+    gap = 'the four reviews the drip-line change awaits are not named or described'
     expect(await readAnswered({ taskId: TASK, before: t, after: next, door: 'card_line' })).toEqual({ note: null, verdict: 'missing' })
     expect(calls).toBe(2)
     gap = 'who approves the merge'
@@ -110,20 +123,23 @@ describe('a card told a gap is not told it again in other words, nor read again 
 })
 
 describe('which threads a write\'s lines changed are read (linesToRead)', () => {
-  it('a thread a line wrote words, a state or a title on, or opened; never a close, a mark alone or Walnut\'s own move', () => {
-    const had = new Set(['th-a', 'th-b', 'th-c', 'th-d', 'th-e'])
+  it('a thread a line wrote words, a state or a title on, or opened; a close only for its fallback\'s words; never a mark alone or Walnut\'s own move', () => {
+    const had = new Set(['th-a', 'th-b', 'th-c', 'th-d', 'th-e', 'th-f', 'th-g'])
     const writes = [
       { id: 'th-a', patch: { state: 'answered' as const, reply: 'Done.' } },
       { id: 'th-b', patch: { close: 'dropped' as const } },
       { id: 'th-c', patch: { known: 'all' as const } },
       { id: 'th-e', patch: { title: 'Shed roof, re-felted' } },
+      // A refused close's fallback: with the line's words it is read, with none it is not.
+      { id: 'th-f', patch: { close: 'dropped' as const }, fallback: { state: 'answered' as const, reply: 'The shed roof is done.' } },
+      { id: 'th-g', patch: { close: 'dropped' as const }, fallback: { state: 'answered' as const } },
     ]
     // th-d: only the ask's place moved (Walnut's own); th-new: opened by the answer.
-    expect(linesToRead(['th-a', 'th-b', 'th-c', 'th-d', 'th-e', 'th-new'], writes, had)).toEqual(['th-a', 'th-e', 'th-new'])
+    expect(linesToRead(['th-a', 'th-b', 'th-c', 'th-d', 'th-e', 'th-f', 'th-g', 'th-new'], writes, had)).toEqual(['th-a', 'th-e', 'th-f', 'th-new'])
   })
 
-  it('a done line whose close the card refuses: the fallback brings it back answered on its old words, and it is not read', async () => {
-    // A subject the task opened, his question on it answered a day ago and no reaction since; it waits, out of his sight.
+  /** A subject the task opened, his question on it answered a day ago and no reaction since; it waits, out of his sight. */
+  async function refusingCard(): Promise<OrgThread> {
     const DAY_AGO = new Date(Date.now() - 86_400_000).toISOString()
     const id = 'th-0000c1d0e1'
     const t = {
@@ -135,14 +151,32 @@ describe('which threads a write\'s lines changed are read (linesToRead)', () => 
     const dir = path.join(WALNUT_HOME, 'org', 'threads')
     await fs.mkdir(dir, { recursive: true })
     await fs.writeFile(path.join(dir, `${TASK}.json`), JSON.stringify({ version: 1, taskId: TASK, threads: [t] } satisfies ThreadsFile))
-    const changed = await applyThreadLines(TASK, { threads: [{ id, title: t.title, state: 'done' }] }, undefined, undefined, 'garden-when-session')
+    return t
+  }
+
+  it('a done line with no words whose close the card refuses: back in sight answered on its old words, and not read', async () => {
+    const t = await refusingCard()
+    const changed = await applyThreadLines(TASK, { threads: [{ id: t.id, title: t.title, state: 'done' }] }, undefined, undefined, 'garden-when-session')
     await cardFullSettled()
-    const now = (await readThreads(TASK)).threads.find((x) => x.id === id)!
+    const now = (await readThreads(TASK)).threads.find((x) => x.id === t.id)!
     // The close was refused and the fallback wrote it answered, its words as they stood: the write changed it, the read never ran.
-    expect(changed).toContain(id)
+    expect(changed).toContain(t.id)
     expect(now.closed).toBeUndefined()
     expect(now.state).toBe('answered')
     expect(now.reply).toBe(t.reply)
     expect(calls).toBe(0)
+  })
+
+  it('a done line with words whose close the card refuses: answered with those words in his sight, and read once', async () => {
+    // Review 2026-12-04: the fallback carries the line's own words, which reach him.
+    const t = await refusingCard()
+    const words = 'The two reviewers approved; the change is merged and ships in Saturday\'s window with the 4 fixes from this morning.'
+    await applyThreadLines(TASK, { threads: [{ id: t.id, title: t.title, state: 'done', progress: words }] }, undefined, undefined, 'garden-when-session')
+    await cardFullSettled()
+    const now = (await readThreads(TASK)).threads.find((x) => x.id === t.id)!
+    expect(now.closed).toBeUndefined()
+    expect(now.state).toBe('answered')
+    expect(now.reply).toBe(words)
+    expect(calls).toBe(1)
   })
 })

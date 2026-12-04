@@ -58,15 +58,20 @@ function gapWords(gap: string): Set<string> {
 /**
  * Two of the model's wordings name the same gap (2026-12-04: one card was told "the four reviews ... are
  * not named or described" twice in four minutes, in other words, once per line its writer wrote): they
- * share at least two words that say which thing, and those are at least half the words of the shorter.
- * A wording with too few such words (or none: words of a script with no spaces) is never the same,
- * so it is told as before. Pure.
+ * share at least three words that say which thing, and those are at least two thirds of the words of the
+ * longer one (or the same two words and no other). Gaps on one card share its subject's words ("the bakery order"), so fewer shared, or a
+ * wording that adds a thing of its own ("... fixed by which change"), is another gap (review 2026-12-04:
+ * a lower bar took five of six different gaps for one). A swallowed gap is never told, so when unsure it
+ * is told. Made for the model's English wording: a gap written in a script with no spaces (Chinese) is
+ * one word here and never the same, so it is always told as before. Pure.
  */
 export function sameGap(a: string, b: string): boolean {
   const x = gapWords(a);
   const y = gapWords(b);
   const shared = [...x].filter((w) => y.has(w)).length;
-  return shared >= 2 && shared * 2 >= Math.min(x.size, y.size);
+  // The same words again ("which changes still wait", twice) are the same gap at two words too.
+  if (shared >= 2 && shared === x.size && shared === y.size) return true;
+  return shared >= 3 && shared * 3 >= Math.max(x.size, y.size) * 2;
 }
 
 /**
