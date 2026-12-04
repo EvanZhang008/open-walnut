@@ -445,6 +445,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/org/reply-card-earlier.ts', 'readCardTags', 'earlier', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/thread-for-now.ts', 'readCardTags', 'input.reply', 'the whole reply'],
     ['src/core/history-parse.ts', 'hasCardLine', 'text', 'the whole message'],
+    ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'readCardTags', 'tag', 'one whole tag, every line cardSpans gave it'],
   ]

@@ -246,7 +246,8 @@ function runNext() {
     const [, first, last, gatePath] = helpers
     for (const id of ['helper-a', 'helper-b']) out({ type: 'system', subtype: 'task_started', task_id: id, task_type: 'local_agent', description: id })
     setTimeout(() => {
-      finish('echo: two helpers are at work')
+      // Its reply carries a card line, as a reply under Threads does: a withheld result is said only for its card lines.
+      finish('echo: two helpers are at work\n\n<walnut-card thread="th-5ed0000c1a55" state="working"/>')
       setTimeout(() => followup('helper-a', first, () => {
         const gate = setInterval(() => { if (fs.existsSync(gateAt(gatePath))) { clearInterval(gate); followup('helper-b', last) } }, 50)
       }), THINK_MS)
