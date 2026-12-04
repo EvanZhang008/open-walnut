@@ -12,9 +12,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-face
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import '../../../src/core/config-manager.js'
-import { answeredFace, FULL_ANSWERED_RULES, readAnswered } from '../../../src/core/org/card-full.js'
-import { clearWholeVerdicts, cardFaceText } from '../../../src/core/org/card-whole.js'
-import { ROWS_MAX, ROW_CHARS_MAX } from '../../../src/core/org/card-face.js'
+import { answeredFace, FULL_ANSWERED_RULES, FULL_ASK_RULES, readAnswered } from '../../../src/core/org/card-full.js'
+import { clearWholeVerdicts, cardFaceText, threadFace, WHOLE_RULES, wholeSig } from '../../../src/core/org/card-whole.js'
+import { askFaceFor, askFaceIn, faceFlags, faceFlagsNow, ROWS_MAX, ROW_CHARS_MAX } from '../../../src/core/org/card-face.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
@@ -77,16 +77,21 @@ describe('his own messages on the card are in the face the model reads', () => {
     expect(answeredFace(card()).hisRows).toHaveLength(2)
   })
 
-  it('the newest ROWS_MAX rows, each cut to ROW_CHARS_MAX', () => {
+  it('the newest ROWS_MAX rows, each cut to ROW_CHARS_MAX; the first message the cap cut keeps its "You asked" line', () => {
     inForce(true)
     const texts = Array.from({ length: ROWS_MAX + 3 }, (_, i) => `Message ${i} ${'x'.repeat(ROW_CHARS_MAX * 2)}`)
     const rows = answeredFace(card({}, texts)).hisRows!
-    expect(rows).toHaveLength(ROWS_MAX)
-    expect(rows[0]).toMatch(/^Message 3 /)
-    for (const r of rows) {
+    // His first message (its row was cut by the cap) stands as the card's own line at 240, then the newest rows.
+    expect(rows).toHaveLength(ROWS_MAX + 1)
+    expect(rows[0]).toMatch(/^Message 0 x+\u2026$/)
+    expect(Array.from(rows[0]!).length).toBeLessThanOrEqual(241)
+    expect(rows[1]).toMatch(/^Message 3 /)
+    for (const r of rows.slice(1)) {
       expect(r).toMatch(/x\u2026$/)
       expect(Array.from(r).length).toBeLessThanOrEqual(ROW_CHARS_MAX + 1)
     }
+    // Under the cap, no line twice: the first message is a row already.
+    expect(answeredFace(card({}, ['One.', 'Two.', 'Three.'])).hisRows).toEqual(['One.', 'Two.', 'Three.'])
   })
 
   it('his first message, when no row holds it (he read its answer), is the card\'s "You asked" line, cut at 240', () => {
@@ -152,5 +157,54 @@ describe('the thread a card hangs under, asks again about or moved from is in th
     const t = await seeded(() => ({}))
     await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'thread_update' })
     expect(cardOf(inputs[0]!)).toBe('Title: Pump sizes\nSummary:\nThe AB build takes the 2 inch pump.')
+  })
+})
+
+describe('a card that asks him is read with the same parts', () => {
+  async function branch(): Promise<{ child: OrgThread; all: OrgThread[] }> {
+    const ids = await writeThreadsFor(TASK, () => {
+      const p = openThread(emptyThreads('vp'), { title: 'Orchard irrigation project', text: 'Start.', from: 'task', state: 'answered', reply: 'Plan is in.' }, BY, AT)
+      const c = openThread(p.file, { title: 'Pump sizes', text: 'What size?', from: 'task', state: 'answered', reply: 'Which build, AB or CD?' }, BY, at(1))
+      const file = { ...c.file, threads: c.file.threads.map((t) => (t.id === c.thread.id ? { ...t, branchOf: { id: p.thread.id, by: 'agent', at: at(2), via: 'said' }, follows: p.thread.id } : t)) }
+      return { file, out: c.thread.id }
+    })
+    const { readThreads } = await import('../../../src/core/org/threads-store.js')
+    const all = (await readThreads(TASK)).threads
+    return { child: all.find((t) => t.id === ids)!, all }
+  }
+
+  it('the face of a branch card has "Part of" and "Asks again about", from the one builder', async () => {
+    const { child } = await branch()
+    const text = cardFaceText(await askFaceFor(TASK, child))
+    expect(text).toContain('Part of: Orchard irrigation project')
+    expect(text).toContain('Asks again about: Orchard irrigation project')
+    expect(text).toContain('Summary:\nWhich build, AB or CD?')
+  })
+
+  it('his rows while the experiment draws them, and nothing extra for a card with none of the parts', async () => {
+    inForce(true)
+    const rows = askFaceIn([], card(), { full: true, layered: true, auto: true })
+    expect(rows.hisRows).toEqual(['Plant the pears on the east side.', 'Water them twice a week.'])
+    const plain = card({ title: 'Pump sizes', reply: 'Which build?', messages: [] })
+    expect(askFaceIn([], plain, { full: true, layered: true, auto: true })).toEqual(threadFace(plain))
+  })
+
+  it('with threads_card_full off the face is exactly the old one', async () => {
+    const { child, all } = await branch()
+    setExperimentConfigReader(async () => ({ experimental: { threads_card_full: false, threads_card_whole: true, threads_layers: true } }))
+    expect(await askFaceFor(TASK, child)).toEqual(threadFace(child))
+    expect(askFaceIn(all, child, await faceFlags())).toEqual(threadFace(child))
+  })
+
+  it('the face under a store lock is the one read before it (the same signature)', async () => {
+    const { child, all } = await branch()
+    const read = await askFaceFor(TASK, child)
+    expect(wholeSig(askFaceIn(all, child, faceFlagsNow()))).toBe(wholeSig(read))
+  })
+
+  it('only the stricter ask rules carry the sentence about the parts, once', () => {
+    expect(FULL_ASK_RULES.split('The parts "His messages"').length - 1).toBe(1)
+    expect(FULL_ANSWERED_RULES.split('The parts "His messages"').length - 1).toBe(1)
+    expect(WHOLE_RULES).not.toContain('The parts "His messages"')
   })
 })

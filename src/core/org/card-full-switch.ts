@@ -9,6 +9,8 @@ import { longTextHint } from './ask-clarity.js';
 const flag = experimentCache('threads_card_full');
 /** The experiment, read from the config now. */
 export const cardFullOn = flag.on;
+/** The value last read (a store lock may not await). */
+export const cardFullNow = flag.now;
 
 /**
  * The op's "long, cut it" hint on a card's summary (ask-clarity.ts longTextHint): none while the switch

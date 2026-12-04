@@ -59,6 +59,18 @@ export interface CardFace {
   movedFrom?: string;
 }
 
+/** The parts of a face beyond the card's own words (card-face.ts builds them; the answered and the ask face take the same ones). */
+export type FaceExtras = Pick<CardFace, 'hisRows' | 'partOf' | 'asksAgainAbout' | 'movedFrom'>;
+
+/** `face` with `extras` added, a part only when it holds words: a card with none reads exactly as before. Pure. */
+export function withExtras(face: CardFace, extras: FaceExtras = {}): CardFace {
+  return {
+    ...face,
+    ...(extras.hisRows?.length ? { hisRows: extras.hisRows } : {}), ...(extras.partOf ? { partOf: extras.partOf } : {}),
+    ...(extras.asksAgainAbout ? { asksAgainAbout: extras.asksAgainAbout } : {}), ...(extras.movedFrom ? { movedFrom: extras.movedFrom } : {}),
+  };
+}
+
 /** At most this much of the card is read (a card shows far less). */
 const FACE_MAX = 6_000;
 /** The call's budget on a direct API, and its hard cap on every channel: a write waits on it (measured 2026-11-30: median 2.9 s, 9 in 10 under 4.6 s). */
@@ -91,12 +103,13 @@ export function cardFaceText(face: CardFace): string {
 
 /**
  * A thread's card as he reads it (threads-model.ts threadCardShown, part by part): its title, its
- * question, its summary (with none, the first line of its first post) and its choices. Pure.
+ * question, its summary (with none, the first line of its first post) and its choices, and (card-face.ts,
+ * while threads_card_full is on) the parts the card draws beside them. Pure.
  */
-export function threadFace(t: { title: string; ask?: string; reply?: string; opener?: { text: string }; options?: unknown }): CardFace {
+export function threadFace(t: { title: string; ask?: string; reply?: string; opener?: { text: string }; options?: unknown }, extras?: FaceExtras): CardFace {
   const opener = t.opener?.text ?? '';
   const summary = t.reply?.trim() ? t.reply : opener.trim().split('\n').find((l) => l.trim()) ?? '';
-  return { title: t.title, ...(t.ask ? { question: t.ask } : {}), summary, buttons: choiceShapes(t.options) };
+  return withExtras({ title: t.title, ...(t.ask ? { question: t.ask } : {}), summary, buttons: choiceShapes(t.options) }, extras);
 }
 
 /** An HTML body as he reads it: its text. Bounded tags, never `[^>]*` over a long line. Pure. */

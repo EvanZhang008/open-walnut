@@ -39,7 +39,8 @@ import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
 import { readReplyIsCardOwn, replyIsCardNow } from './reply-is-card-switch.js';
 import { liveLetter } from './letter-thread-model.js';
-import { cardNotWholeRefusal, cardWholeOn, threadFace, wholeSig, wholeUnderLock } from './card-whole.js';
+import { cardNotWholeRefusal, cardWholeOn, wholeSig, wholeUnderLock } from './card-whole.js';
+import { askFaceFor, askFaceIn, faceFlagsNow } from './card-face.js';
 import { decisionOneCardKnown, decisionOneCardNow, joinLaterNow } from './thread-one-matter.js';
 import { refusedJoinOf } from './thread-join-later.js';
 import { mergeFullTold } from './card-full-told.js';
@@ -398,7 +399,7 @@ export interface ThreadDoor { author?: boolean }
  */
 async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor, made = false): Promise<string | undefined> {
   if (!door.author || !(await cardWholeOn())) return undefined;
-  const face = threadFace(t);
+  const face = await askFaceFor(taskId, t);
   // A thread being made gets a new id at every try: its card is "the thread this node is making" (card-whole.ts cardKey).
   const why = await cardNotWholeRefusal(face, 'thread', taskId, made ? `new:${taskId}` : t.id);
   if (why) throw new ThreadError('not_on_card', 409, why);
@@ -406,9 +407,9 @@ async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor, ma
 }
 
 /** Under a store lock: the card waiting on him as written there, against the one read outside it; never a model call. */
-function stillWhole(taskId: string, t: OrgThread, judged: string | undefined): void {
+function stillWhole(taskId: string, t: OrgThread, judged: string | undefined, all: readonly OrgThread[]): void {
   if (!judged || t.state !== 'needs' || t.closed) return;
-  wholeUnderLock(threadFace(t), judged, taskId, t.id);
+  wholeUnderLock(askFaceIn(all, t, faceFlagsNow()), judged, taskId, t.id);
 }
 
 /** The node opens a thread itself (thread_create): its first post is what reached it. */
@@ -459,7 +460,7 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
   const thread = await mutateThreads(taskId, (cur) => {
     const r = openThread(cur, input, by, at, source);
     // Under the lock no model is asked: the card as written here against the one read above.
-    if (by !== 'human') stillWhole(taskId, r.thread, judged);
+    if (by !== 'human') stillWhole(taskId, r.thread, judged, r.file.threads);
     // The one place a superseding decision folds the answered card it replaces (threads_decision_one_card):
     // after every refusal, in the open's own write, so a refused decision folds nothing.
     const f = foldSuperseded(r.file, r.thread.id, input.supersedes, by, at);
@@ -514,7 +515,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: string | undefined;
-  if (dry) judged = opts.whole && opts.whole === wholeSig(threadFace(dry)) ? opts.whole : await refuseNotWhole(taskId, dry, opts, true);
+  if (dry) judged = opts.whole && opts.whole === wholeSig(await askFaceFor(taskId, dry)) ? opts.whole : await refuseNotWhole(taskId, dry, opts, true);
   const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
@@ -657,7 +658,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       : Object.keys(rest).length || !before ? updateThread(cur, id, rest, by, at, source, unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : undefined) : { file: cur, thread: before };
     let next = r.thread;
     // The card waiting on him as written under the lock, against the one read above: never a model call.
-    stillWhole(taskId, next, judged);
+    stillWhole(taskId, next, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
     if (owner) next = { ...next, askOwner: owner };
     else if (next.askOwner && (owner === null || !before || !askOwnerKept(before, next))) {

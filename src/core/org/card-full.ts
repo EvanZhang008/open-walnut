@@ -22,7 +22,7 @@
  */
 import { log } from '../../logging/index.js';
 import { cardFullOn } from './card-full-switch.js';
-import { cardKey, judgeCardWhole, WHOLE_RULE_LINES, type CardFace, type WholeJudgement } from './card-whole.js';
+import { cardKey, judgeCardWhole, WHOLE_RULE_LINES, withExtras, type CardFace, type WholeJudgement } from './card-whole.js';
 import { cardView } from './thread-view.js';
 import { hisRowsOnCard, movedFromWords, relatedTitles, type RelatedTitles } from './card-face.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
@@ -56,6 +56,11 @@ export { cardFullOn, summaryLengthHint } from './card-full-switch.js';
  * own tooling). The invented set (tests/helpers/card-full-cases.ts, 34 cards) reads as expected in at
  * least 4 of 5 runs per card, 32 of them 5 of 5.
  */
+/**
+ * 2026-12-03: "your two sentences" were his own rows on the card; a short name was spelled out in its parent's
+ * title. One sentence in both kinds of rule (card-face.ts adds the parts to both kinds of face).
+ */
+const PARTS_LINE = 'The parts "His messages", "Part of", "Asks again about" and "Moved here from" are drawn on the card: they write out "your messages" and the thread it belongs to.';
 const COUNT_GAP = [
   'Also a gap: a count or a bare identifier of things he tracks, acts on, decides about or waits for (reviews, tickets, tasks,',
   'approvals, options, comments he must answer: "2 still wait for approval", "3 more to review", a review, ticket, cluster or task',
@@ -101,6 +106,7 @@ const OWN_PARTS = 'the assistant\'s own parts and agents (Main, a lead, a VP, Th
 /** a) A card that asks him: today's rule with these gaps, and what he sends on the card in full. */
 export const FULL_ASK_RULES = [
   ...WHOLE_RULE_LINES.slice(0, WHOLE_RULE_LINES.indexOf(neverAGapLine())),
+  PARTS_LINE,
   'Also a gap: a short text he is asked to approve, send, post or sign (a message, a reply, a description, a draft) whose words',
   'are not on the card in full: its path or link alone is not the text. A long document he approves or reads (a plan, a design,',
   'a guide, a report) by its path or link is not this gap; nor are words inside the text he sends, which speak to its own readers.',
@@ -129,8 +135,7 @@ export const FULL_ANSWERED_RULES = [
   ...COUNT_GAP,
   ...REFERENT_GAP,
   'Things are on the card when any part shown writes them out. The card may be in any language.',
-  // 2026-12-03: "your two sentences" were his own rows on the card; a short name was spelled out in its parent's title.
-  'The parts "His messages", "Part of", "Asks again about" and "Moved here from" are drawn on the card: they write out "your messages" and the thread it belongs to.',
+  PARTS_LINE,
   // 2026-12-02: the words read as gaps stood in the older note stacked under a complete new line.
   'The part "Earlier" holds older words the summary replaced: what it writes out is on the card, and nothing in it is a gap.',
   'Never a gap: a card that is short or could say more, when what it names is plain; a person named by name (he knows the people',
@@ -188,11 +193,7 @@ export function answeredFace(t: OrgThread, before?: OrgThread | null, related: R
   const older = [earlier, card.summary.earlier?.trim()].filter(Boolean).join('\n\n');
   const hisRows = reply ? hisRowsOnCard(t, card) : [];
   const movedFrom = related.movedFrom ?? movedFromWords(t);
-  return {
-    title: t.title, summary: [main, ...under].join('\n\n'), ...(older ? { earlier: older } : {}),
-    ...(hisRows.length ? { hisRows } : {}), ...(related.partOf ? { partOf: related.partOf } : {}),
-    ...(related.asksAgainAbout ? { asksAgainAbout: related.asksAgainAbout } : {}), ...(movedFrom ? { movedFrom } : {}),
-  };
+  return withExtras({ title: t.title, summary: [main, ...under].join('\n\n'), ...(older ? { earlier: older } : {}) }, { ...related, ...(movedFrom ? { movedFrom } : {}), hisRows });
 }
 
 /** The write put a summary in his sight: answered and open now, and newly so or with new words. Pure. */
