@@ -25,11 +25,11 @@ const WALKS = /Object\.(?:entries|keys|values)\((?:\(?(?:config|cfg|c|this\.conf
 
 describe('pickableHosts', () => {
   it('lists each machine once and leaves out a host that is off', () => {
-    expect(pickableHosts(hosts, net).map(([a]) => a)).toEqual(['Studio-MacBook', 'devbox'])
+    expect(pickableHosts(hosts, net, {}).map(([a]) => a)).toEqual(['Studio-MacBook', 'devbox'])
   })
 
   it('with no joined machine, every enabled row', () => {
-    expect(pickableHosts(hosts, undefined).map(([a]) => a)).toEqual(['studio-mac', 'Studio-MacBook', 'devbox'])
+    expect(pickableHosts(hosts, undefined, {}).map(([a]) => a)).toEqual(['studio-mac', 'Studio-MacBook', 'devbox'])
   })
 
   it('leaves out the leading machine\'s own row when the config it came from is given, and only with the experiment on', async () => {
@@ -38,7 +38,7 @@ describe('pickableHosts', () => {
     await asMachine('machine-b', () => {
       expect(ask(OWN_ROW_ON)).toEqual(['devbox'])
       expect(ask({ ...OWN_ROW_ON, experimental: { switchable_leader: false } })).toEqual(['devbox', 'cloud-box'])
-      expect(pickableHosts(rows, undefined).map(([a]) => a)).toEqual(['devbox', 'cloud-box'])
+      expect(pickableHosts(rows, undefined, {}).map(([a]) => a)).toEqual(['devbox', 'cloud-box'])
     })
     await asMachine('machine-a', () => { expect(ask(OWN_ROW_ON)).toEqual(['devbox', 'cloud-box']) })
   })
@@ -121,7 +121,7 @@ describe('the class: every list of hosts to pick from goes through pickableHosts
       if (!WALKS.test(fs.readFileSync(file, 'utf8')) || NOT_A_CHOICE[rel]) continue
       offenders.push(rel)
     }
-    // A new one: list hosts for a choice with pickableHosts(hosts, config.net), or add it above with why.
+    // A new one: list hosts for a choice with pickableHosts(hosts, config.net, config), or add it above with why.
     expect(offenders).toEqual([])
   })
 })

@@ -23,7 +23,7 @@ describe('foundPickableHosts', () => {
 
   it('no host is both found and pickable, so the picker never shows one twice', () => {
     const found = new Set(foundPickableHosts(hosts as never, undefined).map(([a]) => a))
-    for (const [alias] of pickableHosts(hosts as never, undefined)) expect(found.has(alias)).toBe(false)
+    for (const [alias] of pickableHosts(hosts as never, undefined, {})) expect(found.has(alias)).toBe(false)
   })
 
   it('a found machine that joined the host network is left out, like every other host list', () => {
@@ -36,7 +36,7 @@ describe('foundPickableHosts', () => {
     const twins = foundPickableHosts(withJoined as never, net).map(([a]) => a)
     expect(twins).toContain('oldbox')
     // Whether labbox is a twin is joinedTwins' own rule; whatever it says, the found list agrees.
-    const pick = new Set(pickableHosts(withJoined as never, net).map(([a]) => a))
+    const pick = new Set(pickableHosts(withJoined as never, net, {}).map(([a]) => a))
     for (const a of twins) expect(pick.has(a)).toBe(false)
   })
 })

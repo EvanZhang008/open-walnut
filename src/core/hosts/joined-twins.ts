@@ -112,16 +112,16 @@ function foundJoinedTwins(hosts: HostRows, net: unknown): Array<{ alias: string;
 /**
  * The hosts a person picks from (a session's host, Quick Start, the phone's launcher, a
  * transfer): the enabled rows, each machine once (a found twin of a joined machine left
- * out), and not the leading machine's own row when the config the rows came from is given (every
- * caller gives it: tests/core/hosts/link-ratchet.test.ts). Every place that lists hosts for a choice
+ * out), and not the leading machine's own row: `config` is the config the rows came from, and every
+ * caller gives it (it is required; tests/core/hosts/link-ratchet.test.ts). Every place that lists hosts for a choice
  * takes them from here; a new one that does not is caught by tests/core/hosts/joined-twins-pickers.test.ts.
  */
-export function pickableHosts<T extends { enabled?: unknown }>(hosts: Record<string, T | undefined>, net: unknown, config?: OwnRowConfig): Array<[string, T]> {
+export function pickableHosts<T extends { enabled?: unknown }>(hosts: Record<string, T | undefined>, net: unknown, config: OwnRowConfig): Array<[string, T]> {
   const twins = new Set(joinedTwins(hosts as HostRows, net).map((t) => t.alias))
   // Not the leading machine's own row (leader/switch/own-host-row.ts): it is this machine, already offered as This Mac,
   // and a part that goes through the list to reach each host (usage, loads, plugin jobs) would count this machine twice.
-  // `config`: the config the rows came from; a caller that names none keeps every row.
-  const own = config ? ownHostRowsOf(config) : []
+  //
+  const own = ownHostRowsOf(config)
   return Object.entries(hosts).filter((e): e is [string, T] => !!e[1] && e[1].enabled !== false && !twins.has(e[0]) && !own.includes(e[0]))
 }
 

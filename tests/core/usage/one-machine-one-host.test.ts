@@ -144,18 +144,18 @@ describe('two aliases of one daemon are one host', () => {
   });
 
   it('the pickers list the machine once, and a status of its other alias names the machine', async () => {
-    expect(pickableHosts(HOSTS, NET).map(([alias]) => alias)).toEqual(['clouddev']);
+    expect(pickableHosts(HOSTS, NET, {}).map(([alias]) => alias)).toEqual(['clouddev']);
     const state = { host: 'newdev', connected: true, phase: 'connected', phaseElapsedMs: 0, connectElapsedMs: 0 } as never;
     expect(buildHostStatus('newdev', HOSTS.newdev as never, state).label).toBe('New big clouddev');
   });
 
   it('a row that now connects elsewhere is itself again at once', async () => {
     const moved = { ...HOSTS, newdev: { ...HOSTS.newdev, hostname: 'other.example.test' } };
-    expect(pickableHosts(moved, NET).map(([alias]) => alias)).toEqual(['clouddev', 'newdev']);
+    expect(pickableHosts(moved, NET, {}).map(([alias]) => alias)).toEqual(['clouddev', 'newdev']);
   });
 
   it('with the host network off, the SSH alias carries the machine, and a call naming it keeps its own link', async () => {
-    expect(pickableHosts(HOSTS, { enabled: false }).map(([alias]) => alias)).toEqual(['newdev']);
+    expect(pickableHosts(HOSTS, { enabled: false }, {}).map(([alias]) => alias)).toEqual(['newdev']);
     const target = await import('../../../src/core/hosts/joined-twins.js') as Record<string, unknown>;
     const named = typeof target.foundTwinAliasOf === 'function' ? (target.foundTwinAliasOf as typeof joinedAliasOf)(HOSTS, NET)('newdev') : 'clouddev';
     expect(named).toBe('newdev'); // host_exec and host_copy dial the alias they are given: one daemon either way
