@@ -3267,11 +3267,10 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   has neither `relay` nor `relay_commit`. What is left before the lead lifts it:
   - not run on real machines: the relay over a real companion and a real dev box's bridge, and the Mac's https to the
     companion's door at its commit;
-  - a new leader's hosts get their bridge up to 5 minutes late: its first `bridge.configure` push to a host comes before it
-    holds the permission and is refused (no machine token), and the next is `DaemonConnection`'s re-push every 5 minutes
-    (`daemon-connection.ts`, not this step's). Until then that host parks no relay stream: measured about 280 s on a fresh
-    rehearsal world (`mac-shaped` waits for it). A dev box's bridge stands long before any switch, but right after a switch
-    the new leader's hosts may have no relay for minutes;
+  - a new leader's first `bridge.configure` push to a host comes before it holds the permission and is refused (no
+    machine token); the push goes again when the outward doors open (`daemon-connection.ts` `bridgePushFailed`, since
+    2026-11-26), so that host parks its relay stream seconds after the first lead, not at the 5-minute re-push (about
+    280 s before that; 0.6 s after the boot in the `mac-shaped` world of 2026-12-04);
   - the companion is one path for both votes of such a commit (its own and the relayed one): with it down the Mac reaches
     none, and the check says so in a note (no refusal);
   - the old leader's machine's witness is not relayed: its handed-over standby keeps its door up but is no follower, and that

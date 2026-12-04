@@ -1581,7 +1581,7 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
     const r = await relayAnswer()
     return r && r.status === 200 ? r : null
   }, 420_000, 5_000).catch(async () => relayAnswer())
-  x.times['mac-shaped: the relay answered for w-h, after the boot'] = `${((Date.now() - parkWait) / 1000).toFixed(1)} s (H's bridge waits for DaemonConnection's 5-minute re-push)`
+  x.times['mac-shaped: the relay answered for w-h, after the boot'] = `${((Date.now() - parkWait) / 1000).toFixed(1)} s (H's bridge is pushed again when the leader's doors open; before 2026-11-26 it waited for the 5-minute re-push)`
   c.add('mac-shaped: the companion\'s relay answers for w-h with w-h\'s own door (H\'s service, a real follower of A on H\'s daemon, parked its streams at the companion over H\'s bridge)',
     parked?.status === 200, JSON.stringify(parked))
 
