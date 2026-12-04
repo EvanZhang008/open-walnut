@@ -360,11 +360,17 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       } finally { await p.unroute(route); await p.unroute(facts) }
       if (await alert.count()) throw new Error(`an error stays after the read back: ${await alert.innerText()}`)
       const readBack = (await behindHelp.innerText()).trim()
+      // The pick's capsule slides for a moment (utils/selection-slide.ts); the shot is of the row at rest.
+      await p.waitForTimeout(1_000)
+      const rest = await p.evaluate(() => {
+        const row = document.querySelector('[data-testid="rh-main-limit-behind"]')
+        return { checked: [...(row?.querySelectorAll('[aria-checked="true"]') ?? [])].map((e) => e.textContent), sliding: row?.querySelectorAll('.wn-slide-thumb, [data-slide-from], [data-slide-to]').length ?? 0, focus: document.activeElement?.textContent ?? null }
+      })
       await walk.shot('06f-read-back')
       await hold(GATE_MS)
       const t = (await sectionOf(k, B)).takeover as Record<string, unknown> | undefined
       if (t?.after_s !== 1_800 || t?.max_behind_s !== 900) throw new Error(`config.yaml: ${JSON.stringify(t)}`)
-      return `${was} -> ${pending} -> ${inUse}; the limit's answer dropped (the server answered ${reached}): "${lostWords}" then "${readBack}"; config.yaml takeover ${JSON.stringify(t)}`
+      return `${was} -> ${pending} -> ${inUse}; the limit's answer dropped (the server answered ${reached}): "${lostWords}" then "${readBack}"; at rest ${JSON.stringify(rest)}; config.yaml takeover ${JSON.stringify(t)}`
     })
 
     await walk.step('6b. turned off from the window, read back from the standby\'s watch; it cannot be turned on here', async () => {
