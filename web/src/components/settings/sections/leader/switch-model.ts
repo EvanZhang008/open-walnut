@@ -178,7 +178,7 @@ export function switchView(f: LeaderHostsFacts, n: Names, o: { now?: number; fai
     return {
       ...base, phase: 'stopped-committed', word: 'Waits for you', tone: 'warn', finish: acts,
       text: `The witnesses accepted ${target}, but the switch stopped at step ${index} of ${of}.`,
-      help: notCancelled ?? 'It only goes forward now: Finish the switch completes it.',
+      help: notCancelled ?? (acts ? 'It only goes forward now: Finish the switch completes it.' : `It only goes forward now: Walnut on ${n.localWords} finishes it.`),
     };
   }
   // An older server says nothing of the gate: closed.
@@ -189,9 +189,12 @@ export function switchView(f: LeaderHostsFacts, n: Names, o: { now?: number; fai
     resume: acts ? (closed ? 'command' : 'recheck') : null,
     command: acts && closed ? 'walnut leader switch --resume' : null,
     text: `The switch to ${target} stopped at step ${index} of ${of}.`,
+    // The help names only the keys this view offers: past the handover no cancel, and a window elsewhere none.
     help: notCancelled ?? (asked ? 'Cancellation requested: the switch rolls back at its next step if it still can.'
       : closed ? `Resuming is not offered here: ${reason(gate.why)}`
-        : 'Recheck and resume goes on only if it is safe; Request cancellation rolls it back. Neither loses anything.'),
+        : !acts ? `Walnut on ${n.localWords} resumes${sw.cancellable ? ' or cancels' : ''} it.`
+          : cancel ? 'Recheck and resume goes on only if it is safe; Request cancellation rolls it back. Neither loses anything.'
+            : 'Recheck and resume goes on only if it is safe. Cancelling is no longer offered past the handover.'),
   };
 }
 

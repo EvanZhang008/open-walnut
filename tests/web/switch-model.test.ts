@@ -47,6 +47,30 @@ describe('the steps are listed in their order', () => {
   }
 });
 
+describe('the help names only the keys the view offers', () => {
+  // A switch stopped past its handover said "Request cancellation rolls it back" with no such key (the tour's
+  // recording, 2026-12-04): every stopped or running view is checked, at the machine and elsewhere, the gate open or closed.
+  for (const step of SWITCH_STEPS) {
+    for (const running of [true, false]) {
+      for (const committed of [false, true]) {
+        for (const canAct of [true, false]) {
+          for (const refusal of [null, { code: 'unchecked', why: 'no check found the way back' }]) {
+            const label = `${step}, ${running ? 'running' : 'stopped'}${committed ? ', committed' : ''}, ${canAct ? 'here' : 'elsewhere'}, gate ${refusal ? 'closed' : 'open'}`;
+            it(label, () => {
+              const v = view(sw({ step, running, committed, cancellable: step === 'handover' && !committed, last: { step, at: '2026-12-02T05:42:20.000Z' } }), { canAct, switchResume: { host: 'cloud-box', refusal } });
+              if (!v) return;
+              const help = v.help ?? '';
+              if (help.includes('Request cancellation')) expect(v.cancel).toBe('offer');
+              if (help.includes('Recheck and resume')) expect(v.resume).toBe('recheck');
+              if (help.includes('Finish the switch')) expect(v.finish).toBe(true);
+            });
+          }
+        }
+      }
+    }
+  }
+});
+
 describe('the switch as the window shows it', () => {
   it('none, done, ended over an hour ago, or the experiment off: nothing', () => {
     expect(view(null)).toBeNull();
