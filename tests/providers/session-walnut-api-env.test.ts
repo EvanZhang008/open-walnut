@@ -41,6 +41,8 @@ import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-gua
 import { SOUND_GUARD_COMMAND, screenGateEndCommand } from '../../src/providers/sound-guard-hook.js'
 import { CODEX_PROVIDER_GUARD_COMMAND } from '../../src/providers/codex-provider-guard-hook.js'
 import { TYPECHECK_GUARD_COMMAND } from '../../src/providers/typecheck-guard-hook.js'
+import { readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
+import { ALL_SESSION_HOOKS_OFF, clearSessionHookSwitches } from '../helpers/session-hook-switches.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 const tmpBase = WALNUT_HOME
@@ -109,7 +111,9 @@ const SUBAGENT_WAIT = { SubagentStop: [{ hooks: [{ type: 'command', command: SUB
 // And the note on a question to the user that names an id with no link (ask-links-hook.ts).
 const ASK_LINKS = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: ASK_LINKS_HOOK_COMMAND, timeout: 5 }] }
 const REPLY_LANGUAGE = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: REPLY_LANGUAGE_HOOK_COMMAND, timeout: 5 }] }
-const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE], PostToolUse: [WRITE_NOTE, CLONE_IDENTITY, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT }
+// And the readback check: before a report op, after every tool, and at the turn's end (readback-guard-hook.ts).
+const READBACK = readbackGuardHooks({}) as { PreToolUse: unknown[]; PostToolUse: unknown[]; Stop: unknown[] }
+const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...READBACK.PreToolUse], PostToolUse: [WRITE_NOTE, CLONE_IDENTITY, SCREEN_END, ...READBACK.PostToolUse], PostToolUseFailure: [SCREEN_END], Stop: [...STOP.Stop, ...READBACK.Stop], ...SUBAGENT_WAIT }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 
@@ -162,40 +166,14 @@ describe('local session spawn → launching server URL', () => {
   })
 
   it('every hook off and no server: argv unchanged from before them (no --settings)', async () => {
-    process.env.WALNUT_COMPACT_OPEN_ITEMS = '0'
-    process.env.WALNUT_TMP_GIT_GUARD = '0'
-    process.env.WALNUT_APPROVALS_GUARD = '0'
-    process.env.WALNUT_TMP_WRITE_NOTE = '0'
-    process.env.WALNUT_CLONE_IDENTITY = '0'
-    process.env.WALNUT_SHELL_DOLLAR_GUARD = '0'
-    process.env.WALNUT_PATTERN_KILL_GUARD = '0'
-    process.env.WALNUT_SOUND_GUARD = '0'
-    process.env.WALNUT_CODEX_PROVIDER_GUARD = '0'
-    process.env.WALNUT_TYPECHECK_GUARD = '0'
-    process.env.WALNUT_STOP_UNANSWERED = '0'
-    process.env.WALNUT_SUBAGENT_WAIT = '0'
-    process.env.WALNUT_LINK_NOTE = '0'
-    process.env.WALNUT_REPLY_LANGUAGE_GATE = '0'
+    Object.assign(process.env, ALL_SESSION_HOOKS_OFF)
     process.env.WALNUT_AUTO_ALLOW_OPS = '0'
     try {
       const args = await spawnArgs('t-hooks-off')
       expect(args).not.toContain('--settings')
     } finally {
       delete process.env.WALNUT_AUTO_ALLOW_OPS
-      delete process.env.WALNUT_COMPACT_OPEN_ITEMS
-      delete process.env.WALNUT_TMP_GIT_GUARD
-      delete process.env.WALNUT_APPROVALS_GUARD
-      delete process.env.WALNUT_TMP_WRITE_NOTE
-      delete process.env.WALNUT_CLONE_IDENTITY
-      delete process.env.WALNUT_SHELL_DOLLAR_GUARD
-      delete process.env.WALNUT_PATTERN_KILL_GUARD
-      delete process.env.WALNUT_SOUND_GUARD
-      delete process.env.WALNUT_CODEX_PROVIDER_GUARD
-      delete process.env.WALNUT_TYPECHECK_GUARD
-      delete process.env.WALNUT_STOP_UNANSWERED
-      delete process.env.WALNUT_SUBAGENT_WAIT
-      delete process.env.WALNUT_LINK_NOTE
-      delete process.env.WALNUT_REPLY_LANGUAGE_GATE
+      clearSessionHookSwitches()
     }
   })
 })

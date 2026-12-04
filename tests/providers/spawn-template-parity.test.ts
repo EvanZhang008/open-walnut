@@ -19,6 +19,7 @@
  * CLI's env for both paths alike), which is asserted too.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { ALL_SESSION_HOOKS_OFF, SESSION_HOOK_SWITCHES, clearSessionHookSwitches, type SessionHookSwitch } from '../helpers/session-hook-switches.js'
 import fs from 'node:fs'
 import { execFile } from 'node:child_process'
 import os from 'node:os'
@@ -59,21 +60,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   if (savedEnv.debug === undefined) delete process.env.WALNUT_CLAUDE_DEBUG; else process.env.WALNUT_CLAUDE_DEBUG = savedEnv.debug
-  if (savedEnv.compact === undefined) delete process.env.WALNUT_COMPACT_OPEN_ITEMS; else process.env.WALNUT_COMPACT_OPEN_ITEMS = savedEnv.compact
-  delete process.env.WALNUT_TMP_GIT_GUARD
-  delete process.env.WALNUT_APPROVALS_GUARD
-  delete process.env.WALNUT_TMP_WRITE_NOTE
-  delete process.env.WALNUT_CLONE_IDENTITY
-  delete process.env.WALNUT_STOP_UNANSWERED
-  delete process.env.WALNUT_SUBAGENT_WAIT
-  delete process.env.WALNUT_LINK_NOTE
-  delete process.env.WALNUT_REPLY_LANGUAGE_GATE
-  delete process.env.WALNUT_READBACK_GUARD
-  delete process.env.WALNUT_SHELL_DOLLAR_GUARD
-  delete process.env.WALNUT_PATTERN_KILL_GUARD
-  delete process.env.WALNUT_SOUND_GUARD
-  delete process.env.WALNUT_CODEX_PROVIDER_GUARD
-  delete process.env.WALNUT_TYPECHECK_GUARD
+  clearSessionHookSwitches()
+  if (savedEnv.compact !== undefined) process.env.WALNUT_COMPACT_OPEN_ITEMS = savedEnv.compact
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -83,7 +71,7 @@ interface Case {
   mode?: string
   model?: string
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-  env: { WALNUT_CLAUDE_DEBUG?: string; WALNUT_COMPACT_OPEN_ITEMS?: string; WALNUT_TMP_GIT_GUARD?: string; WALNUT_APPROVALS_GUARD?: string; WALNUT_TMP_WRITE_NOTE?: string; WALNUT_CLONE_IDENTITY?: string; WALNUT_SHELL_DOLLAR_GUARD?: string; WALNUT_PATTERN_KILL_GUARD?: string; WALNUT_SOUND_GUARD?: string; WALNUT_CODEX_PROVIDER_GUARD?: string; WALNUT_TYPECHECK_GUARD?: string; WALNUT_STOP_UNANSWERED?: string; WALNUT_SUBAGENT_WAIT?: string; WALNUT_LINK_NOTE?: string; WALNUT_REPLY_LANGUAGE_GATE?: string; WALNUT_READBACK_GUARD?: string }
+  env: Partial<Record<SessionHookSwitch | 'WALNUT_CLAUDE_DEBUG', string>>
   streamPartial?: boolean
   permissionPrompt?: boolean
   bypassAllowed?: boolean
@@ -95,7 +83,7 @@ const CASES: Case[] = [
   { name: 'defaults: Auto model, the host default mode, debug and the compact hook on', sid: '11111111-2222-4333-8444-555555555551', env: {} },
   { name: 'plan, opus, low effort', sid: '11111111-2222-4333-8444-555555555552', mode: 'plan', model: 'opus', effort: 'low', env: {} },
   { name: 'haiku with an effort', sid: '11111111-2222-4333-8444-555555555553', model: 'haiku', effort: 'high', env: {} },
-  { name: 'debug off, compact hook, /tmp git guard, /tmp write note, clone identity, shell dollar guard, pattern kill guard, sound guard, codex provider guard, type check guard, stop reminder, subagent wait, link note, reply-language gate and readback check off (no --settings at all)', sid: '11111111-2222-4333-8444-555555555554', model: 'sonnet-1m', env: { WALNUT_CLAUDE_DEBUG: '0', WALNUT_COMPACT_OPEN_ITEMS: '0', WALNUT_TMP_GIT_GUARD: '0', WALNUT_APPROVALS_GUARD: '0', WALNUT_TMP_WRITE_NOTE: '0', WALNUT_CLONE_IDENTITY: '0', WALNUT_SHELL_DOLLAR_GUARD: '0', WALNUT_PATTERN_KILL_GUARD: '0', WALNUT_SOUND_GUARD: '0', WALNUT_CODEX_PROVIDER_GUARD: '0', WALNUT_TYPECHECK_GUARD: '0', WALNUT_STOP_UNANSWERED: '0', WALNUT_SUBAGENT_WAIT: '0', WALNUT_LINK_NOTE: '0', WALNUT_REPLY_LANGUAGE_GATE: '0', WALNUT_READBACK_GUARD: '0' } },
+  { name: 'debug off, compact hook, /tmp git guard, /tmp write note, clone identity, shell dollar guard, pattern kill guard, sound guard, codex provider guard, type check guard, stop reminder, subagent wait, link note, reply-language gate and readback check off (no --settings at all)', sid: '11111111-2222-4333-8444-555555555554', model: 'sonnet-1m', env: { WALNUT_CLAUDE_DEBUG: '0', ...ALL_SESSION_HOOKS_OFF } },
   { name: 'the /tmp write note alone (compact hook and git guard off)', sid: '11111111-2222-4333-8444-55555555555b', env: { WALNUT_COMPACT_OPEN_ITEMS: '0', WALNUT_TMP_GIT_GUARD: '0' } },
   { name: 'the /tmp git guard alone (compact hook off)', sid: '11111111-2222-4333-8444-55555555555a', env: { WALNUT_COMPACT_OPEN_ITEMS: '0' } },
   { name: 'no partial messages, no permission prompt tool', sid: '11111111-2222-4333-8444-555555555555', env: {}, streamPartial: false, permissionPrompt: false },
@@ -128,21 +116,7 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
     it(c.name, async () => {
       for (const [k, v] of Object.entries(c.env)) process.env[k] = v
       if (!('WALNUT_CLAUDE_DEBUG' in c.env)) delete process.env.WALNUT_CLAUDE_DEBUG
-      if (!('WALNUT_COMPACT_OPEN_ITEMS' in c.env)) delete process.env.WALNUT_COMPACT_OPEN_ITEMS
-      if (!('WALNUT_TMP_GIT_GUARD' in c.env)) delete process.env.WALNUT_TMP_GIT_GUARD
-      if (!('WALNUT_APPROVALS_GUARD' in c.env)) delete process.env.WALNUT_APPROVALS_GUARD
-      if (!('WALNUT_TMP_WRITE_NOTE' in c.env)) delete process.env.WALNUT_TMP_WRITE_NOTE
-      if (!('WALNUT_CLONE_IDENTITY' in c.env)) delete process.env.WALNUT_CLONE_IDENTITY
-      if (!('WALNUT_SHELL_DOLLAR_GUARD' in c.env)) delete process.env.WALNUT_SHELL_DOLLAR_GUARD
-      if (!('WALNUT_PATTERN_KILL_GUARD' in c.env)) delete process.env.WALNUT_PATTERN_KILL_GUARD
-      if (!('WALNUT_SOUND_GUARD' in c.env)) delete process.env.WALNUT_SOUND_GUARD
-      if (!('WALNUT_CODEX_PROVIDER_GUARD' in c.env)) delete process.env.WALNUT_CODEX_PROVIDER_GUARD
-      if (!('WALNUT_TYPECHECK_GUARD' in c.env)) delete process.env.WALNUT_TYPECHECK_GUARD
-      if (!('WALNUT_STOP_UNANSWERED' in c.env)) delete process.env.WALNUT_STOP_UNANSWERED
-      if (!('WALNUT_SUBAGENT_WAIT' in c.env)) delete process.env.WALNUT_SUBAGENT_WAIT
-      if (!('WALNUT_LINK_NOTE' in c.env)) delete process.env.WALNUT_LINK_NOTE
-      if (!('WALNUT_REPLY_LANGUAGE_GATE' in c.env)) delete process.env.WALNUT_REPLY_LANGUAGE_GATE
-      if (!('WALNUT_READBACK_GUARD' in c.env)) delete process.env.WALNUT_READBACK_GUARD
+      for (const k of SESSION_HOOK_SWITCHES) if (!(k in c.env)) delete process.env[k]
       const hs = createHostStart({ fs, path, dir, keyOf: () => 'k', now: () => 1, log: () => {}, busy: () => 0 })
       hs.setTemplate(HOME, pushed(buildHostSpawnTemplate({
         home: HOME, hostKey: 'marina', cwd: dir, env: { ...process.env },
@@ -176,7 +150,7 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
       expect(payload.mode).toBe(filled.plan.mode)
 
       const settingsAt = built.indexOf('--settings')
-      if (c.env.WALNUT_COMPACT_OPEN_ITEMS === '0' && c.env.WALNUT_TMP_GIT_GUARD === '0' && c.env.WALNUT_APPROVALS_GUARD === '0' && c.env.WALNUT_TMP_WRITE_NOTE === '0' && c.env.WALNUT_CLONE_IDENTITY === '0' && c.env.WALNUT_SHELL_DOLLAR_GUARD === '0' && c.env.WALNUT_PATTERN_KILL_GUARD === '0' && c.env.WALNUT_SOUND_GUARD === '0' && c.env.WALNUT_TYPECHECK_GUARD === '0' && c.env.WALNUT_CODEX_PROVIDER_GUARD === '0' && c.env.WALNUT_STOP_UNANSWERED === '0' && c.env.WALNUT_SUBAGENT_WAIT === '0' && c.env.WALNUT_LINK_NOTE === '0' && c.env.WALNUT_REPLY_LANGUAGE_GATE === '0' && c.env.WALNUT_READBACK_GUARD === '0') {
+      if (SESSION_HOOK_SWITCHES.every((k) => c.env[k] === '0')) {
         expect(JSON.parse(built[settingsAt + 1]).permissions.allow).toContain('mcp__walnut__task_create')
       } else {
         const settings = JSON.parse(built[settingsAt + 1]) as { env?: unknown; hooks?: { SessionStart?: Array<{ matcher: string }>; PreToolUse?: Array<{ matcher: string }>; PostToolUse?: Array<{ matcher: string }> } }
