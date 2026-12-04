@@ -297,6 +297,15 @@ function watchAwayVerdicts(page: Page): string[] {
   return whys
 }
 
+/**
+ * Waits for the replica's own verdict that the Mac is away by its quiet window (`mac-away`), as the
+ * page hears it (watchAwayVerdicts): what a case that reads the away answers' why must start from.
+ * The wait is for a verdict that must come; the test's timeout catches a hang.
+ */
+async function untilJudgedAway(whys: string[]): Promise<void> {
+  await expect.poll(() => whys.includes('mac-away'), { timeout: 0 }).toBe(true)
+}
+
 // A test that fails while the Mac sleeps must not hand the next one a sleeping Mac.
 test.afterEach(async () => {
   const { asleep } = await control<{ asleep: boolean }>('GET', '/control/ready')
@@ -680,6 +689,7 @@ test('a page loaded while the Mac sleeps shows Routines, Settings, its favorites
  * sign-in. With REPLICA_APP=built the page and every asset come from the replica itself.
  */
 test('with the Mac asleep, the console loads through the tunnel from the copies, never waiting on the Mac (5 loads)', async ({ page }) => {
+  const awayWhys = watchAwayVerdicts(page)
   await signIn(page)
   await control('POST', '/control/sleep')
   const errors: string[] = []
@@ -697,9 +707,13 @@ test('with the Mac asleep, the console loads through the tunnel from the copies,
   }
   const loads: number[] = []
   try {
-    // The line must be up before the loads count: it is the replica's own verdict, not a load's.
+    // The loads count once the replica judged the Mac asleep by its quiet rule (`mac-away`,
+    // presence.ts). The line alone is not that verdict: a request in the quiet window before it went
+    // to the Mac, its stream failed, and the line came from that (`unreachable`), whose answers say
+    // `suspect` until the window ends (2026-12-04, nightly: all 68 answers of the five loads).
     await page.reload()
     await expect(page.getByTestId('away-line')).toBeVisible({ timeout: 0 })
+    await untilJudgedAway(awayWhys)
     page.on('response', note)
     for (let i = 0; i < 5; i++) {
       const t0 = Date.now()
@@ -716,7 +730,7 @@ test('with the Mac asleep, the console loads through the tunnel from the copies,
   }
   const { app } = await control<{ app: string }>('GET', '/control/ready')
   test.info().annotations.push({ type: 'away-load-ms', description: JSON.stringify({ app, loads, worst: Math.max(...loads) }) })
-  process.stdout.write(`REPLICA_AWAY_LOADS ${test.info().project.name} ${JSON.stringify({ app, loads, worst: Math.max(...loads) })}\n`)
+  process.stdout.write(`REPLICA_AWAY_LOADS ${test.info().project.name} ${JSON.stringify({ app, loads, worst: Math.max(...loads), verdicts: awayWhys })}\n`)
   expect(errors).toEqual([])
   expect(failedAssets).toEqual([])
   const all = JSON.stringify(apiAnswers)
