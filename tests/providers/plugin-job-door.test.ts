@@ -226,7 +226,8 @@ describe('forward refusals', () => {
 
   it('an answer that is not one, too long, or missing: bad_answer, too_large, no_answer', async () => {
     let reply: (c: net.Socket) => void = () => {}
-    const s = net.createServer((c) => { c.once('data', () => reply(c)) })
+    // The door hangs up mid-answer on a too-large one; the stand-in's write then gets EPIPE, which is the point, not an error.
+    const s = net.createServer((c) => { c.on('error', () => {}); c.once('data', () => reply(c)) })
     await new Promise<void>((res) => s.listen(sock, () => res()))
     try {
       reply = (c) => c.end('not json\n')
