@@ -272,13 +272,14 @@ type Told = { count: number; sigs: string[]; gaps: string[]; at: number };
 const tellings = new Map<string, Told>();
 /**
  * Per card: the signature of the face its last read settled (read whole, or its gap told), so the same words are
- * not read again. A gap read but never told (no session to tell) settles nothing: those words are read again.
+ * not read again, and whether it read whole: a gap told before a whole read is news again when it comes back. A gap
+ * read but never told (no session to tell) settles nothing: those words are read again.
  */
-const lastRead = new Map<string, string>();
-function readNow(key: string, sig: string): void {
+const lastRead = new Map<string, { sig: string; whole: boolean }>();
+function readNow(key: string, sig: string, whole = false): void {
   lastRead.delete(key);
   if (lastRead.size >= TOLD_MAX) lastRead.delete(lastRead.keys().next().value!);
-  lastRead.set(key, sig);
+  lastRead.set(key, { sig, whole });
 }
 /** Line reads under way, so a test (and nothing else) can wait for them. */
 const pending = new Set<Promise<unknown>>();
@@ -327,18 +328,20 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
     const face = answeredFace(after, input.before ?? null, await relatedTitles(taskId, after));
     // The words its last read judged, again (2026-12-04: a card was read on unchanged words a day old): nothing new to read.
     const sig = wholeSig(face, FULL_ANSWERED_RULES);
-    if (lastRead.get(key) === sig) {
+    const last = lastRead.get(key);
+    if (last?.sig === sig) {
       log.task.info('card full: read skipped, the same words as its last read', { taskId, threadId: after.id, door });
       return { note: null, verdict: 'skipped' };
     }
     const j = await judgeCardWhole(face, taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS });
     log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
-    if (j.verdict === 'whole') readNow(key, j.sig);
+    if (j.verdict === 'whole') readNow(key, j.sig, true);
     if (j.verdict !== 'missing') return { note: null, verdict: j.verdict };
     if (told.sigs.includes(j.sig)) { readNow(key, j.sig); return { note: null, verdict: 'missing' }; }
     const gap = j.missing ?? 'what the things it names are';
-    // The same gap told already in other words (2026-12-04: told twice in four minutes, once per line its writer wrote).
-    if (told.gaps.some((g) => sameGap(g, gap))) {
+    // The same gap told already in other words (2026-12-04: told twice in four minutes, once per line its writer wrote),
+    // unless the card read whole since: then it came back, and is news.
+    if (!last?.whole && told.gaps.some((g) => sameGap(g, gap))) {
       readNow(key, j.sig);
       log.task.info('card full: the same gap told already', { taskId, threadId: after.id, door, tellings: told.count });
       return { note: null, verdict: 'missing' };

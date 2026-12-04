@@ -44,6 +44,7 @@ beforeAll(async () => {
   setAuditReadOverride('whole', async (input) => {
     const card = /<<[0-9a-f]+>> card\n([\s\S]*)\n<<[0-9a-f]+>> end/.exec(input)?.[1] ?? ''
     reads.push(card)
+    if (/build check/.test(card)) return 'Cannot place: which ones\nMISSING: which builds wait for the check'
     return /still wait/.test(card) ? 'Cannot place: which ones\nMISSING: which changes still wait' : 'Cannot place: nothing\nWHOLE'
   })
 })
@@ -62,13 +63,19 @@ describe('a routine letter filed as a card that only counts', () => {
     const note = fullNote(id, 'which changes still wait')
     expect(first.filedToThread?.card_note).toBe(note)
     expect(first.instruction).toContain(note)
-    // Other thin words on the same thread: told again in the answer, the second telling.
+    // Other thin words on the same thread with the same gap: read, and not told again (2026-12-04: told twice in other words).
+    const m = reads.length
     const second = await send({ subject: 'Review status', type: 'info', markdown: 'Merged one more; 2 still wait for approval.', text: 'Merged one more; 2 still wait for approval.' })
     expect(second.threadId).toBe(id)
-    expect(second.instruction).toContain(note)
+    expect(reads.length).toBe(m + 1)
+    expect(second.instruction).not.toContain('leaves unsaid')
+    // Another gap: told in the answer, the second telling.
+    const other = await send({ subject: 'Review status', type: 'info', markdown: 'Merged two more; 2 still wait for approval and 3 for the build check.', text: 'Merged two more; 2 still wait for approval and 3 for the build check.' })
+    expect(other.threadId).toBe(id)
+    expect(other.instruction).toContain(fullNote(id, 'which builds wait for the check'))
     // Two tellings reached the session: the card goes quiet, unread.
     const n = reads.length
-    const third = await send({ subject: 'Review status', type: 'info', markdown: 'Merged two more; 2 still wait for approval.', text: 'Merged two more; 2 still wait for approval.' })
+    const third = await send({ subject: 'Review status', type: 'info', markdown: 'Merged three more; 2 still wait for approval.', text: 'Merged three more; 2 still wait for approval.' })
     expect(third.threadId).toBe(id)
     expect(third.instruction).not.toContain('leaves unsaid')
     expect(reads.length).toBe(n)

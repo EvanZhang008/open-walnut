@@ -82,6 +82,15 @@ describe('a card told a gap is not told it again in other words, nor read again 
     expect((await readAnswered({ taskId: TASK, before: next, after: third, door: 'card_line' })).note).toMatch(/who approves the merge/)
   })
 
+  it('a gap told, then read whole, then back: news again, told', async () => {
+    const t = answered(REVIEWS)
+    expect((await opCardRead({ taskId: TASK, by: BY, before: undefined, after: t, door: 'thread_update' })).card_note).toMatch(/four reviews/)
+    setAuditReadOverride('whole', async () => { calls++; return 'Cannot place: nothing\nWHOLE' })
+    expect(await opCardRead({ taskId: TASK, by: BY, before: t, after: { ...t, reply: `${REVIEWS} Each is named in the next card.` }, door: 'thread_update' })).toEqual({ card_whole: true })
+    setAuditReadOverride('whole', async () => { calls++; return `Cannot place: reviews\nMISSING: ${gap}` })
+    expect((await opCardRead({ taskId: TASK, by: BY, before: t, after: { ...t, reply: `${REVIEWS} Again.` }, door: 'thread_update' })).card_note).toMatch(/four reviews/)
+  })
+
   it('the same face as its last read is not read again: no model call', async () => {
     gap = ''
     setAuditReadOverride('whole', async () => { calls++; return 'Cannot place: nothing\nWHOLE' })
