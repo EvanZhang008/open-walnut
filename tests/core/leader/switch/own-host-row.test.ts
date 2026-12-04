@@ -87,3 +87,32 @@ describe('this machine\'s name, for a window not on it (ownMachineLabelOf)', () 
     expect(ownMachineLabelOf(on(), { machine: 'machine-z' })).toBeNull()
   })
 })
+
+describe('the rule reads the machines alone (machine-rows.ts)', () => {
+  const broken = (over: Record<string, unknown>) => ({ experimental: { switchable_leader: true }, leader_switch: { ...LEADER_SWITCH, ...over }, hosts: HOSTS })
+  it('a witness list that fails to parse (too few, a repeated id, a dir mixed with a machine) does not hide this machine\'s own row', () => {
+    for (const bad of [
+      { witnesses: [{ id: 'w1', dir: '/w/1' }] },
+      { witnesses: [{ id: 'w1', dir: '/w/1' }, { id: 'w1', dir: '/w/2' }, { id: 'w3', dir: '/w/3' }] },
+      { witnesses: [{ id: 'w1', dir: '/w/1' }, { id: 'w2', host: 'box' }, { id: 'w3', host: 'box2' }] },
+      { witnesses: 'nonsense' },
+    ]) {
+      expect(parseSwitchSettings({ ...LEADER_SWITCH, ...bad }).settings, JSON.stringify(bad)).toBeNull()
+      expect(ownHostRowsOf(broken(bad), { machine: 'machine-b' }), JSON.stringify(bad)).toEqual(['cloud-box'])
+    }
+  })
+  it('a machine entry the full parse refuses (no home) still names its host row; an entry with no id, or a bad host_key, does not', () => {
+    const entry = (e: Record<string, unknown>) => broken({ machines: [{ id: 'machine-b', ...e }] })
+    expect(ownHostRowsOf(entry({ host_key: 'cloud-box' }), { machine: 'machine-b' })).toEqual(['cloud-box'])
+    expect(ownHostRowsOf(entry({ host_key: 'bad key!' }), { machine: 'machine-b' })).toEqual([])
+    expect(ownHostRowsOf(broken({ machines: [{ host_key: 'cloud-box' }, 'x', null] }), { machine: 'machine-b' })).toEqual([])
+    expect(ownHostRowsOf(broken({ machines: 'nonsense' }), { machine: 'machine-b' })).toEqual([])
+  })
+  it('the real shape: a row named by a host_key that is not a machine id (clouddev) is found, the id\'s row too', () => {
+    const real = { experimental: { switchable_leader: true }, leader_switch: LEADER_SWITCH, hosts: { clouddev: { hostname: 'clouddev.example.net' } } }
+    const cfg = { ...real, leader_switch: { ...LEADER_SWITCH, machines: [{ id: '0123456789abcdef0123456789abcdef', home: '/a', standby_dir: '/s', port: 4950, host_key: 'clouddev' }] } }
+    expect(ownHostRowsOf(cfg, { machine: '0123456789abcdef0123456789abcdef' })).toEqual(['clouddev'])
+    expect(isOwnHostRow(cfg, 'clouddev', { machine: '0123456789abcdef0123456789abcdef' })).toBe(true)
+    expect(isOwnHostRow(cfg, 'clouddev', { machine: 'someone-else' })).toBe(false)
+  })
+})
