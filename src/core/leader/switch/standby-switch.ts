@@ -122,7 +122,8 @@ export function recoveryOf(i: RecoveryInput): StandbyRecovery | null {
   if (f.step === 'done' || f.step === 'rolled-back') return null
   const index = SWITCH_STEPS.indexOf(f.step as (typeof SWITCH_STEPS)[number]) + 1
   const rows = index > 0 ? SWITCH_STEPS.map((k, n) => ({ key: k, title: stepTitle(k, t), state: (n + 1 < index ? 'done' : n + 1 === index ? 'now' : 'next') as 'done' | 'now' | 'next' })) : []
-  const steps = [...rows.filter((r) => r.state === 'now'), ...rows.filter((r) => r.state === 'done'), ...rows.filter((r) => r.state === 'next')]
+  // In their order, as the window shows them: the title says "step N of 5", so the Nth row is that step.
+  const steps = rows
   const rollingBack = ROLLING_BACK.has(f.step)
   const quiet = 'No action needed: this page updates by itself.'
   if (f.running) {

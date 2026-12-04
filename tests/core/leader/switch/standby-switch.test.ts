@@ -53,8 +53,8 @@ describe('the view of a stopped switch on the standby', () => {
     const r = recoveryOf(input())!
     expect(r).toMatchObject({ phase: 'stopped', word: 'Waits for you', title: 'The switch to cloud-box stopped at step 4 of 5.', text: 'Walnut stopped here, and cloud-box has not taken over yet.', keys: ['resume'], command: null })
     expect(r.help).toBe('Recheck and resume goes on only if it is safe. Cancelling is no longer offered: once Walnut stopped here, cloud-box may take over at any moment.')
-    // The step now first, then those done, then those to come.
-    expect(r.steps.map((s) => `${s.state}:${s.key}`)).toEqual(['now:wait-target', 'done:preflight', 'done:handover', 'done:stop-source', 'next:hand-off'])
+    // The steps in their order: step 4 of 5 is the fourth row.
+    expect(r.steps.map((s) => `${s.state}:${s.key}`)).toEqual(['done:preflight', 'done:handover', 'done:stop-source', 'now:wait-target', 'next:hand-off'])
   })
 
   it('stopped at the handover (the server restarted into the standby): Recheck and resume, and Request cancellation', () => {

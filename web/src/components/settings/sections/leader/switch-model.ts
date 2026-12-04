@@ -1,7 +1,7 @@
 /**
  * The words of a leader switch from Settings > Remote Hosts, from the server's facts (api/leader-hosts.ts `switch`,
  * `switchOffer`, `switchResume`): the line under the Hosts heading while one runs or just ended, the view under the
- * host row it goes to (its steps: the one now, those done, those still to come), which keys it offers, and the confirm
+ * host row it goes to (its steps in their order, each done, now or still to come), which keys it offers, and the confirm
  * before a start. Pure: every name comes in `Names`.
  *
  * Cancellation is always "Request cancellation", offered only while the server reads the switch as one a cancel still
@@ -56,7 +56,7 @@ export interface SwitchView {
   text: string;
   /** A second sentence: what happens next, or what to do. */
   help: string | null;
-  /** The step now first, then those done, then those still to come (the phone's order too). */
+  /** The steps in their order (step N of 5 is the Nth row), each done, now or still to come; the phone's too. */
   steps: SwitchStepRow[];
   /** "Request cancellation": offered, asked (waiting for the job's answer), or not there. */
   cancel: 'offer' | 'asked' | null;
@@ -105,7 +105,8 @@ export function switchView(f: LeaderHostsFacts, n: Names, o: { now?: number; fai
   const steps: SwitchStepRow[] = [];
   if (!final && !ROLLING_BACK.has(sw.step)) {
     const rows = SWITCH_STEPS.map((k, i): SwitchStepRow => ({ key: k, title: stepTitle(k, target, n), state: i + 1 < index ? 'done' : i + 1 === index ? 'now' : 'next' }));
-    steps.push(...rows.filter((r) => r.state === 'now'), ...rows.filter((r) => r.state === 'done'), ...rows.filter((r) => r.state === 'next'));
+    // In their order: the head says "step N of 5", so the Nth row is that step (a step now moved up read as step 1).
+    steps.push(...rows);
   }
   const of = SWITCH_STEPS.length;
   const acts = f.canAct === true;

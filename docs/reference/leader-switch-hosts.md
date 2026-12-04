@@ -296,7 +296,7 @@ Then the switch's view takes the check's place under the row (`switch-model.ts`,
 is the switch's: Switching (starting, step N of 5, rolling back), Waits for you (stopped before or after the commit),
 Cancelled, Rolled back (another reason), Not ready (the job refused, as it wrote it), No update (this page's reads fail:
 from the switch stop on this server no longer answers, and the view is what it last heard, with the status command).
-Its steps: the one now first, then those done, then those still to come. The keys:
+Its steps in their order (the Nth row is step N of 5), each done, now or still to come. The keys:
 
 - **Request cancellation** (`POST .../switch/cancel`, the command's `--cancel`): only while the server reads the switch as
   one a cancel still rolls back for sure: its handover, before the switch stop (the job reads no cancel in its

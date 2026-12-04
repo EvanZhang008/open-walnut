@@ -1,7 +1,7 @@
 /**
  * A leader switch's words in Settings > Remote Hosts (web/src/components/settings/sections/leader/switch-model.ts):
- * nothing without a switch, one done, or one that ended over an hour ago; starting, its steps while it runs (the one
- * now first, then those done, then those still to come) with the one cancel key only while the server reads it as
+ * nothing without a switch, one done, or one that ended over an hour ago; starting, its steps while it runs (in their
+ * order, the Nth row step N of 5) with the one cancel key only while the server reads it as
  * cancellable, the request asked, a stop before the commit (resume only where the last check found the way back, else
  * the command), a stop after it (Finish the switch, a request that came too late said so), cancelled, rolled back for
  * another reason, refused by its job, and what the page last heard once its reads fail. Neutral stand-in names.
@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LeaderHostsFacts, ReadinessCheck, WindowSwitch } from '../../web/src/api/leader-hosts';
 import type { Names } from '../../web/src/components/settings/sections/leader/leader-hosts-model';
-import { SHOW_ENDED_MS, switchConfirm, switchEnded, switchShown, switchView } from '../../web/src/components/settings/sections/leader/switch-model';
+import { SHOW_ENDED_MS, SWITCH_STEPS, switchConfirm, switchEnded, switchShown, switchView } from '../../web/src/components/settings/sections/leader/switch-model';
 
 const ORIGINAL_TZ = process.env.TZ;
 beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
@@ -31,6 +31,22 @@ function facts(s: WindowSwitch | null, over: Partial<LeaderHostsFacts> = {}): Le
 }
 const view = (s: WindowSwitch | null, over: Partial<LeaderHostsFacts> = {}, o: { failedSince?: number } = {}) => switchView(facts(s, over), names, { now: AT, ...o });
 
+describe('the steps are listed in their order', () => {
+  // The head says "step N of 5": the Nth row is that step, at every step, running or stopped (a step now moved to the
+  // top read as step 1 still going while the two after it were done: the tour's recording, 2026-12-04).
+  for (const step of SWITCH_STEPS) {
+    for (const running of [true, false]) {
+      it(`${step}, ${running ? 'running' : 'stopped'}: the rows in step order, the one now at its number`, () => {
+        const v = view(sw({ step, running, cancellable: step === 'handover', committed: step === 'hand-off', last: { step, at: '2026-12-02T05:42:20.000Z' } }));
+        expect(v?.steps.length).toBe(SWITCH_STEPS.length);
+        expect(v!.steps.map((r) => r.key)).toEqual([...SWITCH_STEPS]);
+        const n = SWITCH_STEPS.indexOf(step) + 1;
+        expect(v!.steps.map((r) => r.state)).toEqual(SWITCH_STEPS.map((_, i) => (i + 1 < n ? 'done' : i + 1 === n ? 'now' : 'next')));
+      });
+    }
+  }
+});
+
 describe('the switch as the window shows it', () => {
   it('none, done, ended over an hour ago, or the experiment off: nothing', () => {
     expect(view(null)).toBeNull();
@@ -46,13 +62,13 @@ describe('the switch as the window shows it', () => {
     expect(v.help).toBe('This Mac runs as usual while it checks again.');
   });
 
-  it('running: step 2 of 5, the step now first, then those done, then those still to come, and one cancel key', () => {
+  it('running: step 2 of 5, the steps in their order (the second row is the one now), and one cancel key', () => {
     const v = view(sw())!;
     expect([v.phase, v.word, v.tone, v.text]).toEqual(['running', 'Switching', 'live', 'Moving your main Walnut to cloud-box: step 2 of 5.']);
     expect(v.help).toBe('This Mac runs as usual until step 3; then Walnut is down for a few seconds while cloud-box takes over.');
     expect(v.steps.map((s) => `${s.state} ${s.title}`)).toEqual([
-      'now Hands the write permission over to cloud-box',
       'done Checks cloud-box and the witnesses again',
+      'now Hands the write permission over to cloud-box',
       'next Stops Walnut on this Mac and sends the last changes',
       'next cloud-box takes over',
       'next This Mac turns into a standby',

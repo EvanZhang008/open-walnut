@@ -5,7 +5,7 @@
  * in the rehearsal (scripts/leader-switch/window-switch-rehearsal.ts), where the handover a cancel is offered in lasts
  * under a second. Here each state is held as long as a click needs:
  *
- *   the check ready, "Switch to Alpha box...", the confirm, the start; its steps (the one now first), Request cancellation,
+ *   the check ready, "Switch to Alpha box...", the confirm, the start; its steps (in their order), Request cancellation,
  *   Requested, Cancelled, Close; a stop before the commit (Recheck and resume where the way back was found, else only
  *   the command); a stop after it (Finish the switch); a record that says rolled back while the witnesses name the new
  *   leader (Not cancelled); reads that fail (No update, no cancel); a start the server refuses (shown as written); a
@@ -123,7 +123,7 @@ test.describe('Settings > Remote Hosts: a leader switch from the window', () => 
     await expect(head(page)).toHaveText('Moving your main Walnut to Alpha box: step 2 of 5.')
     await expect(page.getByTestId('rh-switch-title')).toHaveText('Moving your main Walnut to Alpha box')
     const steps = await page.locator('[data-testid^="rh-switch-step-"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-testid')!.slice('rh-switch-step-'.length)}=${e.getAttribute('data-step-state')}`))
-    expect(steps).toEqual(['handover=now', 'preflight=done', 'stop-source=next', 'wait-target=next', 'hand-off=next'])
+    expect(steps).toEqual(['preflight=done', 'handover=now', 'stop-source=next', 'wait-target=next', 'hand-off=next'])
     // The menu offers no second start while it runs.
     await page.locator('[data-host-alias="devbox"]').first().getByTestId('rh-row-more').click()
     await expect(page.getByRole('menuitem', { name: 'Move main Walnut here...' })).toBeDisabled()
