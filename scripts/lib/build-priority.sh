@@ -5,10 +5,12 @@
 #
 # On macOS the build runs under the utility QoS clamp (taskpolicy -c utility, inherited by every
 # process it starts) as well as nice: nice alone does not lower a macOS process's scheduling
-# priority (measured 2026-12-04: a shell under nice 10 still ran at priority 31, the production
-# server's own Interactive band; under the clamp, 20). While a deploy built, the server's sqlite
-# transactions took 355 to 470 ms of wall time for 2 ms of CPU and its routes timed out (12-01 to
-# 12-04: 36 of 40 hub_timeouts not near a sleep fell inside a build, which is 28% of the awake time).
+# priority (measured 2026-12-04: a shell under nice 10 started from a terminal or an agent's shell
+# still ran at priority 31, the production server's own Interactive band; under the clamp, 20).
+# A deploy the queue runs is already in launchd's utility band (its runner and builds measured at
+# priority 20 the same day), so the clamp changes only a deploy started by hand; it keeps both at
+# the same priority. The routes that timed out during queued builds (12-01 to 12-04: 36 of 40
+# awake hub_timeouts) were starved by something other than the build's priority: ledger O26.
 # WALNUT_BUILD_QOS picks the clamp (utility, background, maintenance) or none; elsewhere only nice
 # applies. Guard: tests/scripts/dev-prod-build-priority.test.ts.
 walnut_build_low() {

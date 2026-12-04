@@ -5,9 +5,9 @@
  * "${BUILD_LOW[@]}", which on macOS is the utility QoS clamp plus nice.
  *
  * Why: nice alone does not lower a macOS process's scheduling priority (measured 2026-12-04: a shell
- * under nice 10 still ran at priority 31, the production server's own Interactive band), so a deploy's
- * build took the CPU from the server and its routes timed out (36 of 40 awake hub_timeouts from 12-01
- * to 12-04 fell inside a build). Under taskpolicy -c utility the same shell ran at priority 20.
+ * under nice 10 started by hand still ran at priority 31, the production server's own Interactive
+ * band; under taskpolicy -c utility, 20). A queued deploy is already in launchd's utility band; the
+ * clamp keeps a deploy started by hand there too (scripts/lib/build-priority.sh).
  * A build step (a type check, vite, the compiled files, a bun build script) started with a bare
  * `nice -n` or with nothing fails here.
  */
