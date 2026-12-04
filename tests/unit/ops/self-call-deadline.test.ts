@@ -18,22 +18,29 @@ import { SELF_CALL_ANSWER_MARGIN_MS, SELF_CALL_LATE_MS, selfCallTimeoutMs } from
 describe('the self-call deadline', () => {
   const now = 1_700_000_000_000
   it('is the op\'s own with no caller deadline, or one that is not a number', () => {
-    expect(selfCallTimeoutMs(10_000, undefined, now)).toBe(10_000)
-    expect(selfCallTimeoutMs(10_000, Number.NaN, now)).toBe(10_000)
+    expect(selfCallTimeoutMs(10_000, undefined, undefined, now)).toBe(10_000)
+    expect(selfCallTimeoutMs(10_000, Number.NaN, Number.NaN, now)).toBe(10_000)
   })
 
   it('is raised to what a relayed caller still waits, less the way back, reads and writes alike', () => {
-    expect(selfCallTimeoutMs(10_000, now + 20_000, now)).toBe(20_000 - SELF_CALL_ANSWER_MARGIN_MS)
+    expect(selfCallTimeoutMs(10_000, now + 20_000, undefined, now)).toBe(20_000 - SELF_CALL_ANSWER_MARGIN_MS)
     // Never below the op's own while the caller still waits: a long op keeps its time.
-    expect(selfCallTimeoutMs(660_000, now + 20_000, now)).toBe(660_000)
-    expect(selfCallTimeoutMs(10_000, now + 5_000, now)).toBe(10_000)
+    expect(selfCallTimeoutMs(660_000, now + 20_000, now + 60_000, now)).toBe(660_000)
+    expect(selfCallTimeoutMs(10_000, now + 5_000, undefined, now)).toBe(10_000)
     // Never past what the HTTP client itself holds.
-    expect(selfCallTimeoutMs(10_000, now + 14 * 60_000, now)).toBe(CLIENT_HOLD_MAX_MS)
+    expect(selfCallTimeoutMs(10_000, now + 14 * 60_000, undefined, now)).toBe(CLIENT_HOLD_MAX_MS)
   })
 
-  it('is short once the caller\'s deadline has passed: a later self-call of a handler runs on for nobody', () => {
-    expect(selfCallTimeoutMs(10_000, now + SELF_CALL_ANSWER_MARGIN_MS, now)).toBe(SELF_CALL_LATE_MS)
-    expect(selfCallTimeoutMs(660_000, now - 5_000, now)).toBe(SELF_CALL_LATE_MS)
+  it('waits to the caller\'s own wait, past the relay attempt\'s: the daemon asks the same run again', () => {
+    // 25 s into a 60 s MCP wait: the 20 s attempt has passed, the caller still waits 35 s.
+    expect(selfCallTimeoutMs(10_000, now - 5_000, now + 35_000, now)).toBe(35_000 - SELF_CALL_ANSWER_MARGIN_MS)
+    // A passed attempt with no caller wait named: the op's own time, never the short one.
+    expect(selfCallTimeoutMs(10_000, now - 5_000, undefined, now)).toBe(10_000)
+  })
+
+  it('is short only once the caller\'s own wait has passed: a later self-call of a handler runs on for nobody', () => {
+    expect(selfCallTimeoutMs(10_000, undefined, now + SELF_CALL_ANSWER_MARGIN_MS, now)).toBe(SELF_CALL_LATE_MS)
+    expect(selfCallTimeoutMs(660_000, now - 5_000, now - 1_000, now)).toBe(SELF_CALL_LATE_MS)
   })
 })
 
@@ -59,6 +66,12 @@ describe('an op run for a relayed caller', () => {
         tags: { readonly, remote: 'allow' },
       })
     }
+    // A bulk op: one self-call per row, one after another (task_complete_bulk's shape).
+    definePluginOp(OWNER, {
+      name: 'self_call_test_bulk', title: 't', description: 't', input: {}, timeoutMs: 200,
+      tags: { readonly: false, remote: 'allow' },
+      handler: async (_args, call) => { for (let row = 0; row < 3; row++) await call('POST', '/self-call-test', { row }); return { rows: 3 } },
+    })
   })
   afterAll(() => { removePluginOps(OWNER); server.closeAllConnections(); return new Promise<void>((resolve) => server.close(() => resolve())) })
   beforeEach(() => { hits = 0 })
@@ -82,6 +95,17 @@ describe('an op run for a relayed caller', () => {
     expect(Object.keys(out)).not.toContain('timedOut')
     expect(hits).toBe(1)
   })
+
+  it('a bulk op\'s rows started after the relay attempt\'s deadline still get the time their caller waits', async () => {
+    // Each row answers after 1.1 s, past SELF_CALL_LATE_MS; the attempt's answer-by passes in row 2.
+    answer = () => 1_100
+    const t0 = Date.now()
+    const out = await withAnswerBy(t0 + SELF_CALL_ANSWER_MARGIN_MS + 1_500, () => executeOp('self_call_test_bulk', {}, {
+      origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human', callerWaitsUntil: t0 + 9_000,
+    }), { fresh: true })
+    expect(out).toMatchObject({ ok: true, result: { rows: 3 } })
+    expect(hits).toBe(3)
+  }, 15_000)
 
   it('with no caller deadline an op waits its own time, as before', async () => {
     answer = () => 600

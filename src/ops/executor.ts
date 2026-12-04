@@ -491,7 +491,8 @@ export interface ExecuteOpOptions {
   callerUnproven?: boolean
   /**
    * When the caller stops waiting for this call's answer (epoch ms; a relayed call: the host's
-   * daemon says how long its caller waits). A `wait_ms` past it is cut to it (hold-clamp.ts).
+   * daemon says how long its caller waits). A `wait_ms` past it is cut to it (hold-clamp.ts), and
+   * a self-call waits up to it (self-call-deadline.ts).
    */
   callerWaitsUntil?: number
   /**
@@ -754,7 +755,7 @@ export async function executeOp(
     // Cut here, inside the once-run: the call id's copy is matched by the arguments as asked.
     const hold = clampHold(op, args, options.callerWaitsUntil, Date.now())
     holdNote = hold.cut ? holdCutNote(op, hold.cut) : undefined
-    const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, hold.args, base, prov, fit, agentSurface))))
+    const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, hold.args, base, prov, fit, agentSurface, options.callerWaitsUntil))))
     // A handler that caught a lost or refused-for-now self-call and answered ok (a bulk op's
     // failed row): a copy must run it again, and the ledger answers the rows that applied.
     if (outcome.ok) {
@@ -883,10 +884,11 @@ async function runOp(
   prov: CallerProvenance,
   fit: AnswerFit | undefined,
   agentSurface: AnswerSurface | undefined,
+  callerWaitsUntil: number | undefined,
 ): Promise<OpOutcome> {
   const timeoutMs = (typeof op.timeoutMs === 'function' ? op.timeoutMs(args) : op.timeoutMs) ?? REQUEST_TIMEOUT_MS
   // Each self-call's own deadline, read when it goes: never shorter than what its caller still waits.
-  const selfCallMs = () => selfCallTimeoutMs(timeoutMs, ambientAnswerBy(), Date.now())
+  const selfCallMs = () => selfCallTimeoutMs(timeoutMs, ambientAnswerBy(), callerWaitsUntil, Date.now())
   if (op.handler) {
     try {
       const call = async (method: HttpBinding['method'], path: string, body?: unknown): Promise<unknown> => {
