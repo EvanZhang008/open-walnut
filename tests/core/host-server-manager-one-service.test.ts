@@ -530,15 +530,16 @@ describe('a failure never takes down a host that runs as this Walnut\'s one serv
       "'another-name'": /keeper !== hostKey/,
       'judged.gate.reason': /firstOnByDefault\(host/,
       // Only this computer probes true, even when it leads as its own one service; or its daemon says it leads; or the
-      // row is this computer (asThisComputer: its one service is kept, its callers below).
-      "'this-computer'": /self === true|if \(leadsHere\)|async function asThisComputer/,
+      // row is this computer (asThisComputer: its one service is kept, its callers below); or the config names the row as the
+      // leading machine's own, which never connects: only its view is set, nothing is sent to any host.
+      "'this-computer'": /self === true|if \(leadsHere\)|async function asThisComputer|deps\.ownRows\?\.\(\)/,
       "'no-build'": /!service\b/,
     }
-    expect(gates.map((g) => g.reason).sort()).toEqual([...Object.keys(gateWhy), "'this-computer'"].sort())
-    // A row ruled this computer: the config says it is the leading machine's own row (it never connects), its hello names this
-    // machine's id, or the probe said so. Each reaches takeDown through asThisComputer, which keeps a one-service host.
+    expect(gates.map((g) => g.reason).sort()).toEqual([...Object.keys(gateWhy), "'this-computer'", "'this-computer'"].sort())
+    // A row ruled this computer: its hello names this machine's id, or the probe said so. Each reaches takeDown through
+    // asThisComputer, which keeps a one-service host. (The leading machine's own row, by the config, never connects and sends nothing.)
     const asSelf = [...src.matchAll(/\n([^\n]*)return asThisComputer\(/g)].map((x) => x[1]!.trim())
-    expect(asSelf).toEqual(['if ((await deps.ownRows?.().catch((): string[] => []))?.includes(hostKey))', 'if (host?.connected && await onThisMachine(host))', 'if (self === true)'])
+    expect(asSelf).toEqual(['if (host?.connected && await onThisMachine(host))', 'if (self === true)'])
     for (const g of gates) expect(scope(g.at).headers, g.reason).toMatch(gateWhy[g.reason]!)
     expect(src.slice(src.indexOf('async function firstOnByDefault'), src.indexOf('async function firstOnByDefault') + 600)).toContain('oneServiceHere(host)')
 
@@ -559,7 +560,8 @@ describe('a failure never takes down a host that runs as this Walnut\'s one serv
     }
     // 'off' by setOff only for the settings: offNow, or a row that is this computer with its switch off.
     const offs = [...src.matchAll(/\n([^\n]*)setOff\(hostKey\)/g)].map((x) => `${fnName(x.index!)}: ${x[1]!.trim()}`.trim())
-    expect(offs).toEqual(['asThisComputer: if (message === null)', 'reconcileOnce:'])
+    // (`else`: the leading machine's own row, which never connects, with its switch off: no host is touched.)
+    expect(offs).toEqual(['asThisComputer: if (message === null)', 'reconcileOnce:', 'reconcileOnce: else'])
     expect(src.slice(src.indexOf('const offNow = async'), src.indexOf('const offNow = async') + 200)).toContain('setOff(hostKey)')
 
     // A build is installed only after the held service is looked at.

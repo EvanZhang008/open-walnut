@@ -488,7 +488,11 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
     expect(read('src/web/terminal/dtach-check.ts')).toMatch(/const record = await localIfOwnRow\(recorded\)/)
     expect(read('src/web/terminal/session-of.ts')).toMatch(/localIfOwnRow\(record\)/)
     expect(read('src/core/session-vscode-uri.ts')).toMatch(/!ownRowsOf\(config!\)\.includes\(recordedHost!\)/)
-    expect(read('src/core/host-server/manager.ts')).toMatch(/deps\.ownRows\?\.\(\)[^\n]*includes\(hostKey\)\) return asThisComputer\(/)
+    // The manager reads the own row from the config and only sets its view: it sends nothing to any host for it.
+    const manager = read('src/core/host-server/manager.ts')
+    const at = manager.indexOf('deps.ownRows?.().catch')
+    expect(at).toBeGreaterThan(0)
+    expect(manager.slice(at, at + 400)).toMatch(/includes\(hostKey\)\) \{\n\s*if \(enabled\) notEligible\(hostKey, 'this-computer', LEADS_HERE\)\n\s*else setOff\(hostKey\)\n\s*return/)
   })
 
   it('the checks of the own row are armed in the push for `__local__`, and only the checks', () => {

@@ -203,6 +203,24 @@ describe('one home, one server', () => {
     expect(sup.removeWalnut('')).toEqual([])
   })
 
+  // 2026-12-04: the new leader's manager no longer sends a removal for its own host row; the daemon's own rule is what keeps the
+  // follower this machine ran as a host (a spec saved under the old leader's home) from starting while this machine leads that Walnut.
+  it('a follower spec saved under the old leader\'s home, from before this machine led, is read back held (`leads`), never started, and left in place', () => {
+    const own = path.join(dir, 'new-leader-home')
+    const old = path.join(dir, 'old-leader-home')
+    // As a host of the old leader: this machine's daemon ran its follower, spec saved under the old leader's home.
+    const host = createHostServerSupervisor({ ...deps({ home: own }), dir: path.join(dir, 'specs') })
+    host.configure(old, spec(old, { env: { WALNUT_ROLE: 'replica' } }))
+    expect(spawned.length).toBe(1)
+    // The switch made this machine the leader of that Walnut: its daemon's next boot reads the kept spec.
+    spawned = []
+    const lead = createHostServerSupervisor({ ...deps({ home: own }), dir: path.join(dir, 'specs'), leads: 'w1' })
+    lead.boot()
+    expect(spawned).toEqual([])
+    expect(lead.status(old)).toMatchObject({ state: 'off', held: 'leads' })
+    expect(specFiles().map(savedHome)).toEqual([old])
+  })
+
   it('a leading service keeps a follower of the Walnut it leads under another home without starting it, and its next start as that home\'s service runs it', () => {
     const own = path.join(dir, 'old-home')
     const next = path.join(dir, 'new-home')

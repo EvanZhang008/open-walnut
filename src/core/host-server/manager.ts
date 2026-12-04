@@ -765,10 +765,15 @@ export function createHostServerManager(deps: ManagerDeps) {
     // back, the row the other leader kept for this machine as its host, its switch often on). Decided before the
     // switch, so a switch turned off never takes down anything but a follower of this Walnut there either.
     // The leading machine's own row (hosts/this-machine-row.ts) never dials, so no link of its own says it is this
-    // computer: the config does (deps.ownRows). It reads as this computer all the same, with no connect: this Walnut's
-    // follower on this machine, if the machine had one as a host before the switch, goes through its own daemon
-    // (`__local__`, whose link is this server's own), and the row's view says so (never "waits for the host").
-    if ((await deps.ownRows?.().catch((): string[] => []))?.includes(hostKey)) return asThisComputer(hostKey, hosts.get('__local__'), enabled ? LEADS_HERE : null)
+    // computer: the config does (deps.ownRows). It reads as this computer all the same, with no connect, and only the view
+    // is set: sends nothing over this machine's own daemon. A follower of this Walnut that daemon kept from before the switch
+    // (when this machine was a host) is already held off while this machine leads (host-server-core.ts `held`, in configure
+    // and at boot), so there is nothing to take down.
+    if ((await deps.ownRows?.().catch((): string[] => []))?.includes(hostKey)) {
+      if (enabled) notEligible(hostKey, 'this-computer', LEADS_HERE)
+      else setOff(hostKey)
+      return
+    }
     if (host?.connected && await onThisMachine(host)) return asThisComputer(hostKey, host, enabled ? LEADS_HERE : null)
     if (!enabled && !offCopyless) return offNow()
     if (!host?.connected) {
@@ -1263,7 +1268,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       // This computer's own daemon linked: the rows read as this computer by their id alone are judged by its word now.
       if (host.hostKey === '__local__') {
         for (const key of [...thisComputerById]) { thisComputerById.delete(key); void reconcile(key).catch(() => {}) }
-        // The leader's own rows take this follower down through this daemon: judged once it is linked.
+        // The leader's own rows read as this computer from the config alone; looked at again once this machine's daemon is linked.
         void deps.ownRows?.().then((own) => { for (const key of own) void reconcile(key).catch(() => {}) }, () => {})
       }
       return reconcile(host.hostKey)

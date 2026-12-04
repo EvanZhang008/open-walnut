@@ -157,14 +157,16 @@ describe('the leading machine\'s own row, which never connects', () => {
     m.stop()
   })
 
-  it('a follower of this Walnut that this machine\'s own daemon still runs (it was a host before the switch) is taken down through `__local__`', async () => {
+  it('a follower of this Walnut kept on this machine\'s own daemon (it was a host before the switch) is left alone: the daemon holds it off while this machine leads, so the view is all this sets', async () => {
     b.settings = TURNED_ON
     const m = createHostServerManager(b.deps(own))
     const local = hostOn('mid-b', '__local__')
     local.daemonState = 'running'
     await m.connected(local)
     await vi.waitFor(() => expect(m.view('machine-b')).toMatchObject({ phase: 'not-eligible', gate: { reason: 'this-computer' } }))
-    expect(local.specs).toEqual([null])
+    // The daemon's own supervisor keeps such a follower off while this machine leads (host-server-core.ts `held`).
+    // The one take-down is the `__local__` row's own (this computer's daemon is a host row of this computer); the own row asks nothing more.
+    expect(local.calls).toEqual(['send server.status', 'send server.configure'])
     expect(local.uploads).toEqual([])
     m.stop()
   })
