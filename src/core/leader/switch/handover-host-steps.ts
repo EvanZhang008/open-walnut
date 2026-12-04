@@ -81,14 +81,20 @@ export interface HostStepsContext {
   log: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
 
-/** The steps for this handover, or why none run (`quiet`: a look ahead, which logs nothing). */
+/**
+ * The steps for this handover, or why none run (`quiet`: a look ahead, which logs nothing). The new leader's name for this
+ * machine (host_key) is what they need: without it the new leader has no host to follow. Its doors are only what two of the
+ * steps are about (a credential for the door, telling the hosts where it is): a new leader that names none (a Mac behind a
+ * NAT, which dials out) still gets this machine as a host, and the service left here keeps the machine's witness door and the
+ * leader relay (2026-12-04: with no doors every step was left out, so a Mac leader never reached the old machine's witness).
+ */
 function stepsFor(c: HostStepsContext, quiet = false): { s: HandoverHostSteps; hostKey: string; doors: readonly string[] } | null {
   if (!steps) return null
-  if (!c.target.doors?.length || !c.self.hostKey) {
-    if (!quiet) c.log('warn', 'leader switch: hosts do not follow this handover (leader_switch.machines names no doors for the new leader, or no host_key for this machine)', { to: c.target.id })
+  if (!c.self.hostKey) {
+    if (!quiet) c.log('warn', 'leader switch: hosts do not follow this handover (leader_switch.machines names no host_key for this machine)', { to: c.target.id })
     return null
   }
-  return { s: steps, hostKey: c.self.hostKey, doors: c.target.doors }
+  return { s: steps, hostKey: c.self.hostKey, doors: c.target.doors ?? [] }
 }
 
 /** What afterHandoverRecord answers when the handover was taken back while it ran (nothing was dropped). */
@@ -146,11 +152,16 @@ export async function beforeHandoverRecord(c: HostStepsContext): Promise<BeforeR
     return r.ok ? r : { ok: false, why: `${name}: ${r.why}` }
   }
   let service: BeforeRecordResult = { ok: true }
-  for (const [name, step] of [
-    ['prepareOldMachineAsHost', () => h.s.prepareOldMachineAsHost({ walnutId: c.walnutId, machineId: c.machineId, hostKey: h.hostKey, doors: h.doors })],
-    ['pushNewLeaderDoors', () => h.s.pushNewLeaderDoors(h.doors)],
-    ['configureOldMachineHostService', () => h.s.configureOldMachineHostService({ home: c.home, leaderHome: c.target.home, walnutId: c.walnutId, hostKey: h.hostKey, doors: h.doors, ...(c.switchId ? { switchId: c.switchId } : {}) })],
-  ] as const) {
+  // No doors (a Mac): nothing to issue a credential for and nobody to tell where a door is; the service is left all the same.
+  const doorSteps = h.doors.length > 0
+  if (!doorSteps) c.log('info', 'leader switch: the new leader names no doors: no door credential and no door push, the host service is left here as for any host', { to: c.target.id })
+  const list: Array<readonly [string, () => Promise<BeforeRecordResult>]> = []
+  if (doorSteps) {
+    list.push(['prepareOldMachineAsHost', () => h.s.prepareOldMachineAsHost({ walnutId: c.walnutId, machineId: c.machineId, hostKey: h.hostKey, doors: h.doors })])
+    list.push(['pushNewLeaderDoors', () => h.s.pushNewLeaderDoors(h.doors)])
+  }
+  list.push(['configureOldMachineHostService', () => h.s.configureOldMachineHostService({ home: c.home, leaderHome: c.target.home, walnutId: c.walnutId, hostKey: h.hostKey, doors: h.doors, ...(c.switchId ? { switchId: c.switchId } : {}) })])
+  for (const [name, step] of list) {
     const r = await run(name, step)
     if (!r.ok) { await undoHostSteps(c); return r }
     if (name === 'configureOldMachineHostService') service = r

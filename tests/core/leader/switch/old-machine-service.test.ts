@@ -120,12 +120,23 @@ describe('the preflight reads the row the new leader will hold for this machine'
     expect(await beforeHandoverRefusal(ctx())).toBeNull()
   })
 
-  it('no host step runs for this handover (none set, no doors for the new leader, no host key here): nothing to refuse', async () => {
+  it('no host step runs for this handover (none set, no host key here): nothing to refuse', async () => {
     writeConfig({ hosts: { 'machine-a': { hostname: 'a.example', server: { enabled: false } } } })
     expect(await beforeHandoverRefusal(ctx())).toBeNull()
     setHandoverHostSteps(steps([]))
-    expect(await beforeHandoverRefusal(ctx({ target: { ...machine('machine-b', '/b/home'), doors: [] } }))).toBeNull()
     expect(await beforeHandoverRefusal(ctx({ self: { ...machine('machine-a', '/a/home'), hostKey: undefined } }))).toBeNull()
+  })
+
+  it('a new leader with no doors (a Mac) leaves the same service here, so the same two questions are asked: the row, then the daemon', async () => {
+    const noDoors = { ...machine('machine-b', '/b/home'), doors: [] as string[] }
+    writeConfig({ hosts: { 'machine-a': { hostname: 'a.example', server: { enabled: false } } } })
+    const asked: string[] = []
+    setHandoverHostSteps(steps(asked))
+    expect(await beforeHandoverRefusal(ctx({ target: noDoors }))).toEqual({ why: ROW_OFF, code: 'old_machine_service_off' })
+    writeConfig({ hosts: { 'machine-a': { hostname: 'a.example' } } })
+    setHandoverHostSteps(steps(asked, 'this machine\'s daemon is older (test)'))
+    expect(await beforeHandoverRefusal(ctx({ target: noDoors }))).toEqual({ why: 'this machine\'s daemon is older (test)', code: 'host_daemon_update' })
+    expect(asked).toEqual(['daemon'])
   })
 
   it('the switch command hears it through the old leader\'s begin and changes nothing', async () => {

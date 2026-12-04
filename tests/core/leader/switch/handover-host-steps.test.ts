@@ -44,7 +44,7 @@ describe('the host steps of a handover', () => {
     expect(f.calls).toEqual(['prepare', 'push', 'configure', 'undo'])
   })
 
-  it('none run when not set, or when the config names no doors or host_key (said in the log); a take-back undoes them', async () => {
+  it('none run when not set, or when the config names no host_key (said in the log); a take-back undoes them', async () => {
     expect(await beforeHandoverRecord(ctx())).toEqual({ ok: true })
     const f = fakeSteps()
     setHandoverHostSteps(f.steps)
@@ -54,6 +54,44 @@ describe('the host steps of a handover', () => {
     expect(logs.join('\n')).toMatch(/hosts do not follow/)
     await undoHostSteps({ home: '/a/home', walnutId: 'walnut-1', machineId: 'machine-a', log: () => {} })
     expect(f.calls).toEqual(['undo'])
+  })
+
+  // A Mac behind a NAT names no door for hosts to dial (it dials out). The old machine is still a host of the new leader: the
+  // service the handover leaves there (the one that holds its witness door and the leader relay) must run, and the new leader
+  // keeps it. Only the steps that are about a door (a credential for it, telling the hosts where it is) have nothing to do.
+  describe('a new leader that names no doors (a Mac)', () => {
+    const noDoors = (over: Partial<HostStepsContext> = {}) => ctx({ target: { id: 'machine-b', home: '/b/home', standbyDir: '/b/standby', port: 2 }, ...over })
+
+    it('the host service is left on this machine, with no credential for a door and no doors told; the rest of the steps run as always', async () => {
+      const f = fakeSteps()
+      const seen: unknown[] = []
+      // What the new leader takes over (promote.ts keepSwitchService) is this ticket entry alone: no credential is part of it.
+      const service = { id: 'build-1', command: '/bin/true', args: [], env: {}, cwd: '/a/svc', log: '/a/svc/log', port: 41_000, settings: { leaderRelay: true }, rowKey: 'box-a' }
+      f.steps.configureOldMachineHostService = async (o) => { f.calls.push('configure'); seen.push(o.doors); return { ok: true, service } }
+      setHandoverHostSteps(f.steps)
+      logs.length = 0
+      expect(await beforeHandoverRecord(noDoors())).toEqual({ ok: true, service })
+      await afterHandoverRecord(noDoors())
+      expect(f.calls).toEqual(['configure', 'announce', 'retell', 'drop'])
+      expect(seen).toEqual([[]])
+      expect(logs.join('\n')).not.toMatch(/hosts do not follow/)
+    })
+
+    it('a configure that fails refuses the handover and takes the steps back, as with doors', async () => {
+      const f = fakeSteps('configure')
+      setHandoverHostSteps(f.steps)
+      expect(await beforeHandoverRecord(noDoors())).toEqual({ ok: false, why: 'configureOldMachineHostService: no daemon' })
+      expect(f.calls).toEqual(['configure', 'undo'])
+    })
+
+    it('no host_key for this machine: still none run (the new leader has no name for it)', async () => {
+      const f = fakeSteps()
+      setHandoverHostSteps(f.steps)
+      logs.length = 0
+      expect(await beforeHandoverRecord(noDoors({ self: { id: 'machine-a', home: '/a/home', standbyDir: '/a/standby', port: 1 } }))).toEqual({ ok: true })
+      expect(f.calls).toEqual([])
+      expect(logs.join('\n')).toMatch(/hosts do not follow/)
+    })
   })
 
   it('a net host that misses the member lists makes the handover wait and try again, then succeed once it took them', async () => {

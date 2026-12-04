@@ -1585,7 +1585,7 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   const parked = await waitFor('the companion\'s relay to answer for w-h', async () => {
     const r = await relayAnswer()
     return r && r.status === 200 ? r : null
-  }, 420_000, 5_000).catch(async () => relayAnswer())
+  }, 120_000, 5_000).catch(async () => relayAnswer())
   x.times['mac-shaped: the relay answered for w-h, after the boot'] = `${((Date.now() - parkWait) / 1000).toFixed(1)} s (H's bridge is pushed again when the leader's doors open; before 2026-11-26 it waited for the 5-minute re-push)`
   c.add('mac-shaped: the companion\'s relay answers for w-h with w-h\'s own door (H\'s service, a real follower of A on H\'s daemon, parked its streams at the companion over H\'s bridge)',
     parked?.status === 200, JSON.stringify(parked))
@@ -1631,8 +1631,8 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
     // Put back: the relay stands as it did before the cut (a cut of the companion's proxy, the stand-in, drops H's parked
     // streams, which H's service parks again after its backoff; B's tunnel is no part of H's path, so there it is at once).
     const backAt = Date.now()
-    const back = await waitFor('the companion\'s relay to answer for w-h again', async () => { const r = await relayAnswer(); return r && r.status === 200 ? r : null }, 420_000, 2_000).catch(() => null)
-    x.times['mac-shaped: the relay answered for w-h again, after the cut was put back'] = back ? `${((Date.now() - backAt) / 1000).toFixed(1)} s` : 'not within 420 s'
+    const back = await waitFor('the companion\'s relay to answer for w-h again', async () => { const r = await relayAnswer(); return r && r.status === 200 ? r : null }, 120_000, 2_000).catch(() => null)
+    x.times['mac-shaped: the relay answered for w-h again, after the cut was put back'] = back ? `${((Date.now() - backAt) / 1000).toFixed(1)} s` : 'not within 120 s'
     c.add('mac-shaped: with the cut put back the companion\'s relay answers for w-h again (the next switch starts from the world it had)', !!back, JSON.stringify(back))
   }
   // The token cache B gets has no token for H (as A's did on 2026-11-29: two mints at once, one dropped the other's
@@ -1685,12 +1685,23 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   await checkCarried(c, w, B, A, x.carried, 'mac-shaped A -> B')
   await oneLeader(x, 'mac-shaped', B)
   await w.isolation?.probe('B leads')
-  // B names no door (a Mac behind a NAT names none): the handover's host steps did not run, so A is no host of B's, and B has
-  // no way to w-a. Its lease stands on w-k and w-h through the relay alone (2 of 3, no spare), as the doc says of a Mac.
+  // B names no door (a Mac behind a NAT names none), so the handover leaves no door credential and tells no door. A is still a
+  // host of B's: the host service the handover left on A (its witness door, the leader relay) is B's to keep, and B reaches w-a
+  // through it over its own link to A's daemon, the `link` way, now that B has led. Without it w-a keeps A's old record and
+  // B's lease would stand on w-k and w-h alone (2 of 3, no spare). 2026-12-04 (the first olddev run): "w-a unconfirmed".
   if (w.isolation) {
     const hostServiceFile = path.join(A.home, 'local', 'leader-switch', 'host-service.json')
     const hostService = await text(hostServiceFile).catch((err: unknown) => `unreadable: ${err instanceof Error ? err.message : String(err)}`)
-    c.add('mac-shaped (B names no door, as a Mac): the handover\'s host steps did not run: no host service of B\'s is recorded beside A\'s home, so A is no host of B\'s', hostService === null, hostService === null ? 'no host-service.json' : hostService.slice(0, 200))
+    const left = hostService !== null && !hostService.startsWith('unreadable:') ? JSON.parse(hostService) as { switchId?: string; hostKey?: string; port?: number } : null
+    c.add('mac-shaped (B names no door, as a Mac): the handover left the host service on A, under A\'s host key (the new leader keeps it: it holds A\'s witness door)',
+      left !== null && left.hostKey === A.id && typeof left.port === 'number', hostService === null ? 'no host-service.json beside A\'s home' : (hostService ?? '').slice(0, 200))
+    const heldA = await waitFor('w-a to hold B\'s record through A\'s host service', async () => {
+      const h = await recordAt(w.witnessRoot['w-a']!, walnutId, 'w-a')
+      return h?.holder === B.id ? h : null
+    }, 120_000, 2_000).catch(() => null)
+    const nowA = heldA ?? await recordAt(w.witnessRoot['w-a']!, walnutId, 'w-a')
+    c.add('mac-shaped: w-a, kept by A, holds B\'s own record after B led (B renewed it over its link to A\'s daemon and the host service there, not over any door of B\'s or A\'s server)',
+      heldA !== null, `w-a ${nowA?.kind} ${nowA?.number} of ${nowA?.holder} (B is ${B.id})`)
   }
   // A variant goes on from B leading (mac-stand-down.ts), in place of the switch back.
   if (then) { await then(x, walnutId); return }
@@ -1703,9 +1714,9 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   offCfg.leader_switch.relay_commit = false
   await write(bCfgFile, YAML.stringify(offCfg))
   await writeAndBatch(x, 'mac-view')
-  // With B on another machine it names no door, so the handover's host steps did not run and A is no host of B's: B reaches
-  // w-a over no leader link (it holds A's old record), and its page counts the two witnesses that hold B's own.
-  await hostsView(hostsViewKit(x, B, A), 'mac-shaped hosts-view (the Mac-shaped B leads, relay_commit off)', 'one-way', w.isolation ? 2 : 3)
+  // With B on another machine it names no door, but the host service the handover left on A holds A's witness door: B reaches w-a
+  // through it, and its page counts all three witnesses holding B's record.
+  await hostsView(hostsViewKit(x, B, A), 'mac-shaped hosts-view (the Mac-shaped B leads, relay_commit off)', 'one-way')
   await write(bCfgFile, bCfg)
 
   // 4. Back to A: a dev box with its own witness (here, and the companion's door).
