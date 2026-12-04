@@ -491,6 +491,14 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
     expect(read('src/core/host-server/manager.ts')).toMatch(/deps\.ownRows\?\.\(\)[^\n]*includes\(hostKey\)\) return asThisComputer\(/)
   })
 
+  it('the checks of the own row are armed in the push for `__local__`, and only the checks', () => {
+    const text = read('src/core/routines/trigger-push.ts')
+    expect(text).toMatch(/const checkHosts = host === '__local__' \? \[\.\.\.aliases, \.\.\.await \(await import\('\.\.\/hosts\/this-machine-row\.js'\)\)\.ownRowsNow\(\)\] : aliases;/)
+    // The clocks are placed by the aliases alone: a clock held under the row would be taken back every round.
+    expect(text).toMatch(/placeClocksForHost\(service, alias,/)
+    expect(text).not.toMatch(/placeClocksForHost\([^)]*checkHosts/)
+  })
+
   it('a session starts, resumes and attaches on this machine when its host is the own row: no ssh target is built for the row', () => {
     // Every place that builds the target of a session's host asks startHostOf first (this-machine-row.ts), within the lines above it.
     const lines = read('src/providers/claude-code-session.ts').split('\n')

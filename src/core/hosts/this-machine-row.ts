@@ -67,6 +67,11 @@ export async function localIfOwnRow<T extends { host?: string | null }>(record: 
   return (await isOwnRowNow(record.host)) ? { ...record, host: undefined } : record
 }
 
+/** `alias` as a part that holds no config reads it: `__local__` when it is the own row (by the config as it is now), else as given. */
+export async function asLocalIfOwnRow(alias: string): Promise<string> {
+  return (await isOwnRowNow(alias)) ? OWN_ROW_LINK : alias
+}
+
 /** This machine's own rows by the config as it is now (a part that holds no config). */
 export async function ownRowsNow(): Promise<string[]> {
   const { getConfig } = await import('../config-manager.js')

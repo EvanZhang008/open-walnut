@@ -60,6 +60,8 @@ const LOCAL_WARM_TIMEOUT_MS = 20_000;
  */
 export async function findTriggerDaemon(host: string): Promise<TriggerDaemon | null> {
   if (lookupOverride) return lookupOverride(host);
+  // A check on this machine's own host row runs on this machine's own daemon, which the pool holds as `__local__` only.
+  host = await (await import('../hosts/this-machine-row.js')).asLocalIfOwnRow(host);
   // Lazy: daemon-connection pulls in the whole session stack, and cron/routines
   // are imported from it in the other direction.
   const dc = await import('../../providers/daemon-connection.js');

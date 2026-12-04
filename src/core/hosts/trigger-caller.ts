@@ -31,6 +31,7 @@ import crypto from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { log } from '../../logging/index.js'
 import { HostExecError, normHost, type Caller } from './host-exec-target.js'
+import { asLocalIfOwnRow } from './this-machine-row.js'
 import { oneHost } from './session-host-origin.js'
 import { createRelayHold, RELAY_TOKEN_RE } from '../../lib/relay-hold.js'
 
@@ -150,7 +151,10 @@ async function actsFor(h: Held, now: number): Promise<{ caller: Caller; name?: s
   if (job.enabled === false || !check || typeof check !== 'object') {
     throw refused(`Trigger ${h.ref.id} is paused or has no check; nothing ran.`, 'trigger_off', { triggerId: h.ref.id })
   }
-  const checkHost = normHost(typeof check.host === 'string' ? check.host.trim() : '')
+  const named = normHost(typeof check.host === 'string' ? check.host.trim() : '')
+  // A check on this machine's own host row runs on this machine's own daemon: the host that relays it is `__local__`
+  // (this-machine-row.ts). Asked only when the daemon of this machine relays a check that names another host.
+  const checkHost = named !== '__local__' && await oneHost(h.host, '__local__') ? await asLocalIfOwnRow(named) : named
   if (!(await oneHost(h.host, checkHost))) {
     // The daemon of one host vouches only for its own checks: under any of its aliases (2026-11-19:
     // a check armed on clouddev called in over newdev's link to the same daemon, refused).

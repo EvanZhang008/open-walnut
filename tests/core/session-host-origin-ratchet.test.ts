@@ -68,6 +68,8 @@ describe('session host against call origin: one check', () => {
       })
     }
     expect(found, 'compare a relayed call\'s host through oneHost (src/core/hosts/session-host-origin.ts)').toEqual([])
-    expect(fs.readFileSync(path.join(ROOT, 'core/hosts/trigger-caller.ts'), 'utf8').match(/await oneHost\(h\.host, /g)).toHaveLength(2)
+    // A test run's host, an armed trigger's check host, and whether the call came from this machine's own daemon (so a check on the
+    // own host row, which is this machine's, is vouched for: this-machine-row.ts).
+    expect(fs.readFileSync(path.join(ROOT, 'core/hosts/trigger-caller.ts'), 'utf8').match(/await oneHost\(h\.host, /g)).toHaveLength(3)
   })
 })

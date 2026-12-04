@@ -27,6 +27,7 @@ import { REMOTE_HTTP_ORIGIN } from '../../lib/caller-origin.js';
 import { isCompanion, isFollower, isHostReplicaProgram } from '../server-role.js';
 import { NeedsLeaderError } from '../replication/needs-leader.js';
 import { CronJobChangedError } from '../cron/job-revision.js';
+import { asLocalIfOwnRow } from '../hosts/this-machine-row.js';
 
 /** Resolve the live cron service or throw a 503 (server still booting). */
 async function requireCronService(): Promise<CronService> {
@@ -167,6 +168,9 @@ async function validateCheckForSave(
 ): Promise<string | null> {
   const check = checkShapeForSave(input, raw, existing);
   if (!check) return null;
+  // A check addressed to this machine's own host row is a check on this machine: stored as `__local__` (this-machine-row.ts),
+  // so the daemon pool, the push and the check's caller all find it by the one name this machine's daemon has.
+  if (check.host) check.host = await asLocalIfOwnRow(check.host);
   const host = check.host || '__local__';
   if (checkCommandChanged(check, existing?.check)) {
     // A plugin template's command is exempt from the host policy, stored as
@@ -214,7 +218,9 @@ function pushTriggersFor(hosts: Array<string | undefined | null>): void {
   void (async () => {
     try {
       const { pushTriggersToHost } = await import('../../providers/daemon-connection.js');
-      for (const host of unique) pushTriggersToHost(host);
+      // A trigger still stored on this machine's own host row is armed by the push for `__local__` (trigger-push.ts).
+      const hosts = new Set(await Promise.all(unique.map(asLocalIfOwnRow)));
+      for (const host of hosts) pushTriggersToHost(host);
     } catch (err) {
       log.web.warn('trigger push after routine mutation failed', {
         error: err instanceof Error ? err.message : String(err),

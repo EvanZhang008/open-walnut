@@ -156,6 +156,10 @@ export async function compileTriggersForHost(
   const service = getCronService();
   if (!service) return null;
   const aliases = aliasesOf(host, opts.sameDaemon);
+  // The checks of this machine's own host row run on this machine's own daemon, and the row never connects, so no push of its
+  // own would ever arm them: they ride the push for `__local__`. Only the checks: a clock is placed by `aliases`, which never
+  // names the row (a clock held under it would be taken back every round, clock-placement.ts takeBackStrandedClocks).
+  const checkHosts = host === '__local__' ? [...aliases, ...await (await import('../hosts/this-machine-row.js')).ownRowsNow()] : aliases;
   // As stored: a recompute here would move a slot that is due right now past the
   // timer about to run it (or past the daemon about to be handed it).
   const jobs = await service.list({ includeDisabled: true, recompute: false });
@@ -163,7 +167,7 @@ export async function compileTriggersForHost(
   // writes the handover under the cron lock BEFORE this set goes out.
   // Only the Mac hands clocks out; any other server pushes its checks alone.
   const { isFollower } = await import('../server-role.js');
-  if (isFollower()) return compileTriggerDefs(jobs, aliases);
+  if (isFollower()) return compileTriggerDefs(jobs, checkHosts);
   const { keptOff } = await (await import('../replication/host-private.js')).keptOffHostNow(aliases);
   const { placeClocksForHost, noteWatchedTasks } = await import('./clock-placement.js');
   noteWatchedTasks(jobs);
@@ -178,7 +182,7 @@ export async function compileTriggersForHost(
     }));
   }
   if (placed.length === 1) {
-    return { ...compileTriggerDefs(jobs, aliases, placed[0].defs, keptOff), applied: placed[0].applied, rejected: placed[0].rejected };
+    return { ...compileTriggerDefs(jobs, checkHosts, placed[0].defs, keptOff), applied: placed[0].applied, rejected: placed[0].rejected };
   }
   // One reply for the whole set: each alias settles the clocks it holds (settleClocks reads only those).
   const each = async (run: (p: HostClocks) => Promise<void>): Promise<void> => {
@@ -187,7 +191,7 @@ export async function compileTriggersForHost(
     if (errors.length) throw errors[0];
   };
   return {
-    ...compileTriggerDefs(jobs, aliases, placed.flatMap((p) => p.defs), keptOff),
+    ...compileTriggerDefs(jobs, checkHosts, placed.flatMap((p) => p.defs), keptOff),
     applied: (reply) => each((p) => p.applied(reply)),
     rejected: () => each((p) => p.rejected()),
   };
