@@ -29,10 +29,17 @@ const SERVER_DEFAULT_WAIT_MS: Record<string, (args: Record<string, unknown>) => 
 /** The wait a call of `op` gets when it names none: the server's default, else its schema's, else unknown. */
 export function defaultWaitMs(op: Pick<WalnutOp, 'name' | 'input'> | undefined, args: Record<string, unknown>): number | undefined {
   if (!op) return undefined
-  const own = SERVER_DEFAULT_WAIT_MS[op.name]
-  if (own) return own(args)
   const parsed = op.input.wait_ms?.safeParse(undefined)
-  return parsed?.success && typeof parsed.data === 'number' ? parsed.data : undefined
+  return clientDefaultWaitMs(op.name, args, parsed?.success && typeof parsed.data === 'number' ? parsed.data : undefined)
+}
+
+/**
+ * The same for a client that carries no op schema (the `walnut` CLI, its MCP server): the server's
+ * own default, else the schema default it has (the MCP server's catalog), else unknown.
+ */
+export function clientDefaultWaitMs(name: string, args: Record<string, unknown>, schemaDefault?: number): number | undefined {
+  const own = SERVER_DEFAULT_WAIT_MS[name]
+  return own ? own(args) : schemaDefault
 }
 
 /**

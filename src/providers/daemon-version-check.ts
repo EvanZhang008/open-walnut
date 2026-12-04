@@ -124,7 +124,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/awake-deadline.ts',
   'src/lib/sleep-ledger.ts',
   'src/providers/lost-call-follow.ts',
-  // The wait a lost read is sent again with (ops/wait-args.ts argsWithWaitLeft), imported by the two above.
+  // The wait a lost read is sent again with (ops/wait-args.ts argsWithWaitLeft), imported by the CLI
+  // (wn-cli.ts) and the MCP server (walnut-mcp-stdio.ts).
   'src/ops/wait-args.ts',
   // ACP worker stack — compiled into the daemon deploy unit (worker artifact
   // ships with the daemon; version skew impossible by construction).

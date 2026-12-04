@@ -48,7 +48,7 @@ import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpo
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { AFTER_WAKE_CALLER_GRACE_MS, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 import { callStarted, followWithinWaitMs, recoverLostCall } from './lost-call-follow.js'
-import { argsWithWaitLeft } from '../ops/wait-args.js'
+import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
 import { RESTART_MARK_FRESH_SECS, RESTART_MARK_NAME, RESTART_POLL_MS, RESTART_RIDE_MAX_MS, restartMarkFresh } from './daemon-restart-mark.js'
@@ -1147,11 +1147,14 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
         read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: 'cli' }, ms)),
         // Its own wait is mostly spent by then: an op_result that gets no answer either ends the follow.
         stopOnNoAnswer: true,
-        // A read waits only what is left of its wait_ms; any other call goes as it went (its call id matches it).
+        // A read waits only what is left of its wait_ms (or of the server's default); any other call goes
+        // as it went (its call id matches it). Arguments in a file go as they are: the server cuts their
+        // wait to the copy's own (ops/hold-clamp.ts, the relay's callerWaitsMs).
         resend: (leftMs, spentMs) => {
           const line = lineFor()
           const inline = args.args && typeof args.args === 'object' ? args.args as Record<string, unknown> : undefined
-          const again = readOnly && inline ? { ...line, req: { ...line.req, args: { ...line.req.args, args: argsWithWaitLeft(inline, spentMs) } } } : line
+          const cut = inline && argsWithWaitLeft(inline, spentMs, clientDefaultWaitMs(parsed.name, inline))
+          const again = readOnly && cut ? { ...line, req: { ...line.req, args: { ...line.req.args, args: cut } } } : line
           return requestRidingRestart(socketPath, gatewayLineAgain(again, leftMs))
         },
         ...(noticeToStderr() ? { note: (l: string) => { process.stderr.write(`walnut: ${l}\n`) } } : {}),

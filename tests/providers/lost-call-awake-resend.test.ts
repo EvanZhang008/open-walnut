@@ -77,6 +77,18 @@ describe('a lost call on an awake machine', () => {
     expect(ofOp(sent, 'op_result')).toHaveLength(1)
   })
 
+  it('a read that named no wait_ms goes again with what is left of its default: the server\'s own, or its catalog\'s', async () => {
+    let c = armAwakeForTest(T0)
+    const own = gateway(LOST_READ, NO_ANSWER, () => c.awake(18_000))
+    await call(own.handle, 'host_copy_result', { copy_id: 'cp-1' })
+    expect(ofOp(own.sent, 'host_copy_result').map((s) => s.args?.wait_ms)).toEqual([undefined, 42_000])
+    c = armAwakeForTest(T0)
+    const cat = gateway(LOST_READ, NO_ANSWER, () => c.awake(18_000), [{ name: 'task_watch_read', resendsLost: true, inputSchema: { type: 'object', properties: { wait_ms: { type: 'number', default: 30_000 } } } }])
+    await cat.handle({ jsonrpc: '2.0', id: 0, method: 'tools/list', params: {} })
+    await call(cat.handle, 'task_watch_read', {})
+    expect(ofOp(cat.sent, 'task_watch_read').map((s) => s.args?.wait_ms)).toEqual([undefined, 12_000])
+  })
+
   it('a read goes again with its wait_ms less what was spent; a write goes exactly as it went', async () => {
     let c = armAwakeForTest(T0)
     const read = gateway(LOST_READ, NO_ANSWER, () => c.awake(18_000))

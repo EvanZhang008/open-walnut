@@ -34,7 +34,7 @@ import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call
 import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { callStarted, recoverLostCall } from './lost-call-follow.js'
-import { argsWithWaitLeft } from '../ops/wait-args.js'
+import { argsWithWaitLeft, clientDefaultWaitMs } from '../ops/wait-args.js'
 
 /** MCP protocol versions this server speaks; the first is offered when the client's is unknown. */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
@@ -295,6 +295,8 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
   let fullList: Record<string, unknown>[] | null = null
   /** The core reads the hub's catalog named (`resendsLost`): a lost call of one goes again at once. */
   const lostReads = new Set<string>()
+  /** Each op's schema default for wait_ms, from the same catalog: a resent read waits only what is left of it. */
+  const waitDefaults = new Map<string, number>()
   const listAnswerMs = deps.listAnswerMs ?? mcpListAnswerMs()
   let retry: ReturnType<typeof setTimeout> | null = null
   let spillSeq = 0
@@ -310,7 +312,12 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     }
     if (!resp.ok) return { error: deps.formatError(resp.error).join('\n'), away: resp.error.code === 'hub_unreachable' }
     const rows = Array.isArray(resp.result.ops) ? resp.result.ops as HubOpRow[] : []
-    for (const r of rows) if (r.resendsLost === true && typeof r.name === 'string') lostReads.add(r.name)
+    for (const r of rows) {
+      if (typeof r.name !== 'string') continue
+      if (r.resendsLost === true) lostReads.add(r.name)
+      const d = ((r.inputSchema?.properties as Record<string, { default?: unknown }> | undefined)?.wait_ms)?.default
+      if (typeof d === 'number') waitDefaults.set(r.name, d)
+    }
     // `partial`: read while the hub's plugins load (capability-router.ts), so their tools are missing.
     const partial = resp.result.partial === true
     return { tools: rows.map(mcpToolOf), full: rows.length > 0 && rows.every((r) => r.inputSchema) && !partial, partial, offline: resp.result.offline === true }
@@ -534,7 +541,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
           ...(deps.lostPauseMs !== undefined ? { pauseMs: () => deps.lostPauseMs! } : {}),
           // A read waits only what is left of its wait_ms; any other call goes as it went (its call id matches it).
           resend: (leftMs, spentMs) => {
-            const again = readOnly ? argsWithWaitLeft(args, spentMs) : args
+            const again = readOnly ? argsWithWaitLeft(args, spentMs, clientDefaultWaitMs(name, args, waitDefaults.get(name))) : args
             return signal?.aborted ? Promise.reject(new Error('cancelled')) : deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args: again, callId, client: 'mcp' }, leftMs, signal)
           },
           ...(deps.log ? { note: deps.log } : {}),
