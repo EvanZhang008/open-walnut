@@ -1353,7 +1353,8 @@ async function checkOwnRowQuiet(c: Checks, w: RemoteWorld, m: Machine, label: st
   const view = await waitFor(`${m.id}'s host server view of its own row`, async () => { const v = await viewOf(); return v && v.phase !== 'waiting-for-host' ? v : null }, 120_000, 2_000).catch(() => viewOf())
   c.add(`${label}: ${m.id}'s Walnut servers list reads its own row as this computer (never "waiting for the host")`, view?.phase === 'off' || (view?.phase === 'not-eligible' && view.gate?.reason === 'this-computer'), JSON.stringify(view))
   const health = (await w.api(m, 'GET', '/api/v1/health-monitor').catch(() => null))?.json as { alarms?: Array<{ defId?: string; labels?: Record<string, string>; value?: number | null }> } | null
-  if (!health?.alarms) { c.add(`${label}: ${m.id}'s health monitor counts no host.down for its own row (not read: the monitor answered nothing)`, true, 'the monitor does not run in this world: not checked here, covered by tests/core/hosts/host-status.test.ts listStatusHosts'); return }
+  // The monitor runs in every world of this rehearsal: an answer without alarms is a failed read, never a pass.
+  if (!health?.alarms) { c.add(`${label}: ${m.id}'s health monitor has no host.down series for its own row`, false, 'the monitor answered nothing: the check could not read it'); return }
   const rows = health.alarms.filter((a) => a.defId === 'host.down')
   const down = rows.filter((a) => a.labels?.host === own)
   c.add(`${label}: ${m.id}'s health monitor has no host.down series for its own row`, down.length === 0,
