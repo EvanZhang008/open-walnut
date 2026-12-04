@@ -55,6 +55,12 @@ swiftc \
 "$OUT_DIR/walnut-app-link-tests"
 
 swiftc \
+    "$ROOT/desktop/DictationGuard.swift" \
+    "$ROOT/tests/desktop/dictation-guard-tests.swift" \
+    -o "$OUT_DIR/walnut-dictation-guard-tests"
+"$OUT_DIR/walnut-dictation-guard-tests"
+
+swiftc \
     "$ROOT/desktop/AppUpdateMachine.swift" \
     "$ROOT/tests/desktop/app-update-tests.swift" \
     -o "$OUT_DIR/walnut-app-update-tests"

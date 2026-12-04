@@ -32,6 +32,7 @@ import Cocoa
 import AVFoundation
 import ApplicationServices
 import Carbon.HIToolbox
+import IOKit.pwr_mgt
 
 /// Fired by the Carbon handler; the handler cannot capture Swift context.
 private let dictationHotKeyID: UInt32 = 0x574E_4443 // 'WNDC'
@@ -45,9 +46,32 @@ final class GlobalDictation: NSObject {
     private var recorder: AVAudioRecorder?
     private var recordingURL: URL?
     private var hud: DictationHUD?
-    /// Hard cap so a hotkey pressed and forgotten cannot record forever.
+    /// Hard cap so a hotkey pressed and forgotten cannot record forever. Its deadline is
+    /// on the wall clock (a DispatchTime deadline stops while the Mac sleeps), and every
+    /// meter tick checks it again on the clock that counts sleep (DictationGuard).
     private var autoStopWork: DispatchWorkItem?
-    private let maxRecordingSeconds: TimeInterval = 300
+    /// Both clocks when the take began: a gap between them means the Mac slept.
+    private var takeStartedAt: DictationClock?
+    /// Sleep, lock, user switch and power off end a take (DictationGuard.takeEnders).
+    private var takeEnderObservers: [(NotificationCenter, NSObjectProtocol)] = []
+    /// A take stopped by sleep waits here and goes to the voice history after wake.
+    private var audioAwaitingWake: (data: Data, reason: DictationStopReason)?
+    /// Keeps the display (and so the idle screen lock) awake while a take is open: talking is
+    /// not activity to macOS, and a lock that came only from idling would end a real dictation.
+    /// A closed lid or a lock the person asks for still ends it.
+    private var displayAwake: IOPMAssertionID = 0
+    /// Every sleep, wake, lock, user switch and power off the app has seen, counted whether
+    /// or not a take was open: a take already stopped and still transcribing must not type
+    /// once one came (DictationGuard.mayDeliver).
+    private var absences = 0
+
+    /// What a stopped take carries to its delivery.
+    private struct Ticket {
+        let outcome: DictationOutcome
+        let reason: DictationStopReason
+        let stoppedAt: DictationClock
+        let absencesAtStop: Int
+    }
 
     /// Double-tap Fn support.
     private var fnMonitor: Any?
@@ -65,7 +89,9 @@ final class GlobalDictation: NSObject {
     private var mediaHoldID: String?
     private var mediaHoldTimer: Timer?
 
-    var isRecording: Bool { recorder?.isRecording ?? false }
+    /// A take is open from its start to its stop, whether or not the recorder is still
+    /// capturing: a recorder macOS paused (a sleep) must still be ended, never orphaned.
+    var isRecording: Bool { recorder != nil }
 
     /// Opt-in because enabling it needs an Input Monitoring grant.
     static var doubleTapFnEnabled: Bool {
@@ -114,7 +140,7 @@ final class GlobalDictation: NSObject {
                                         MemoryLayout<EventHotKeyID>.size, nil, &hkID)
             // Another key of this app (the quick bar's) goes on to its own handler.
             guard err == noErr, hkID.id == dictationHotKeyID else { return OSStatus(eventNotHandledErr) }
-            DispatchQueue.main.async { activeDictation?.toggle() }
+            DispatchQueue.main.async { activeDictation?.toggle(trigger: "hotkey") }
             return noErr
         }, 1, &spec, nil, &eventHandler)
         guard installed == noErr else {
@@ -132,12 +158,83 @@ final class GlobalDictation: NSObject {
             // Most likely another app already owns this combination.
             DesktopLogger.shared.log("dictation_hotkey_failed", fields: ["status": String(status)])
         }
+        observeTakeEnders()
+    }
+
+    // MARK: - Sleep, lock, user switch
+
+    /// Nobody dictates through a closed lid or a locked screen: each of these ends the
+    /// take at once, and what it heard is kept out of the app in front.
+    /// Idempotent: called at hotkey registration and again at every take's start, so a take
+    /// started from the menu of a copy that registered no hotkey is covered too.
+    private func observeTakeEnders() {
+        guard takeEnderObservers.isEmpty else { return }
+        for ender in DictationGuard.takeEnders {
+            let center: NotificationCenter = ender.center == .workspace
+                ? NSWorkspace.shared.notificationCenter
+                : DistributedNotificationCenter.default()
+            let token = center.addObserver(forName: Notification.Name(ender.name), object: nil, queue: .main) { [weak self] _ in
+                self?.absences += 1
+                self?.endTake(ender.reason)
+            }
+            takeEnderObservers.append((center, token))
+        }
+        let wake = NSWorkspace.shared.notificationCenter
+        let token = wake.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.didWake()
+        }
+        takeEnderObservers.append((wake, token))
+    }
+
+    private func removeTakeEnders() {
+        for (center, token) in takeEnderObservers { center.removeObserver(token) }
+        takeEnderObservers = []
+    }
+
+    private func endTake(_ reason: DictationStopReason) {
+        guard isRecording else { return }
+        stopAndTranscribe(reason: reason)
+    }
+
+    private func didWake() {
+        absences += 1
+        // A sleep whose notice never came: the clocks show it.
+        if isRecording { stopAndTranscribe(reason: .sleptDuringTake); return }
+        guard audioAwaitingWake != nil else { return }
+        if let reason = audioAwaitingWake?.reason {
+            showHUD(DictationGuard.notice(for: reason), style: .error, autoHide: 6)
+        }
+        sendParkedAudio()
+    }
+
+    /// The audio of a take that sleep ended goes to the voice history once the server answers.
+    private func sendParkedAudio() {
+        guard let parked = audioAwaitingWake, let port = portProvider() else { return }
+        audioAwaitingWake = nil
+        transcribe(audio: parked.data, port: port, ticket: Ticket(outcome: .historyOnly, reason: parked.reason,
+                                                             stoppedAt: DictationClock.now(), absencesAtStop: absences))
+    }
+
+    private func keepDisplayAwake(_ on: Bool) {
+        if on, displayAwake == 0 {
+            var id: IOPMAssertionID = 0
+            if IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                                           IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                           "Walnut dictation is listening" as CFString, &id) == kIOReturnSuccess {
+                displayAwake = id
+            }
+        } else if !on, displayAwake != 0 {
+            IOPMAssertionRelease(displayAwake)
+            displayAwake = 0
+        }
     }
 
     func unregisterHotKey() {
         if let ref = hotKeyRef { UnregisterEventHotKey(ref); hotKeyRef = nil }
         if let handler = eventHandler { RemoveEventHandler(handler); eventHandler = nil }
         stopFnMonitor()
+        removeTakeEnders()
+        keepDisplayAwake(false)
         releaseMedia()
         activeDictation = nil
     }
@@ -198,7 +295,7 @@ final class GlobalDictation: NSObject {
         let now = event.timestamp
         if now - lastFnPressAt <= doubleTapWindow {
             lastFnPressAt = 0
-            DispatchQueue.main.async { [weak self] in self?.toggle() }
+            DispatchQueue.main.async { [weak self] in self?.toggle(trigger: "fn-double-tap") }
             return
         }
         lastFnPressAt = now
@@ -206,11 +303,12 @@ final class GlobalDictation: NSObject {
 
     // MARK: - Recording
 
-    func toggle() {
-        if isRecording { stopAndTranscribe() } else { startRecording() }
+    /// `trigger` goes in the log, so a take nobody meant to start can be traced to its key.
+    func toggle(trigger: String = "menu") {
+        if isRecording { stopAndTranscribe(reason: .userStop) } else { startRecording(trigger: trigger) }
     }
 
-    private func startRecording() {
+    private func startRecording(trigger: String) {
         guard portProvider() != nil else {
             showHUD("Walnut server is not ready yet", style: .error, autoHide: 2.5)
             return
@@ -225,12 +323,12 @@ final class GlobalDictation: NSObject {
                                  style: .error, autoHide: 6)
                     return
                 }
-                self.beginCapture()
+                self.beginCapture(trigger: trigger)
             }
         }
     }
 
-    private func beginCapture() {
+    private func beginCapture(trigger: String) {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("walnut-dictation-\(UUID().uuidString).m4a")
         // 16 kHz mono matches what the STT engines resample to anyway, so this
@@ -253,6 +351,11 @@ final class GlobalDictation: NSObject {
             }
             recorder = rec
             recordingURL = url
+            takeStartedAt = DictationClock.now()
+            observeTakeEnders()
+            keepDisplayAwake(true)
+            // A take sleep ended and no wake could send yet goes now, never dropped.
+            sendParkedAudio()
             showWaveformHUD()
             startMeterTimer()
             // Load the models while the user is talking, not after they stop.
@@ -260,11 +363,13 @@ final class GlobalDictation: NSObject {
             if Self.polishEnabled { fireAndForget(path: "/api/stt/cleanup/warmup") }
             let work = DispatchWorkItem { [weak self] in
                 guard let self = self, self.isRecording else { return }
-                self.stopAndTranscribe()
+                self.stopAndTranscribe(reason: .timeLimit)
             }
             autoStopWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + maxRecordingSeconds, execute: work)
-            DesktopLogger.shared.log("dictation_started", fields: [:])
+            // wallDeadline: a plain deadline's clock stops in sleep, which let one take
+            // run an hour past its cap (DictationGuard).
+            DispatchQueue.main.asyncAfter(wallDeadline: .now() + DictationGuard.maxRecordingSeconds, execute: work)
+            DesktopLogger.shared.log("dictation_started", fields: ["trigger": trigger])
         } catch {
             releaseMedia()
             showHUD("Could not start recording: \(error.localizedDescription)", style: .error, autoHide: 4)
@@ -307,8 +412,14 @@ final class GlobalDictation: NSObject {
     private func startMeterTimer() {
         meterTimer?.invalidate()
         // 20 Hz matches the bar animation duration; faster looks jittery.
-        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            guard let self = self, let rec = self.recorder, rec.isRecording else { return }
+        // .common: it keeps running (and checking the clocks) while a menu is open.
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            guard let self = self, let rec = self.recorder else { return }
+            if let start = self.takeStartedAt,
+               let reason = DictationGuard.reasonToStop(start: start, now: DictationClock.now()) {
+                self.stopAndTranscribe(reason: reason)
+                return
+            }
             rec.updateMeters()
             let db = rec.averagePower(forChannel: 0)
             // Speech sits roughly between -50 dB (quiet room) and -8 dB (loud);
@@ -316,6 +427,8 @@ final class GlobalDictation: NSObject {
             let level = max(0, min(1, (CGFloat(db) + 50) / 42))
             self.hud?.pushLevel(level)
         }
+        RunLoop.main.add(timer, forMode: .common)
+        meterTimer = timer
     }
 
     private func stopMeterTimer() {
@@ -332,35 +445,58 @@ final class GlobalDictation: NSObject {
         URLSession.shared.dataTask(with: req).resume()
     }
 
-    private func stopAndTranscribe() {
+    private func stopAndTranscribe(reason: DictationStopReason) {
         autoStopWork?.cancel()
         autoStopWork = nil
         stopMeterTimer()
         releaseMedia()
+        keepDisplayAwake(false)
         guard let rec = recorder, let url = recordingURL else { return }
         rec.stop()
         recorder = nil
         recordingURL = nil
+        let start = takeStartedAt ?? DictationClock.now()
+        takeStartedAt = nil
+        let now = DictationClock.now()
+        let outcome = DictationGuard.outcome(for: reason, start: start, now: now)
+        // The notice and the log name what really happened (a sleep beats the overdue cap).
+        let reason = DictationGuard.effectiveReason(reason, start: start, now: now)
+        DesktopLogger.shared.log("dictation_take_ended", fields: ["reason": reason.rawValue, "outcome": "\(outcome)"])
 
-        guard let port = portProvider() else {
-            showHUD("Walnut server went away", style: .error, autoHide: 3)
-            try? FileManager.default.removeItem(at: url)
-            return
-        }
         guard let data = try? Data(contentsOf: url), !data.isEmpty else {
-            showHUD("No audio captured", style: .error, autoHide: 3)
             try? FileManager.default.removeItem(at: url)
+            if DictationGuard.sendsAfterWake(reason) { hud?.hide() } else {
+                showHUD("No audio captured", style: .error, autoHide: 3)
+            }
             return
         }
         try? FileManager.default.removeItem(at: url)
         DesktopLogger.shared.log("dictation_stopped", fields: ["bytes": String(data.count)])
-        showHUD("Transcribing…", style: .working, autoHide: nil)
-        transcribe(audio: data, port: port)
+        if outcome == .historyOnly && DictationGuard.sendsAfterWake(reason) {
+            // The Mac is going to sleep: the upload waits for the wake, and the HUD goes now
+            // so the lid opens on no recording pill.
+            audioAwaitingWake = (data, reason)
+            hud?.hide()
+            return
+        }
+        guard let port = portProvider() else {
+            showHUD("Walnut server went away", style: .error, autoHide: 3)
+            return
+        }
+        if outcome == .historyOnly {
+            showHUD(DictationGuard.notice(for: reason), style: .error, autoHide: 6)
+        } else {
+            showHUD("Transcribing…", style: .working, autoHide: nil)
+        }
+        transcribe(audio: data, port: port, ticket: Ticket(outcome: outcome, reason: reason, stoppedAt: now, absencesAtStop: absences))
     }
 
     // MARK: - Transcription
 
-    private func transcribe(audio: Data, port: Int) {
+    /// Sends the take to the server, which keeps every take in its voice history. Only a
+    /// take whose outcome allows it goes on to the clipboard or the app in front.
+    private func transcribe(audio: Data, port: Int, ticket: Ticket) {
+        let outcome = ticket.outcome, reason = ticket.reason
         guard let endpoint = URL(string: "http://127.0.0.1:\(port)/api/stt/transcribe") else { return }
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
@@ -375,6 +511,12 @@ final class GlobalDictation: NSObject {
         URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                if outcome == .historyOnly {
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    DesktopLogger.shared.log("dictation_history_only",
+                                             fields: ["reason": reason.rawValue, "status": String(status)])
+                    return
+                }
                 if let error = error {
                     DesktopLogger.shared.log("dictation_failed", fields: ["reason": error.localizedDescription])
                     self.showHUD("Transcription failed: \(error.localizedDescription)", style: .error, autoHide: 5)
@@ -399,7 +541,9 @@ final class GlobalDictation: NSObject {
                     return
                 }
                 self.maybePolish(text, port: port) { final, polished in
-                    DispatchQueue.main.async { self.deliver(final, polished: polished) }
+                    DispatchQueue.main.async {
+                        self.deliver(final, polished: polished, ticket: ticket)
+                    }
                 }
             }
         }.resume()
@@ -440,8 +584,25 @@ final class GlobalDictation: NSObject {
 
     // MARK: - Delivery
 
-    private func deliver(_ text: String, polished: Bool) {
+    private func deliver(_ text: String, polished: Bool, ticket: Ticket) {
+        let reason = ticket.reason
+        guard DictationGuard.mayDeliver(stoppedAt: ticket.stoppedAt, now: DictationClock.now(),
+                                        absencesAtStop: ticket.absencesAtStop, absencesNow: absences) else {
+            DesktopLogger.shared.log("dictation_held_back", fields: ["chars": String(text.count), "reason": reason.rawValue])
+            showHUD(DictationGuard.heldBackNotice, style: .error, autoHide: 6)
+            return
+        }
         let preview = text.count > 60 ? String(text.prefix(60)) + "…" : text
+        if ticket.outcome == .clipboardOnly {
+            // The person did not press stop, so they may not be at the keyboard: the
+            // words never go into whatever app happens to be in front.
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            showHUD("\(DictationGuard.notice(for: reason)): \(preview)", style: .done, autoHide: 6)
+            DesktopLogger.shared.log("dictation_copied",
+                                     fields: ["chars": String(text.count), "polished": String(polished), "reason": reason.rawValue])
+            return
+        }
         let wantType = Self.typeIntoAppEnabled
         // Clipboard wins when both are off: dictating into nothing would look
         // like the feature broke.
@@ -620,6 +781,11 @@ final class DictationHUD {
                                height: height)
         }
         CATransaction.commit()
+    }
+
+    func hide() {
+        hideWork?.cancel()
+        panel?.orderOut(nil)
     }
 
     // MARK: Message mode (transcribing / done / error)
