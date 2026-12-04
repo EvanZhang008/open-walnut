@@ -28,6 +28,7 @@ import { applyThreadLines } from '../../../src/core/sessions/status-threads.js'
 import { clearRiding } from '../../../src/core/sessions/status-riding.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
+import { SAME_GAP_KNOWN_MISSES } from '../../helpers/card-full-cases.js'
 
 const AT = '2026-12-04T10:00:00.000Z'
 const TASK = 'garden-when-task'
@@ -71,6 +72,11 @@ describe('the same gap in other words (sameGap)', () => {
     expect(sameGap('which changes still wait', 'Which changes still wait.')).toBe(true)
     expect(sameGap('which changes still wait', 'which changes still wait for the build')).toBe(false)
     expect(sameGap('\u54ea\u56db\u4e2a\u8bc4\u5ba1', '\u56db\u4e2a\u8bc4\u5ba1\u662f\u4ec0\u4e48')).toBe(false)
+  })
+
+  it('known miss: two gaps one word apart on a long shared subject read as one (tests/helpers/card-full-cases.ts)', () => {
+    // Pinned so a change of the rule that fixes it moves the case out of the known misses.
+    for (const m of SAME_GAP_KNOWN_MISSES) expect(sameGap(m.a, m.b), m.knownMiss).toBe(true)
   })
 
   it('the gaps told are kept with the card; a record an older version wrote (no gaps) reads as before', () => {

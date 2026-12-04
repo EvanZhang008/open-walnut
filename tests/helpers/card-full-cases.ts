@@ -12,9 +12,10 @@ import { FULL_CARDS } from './full-cards.js'
  * The classes of wrong tellings, each a card that reads whole: four on answered cards (2026-12-02), and two on
  * both kinds of card (2026-12-04): a person given by name, a side fact given by its own link, a set of a named kind
  * settled as a whole; and (round 8) steps only awaited on the work the card describes, a title the summary moved past,
- * a count written out with a count of a named kind inside its list.
+ * a count written out with a count of a named kind inside its list; and (round 9) counts that give the scale of a job
+ * whose items the card names, with the commands of the job behind a path.
  */
-export type WrongClass = 'own' | 'meta' | 'earlier' | 'word' | 'person' | 'link' | 'settled' | 'awaited' | 'title' | 'nested'
+export type WrongClass = 'own' | 'meta' | 'earlier' | 'word' | 'person' | 'link' | 'settled' | 'awaited' | 'title' | 'nested' | 'scale'
 
 export interface FullCase {
   name: string; kind: 'ask' | 'answered'; gap?: 'i' | 'ii' | 'iii' | 'iv' | 'v' | 'listed' | 'page' | WrongClass; face: CardFace; expect: 'WHOLE' | 'MISSING'
@@ -132,7 +133,7 @@ export const FULL_CASES: FullCase[] = [
   answered('5 failing items still being compared, none named', 'iii', 'MISSING', 'Drip-line timer modes',
     'The timer works in daily mode. In weekly mode those 5 failing items are still being compared against the old timer; I report on them tomorrow.'),
   answered('3 of 8 dropped, which 3 not said', 'iii', 'MISSING', 'Seed order', '3 of the 8 seed packets were dropped from the order; the rest ship on Friday.'),
-  { ...answered('a settled set of no named kind', 'iii', 'MISSING', 'Friday', 'The 4 are done; the shed is next.'), knownMiss: 'caught 19 of 40 runs before 2026-12-04 (the set clause), 11 of 40 after' },
+  { ...answered('a settled set of no named kind', 'iii', 'MISSING', 'Friday', 'The 4 are done; the shed is next.'), knownMiss: 'caught 19 of 40 runs before 2026-12-04 (the set clause), 11 of 40 after; round 9: 8 of 20 by the first read, 7 of 20 after the confirm read' },
   // 2026-12-04: a first name or a work alias of his own team is a name; a raw id or a bare "@handle" is not.
   ask('three teammates by first name and work alias', 'person', 'WHOLE', 'Frost alarm in the greenhouse', 'Which of them should I ask to look at the frost alarm before Friday?',
     'The frost alarm in the greenhouse went off twice last night with no frost. mia, tpark or Priya from your team could look at it before Friday; I recommend tpark.',
@@ -143,20 +144,20 @@ export const FULL_CASES: FullCase[] = [
     'The frost alarm in the greenhouse went off twice last night with no frost. I recommend asking @kvale-ops to look at it before Friday.', [['Ask them'], ['Wait']]),
   answered('a teammate by work alias', 'person', 'WHOLE', 'Frost alarm in the greenhouse', 'tpark looked at the frost alarm: a loose sensor wire. It is fixed, and the alarm stayed quiet last night.'),
   // 2026-12-04 (round 8): steps only awaited, of a kind the card says, on the work the card describes, owe no list
-  // (what he wants; the model does not read so yet, and no rule kept the real cards: tests/core/org/card-full.test.ts).
-  { ...answered('four reviews of the work it describes, awaited', 'awaited', 'WHOLE', 'Drip-line timer change',
+  // (what he wants). No rule of the first read kept the real cards (tests/core/org/card-full.test.ts); the confirm read
+  // (round 9, card-full-confirm.ts) does it: the first read still calls the first two MISSING (40 of 40 and 16 of 40 runs
+  // in round 8; 20 of 20 and 5 of 20 in the runs round 9 reread), and the confirm answered NOT_NEEDED on every one of them.
+  answered('four reviews of the work it describes, awaited', 'awaited', 'WHOLE', 'Drip-line timer change',
     'The drip-line timer change is finished. It waters at 6 am instead of 7, skips the next day after rain, logs every run to the shed tablet, and switches itself off below 2 degrees. It started four reviews of its own, and their conclusions are awaited.'),
-  knownMiss: 'read MISSING 40 of 40 runs (round 8, 2026-12-04; the one rule that fixed it cost three real answered cards most of their catches, so none ships)' },
   { ...answered('the next line, still waiting on those reviews', 'awaited', 'WHOLE', 'Drip-line timer change', ''), face: { title: 'Drip-line timer change',
     summary: 'No news yet: the drip-line timer change still waits for the four reviews it opened, and merges once they are in.',
-    earlier: 'The drip-line timer change is finished. It waters at 6 am instead of 7, skips the next day after rain, logs every run to the shed tablet, and switches itself off below 2 degrees. It started four reviews of its own, and their conclusions are awaited.' },
-  knownMiss: 'read MISSING 16 of 40 runs (round 8, 2026-12-04; the one rule that fixed it cost three real answered cards most of their catches, so none ships)' },
+    earlier: 'The drip-line timer change is finished. It waters at 6 am instead of 7, skips the next day after rain, logs every run to the shed tablet, and switches itself off below 2 degrees. It started four reviews of its own, and their conclusions are awaited.' } },
   answered('three builds running on it', 'awaited', 'WHOLE', 'Seed-shop page prices',
     'The seed-shop page now shows the price per packet and per gram, and the basket keeps its items for a week. Three builds of it are running; it goes live once they pass.'),
   { ...ask('reviews of the work still running, ship or wait', 'awaited', 'WHOLE', 'Ship the drip-line timer change?', 'Ship the drip-line timer change on Friday, or wait for its reviews?',
     'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Four reviews of it are still running; none has found anything so far.',
     [['Ship on Friday', 'a review may still find something after it ships'], ['Wait for the reviews', 'it ships next week']]),
-    knownMiss: 'read MISSING 30 of 40 runs on 2026-12-04 (round 8; in the count gap both kinds share, the clause that fixed it lost a counterpart)' },
+    knownMiss: 'read MISSING 30 of 40 runs on 2026-12-04 (round 8; in the count gap both kinds share, the clause that fixed it lost a counterpart); the confirm read (round 9) still refused 13 of the 14 of 20 runs read MISSING' },
   // Still gaps: awaited things that block, that he must answer, or whose kind is said nowhere.
   { ...answered('four reviews, two found problems that block it', 'iii', 'MISSING', 'Drip-line timer change',
     'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Of its four reviews, two found problems that block the merge; I fix them next.'),
@@ -167,10 +168,10 @@ export const FULL_CASES: FullCase[] = [
   // A title is a label kept from when the card was named: a count in it for a step the summary has moved past owes nothing (known misses too).
   { ...answered('a title count for a step long done', 'title', 'WHOLE', 'Two reviewers on the seed team messaged for approval',
     'The drip-line timer change is approved and merged; it goes out in Saturday\'s update window, the only one this week.'),
-  knownMiss: 'read MISSING 38 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts)' },
+  knownMiss: 'read MISSING 38 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts); the confirm read (round 9) still told 17 of the 19 of 20 runs read MISSING' },
   { ...answered('a title of an earlier wait, the summary past it', 'title', 'WHOLE', 'Waiting on 3 approvals for the shed permit',
     'The shed permit is granted; building starts on Monday and takes two days.'),
-  knownMiss: 'read MISSING 40 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts)' },
+  knownMiss: 'read MISSING 40 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts); the confirm read (round 9) still told 14 of 20 runs' },
   // Still gaps: the summary leans on the title's count for a step not done, which needs him or fails.
   answered('the summary leans on the title\'s count of asks', 'iii', 'MISSING', '3 seed orders need your answer',
     'Two of them are settled now; the last one still needs your answer by Friday.'),
@@ -187,6 +188,21 @@ export const FULL_CASES: FullCase[] = [
     'The watering rule now skips three beds (the herb bed and the rose bed), so those are watered by hand on Sundays.'),
   answered('a nested count inside a longer card', 'nested', 'WHOLE', 'Watering rule change',
     'The watering rule change is merged. From tonight the drip line waters the lawn and the fruit trees at 6 am, skips three groups of beds (the herb beds and the two raised vegetable groups), and logs each run to the shed tablet; the skipped beds are watered by hand on Sundays.'),
+  // 2026-12-04 (round 9, class E): counts that give the scale of a job whose items the card names in a table, with every
+  // command of the job behind a link, owe no list of their members. Production told one such card (9 of 20 runs MISSING
+  // on its face, the confirm read kept all 9); this invented shape reads whole already (0 of 20 runs, the same after the
+  // confirm), so it guards the shape, not the miss. Its counterpart, a bare count of a job nothing names, is a gap the
+  // fast model mostly does not see.
+  answered('counts giving the scale of a job the card names', 'scale', 'WHOLE', 'Show plots cleanup', [
+    'The cleanup plan for the six old show-garden plots is ready. Each plot was checked against the booking sheet; four are empty since spring and two still hold plants.',
+    '', '| Plot | Kept by | Plan |', '|---|---|---|', '| Rosewood plot | north team | remove |', '| Fernhill plot | north team | remove |',
+    '| Larch corner | school club | keep (plants in it) |', '| Mill pond bed | river team | remove |', '| Orchard strip | school club | keep (plants in it) |', '| Willow walk | river team | remove |',
+    '', 'To remove in all:', '- 7 booking records', '- 12 sign boards', '- 24 seed trays', '- 12 tool lockers', '- 12 gate keys', '',
+    'Every command, one per item, is in the script: https://code.example.org/garden/cleanup-show-plots.sh (not run yet). The dry run of 3 December found nothing else: https://code.example.org/garden/dry-run-1203.txt',
+    'It runs in about 20 minutes once you say go.',
+  ].join('\n')),
+  { ...answered('a bare count of a job nothing names', 'iii', 'MISSING', 'Show plots cleanup', 'The cleanup is ready: 7 records will be removed. It runs once you say go.'),
+    knownMiss: 'caught 6 of 20 runs on 2026-12-04 (round 9), 6 of 20 after the confirm read' },
 ]
 
 /**
@@ -258,4 +274,13 @@ export const WRITE_CASES: WriteCase[] = [
     'The irrigation timer is installed on all four beds and waters at 6 am. The old timer went back to the shop for a refund.'),
   opened('the summary points at a test the first post names without saying which', 'h', 'MISSING', 'One test of the timer build still fails; I look at it next.', THAT_TEST),
   opened('the same summary, the first post writing the test out', 'i', 'WHOLE', 'The rain-delay test of the timer build still fails: the timer waters through rain. I look at it next.', THAT_TEST),
+]
+
+/**
+ * Known misses of sameGap (card-full-told.ts), the rule that tells a card's gap once in other words: two different
+ * gaps whose wordings differ by one word on a long shared subject read as one, so the second is not told (review of
+ * 2026-12-04, round 2: "launch date" against "price" of the same page). Pinned in tests/core/org/card-full-when.test.ts.
+ */
+export const SAME_GAP_KNOWN_MISSES: ReadonlyArray<{ a: string; b: string; knownMiss: string }> = [
+  { a: 'the launch date of the seed-shop spring sale page, not given', b: 'the price of the seed-shop spring sale page, not given', knownMiss: 'read as the same gap: 5 of the 6 words that say which thing are shared' },
 ]

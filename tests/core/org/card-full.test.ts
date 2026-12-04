@@ -165,9 +165,9 @@ describe('the rules', () => {
     // A shape the model does not get says so with what it measured, never asserted as caught.
     for (const c of FULL_CASES.filter((x) => x.knownMiss)) expect(c.knownMiss, c.name).toMatch(/\d+ of \d+ runs/)
     expect(FULL_CASES.filter((c) => c.knownMiss).map((c) => c.name).sort()).toEqual([
-      '"the reviewer" when two were named', 'a bare code name', 'a settled set of no named kind', 'a title count for a step long done', 'a title of an earlier wait, the summary past it',
-      'four reviews of the work it describes, awaited', 'four reviews, two found problems that block it', 'reviews of the work still running, ship or wait', 'the change he approves, only a link',
-      'the next line, still waiting on those reviews', 'two switches, neither named',
+      '"the reviewer" when two were named', 'a bare code name', 'a bare count of a job nothing names', 'a settled set of no named kind', 'a title count for a step long done',
+      'a title of an earlier wait, the summary past it', 'four reviews, two found problems that block it', 'reviews of the work still running, ship or wait', 'the change he approves, only a link',
+      'two switches, neither named',
     ])
   })
 
@@ -187,6 +187,11 @@ describe('the rules', () => {
     for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES]) expect(rules).not.toMatch(/runs on itself|title is a label/)
     expect(FULL_CASES.filter((c) => c.gap === 'awaited').map((c) => c.kind).sort()).toEqual(['answered', 'answered', 'answered', 'ask'])
     expect(FULL_CASES.filter((c) => c.gap === 'title').every((c) => c.expect === 'WHOLE' && c.knownMiss)).toBe(true)
+    // Round 9: the confirm read (card-full-confirm.ts) reads the two answered awaited shapes whole; the ask one stays a known miss.
+    expect(FULL_CASES.filter((c) => c.gap === 'awaited').map((c) => [c.kind, !!c.knownMiss]).sort()).toEqual([['answered', false], ['answered', false], ['answered', false], ['ask', true]])
+    // Round 9, class E: counts giving the scale of a job the card names read whole; a bare count of a job is the counterpart.
+    expect(FULL_CASES.filter((c) => c.gap === 'scale').map((c) => [c.kind, c.expect, !!c.knownMiss])).toEqual([['answered', 'WHOLE', false]])
+    expect(FULL_CASES.find((c) => c.name === 'a bare count of a job nothing names')?.expect).toBe('MISSING')
     expect(FULL_CASES.filter((c) => c.gap === 'nested').map((c) => [c.expect, !!c.knownMiss])).toEqual([['WHOLE', false], ['WHOLE', false]])
     for (const name of ['reviewers\' questions wait for his answer', 'awaited things of no named kind', 'the summary leans on the title\'s count of asks', 'the summary leans on the title\'s count of failures', 'a count written out short of its number', 'a count whose list names two of three']) {
       expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')

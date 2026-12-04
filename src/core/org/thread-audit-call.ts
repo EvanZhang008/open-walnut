@@ -8,6 +8,8 @@
  *            subject of an open one (thread-for-now.ts, experiment threads_one_matter);
  *   whole    whether a card that asks him carries everything it refers to (card-whole.ts): at a
  *            write it waits on, so it brings its own budget of a few seconds;
+ *   confirm  the second read of a gap the whole read named under threads_card_full: does he need it
+ *            written out (card-full-confirm.ts), inside what is left of that read's budget;
  *   matter   the judge's own read of a card being made against the open cards of its matter
  *            (thread-one-matter-check.ts, experiment threads_card_check), under a deadline of its own.
  *   file     a thread just opened, read against the node's open threads for the one it came out of
@@ -29,7 +31,7 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'matter' | 'file' | 'group';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'confirm' | 'matter' | 'file' | 'group';
 type Seam = (input: string) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
 

@@ -194,8 +194,8 @@ function neverAGapLine(): string {
 export const FULL_MAX_TOKENS = 2_048;
 
 /** How a card that asks him is read: the stricter rules while threads_card_full is on, else null (today's). */
-export async function askReadNow(): Promise<{ rules: string; maxTokens: number } | null> {
-  return (await cardFullOn()) ? { rules: FULL_ASK_RULES, maxTokens: FULL_MAX_TOKENS } : null;
+export async function askReadNow(): Promise<{ rules: string; maxTokens: number; confirm: true } | null> {
+  return (await cardFullOn()) ? { rules: FULL_ASK_RULES, maxTokens: FULL_MAX_TOKENS, confirm: true } : null;
 }
 
 /**
@@ -333,8 +333,8 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
       log.task.info('card full: read skipped, the same words as its last read', { taskId, threadId: after.id, door });
       return { note: null, verdict: 'skipped' };
     }
-    const j = await judgeCardWhole(face, taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS });
-    log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
+    const j = await judgeCardWhole(face, taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS, confirm: true, ref: after.id });
+    log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
     if (j.verdict === 'whole') readNow(key, j.sig, true);
     if (j.verdict !== 'missing') return { note: null, verdict: j.verdict };
     if (told.sigs.includes(j.sig)) { readNow(key, j.sig); return { note: null, verdict: 'missing' }; }
