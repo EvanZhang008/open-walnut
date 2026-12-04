@@ -46,6 +46,7 @@ const STOPS: Record<string, [Kind, string]> = {
   // ---- short: an in-process tick in flight may land one store write in leader data ----
   'leaderLoopHandle.stop': ['short', 'the test-run sweep deletes tasks, the task-dir sweep writes cache/task-dir-size-notices.json'],
   stopOrgDuties: ['short', 'a reflection pass in flight writes org-reflection'],
+  stopWalCheckpointer: ['short', 'a WAL checkpoint in flight on its worker moves pages from a -wal into its database file (rows unchanged); its rounds ask homeWritesStopped() first'],
   'healthMonitor.stop': ['short', 'a runPeriodic tick in flight updates a session record'],
   'sideThreadManager.stop': ['short', 'updates a session record'],
   'sessionReaper.stop': ['short', 'deletes session records'],

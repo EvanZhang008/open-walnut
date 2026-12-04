@@ -1,0 +1,181 @@
+/**
+ * SQLite's WAL checkpoint runs on a worker thread, never inside a commit on the event loop
+ * (src/core/sqlite-wal-checkpoint.ts). 2026-12-04, clouddev at load 213 with its disk 98% full: one
+ * COMMIT of the sessions database held the server's loop 107.6 s, the automatic checkpoint inside it
+ * waiting on the disk.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import Database, { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, type Database as Db } from '../../src/lib/sqlite.js'
+import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, startWalCheckpointer, stopWalCheckpointer, walCheckpointStats, walFramesPending } from '../../src/core/sqlite-wal-checkpoint.js'
+
+const dirs: string[] = []
+const open: Db[] = []
+afterEach(() => {
+  stopWalCheckpointer()
+  for (const db of open.splice(0)) { try { db.close() } catch { /* closed */ } }
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true })
+})
+
+/** A database opened the way session-db.ts and task-db.ts open theirs. */
+function openLikeTheStores(threshold = 100): { db: Db; file: string } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wal-ckpt-'))
+  dirs.push(dir)
+  const file = path.join(dir, 'store.sqlite')
+  const db = new Database(file)
+  open.push(db)
+  db.pragma('journal_mode = WAL')
+  db.pragma(`wal_autocheckpoint = ${threshold}`)
+  db.pragma('synchronous = NORMAL')
+  db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)')
+  return { db, file }
+}
+
+/** About `pages` pages of rows, in commits of a few pages each. */
+function write(db: Db, pages: number): void {
+  const ins = db.prepare('INSERT INTO t (body) VALUES (?)')
+  const body = 'x'.repeat(3500)
+  for (let i = 0; i < pages; i += 4) db.transaction(() => { for (let j = 0; j < 4; j++) ins.run(body) })()
+}
+
+const walSize = (file: string) => fs.statSync(`${file}-wal`).size
+const sqliteThreshold = (db: Db) => Number(db.pragma('wal_autocheckpoint', { simple: true }))
+
+describe('WAL checkpoints off the event loop', () => {
+  it('SQLite\'s own checkpoint keeps the WAL near its threshold: the commits checkpoint on the calling thread', () => {
+    const { db, file } = openLikeTheStores(100)
+    expect(sqliteThreshold(db)).toBe(100)
+    write(db, 600)
+    // Reused from its start after each checkpoint inside a commit.
+    expect(walSize(file)).toBeLessThan(200 * 4096)
+  })
+
+  it('once started, no commit checkpoints: SQLite is told 0, the owner\'s threshold is kept, and the worker checkpoints', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    // The connection opened before the start, and its owner's later setting too.
+    expect(sqliteThreshold(db)).toBe(0)
+    expect(db.walCheckpointPages).toBe(100)
+    expect(db.pragma('wal_autocheckpoint = 100', { simple: true })).toBe(100)
+    expect(sqliteThreshold(db)).toBe(0)
+    write(db, 600)
+    // No commit checkpointed: the WAL holds every page written.
+    expect(walSize(file)).toBeGreaterThan(500 * 4096)
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+    // Every frame went into the database file: the next commits reuse the WAL from its start.
+    const after = walSize(file)
+    write(db, 200)
+    expect(walSize(file)).toBe(after)
+    expect((db.prepare('SELECT count(*) AS n FROM t').get() as { n: number }).n).toBe(800)
+  })
+
+  it('reads the frames not yet checkpointed from the -shm: a round after a full checkpoint starts no worker', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 300)
+    expect(await walFramesPending(file)).toBeGreaterThan(250)
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+    expect(await walFramesPending(file)).toBe(0)
+    // The -wal kept its size; nothing is left to copy, so the rounds leave it alone.
+    for (let i = 0; i < 5; i++) await checkpointRound()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(walCheckpointStats().runs).toBe(before + 1)
+  })
+
+  it('a file whose checkpoints off the loop keep failing goes back to SQLite\'s own, a connection opened later too', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 300)
+    // The worker opens the file by its path (create: false): gone, every checkpoint there fails.
+    fs.renameSync(file, `${file}.away`)
+    const failures = walCheckpointStats().failures
+    for (let i = 0; i < FAILS_BEFORE_FALLBACK; i++) {
+      await checkpointRound()
+      await expect.poll(() => walCheckpointStats().failures, { timeout: 20_000 }).toBe(failures + i + 1)
+    }
+    expect(sqliteThreshold(db)).toBe(100)
+    expect(db.walCheckpointPages).toBeNull()
+    fs.renameSync(`${file}.away`, file)
+    const again = new Database(file)
+    open.push(again)
+    again.pragma('journal_mode = WAL')
+    expect(sqliteThreshold(again)).toBe(1000)
+    expect(again.walCheckpointPages).toBeNull()
+  })
+
+  it('a file put back on SQLite\'s own checkpoint stays there for a connection opened later', () => {
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    const { db, file } = openLikeTheStores(100)
+    walCheckpointsOnLoopFor(file)
+    expect(sqliteThreshold(db)).toBe(100)
+    const again = new Database(file)
+    open.push(again)
+    again.pragma('journal_mode = WAL')
+    expect(again.walCheckpointPages).toBeNull()
+  })
+
+  it('a connection opened after the start checkpoints off the loop too, at the threshold its owner sets', () => {
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    const { db } = openLikeTheStores(1000)
+    expect(sqliteThreshold(db)).toBe(0)
+    expect(db.walCheckpointPages).toBe(1000)
+    expect(walConnectionsNow()).toContain(db)
+  })
+
+  it('a round leaves a WAL under its threshold alone', async () => {
+    const { db } = openLikeTheStores(1000)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 40)
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await new Promise((r) => setTimeout(r, 300))
+    expect(walCheckpointStats().runs).toBe(before)
+  })
+
+  it('stopping gives SQLite its own checkpoint back at the owner\'s threshold', () => {
+    const { db } = openLikeTheStores(250)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    expect(sqliteThreshold(db)).toBe(0)
+    stopWalCheckpointer()
+    expect(sqliteThreshold(db)).toBe(250)
+    expect(db.walCheckpointPages).toBeNull()
+  })
+
+  it('a checkpoint of a file that is gone fails and says so, never makes the file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wal-ckpt-'))
+    dirs.push(dir)
+    const r = await checkpointOffThread(path.join(dir, 'missing.sqlite'))
+    expect(r.ok).toBe(false)
+    expect(fs.existsSync(path.join(dir, 'missing.sqlite'))).toBe(false)
+  })
+
+  it('a read-only or in-memory connection is never registered', () => {
+    setWalCheckpointsOffLoop(true)
+    const mem = new Database(':memory:')
+    open.push(mem)
+    mem.pragma('journal_mode = WAL')
+    expect(walConnectionsNow()).not.toContain(mem)
+    const { file } = openLikeTheStores(100)
+    const ro = new Database(file, { readonly: true })
+    open.push(ro)
+    ro.pragma('journal_mode = WAL')
+    expect(walConnectionsNow()).not.toContain(ro)
+  })
+
+  it('a stopped server gives SQLite its own checkpoint back', () => {
+    const server = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'src', 'web', 'server.ts'), 'utf8')
+    const stop = server.slice(server.indexOf('export async function stopServer('))
+    expect(stop).toMatch(/stopWalCheckpointer\(\)/)
+  })
+
+  it('the server starts the checkpointer at boot', () => {
+    const server = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'src', 'web', 'server.ts'), 'utf8')
+    expect(server).toMatch(/startWalCheckpointer\(\)/)
+  })
+})

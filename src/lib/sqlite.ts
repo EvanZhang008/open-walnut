@@ -134,6 +134,9 @@ export interface Database {
   backup(destination: string, options?: BackupOptions): Promise<{ totalPages: number; remainingPages: number }>
   serialize(options?: { attached?: string }): Buffer
   close(): this
+  /** While checkpoints run off the loop: the WAL pages its owner checkpoints at; else null. */
+  readonly walCheckpointPages: number | null
+  walCheckpointsOffLoop(on: boolean): void
 }
 
 export interface DatabaseConstructor {
@@ -609,6 +612,54 @@ export function inspectSqliteOffThread(file: string, opts: { query?: string; tim
   })
 }
 
+// ── WAL checkpoints off the loop (src/core/sqlite-wal-checkpoint.ts) ─────────────────
+//
+// A commit that crosses wal_autocheckpoint runs the checkpoint inside it: the pages copied into
+// the database file and both files synced, on the calling thread. With the disk busy that is the
+// disk's time on the server's event loop: 107.6 s in one COMMIT of the sessions database
+// (2026-12-04, clouddev at load 213 and 98% disk). While setWalCheckpointsOffLoop(true), every WAL
+// connection of this process tells SQLite 0 and keeps its own threshold for the checkpointer,
+// which runs the checkpoint on a worker thread.
+
+const walConnections = new Set<WeakRef<SqliteDatabase>>()
+let walOffLoop = false
+/** Files whose checkpoints off the loop failed: SQLite checkpoints them itself, a connection opened later too. */
+const walOwnCheckpoint = new Set<string>()
+
+function noteWalConnection(db: SqliteDatabase): void {
+  for (const ref of walConnections) if (ref.deref() === db) return
+  walConnections.add(new WeakRef(db))
+  if (walOffLoop && !walOwnCheckpoint.has(db.name)) db.walCheckpointsOffLoop(true)
+}
+
+/** `file`'s connections, open now or later, checkpoint as SQLite does again (its checkpoints off the loop failed). */
+export function walCheckpointsOnLoopFor(file: string): void {
+  walOwnCheckpoint.add(file)
+  for (const db of walConnectionsNow() as unknown as SqliteDatabase[]) if (db.name === file) db.walCheckpointsOffLoop(false)
+}
+
+/** The open WAL connections of this process (files, not memory; writable). */
+export function walConnectionsNow(): Database[] {
+  const out: SqliteDatabase[] = []
+  for (const ref of walConnections) {
+    const db = ref.deref()
+    if (db?.open) out.push(db)
+    else walConnections.delete(ref)
+  }
+  return out as unknown as Database[]
+}
+
+/** Every WAL connection of this process, open now or later, checkpoints off the loop (true) or as SQLite does (false). */
+export function setWalCheckpointsOffLoop(on: boolean): void {
+  walOffLoop = on
+  if (!on) walOwnCheckpoint.clear()
+  for (const db of walConnectionsNow() as unknown as SqliteDatabase[]) db.walCheckpointsOffLoop(on && !walOwnCheckpoint.has(db.name))
+}
+
+export function walCheckpointsOffLoopOn(): boolean {
+  return walOffLoop
+}
+
 class SqliteDatabase {
   private readonly db: BunDatabase
   private isOpen = true
@@ -623,6 +674,11 @@ class SqliteDatabase {
   private readonly busyTimeout: number
   /** This connection set its own `synchronous` (the WAL default then stays out of it). */
   private syncSet = false
+  /**
+   * While WAL checkpoints run off the loop (setWalCheckpointsOffLoop): the pages of WAL its owner
+   * asked to checkpoint at (wal_autocheckpoint), which SQLite itself is told 0. Null: SQLite's own.
+   */
+  private walPages: number | null = null
 
   constructor(filename = ':memory:', options: Options = {}) {
     const bun = bunSqlite()
@@ -700,6 +756,12 @@ class SqliteDatabase {
   private pragmaNow(source: string, options: PragmaOptions): unknown {
     const handle = this.handle()
     checkOneStatement(`PRAGMA ${source}`)
+    // Checkpoints off the loop: the owner's threshold is kept for the checkpointer, SQLite keeps 0.
+    const auto = /^\s*wal_autocheckpoint\s*=\s*(\d+)\s*$/i.exec(source)
+    if (auto && this.walPages !== null) {
+      this.walPages = Number(auto[1])
+      return options.simple ? this.walPages : [{ wal_autocheckpoint: this.walPages }]
+    }
     const stmt = handle.prepare(`PRAGMA ${source}`)
     let result: unknown
     try {
@@ -712,14 +774,36 @@ class SqliteDatabase {
     } finally {
       stmt.finalize()
     }
+    const enteredWal = /^\s*journal_mode\s*=\s*wal\s*$/i.test(source)
+      && String(options.simple ? result : (result as Array<{ journal_mode?: unknown }>)[0]?.journal_mode).toLowerCase() === 'wal'
     if (/^\s*synchronous\s*=/i.test(source)) this.syncSet = true
     // Entering WAL mode: the sync level better-sqlite3's SQLite picks then (hasWalSyncDefault),
     // unless this connection chose one itself.
-    else if (!this.syncSet && /^\s*journal_mode\s*=\s*wal\s*$/i.test(source) && !hasWalSyncDefault(handle)) {
-      const mode = options.simple ? result : (result as Array<{ journal_mode?: unknown }>)[0]?.journal_mode
-      if (String(mode).toLowerCase() === 'wal') handle.exec('PRAGMA synchronous = NORMAL')
-    }
+    else if (!this.syncSet && enteredWal && !hasWalSyncDefault(handle)) handle.exec('PRAGMA synchronous = NORMAL')
+    if (enteredWal && !this.memory && !this.readonly) noteWalConnection(this)
     return result
+  }
+
+  /** The WAL pages its owner checkpoints at while checkpoints run off the loop, else null. */
+  get walCheckpointPages(): number | null {
+    return this.walPages
+  }
+
+  /**
+   * Checkpoints of this WAL connection off the loop (on: SQLite's automatic checkpoint off, the
+   * threshold kept for the checkpointer) or back on it (off: SQLite's own at that threshold).
+   */
+  walCheckpointsOffLoop(on: boolean): void {
+    if (!this.isOpen) return
+    if (on && this.walPages === null) {
+      const now = Number(this.pragmaNow('wal_autocheckpoint', { simple: true }))
+      this.handle().exec('PRAGMA wal_autocheckpoint = 0')
+      this.walPages = Number.isFinite(now) && now > 0 ? now : 0
+    } else if (!on && this.walPages !== null) {
+      const pages = this.walPages
+      this.walPages = null
+      this.handle().exec(`PRAGMA wal_autocheckpoint = ${pages}`)
+    }
   }
 
   transaction<F extends (...args: never[]) => unknown>(fn: F): Transaction<F> {

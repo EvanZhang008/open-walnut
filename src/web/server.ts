@@ -1931,6 +1931,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
   }
 
+  // SQLite's WAL checkpoints run on a worker thread, never inside a commit on the loop
+  // (src/core/sqlite-wal-checkpoint.ts; WALNUT_WAL_CHECKPOINT_OFF_LOOP=0 keeps SQLite's own).
+  if (process.env.WALNUT_WAL_CHECKPOINT_OFF_LOOP !== '0') {
+    try {
+      const { startWalCheckpointer } = await import('../core/sqlite-wal-checkpoint.js')
+      startWalCheckpointer()
+    } catch (err) {
+      log.web.warn('WAL checkpointer did not start; SQLite checkpoints on the loop', { error: err instanceof Error ? err.message : String(err) })
+    }
+  }
   // The loop thread answers every request: on macOS it moves to QoS
   // user-initiated where the deploy raised the process (src/lib/loop-thread-qos.ts).
   try {
@@ -8404,6 +8414,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   leaderLoopHandle = null
   // The duty clocks (reflection's pass) stop with the server, so a restart in one process starts them again.
   void import('../core/org/duties/registry.js').then((m) => m.stopOrgDuties()).catch(() => {})
+  // WAL checkpoints go back to SQLite's own, so a later server or test in this process starts from SQLite's defaults.
+  void import('../core/sqlite-wal-checkpoint.js').then((m) => m.stopWalCheckpointer()).catch(() => {})
   // Before the first await: every awaited step below runs through shutdownStep (shutdown-steps.ts),
   // named for the bail and bounded to fit inside the caller's bail when it has one.
   beginShutdownSteps({ bailMs: opts.bailMs })

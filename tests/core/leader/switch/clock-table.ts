@@ -121,6 +121,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/sessions/stranded-own-rows.ts': [['not-server', 'Not the leader: host replica only. startStrandedSweep is called from core/session-channel/host-boot.ts:200, which server.ts starts only under isHostReplica() (server.ts:4975-4981).']],
   'src/core/sessions/subtask-notices.ts': [['gated', 'Held-completion sweep every 60 s (748): releaseHeld/takeHeld/dropHeld change subtask-notices-held.json (leader) and deliverToSession writes session queue rows (leader).']],
   'src/core/sessions/user-asks.ts': [['gated', 'Every 5 min wakeIdleOwed: mutate() rewrites user-asks/<task>.json (wokenAt, nudges; leader dir user-asks) and sendMessageToSession sends a wake note (session queue, leader). Only for sessions with an owed, due ask.']],
+  'src/core/sqlite-wal-checkpoint.ts': [['gated', 'Every 10 s checkpoints a database whose WAL holds its threshold (PASSIVE, on a worker thread): pages move from the WAL into the database file, its rows unchanged; checkpointRound asks homeWritesStopped() first.']],
   'src/core/file-pool-watch.ts': [['none', 'A 5 s probe stats the data home and logs; the capture runs sample/lsof or reads /proc. Writes nothing.'], ['none', 'The 50 ms heartbeat during one probe: memory only.']],
   'src/core/slow-call-sampler.ts': [['none', 'The 50 ms interval runs in the worker and reads a shared stamp;']],
   'src/core/stall-recorder-checkpoints.ts': [['none', 'Memory only: a 100 ms ring buffer of CPU checkpoints.']],
