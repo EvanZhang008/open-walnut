@@ -54,7 +54,7 @@ function installed(opts: { leftpad?: string } = {}): void {
 /** What deploy-committed.sh's own dependency check prints for the same trees. */
 function deployVerdict(): string[] {
   const script = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'deploy-committed.sh'), 'utf8')
-  const start = script.indexOf('missing="$(cd "$BUILD" && "${JS_RUN[@]}" "$deps_src/node_modules" "$BUILD/node_modules" "$BUILD" "$SERVE_ROOT" <<\'JS\'\n')
+  const start = script.indexOf('  (cd "$BUILD" && "${JS_RUN[@]}" "$1/node_modules" "$BUILD/node_modules" "$BUILD" "${2:-$SERVE_ROOT}" <<\'JS\'\n')
   expect(start, 'the deploy\'s dependency check moved: update this test to read it').toBeGreaterThan(0)
   const body = script.slice(script.indexOf('\n', start) + 1, script.indexOf('\nJS\n', start))
   const file = path.join(dir, 'deploy-check.cjs')
