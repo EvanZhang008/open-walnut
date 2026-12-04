@@ -31,6 +31,7 @@ const WRITERS: Record<string, string> = {
 const NOT_ATTACH: Record<string, string> = {
   'src/core/org/threads-model.ts:normalizeMessage': 'reads the stored answer back with its source checked',
   'src/core/org/thread-answer-refs.ts:storedMessages': 'stores a duplicate answer as a reference to its first copy (expandAnswerRefs reads it back)',
+  'src/core/org/thread-handed-on.ts:heldAfterHandOff': 'marks the reply a message already holds as words handed on (interim, handedTo), its text unchanged: a quoted hand-off that moves the thread',
   'src/web/routes/org-threads-v1.ts:clipAnswers': 'clips the held answer for one response, never stored',
 }
 

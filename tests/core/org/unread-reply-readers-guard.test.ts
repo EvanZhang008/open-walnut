@@ -79,6 +79,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-ended.ts > hisWordOpen': 'his question is still open: owed, so never closed by itself',
   'src/core/org/thread-question.ts > isQuestionThread': 'whether a thread is his own question still owed its answer (a merge keeps it apart)',
   'src/core/org/thread-question.ts > ownQuestionRefusal': 'a merge may not take his own question while it is still owed its answer',
+  'src/core/org/thread-handed-on.ts > heldAfterHandOff': 'the writer: which replies under his quoted messages a moving hand-off holds (one already holding is left as it is)',
   'src/core/org/thread-handed-on.ts > waitingMessageIds': 'the messages of his a hand-off covers: each still owed its answer',
   'src/core/org/thread-one-reply.ts > saysReply': 'the one-reply fold: only when every question has its result',
   'src/core/org/thread-recheck.ts > threadRecheckBody': 'the reminder quotes the held words to the node: its clock runs as before',
