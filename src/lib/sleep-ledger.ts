@@ -129,6 +129,11 @@ export function sleptBetween(from: number, to: number): number {
   return Math.min(total, Math.max(0, to - from))
 }
 
+/** Milliseconds of `[from, to]` (wall clock) this machine was awake. */
+export function awakeBetween(from: number, to: number): number {
+  return Math.max(0, to - from) - sleptBetween(from, to)
+}
+
 /** The parts of `[from, to]` (wall clock) no server of this Walnut ran (between one server's last stamp and the next one's start). */
 export function serverDownIntervals(from: number, to: number): Slept[] {
   if (!(to > from)) return []

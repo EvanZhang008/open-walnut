@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import os from 'node:os';
+import path from 'node:path';
+import { _setStreakFileForTesting } from '../../src/core/plugin-sync-streak.js';
 import {
   recordSyncSuccess,
   recordSyncFailure,
@@ -21,7 +24,10 @@ class AuthErr extends Error {
   }
 }
 
-beforeEach(() => _resetSyncHealthForTesting());
+beforeEach(() => {
+  _resetSyncHealthForTesting();
+  _setStreakFileForTesting(path.join(os.tmpdir(), `plugin-sync-streaks-${process.pid}-${Math.random().toString(36).slice(2)}.json`));
+});
 
 describe('sync health record', () => {
   it('counts a streak, remembers the kind, and a success clears both', () => {
@@ -82,6 +88,10 @@ describe('decideSyncFailureNotice', () => {
     expect(n.body).toBe(
       "Acme could not renew its credential (sso_lapsed). Sync is paused until you sign in; retrying will not fix this. Run 'sso-login' in a terminal to sign in again.",
     );
+    // The hint names a step Walnut cannot run, so no Sign in button pretends to.
+    expect(n.action).toBeUndefined();
+    const multi = Object.assign(new AuthErr('sign-in-required', 'x'), { authHint: "Run\n  'sso-login'\tagain." });
+    expect(decideSyncFailureNotice('Acme', 'acme', multi, { consecutiveFailures: 1 }).body).toMatch(/ Run 'sso-login' again\.$/);
     // A non-string hint is ignored, never printed.
     const odd = Object.assign(new AuthErr('sign-in-required', 'x'), { authHint: 42 });
     expect(decideSyncFailureNotice('Acme', 'acme', odd, { consecutiveFailures: 1 }).body)
@@ -95,31 +105,45 @@ describe('decideSyncFailureNotice', () => {
     const since = new Date(t0).toISOString();
     // A streak of minutes (2026-12-02: socket hang-ups for six minutes) is no card, however many ticks.
     for (const n of [1, REPEATING_THRESHOLD, 12, 200]) {
-      expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: n, failingSince: since }, t0 + 6 * 60_000, awake).level, `tick ${n}`).toBe('none');
+      expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: n, unreachableSince: since }, t0 + 6 * 60_000, awake).level, `tick ${n}`).toBe('none');
     }
     // Without a known start the length is unknown: no card.
     expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 50 }, t0, awake).level).toBe('none');
     // Time asleep does not count: eight hours asleep plus ten minutes awake is still quiet.
     const slept = (from: number, to: number) => Math.max(0, to - from - 8 * 60 * 60_000);
-    expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 30, failingSince: since }, t0 + 8 * 60 * 60_000 + 10 * 60_000, slept).level).toBe('none');
-    // Long enough, awake: the card says the sign-in is fine.
-    const n = decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 240, failingSince: since }, t0 + UNREACHABLE_CARD_AFTER_MS, awake);
+    expect(decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 30, unreachableSince: since }, t0 + 8 * 60 * 60_000 + 10 * 60_000, slept).level).toBe('none');
+    // Long enough, awake: the card says how long, and that the sign-in is fine.
+    const n = decideSyncFailureNotice('Microsoft To-Do', 'ms-todo', err, { consecutiveFailures: 240, unreachableSince: since }, t0 + UNREACHABLE_CARD_AFTER_MS, awake);
     expect(n.level).toBe('repeating');
     expect(n.title).toBe('Microsoft To-Do sync keeps failing');
-    expect(n.body).toContain('Your sign-in is fine');
-    expect(n.body).toContain('240 attempts');
+    expect(n.body).toBe("Microsoft To-Do's provider has not answered for about 2 hours. Your sign-in is fine; sync keeps retrying on its own.");
     expect(n.body).not.toMatch(/sign in again|auth/i);
     expect(n.action).toBeUndefined();
   });
 
-  it('the streak start is the first failure, kept through the streak and cleared by a success', () => {
-    recordSyncFailure('p', new Error('a'), new Date('2026-12-02T01:00:00Z'));
-    recordSyncFailure('p', new Error('b'), new Date('2026-12-02T01:30:00Z'));
-    expect(getSyncHealth('p')!.failingSince).toBe('2026-12-02T01:00:00.000Z');
+  it('a streak that mixes kinds counts each on its own clock (four unreachable ticks, then one untagged, is no card)', () => {
+    const t0 = Date.parse('2026-12-02T01:00:00Z');
+    for (let i = 0; i < 4; i++) recordSyncFailure('p', new AuthErr('unreachable', 'reset'), new Date(t0 + i * 30_000));
+    const h = recordSyncFailure('p', new Error('Graph GET timed out'), new Date(t0 + 4 * 30_000));
+    expect(h.consecutiveFailures).toBe(5);
+    expect(h.otherFailures).toBe(1);
+    expect(decideSyncFailureNotice('Acme', 'acme', new Error('Graph GET timed out'), h, t0 + 5 * 30_000).level).toBe('none');
+    // An untagged failure that never answered (only a socket code) is unreachable too.
+    const raw = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    expect(recordSyncFailure('p', raw, new Date(t0 + 5 * 30_000)).otherFailures).toBe(1);
+    expect(decideSyncFailureNotice('Acme', 'acme', raw, getSyncHealth('p')!, t0 + 6 * 30_000).level).toBe('none');
+  });
+
+  it('the unreachable start is the first unreachable failure, kept through the streak and cleared by a success', () => {
+    recordSyncFailure('p', new Error('a'), new Date('2026-12-02T00:30:00Z'));
+    recordSyncFailure('p', new AuthErr('unreachable', 'b'), new Date('2026-12-02T01:00:00Z'));
+    recordSyncFailure('p', new AuthErr('unreachable', 'c'), new Date('2026-12-02T01:30:00Z'));
+    expect(getSyncHealth('p')!.unreachableSince).toBe('2026-12-02T01:00:00.000Z');
     recordSyncSuccess('p', new Date('2026-12-02T02:00:00Z'));
-    expect(getSyncHealth('p')!.failingSince).toBeUndefined();
-    recordSyncFailure('p', new Error('c'), new Date('2026-12-02T03:00:00Z'));
-    expect(getSyncHealth('p')!.failingSince).toBe('2026-12-02T03:00:00.000Z');
+    expect(getSyncHealth('p')!.unreachableSince).toBeUndefined();
+    expect(getSyncHealth('p')!.otherFailures).toBe(0);
+    recordSyncFailure('p', new AuthErr('unreachable', 'd'), new Date('2026-12-02T03:00:00Z'));
+    expect(getSyncHealth('p')!.unreachableSince).toBe('2026-12-02T03:00:00.000Z');
   });
 
   it('unclassified: same threshold, the error line as the body, no sign-in advice', () => {

@@ -113,7 +113,7 @@ import { registry } from '../core/integration-registry.js'
 import { clearPluginQuarantine, isBuiltinPluginId, disableLoadedPlugin, disposeLoadedPlugins, forgetBundledPlugin, isStoreSourcePlugin, getPluginJobSources, getPluginLifecycleRecords, getPluginReloadIds, isPluginCatalogueLoading, loadNewPlugins, loadPlugins, loadPluginsFrom, migrateConfigToPlugins, pluginsDeclaringHubPorts, pluginsKeepingTasks, reloadLoadedPlugin, reloadLoadedPlugins, runPluginMigrations, settlePluginBackend, getUnconfiguredPlugins, pluginStarting } from '../core/integration-loader.js'
 import { disposeCoreServices, publishCalendarSource, publishFeatureNodes, publishMailCalendarCredentials } from '../core/platform-services.js'
 import type { SyncPollContext } from '../core/integration-types.js'
-import { recordSyncSuccess, recordSyncFailure, decideSyncFailureNotice, decideConnectionNotice, getSyncHealth, reconcileCardWanted, StreakWarnings, type ConnectionWatch } from '../core/plugin-sync-health.js'
+import { recordSyncSuccess, recordSyncFailure, restoreSyncStreaks, decideSyncFailureNotice, decideConnectionNotice, getSyncHealth, reconcileCardWanted, StreakWarnings, type ConnectionWatch } from '../core/plugin-sync-health.js'
 import { syncReconciler, type ReconcileTickOutcome } from '../core/sync-reconciler.js'
 import { integrationsRouter } from './routes/integrations.js'
 import { createPluginSourcesRouter } from './routes/plugin-sources.js'
@@ -7856,6 +7856,7 @@ async function stopPluginSyncPolling(pluginId?: string, timeoutMs?: number): Pro
   }
 }
 
+let syncStreaksRestored = false
 function startPluginSyncPolling(): void {
   // External-sync plugins write tasks.json — polling from BOTH the primary box
   // and the cloud companion would double-create synced tasks + churn git-sync.
@@ -7870,6 +7871,8 @@ function startPluginSyncPolling(): void {
   // inert stub: polling it would burn a timer forever to call no-ops.
   const plugins = registry.getAll().filter(p =>
     p.id !== 'local' && p.hasSync !== false && !pluginSyncStops.has(p.id))
+  // An outage's start survives the restart (plugin-sync-health.ts); the first tick is a minute away.
+  if (!syncStreaksRestored) { syncStreaksRestored = true; void restoreSyncStreaks() }
   // Boot grace — let startup quiet down first. A fixture server may shorten it
   // (WALNUT_SYNC_FIRST_TICK_MS) so a browser spec can watch the first tick land.
   const firstTickOverride = Number(process.env.WALNUT_SYNC_FIRST_TICK_MS)

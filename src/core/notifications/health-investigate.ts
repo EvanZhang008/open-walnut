@@ -19,7 +19,7 @@ import { categoryFromRecoveryKey } from './humanize.js'
 import type { NotificationRecord } from './store.js'
 import { reportGauge } from '../health-monitor/gauges.js'
 import { log } from '../../logging/index.js'
-import { sleptBetween } from '../../lib/sleep-ledger.js'
+import { awakeBetween } from '../../lib/sleep-ledger.js'
 
 export const HEALTH_ERRORS_METRIC = 'health.errors'
 /** The built-in alarm that reads it (alarms.ts). */
@@ -52,9 +52,6 @@ export interface HealthErrorCategory {
 export function categorySlug(category: string): string {
   return category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'other'
 }
-
-/** Wall time minus the time this machine slept (lib/sleep-ledger.ts). */
-const awakeBetween = (from: number, to: number): number => Math.max(0, to - from) - sleptBetween(from, to)
 
 /** The open Walnut Health errors that keep happening, by category. */
 export function keepHappeningByCategory(

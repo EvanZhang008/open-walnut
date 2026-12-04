@@ -305,7 +305,7 @@ export function pluginAuthFailureOf(err: unknown): (PluginAuthFailure & { messag
   return {
     authKind: kind as PluginAuthFailureKind,
     ...(typeof code === 'string' && code ? { authCode: code } : {}),
-    ...(typeof hint === 'string' && hint.trim() ? { authHint: hint.trim().slice(0, 300) } : {}),
+    ...(typeof hint === 'string' && hint.trim() ? { authHint: hint.replace(/\s+/g, ' ').trim().slice(0, 300) } : {}),
     message,
   };
 }
