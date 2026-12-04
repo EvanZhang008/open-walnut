@@ -340,6 +340,26 @@ describe('a start, and a thread waiting on his decision', () => {
     await answerAll()
   }, 90_000)
 
+  it('a start that asks for nothing (expect_reply false) quoting him: no line, no listing, the same condition before and after the send', async () => {
+    const asked = await hisWords('Sharpen the orchard shears before Friday.')
+    const made = await api<{ task: { id: string } }>('POST', '/tasks', { title: 'Sharpen the orchard shears', record_only: true }, vp.sid)
+    const shears = made.json.task.id
+    await updateTaskRaw(shears, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
+    const spy = vi.spyOn(sessionRunner, 'startSession')
+    try {
+      const started = await api<Sent>('POST', `/tasks/${shears}/start`, { message: 'He wrote: "Sharpen the orchard shears before Friday." FYI.', cwd: WALNUT_HOME, expect_reply: false }, vp.sid)
+      expect(started.status, JSON.stringify(started.json)).toBeLessThan(300)
+      expect(started.json.thread_handoff).toBeUndefined()
+      const first = spy.mock.calls.map((c) => (c[0] as { message?: string }).message ?? '').find((m) => m.includes('FYI.'))
+      expect(first).not.toContain('This work is')
+    } finally {
+      spy.mockRestore()
+    }
+    expect((await on(asked.id)).tasks ?? []).toEqual([])
+    expect((await on(asked.id)).handQuoted).toBeUndefined()
+    await answerAll()
+  }, 90_000)
+
   it('a thread waiting on his decision stays and lists the task', async () => {
     const asked = await hisWords('Which cider apples should we press first?', walnut)
     expect((await api('PATCH', `/tasks/${walnut.taskId}/threads/${asked.id}`, {

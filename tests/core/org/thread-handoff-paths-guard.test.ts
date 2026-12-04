@@ -182,6 +182,9 @@ describe('work handed on with no thread named still puts the task on his card (t
       const i = at(src, 'sameIdLineBeforeSend({', `${r.file} decides the handing line`)
       expect(src.slice(i, i + 240).split('\n')[0], `${r.file}: pass the handed words to sameIdLineBeforeSend as text`).toMatch(/\btext:/)
       expect(src.slice(at(src, 'handOffThread(', r.file)).split('\n')[0], `${r.file}: the threads the line told go to the move as told`).toMatch(/told: sameId\.told/)
+      // The check before the send's answer is the hand-off's (one read), under the hand-off's own condition.
+      expect(src.slice(at(src, 'handOffThread(', r.file)).split('\n')[0], `${r.file}: hand the check before the send's quoted threads on`).toMatch(/quoted: sameId\.quoted/)
+      expect(src, `${r.file}: the quote line is looked for only when the hand-off will ask for work`).toMatch(/b\.expect_reply !== false \|\| (?:!!str\('hands_on'\)|str\(b\.hands_on\))/)
     }
   })
 

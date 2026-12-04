@@ -61,11 +61,12 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
     // an anonymous sender that names itself, never the user, in every proof mode (changed-by.ts wordsCallerSid).
     const automationCaller = !callerSidHeader(req) && wordsCallerSid(req) === OUTSIDE_CALLER_SID
     // threads_one_id: the message that hands the work over says which thread it is (core/org/thread-handoff.ts):
-    // the one it names, or (threads_hand_quoted) the ones whose waiting words of his it quotes.
+    // the one it names, or (threads_hand_quoted) the ones whose waiting words of his it quotes, under the
+    // hand-off's own condition: a send that asks for work (a reply, the default down a team, or hands_on).
     const { oneIdOn } = await import('../../core/org/thread-one-id.js')
     const { handQuotedOn } = await import('../../core/org/thread-hand-quote.js')
     const { NO_LINE, sameIdLineBeforeSend, withSameIdLine } = await import('../../core/org/thread-handoff.js')
-    const named = str(b.to) && !b.in_reply_to && (str(b.thread) || (b.expect_reply !== false && str(b.text) && await handQuotedOn())) && await oneIdOn()
+    const named = str(b.to) && !b.in_reply_to && (str(b.thread) || ((b.expect_reply !== false || str(b.hands_on)) && str(b.text) && await handQuotedOn())) && await oneIdOn()
       ? await (await import('../../core/sessions/session-send-core.js')).resolveSendTarget(str(b.to)!).catch(() => null) : null
     const sameId = named ? await sameIdLineBeforeSend({ callerSid: trust.callerSid, target: named.taskId ?? named.session.taskId, threadId: str(b.thread), text: str(b.text) }) : NO_LINE
     try {
