@@ -103,6 +103,30 @@ export function readJournal(filePath: string, from = 0, options: JournalReadOpti
   }
 }
 
+/**
+ * Append whole records to a journal another writer may have left torn: its last line cut before its
+ * newline (a worker killed mid-write). A torn tail gets its newline first, so the first record
+ * appended here is a line of its own that every reader parses; the torn half becomes one complete
+ * line no reader can parse, skipped as corrupt as every reader skips one (a record cut only before
+ * its newline becomes readable, as its writer meant it). Without it the first record was glued to
+ * the torn bytes and lost to every reader of the file.
+ */
+export function appendJournalLines(filePath: string, lines: readonly string[]): void {
+  if (lines.length === 0) return
+  const fd = fs.openSync(filePath, 'a+', 0o600)
+  try {
+    const size = fs.fstatSync(fd).size
+    let torn = false
+    if (size > 0) {
+      const last = Buffer.alloc(1)
+      torn = fs.readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a
+    }
+    fs.writeSync(fd, (torn ? '\n' : '') + lines.join('\n') + '\n')
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
 // ── The one journal walker ──
 //
 // Every whole-journal walk goes through here (tests/providers/jsonl-walk-ratchet.test.ts): the file

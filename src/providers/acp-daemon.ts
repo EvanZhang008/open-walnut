@@ -30,7 +30,7 @@ import path from 'node:path'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import readline from 'node:readline'
 import { mergeAcpSpawnEnv, type AcpMcpServer } from './acp-worker/protocol.js'
-import { ACP_FRAME_LINE_PREFIX, journalOpenState, journalOpenStateSync, type JournalOpenState } from './acp-worker/journal.js'
+import { ACP_FRAME_LINE_PREFIX, appendJournalLines, journalOpenState, journalOpenStateSync, type JournalOpenState } from './acp-worker/journal.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { probeCodexModels } from './codex-model-probe.js'
 import { findThreadToRestore } from './acp-thread-restore.js'
@@ -1288,7 +1288,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       }))
     }
     try {
-      fs.appendFileSync(journalPath, appends.join('\n') + '\n')
+      appendJournalLines(journalPath, appends)
       log('info', 'acp: journal repaired', {
         journalPath,
         reason,
@@ -1599,11 +1599,11 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     event: Record<string, unknown>,
   ): void {
     repairJournalMode(journalPath)
-    fs.appendFileSync(journalPath, JSON.stringify({
+    appendJournalLines(journalPath, [JSON.stringify({
       kind: 'meta',
       ts: Date.now(),
       event,
-    }) + '\n')
+    })])
   }
 
   const hostProbe = createHostEngineProbe({ artifactDir: deps.artifactDir, artifactNames: deps.artifactNames, env: use.env, execFile: use.execFile })

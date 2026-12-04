@@ -92,6 +92,8 @@ describe('JSONL journal walks go through the one walker', () => {
   it('the daemon walks ACP journals only through the walker', () => {
     const daemon = fs.readFileSync(path.join(ROOT, 'src/providers/acp-daemon.ts'), 'utf8')
     expect(daemon).not.toMatch(/forEachCompleteJournalLine|StringDecoder/)
+    // Appends go through appendJournalLines, which ends a torn tail first.
+    expect(daemon).not.toMatch(/appendFileSync\(/)
     expect(daemon).toMatch(/journalOpenState\(/)
   })
 })

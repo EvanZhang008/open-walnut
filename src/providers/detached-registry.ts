@@ -194,7 +194,11 @@ for f in "$dir"/*.run; do
     case $line in
       '{"at":"'*) rest=\${line#'{"at":"'}; rest=\${rest#*'"'}; line="{\\"at\\":\\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\\"$rest" ;;
     esac
-    [ -n "$line_file" ] && [ -n "$line" ] && printf '%s\\n' "$line" >> "$line_file"
+    # A line file its writer left torn (killed mid-write) gets its newline first, so the line is one of its own.
+    if [ -n "$line_file" ] && [ -n "$line" ]; then
+      [ -s "$line_file" ] && [ -n "$(PATH=/bin:/usr/bin tail -c 1 "$line_file")" ] && printf '\\n' >> "$line_file"
+      printf '%s\\n' "$line" >> "$line_file"
+    fi
     echo "stopped $kind $id $pid"
   else
     echo "gone $kind $id"

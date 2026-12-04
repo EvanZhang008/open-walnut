@@ -8,13 +8,15 @@
  * same open state, same repaired tail" is checked against them, not against a description.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { createAcpDaemon } from '../../src/providers/acp-daemon.js'
+import { STOP_SCRIPT, processStart, registerRun } from '../../src/providers/detached-registry.js'
 import {
-  META_ONLY, journalOpenState, journalOpenStateSync, readJournal, walkJournal, walkJournalSync,
+  META_ONLY, appendJournalLines, journalOpenState, journalOpenStateSync, readJournal, walkJournal, walkJournalSync,
 } from '../../src/providers/acp-worker/journal.js'
 
 let tmpDir = ''
@@ -28,7 +30,9 @@ beforeEach(() => {
   fs.mkdirSync(streamsDir, { recursive: true, mode: 0o700 })
   fs.mkdirSync(daemonDir, { recursive: true, mode: 0o700 })
 })
+const children: ChildProcess[] = []
 afterEach(() => {
+  for (const child of children.splice(0)) if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   vi.restoreAllMocks()
   fs.rmSync(tmpDir, { recursive: true, force: true })
 })
@@ -180,7 +184,7 @@ function bigJournal(file: string): { metaLines: number } {
 }
 
 describe('the daemon startup repair walks journals cheaply', () => {
-  it('parses only the lifecycle lines, never reads a journal with a sync call, and yields to the event loop', async () => {
+  it('parses only the lifecycle lines, never walks a journal with a sync call, and yields to the event loop', async () => {
     const file = path.join(streamsDir, 'sid-big.acp.jsonl')
     const { metaLines } = bigJournal(file)
     const acp = daemon()
@@ -197,7 +201,8 @@ describe('the daemon startup repair walks journals cheaply', () => {
 
     // The pid file read is the small constant; frame lines never reach JSON.parse.
     expect(parse.mock.calls.length).toBeLessThanOrEqual(metaLines + 5)
-    expect(readSync).not.toHaveBeenCalled()
+    // Only the repair's one-byte look at the tail (appendJournalLines) reads with a sync call.
+    expect(readSync.mock.calls.map((c) => c[3])).toEqual([1])
     expect(readFileSync.mock.calls.filter(([p]) => String(p).endsWith('.acp.jsonl'))).toEqual([])
     // About 22 chunks of 256 KB: the loop ran between them, the walk never held it for the whole file.
     expect(ticks).toBeGreaterThanOrEqual(5)
@@ -207,28 +212,69 @@ describe('the daemon startup repair walks journals cheaply', () => {
     expect(last).toMatchObject({ kind: 'meta', event: { type: 'turn-interrupted', reason: 'daemon-restart', commandId: 'big-open-turn' } })
   })
 
-  it('a torn last line is repaired exactly as before: the closing facts appended as they were', async () => {
+  it('a torn last line gets its newline before the repair, so every reader sees the closing facts', async () => {
     const file = path.join(streamsDir, 'sid-torn.acp.jsonl')
+    const torn = '{"kind":"meta","ts":4,"event":{"type":"turn-en' // half a record, no newline
     const original = [
       meta(1, { type: 'turn-started', commandId: 'torn-turn' }),
       meta(2, { type: 'permission-requested', providerRequestId: 'perm-torn' }),
       frame(3, 70_000), // longer than a chunk of the old walk
       '',
-    ].join('\n') + '{"kind":"meta","ts":4,"event":{"type":"turn-en' // half a record, no newline
+    ].join('\n') + torn
     fs.writeFileSync(file, original)
-    const old = refOpenState(file)
-    expect(old.activeCommandId).toBe('torn-turn')
+    expect(refOpenState(file).activeCommandId).toBe('torn-turn')
 
     vi.spyOn(Date, 'now').mockReturnValue(1_234)
     await daemon().startupRepair()
 
-    // What the old repair appended for this open state, byte for byte (after the torn bytes, as before).
-    const appended = [
+    // The same closing facts as before, now after a newline that ends the torn half.
+    const closing = [
       JSON.stringify({ kind: 'meta', ts: 1_234, event: { type: 'permission-auto-cancelled', providerRequestId: 'perm-torn' } }),
       JSON.stringify({ kind: 'meta', ts: 1_234, event: { type: 'turn-interrupted', reason: 'daemon-restart', commandId: 'torn-turn' } }),
-    ].join('\n') + '\n'
-    expect(fs.readFileSync(file, 'utf8')).toBe(original + appended)
+    ]
+    expect(fs.readFileSync(file, 'utf8')).toBe(original + '\n' + closing.join('\n') + '\n')
+    // Readers that parse the file: the torn half is a corrupt line of its own (skipped), and both
+    // closing facts are records. The old repair glued the first one to the torn bytes: lost.
+    const records = readJournal(file).records.map((r) => r.record)
+    expect(records.map((r) => (r as { event?: { type?: string } }).event?.type).slice(-2)).toEqual(['permission-auto-cancelled', 'turn-interrupted'])
+    expect(refReadJournal(file).records).toHaveLength(5)
+    expect(journalOpenStateSync(file)).toEqual({ activeCommandId: null, controlCommandId: null, openPermissions: new Set() })
   })
+
+  it('appendJournalLines writes a newline first only after a torn tail', () => {
+    const file = path.join(tmpDir, 'append.jsonl')
+    appendJournalLines(file, ['{"a":1}'])
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"a":1}\n') // a new file: no leading newline
+    appendJournalLines(file, ['{"b":2}', '{"c":3}'])
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"a":1}\n{"b":2}\n{"c":3}\n') // a whole tail: unchanged
+    fs.appendFileSync(file, '{"d":')
+    appendJournalLines(file, ['{"e":5}'])
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"a":1}\n{"b":2}\n{"c":3}\n{"d":\n{"e":5}\n')
+    expect(readJournal(file).records.map((r) => r.record)).toEqual([{ a: 1 }, { b: 2 }, { c: 3 }, { e: 5 }])
+    appendJournalLines(file, [])
+    expect(fs.readFileSync(file, 'utf8').endsWith('{"e":5}\n')).toBe(true)
+  })
+
+  it("the launcher's stop script also ends a torn line file before its line", async () => {
+    const regDir = path.join(tmpDir, 'detached')
+    const lineFiles = { torn: path.join(tmpDir, 'torn.acp.jsonl'), whole: path.join(tmpDir, 'whole.acp.jsonl') }
+    fs.writeFileSync(lineFiles.torn, meta(1, { type: 'turn-started', commandId: 's1' }) + '\n{"kind":"acp","ts":2,"fr')
+    fs.writeFileSync(lineFiles.whole, meta(1, { type: 'turn-started', commandId: 's2' }) + '\n')
+    const line = (id: string) => meta(9, { type: 'turn-interrupted', reason: 'rollback', commandId: id })
+    for (const [id, lineFile, commandId] of [['sid-torn', lineFiles.torn, 's1'], ['sid-whole', lineFiles.whole, 's2']] as const) {
+      const child = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' })
+      children.push(child)
+      await registerRun(regDir, { kind: 'acp', id, pid: child.pid!, pgid: child.pid!, lstart: (await processStart(child.pid!))!, lineFile, line: line(commandId) })
+    }
+    const script = path.join(tmpDir, 'stop-detached.sh')
+    fs.writeFileSync(script, STOP_SCRIPT, { mode: 0o700 })
+    const r = spawnSync('/bin/sh', [script, regDir], { encoding: 'utf8', timeout: 20_000 })
+    expect(r.stdout).toContain('stopped acp sid-torn')
+    expect(r.stdout).toContain('stopped acp sid-whole')
+    expect(fs.readFileSync(lineFiles.torn, 'utf8')).toBe(meta(1, { type: 'turn-started', commandId: 's1' }) + '\n{"kind":"acp","ts":2,"fr\n' + line('s1') + '\n')
+    expect(fs.readFileSync(lineFiles.whole, 'utf8')).toBe(meta(1, { type: 'turn-started', commandId: 's2' }) + '\n' + line('s2') + '\n')
+    expect(journalOpenStateSync(lineFiles.torn).activeCommandId).toBeNull()
+  }, 30_000)
 
   it('an op for a session waits for its journal repair (no caller sees it half repaired)', async () => {
     const file = path.join(streamsDir, 'sid-gated.acp.jsonl')
