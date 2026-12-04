@@ -13,8 +13,9 @@
  * answers him itself and quotes him to a helper keeps its answer, and words sent to two tasks list both.
  *
  * "His words": a message on an open thread of the caller's that still waits for its answer
- * (thread-handoff.ts awaitingMessages, the reading the unnamed guess uses), that a person wrote
- * (personsReply: never an agent's reply on a card) and that is no letter's answer. It counts only
+ * (thread-handoff.ts awaitingMessages, the reading the unnamed guess uses, which leaves out a
+ * letter's answer) and that he wrote himself (thread-answer-facts.ts hisOwnMessage: never an
+ * agent's reply on a card, never a session's filing of his words). It counts only
  * where the handed text quotes it (standsQuoted): the whole message, at least QUOTE_MIN_WIDTH wide,
  * with a quote mark at both ends or on its own line or lines, never inside a fenced code block. A
  * thread that already lists the target is no hand-off to it.
@@ -23,7 +24,7 @@
  */
 import { experimentCache } from '../experimental-cache.js';
 import { widthUnits } from '../../lib/thread-latest.js';
-import { isInterim, personsReply } from './thread-answer-facts.js';
+import { hisOwnMessage, isInterim } from './thread-answer-facts.js';
 import { awaitingMessages } from './thread-handoff.js';
 import type { HandQuoteMark, OrgThread, ThreadMessage } from './threads-model.js';
 
@@ -137,14 +138,10 @@ function standsQuoted(hay: readonly QuoteToken[], needle: readonly QuoteToken[])
   return false;
 }
 
-/** A message a person wrote on the thread himself: no agent's reply on a card, no letter's answer. Pure. */
-export function hisOwnWords(m: Pick<ThreadMessage, 'via' | 'letter' | 'delivery'>): boolean {
-  return personsReply(m) && m.via !== 'letter' && !m.letter;
-}
-
 /** The message `m` of his stands quoted in `hay` (the handed text's quoteTokens). Pure. */
-export function quotesMessage(hay: readonly QuoteToken[], m: Pick<ThreadMessage, 'text' | 'via' | 'letter' | 'delivery'>): boolean {
-  if (!hisOwnWords(m)) return false;
+export function quotesMessage(hay: readonly QuoteToken[], m: Pick<ThreadMessage, 'text' | 'via' | 'delivery'>): boolean {
+  // His own words only (one reading with thread-report-ask.ts); a letter's answer never waits here (awaitingMessages).
+  if (!hisOwnMessage(m)) return false;
   const needle = needleOf(m.text);
   const words = needle.filter((x): x is { k: 'w'; t: string } => x.k === 'w').map((x) => x.t).join(' ');
   return widthUnits(words) >= QUOTE_MIN_WIDTH && standsQuoted(hay, needle);

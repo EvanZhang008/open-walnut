@@ -212,6 +212,8 @@ describe('work handed on with no thread named still puts the task on his card (t
     // The decision is one pure function; the readers of the quote rule are the hand-off's.
     expect(callersOf('quoteSettleDecision').sort()).toEqual(['src/core/org/thread-hand-quote-settle.ts', 'src/core/org/thread-hand-quote.ts'])
     expect(callersOf('quotedMatches').sort()).toEqual(['src/core/org/thread-hand-quote.ts', 'src/core/org/thread-handoff.ts'])
+    // "His own words" is one reading: the quote rule and the decisions' "when he last wrote" ask the same predicate.
+    expect(callersOf('hisOwnMessage').sort()).toEqual(['src/core/org/thread-answer-facts.ts', 'src/core/org/thread-hand-quote.ts', 'src/core/org/thread-report-ask.ts'])
   })
 
   it('the guess runs only when no thread was named, lists the task on one thread, and never moves one or lists a node', () => {

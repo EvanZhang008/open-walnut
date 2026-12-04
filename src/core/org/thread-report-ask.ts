@@ -58,6 +58,7 @@ import { log } from '../../logging/index.js';
 import { oneCardNow } from './one-card.js';
 import { replyTagNow, replyTagOn } from './reply-card-switch.js';
 import { threadAskText } from './thread-task-ask.js';
+import { hisOwnMessage } from './thread-answer-facts.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import type { ThreadDecision } from './thread-held-decision.js';
 
@@ -199,7 +200,7 @@ export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | 
     let heAt: string | undefined;
     // His own words only: never an agent's reply on his behalf, nor one that never went.
     for (const m of t.messages) {
-      if (m.delivery?.state === 'dropped' || (m.delivery?.by && m.delivery.by !== 'human') || m.via === 'import') continue;
+      if (!hisOwnMessage(m)) continue;
       if (!heAt || m.at > heAt) heAt = m.at;
     }
     out.push({ thread: t.id, ask, ...(id ? { id } : {}), open, ...(heAt ? { heAt } : {}) });

@@ -79,6 +79,13 @@ describe('nothing is taken unless they are his words, whole, still waiting', () 
     expect(taken(byAgent, QUOTE)).toEqual([])
   })
 
+  it('a session\'s filing of his words (via import, no author kept) is not his own words', () => {
+    const a = fileMessage(emptyThreads(NODE), { text: 'Summary for him: replace the shed roof tiles', via: 'import', at: at(3) })
+    expect(taken(a.file, 'He wrote: "Summary for him: replace the shed roof tiles". Please do it.')).toEqual([])
+    const b = fileMessage(emptyThreads(NODE), { text: 'Summary for him: replace the shed roof tiles', via: 'chat', at: at(3) })
+    expect(taken(b.file, 'He wrote: "Summary for him: replace the shed roof tiles". Please do it.')).toEqual([b.thread.id])
+  })
+
   it('a letter\'s answer is not a message the work is handed for', () => {
     const a = base()
     const letter = patched(a.file, a.thread.id, { messages: a.thread.messages.map((m) => ({ ...m, via: 'letter', letter: 'lt-0123456789' })) })

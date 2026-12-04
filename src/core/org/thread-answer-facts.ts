@@ -110,6 +110,17 @@ export function personsReply(m: { delivery?: { by?: string } }): boolean {
 }
 
 /**
+ * His own words on a thread: a message he wrote himself (personsReply), never one a session filed
+ * as his (`via: 'import'`, which keeps no author) nor a reply of his that never went. The one
+ * reading of "his own words only": the decisions a task's threads carry read when he last wrote by
+ * it (thread-report-ask.ts threadDecisionsOf), and a quoted hand-off reads only these
+ * (thread-hand-quote.ts). Pure.
+ */
+export function hisOwnMessage(m: { via?: string; delivery?: { by?: string; state?: string } }): boolean {
+  return personsReply(m) && m.delivery?.state !== 'dropped' && m.via !== 'import';
+}
+
+/**
  * An exchange (thread-view.ts exchangesOf: his messages and the answer that covers them) holds a
  * reply for him he has not read: an answer for him (answerForHim) under words he typed, not known
  * (his Acknowledge of it, a later message of his after he could read it, his Acknowledge of the
