@@ -195,7 +195,9 @@ describe('every write that can put a session\'s summary in his sight is read', (
     const st = src('core/sessions/status-threads.ts')
     const body = st.slice(st.indexOf('export async function applyThreadLines('), st.indexOf('\n}\n', st.indexOf('export async function applyThreadLines(')))
     expect(body).toMatch(/const changed = await writeOwnThreads\(taskId, \(cur\) => \{\s*before = cur;/)
-    expect(body).toMatch(/readLinesLater\(\{ taskId, \.\.\.\(sid \? \{ sessionId: sid \} : \{\}\), before, changed, door: from \? 'card_line' : 'status_line' \}\)/)
+    // Of what it changed, what its own lines wrote or opened (2026-12-04: a close the card refused, back in sight on old words, was read).
+    expect(body).toMatch(/planned = p\.writes;/)
+    expect(body).toMatch(/readLinesLater\(\{ taskId, \.\.\.\(sid \? \{ sessionId: sid \} : \{\}\), before, changed: full\.linesToRead\(changed, planned, had\), door: from \? 'card_line' : 'status_line' \}\)/)
     // Both doors write through it: a reply's card lines and the status question's answer.
     const callers = all.filter(({ f, s }) => f !== 'core/sessions/status-threads.ts' && calls(s, /\bapplyThreadLines\(/g).length).map((a) => a.f).sort()
     expect(callers).toEqual(['core/org/reply-card.ts', 'core/sessions/status-question.ts'])
@@ -228,7 +230,8 @@ describe('every write that can put a session\'s summary in his sight is read', (
     const full = src('core/org/card-full.ts')
     expect(full).toMatch(/if \(!\(await cardFullOn\(\)\)\) return \{ note: null, verdict: 'off' \}/)
     // The card before the write goes with it: only a note of words it held is read apart (splitEarlier).
-    expect(full).toMatch(/judgeCardWhole\(answeredFace\(after, input\.before \?\? null, await relatedTitles\(taskId, after\)\), taskId, now, \{ rules: FULL_ANSWERED_RULES/)
+    expect(full).toMatch(/const face = answeredFace\(after, input\.before \?\? null, await relatedTitles\(taskId, after\)\);/)
+    expect(full).toMatch(/judgeCardWhole\(face, taskId, now, \{ rules: FULL_ANSWERED_RULES/)
     expect(full).toMatch(/const card = cardView\(t, undefined, reply \? \{ reply: true \} : undefined\)/)
     // A card that asks him: its doors read it by the stricter rules while the switch is on.
     expect(src('core/org/card-whole.ts')).toMatch(/askReadNow\(\)[\s\S]{0,200}judgeCardWhole\(face, taskId, now, \{ handIn: key, \.\.\.\(full \?\? \{\}\) \}\)/)

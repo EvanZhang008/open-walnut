@@ -27,12 +27,14 @@ const TASK = 'bakery-task'
 const BY = `task:${TASK}`
 
 let calls = 0
+const GAPS = ['for which baker', 'by which courier', 'from which oven', 'on which tray']
 let fullOn = true
 beforeEach(async () => {
   fullOn = true
   setExperimentConfigReader(async () => ({ experimental: { threads_card_full: fullOn, threads_card_whole: true } }))
   calls = 0
-  setAuditReadOverride('whole', async () => { calls++; return `Cannot place: which ones\nMISSING: which orders, read ${calls}` })
+  // Each read names another gap (card-full-told.ts sameGap: the same gap in other words is told once).
+  setAuditReadOverride('whole', async () => { calls++; return `Cannot place: which ones\nMISSING: which orders, ${GAPS[calls % GAPS.length]}` })
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 })
 afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts(); clearCardFull() })

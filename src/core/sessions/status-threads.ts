@@ -43,7 +43,7 @@ import { CARD_KEEPS_LINE, cardPart } from './status-thread-card.js';
 import { ASKED_MARK, CARD_ASKS_MARK, askedRule, noteLineAsks, REFUSED_RULE, refusedMark } from './status-thread-asked.js';
 import { inStateOrder, OVERDUE_WORDS, REMIND_LIST_MAX, reminderItem, reminderPart, type ReminderMark } from './status-thread-remind.js';
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
-import type { OwnWriteRefused } from '../org/threads-store.js';
+import type { OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
 import type { TurnBound } from '../org/reply-card-op.js';
 import { lineWordsCurrentNow, planThreadWrites, unwrittenOf, withStoreRefusals, type LineOutcome, type StatusThreadLine, type StatusThreadNew, type ThreadLineState, type ThreadMark, type ThreadMarks } from './status-thread-line.js';
 // The question's read side lives in status-thread-question.ts; its names stay importable from here.
@@ -417,8 +417,12 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     // The writes the store did not make (threads-store.ts writeOwnThreads): their lines say so.
     const stored: { refused: OwnWriteRefused[] } = { refused: [] };
     let before: ThreadsFile | null = null;
+    // What the lines themselves wrote, and the threads there were: the card read reads only those (org/card-full.ts linesToRead).
+    let planned: OwnThreadWrite[] = [];
+    let had = new Set<string>();
     const changed = await writeOwnThreads(taskId, (cur) => {
       before = cur;
+      had = new Set(cur.threads.map((t) => t.id));
       const said = steps.after(lines, marks);
       // Each line and mark as it names a thread now: a merge since the answer's list put its thread under another.
       const now = <T extends { id: string }>(of: readonly T[]) => linesNow(cur, of, (l) => l.id, (l, id) => ({ ...l, id })).lines;
@@ -429,12 +433,14 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       restated = p.restated;
       written = p.writes.map((w) => w.id);
       outcomes = p.outcomes;
+      planned = p.writes;
       return p;
     }, by, ask !== undefined ? { ask, ...(report.ask_thread ? { named: report.ask_thread } : {}), ...(scope ? { scope } : {}) } : undefined, steps.pre, unseen, stored);
     outcomes = withStoreRefusals(outcomes, stored.refused);
     const did = steps.done();
     // threads_card_full: an answered card these lines put in his sight is read alone, after the turn; what it leaves unsaid rides to the session (org/card-full.ts).
-    (await import('../org/card-full.js')).readLinesLater({ taskId, ...(sid ? { sessionId: sid } : {}), before, changed, door: from ? 'card_line' : 'status_line' });
+    const full = await import('../org/card-full.js');
+    full.readLinesLater({ taskId, ...(sid ? { sessionId: sid } : {}), before, changed: full.linesToRead(changed, planned, had), door: from ? 'card_line' : 'status_line' });
     if (did.opened.length) log.session.info('status question: joined messages split into threads of their own', { taskId, opened: did.opened });
     if (did.merged.length || did.held.length) log.session.info('status question: repeated titles held or merged', { taskId, merged: did.merged, held: did.held });
     // An answer with no thread line still places the task's ask on a thread: said as that, so the
