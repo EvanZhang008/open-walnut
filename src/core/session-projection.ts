@@ -234,6 +234,8 @@ export function projectSession(
   task: Task | undefined,
   folderLabels?: FolderLabels,
   hostLabels?: ReadonlyMap<string, string>,
+  /** The leading machine's own host rows (hosts/this-machine-row.ts ownRowsNow): a session on one is on this machine, so it reads as a local one. */
+  ownRows?: ReadonlySet<string>,
 ): ProjectedSession {
   const description = (s.description || '').trim()
   // Folder membership lives on the TASK (local-only, never synced), so a session
@@ -249,8 +251,8 @@ export function projectSession(
     ...(s.project || task?.project ? { project: s.project || task?.project } : {}),
     ...(groupId ? { group_id: groupId } : {}),
     ...(groupLabel ? { group_label: groupLabel } : {}),
-    host: s.host ?? '',
-    ...(s.host && hostLabels?.get(s.host) ? { host_label: hostLabels.get(s.host) } : {}),
+    host: s.host && !ownRows?.has(s.host) ? s.host : '',
+    ...(s.host && !ownRows?.has(s.host) && hostLabels?.get(s.host) ? { host_label: hostLabels.get(s.host) } : {}),
     process_status: s.process_status,
     ...(s.stopRequest ? { stopRequest: s.stopRequest } : {}),
     ...(s.judge === 'host' ? { judge: 'host' as const } : {}),
@@ -275,6 +277,13 @@ export function projectSession(
       ? { description: description.length > DESCRIPTION_MAX ? description.slice(0, cutEnd(description, DESCRIPTION_MAX)) + '…' : description }
       : {}),
   }
+}
+
+/** The leading machine's own host rows by this server's config, none when it cannot be read (a row then keeps its name). */
+export async function ownRowsOfConfig(): Promise<ReadonlySet<string>> {
+  try {
+    return new Set((await import('./hosts/this-machine-row.js')).ownRowsOf(await (await import('./config-manager.js')).getConfig()))
+  } catch { return new Set() }
 }
 
 /**
@@ -329,9 +338,9 @@ export async function buildSessionProjection(from: {
   // listFolderLabels is a one-table SELECT, deliberately not listGroups(): this
   // runs inline on routes the phone polls and a second whole-store read to learn
   // a handful of folder names would be the most expensive field on the row.
-  const [allSessions, allTasks, folderLabels, hostLabels] = await Promise.all([
+  const [allSessions, allTasks, folderLabels, hostLabels, ownRows] = await Promise.all([
     // The stores' own rows, read only: projectSession builds new rows from them.
-    from.sessions ?? sessionStoreView(), taskStoreSnapshot(), listFolderLabels(), from.hostLabels ?? configuredHostLabels(),
+    from.sessions ?? sessionStoreView(), taskStoreSnapshot(), listFolderLabels(), from.hostLabels ?? configuredHostLabels(), ownRowsOfConfig(),
   ])
   const taskById = new Map(allTasks.map((t) => [t.id, t]))
   const cutoff = Date.now() - STOPPED_RETENTION_DAYS * 24 * 60 * 60 * 1000
@@ -359,7 +368,7 @@ export async function buildSessionProjection(from: {
   // projectSession stamps `pinned` from the owning task, so the rows carry
   // everything the priority order below needs — no second task lookup, and the
   // priority can never disagree with the stamped flag.
-  const rows = eligible.map((s) => projectSession(s, s.taskId ? taskById.get(s.taskId) : undefined, folderLabels, hostLabels))
+  const rows = eligible.map((s) => projectSession(s, s.taskId ? taskById.get(s.taskId) : undefined, folderLabels, hostLabels, ownRows))
   const exportedAt = () => new Date().toISOString()
 
   // FAST PATH — prove no budget can bite, then skip the ordered fill entirely.

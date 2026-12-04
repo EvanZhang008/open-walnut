@@ -127,7 +127,8 @@ async function projectSessionRow(sessionId: string): Promise<Record<string, unkn
   const hostLabels = record.host
     ? await (await import('../../core/session-projection.js')).configuredHostLabels()
     : undefined
-  return projectSession(record, task, labels, hostLabels) as unknown as Record<string, unknown>
+  const ownRows = record.host ? await (await import('../../core/session-projection.js')).ownRowsOfConfig() : undefined
+  return projectSession(record, task, labels, hostLabels, ownRows) as unknown as Record<string, unknown>
 }
 
 /** Push one slim event to all local SSE subscribers.
