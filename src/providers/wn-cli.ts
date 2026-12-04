@@ -1128,8 +1128,10 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       resp = await requestRidingRestart(socketPath, lineFor())
     }
     // Its answer lost: what it did, or, when nothing of it can apply twice, the same call again under
-    // its id within what is left of this call's wait (lost-call-follow.ts, the one rule).
-    if (!resp.ok && resp.error.code === 'hub_timeout' && parsed.kind === 'tools.call') {
+    // its id within what is left of this call's wait (lost-call-follow.ts, the one rule). Never inside
+    // a trigger check, as in-process (restart-ride.ts): a check must come back fast.
+    const inCheck = !!(process.env.WALNUT_CHECK_TOKEN ?? '').trim()
+    if (!resp.ok && resp.error.code === 'hub_timeout' && parsed.kind === 'tools.call' && !inCheck) {
       // A read is known only by the lost answer's `readOnly`: this CLI carries no op catalog (its bundle
       // stays small), so a server too old to say it leaves a read to op_result's rule, as a write.
       const readOnly = resp.error.readOnly === true

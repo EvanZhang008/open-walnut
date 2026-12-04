@@ -48,7 +48,7 @@ let dir = ''
 const savedEnv: Record<string, string | undefined> = {}
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ocid-'))
-  for (const k of ['WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID', 'OPEN_WALNUT_API_URL']) savedEnv[k] = process.env[k]
+  for (const k of ['WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID', 'OPEN_WALNUT_API_URL', 'WALNUT_CHECK_TOKEN']) savedEnv[k] = process.env[k]
 })
 afterEach(() => {
   for (const [k, v] of Object.entries(savedEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
@@ -116,6 +116,22 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     expect(followMs).toBeLessThanOrEqual(LOST_FOLLOW_MS)
     // Still one JSON document on stderr.
     expect(JSON.parse(r.err)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+  })
+
+  it('a lost read the server names read-only goes again once under its id, except inside a trigger check', async () => {
+    const LOST_READ = { ok: false, error: { ...HUB_TIMEOUT.error, readOnly: true } }
+    for (const check of [false, true]) {
+      const gw = await gateway(dir, (_req, n) => (n === 1 ? LOST_READ : { ok: true, result: { id: 't1' } }))
+      process.env.WALNUT_AGENT_SOCKET = gw.sock
+      process.env.WALNUT_SESSION_ID = 'probe-sid'
+      if (check) process.env.WALNUT_CHECK_TOKEN = 'chk-token'
+      else delete process.env.WALNUT_CHECK_TOKEN
+      const r = await run(['tools', 'call', 'task_get', JSON.stringify({ id: 't1' })])
+      gw.close()
+      expect(r.code, `check=${check}`).toBe(check ? 5 : 0)
+      expect(gw.requests.map((q) => q.args.name), `check=${check}`).toEqual(check ? ['task_get'] : ['task_get', 'task_get'])
+      expect(new Set(gw.requests.map((q) => q.args.callId)).size).toBe(1)
+    }
   })
 
   it('a re-run with "_call_id" sends that id and takes the key out of the op\'s arguments', async () => {
