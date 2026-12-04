@@ -26,11 +26,20 @@ export const HOST_DOWN_METRIC = 'host.down'
 export const HOST_DOWN_ALARM = 'host.down'
 const TICK_MS = 60_000
 
-/** Is this host down for a reason Walnut, not the person, has to clear? */
-export function walnutHostDown(s: Pick<HostStatus, 'connected' | 'phase' | 'kind' | 'lastKind' | 'discovered' | 'host'>): boolean {
+type DownFields = Pick<HostStatus, 'connected' | 'phase' | 'kind' | 'lastKind' | 'discovered' | 'host'>
+
+/**
+ * Is this host down for a reason Walnut, not the person, has to clear? `prev` is its status at
+ * the last count when that count found it down: a dial that is still running (any phase but
+ * connected or off) keeps it down, with that count's kind when the dial carries none. 2026-12-04:
+ * home-pc, off its network for a day, was dialled every 3 minutes, each dial 30 s in `tunnel`;
+ * a count that fell inside one read 0, and the alarm cleared while the PC was still away.
+ */
+export function walnutHostDown(s: DownFields, prev?: DownFields | null): boolean {
   if (s.connected || s.discovered) return false
-  if (s.phase !== 'failed' && s.phase !== 'reconnecting') return false
-  const kind = s.kind ?? s.lastKind
+  const redialing = !!prev && s.phase !== 'off' && s.phase !== 'connected'
+  if (s.phase !== 'failed' && s.phase !== 'reconnecting' && !redialing) return false
+  const kind = s.kind ?? s.lastKind ?? (redialing ? prev?.kind ?? prev?.lastKind : undefined)
   return !hostProblemNeedsYou({ ...(kind ? { kind } : {}), hosts: [s.host] }, new Set())
 }
 
@@ -103,9 +112,15 @@ export async function reportHostDownGauges(): Promise<string[]> {
     // a host away says nothing new about it.
     if (state.connected) noteDaemonUpdateWait(key, state.daemonUpdateWait ?? null)
     // The machine's facts are read only for a host already down (a file read, rare).
-    const isDown = walnutHostDown(status) && !mayBeAsleep(status, await readMachine(key))
+    const prev = latest.get(key)
+    // A dial still running says nothing new about why: its phase is current, the last down count's
+    // failure stays the evidence (and the kind mayBeAsleep sorts by).
+    const seen: HostStatus = prev && !(status.kind ?? status.lastKind)
+      ? { ...status, kind: prev.kind ?? prev.lastKind, error: prev.error ?? prev.lastError, hint: prev.hint ?? prev.lastHint }
+      : status
+    const isDown = walnutHostDown(status, prev) && !mayBeAsleep(seen, await readMachine(key))
     reportGauge(`${HOST_DOWN_METRIC}{host=${key}}`, isDown ? 1 : 0)
-    if (isDown) { next.set(key, status); down.push(key) }
+    if (isDown) { next.set(key, seen); down.push(key) }
   }
   // A host removed from the config: its update wait's item recovers and its clocks go.
   forgetDaemonUpdateWaits(listed)

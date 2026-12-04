@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const { raised, recovered, conn, hosts } = vi.hoisted(() => ({
   raised: [] as Array<Record<string, unknown>>,
   recovered: [] as string[][],
-  conn: { wait: null as Record<string, unknown> | null, connected: true },
+  conn: { wait: null as Record<string, unknown> | null, connected: true, phase: null as string | null, error: null as string | null },
   hosts: { list: { devbox: { hostname: 'devbox.example.test', label: 'Dev box' } } as Record<string, unknown> },
 }))
 vi.mock('../../../src/core/notifications/store.js', () => ({
@@ -18,10 +18,10 @@ vi.mock('../../../src/core/notifications/store.js', () => ({
 vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => false }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: hosts.list }) }))
 vi.mock('../../../src/providers/daemon-connection.js', () => ({
-  getDaemonConnectState: (host: string) => ({ host, connected: conn.connected, phase: conn.connected ? 'connected' : 'reconnecting', phaseElapsedMs: 0, connectElapsedMs: 0, ...(conn.wait ? { daemonUpdateWait: conn.wait } : {}) }),
+  getDaemonConnectState: (host: string) => ({ host, connected: conn.connected, phase: conn.phase ?? (conn.connected ? 'connected' : 'reconnecting'), phaseElapsedMs: 0, connectElapsedMs: 0, ...(conn.error ? { error: conn.error } : {}), ...(conn.wait ? { daemonUpdateWait: conn.wait } : {}) }),
 }))
 
-import { reportHostDownGauges } from '../../../src/core/hosts/host-down-gauge.js'
+import { hostDownEvidence, reportHostDownGauges, stopHostDownWatch } from '../../../src/core/hosts/host-down-gauge.js'
 import { _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitKey } from '../../../src/core/hosts/daemon-update-wait-health.js'
 import { LONG_POSTPONE_MS, endUpdateWait } from '../../../src/providers/daemon-update-wait.js'
 
@@ -32,6 +32,9 @@ beforeEach(() => {
   recovered.length = 0
   conn.wait = null
   conn.connected = true
+  conn.phase = null
+  conn.error = null
+  stopHostDownWatch()
   hosts.list = { devbox: { hostname: 'devbox.example.test', label: 'Dev box' } }
   _resetDaemonUpdateWaitHealthForTesting()
 })
@@ -77,5 +80,30 @@ describe('the host sweep and an update that waits', () => {
     hosts.list = {}
     await reportHostDownGauges()
     await vi.waitFor(() => expect(recovered).toEqual([[daemonUpdateWaitKey('devbox')]]), { timeout: 10_000 })
+  })
+})
+
+describe('the host sweep and a host that stays down', () => {
+  it('a dial that runs after a failure keeps the host down, with the failure as its evidence, until it connects', async () => {
+    // 2026-12-04: home-pc away for a day, re-dialled every 3 minutes, 30 s in `tunnel` each time:
+    // a sweep inside a dial read 0 and the alarm cleared while the PC was still away.
+    conn.connected = false
+    conn.phase = 'failed'
+    conn.error = 'connect ETIMEDOUT 10.0.0.9:22'
+    expect(await reportHostDownGauges()).toEqual(['devbox'])
+    conn.phase = 'tunnel'
+    conn.error = null
+    expect(await reportHostDownGauges()).toEqual(['devbox'])
+    expect(await reportHostDownGauges()).toEqual(['devbox'])
+    const evidence = hostDownEvidence('devbox').join('\n')
+    expect(evidence).toContain('- State: tunnel')
+    expect(evidence).toContain('ETIMEDOUT')
+    conn.connected = true
+    conn.phase = null
+    expect(await reportHostDownGauges()).toEqual([])
+    // Once up, a first dial is not down again until it fails.
+    conn.connected = false
+    conn.phase = 'tunnel'
+    expect(await reportHostDownGauges()).toEqual([])
   })
 })

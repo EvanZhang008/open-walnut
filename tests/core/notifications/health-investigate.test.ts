@@ -118,6 +118,29 @@ describe('a remote host that stays down is looked into (host-down-gauge.ts)', as
     expect(walnutHostDown(s({ kind: 'daemon', discovered: true }))).toBe(false)
   })
 
+  it('a host already down stays down through every phase of a dial that is still running', () => {
+    // 2026-12-04: home-pc, away for a day, was dialled every 3 minutes, 30 s in `tunnel` each time;
+    // a count inside one read 0 and the alarm cleared while the PC was still away.
+    const prev = s({ kind: 'unreachable' })
+    // Every connect phase, read from the union, so a new phase is held to this too.
+    const src = readFileSync(join(process.cwd(), 'src/providers/daemon-connection.ts'), 'utf8')
+    const start = src.indexOf('export type DaemonConnectPhase =')
+    const lines = src.slice(start).split('\n').slice(1)
+    const union = lines.slice(0, lines.findIndex((l) => !/^\s*(\||\/\/|$)/.test(l))).join('\n')
+    const phases = [...union.matchAll(/\|\s*'([a-z_]+)'/g)].map((m) => m[1])
+    expect(phases).toContain('tunnel')
+    for (const phase of [...phases, 'queued']) {
+      const expected = phase !== 'connected'
+      expect([phase, walnutHostDown(s({ phase }), prev)]).toEqual([phase, expected])
+    }
+    // Only connecting, or switching the host off, clears it; a first dial with no down count is not down.
+    expect(walnutHostDown(s({ connected: true, phase: 'connected' }), prev)).toBe(false)
+    expect(walnutHostDown(s({ phase: 'off' }), prev)).toBe(false)
+    expect(walnutHostDown(s({ phase: 'tunnel' }), null)).toBe(false)
+    // A dial that learns it is now the person's to clear (a login) is not Walnut's any more.
+    expect(walnutHostDown(s({ phase: 'reconnecting', lastKind: 'cert_expired' }), prev)).toBe(false)
+  })
+
   it('never a laptop that is simply asleep or off, and every failure kind is sorted into sleep or fault', async () => {
     // 2026-11-18 and 11-23: a remote MacBook asleep overnight opened a fix task each time.
     const { mayBeAsleep, MAY_SLEEP_KINDS } = await import('../../../src/core/hosts/host-down-gauge.js')
