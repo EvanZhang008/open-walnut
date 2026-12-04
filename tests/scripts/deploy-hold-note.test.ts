@@ -69,11 +69,11 @@ describe('a wait between the build and the stop says what it waits on', () => {
   const code = DEVPROD.slice(start, end).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
   const topLevel = code.replace(/^[a-z_][a-z0-9_]*\(\) \{\n[\s\S]*?^\}$/gm, '')
 
-  it('finds the waits it guards (the gap, a move, the Mac asleep)', () => {
+  it('finds the waits it guards (the gap, a move, a freeze, the Mac asleep)', () => {
     expect(start).toBeGreaterThan(-1)
     expect(end).toBeGreaterThan(start)
     const sleepers = calledFunctions(code).filter(sleeps)
-    expect(sleepers.sort()).toEqual(['dq_hold_gap', 'dq_hold_moves', 'wait_for_full_wake'])
+    expect(sleepers.sort()).toEqual(['dq_hold_freeze', 'dq_hold_gap', 'dq_hold_moves', 'wait_for_full_wake'])
   })
 
   it('no wait runs inline there, outside those functions', () => {
