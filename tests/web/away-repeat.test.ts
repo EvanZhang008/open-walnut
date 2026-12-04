@@ -21,6 +21,7 @@ import { errorHandler } from '../../src/web/middleware/error-handler.js'
 import { requestLogger, _resetRouteHealthForTest } from '../../src/web/middleware/request-logger.js'
 import { HOST_AWAY_CODES } from '../../src/web/middleware/host-unreachable-answer.js'
 import { resetFinalAnswersForTest } from '../../src/core/hosts/repeat-answers.js'
+import { resetRouteAwayForTest } from '../../src/web/middleware/away-repeat.js'
 import { setErrorNotificationSink } from '../../src/logging/subsystem.js'
 import { log } from '../../src/logging/index.js'
 
@@ -29,6 +30,8 @@ const SID_A = '5f99d2dc-3ee3-41c9-902b-f8955adcb256'
 const SID_B = 'fe01eb83-f12f-4c4b-ad64-e58a6150fe63'
 
 let up = false
+/** Sessions whose host answers (a panel of a healthy host beside an away one). */
+const upSids = new Set<string>()
 let awayCode = 'host_reconnecting'
 let kind: LinkFailureKind = 'no-link'
 
@@ -37,7 +40,7 @@ function app() {
   server.use(requestLogger)
   // Like GET /api/usage/sessions/:sid: the host's link fails, the route answers it with sendLinkFailure.
   server.get('/api/usage/sessions/:sid', (_req: Request, res: Response, next: NextFunction) => {
-    if (up) { res.json({ ok: true }); return }
+    if (up || upSids.has(String(_req.params.sid))) { res.json({ ok: true }); return }
     next(markLinkFailure(new Error('Reconnecting to New big clouddev'), kind))
   })
   server.post('/api/usage/sessions/:sid/budget', (_req: Request, _res: Response, next: NextFunction) => {
@@ -72,8 +75,9 @@ async function poll(url: string, opts: { caller?: string; method?: 'get' | 'post
 }
 
 beforeEach(() => {
-  up = false; awayCode = 'host_reconnecting'; kind = 'no-link'
+  up = false; awayCode = 'host_reconnecting'; kind = 'no-link'; upSids.clear()
   resetFinalAnswersForTest()
+  resetRouteAwayForTest()
   setErrorNotificationSink(() => {})
 })
 afterEach(() => {
@@ -89,10 +93,20 @@ describe('a link failure polled through one outage', () => {
     for (let i = 0; i < 30; i++) expect(await poll(`/api/usage/sessions/${SID_A}?absent=null`)).toEqual({ status: 503, warn: 0, info: 2 })
   })
 
-  it('another session on the same route is the same signal; another caller is its own', async () => {
+  it('each session\'s poll and each caller is its own signal', async () => {
     expect(await poll(`/api/usage/sessions/${SID_A}?absent=null`)).toMatchObject({ warn: 2 })
+    expect(await poll(`/api/usage/sessions/${SID_B}?absent=null`)).toMatchObject({ warn: 2 })
     expect(await poll(`/api/usage/sessions/${SID_B}?absent=null`)).toMatchObject({ warn: 0, info: 2 })
     expect(await poll(`/api/usage/sessions/${SID_B}?absent=null`, { caller: 'session-b' })).toMatchObject({ warn: 2 })
+  })
+
+  it('a healthy host\'s panel on the same route does not reset an away host\'s count', async () => {
+    upSids.add(SID_A)
+    expect(await poll(`/api/usage/sessions/${SID_B}?absent=null`)).toMatchObject({ warn: 2 })
+    for (let i = 0; i < 5; i++) {
+      expect(await poll(`/api/usage/sessions/${SID_A}?absent=null`)).toMatchObject({ status: 200, warn: 0 })
+      expect(await poll(`/api/usage/sessions/${SID_B}?absent=null`)).toEqual({ status: 503, warn: 0, info: 2 })
+    }
   })
 
   it('the route answering again makes the next outage a new first', async () => {
@@ -114,7 +128,7 @@ describe('every host-away 503 a route answers by itself', () => {
   it.each([...HOST_AWAY_CODES])('%s: the first is a warn line, its repeats are info', async (code) => {
     awayCode = code
     expect(await poll(`/api/sessions/${SID_A}/history`)).toEqual({ status: 503, warn: 1, info: 0 })
-    expect(await poll(`/api/sessions/${SID_B}/history`)).toEqual({ status: 503, warn: 0, info: 1 })
+    expect(await poll(`/api/sessions/${SID_A}/history`)).toEqual({ status: 503, warn: 0, info: 1 })
   })
 
   it('a 503 that is the route\'s own failure warns every time', async () => {
@@ -122,29 +136,37 @@ describe('every host-away 503 a route answers by itself', () => {
   })
 })
 
-describe('the class: a line a route writes itself for a host-away answer asks noteRouteAway', () => {
+describe('the class: a line a route writes itself for a host-away answer counts its repeats', () => {
   function tsFiles(dir: string): string[] {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
       const p = path.join(dir, e.name)
       return e.isDirectory() ? tsFiles(p) : p.endsWith('.ts') ? [p] : []
     })
   }
-  // The normalized route line (`GET /api/x/:id → 503`) written at warn: the request log's own is judged there.
-  const ROUTE_WARN = /log\.web\.warn\(routeLogMessage\(/
+  /** A warn line a route writes for an answer that says its host is away, and why it may warn each time. */
+  const EXEMPT: Record<string, string> = {
+    'file-content.ts|file save not made': 'a save the user clicked, never a poll',
+  }
+  const AWAY_CODE = new RegExp(`HOST_RECONNECTING|${[...HOST_AWAY_CODES].map((c) => `'${c}'`).join('|')}`)
+  const WARN = /log\.web\.warn\(/
 
-  it('every warn of a route line under src/web counts its repeats first', () => {
+  it('every warn line beside a host-away answer (or of a route line) asks noteRouteAway first', () => {
     const sites: string[] = []
     const offenders: string[] = []
     for (const f of tsFiles(path.join(ROOT, 'src/web'))) {
       const lines = fs.readFileSync(f, 'utf8').split('\n')
       lines.forEach((line, i) => {
-        if (!ROUTE_WARN.test(line)) return
+        if (!WARN.test(line)) return
+        const after = lines.slice(i, i + 4).join('\n')
+        const routeLine = /log\.web\.warn\(routeLogMessage\(/.test(line)
+        if (!routeLine && !(/status\(503\)/.test(after) && AWAY_CODE.test(after))) return
         const site = `${path.relative(ROOT, f)}:${i + 1}`
         sites.push(site)
+        if (Object.keys(EXEMPT).some((k) => { const [file, words] = k.split('|'); return f.endsWith(`/${file}`) && line.includes(words!) })) return
         if (!lines.slice(Math.max(0, i - 6), i + 1).some((l) => /noteRouteAway\(/.test(l))) offenders.push(site)
       })
     }
-    expect(sites.length).toBeGreaterThanOrEqual(2)
-    expect(offenders, 'count the answer with noteRouteAway(req) (src/web/middleware/away-repeat.ts) and log a repeat at info').toEqual([])
+    expect(sites.length).toBeGreaterThanOrEqual(3)
+    expect(offenders, 'count the answer with noteRouteAway(req) (src/web/middleware/away-repeat.ts) and log a repeat at info, or list it in EXEMPT with why it is never a poll').toEqual([])
   })
 })
