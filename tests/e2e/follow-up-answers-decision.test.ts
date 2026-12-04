@@ -1,0 +1,221 @@
+/**
+ * A Follow up that did not come through the leader's own send route still answers the decision its
+ * thread holds (src/core/org/follow-up-answer.ts; 2026-12-04: through the companion, or delivered
+ * while no leader could take it, the words reached the session and were filed under the thread, but
+ * the letter stayed open in his inbox and the Board choice unanswered). On a real server:
+ *
+ *   the companion's relay (DaemonConnection's message-request, as the daemon hands it up)
+ *     1. a person's Follow up on a letter's thread: the letter is answered with his words and no
+ *        longer waits on him, its turn records the queued message as its delivery, the session gets
+ *        his words once (one queued row, no letter delivery), and they are not filed as a follow-up;
+ *        the companion's relay of the same id again is the same answer and the same row;
+ *     2. a frame without the person's mark (an older companion or daemon in the middle, an agent's
+ *        send): nothing is answered, the words are a follow-up, as before;
+ *     3. a Board choice's thread: the choice is answered, the Board delivers nothing;
+ *   a host's delivery while no server led, filed when the leader drains it (offline-handover.ts)
+ *     4. the letter is answered once with his words and nothing is delivered; a redrain is the same answer;
+ *     5. late: words older than the node asking again leave the letter waiting, filed in their place;
+ *     6. an agent's delivery keeps no words, and answers nothing.
+ *
+ * What's real: server, bus, task store, inbox, Boards, threads store, queue, session runner, the
+ * relay handler, the host drain. Mocked: constants, the daemon (MockDaemon), the CLI.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { Server } from 'node:http'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-follow-up-answers-decision'))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
+import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
+import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { updateThread } from '../../src/core/org/threads-model.js'
+import { getLetter } from '../../src/core/human-inbox/store.js'
+import { awaitsUserDecision } from '../../src/core/human-inbox/open-decision.js'
+import { lettersAsThreadsNow } from '../../src/core/human-inbox/letter-threads.js'
+import { oneCardNow } from '../../src/core/org/one-card.js'
+import { briefOffNow } from '../../src/core/org/brief-off.js'
+import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
+import { choiceThreadId } from '../../src/core/org/choice-thread-model.js'
+import { getBoard, setBoardHtml } from '../../src/core/boards/board-store.js'
+import { runOfflineHandover } from '../../src/core/offline-handover.js'
+import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { executeOp } from '../../src/ops/index.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+
+let server: Server
+let daemon: MockDaemon
+let port = 0
+const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
+let lead = { taskId: '', sid: '' }
+/** Every row queued for a session, with its source (a letter's or the Board's delivery has its own). */
+const queued: Array<{ sid: string; message: string; source?: string }> = []
+
+async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
+  const res = await fetch(`http://127.0.0.1:${port}${p}`, {
+    method, headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  })
+  return { status: res.status, json: await res.json().catch(() => ({})) as T }
+}
+
+/** A decision letter from the lead, as its session sends one; its thread waits on him. */
+async function decide(subject: string): Promise<string> {
+  const out = await executeOp('human_inbox_send', {
+    subject, type: 'action_required',
+    markdown: `${subject}\n\nThe orchard plan for this season is in /srv/orchard/plan-2026.md. I recommend going ahead now: the planting window closes in two weeks and the nursery holds our order until Friday. "Release it" places the order today; "Not yet" lets the hold lapse and we order again next month.`,
+    actions: [{ id: 'release', label: 'Release it', recommended: true }, { id: 'hold', label: 'Not yet' }],
+    user_kind: 'user_own', user_kind_why: 'It is his own garden',
+  }, { apiBase: `http://127.0.0.1:${port}`, origin: '__local__', callerMode: 'session', callerSid: lead.sid })
+  if (!out.ok) throw new Error(out.message)
+  const id = (out.result as { letterId: string }).letterId
+  await vi.waitFor(async () => expect((await readThreads(lead.taskId)).threads.find((t) => t.id === letterThreadId(id))?.state).toBe('needs'), { timeout: 10_000, interval: 200 })
+  return id
+}
+
+/** The companion's relay of a phone send, as the daemon hands it to this server. */
+async function relay(text: string, messageId: string, threadId: string, person: boolean): Promise<Record<string, unknown>> {
+  const conn = new DaemonConnection('__local__', null)
+  const sent: Array<Record<string, unknown>> = []
+  ;(conn as unknown as { send: (cmd: string, params: Record<string, unknown>) => Promise<unknown> }).send = async (_cmd, params) => { sent.push(params); return { ok: true } }
+  await (conn as unknown as { handleMessageRequest: (e: Record<string, unknown>) => Promise<void> })
+    .handleMessageRequest({ ev: 'message-request', relayId: 1, sessionId: lead.sid, message: text, messageId, threadId, ...(person ? { person: true } : {}) })
+  return sent[0] ?? {}
+}
+
+/** A host's journal, drained by this server (offline-host-core.ts deliverHuman's records); `times` drains. */
+async function hostDrain(records: Array<Record<string, unknown>>, times = 1): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    let drained = 0
+    const send = async (cmd: string) => {
+      if (cmd !== 'offline.drain') return { ok: true, remaining: 0 }
+      return drained++ ? { ok: true, records: [] } : { ok: true, records, more: false }
+    }
+    await runOfflineHandover({ hostKey: 'devbox', send } as never)
+  }
+}
+
+const rowsWith = (words: string) => queued.filter((r) => r.sid === lead.sid && r.message.includes(words))
+const humanTurns = async (letterId: string) => ((await getLetter(letterId))?.thread ?? []).filter((t) => t.from === 'human')
+const threadOf = async (id: string) => (await readThreads(lead.taskId)).threads.find((t) => t.id === id)
+const filedAnywhere = async (words: string) => (await readThreads(lead.taskId)).threads.flatMap((t) => t.messages).filter((m) => m.text === words)
+/** Long enough for any delivery a path would make to have been queued. */
+const settle = () => new Promise((r) => setTimeout(r, 800))
+
+beforeAll(async () => {
+  process.env.WALNUT_THREAD_JOIN_SECS = '0'
+  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
+  await fs.mkdir(WALNUT_HOME, { recursive: true })
+  daemon = await createMockDaemon()
+  sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
+  daemon.setCliCommand(MOCK_CLI)
+  server = await startServer({ port: 0, dev: true })
+  port = (server.address() as { port: number }).port
+  await ensureMainTask()
+  expect((await api('PUT', '/api/config', { experimental: { letters_as_threads: true, threads_one_card: true, brief_off: true } })).status).toBe(200)
+  await vi.waitFor(() => expect(lettersAsThreadsNow() && oneCardNow() && briefOffNow()).toBe(true), { timeout: 5000 })
+  const t = await ensureProjectLead('Orchard')
+  const sid = (await sessionRunner.startSession({ taskId: t.id, cwd: WALNUT_HOME, message: 'Ready', project: 'Orchard', preassignedSessionId: randomUUID() })).claudeSessionId
+  await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
+  lead = { taskId: t.id, sid }
+  bus.subscribe('test-follow-up-answers-decision', (event) => {
+    const d = event.data as { sessionId: string; message?: string; source?: string }
+    queued.push({ sid: d.sessionId, message: d.message ?? '', ...(d.source ? { source: d.source } : {}) })
+  }, { global: true, interest: [EventNames.SESSION_MESSAGE_QUEUED] })
+}, 120_000)
+
+afterAll(async () => {
+  delete process.env.WALNUT_THREAD_JOIN_SECS
+  delete process.env.WALNUT_THREAD_REOPEN_SECS
+  bus.unsubscribe('test-follow-up-answers-decision')
+  sessionRunner.setTestDaemonUrl(undefined)
+  await stopServer()
+  await daemon?.stop()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+}, 60_000)
+
+describe('the companion\'s relay of his Follow up answers the decision its thread holds', () => {
+  it('a letter: answered once with his words, out of his inbox, delivered once as his message, not filed as a follow-up', async () => {
+    const letter = await decide('Graft the new pear scions this week?')
+    const reply = await relay('Graft them on Saturday', 'qm-mobile-fuans00001', letterThreadId(letter), true)
+    expect(reply.result).toMatchObject({ messageId: 'qm-mobile-fuans00001' })
+    const turns = await humanTurns(letter)
+    expect(turns.map((t) => t.text)).toEqual(['Graft them on Saturday'])
+    expect(turns[0].delivery).toMatchObject({ status: 'queued', sessionId: lead.sid })
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
+    await vi.waitFor(async () => expect((await threadOf(letterThreadId(letter)))?.state).not.toBe('needs'), { timeout: 10_000, interval: 200 })
+    await settle()
+    expect(rowsWith('Graft them on Saturday'), 'his words once, as his own message, never also as the letter\'s answer').toEqual([expect.objectContaining({ source: 'mobile' })])
+    expect(await filedAnywhere('Graft them on Saturday'), 'not filed as a follow-up').toEqual([])
+    // The companion relays the same id again (its retry after a lost answer): the same answer, the same row.
+    await relay('Graft them on Saturday', 'qm-mobile-fuans00001', letterThreadId(letter), true)
+    await settle()
+    expect(await humanTurns(letter)).toHaveLength(1)
+    expect(rowsWith('Graft them on Saturday')).toHaveLength(1)
+  }, 60_000)
+
+  it('a frame without the person\'s mark (an older companion or daemon, an agent\'s send) answers nothing: a follow-up, as before', async () => {
+    const letter = await decide('Net the cherry trees before the birds come?')
+    await relay('Net them tomorrow', 'qm-mobile-fuans00002', letterThreadId(letter), false)
+    expect(await humanTurns(letter)).toEqual([])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
+    expect((await threadOf(letterThreadId(letter)))?.messages.map((m) => [m.via, m.text])).toEqual([['follow-up', 'Net them tomorrow']])
+    await settle()
+    expect(rowsWith('Net them tomorrow')).toHaveLength(1)
+  }, 60_000)
+
+  it('a Board choice: answered with his pick, and the Board delivers nothing (his words are the message)', async () => {
+    await setBoardHtml(lead.taskId, '<html><body><h1>Orchard</h1><walnut-choice id="fence-paint" title="Paint the orchard fence green or white?" options="green:Green,white:White"></walnut-choice></body></html>', { by: `task:${lead.taskId}` })
+    const id = choiceThreadId(lead.taskId, 'fence-paint')
+    await vi.waitFor(async () => expect((await threadOf(id))?.state).toBe('needs'), { timeout: 20_000, interval: 200 })
+    await relay('White', 'qm-mobile-fuans00003', id, true)
+    expect((await getBoard(lead.taskId))?.choices?.['fence-paint']).toMatchObject({ option: 'white' })
+    await vi.waitFor(async () => expect((await threadOf(id))?.choice?.done).toBe(true), { timeout: 10_000, interval: 200 })
+    await settle()
+    expect(queued.filter((r) => r.sid === lead.sid && /fence/i.test(r.message)), 'no Board delivery').toEqual([])
+    expect(rowsWith('White')).toHaveLength(1)
+  }, 60_000)
+})
+
+describe('a host\'s delivery while no server led, drained here, answers the decision once', () => {
+  it('the letter answered with his words and nothing delivered; a redrain is the same answer', async () => {
+    const letter = await decide('Order the apple saplings now?')
+    const before = queued.length
+    // His words came after the letter, on this server's clock (the drain's offset is 0 here).
+    await hostDrain([{ seq: 1, at: Date.now(), kind: 'delivery', fromSessionId: '', toSessionId: lead.sid, messageId: 'qm-alone-fuans00004', words: 'Order ten of them', threadId: letterThreadId(letter) }], 2)
+    const turns = await humanTurns(letter)
+    expect(turns.map((t) => t.text)).toEqual(['Order ten of them'])
+    expect(turns[0].delivery).toMatchObject({ status: 'queued', sessionId: lead.sid })
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
+    await settle()
+    expect(queued.slice(before).filter((r) => r.sid === lead.sid), 'the words are in the session already: nothing delivered').toEqual([])
+    expect(await filedAnywhere('Order ten of them')).toEqual([])
+  }, 60_000)
+
+  it('late: words older than the node\'s newer ask on that thread leave the letter waiting, filed in their place', async () => {
+    const letter = await decide('Mulch the strawberry beds with straw?')
+    // His words after the letter; the node asked again a second after them (a needs write of its own, stamped by this server).
+    const sentAt = Date.now()
+    const id = letterThreadId(letter)
+    await writeThreadsFor(lead.taskId, (cur) => ({ file: updateThread(cur, id, { state: 'needs', reply: 'Straw or pine bark: which one?', decision: 'same' }, `task:${lead.taskId}`, new Date(sentAt + 1000).toISOString()).file, out: null }))
+    await hostDrain([{ seq: 1, at: sentAt, kind: 'delivery', fromSessionId: '', toSessionId: lead.sid, messageId: 'qm-alone-fuans00005', words: 'Use the straw', threadId: id }])
+    expect(await humanTurns(letter)).toEqual([])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
+    const t = (await threadOf(id))!
+    expect(t.state).toBe('needs')
+    expect(t.messages.map((m) => m.text)).toEqual(['Use the straw'])
+  }, 60_000)
+
+  it('an agent\'s delivery keeps no words on its record and answers nothing', async () => {
+    const letter = await decide('Prune the plum tree in June?')
+    await hostDrain([{ seq: 1, at: Date.now() - 1000, kind: 'delivery', fromSessionId: '', toSessionId: lead.sid, messageId: 'qm-alone-fuans00006' }])
+    expect(await humanTurns(letter)).toEqual([])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
+  }, 60_000)
+})

@@ -17,6 +17,12 @@
  * with the session's last turn end, so a message older than the node's newer writes is filed late
  * (thread-late.ts: in its place, the card's state kept), and its answer is then read from the
  * session (thread-answers.ts). The only filer that says so (tests/core/org/thread-late-callers-guard.test.ts).
+ *
+ * First, as every arrival of a Follow up does (org/follow-up-answer.ts): his words on a thread that
+ * holds a live decision letter or Board choice answer it, with nothing delivered (they are in the
+ * session), only when the thread holds nothing newer than them (thread-late.ts answersAfterTheFact),
+ * and are then not filed as a follow-up or an ask, as on the leader's own route. Only a person's
+ * words come here (the journal's mark, the host's kept words).
  */
 import type { Task } from '../types.js';
 
@@ -30,10 +36,11 @@ export interface DeliveredSend {
 }
 
 /**
- * 'filed' (or already filed); 'unknown-session' when this leader does not know the session (yet: its
- * record may come with another journal); 'none' when its task is gone or nothing in it is filed.
+ * 'filed' (or already filed); 'answered' when his words answered the decision their thread holds (or
+ * had, on a redrain); 'unknown-session' when this leader does not know the session (yet: its record
+ * may come with another journal); 'none' when its task is gone or nothing in it is filed.
  */
-export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' | 'none' | 'unknown-session'> {
+export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' | 'answered' | 'none' | 'unknown-session'> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(input.sessionId);
   if (!record) return 'unknown-session';
@@ -44,6 +51,12 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   // The companion composed the voice block into a voice send: not his words (hint-send.ts upstreamBlocks).
   const [{ splitHinted }, { voiceReplyBlock }] = await Promise.all([import('../hints/hint-format.js'), import('../sessions/voice-reply.js')]);
   const words = splitHinted(input.text, [voiceReplyBlock()])?.text ?? input.text;
+  const { answerFollowUp } = await import('./follow-up-answer.js');
+  const answer = await answerFollowUp({
+    taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId } : {}),
+    inSession: { sessionId: input.sessionId, messageId: input.messageId, sentAt: input.at },
+  });
+  if (answer) return 'answered';
   const [{ prepareThreadCapture }, { prepareUserAskCapture }] = await Promise.all([import('./thread-capture.js'), import('../sessions/user-asks.js')]);
   // Filed after the fact, which only this filer states (thread-late.ts): with when the node's session
   // last ended a turn, as this leader heard it (its clock, as `at` is).

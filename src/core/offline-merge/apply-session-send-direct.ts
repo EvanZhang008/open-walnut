@@ -34,5 +34,5 @@ export async function applySessionSendDirect(ctx: V2Context, record: V2Record): 
   log.session.info('offline handover: a send the companion delivered is filed in its Threads', {
     host: ctx.hostKey, seq: record.seq, opId: record.opId, sessionId, messageId, thread: thread ?? null, chars: text.length, out,
   });
-  if (out === 'filed') ctx.result.replayed++; else ctx.result.skipped++;
+  if (out === 'filed' || out === 'answered') ctx.result.replayed++; else ctx.result.skipped++;
 }

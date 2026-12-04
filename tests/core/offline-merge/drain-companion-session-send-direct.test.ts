@@ -20,7 +20,10 @@
  *   - only the person's words: an agent's send is not saved, and a record without the mark is not filed;
  *   - a filing only: a thread moved to another node, or one of a task below, gets the message where
  *     it lives now and no session is sent anything, on a redrain either;
- *   - no log row carries his words.
+ *   - no log row carries his words;
+ *   - a Follow up on a thread holding a live decision letter answers it once with his words (it no
+ *     longer waits on him, its turn names the delivery the words had), nothing is delivered, nothing
+ *     is filed as a follow-up, and a redrain is the same answer (org/follow-up-answer.ts).
  *
  * CLOUD_MODE is read at import, so the companion and the Mac are two module graphs
  * (vi.resetModules + doMock) over one temp home, as drain-companion-inbox-reply.test.ts.
@@ -97,6 +100,11 @@ async function loadMac() {
     voice: await import('../../../src/core/sessions/voice-reply.js'),
     tasks: await import('../../../src/core/task-manager.js'),
     asks: await import('../../../src/core/sessions/user-asks.js'),
+    config: await import('../../../src/core/config-manager.js'),
+    letters: await import('../../../src/core/human-inbox/store.js'),
+    letterThreads: await import('../../../src/core/human-inbox/letter-threads.js'),
+    letterModel: await import('../../../src/core/org/letter-thread-model.js'),
+    decision: await import('../../../src/core/human-inbox/open-decision.js'),
   }
 }
 
@@ -393,6 +401,38 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     } finally {
       mac.logs.setErrorNotificationSink(null)
       mac.handover._setHandoverBackoffForTesting([1, 1])
+    }
+  })
+
+  it('a Follow up on a thread holding a live decision letter answers it once, delivers nothing and files no follow-up', async () => {
+    await mac.config.updateConfig({ experimental: { letters_as_threads: true, threads_one_card: true } } as never)
+    try {
+      expect(await mac.letterThreads.lettersAsThreadsOn()).toBe(true)
+      const letter = await mac.letters.sendLetter({
+        subject: 'Lay the stepping stones this weekend?', type: 'action_required',
+        markdown: 'The stones are stacked by the shed. I recommend laying them on Saturday, before the rain.',
+        actions: [{ id: 'lay', label: 'Lay them on Saturday', recommended: true }, { id: 'wait', label: 'Wait for dry weeks' }],
+        sender: { sessionId: SID, taskId: leadId },
+      } as never)
+      await mac.letterThreads.syncLetterThread(letter)
+      const id = mac.letterModel.letterThreadId(letter.id)
+      expect((await leadThreads()).find((x) => x.id === id)?.state).toBe('needs')
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000020', text: 'Lay them on Saturday', threadId: id, madeAt: Date.now(), how: 'direct', person: true })
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ replayed: 1, failed: 0 })
+      const after = (await mac.letters.getLetter(letter.id))!
+      expect(after.thread.filter((t) => t.from === 'human').map((t) => [t.text, t.delivery?.status, t.delivery?.sessionId])).toEqual([['Lay them on Saturday', 'queued', SID]])
+      expect(mac.decision.awaitsUserDecision(after)).toBe(false)
+      expect((await leadThreads()).flatMap((x) => x.messages).filter((m) => m.text === 'Lay them on Saturday'), 'not filed as a follow-up').toEqual([])
+      expect(delivered.sends, 'his words are in the session already').toEqual([])
+      // The same message journaled and drained again (a settle after the first ack): the same answer, nothing more.
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000020', text: 'Lay them on Saturday', threadId: id, madeAt: Date.now(), how: 'direct', person: true })
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
+      expect(directRecords()).toEqual([])
+      expect((await mac.letters.getLetter(letter.id))!.thread.filter((t) => t.from === 'human')).toHaveLength(1)
+      expect((await leadThreads()).flatMap((x) => x.messages).filter((m) => m.text === 'Lay them on Saturday')).toEqual([])
+      expect(delivered.sends).toEqual([])
+    } finally {
+      await mac.config.updateConfig({ experimental: { letters_as_threads: false, threads_one_card: false } } as never)
     }
   })
 

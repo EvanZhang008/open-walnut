@@ -137,6 +137,8 @@ describe('the relay frame names the thread', () => {
     const res = await post({ text: 'and water the basil too', messageId: 'qm-mobile-fut000000001', threadId: THREAD })
     expect(res.status).toBe(202)
     expect(frames()).toEqual([expect.objectContaining({ sessionId: SID, messageId: 'qm-mobile-fut000000001', threadId: THREAD })])
+    // And the person's mark: only then do his words answer the decision the thread holds (org/follow-up-answer.ts).
+    expect(frames()[0]).toMatchObject({ person: true })
   })
 
   it('a send with no thread, or a value that is no thread id, sends a frame with no thread field', async () => {
@@ -158,7 +160,7 @@ describe('a held Follow up keeps its thread until the sweep relays it', () => {
     leaderTakes()
     bridgeRequestMock.mockClear()
     await flushSendQueue()
-    expect(frames()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-fut000000010', threadId: THREAD })])
+    expect(frames()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-fut000000010', threadId: THREAD, person: true })])
     expect((await readSendOutcome(SID, 'qm-mobile-fut000000010'))?.state).toBe('relayed')
     expect(await listBankedSends()).toEqual([])
   })
@@ -188,6 +190,7 @@ describe('a held Follow up keeps its thread until the sweep relays it', () => {
     expect(frames()).toHaveLength(1)
     expect(frames()[0]).toMatchObject({ messageId: 'qm-mobile-fut000000012', message: 'old row' })
     expect('threadId' in frames()[0]).toBe(false)
+    expect('person' in frames()[0], 'an older row has no mark: it answers no decision').toBe(false)
     expect(await listBankedSends()).toEqual([])
   })
 })

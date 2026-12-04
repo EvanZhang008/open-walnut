@@ -320,9 +320,10 @@ async function cloudSendOnce(
       sendError(res, 503, 'send_state_unavailable', NOT_SAVED_SENTENCE)
       return
     }
-    // The thread rides the frame: the leader files it there, its announce or not (daemon-connection.ts).
+    // The thread rides the frame: the leader files it there, its announce or not (daemon-connection.ts);
+    // and whether the person sent it: only then do his words answer the decision it holds (org/follow-up-answer.ts).
     const relayPromise = bridgeRequest(host, 'session.message', {
-      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}),
+      sessionId, message: text, messageId, stopFence, ...(threadId ? { threadId } : {}), ...(person ? { person: true } : {}),
     }, 50_000).catch((err: unknown) => {
       if (err instanceof BridgeOfflineError) throw err
       // Transport-level failure mid-relay (bridge WS died, request timer):

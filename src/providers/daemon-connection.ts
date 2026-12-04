@@ -4164,7 +4164,7 @@ export class DaemonConnection {
     const message = (event as unknown as { message?: unknown }).message
     const messageId = (event as unknown as { messageId?: unknown }).messageId
     const stopFence = (event as unknown as { stopFence?: unknown }).stopFence ?? null
-    const framedThread = (event as unknown as { threadId?: unknown }).threadId
+    const framed = event as unknown as { threadId?: unknown; person?: unknown }
     if (typeof relayId !== 'number') return
     const revoked = this.revokedReach('message-request')
     if (revoked) { try { await this.send('message-result', { relayId, error: revoked, errorKind: 'host_revoked' }) } catch { /* the daemon times it out */ } return }
@@ -4186,7 +4186,7 @@ export class DaemonConnection {
         // One message at a time: the companion's withdraw of this id (below,
         // mobile-relay-ledger.ts) never interleaves with its enqueue.
         const ledger = await mobileRelayLedger()
-        reply = await ledger.withMobileMessageLock(messageId, () => this.enqueueRelayedMessage(relayId, sessionId, message, messageId, stopFence as string | null, framedThread))
+        reply = await ledger.withMobileMessageLock(messageId, () => this.enqueueRelayedMessage(relayId, sessionId, message, messageId, stopFence as string | null, framed))
       }
     } catch (err) {
       const message2 = err instanceof Error ? err.message : String(err)
@@ -4212,7 +4212,7 @@ export class DaemonConnection {
   /** The decision for one valid relayed message (the caller holds its lock and answers errors). */
   private async enqueueRelayedMessage(
     relayId: number, sessionId: string, message: string, messageId: string, stopFence: string | null,
-    framedThread?: unknown,
+    framed: { threadId?: unknown; person?: unknown } = {},
   ): Promise<Record<string, unknown>> {
     let reply: Record<string, unknown>
     const fate = await (await mobileRelayLedger()).relayFate(messageId)
@@ -4259,7 +4259,7 @@ export class DaemonConnection {
         // thread the frame carries, else the one the phone announced for this id (an older daemon in
         // the middle drops the frame's field: org/thread-follow-up-intent.ts); the id dedupes a retry.
         const { followUpThreadOf, followUpIntentFor } = await import('../core/org/thread-follow-up-intent.js')
-        const threadId = followUpThreadOf(framedThread) ?? followUpIntentFor(record.taskId, messageId)
+        const threadId = followUpThreadOf(framed.threadId) ?? followUpIntentFor(record.taskId, messageId)
         const outputMode = await prepareHintedSend(sessionId, record, message, {
           sentBy: 'person', upstreamBlocks: [voiceReplyBlock()], threadKey: messageId, ...(threadId ? { threadId } : {}),
         })
@@ -4275,7 +4275,12 @@ export class DaemonConnection {
           ...(outputMode.changed ? { enqueueMessage: outputMode.enqueueText } : {}),
           hinted: true,
         })
-        await outputMode.commit()
+        // Stored: his words answer the decision their thread holds, delivered as this message, and
+        // are then not filed as a follow-up (org/follow-up-answer.ts; only with the person's mark).
+        const answer = record.taskId ? await (await import('../core/org/follow-up-answer.js')).answerFollowUp({
+          taskId: record.taskId, text: message, person: framed.person === true, clientId: messageId, ...(threadId ? { threadId } : {}), inSession: { sessionId: msg.sessionId, messageId: msg.id },
+        }) : null
+        await outputMode.commit(undefined, answer ? { filed: false } : undefined)
         log.session.info('DaemonConnection: message relay enqueued (durable)', {
           host: this.hostKey, relayId, sessionId, messageId: msg.id,
         })
