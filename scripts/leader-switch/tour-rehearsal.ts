@@ -111,6 +111,10 @@ export async function tour(k: TourKit, label: string): Promise<void> {
   try {
     await walk.open()
     const p = walk.page
+    // The world's own notice (its companion runs no sessions) comes with the first reads: closed before the walk.
+    await p.locator('#root').waitFor({ state: 'attached', timeout: 120_000 })
+    await p.locator('[role="alert"], [role="status"]').first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {})
+    await walk.closeNotices()
     if (!await walk.step('1. Remote Hosts: this machine is the main Walnut, the other one holds the standby copy', async () => {
       await walk.toRemoteHosts()
       await walk.closeNotices()
