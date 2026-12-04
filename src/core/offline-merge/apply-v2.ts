@@ -42,9 +42,10 @@ export { RefusedWrite, replayFailure };
  * apply-inbox-state.ts, apply-chat-turn.ts, apply-memory.ts, apply-note-move.ts,
  * apply-note-attachment.ts, apply-conversation-edit.ts, apply-inbox-reply.ts); `start-asked`, a start
  * asked of a task made while away that its writer could not run, kept and run by this Mac after the
- * drain (asked-starts.ts).
+ * drain (asked-starts.ts); `session-send-direct`, a person's send the companion delivered to its session
+ * without this Mac, filed in its Threads here (apply-session-send-direct.ts).
  */
-export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked'] as const;
+export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'session-send-direct'] as const;
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus
  * `routine-run` (a `session` record with `routine` is adopted as a routine's run, not an ask:
@@ -449,6 +450,8 @@ export async function applyV2(ctx: V2Context, record: V2Record): Promise<void> {
     case 'inbox-reply-direct': return (await import('./apply-inbox-reply.js')).applyInboxReply(ctx, record);
     // A start asked while away that its writer could not run: kept, and run after the drain (asked-starts.ts).
     case 'start-asked': return (await import('./asked-starts.js')).applyStartAsked(ctx, record as never);
+    // A person's send the companion delivered to its session without this Mac: filed in its Threads.
+    case 'session-send-direct': return (await import('./apply-session-send-direct.js')).applySessionSendDirect(ctx, record);
     default: throw new Error(`unknown journal kind ${record.kind}`);
   }
 }

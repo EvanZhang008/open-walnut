@@ -4,6 +4,11 @@
  * row, and the sweep's relay of that row names it too. A row an older build wrote has no thread and
  * replays as before; a value that is no thread id is ignored, never refused.
  *
+ * A send the host's direct path delivers (no leader behind the host) is journaled for the leader's
+ * Threads (core/sessions/sent-without-leader.ts): by the route, by the sweep, and once a delivery a
+ * restart left unresolved is found delivered; never a delivery whose answer was lost, and never for
+ * a leader that does not drain the kind.
+ *
  * Real: the send route, the bank, the sweep, the outcomes ledger. Mocked: the bridge (the host's
  * daemon and the leader behind it), as the other cloud send tests do.
  */
@@ -31,6 +36,12 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
 }))
 
 const SID = 'fu-thread-sid-a'
+/** The sweep's question about a direct delivery a restart left unresolved (send-direct-gate.ts). */
+const gate = vi.hoisted(() => ({ fate: null as null | 'delivered' | 'unknown' }))
+vi.mock('../../../src/core/send-direct-gate.js', async (orig) => {
+  const mod = await orig<typeof import('../../../src/core/send-direct-gate.js')>()
+  return { ...mod, resolveDirectIntent: async (...a: Parameters<typeof mod.resolveDirectIntent>) => gate.fate ?? mod.resolveDirectIntent(...a) }
+})
 vi.mock('../../../src/core/session-projection.js', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../../src/core/session-projection.js')>()
   return {
@@ -50,7 +61,10 @@ import express from 'express'
 import request from 'supertest'
 import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1.js'
 import { SEND_QUEUE_DIR, WALNUT_HOME } from '../../../src/constants.js'
-import { flushSendQueue, listBankedSends, readSendOutcome } from '../../../src/core/send-queue.js'
+import { enqueueSessionSend, flushSendQueue, listBankedSends, readSendOutcome } from '../../../src/core/send-queue.js'
+import { markDirectIntent } from '../../../src/core/send-outcomes.js'
+import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalRecords } from '../../../src/core/companion-journal.js'
+import { APPLIED_V2_KINDS } from '../../../src/core/offline-merge/apply-v2.js'
 
 const THREAD = 'th-0a1b2c3d4e5f'
 
@@ -75,10 +89,39 @@ function leaderTakes(): void {
   })
 }
 
+const NO_PRIMARY = 'session.message: no primary server connected (the last one went quiet 40s ago)'
+
+/** The host on the bridge, no leader behind it, a live CLI that takes FIFO writes. */
+function hostWithoutLeader(over: Partial<Record<string, (p: Record<string, unknown>) => unknown>> = {}): void {
+  bridgeRequestMock.mockImplementation(async (_host: string, cmd: string, params: Record<string, unknown> = {}) => {
+    if (over[cmd]) return over[cmd]!(params)
+    switch (cmd) {
+      case 'session.message': return { ok: false, error: NO_PRIMARY }
+      case 'status': return { exists: true, alive: true }
+      case 'send': return { ok: true }
+      case 'appendUserMarker': return { ok: true }
+      default: throw new Error('unexpected command: ' + cmd)
+    }
+  })
+}
+const directSends = () => bridgeRequestMock.mock.calls.filter((c) => c[1] === 'send').map((c) => String(c[2].message))
+const journaled = () => companionJournalRecords().filter((r) => r.kind === 'session-send-direct')
+
+/** The leader's last drain named these kinds (companion-journal.ts drains.json); null: it never drained. */
+async function leaderDrains(kinds: readonly string[] | null): Promise<void> {
+  _resetCompanionJournalForTesting()
+  if (!kinds) return
+  await fs.mkdir(companionJournalDir(), { recursive: true })
+  await fs.writeFile(path.join(companionJournalDir(), 'drains.json'), JSON.stringify({ v: 1, kinds, at: Date.now() }))
+}
+
 beforeEach(async () => {
+  _resetCompanionJournalForTesting()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   bridgeRequestMock.mockReset()
+  gate.fate = null
+  await leaderDrains(APPLIED_V2_KINDS)
 })
 
 afterEach(async () => {
@@ -145,5 +188,78 @@ describe('a held Follow up keeps its thread until the sweep relays it', () => {
     expect(frames()[0]).toMatchObject({ messageId: 'qm-mobile-fut000000012', message: 'old row' })
     expect('threadId' in frames()[0]).toBe(false)
     expect(await listBankedSends()).toEqual([])
+  })
+})
+
+describe('a send delivered without the leader is journaled for its Threads', () => {
+  it('the route\'s direct delivery: one record with the words, the thread and the send time', async () => {
+    hostWithoutLeader()
+    const t0 = Date.now()
+    const res = await post({ text: 'and the roses too', messageId: 'qm-mobile-fut000000020', threadId: THREAD })
+    expect(res.status, JSON.stringify(res.body)).toBe(202)
+    expect(directSends()).toEqual(['and the roses too'])
+    const [rec, ...more] = journaled()
+    expect(more).toEqual([])
+    expect(rec).toMatchObject({ sessionId: SID, messageId: 'qm-mobile-fut000000020', text: 'and the roses too', threadId: THREAD, how: 'direct' })
+    expect(rec.madeAt as number).toBeGreaterThanOrEqual(t0)
+    // The phone's retry of it is answered from the ledger: no second delivery, no second record.
+    expect((await post({ text: 'and the roses too', messageId: 'qm-mobile-fut000000020', threadId: THREAD })).status).toBe(202)
+    expect(directSends()).toHaveLength(1)
+    expect(journaled()).toHaveLength(1)
+  })
+
+  it('a send with no thread is journaled too, for Walnut\'s pick', async () => {
+    hostWithoutLeader()
+    expect((await post({ text: 'prune the hedge', messageId: 'qm-mobile-fut000000021' })).status).toBe(202)
+    const [rec] = journaled()
+    expect(rec).toMatchObject({ messageId: 'qm-mobile-fut000000021', text: 'prune the hedge' })
+    expect('threadId' in rec).toBe(false)
+  })
+
+  it('a direct delivery whose answer was lost is never journaled', async () => {
+    hostWithoutLeader({ send: async () => { throw new Error('bridge request timed out: send -> devbox') } })
+    const res = await post({ text: 'maybe it went', messageId: 'qm-mobile-fut000000022', threadId: THREAD })
+    expect(res.status).toBe(409)
+    expect(res.body.error.code).toBe('delivery_unknown')
+    expect(journaled()).toEqual([])
+  })
+
+  it('the sweep\'s direct delivery of a held row journals it with the row\'s thread', async () => {
+    bridgeRequestMock.mockRejectedValue(new BridgeOfflineError('devbox'))
+    expect((await post({ text: 'cover the seedlings', messageId: 'qm-mobile-fut000000023', threadId: THREAD })).status).toBe(202)
+    expect(journaled()).toEqual([])
+    hostWithoutLeader()
+    await flushSendQueue()
+    expect(directSends()).toEqual(['cover the seedlings'])
+    expect(journaled()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-fut000000023', threadId: THREAD, how: 'direct' })])
+  })
+
+  it('a direct delivery a restart left unresolved is journaled once the host says it arrived, not before', async () => {
+    await enqueueSessionSend(SID, 'devbox', 'stake the tomatoes', 'qm-mobile-fut000000024', null, { provablyUnsent: true, threadId: THREAD })
+    await markDirectIntent(SID, 'qm-mobile-fut000000024')
+    hostWithoutLeader()
+    gate.fate = 'unknown'
+    await flushSendQueue()
+    expect(journaled(), 'its fate is unknown: not filed').toEqual([])
+    expect((await readSendOutcome(SID, 'qm-mobile-fut000000024'))?.state).toBe('maybe-direct')
+
+    await enqueueSessionSend(SID, 'devbox', 'water them after', 'qm-mobile-fut000000025', null, { provablyUnsent: true, threadId: THREAD })
+    await markDirectIntent(SID, 'qm-mobile-fut000000025')
+    gate.fate = 'delivered'
+    await flushSendQueue()
+    expect(directSends(), 'never sent again').toEqual([])
+    expect(journaled()).toEqual([expect.objectContaining({ messageId: 'qm-mobile-fut000000025', text: 'water them after', threadId: THREAD })])
+  })
+
+  it('a leader that does not drain the kind (an older release) gets no record; the delivery is unchanged', async () => {
+    await leaderDrains(APPLIED_V2_KINDS.filter((k) => k !== 'session-send-direct'))
+    hostWithoutLeader()
+    expect((await post({ text: 'for an older leader', messageId: 'qm-mobile-fut000000026', threadId: THREAD })).status).toBe(202)
+    expect(directSends()).toEqual(['for an older leader'])
+    expect(journaled()).toEqual([])
+    // A leader that never drained at all: the same.
+    await leaderDrains(null)
+    expect((await post({ text: 'for a new leader', messageId: 'qm-mobile-fut000000027' })).status).toBe(202)
+    expect(journaled()).toEqual([])
   })
 })

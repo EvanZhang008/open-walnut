@@ -1,0 +1,46 @@
+/**
+ * A person's send that reached its session without passing this leader's send path (the companion
+ * delivered it while the leader could not: sessions/sent-without-leader.ts), filed now in the node's
+ * Threads as that path would have filed it then (hints/hint-send.ts captureThread): under the thread
+ * a Follow up named, else by Walnut's own pick, at the time it was sent; and, as that path does for
+ * any task that keeps them, kept as an ask the task owes an answer (hints/hint-send.ts captureUserAsk,
+ * sessions/user-asks.ts). The same planning and the same writes (thread-capture.ts
+ * prepareThreadCapture, prepareUserAskCapture), keyed by the send's message id, so a record applied
+ * twice, or a send this leader also filed, is one message and one ask.
+ *
+ * Nothing is delivered: the words are already in the session. The node is not told which thread it
+ * went to (a threads hint rides only a send this leader makes).
+ */
+import type { Task } from '../types.js';
+
+export interface DeliveredSend {
+  sessionId: string;
+  messageId: string;
+  text: string;
+  threadId?: string;
+  /** When it was sent, on this leader's clock. */
+  at: number;
+}
+
+/** 'filed' (or already filed), 'none' when the session is unknown here or nothing in it is filed. */
+export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' | 'none'> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const record = await getSessionByClaudeId(input.sessionId);
+  if (!record?.taskId) return 'none';
+  const { listTasksByIds } = await import('../task-manager.js');
+  const task = (await listTasksByIds([record.taskId]))[0] as Task | undefined;
+  if (!task) return 'none';
+  // The companion composed the voice block into a voice send: not his words (hint-send.ts upstreamBlocks).
+  const [{ splitHinted }, { voiceReplyBlock }] = await Promise.all([import('../hints/hint-format.js'), import('../sessions/voice-reply.js')]);
+  const words = splitHinted(input.text, [voiceReplyBlock()])?.text ?? input.text;
+  const [{ prepareThreadCapture }, { prepareUserAskCapture }] = await Promise.all([import('./thread-capture.js'), import('../sessions/user-asks.js')]);
+  const capture = await prepareThreadCapture({
+    task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, related: false,
+    ...(input.threadId ? { threadId: input.threadId } : {}),
+  });
+  const ask = await prepareUserAskCapture({ task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at });
+  if (!capture && !ask) return 'none';
+  await capture?.commit({ told: false });
+  await ask?.commit();
+  return 'filed';
+}

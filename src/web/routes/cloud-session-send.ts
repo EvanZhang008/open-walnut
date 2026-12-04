@@ -214,7 +214,7 @@ async function cloudSendOnce(
   }
   // A session its host judges, the Mac away: past the stop gate and the ledger above, it goes
   // through the host's listener link only (session-channel/companion-host-ops.ts hostRoute).
-  if (await sendThroughHost(res, sessionId, text, images, messageId, prior?.state, order)) return
+  if (await sendThroughHost(res, sessionId, text, images, messageId, prior?.state, order, { acceptedAt, threadId })) return
   // A relay of an earlier try may sit in the Mac's queue: only the relay may
   // deliver this message from now on, so a bank of it is relay-only too.
   const relayedBefore = prior?.state === 'maybe-relayed'
@@ -448,7 +448,7 @@ async function cloudSendOnce(
     const { sendDirectOrHold } = await import('./cloud-send-direct.js')
     await sendDirectOrHold({
       res, sessionId, host, hostName, hostLabel: projected.hostLabel, text, messageId, stopFence, acceptedAt,
-      answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held,
+      answerBy: order.answerBy, cwd: hints.cwd, model: hints.model, holdIt, held, ...(threadId ? { threadId } : {}),
     })
   } catch (err) {
     if (err instanceof CloudImageError) {
@@ -492,6 +492,7 @@ async function cloudSendOnce(
 async function sendThroughHost(
   res: Response, sessionId: string, text: string, images: SessionImage[], messageId: string,
   prior: import('../../core/send-queue.js').SendOutcomeState | undefined, order: { behind: boolean; answerBy: number },
+  sent: { acceptedAt: number; threadId?: string },
 ): Promise<boolean> {
   const ops = await import('../../core/session-channel/companion-host-ops.js')
   const route = await ops.hostRoute(sessionId)
@@ -502,8 +503,12 @@ async function sendThroughHost(
   // A direct delivery of it may have run (send-direct-gate.ts): sending it again could run it twice.
   if (prior === 'direct-intent') { sendError(res, 409, 'delivery_unknown', queue.unknownFateMessage('the session\'s host')); return true }
   const a = await ops.sendViaHost(route.t, { text, messageId, images, timeoutMs: Math.max(1_000, order.answerBy - Date.now()) })
-  if (a.status === 202) await queue.markSendOutcome(sessionId, messageId, 'relayed')
-  else if (a.maybeTaken) await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
+  if (a.status === 202) {
+    await queue.markSendOutcome(sessionId, messageId, 'relayed')
+    // Queued on the host, which files nothing (a follower): saved for the leader's Threads.
+    const { noteSentWithoutLeader } = await import('../../core/sessions/sent-without-leader.js')
+    await noteSentWithoutLeader({ sessionId, messageId, text, madeAt: sent.acceptedAt, how: 'host', ...(sent.threadId ? { threadId: sent.threadId } : {}) })
+  } else if (a.maybeTaken) await queue.markSendOutcome(sessionId, messageId, 'maybe-relayed')
   res.status(a.status).json(a.body)
   return true
 }

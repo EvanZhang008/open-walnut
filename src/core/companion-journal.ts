@@ -194,10 +194,11 @@ export function journalTaskCreate(input: {
 
 /**
  * The kinds whose writer lives in its own module, through appendForMac: each names its kind literally at
- * its call (`start-asked`: leader/start-kept.ts journalStartAsked), where the class guard reads it
+ * its call (`start-asked`: leader/start-kept.ts journalStartAsked; `session-send-direct`, a person's send
+ * this box delivered without the Mac: sessions/sent-without-leader.ts), where the class guard reads it
  * (tests/web/routes/v1-forward-held.test.ts).
  */
-export type KindWrittenElsewhere = 'start-asked'
+export type KindWrittenElsewhere = 'start-asked' | 'session-send-direct'
 
 /**
  * Append one record for the Mac, of a kind whose words live in its own module, and tell the listeners.

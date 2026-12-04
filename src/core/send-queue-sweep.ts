@@ -200,6 +200,8 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
       }
       if (fate === 'delivered') {
         await markSendOutcome(op.sessionId, op.messageId, 'delivered-direct');
+        // Found delivered at last: saved for the leader's Threads, as any direct delivery is.
+        await noteDirectDelivery(op);
         sent++;
       } else {
         await markSendOutcome(op.sessionId, op.messageId, 'maybe-direct', { code: 'delivery_unknown', message: unknownFateMessage(host) });
@@ -356,6 +358,15 @@ export async function flushOnce(onlyHost?: string): Promise<{ sent: number; wait
   return { sent, waitingSoon };
 }
 
+/** A row the host's direct path delivered: the leader never saw it, so it is saved for its Threads. */
+async function noteDirectDelivery(op: QueuedSessionSend): Promise<void> {
+  const { noteSentWithoutLeader } = await import('./sessions/sent-without-leader.js');
+  await noteSentWithoutLeader({
+    sessionId: op.sessionId, messageId: op.messageId, text: op.message, madeAt: rowAcceptedAt(op), how: 'direct',
+    ...(typeof op.threadId === 'string' ? { threadId: op.threadId } : {}),
+  });
+}
+
 /** When the phone's send reached the companion; rows from before the field use their bank time. */
 function rowAcceptedAt(op: QueuedSessionSend): number {
   if (typeof op.acceptedAt === 'number' && Number.isFinite(op.acceptedAt)) return op.acceptedAt;
@@ -442,6 +453,7 @@ async function deliverBankedDirect(
   });
   if (outcome.ok) {
     await markSendOutcome(op.sessionId, op.messageId, 'delivered-direct');
+    await noteDirectDelivery(op);
     await removeRow(op, file);
     log.session.info('send-queue: banked send delivered by the host directly (no primary behind it)', {
       opId: op.opId, sessionId: op.sessionId, host: op.host, messageId: op.messageId, path: outcome.path,

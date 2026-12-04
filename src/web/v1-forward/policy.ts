@@ -157,6 +157,8 @@ export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { no
   // A start the Mac runs after the drain (offline-merge/asked-starts.ts): it looks at the task when it runs, so a
   // forwarded start or close of it meanwhile wins (a task already started or closed is not started again).
   'start-asked': { none: 'the Mac runs it after the drain and skips a task already started or closed by then' },
+  // A send already in its session, filed in the Threads by its message id: a thread write meanwhile is not undone by it.
+  'session-send-direct': { none: 'the Mac files it by its message id; a thread call meanwhile is not undone by the late record' },
   'inbox-reply': { family: 'inbox' },
   'inbox-reply-pictures': { family: 'inbox' },
   'inbox-reply-direct': { family: 'inbox' },

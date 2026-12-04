@@ -19,6 +19,10 @@
  *                          memory of announces is cleared in between: a restart of the Mac loses
  *                          exactly that memory, and nothing else on this path lives in it (b')
  *   a retry                the phone's resend of the same id is one message, one turn
+ *   delivered directly     the Mac's link to the host severed, the host on the companion's bridge:
+ *                          the host's direct path takes it at once (c), the companion journals it,
+ *                          and the Mac files it when it drains the companion; a send with no thread
+ *                          is filed by Walnut's pick; the link's return delivers nothing again
  *
  * Each case checks the lead's Threads on the Mac: the message is in the pressed thread as a
  * follow-up, that thread no longer reads `answered` (his view drops it), and no other thread got it.
@@ -69,6 +73,9 @@ let hostDaemon: { proc: ChildProcess; dir: string; port: number } | null = null
 const hostDirs = { home: '', daemon: '', streams: '', cwd: '' }
 let guardDir = ''
 let leadId = ''
+/** The Mac's link to the host: `up` false fails its redial, as a dead ssh does. */
+const link = { up: true }
+let severedAt = 0
 /** The Garden lead's session, on the host. */
 const SID = crypto.randomUUID()
 
@@ -216,6 +223,7 @@ async function connectLink(): Promise<void> {
   type Internals = { reconnect: () => Promise<void>; connectWebSocket: (u: string) => Promise<void>; verifyCapabilities: () => Promise<boolean>; setConnected: (v: boolean) => void; startPing: () => void }
   const internals = conn as unknown as Internals
   internals.reconnect = async () => {
+    if (!link.up) { await sleep(2_000); throw new Error(`the link to ${HOST} is down`) }
     await internals.connectWebSocket(url)
     await internals.verifyCapabilities()
     internals.setConnected(true)
@@ -349,4 +357,45 @@ describe.skipIf(!BUN)('a phone Follow up through the companion lands in its thre
     await expectFiledIn(mulch.id, 'fu-held')
     expect(answers('fu-held'), 'exactly once').toBe(1)
   }, 120_000)
+
+  it('the Mac cannot reach the host: delivered directly at once, and filed in its thread when the Mac drains the companion', async () => {
+    const roses = await answeredThread('Prune the roses')
+    // The Mac's queue has handed everything over before its link dies.
+    const { getQueue } = await import('../../src/core/session-message-queue.js')
+    await waitFor(async () => (await getQueue(SID)).length === 0, 60_000, 'the Mac\'s queue empty')
+    proxy.setMode('severed')
+    link.up = false
+    severedAt = Date.now()
+    const { isDaemonConnected } = await import('../../src/providers/daemon-connection.js')
+    await waitFor(() => !isDaemonConnected(HOST), 120_000, 'the Mac to notice the dead link')
+    // The host must have given up on the Mac's dead socket, or the relay waits on it (the rig's own wait).
+    const wait = 50_000 - (Date.now() - severedAt)
+    if (wait > 0) await sleep(wait)
+    const before = (await threads()).length
+    const sent = await followUp('fu-direct', 'qm-mobile-futhrd00003', roses.id)
+    expect(sent.status, sent.body).toBe(202)
+    expect(sent.json?.queued, `delivered directly, not held: ${sent.body}`).toBeUndefined()
+    await waitFor(() => answers('fu-direct') === 1, 60_000, 'the host to answer fu-direct')
+    await expectFiledIn(roses.id, 'fu-direct')
+    // A send with no thread: filed by Walnut's pick, as the Mac's route would have filed it.
+    const plain = await followUp('fu-direct-plain', 'qm-mobile-futhrd00004')
+    expect(plain.status, plain.body).toBe(202)
+    await waitFor(() => answers('fu-direct-plain') === 1, 60_000, 'the host to answer fu-direct-plain')
+    const filed = await waitFor(async () => (await threads()).find((t) => t.messages.some((m) => m.text === 'snapshot-clean-turn:fu-direct-plain')), 90_000, 'the plain send filed')
+    expect(filed.messages.find((m) => m.text === 'snapshot-clean-turn:fu-direct-plain')!.via).toBe('chat')
+    expect((await threads()).length).toBe(before + 1)
+  }, 300_000)
+
+  it('the link comes back: nothing delivered directly arrives again, and each is filed once', async () => {
+    link.up = true
+    proxy.setMode('pass')
+    const { isDaemonConnected } = await import('../../src/providers/daemon-connection.js')
+    await waitFor(() => isDaemonConnected(HOST), 120_000, 'the Mac back on the host')
+    await sleep(5_000)
+    expect(answers('fu-direct'), 'exactly once').toBe(1)
+    expect(answers('fu-direct-plain'), 'exactly once').toBe(1)
+    const list = await threads()
+    expect(list.flatMap((t) => t.messages).filter((m) => m.text === 'snapshot-clean-turn:fu-direct')).toHaveLength(1)
+    expect(list.flatMap((t) => t.messages).filter((m) => m.text === 'snapshot-clean-turn:fu-direct-plain')).toHaveLength(1)
+  }, 240_000)
 })

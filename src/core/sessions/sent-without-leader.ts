@@ -1,0 +1,63 @@
+/**
+ * Cloud REPLICA: a person's send the companion handed to its session WITHOUT the leader (the host's
+ * direct path, sessions/direct-host-send.ts, or the host that judges the session, companion-host-ops.ts
+ * sendViaHost). The words reached the CLI, but the leader's send path, which files a person's words
+ * in the node's Threads (hints/hint-send.ts), never saw them. So each such delivery is saved for the
+ * leader in the companion's journal (companion-journal.ts) as one `session-send-direct` record, and
+ * the leader files it when it drains (offline-merge/apply-session-send-direct.ts): under the thread a
+ * Follow up named, or by Walnut's own pick at the time it was sent.
+ *
+ * Only a delivery that went: an ambiguous one (its answer lost) is saved only once the host says it
+ * arrived (send-queue-sweep.ts, a direct intent resolved as delivered). One record per message id: a
+ * retry, or a second settle of the same delivery, is the first record. Written only for a leader that
+ * drains the kind; an older one gets no record, and the words stay unfiled as before.
+ *
+ * The record holds the person's words: it lives in the companion's journal (`cache/journal/`, the
+ * private data home, never git) until the leader's ack removes it. Log rows name ids and lengths only.
+ */
+import { createHash } from 'node:crypto'
+import { log } from '../../logging/index.js'
+import { appendForMac, tellMacJournalDue } from '../companion-journal.js'
+
+export const SESSION_SEND_DIRECT = 'session-send-direct'
+
+export interface SentWithoutLeader {
+  sessionId: string
+  messageId: string
+  /** The words as the CLI got them (the companion's voice block included; the leader strips it). */
+  text: string
+  /** The thread a Follow up named (org/thread-follow-up-intent.ts). */
+  threadId?: string
+  /** When the phone's send reached the companion (ms, this box's clock). */
+  madeAt: number
+  /** Which way it went: the host's direct path, or the host that judges the session. */
+  how: 'direct' | 'host'
+}
+
+/** The record's op id: one per message, whatever retries it. */
+export function sentWithoutLeaderOpId(sessionId: string, messageId: string): string {
+  return `sd-${createHash('sha256').update(`${sessionId}\n${messageId}`, 'utf8').digest('hex').slice(0, 24)}`
+}
+
+/** Save the delivery for the leader. Never throws: the words are in the session whatever happens here. */
+export async function noteSentWithoutLeader(s: SentWithoutLeader): Promise<void> {
+  const ids = { sessionId: s.sessionId, messageId: s.messageId, how: s.how, thread: s.threadId ?? null, chars: s.text.length }
+  try {
+    const r = appendForMac({
+      kind: 'session-send-direct', sessionId: s.sessionId, messageId: s.messageId, text: s.text,
+      ...(s.threadId ? { threadId: s.threadId } : {}), madeAt: s.madeAt, how: s.how,
+    }, { opId: sentWithoutLeaderOpId(s.sessionId, s.messageId), limit: true, coalesce: false })
+    if (!r) {
+      log.session.info('companion journal: the leader does not take sends delivered without it; not filed', ids)
+      return
+    }
+    if (!r.ok) {
+      log.session.error('companion journal: a send delivered without the leader could not be saved for it', { ...ids, code: r.code, why: r.why })
+      return
+    }
+    log.session.info('companion journal: saved a send delivered without the leader, for its Threads', { ...ids, opId: r.opId, seq: r.seq, ...(r.duplicate ? { duplicate: true } : {}) })
+    if (!r.duplicate) void tellMacJournalDue(SESSION_SEND_DIRECT)
+  } catch (err) {
+    log.session.error('companion journal: a send delivered without the leader was not saved for it', { ...ids, error: err instanceof Error ? err.message : String(err) })
+  }
+}

@@ -1,0 +1,244 @@
+/**
+ * The journal kind `session-send-direct` (core/sessions/sent-without-leader.ts on the companion,
+ * offline-merge/apply-session-send-direct.ts on the Mac), end to end through the Mac's real drain
+ * (companion-journal-drain.ts) over the real door (web/routes/bridge-journal.ts): a person's send
+ * the companion delivered to a lead's session while the Mac could not take it is filed in the
+ * lead's Threads when the Mac drains.
+ *
+ * Pinned:
+ *   - a Follow up: filed in the thread it named (via follow-up), that thread no longer `answered`,
+ *     no other thread got it, and nothing is delivered to the session (its words are there already);
+ *   - no thread named: filed by Walnut's pick, at the time it was sent (not the drain's);
+ *   - the companion's voice block is not his words;
+ *   - one record per message id, and a redrain (the Mac crashed before its ack) is one message;
+ *   - the record leaves the companion once the Mac took it; a session the Mac does not know is skipped;
+ *   - an older Mac (its drain does not name the kind) gets no record: nothing is written;
+ *   - a task that is no Org node keeps it as an ask it owes an answer (sessions/user-asks.ts), once;
+ *   - no log row carries his words.
+ *
+ * CLOUD_MODE is read at import, so the companion and the Mac are two module graphs
+ * (vi.resetModules + doMock) over one temp home, as drain-companion-inbox-reply.test.ts.
+ */
+import crypto from 'node:crypto'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import type { Server } from 'node:http'
+import express from 'express'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+const constantsBase = createMockConstants('walnut-drain-companion-send-direct')
+
+let bridgeCfg: { enabled: boolean; url?: string; token?: string } = { enabled: false }
+vi.mock('../../../src/integrations/cloud-bridge-config.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/integrations/cloud-bridge-config.js')>()),
+  getBridgeConfigForHost: async () => bridgeCfg,
+}))
+/** Every delivery to a session: none may happen here. */
+const delivered = vi.hoisted(() => ({ sends: [] as Array<{ sid: string; text: string }> }))
+vi.mock('../../../src/core/session-message-queue.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/session-message-queue.js')>()),
+  sendMessageToSession: vi.fn(async (sid: string, text: string) => {
+    delivered.sends.push({ sid, text })
+    return { id: `msg-${delivered.sends.length}` }
+  }),
+}))
+
+async function loadCompanion() {
+  vi.resetModules()
+  vi.doMock('../../../src/constants.js', () => ({ ...constantsBase, CLOUD_MODE: true }))
+  return {
+    journal: await import('../../../src/core/companion-journal.js'),
+    sent: await import('../../../src/core/sessions/sent-without-leader.js'),
+    door: await import('../../../src/web/routes/bridge-journal.js'),
+    auth: await import('../../../src/core/device-auth.js'),
+    log: (await import('../../../src/logging/index.js')).log,
+  }
+}
+async function loadMac() {
+  vi.resetModules()
+  vi.doMock('../../../src/constants.js', () => ({ ...constantsBase, CLOUD_MODE: false }))
+  return {
+    taskDb: await import('../../../src/core/task-db.js'),
+    drain: await import('../../../src/core/companion-journal-drain.js'),
+    handover: await import('../../../src/core/offline-handover.js'),
+    ingest: await import('../../../src/core/cloud-ingest.js'),
+    sessions: await import('../../../src/core/session-tracker.js'),
+    org: await import('../../../src/core/org/org-store.js'),
+    threads: await import('../../../src/core/org/threads-store.js'),
+    voice: await import('../../../src/core/sessions/voice-reply.js'),
+    tasks: await import('../../../src/core/task-manager.js'),
+    asks: await import('../../../src/core/sessions/user-asks.js'),
+  }
+}
+
+const HOME = constantsBase.WALNUT_HOME as string
+const token = crypto.randomBytes(16).toString('hex')
+const SID = 'dddddddd-4444-4444-8444-dddddddddddd'
+const WORKER_SID = 'ffffffff-6666-4666-8666-ffffffffffff'
+let companion: Awaited<ReturnType<typeof loadCompanion>>
+let mac: Awaited<ReturnType<typeof loadMac>>
+let server: Server
+let leadId = ''
+let workerId = ''
+
+beforeAll(async () => {
+  process.env.WALNUT_THREAD_JOIN_SECS = '0'
+  process.env.WALNUT_THREAD_REOPEN_SECS = '0'
+  await fsp.rm(HOME, { recursive: true, force: true })
+  await fsp.mkdir(constantsBase.TASKS_DIR as string, { recursive: true })
+  await fsp.writeFile(path.join(HOME, 'auth.json'), JSON.stringify({ devices: [
+    { name: 'bridge-local', id: 'd00000000000000d5', tokenHash: crypto.createHash('sha256').update(token).digest('hex'), createdAt: new Date().toISOString(), kind: 'machine' },
+  ] }), { mode: 0o600 })
+  companion = await loadCompanion()
+  companion.auth._resetDeviceAuthForTesting()
+  const app = express()
+  app.use(companion.door.BRIDGE_JOURNAL_PATH, companion.door.createBridgeJournalRouter())
+  server = await new Promise<Server>((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const addr = server.address()
+  if (!addr || typeof addr === 'string') throw new Error('no port')
+  bridgeCfg = { enabled: true, url: `ws://127.0.0.1:${addr.port}/bridge`, token }
+  mac = await loadMac()
+  mac.ingest._resetCloudIngestForTesting()
+  mac.handover._setHandoverBackoffForTesting([1, 1])
+  leadId = (await mac.org.ensureProjectLead('Garden')).id
+  await mac.sessions.createSessionRecord(SID, leadId, 'Garden', '/tmp', { title: 'Garden lead' })
+  workerId = (await mac.tasks.addTask({ title: 'Plant the herb bed', project: 'Garden' })).task.id
+  await mac.sessions.createSessionRecord(WORKER_SID, workerId, 'Garden', '/tmp', { title: 'Herb bed' })
+  // The Mac drains once with nothing waiting: the companion learns the kinds it takes.
+  await mac.drain.drainCompanionJournalNow()
+  expect(companion.journal.macDrains('session-send-direct')).toBe(true)
+}, 60_000)
+
+afterAll(async () => {
+  delete process.env.WALNUT_THREAD_JOIN_SECS
+  delete process.env.WALNUT_THREAD_REOPEN_SECS
+  mac?.handover._setHandoverBackoffForTesting(null)
+  mac?.taskDb.closeDb()
+  companion?.journal._resetCompanionJournalForTesting()
+  await new Promise<void>((r) => server?.close(() => r()))
+  await fsp.rm(HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+beforeEach(() => { delivered.sends.length = 0 })
+
+const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms))
+const directRecords = () => companion.journal.companionJournalRecords().filter((r) => r.kind === 'session-send-direct')
+const leadThreads = async () => (await mac.threads.readThreads(leadId)).threads
+
+/** A thread of the lead it answered, as his view shows it before his Follow up. */
+async function answered(text: string): Promise<string> {
+  const filed = await mac.threads.fileThreadMessage(leadId, { text, via: 'chat', at: new Date(Date.now() - 600_000).toISOString() })
+  await mac.threads.patchThread(leadId, filed.thread.id, { state: 'answered', reply: `Done: ${text}.` }, `task:${leadId}`)
+  return filed.thread.id
+}
+
+describe('a send the companion delivered without the Mac, filed when the Mac drains', () => {
+  it('a Follow up lands in the thread it named, once, and nothing is delivered again', async () => {
+    const beans = await answered('Plant the beans by the fence')
+    const other = await answered('Order more mulch')
+    const madeAt = Date.now() - 120_000
+    const infos = vi.spyOn(companion.log.session, 'info')
+    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000001', text: 'and keep them six inches apart', threadId: beans, madeAt, how: 'direct' })
+    // The same delivery settled twice (a late settle, a retry): one record.
+    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000001', text: 'and keep them six inches apart', threadId: beans, madeAt, how: 'direct' })
+    expect(directRecords()).toHaveLength(1)
+    expect(JSON.stringify(infos.mock.calls), 'no log row carries his words').not.toContain('six inches')
+    infos.mockRestore()
+
+    const result = await mac.drain.drainCompanionJournalNow()
+    await settle()
+    expect(result).toMatchObject({ replayed: 1, failed: 0 })
+    expect(directRecords(), 'the record leaves once the Mac took it').toEqual([])
+    const list = await leadThreads()
+    const t = list.find((x) => x.id === beans)!
+    expect(t.messages.at(-1)).toMatchObject({ via: 'follow-up', text: 'and keep them six inches apart' })
+    // Its time is when it was sent (the companion's clock, put on the Mac's by the measured offset).
+    expect(Math.abs(Date.parse(t.messages.at(-1)!.at) - madeAt)).toBeLessThan(5_000) // wall-clock-ok: the filed stamp is madeAt moved by the measured clock offset, not a span
+    expect(t.state).toBe('working')
+    expect(list.find((x) => x.id === other)!.messages).toHaveLength(1)
+    expect(delivered.sends, 'its words are in the session already').toEqual([])
+  })
+
+  it('no thread named: filed by Walnut\'s pick at the time it was sent; the voice block is not his words', async () => {
+    const before = (await leadThreads()).length
+    const madeAt = Date.now() - 300_000
+    const text = `Fix the gate latch\n\n${mac.voice.voiceReplyBlock()}`
+    await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000002', text, madeAt, how: 'host' })
+    await mac.drain.drainCompanionJournalNow()
+    await settle()
+    const list = await leadThreads()
+    expect(list).toHaveLength(before + 1)
+    const made = list.find((x) => x.messages.some((m) => m.text === 'Fix the gate latch'))!
+    expect(made.messages).toEqual([expect.objectContaining({ via: 'chat', text: 'Fix the gate latch' })])
+    expect(Math.abs(Date.parse(made.messages[0].at) - madeAt)).toBeLessThan(5_000) // wall-clock-ok: the filed stamp is madeAt moved by the measured clock offset, not a span
+    expect(delivered.sends).toEqual([])
+  })
+
+  it('a redrain (the Mac crashed before its ack) files it once', async () => {
+    const latch = (await leadThreads()).find((x) => x.messages.some((m) => m.text === 'Fix the gate latch'))!
+    const rec = { v: 2, seq: 1, at: Date.now(), kind: 'session-send-direct', opId: 'sd-redrain-1', rev: 1, sessionId: SID, messageId: 'qm-mobile-sd0000000003', text: 'oil it too', threadId: latch.id, madeAt: Date.now() - 1000, how: 'direct' }
+    const acked: number[] = []
+    let drops = 1
+    const conn = {
+      hostKey: 'companion', journalV2: true,
+      send: async (cmd: string, p?: Record<string, unknown>) => {
+        if (cmd === 'offline.drain') return { ok: true, records: acked.includes(1) ? [] : [rec], now: Date.now() }
+        if (cmd === 'offline.ack') {
+          if (drops > 0) { drops--; return { ok: true, remaining: 1 } }
+          acked.push(...((p?.seqs as number[]) ?? []))
+        }
+        return { ok: true }
+      },
+    }
+    for (let round = 0; round < 2; round++) {
+      mac.handover._resetOfflineHandoverForTesting()
+      await mac.handover.runOfflineHandover(conn as never)
+      await settle()
+    }
+    expect(acked).toEqual([1])
+    const t = (await leadThreads()).find((x) => x.id === latch.id)!
+    expect(t.messages.filter((m) => m.text === 'oil it too')).toEqual([expect.objectContaining({ via: 'follow-up' })])
+  })
+
+  it('a task that is no Org node keeps it as an ask it owes, at the time it was sent, once', async () => {
+    const madeAt = Date.now() - 200_000
+    const rec = { sessionId: WORKER_SID, messageId: 'qm-mobile-sd0000000006', text: 'use the clay pots', madeAt, how: 'direct' as const }
+    await companion.sent.noteSentWithoutLeader(rec)
+    await mac.drain.drainCompanionJournalNow()
+    await settle()
+    // The same send journaled and drained again (a second record of one message id): one ask.
+    await companion.sent.noteSentWithoutLeader(rec)
+    const again = await mac.drain.drainCompanionJournalNow()
+    expect(again).toMatchObject({ failed: 0 })
+    const asks = (await mac.asks.readUserAsks(workerId)).asks.filter((a) => a.text === 'use the clay pots')
+    expect(asks).toEqual([expect.objectContaining({ state: 'open', key: 'qm-mobile-sd0000000006', sid: WORKER_SID })])
+    expect(Date.parse(asks[0].at)).toBeLessThan(Date.now() - 100_000) // wall-clock-ok: a stamp of when it was sent, 200 s back, not a span
+    expect(delivered.sends).toEqual([])
+  })
+
+  it('a session the Mac does not know is skipped and leaves the companion', async () => {
+    const before = JSON.stringify(await leadThreads())
+    await companion.sent.noteSentWithoutLeader({ sessionId: 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee', messageId: 'qm-mobile-sd0000000004', text: 'not ours', madeAt: Date.now(), how: 'direct' })
+    const result = await mac.drain.drainCompanionJournalNow()
+    expect(result).toMatchObject({ failed: 0 })
+    expect(directRecords()).toEqual([])
+    expect(JSON.stringify(await leadThreads())).toBe(before)
+  })
+
+  it('an older Mac (its drain does not name the kind) gets no record', async () => {
+    const drainsFile = path.join(companion.journal.companionJournalDir(), 'drains.json')
+    const saved = await fsp.readFile(drainsFile, 'utf8')
+    const kinds = (JSON.parse(saved) as { kinds: string[] }).kinds.filter((k) => k !== 'session-send-direct')
+    await fsp.writeFile(drainsFile, JSON.stringify({ v: 1, kinds, at: Date.now() }))
+    companion.journal._resetCompanionJournalForTesting()
+    try {
+      expect(companion.journal.macDrains('session-send-direct')).toBe(false)
+      await companion.sent.noteSentWithoutLeader({ sessionId: SID, messageId: 'qm-mobile-sd0000000005', text: 'for an older Mac', madeAt: Date.now(), how: 'direct' })
+      expect(directRecords()).toEqual([])
+    } finally {
+      await fsp.writeFile(drainsFile, saved)
+      companion.journal._resetCompanionJournalForTesting()
+    }
+  })
+})

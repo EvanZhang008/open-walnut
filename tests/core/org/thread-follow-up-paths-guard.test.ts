@@ -94,13 +94,13 @@ type Skip =
 
 const DIRECT_CALLS: Record<string, Skip> = {
   // deliverDirectToHost: the host's daemon takes the words with no leader behind it.
-  'src/web/routes/cloud-send-direct.ts': { owed: 'the words reach the CLI and the leader never hears of them' },
-  'src/core/send-queue-sweep.ts': { owed: 'the words reach the CLI and the leader never hears of them' },
+  'src/web/routes/cloud-send-direct.ts': { journals: true },
+  'src/core/send-queue-sweep.ts': { journals: true },
   'src/web/routes/human-inbox-takeover.ts': { none: 'a letter\'s turn, journaled as inbox-reply-direct and recorded on its letter by the leader' },
 }
 const HOST_CALLS: Record<string, Skip> = {
   // sendViaHost: a session its host judges, the leader away, queued on that host.
-  'src/web/routes/cloud-session-send.ts': { owed: 'the host queues the words and the leader never files them' },
+  'src/web/routes/cloud-session-send.ts': { journals: true },
 }
 const FOLLOWER_SEND_CALLS: Record<string, Skip> = {
   // follower.send: a host replica's own away write, and a host server alone.

@@ -8,6 +8,8 @@
  *   - never the daemon's direct send: a link that is down gets a refusal the phone shows
  *   - pictures go with the words to the host (land 8): the route hands them to sendViaHost, which
  *     saves them on the host first (companion-host-ops.ts); before, they were refused 409 images_need_mac
+ *   - a send the host took is journaled for the Mac's Threads (the host files nothing:
+ *     core/sessions/sent-without-leader.ts), with the Follow up's thread; a refusal is not
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -59,6 +61,9 @@ import request from 'supertest'
 import { sessionStreamV1Router } from '../../../src/web/routes/session-stream-v1.js'
 import { markSendOutcome, readSendOutcome } from '../../../src/core/send-outcomes.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
+import path from 'node:path'
+import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalRecords } from '../../../src/core/companion-journal.js'
+import { APPLIED_V2_KINDS } from '../../../src/core/offline-merge/apply-v2.js'
 
 const operated = { kind: 'operated', t: { alias: 'devbox', row: { claudeSessionId: SID, taskId: 't1', judge: 'host', host: 'devbox' }, live: null } }
 const app = () => { const a = express(); a.use(express.json({ limit: '10mb' })); a.use('/api/v1', sessionStreamV1Router); return a }
@@ -149,5 +154,28 @@ describe('never the daemon\'s direct send (M2)', () => {
     expect(r.status).toBe(503)
     expect(r.body.error.code).toBe('bridge_offline')
     expect(directCalls()).toEqual([])
+  })
+})
+
+describe('a send the host took is filed in the Mac\'s Threads when it drains', () => {
+  const journaled = () => companionJournalRecords().filter((r) => r.kind === 'session-send-direct')
+  beforeEach(async () => {
+    _resetCompanionJournalForTesting()
+    await fs.mkdir(companionJournalDir(), { recursive: true })
+    await fs.writeFile(path.join(companionJournalDir(), 'drains.json'), JSON.stringify({ v: 1, kinds: APPLIED_V2_KINDS, at: Date.now() }))
+  })
+
+  it('taken (202): one record with its words and its thread', async () => {
+    const r = await send({ text: 'and the basil', messageId: 'qm-mobile-j1', threadId: 'th-0a1b2c3d4e5f' })
+    expect(r.status).toBe(202)
+    expect(journaled()).toEqual([expect.objectContaining({ sessionId: SID, messageId: 'qm-mobile-j1', text: 'and the basil', threadId: 'th-0a1b2c3d4e5f', how: 'host' })])
+  })
+
+  it('refused, or its answer lost: no record', async () => {
+    k.answer = { status: 503, maybeTaken: true }
+    expect((await send({ text: 'maybe taken', messageId: 'qm-mobile-j2', threadId: 'th-0a1b2c3d4e5f' })).status).toBe(503)
+    k.answer = { status: 409 }
+    expect((await send({ text: 'refused', messageId: 'qm-mobile-j3' })).status).toBe(409)
+    expect(journaled()).toEqual([])
   })
 })
