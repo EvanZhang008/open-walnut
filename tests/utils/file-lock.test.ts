@@ -567,3 +567,89 @@ describe('withFileLockSync', () => {
     expect(cpuMs, `${cpuMs.toFixed(1)}ms of CPU in a ${wallMs}ms wait`).toBeLessThan(wallMs / 4);
   });
 });
+
+describe('a lock its holder could not take off the path', () => {
+  // 2026-12-03: a leader-switch test cut a witness by renaming its folder (or the link to it) while a
+  // read of this process held the record's lock. The release found nothing at the path and gave up;
+  // the lock stayed in the folder under this live pid, and every later locker timed out.
+  const record = () => path.join(dir, 'w1', 'record.json');
+
+  beforeEach(() => {
+    fs.mkdirSync(path.join(dir, 'w1'));
+    fs.writeFileSync(record(), '{}');
+  });
+
+  it('reached through a link that went during the hold: the next locker here takes it over, and leaves nothing', async () => {
+    const link = path.join(dir, 'link');
+    fs.symlinkSync(path.join(dir, 'w1'), link);
+    await withFileLock(path.join(link, 'record.json'), async () => { fs.renameSync(link, `${link}.off`); });
+    // The lock is still in the folder, named by this process's token.
+    expect(fs.readdirSync(`${record()}.lock`)).toContain('owner');
+    expect(await withFileLock(record(), async () => 'in', { timeoutMs: 2_000 })).toBe('in');
+    expect(fs.readdirSync(path.join(dir, 'w1'))).toEqual(['record.json']);
+  });
+
+  it('its folder renamed away during the hold and back: the sync variant takes it over too', () => {
+    const w1 = path.join(dir, 'w1');
+    withFileLockSync(record(), () => { fs.renameSync(w1, `${w1}.off`); });
+    fs.renameSync(`${w1}.off`, w1);
+    expect(fs.readdirSync(`${record()}.lock`)).toContain('owner');
+    expect(withFileLockSync(record(), () => 'in')).toBe('in');
+    expect(fs.readdirSync(w1)).toEqual(['record.json']);
+  });
+
+  it('only a token it gave up: a lock under this pid that this copy never gave up is waited for, as ever', async () => {
+    // What another copy of this module in the process (a worker thread) holds: same pid, a token unknown here.
+    const theirs = path.join(`${record()}.lock`, 'owner', `${process.pid}-0123456789ab`);
+    fs.mkdirSync(theirs, { recursive: true });
+    await expect(withFileLock(record(), async () => 'in', { timeoutMs: 200 })).rejects.toThrow(/File lock timeout/);
+    expect(fs.existsSync(theirs)).toBe(true);
+  });
+
+  it('a lock removed in place (it could not be renamed away) is not taken over while that removal runs', async () => {
+    // The removal is several steps; a waiter here that took the lock over meanwhile would have its claim removed
+    // with the rest, and run fn holding nothing while the next locker makes the lock again.
+    const realRename = fsp.rename.bind(fsp);
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (from === `${record()}.lock`) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      return realRename(from, to);
+    });
+    const removing = gate();
+    const realRm = fsp.rm.bind(fsp);
+    vi.spyOn(fsp, 'rm').mockImplementation(async (target, opts) => {
+      if (target === `${record()}.lock`) { removing.hit(); await removing.opened; }
+      return realRm(target, opts);
+    });
+    const first = withFileLock(record(), async () => undefined);
+    await within(removing.reached, 'the release to start removing the lock in place');
+    let entered = false;
+    const second = withFileLock(record(), async () => { entered = true; });
+    // Several polls of the waiter (15 ms apart) while the removal is held.
+    for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 15));
+    expect(entered).toBe(false);
+    removing.open();
+    await Promise.all([first, second]);
+    expect(entered).toBe(true);
+    expect(fs.readdirSync(path.join(dir, 'w1'))).toEqual(['record.json']);
+  });
+
+  it('a call that gave up with its takeover claim on the path (it could not be read back) does not hold the next one off', async () => {
+    // A dead holder's lock; the claim on it lands, and every read of the chain after it fails (out of descriptors).
+    const lockDir = `${record()}.lock`;
+    fs.mkdirSync(path.join(lockDir, 'owner', `${deadPid}-0123456789ab`), { recursive: true });
+    const realRename = fsp.rename.bind(fsp);
+    const realReaddir = fsp.readdir.bind(fsp) as (p: fs.PathLike) => Promise<string[]>;
+    let blind = false;
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => { await realRename(from, to); if (String(to).includes('owner-')) blind = true; });
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (p: fs.PathLike) => {
+      if (blind && String(p).startsWith(lockDir)) throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' });
+      return realReaddir(p);
+    }) as never);
+    await expect(withFileLock(record(), async () => 'in', { timeoutMs: 100 })).rejects.toThrow(/File lock timeout/);
+    vi.restoreAllMocks();
+    // On the path: the dead holder's entry and this process's claim over it, under this live pid.
+    expect(fs.readdirSync(lockDir).some((name) => name.startsWith('owner-'))).toBe(true);
+    expect(await withFileLock(record(), async () => 'in', { timeoutMs: 2_000 })).toBe('in');
+    expect(fs.readdirSync(path.join(dir, 'w1'))).toEqual(['record.json']);
+  });
+});

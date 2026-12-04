@@ -34,6 +34,11 @@
  *
  * A process that exits while it takes or holds a lock gives it back on 'exit' (see
  * releaseHeldLocksSync): its finally never runs when fn calls process.exit.
+ *
+ * A lock its holder gave up without taking it off the path (the store's folder was renamed away
+ * during the hold, or was reached through a link that went, so the release found nothing at the
+ * path) stays where the folder went, under a live pid, so it never reads as stale. The holder
+ * remembers such a token (see `stranded`) and takes that lock over when it meets it again.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -160,7 +165,10 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
   if (holder === 'foreign') throw new Error(`File lock path is taken by something else: ${lock}`);
   // Ours already: a claim that reported failure but landed (a lost reply on a network share).
   if (holder.token === token) return 'acquired';
-  if (!isStale(holder)) return 'wait';
+  // A lock this process gave up and could not take off the path (see `stranded`) is nobody's:
+  // taken over like a dead holder's.
+  const givenUp = holder.token !== null && stranded.has(holder.token);
+  if (!isStale(holder) && !givenUp) return 'wait';
   const claimed = yield { kind: 'claim', lock, entry: holder.entry, token };
   if (claimed instanceof Error) throw claimed;
   if (claimed !== 'ok') return claimed === 'EEXIST' ? 'wait' : 'retry';
@@ -335,6 +343,34 @@ export function releaseHeldLocksSync(): void {
   }
 }
 
+// ── Locks this process could not give back ──
+//
+// A release that finds no lock at its path cannot tell "already gone" from "the path no longer leads
+// to it" (the store's folder renamed away while the lock was held, a link to it removed). In the
+// second case the lock is still in that folder under this live pid, and once the folder is reached
+// again every locker waits on it for as long as this process lives (2026-12-03: a test that cut a
+// witness by renaming its folder hung this way, one run in seven on a loaded machine). Only the
+// holder knows the token was given up, so it keeps the token here and `attempt` takes such a lock
+// over. Another process still waits until this one meets the lock again or exits; so does this one
+// once the token is no longer among the last STRANDED_MAX it gave up, and another copy of this
+// module in the process (a worker thread) always does: a token a copy does not know is waited for.
+//
+// A token stays in after its lock was taken over: a chain ends in it again only through a leftover
+// (the new holder's release removed in place, part way), which is then taken over too.
+//
+// A token goes in only once its call is over AND nothing of that call still acts on the lock:
+// after `fn` returned and the release's own removal settled (a waiter here that took the lock over
+// while that removal ran would have its claim removed with it, and hold nothing), or when the call
+// gives up before `fn` ever ran (a takeover claim that landed but could not be read back, then a
+// timeout: the path names this token under a live pid).
+const STRANDED_MAX = 256;
+const stranded = new Set<string>();
+
+function strand(token: string): void {
+  stranded.add(token);
+  if (stranded.size > STRANDED_MAX) stranded.delete(stranded.values().next().value as string);
+}
+
 // ── Synchronous (for hooks) ──
 
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
@@ -415,6 +451,7 @@ function releaseSync(lock: string, token: string): void {
     if (errCode(err) !== 'ENOENT') {
       try { fs.rmSync(lock, { recursive: true, force: true }); } catch { /* ignore */ }
     }
+    strand(token);
     return;
   }
   try {
@@ -480,6 +517,7 @@ export function withFileLockSync<T>(filePath: string, fn: () => T): T {
     }
   } catch (err) {
     taking.delete(mine);
+    strand(token); // `fn` never ran: whatever of this token is on the path holds nothing
     throw err;
   }
   stampSync(lock);
@@ -562,6 +600,7 @@ async function release(lock: string, token: string): Promise<void> {
     await fsp.rename(lock, grave);
   } catch (err) {
     if (errCode(err) !== 'ENOENT') await fsp.rm(lock, { recursive: true, force: true }).catch(() => { /* ignore */ });
+    strand(token); // only now: see `stranded`
     return;
   }
   try {
@@ -632,6 +671,7 @@ async function withFileLockNow<T>(
     }
   } catch (err) {
     taking.delete(mine);
+    strand(token); // `fn` never ran: whatever of this token is on the path holds nothing
     throw err;
   }
   await stamp(lock);
