@@ -19,26 +19,41 @@
  *     session any more): the thread follow pass (thread-follow.ts runThreadFollowPass), for a mark
  *     older than QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own.
  *
- * With the switch off, a mark left from when it was on stays as it is and nothing moves.
+ * A mark lives at most QUOTE_MARK_MAX_MS: an older one is dropped wherever it is read, with one log
+ * row, and its thread stays listed. With the switch off nothing is read: a mark left from when it was
+ * on stays as it is (unread) and nothing moves.
  */
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { HandQuoteMark, OrgThread } from './threads-model.js';
-import type { HandOffResult } from './thread-handoff.js';
+import { AWAITING_MAX_MS, type HandOffResult } from './thread-handoff.js';
 
 /** A mark the turn-end hook left this long is settled by the follow pass (the hook runs within seconds of a turn end). */
 export const QUOTE_SETTLE_AFTER_MS = 5 * 60_000;
+/**
+ * A mark's longest life: past it, it is dropped (one log row) and the thread stays listed. The window
+ * his waiting words count in (AWAITING_MAX_MS, 12 h): a mark that old is no turn of the sender's any
+ * more (a trip back to an older release, the switch off and on again).
+ */
+export const QUOTE_MARK_MAX_MS = AWAITING_MAX_MS;
 
-/** Settle the marks `pick` chooses on `taskId`'s threads. Returns how many threads moved. Never throws. */
-async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean): Promise<number> {
+/** The mark is past its longest life at `nowMs` (an unreadable time counts as past). */
+const expired = (m: HandQuoteMark, nowMs: number): boolean => !(nowMs - Date.parse(m.at) <= QUOTE_MARK_MAX_MS);
+
+/**
+ * Settle the marks `pick` chooses on `taskId`'s threads (and any past its longest life). Returns how
+ * many threads moved. With the switch off it reads nothing and the marks stay. Never throws.
+ */
+async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => boolean, nowMs = Date.now()): Promise<number> {
   try {
     const { isFollower } = await import('../server-role.js');
     if (isFollower()) return 0;
-    const store = await import('./threads-store.js');
-    const taken = await store.takeHandQuoted(taskId, pick);
-    if (!taken.length) return 0;
+    // The switch first: off, no thread file is read (the turn end of every task that keeps Threads comes here).
     const { handQuotedOn, quoteSettleDecision } = await import('./thread-hand-quote.js');
     if (!(await handQuotedOn())) return 0;
+    const store = await import('./threads-store.js');
+    const taken = await store.takeHandQuoted(taskId, (t, m) => expired(m, nowMs) || pick(t, m));
+    if (!taken.length) return 0;
     const follow = await import('./thread-follow.js');
     const { handOne } = await import('./thread-handoff-run.js');
     const { orgTasks } = await import('./org-store.js');
@@ -48,7 +63,12 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
     if (!from) return 0;
     const oneId = await oneIdOn();
     let n = 0;
-    for (const { thread, marks } of taken) {
+    for (const { thread, marks: all } of taken) {
+      const old = all.filter((m) => expired(m, nowMs));
+      // One row per thread whose mark aged out: it stays listed, nothing moves by it.
+      if (old.length) log.task.info('org threads: quoted hand-off mark expired', { taskId, thread: thread.id, quotedTo: [...new Set(old.map((m) => m.task))], byQuote: true });
+      const marks = all.filter((m) => !expired(m, nowMs));
+      if (!marks.length) continue;
       const d = quoteSettleDecision(thread, marks);
       const target = d.move ? p.byId.get(d.task) : undefined;
       const out: HandOffResult = { moved: [], linked: [] };
@@ -103,12 +123,12 @@ export async function settleStaleQuoted(nowMs: number): Promise<number> {
   if (!(await handQuotedOn())) return 0;
   const store = await import('./threads-store.js');
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
-  const stale = (m: HandQuoteMark): boolean => nowMs - Date.parse(m.at) >= QUOTE_SETTLE_AFTER_MS && !(m.sid && sessionRunner.isTurnRunning(m.sid));
+  const stale = (m: HandQuoteMark): boolean => expired(m, nowMs) || (nowMs - Date.parse(m.at) >= QUOTE_SETTLE_AFTER_MS && !(m.sid && sessionRunner.isTurnRunning(m.sid)));
   let n = 0;
   for (const node of await store.listThreadNodes()) {
     const file = await store.readThreads(node);
     if (!file.threads.some((t) => t.handQuoted?.some(stale))) continue;
-    n += await settle(node, (_t, m) => stale(m));
+    n += await settle(node, (_t, m) => stale(m), nowMs);
   }
   return n;
 }

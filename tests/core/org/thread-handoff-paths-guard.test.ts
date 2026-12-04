@@ -212,6 +212,10 @@ describe('work handed on with no thread named still puts the task on his card (t
     const ended = card.slice(at(card, 'export function turnEndedWith(', 'turnEndedWith'))
     expect(at(ended, 'settleQuotedAtTurnEnd(', 'the turn end settles')).toBeGreaterThan(at(ended, 'await applyReplyCards(', 'the lines are written first'))
     expect(code(read('src/core/org/thread-follow.ts'))).toContain('.settleStaleQuoted(')
+    // The switch first: with it off, a turn end reads no thread file for this rule.
+    const settleSrc = code(read('src/core/org/thread-hand-quote-settle.ts'))
+    const body = settleSrc.slice(at(settleSrc, 'async function settle(', 'the settle'))
+    expect(at(body, 'await handQuotedOn()', 'the switch')).toBeLessThan(at(body, 'takeHandQuoted(', 'the first read'))
     // A thread no line spoke for is settled once the turn's answered check ran, never before it.
     const status = code(read('src/core/sessions/status-question.ts'))
     expect(at(status, '.settleQuotedAfterAnswers(', 'the settle after the answered check')).toBeGreaterThan(at(status, '.checkTurnAnswers(', 'the answered check'))

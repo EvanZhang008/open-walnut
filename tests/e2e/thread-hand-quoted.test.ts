@@ -22,7 +22,8 @@
  *      pass (tests/e2e/thread-hand-quoted-plain.test.ts runs the answered check itself);
  *   4. a task that keeps no Threads: listed, stays; a task of another lead's team: the follow pass
  *      leaves it while it is marked, and the turn end sends it to that lead, or keeps the lead's answer;
- *   5. a restart between the send and the turn end: the follow pass settles it;
+ *   5. a restart between the send and the turn end: the follow pass settles it; a mark past its
+ *      longest life is dropped and moves nothing;
  *   6. task_start quoting him: the same; a thread waiting on his decision stays.
  *
  * What's real: server, task store, threads store, the message and start routes, the turn-end path
@@ -52,7 +53,7 @@ import { handOffLine, type HandOffResult } from '../../src/core/org/thread-hando
 import { oneIdNow } from '../../src/core/org/thread-one-id.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
-import { QUOTE_SETTLE_AFTER_MS } from '../../src/core/org/thread-hand-quote-settle.js'
+import { QUOTE_MARK_MAX_MS, QUOTE_SETTLE_AFTER_MS } from '../../src/core/org/thread-hand-quote-settle.js'
 import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
@@ -386,6 +387,19 @@ describe('a restart between the send and the turn end', () => {
     // The turn end that comes after all settles nothing twice.
     turnEnds(walnut, 'Done.')
     expect(await copiesOf(a.id)).toEqual({ open: [bottles.taskId], closed: [walnut.taskId] })
+    await answerAll(walnut)
+  }, 60_000)
+})
+
+describe('a mark has a longest life', () => {
+  it('past it the mark is dropped and the thread stays listed; nothing moves by it', async () => {
+    const a = await hisWords('Which cider bottles still need corks?', walnut)
+    await send(bottles.taskId, 'He asked: "Which cider bottles still need corks?" Count them.', walnut)
+    expect((await on(a.id, walnut)).handQuoted?.map((m) => m.task)).toEqual([bottles.taskId])
+    await runThreadFollowPass({ now: Date.now() + QUOTE_MARK_MAX_MS + 1000 })
+    expect((await on(a.id, walnut)).handQuoted).toBeUndefined()
+    expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
+    expect((await on(a.id, walnut)).tasks).toEqual([bottles.taskId])
     await answerAll(walnut)
   }, 60_000)
 })
