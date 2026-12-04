@@ -308,7 +308,6 @@ export interface ThreadSnoozed {
   by: ThreadWriter;
 }
 
-/** A thread went from one node to another with its work (thread-follow.ts): the other node, and why. */
 /** One hand-off that listed a task on a thread by his quoted words (OrgThread.handQuoted). */
 export interface HandQuoteMark {
   /** The task the work went to. */
@@ -322,6 +321,16 @@ export interface HandQuoteMark {
 /** Marks kept on one thread at most (a hand-off to the same task again replaces its mark). */
 export const HAND_QUOTE_MARKS_MAX = 8;
 
+/**
+ * The marks two threads carry into the one a merge keeps (`into`'s first): the hand-offs of both, so
+ * the sender's turn end judges the kept thread on every task quoted to (2026-12-04, review: a reply
+ * merged his burst's two threads, the mark stayed on the closed one, and nothing moved). Pure.
+ */
+function mergedHandQuoted(into: Pick<OrgThread, 'handQuoted'>, from: Pick<OrgThread, 'handQuoted'>): HandQuoteMark[] {
+  return [...(into.handQuoted ?? []), ...(from.handQuoted ?? [])].slice(-HAND_QUOTE_MARKS_MAX);
+}
+
+/** A thread went from one node to another with its work (thread-follow.ts): the other node, and why. */
 export interface ThreadMove {
   /** The other node's task id. */
   task: string;
@@ -1961,6 +1970,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
   const needsBuzzedAt = [into.needsBuzzedAt, from.needsBuzzedAt].filter((x): x is string => !!x).sort().pop();
   const needsAt = [into.needsAt, from.needsAt].filter((x): x is string => !!x).sort().pop();
+  const handQuoted = mergedHandQuoted(into, from);
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow).
@@ -1969,6 +1979,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...(watched ? { watched } : {}),
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
     ...(needsAt ? { needsAt } : {}),
+    ...(handQuoted.length ? { handQuoted } : {}),
     ...(from.tasks?.length || into.tasks?.length ? { tasks: taskList([...(into.tasks ?? []), ...(from.tasks ?? [])]) } : {}),
     // His words joined it: the node's turn again, unless the merging reply answers them. A node's own post alone (no message of his) changes no turn.
     ...mergedState(from, into, opts.replyTurn),

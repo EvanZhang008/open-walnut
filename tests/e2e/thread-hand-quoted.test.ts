@@ -14,6 +14,8 @@
  *   2. the production order: his burst opens two threads, the lead quotes both to one task, its reply
  *      gives holding lines: both are on the task after the turn end, gone from the lead; a second turn
  *      end moves nothing more;
+ *   2b. the same order when its reply merges one of the two into the other: the kept thread carries
+ *      both marks and goes; nothing of the subject is left open on the lead;
  *   3. the lead answers him itself and quotes him to a helper: its answer stands on its card, the helper
  *      is listed; the same words to two tasks: both listed, the card stays; a needs line in the same
  *      turn: it stays; no card line at all: it goes;
@@ -233,6 +235,37 @@ describe('the production order: a burst of two threads quoted to one task', () =
   }, 90_000)
 })
 
+describe('the production order with its merge: the reply folds the burst into one thread', () => {
+  it('both quoted to one task, the reply merges one into the other with a holding line: one thread is on the task after the turn end, none on the lead', async () => {
+    const older = await hisWords('Count the windfall apples under the old tree today.')
+    const newer = await hisWords('And sort the windfall apples by size for the press.')
+    expect(older.id).not.toBe(newer.id)
+    const sent = await send(fence.taskId, 'He wrote: "Count the windfall apples under the old tree today." and "And sort the windfall apples by size for the press." Yours.')
+    expect(sent.json.thread_handoff?.linked.map((l) => l.id).sort()).toEqual([older.id, newer.id].sort())
+    await runThreadFollowPass()
+    turnEnds(vp, `Both are one job; the fence task counts and sorts them.\n\n<walnut-card thread="${newer.id}" merge="${older.id}"/>\n${working(older.id)}`)
+    await vi.waitFor(async () => { expect(await copiesOf(older.id)).toEqual({ open: [fence.taskId], closed: [vp.taskId] }) }, { timeout: 30_000, interval: 200 })
+    // The merged-away thread is a closed record on the lead pointing at the kept one.
+    expect((await on(newer.id)).closed).toBeDefined()
+    expect((await on(newer.id)).mergedInto?.id).toBe(older.id)
+    const kept = (await readThreads(fence.taskId)).threads.find((t) => t.id === older.id)!
+    expect(kept.messages.map((m) => m.text)).toEqual(['Count the windfall apples under the old tree today.', 'And sort the windfall apples by size for the press.'])
+    expect(kept.handQuoted).toBeUndefined()
+    await answerAll()
+  }, 90_000)
+
+  it('only the newer quoted, merged into the older one: the kept thread takes its mark and goes', async () => {
+    const older = await hisWords('Count the cider bottles in the cellar today.', walnut)
+    const newer = await hisWords('And label the cider bottles by pressing date.', walnut)
+    const sent = await send(bottles.taskId, 'He wrote: "And label the cider bottles by pressing date." Yours.', walnut)
+    expect(sent.json.thread_handoff?.linked.map((l) => l.id)).toEqual([newer.id])
+    turnEnds(walnut, `Both are one job; the bottles task counts and labels them.\n\n<walnut-card thread="${newer.id}" merge="${older.id}"/>\n${working(older.id)}`)
+    await vi.waitFor(async () => { expect(await copiesOf(older.id)).toEqual({ open: [bottles.taskId], closed: [walnut.taskId] }) }, { timeout: 30_000, interval: 200 })
+    expect((await on(newer.id, walnut)).mergedInto?.id).toBe(older.id)
+    await answerAll(walnut)
+  }, 90_000)
+})
+
 describe('what the lead\'s own turn says wins', () => {
   it('the lead answers him itself and quotes him to a helper: its answer stands on its card, the helper is listed', async () => {
     const a = await hisWords('Why did the fence post rot? Also have the shed task store the spare posts.')
@@ -304,23 +337,26 @@ describe('where the named path sends it at the turn end', () => {
   }, 60_000)
 
   it('a task in another lead\'s team, and the lead answers him itself: the pass before the turn end moves nothing, and its answer stands', async () => {
-    const a = await hisWords('Why is the cider press booked twice? Also have the press task cancel the second slot.')
-    const sent = await send(press.taskId, 'Your part: cancel the second slot only. He wrote: "Why is the cider press booked twice? Also have the press task cancel the second slot."')
+    // The Walnut VP quotes him to the Orchard VP's shed task (each lead may send ten in a minute).
+    const a = await hisWords('Why is the cider press booked twice? Also have the shed task clear room for the second press.', walnut)
+    const sent = await send(shed.taskId, 'Your part: clear the room only. He wrote: "Why is the cider press booked twice? Also have the shed task clear room for the second press."', walnut)
+    expect(sent.status).toBe(202)
     expect(sent.json.thread_handoff?.linked).toEqual([{ id: a.id, title: a.title, quoted: true }])
     await runThreadFollowPass()
-    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
-    turnEnds(vp, `It was booked twice because both orchards asked for the same Saturday.\n\n<walnut-card thread="${a.id}" state="answered" summary="Both orchards asked for the same Saturday; the press task cancels the second slot."/>`)
-    await settled(a.id)
-    const t = await on(a.id)
+    expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
+    turnEnds(walnut, `It was booked twice because both orchards asked for the same Saturday.\n\n<walnut-card thread="${a.id}" state="answered" summary="Both orchards asked for the same Saturday; the shed task clears room for the second press."/>`)
+    await settled(a.id, walnut)
+    const t = await on(a.id, walnut)
     expect(t.state).toBe('answered')
-    expect(t.tasks).toEqual([press.taskId])
-    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
+    expect(t.tasks).toEqual([shed.taskId])
+    expect(await copiesOf(a.id)).toEqual({ open: [walnut.taskId], closed: [] })
     // The mark is off: the follow rule reads it as any thread again, and its answer goes wherever it does.
     await runThreadFollowPass()
     const open = (await copiesOf(a.id)).open
     expect(open).toHaveLength(1)
-    expect((await on(a.id, open[0] === vp.taskId ? vp : walnut)).state).toBe('answered')
-    await answerAll(open[0] === vp.taskId ? vp : walnut)
+    const holder = open[0] === walnut.taskId ? walnut : vp
+    expect((await on(a.id, holder)).state).toBe('answered')
+    await answerAll(holder)
   }, 60_000)
 })
 
