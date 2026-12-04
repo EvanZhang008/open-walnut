@@ -159,6 +159,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/utils/scrollbar-metrics.ts :: inline (2)': SLOT,
   // The v6 draft's Fix Walnut key and its folder words, kept as a hidden slot in Quick chat: a control, no marked words.
   'web/src/styles/draft-v6-fix-walnut.css :: .draft-v6-fix[inert]': SLOT,
+  // A shortcut row's Reset key while the row listens for new keys: its room is kept so Change stays put (keyboard/ShortcutChangeControl.tsx).
+  'web/src/styles/keyboard-shortcuts.css :: .shortcuts-settings-control > .shortcuts-settings-held': 'a key kept as a hidden slot: a control, no words a painter marks',
   // The empty probe that reads the rail's width closed and open before the page slides.
   'web/src/components/layout/rail-width.ts :: inline (1)': 'an empty probe that measures the rail, removed in the same task: no words a painter marks',
   // A topic line's time in the avatar column, shown on hover: a clock, no words a painter marks.

@@ -9,11 +9,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { SettingsGroup, SettingsRow, SettingsSection } from '../SettingsSection';
-import { chordLabel, chordOf } from '@/keyboard/chords';
+import { chordLabel } from '@/keyboard/chords';
 import { commandDef, type CommandId } from '@/keyboard/commands';
 import { detectKeyEnv, shortcutGroups, type KeyEnv, type ShortcutRow } from '@/keyboard/shortcuts';
 import { resetCommandChord, setCommandChord, useShortcutOverrides } from '@/keyboard/shortcut-overrides';
 import { ShortcutKeys } from '@/keyboard/ShortcutKeys';
+import { ShortcutChangeControl } from '@/keyboard/ShortcutChangeControl';
+import { useChordRecorder } from '@/keyboard/useChordRecorder';
+import { askDictationKey, hasDictationKey } from '@/utils/dictation-shortcut';
 import '@/styles/keyboard-shortcuts.css';
 
 const PLACE: Record<KeyEnv, string> = {
@@ -38,33 +41,20 @@ export function KeyboardShortcutsSection() {
     setErrors((prev) => { const next = { ...prev }; if (why) next[id] = why; else delete next[id]; return next; });
   }, []);
 
-  // While a row listens, the next key press is its new key, and nothing else sees it.
+  // The Mac app's dictation key can be changed (Settings > Voice): ask for the one set now, so
+  // a row here is refused that key and no other.
   useEffect(() => {
-    if (!recording) return;
+    if (hasDictationKey()) void askDictationKey({ op: 'get' }).catch(() => { /* the last one known stands */ });
+  }, []);
+
+  // While a row listens, the next key press is its new key, and nothing else sees it.
+  useChordRecorder(recording !== null, (chord) => {
     const id = recording;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { setRecording(null); return; }
-      // A modifier on its own: wait for the key that goes with it.
-      if (e.key === 'Meta' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Shift') return;
-      const chord = chordOf(e);
-      if (!chord) { setRecording(null); setError(id, 'That key cannot be a shortcut. Try a letter, a digit or a sign with ⌘, ⌃ or ⌥.'); return; }
-      setRecording(null);
-      void setCommandChord(id, chord, env).then((why) => setError(id, why)).catch(() => setError(id, 'The key could not be saved. Try again.'));
-    };
-    const onUp = (e: KeyboardEvent) => { e.stopImmediatePropagation(); };
-    const stop = () => setRecording(null);
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('keyup', onUp, true);
-    window.addEventListener('blur', stop);
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('keyup', onUp, true);
-      window.removeEventListener('blur', stop);
-    };
-  }, [recording, env, setError]);
+    if (!id) return;
+    setRecording(null);
+    if (!chord) { setError(id, 'That key cannot be a shortcut. Try a letter, a digit or a sign with ⌘, ⌃ or ⌥.'); return; }
+    void setCommandChord(id, chord, env).then((why) => setError(id, why)).catch(() => setError(id, 'The key could not be saved. Try again.'));
+  }, () => setRecording(null));
 
   const reset = (id?: CommandId) => {
     setRecording(null);
@@ -106,29 +96,15 @@ export function KeyboardShortcutsSection() {
                 data-shortcut={row.id}
                 data-listening={listening ? 'true' : undefined}
                 control={
-                  <span className="shortcuts-settings-control">
-                    {listening ? <span className="shortcuts-settings-listening" aria-live="polite">Press keys…</span> : <Keys row={row} />}
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      data-testid={`shortcut-change-${id}`}
-                      aria-label={`Change the key for ${row.label}`}
-                      onClick={() => { setError(id, null); setRecording(listening ? null : id); }}
-                    >
-                      {listening ? 'Cancel' : 'Change'}
-                    </button>
-                    {own && !listening && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        data-testid={`shortcut-reset-${id}`}
-                        aria-label={`Reset the key for ${row.label}`}
-                        onClick={() => reset(id)}
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </span>
+                  <ShortcutChangeControl
+                    keys={<Keys row={row} />}
+                    listening={listening}
+                    what={`the key for ${row.label}`}
+                    onToggle={() => { setError(id, null); setRecording(listening ? null : id); }}
+                    onReset={own ? () => reset(id) : undefined}
+                    changeTestId={`shortcut-change-${id}`}
+                    resetTestId={`shortcut-reset-${id}`}
+                  />
                 }
               />
             );

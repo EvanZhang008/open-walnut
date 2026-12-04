@@ -107,6 +107,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // System-wide dictation hotkey. Lives in the app because only a signed bundle
     // gets a microphone permission prompt (see GlobalDictation.swift).
     var dictation: GlobalDictation?
+    /// "Start Dictation" in the app menu: it shows the dictation key, which Settings can change.
+    var dictateMenuItem: NSMenuItem?
+    /// Settings > Voice reads and changes the dictation key through this (DictationBridge.swift).
+    lazy var dictationBridge = DictationBridge(
+        dictation: { [weak self] in self?.dictation },
+        isOwnPage: { [weak self] message in
+            guard let self else { return false }
+            let origin = message.frameInfo.securityOrigin
+            return self.linkPolicy.isOwnPage(isMainFrame: message.frameInfo.isMainFrame, host: origin.host, port: origin.port)
+        },
+        changed: { [weak self] in self?.showDictationKeyInMenu() })
     /// The quick bar's panel (QuickBarPanel.swift): its key is registered once the page says the experiment is on.
     var quickBar: QuickBarPanel?
     // Measures the page process and replaces it when it is bloated and nobody
@@ -1687,6 +1698,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "walnutUpdate")
         // The macOS notification that says an approval waits (NotificationBridge.swift).
         config.userContentController.addScriptMessageHandler(NotificationBridge.shared, contentWorld: .page, name: NotificationBridge.handlerName)
+        // Settings > Voice reads and changes the dictation key (DictationBridge.swift).
+        config.userContentController.addScriptMessageHandler(dictationBridge, contentWorld: .page, name: DictationBridge.handlerName)
         addAppUpdateTestScript(to: config.userContentController)
         let reportChrome = """
         (() => {
@@ -2069,6 +2082,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         dictation?.toggle()
     }
 
+    /// The menu item shows the key the person set (Settings > Voice), not a fixed one.
+    func showDictationKeyInMenu() {
+        let shortcut = GlobalDictation.shortcut
+        var mask: NSEvent.ModifierFlags = []
+        for modifier in shortcut.modifiers {
+            switch modifier {
+            case .command: mask.insert(.command)
+            case .control: mask.insert(.control)
+            case .option: mask.insert(.option)
+            case .shift: mask.insert(.shift)
+            }
+        }
+        dictateMenuItem?.keyEquivalent = shortcut.menuKey
+        dictateMenuItem?.keyEquivalentModifierMask = mask
+    }
+
     /// Delivery preferences (see GlobalDictation for the semantics: clipboard
     /// silently wins when both are off, so the result is never dropped).
     @objc func toggleInsertIntoApp(_ sender: NSMenuItem) {
@@ -2192,8 +2221,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let dictationMenu = NSMenu(title: "Dictation")
         // Discoverability for the global hotkey, and a way to dictate without it
         // (another app may already own the key combination).
-        let dictateItem = NSMenuItem(title: "Start Dictation", action: #selector(toggleDictation), keyEquivalent: "d")
-        dictateItem.keyEquivalentModifierMask = [.control, .option, .command]
+        let dictateItem = NSMenuItem(title: "Start Dictation", action: #selector(toggleDictation), keyEquivalent: "")
+        dictateMenuItem = dictateItem
+        showDictationKeyInMenu()
         dictationMenu.addItem(dictateItem)
         // Off by default: it needs an Input Monitoring grant, and the app should
         // not ask for one nobody requested.
@@ -2520,6 +2550,7 @@ extension AppDelegate: WKNavigationDelegate {
             controller.add(self, name: "walnutChrome")
             controller.addScriptMessageHandler(self, contentWorld: .page, name: "walnutUpdate")
             controller.addScriptMessageHandler(NotificationBridge.shared, contentWorld: .page, name: NotificationBridge.handlerName)
+            controller.addScriptMessageHandler(dictationBridge, contentWorld: .page, name: DictationBridge.handlerName)
             let child = WKWebView(frame: NSRect(x: 0, y: 0, width: 1000, height: 760), configuration: childConfig)
             child.navigationDelegate = self
             child.uiDelegate = self

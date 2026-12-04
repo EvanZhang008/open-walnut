@@ -61,6 +61,12 @@ swiftc \
 "$OUT_DIR/walnut-dictation-guard-tests"
 
 swiftc \
+    "$ROOT/desktop/DictationShortcut.swift" \
+    "$ROOT/tests/desktop/dictation-shortcut-tests.swift" \
+    -o "$OUT_DIR/walnut-dictation-shortcut-tests"
+"$OUT_DIR/walnut-dictation-shortcut-tests"
+
+swiftc \
     "$ROOT/desktop/AppUpdateMachine.swift" \
     "$ROOT/tests/desktop/app-update-tests.swift" \
     -o "$OUT_DIR/walnut-app-update-tests"
@@ -73,6 +79,13 @@ swiftc \
 "$OUT_DIR/walnut-server-lock-tests"
 
 if [ "$(uname -s)" = Darwin ]; then
+    # The dictation pill and its close button: AppKit views, no window.
+    swiftc \
+        "$ROOT/desktop/DictationPillView.swift" \
+        "$ROOT/tests/desktop/dictation-pill-tests.swift" \
+        -o "$OUT_DIR/walnut-dictation-pill-tests"
+    "$OUT_DIR/walnut-dictation-pill-tests"
+
     swiftc -D WALNUT_DEMO_TESTS \
         "$ROOT/tests/desktop/demo-app-tests.swift" \
         "$ROOT/desktop/DemoApp.swift" \

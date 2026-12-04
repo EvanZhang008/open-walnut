@@ -67,6 +67,16 @@ struct LinkPolicyTests {
         precondition(policy.isAgentReference(URL(string: "http://localhost:3456/open-ref#token=abc")!))
         precondition(!policy.isAgentReference(URL(string: "https://example.com/open-ref#token=abc")!))
         precondition(!policy.isAgentReference(URL(string: "http://localhost:5173/open-ref#token=abc")!))
+
+        // What may ask the app for something (the dictation key): the console's own page only.
+        precondition(policy.isOwnPage(isMainFrame: true, host: "localhost", port: 3456))
+        precondition(policy.isOwnPage(isMainFrame: true, host: "127.0.0.1", port: 3456))
+        precondition(!policy.isOwnPage(isMainFrame: false, host: "localhost", port: 3456), "a frame inside the page")
+        precondition(!policy.isOwnPage(isMainFrame: true, host: "localhost", port: 5173), "another port on this machine")
+        precondition(!policy.isOwnPage(isMainFrame: true, host: "example.com", port: 3456))
+        precondition(!policy.isOwnPage(isMainFrame: true, host: nil, port: 3456))
+        precondition(LinkPolicy(appPort: 4000).isOwnPage(isMainFrame: true, host: "localhost", port: 4000))
+        precondition(!LinkPolicy(appPort: 4000).isOwnPage(isMainFrame: true, host: "localhost", port: 3456))
         print("LinkPolicyTests: all passed")
     }
 }

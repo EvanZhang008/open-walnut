@@ -11,6 +11,7 @@ import { wsClient } from '@/api/ws';
 import { chordLabel, hasCommandModifier, normalizeChord } from './chords';
 import { COMMANDS, COMMAND_IDS, RESERVED, chordsFor, commandDef, commandFor, type CommandId, type Overrides } from './commands';
 import { detectKeyEnv, fixedChords, type KeyEnv } from './shortcuts';
+import { dictationKeyNow } from '@/utils/dictation-shortcut';
 
 export type AllOverrides = Partial<Record<KeyEnv, Overrides>>;
 
@@ -108,19 +109,30 @@ export function useShortcutOverrides(env: KeyEnv): Overrides {
   return value[env] ?? {};
 }
 
-/** Why `chord` cannot be `id`'s key here, or null when it can. */
-export function chordConflict(id: CommandId, chord: string, env: KeyEnv, overrides: Overrides): string | null {
-  const mac = env !== 'other';
-  const label = chordLabel(chord, mac);
-  if (!hasCommandModifier(chord)) return `${label} alone is typing: add ${mac ? '⌘, ⌃ or ⌥' : 'Ctrl or Alt'}.`;
+/**
+ * Who already has `chord` in this place, as the reason nothing else may take it; null when it is
+ * free. `except` is the command asking (its own key is not a clash). The one list of every key
+ * Walnut answers to: the place's own keys, the Mac app's dictation key as it is set now, the
+ * fixed keys and the commands. Both the Keyboard shortcuts rows and the dictation key row ask it.
+ */
+export function chordHolder(chord: string, env: KeyEnv, overrides: Overrides, except?: CommandId): string | null {
+  const label = chordLabel(chord, env !== 'other');
   if (RESERVED[env].includes(chord)) {
     return env === 'mac-app' ? `${label} belongs to the Mac app's menus.` : `${label} belongs to the browser, which never hands it to the page.`;
   }
+  if (env === 'mac-app' && dictationKeyNow()?.chord === chord) return `${label} starts dictation in any app (Settings, Voice).`;
   const fixed = fixedChords(env).get(chord);
   if (fixed) return `${label} is already "${fixed}", which cannot change.`;
-  const holder = COMMANDS.find((c) => c.id !== id && chordsFor(c.id, env, overrides).includes(chord))?.id;
+  const holder = COMMANDS.find((c) => c.id !== except && chordsFor(c.id, env, overrides).includes(chord))?.id;
   if (holder) return `${label} is already "${commandDef(holder).label}".`;
   return null;
+}
+
+/** Why `chord` cannot be `id`'s key here, or null when it can. */
+export function chordConflict(id: CommandId, chord: string, env: KeyEnv, overrides: Overrides): string | null {
+  const mac = env !== 'other';
+  if (!hasCommandModifier(chord)) return `${chordLabel(chord, mac)} alone is typing: add ${mac ? '⌘, ⌃ or ⌥' : 'Ctrl or Alt'}.`;
+  return chordHolder(chord, env, overrides, id);
 }
 
 /** Saves this place's chords. A save the server refuses puts the old ones back and throws. */

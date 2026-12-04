@@ -16,6 +16,9 @@
  *   - The time cap: the person did not press stop, so they may not be there. The words
  *     go to the clipboard only, never typed into whatever app is in front.
  *   - Their own stop press: their delivery settings, as before.
+ *   - Their press on the pill's close button (2026-12-04, the user: "should have some button
+ *     for me to close"): the take ends and the pill goes, with nothing typed or copied and no
+ *     notice. Closing is not sending; the audio still goes to the voice history.
  *
  * Foundation only, so tests/desktop/dictation-guard-tests.swift runs it as a plain binary (no
  * window, no microphone).
@@ -25,6 +28,8 @@ import Foundation
 
 enum DictationStopReason: String, CaseIterable {
     case userStop
+    /// The close button on the recording pill.
+    case userClose
     case timeLimit
     case systemSleep
     case screenLocked
@@ -111,8 +116,14 @@ enum DictationGuard {
         switch effectiveReason(reason, start: start, now: now) {
         case .userStop: return .deliver
         case .timeLimit: return .clipboardOnly
-        case .systemSleep, .screenLocked, .sessionInactive, .poweringOff, .sleptDuringTake: return .historyOnly
+        case .userClose, .systemSleep, .screenLocked, .sessionInactive, .poweringOff, .sleptDuringTake: return .historyOnly
         }
+    }
+
+    /// Whether the pill just goes away at the stop, with no notice after it: the person closed
+    /// it themselves, or the Mac is going to sleep and nobody is there to read one.
+    static func endsQuietly(_ reason: DictationStopReason) -> Bool {
+        reason == .userClose || reason == .systemSleep
     }
 
     /// The last check before words are typed or copied, minutes after the stop at times (a
@@ -140,7 +151,7 @@ enum DictationGuard {
         case .sessionInactive: return "Stopped when you switched user. Nothing was typed; the words are in Walnut's voice history"
         case .poweringOff: return "Stopped for shut down. Nothing was typed"
         case .timeLimit: return "Copied at the \(Int(maxRecordingSeconds / 60)) minute limit, not typed"
-        case .userStop: return ""
+        case .userStop, .userClose: return ""
         }
     }
 }

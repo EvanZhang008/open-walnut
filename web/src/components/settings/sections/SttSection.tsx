@@ -10,6 +10,7 @@ import { invalidateSttStatusCache } from '@/hooks/useSttStatus';
 import { VoiceHistoryList } from '@/components/common/VoiceHistoryList';
 import { useExperimental } from '@/hooks/useExperimental';
 import { SecretInput } from '../inputs/SecretInput';
+import { DictationShortcutGroup } from './DictationShortcutGroup';
 
 interface Props {
   config: Config;
@@ -114,6 +115,8 @@ export function SttSection({ config, onSave, onReload }: Props) {
       <SettingsGroup heading="Dictation" data-testid="stt-dictation">
         <SttDetectionPanel config={config} onSave={onSave} onConfigured={handleConfigured} draft={draft} onDraft={onDraft} />
       </SettingsGroup>
+      {/* The Mac app's key for dictating in any app; nothing in a browser. */}
+      <DictationShortcutGroup />
       <SettingsGroup heading="While you dictate" data-testid="stt-while-dictating">
         <PauseMusicRow config={config} onSave={onSave} />
       </SettingsGroup>

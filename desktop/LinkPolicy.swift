@@ -37,6 +37,13 @@ struct LinkPolicy {
         return host == "localhost" || host == "127.0.0.1" || host == "::1"
     }
 
+    /// A message or a request from the console's own page: its main frame, on the app's own
+    /// origin. Never a frame inside it (a preview, a plugin's page, a session's web service),
+    /// and never another port on this machine.
+    func isOwnPage(isMainFrame: Bool, host: String?, port: Int) -> Bool {
+        isMainFrame && isLoopback(host) && port == appPort
+    }
+
     /// Same origin as the console: loopback host AND the console's port. The
     /// port matters: an agent's `http://localhost:5173` is another site, not
     /// another page of ours (comparing only the host is the bug that sent the

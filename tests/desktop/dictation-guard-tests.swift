@@ -40,11 +40,23 @@ struct DictationGuardTests {
             switch reason {
             case .userStop: precondition(outcome == .deliver, "a stop the person pressed delivers")
             case .timeLimit: precondition(outcome == .clipboardOnly, "the cap never types into the app in front")
+            case .userClose:
+                // The pill's close button (2026-12-04): closing is not sending.
+                precondition(outcome == .historyOnly, "the close button never types or copies")
+                precondition(DictationGuard.endsQuietly(reason), "a pill the person closed goes with no notice after it")
             case .systemSleep, .screenLocked, .sessionInactive, .poweringOff, .sleptDuringTake:
                 precondition(outcome == .historyOnly, "\(reason) ends the take with nothing typed or copied")
                 precondition(!DictationGuard.notice(for: reason).isEmpty, "\(reason) says why it stopped")
             }
         }
+
+        // A take that ends with no notice is one the person closed, or one nobody is there to
+        // read about; every other stop that keeps the words back says so.
+        for reason in DictationStopReason.allCases where DictationGuard.outcome(for: reason, start: start, now: awakeNow) == .historyOnly {
+            precondition(DictationGuard.endsQuietly(reason) || !DictationGuard.notice(for: reason).isEmpty,
+                         "\(reason) keeps the words back and must either say so or be a close the person asked for")
+        }
+        precondition(!DictationGuard.endsQuietly(.userStop) && !DictationGuard.endsQuietly(.timeLimit))
 
         // After a sleep, no reason delivers: not even a stop pressed right after waking,
         // and not the cap firing after the wake.

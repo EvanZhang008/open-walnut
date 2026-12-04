@@ -25,7 +25,7 @@ const read = (f: string): string => fs.readFileSync(path.join(ROOT, f), 'utf8')
 
 /** Windows made some other way, each with why no key reaches it. */
 const OTHER_WINDOWS: Record<string, string> = {
-  'desktop/GlobalDictation.swift': 'the dictation HUD: a borderless non-activating NSPanel that ignores the mouse, so it never becomes key and no key event reaches it',
+  'desktop/DictationHUD.swift': 'the dictation HUD: a borderless non-activating NSPanel (becomesKeyOnlyIfNeeded, and a borderless window cannot become key), whose one control is a close button for the pointer, so it never becomes key and no key event reaches it',
 }
 
 /** Files that make key events of their own, each with why no unhandled key beeps. */

@@ -173,6 +173,14 @@ start instantly. **Reset Setup…** (app menu) shows the choice again.
   and, if that folder is not on PATH, adds one marked line to `~/.zprofile` or
   `~/.bash_profile`. A `walnut` the user already has is never replaced. Walnut >
   Install 'walnut' Command runs the same check and says what it did.
+- **Dictation in any app** (`GlobalDictation.swift`): a system-wide key starts and
+  stops a recording, and the words go to the app in front. The key is
+  Control-Option-Command-D until you set another in Settings, Voice, Dictate in any
+  app (`DictationShortcut.swift` holds the rules for a key, `DictationBridge.swift`
+  answers the settings page). While it records, a pill at the bottom of the screen
+  shows the waveform and a close button: closing ends the recording with nothing
+  typed or copied, and keeps it under Settings, Voice (`DictationPillView.swift`,
+  `DictationGuard.swift`).
 
 ## Updates
 

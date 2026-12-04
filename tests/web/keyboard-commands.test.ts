@@ -7,11 +7,12 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { chordLabel, chordOf, hasCommandModifier, normalizeChord } from '../../web/src/keyboard/chords'
 import { COMMANDS, RESERVED, bindings, chordsFor, commandFor, type CommandId } from '../../web/src/keyboard/commands'
 import { cycleDir, fixedChords, isHelpChord, jumpIndex, shortcutGroups, type KeyEnv } from '../../web/src/keyboard/shortcuts'
-import { chordConflict, cleanOverrides } from '../../web/src/keyboard/shortcut-overrides'
+import { chordConflict, chordHolder, cleanOverrides } from '../../web/src/keyboard/shortcut-overrides'
+import { askDictationKey, dictationKeyNow, resetDictationKeyForTest } from '../../web/src/utils/dictation-shortcut'
 import { historyChord } from '../../web/src/undo/undo-key'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -123,6 +124,45 @@ describe('a person\'s own keys', () => {
     expect(chordConflict('task.new', 'Cmd+N', 'mac-app', {})).toBeNull()
     // A key another command was given is that command's now.
     expect(chordConflict('panel.tasks', 'Cmd+J', 'mac-app', own)).toMatch(/New task/)
+  })
+
+  // 2026-12-04: the Mac app's dictation key can be changed (Settings > Voice). It was one fixed
+  // entry of RESERVED; a key the person moved it to must be refused to a command, the old one freed,
+  // and the dictation row must be refused every key Walnut itself answers to.
+  it('the Mac app\'s dictation key is the one set now, and it may take no key Walnut answers to', async () => {
+    expect(RESERVED['mac-app'], 'the dictation key is asked for, never listed').not.toContain('Cmd+Ctrl+Alt+D')
+    // No app to hold a dictation key (a browser): nothing to refuse.
+    expect(dictationKeyNow()).toBeNull()
+    expect(chordConflict('task.new', 'Cmd+Ctrl+Alt+D', 'mac-app', {})).toBeNull()
+
+    let chord = 'Cmd+Ctrl+Alt+D'
+    const answer = () => ({ chord, defaultChord: 'Cmd+Ctrl+Alt+D', isDefault: chord === 'Cmd+Ctrl+Alt+D', registered: true })
+    vi.stubGlobal('window', { webkit: { messageHandlers: { walnutDictation: { postMessage: async () => answer() } } } })
+    try {
+      resetDictationKeyForTest()
+      // Before the app answered: the key every app starts with.
+      expect(chordConflict('task.new', 'Cmd+Ctrl+Alt+D', 'mac-app', {})).toMatch(/starts dictation in any app/)
+      chord = 'Ctrl+Alt+V'
+      await askDictationKey({ op: 'get' })
+      expect(chordConflict('task.new', 'Ctrl+Alt+V', 'mac-app', {})).toMatch(/starts dictation in any app/)
+      expect(chordConflict('task.new', 'Cmd+Ctrl+Alt+D', 'mac-app', {}), 'the key dictation left is free').toBeNull()
+      // Only in the Mac app: a browser has no global key.
+      expect(chordConflict('task.new', 'Ctrl+Alt+V', 'other', {})).toBeNull()
+
+      // What the dictation row is refused: every command's key here, the fixed keys, the menus'.
+      for (const c of COMMANDS) {
+        for (const ch of chordsFor(c.id, 'mac-app')) expect(chordHolder(ch, 'mac-app', {}), `${ch} is "${c.label}"`).toContain(c.label)
+      }
+      // A fixed key the menus hold too (Undo, Redo) is refused as the menus'.
+      for (const [ch] of fixedChords('mac-app')) expect(chordHolder(ch, 'mac-app', {}), ch).toMatch(/cannot change|Mac app's menus/)
+      for (const ch of RESERVED['mac-app']) expect(chordHolder(ch, 'mac-app', {}), ch).toMatch(/Mac app's menus/)
+      expect(chordHolder('Cmd+J', 'mac-app', { 'task.new': 'Cmd+J' })).toMatch(/New task/)
+      expect(chordHolder('Ctrl+Alt+K', 'mac-app', {})).toBeNull()
+      expect(chordHolder('F6', 'mac-app', {}), 'a function key alone is free for dictation').toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+      resetDictationKeyForTest()
+    }
   })
 
   it('a hand-edited config keeps only known commands and keys that parse', () => {

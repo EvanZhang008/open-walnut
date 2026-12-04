@@ -227,7 +227,7 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
     owner: 'walnut', id: 'stt', label: 'Voice', title: 'Voice', group: 'configure',
     icon: 'waveform', tint: '#FF2D55',
     description: 'Dictation and the recordings it keeps.',
-    keywords: ['speech', 'transcription', 'microphone', 'dictate', 'stt', 'whisper'],
+    keywords: ['speech', 'recognition', 'transcription', 'microphone', 'dictate', 'dictation', 'shortcut', 'hotkey', 'stt', 'whisper'],
     render: ({ config, saveSection, reload }) => <SttSection config={config} onSave={saveSection} onReload={reload} />,
   },
   {

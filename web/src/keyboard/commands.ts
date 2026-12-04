@@ -101,12 +101,13 @@ export function commandDef(id: CommandId): CommandDef {
 /**
  * Keys each place keeps for itself, which no command may take: the Mac app's menus
  * (desktop/main.swift; tests/web/keyboard-commands.test.ts reads them there) and the keys a
- * browser never hands to a page.
+ * browser never hands to a page. The Mac app's dictation key is not here: the person can change
+ * it (Settings > Voice), so shortcut-overrides.ts asks for the one set now.
  */
 export const RESERVED: Record<KeyEnv, readonly string[]> = {
   'mac-app': [
     'Cmd+Q', 'Cmd+H', 'Cmd+Alt+H', 'Cmd+M', 'Cmd+,', 'Cmd+Shift+W', 'Cmd+Z', 'Cmd+Shift+Z', 'Cmd+X', 'Cmd+C', 'Cmd+V',
-    'Cmd+A', 'Cmd+R', 'Cmd+Shift+R', 'Cmd+B', 'Cmd+=', 'Cmd+-', 'Cmd+0', 'Cmd+Ctrl+Alt+D', 'Cmd+Ctrl+F', 'Cmd+Tab',
+    'Cmd+A', 'Cmd+R', 'Cmd+Shift+R', 'Cmd+B', 'Cmd+=', 'Cmd+-', 'Cmd+0', 'Cmd+Ctrl+F', 'Cmd+Tab',
     'Cmd+Space',
   ],
   'mac-browser': [

@@ -2,6 +2,9 @@
  * Global dictation: press the hotkey anywhere in macOS, speak, press it again,
  * and the transcription is inserted at the cursor of the focused app (and/or
  * copied to the clipboard — both are configurable in the Dictation menu).
+ * The hotkey is Control-Option-Command-D unless the person set another in
+ * Settings > Voice (DictationShortcut.swift, DictationBridge.swift). The pill
+ * shown while recording has a close button: it ends the take with nothing typed.
  *
  * Why this lives in the app and not in a script: recording the microphone needs
  * a TCC grant, and macOS only prompts for one on behalf of a signed app bundle
@@ -19,7 +22,7 @@
  * modifier mask has bits for Command, Shift, Option and Control only, with no Fn
  * bit, and a bare modifier is not a hotkey anyway. So it needs a global event
  * monitor, which needs Input Monitoring approval. That is why it is opt-in and
- * why ⌃⌥⌘D keeps working with nothing granted.
+ * why the hotkey keeps working with nothing granted.
  *
  * Transcription reuses the normal server route (POST /api/stt/transcribe), so
  * dictation gets the same engine, the same vocabulary bias, and the same
@@ -43,6 +46,8 @@ final class GlobalDictation: NSObject {
     private let portProvider: () -> Int?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
+    /// This copy of the app takes the dictation key (a test copy beside the person's app never does).
+    private var takesHotKey = false
     private var recorder: AVAudioRecorder?
     private var recordingURL: URL?
     private var hud: DictationHUD?
@@ -120,6 +125,15 @@ final class GlobalDictation: NSObject {
         set { UserDefaults.standard.set(newValue, forKey: "dictationPolish") }
     }
 
+    /// The key that starts and stops a take; Control-Option-Command-D until the person sets another.
+    static var shortcut: DictationShortcut {
+        get { DictationShortcut.saved(in: .standard) }
+        set { newValue.save(in: .standard) }
+    }
+
+    /// macOS did not give this app the key it asked for.
+    var hotKeyRefused: Bool { takesHotKey && hotKeyRef == nil }
+
     init(portProvider: @escaping () -> Int?) {
         self.portProvider = portProvider
         super.init()
@@ -127,10 +141,11 @@ final class GlobalDictation: NSObject {
 
     // MARK: - Hotkey registration
 
-    /// Registers Control-Option-Command-D system wide. Safe to call once at launch;
+    /// Registers the dictation key system wide. Safe to call once at launch;
     /// a failure is logged and simply leaves the feature off (never fatal).
     func registerHotKey() {
         activeDictation = self
+        takesHotKey = true
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
                                  eventKind: UInt32(kEventHotKeyPressed))
         let installed = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ -> OSStatus in
@@ -148,17 +163,72 @@ final class GlobalDictation: NSObject {
             return
         }
 
-        let hkID = EventHotKeyID(signature: OSType(dictationHotKeyID), id: dictationHotKeyID)
-        let mods = UInt32(controlKey | optionKey | cmdKey)
-        let status = RegisterEventHotKey(UInt32(kVK_ANSI_D), mods, hkID,
-                                         GetApplicationEventTarget(), 0, &hotKeyRef)
+        let shortcut = Self.shortcut
+        let status = register(shortcut)
         if status == noErr {
-            DesktopLogger.shared.log("dictation_hotkey_registered", fields: ["keys": "ctrl-opt-cmd-D"])
+            DesktopLogger.shared.log("dictation_hotkey_registered", fields: ["keys": shortcut.chord])
         } else {
-            // Most likely another app already owns this combination.
-            DesktopLogger.shared.log("dictation_hotkey_failed", fields: ["status": String(status)])
+            // Rare: macOS accepts a key other apps registered too (Carbon reports no clash).
+            DesktopLogger.shared.log("dictation_hotkey_failed", fields: ["status": String(status), "keys": shortcut.chord])
         }
         observeTakeEnders()
+    }
+
+    /// Asks macOS for one key. The caller has released the key held before.
+    private func register(_ shortcut: DictationShortcut) -> OSStatus {
+        let hkID = EventHotKeyID(signature: OSType(dictationHotKeyID), id: dictationHotKeyID)
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(shortcut.keyCode, shortcut.carbonModifiers, hkID,
+                                         GetApplicationEventTarget(), 0, &ref)
+        hotKeyRef = status == noErr ? ref : nil
+        return status
+    }
+
+    /// Whether macOS itself answers to this key now (Spotlight, screenshots, input sources, Mission
+    /// Control: the list in System Settings > Keyboard > Keyboard Shortcuts, the ones turned on).
+    /// A global key on one of them would fight the system for it.
+    static func systemUses(_ shortcut: DictationShortcut) -> Bool {
+        var list: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&list) == noErr, let keys = list?.takeRetainedValue() as? [[String: Any]] else { return false }
+        return keys.contains { entry in
+            (entry[kHISymbolicHotKeyEnabled as String] as? Bool) == true
+                && (entry[kHISymbolicHotKeyCode as String] as? NSNumber)?.uint32Value == shortcut.keyCode
+                && (entry[kHISymbolicHotKeyModifiers as String] as? NSNumber)?.uint32Value == shortcut.carbonModifiers
+        }
+    }
+
+    /// Changes the key (Settings > Voice). Returns why it could not, or nil once the new key
+    /// is the one that works; on a refusal the key held before keeps working.
+    func setShortcut(_ wanted: DictationShortcut) -> String? {
+        let before = Self.shortcut
+        // A copy that takes no keys only remembers the choice.
+        guard takesHotKey, eventHandler != nil else { Self.shortcut = wanted; return nil }
+        // The order (try, then save; a refusal puts the old key back) is DictationShortcut.change.
+        var refused: OSStatus?
+        let change = DictationShortcut.change(
+            from: before, to: wanted, held: hotKeyRef != nil,
+            systemUses: Self.systemUses,
+            release: { if let ref = self.hotKeyRef { UnregisterEventHotKey(ref); self.hotKeyRef = nil } },
+            register: { key in
+                let status = self.register(key)
+                if status != noErr && refused == nil { refused = status }
+                return status == noErr
+            },
+            save: { Self.shortcut = $0 })
+        switch change {
+        case .same:
+            break
+        case .changed:
+            DesktopLogger.shared.log("dictation_hotkey_changed", fields: ["keys": wanted.chord, "from": before.chord])
+        case .systemKey:
+            DesktopLogger.shared.log("dictation_hotkey_refused", fields: ["why": "system", "keys": wanted.chord])
+        case .notAccepted(let oldKeyBack):
+            if !oldKeyBack {
+                DesktopLogger.shared.log("dictation_hotkey_failed", fields: ["keys": before.chord, "after": "refused change"])
+            }
+            DesktopLogger.shared.log("dictation_hotkey_refused", fields: ["status": String(refused ?? noErr), "keys": wanted.chord])
+        }
+        return change.notice(for: wanted)
     }
 
     // MARK: - Sleep, lock, user switch
@@ -194,6 +264,13 @@ final class GlobalDictation: NSObject {
     private func endTake(_ reason: DictationStopReason) {
         guard isRecording else { return }
         stopAndTranscribe(reason: reason)
+    }
+
+    /// The pill's close button: the take ends and nothing is typed or copied (DictationGuard).
+    private func closeTake() {
+        // A pill still up with no take open (the stop raced the click) just goes.
+        guard isRecording else { hud?.hide(); return }
+        stopAndTranscribe(reason: .userClose)
     }
 
     private func didWake() {
@@ -242,7 +319,7 @@ final class GlobalDictation: NSObject {
     // MARK: - Double-tap Fn
 
     /// Starts watching for a double Fn tap if the user turned it on and macOS has
-    /// granted Input Monitoring. Silent no-op otherwise, so ⌃⌥⌘D is unaffected.
+    /// granted Input Monitoring. Silent no-op otherwise, so the hotkey is unaffected.
     func startFnMonitorIfEnabled() {
         guard Self.doubleTapFnEnabled, fnMonitor == nil else { return }
         guard CGPreflightListenEventAccess() else {
@@ -465,9 +542,7 @@ final class GlobalDictation: NSObject {
 
         guard let data = try? Data(contentsOf: url), !data.isEmpty else {
             try? FileManager.default.removeItem(at: url)
-            if DictationGuard.sendsAfterWake(reason) { hud?.hide() } else {
-                showHUD("No audio captured", style: .error, autoHide: 3)
-            }
+            sayAfterStop("No audio captured", style: .error, autoHide: 3, reason: reason)
             return
         }
         try? FileManager.default.removeItem(at: url)
@@ -480,15 +555,28 @@ final class GlobalDictation: NSObject {
             return
         }
         guard let port = portProvider() else {
-            showHUD("Walnut server went away", style: .error, autoHide: 3)
+            if DictationGuard.endsQuietly(reason) {
+                // A close stays quiet and keeps its promise: the audio goes to the voice history
+                // with the next take, once a server answers (sendParkedAudio).
+                audioAwaitingWake = (data, reason)
+                hud?.hide()
+            } else {
+                sayAfterStop("Walnut server went away", style: .error, autoHide: 3, reason: reason)
+            }
             return
         }
         if outcome == .historyOnly {
-            showHUD(DictationGuard.notice(for: reason), style: .error, autoHide: 6)
+            sayAfterStop(DictationGuard.notice(for: reason), style: .error, autoHide: 6, reason: reason)
         } else {
-            showHUD("Transcribing…", style: .working, autoHide: nil)
+            sayAfterStop("Transcribing…", style: .working, autoHide: nil, reason: reason)
         }
         transcribe(audio: data, port: port, ticket: Ticket(outcome: outcome, reason: reason, stoppedAt: now, absencesAtStop: absences))
+    }
+
+    /// What the screen shows once a take has ended: the notice, or nothing at all for a take
+    /// that ends quietly (the pill's close, a sleep), whose pill just goes.
+    private func sayAfterStop(_ message: String, style: DictationHUD.Style, autoHide: TimeInterval?, reason: DictationStopReason) {
+        if DictationGuard.endsQuietly(reason) { hud?.hide() } else { showHUD(message, style: style, autoHide: autoHide) }
     }
 
     // MARK: - Transcription
@@ -668,241 +756,27 @@ final class GlobalDictation: NSObject {
 
     // MARK: - HUD
 
+    private func theHUD() -> DictationHUD {
+        if let made = hud { return made }
+        let made = DictationHUD()
+        made.onClose = { [weak self] in self?.closeTake() }
+        hud = made
+        return made
+    }
+
     private func showHUD(_ message: String, style: DictationHUD.Style, autoHide: TimeInterval?) {
-        if hud == nil { hud = DictationHUD() }
-        hud?.show(message, style: style, autoHide: autoHide)
+        // While a take is open the pill stays: it is the sign that the microphone is on, and
+        // its close button the way to end it. A message about an earlier take (its words came
+        // back after the next take began) would take the pill's place and then hide, leaving
+        // the take recording with nothing on screen.
+        guard !isRecording else {
+            DesktopLogger.shared.log("dictation_notice_skipped", fields: ["notice": String(message.prefix(80))])
+            return
+        }
+        theHUD().show(message, style: style, autoHide: autoHide)
     }
 
     private func showWaveformHUD() {
-        if hud == nil { hud = DictationHUD() }
-        hud?.showWaveform()
-    }
-}
-
-/**
- * Floating status panel at the bottom of the active screen (with a small gap),
- * where macOS's own dictation pill lives — that is where users' eyes already go.
- * While recording it is a dark pill with live waveform bars driven by the mic's
- * metering; for every other state it is a text pill.
- *
- * It is a non-activating panel on purpose: dictation is used while another app
- * has focus, and stealing focus to say "Listening…" would defeat the point.
- */
-final class DictationHUD {
-    enum Style {
-        case recording, working, done, error
-
-        var accent: NSColor {
-            switch self {
-            case .recording: return NSColor.systemRed
-            case .working: return NSColor.systemGray
-            case .done: return NSColor.systemGreen
-            case .error: return NSColor.systemOrange
-            }
-        }
-    }
-
-    private var panel: NSPanel?
-    private var container: NSView?
-    private var label: NSTextField?
-    private var dot: NSView?
-    private var waveContainer: NSView?
-    private var bars: [CALayer] = []
-    private var levels: [CGFloat]
-    private var hideWork: DispatchWorkItem?
-    /// The card a message shows in (NoticeCardView); the waveform pill is `container`.
-    private var noticeCard: NoticeCardView?
-
-    private let barCount = 26
-    private let barWidth: CGFloat = 3
-    private let barGap: CGFloat = 2.5
-    private let waveHeight: CGFloat = 36
-    private let messageSize = NSSize(width: 380, height: 44)
-    /// Gap between the HUD and the bottom edge of the visible screen area.
-    private let bottomGap: CGFloat = 26
-
-    init() {
-        levels = Array(repeating: 0, count: barCount)
-    }
-
-    // MARK: Waveform mode (recording)
-
-    func showWaveform() {
-        buildIfNeeded()
-        hideWork?.cancel()
-        levels = Array(repeating: 0, count: barCount)
-        let dotSpan: CGFloat = 24
-        let barsSpan = CGFloat(barCount) * (barWidth + barGap) - barGap
-        let width = dotSpan + barsSpan + 18
-        if let c = container, panel?.contentView !== c { panel?.contentView = c }
-        setPanelSize(NSSize(width: width, height: waveHeight))
-        // Dark pill reads as "live" and matches the system dictation indicator.
-        container?.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.82).cgColor
-        container?.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
-        label?.isHidden = true
-        waveContainer?.isHidden = false
-        dot?.isHidden = false
-        dot?.layer?.backgroundColor = Style.recording.accent.cgColor
-        dot?.frame = NSRect(x: 12, y: (waveHeight - 9) / 2, width: 9, height: 9)
-        waveContainer?.frame = NSRect(x: dotSpan, y: 0, width: barsSpan, height: waveHeight)
-        renderBars()
-        layout()
-        panel?.orderFrontRegardless()
-    }
-
-    /// Feed one metering sample (0…1). The history scrolls left so the pill
-    /// reads as a live waveform, not a symmetric VU meter.
-    func pushLevel(_ level: CGFloat) {
-        guard waveContainer?.isHidden == false else { return }
-        levels.removeFirst()
-        levels.append(level)
-        renderBars()
-    }
-
-    private func renderBars() {
-        guard let wave = waveContainer else { return }
-        if bars.count != barCount {
-            bars.forEach { $0.removeFromSuperlayer() }
-            bars = (0..<barCount).map { _ in
-                let bar = CALayer()
-                bar.backgroundColor = NSColor.white.withAlphaComponent(0.92).cgColor
-                bar.cornerRadius = barWidth / 2
-                wave.layer?.addSublayer(bar)
-                return bar
-            }
-        }
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.05)
-        for (i, bar) in bars.enumerated() {
-            let height = 3 + levels[i] * (waveHeight - 16)
-            bar.frame = CGRect(x: CGFloat(i) * (barWidth + barGap),
-                               y: (waveHeight - height) / 2,
-                               width: barWidth,
-                               height: height)
-        }
-        CATransaction.commit()
-    }
-
-    func hide() {
-        hideWork?.cancel()
-        panel?.orderOut(nil)
-    }
-
-    // MARK: Message mode (transcribing / done / error)
-
-    func show(_ message: String, style: Style, autoHide: TimeInterval?) {
-        buildIfNeeded()
-        guard let p = panel else { return }
-        // A message is a notice: the same card as every Walnut notice (NoticeCardView), at the
-        // bottom left where every notice shows. Only the live waveform stays a pill of its own.
-        let card: NoticeCardView
-        if let made = noticeCard {
-            card = made
-        } else {
-            card = NoticeCardView(blending: .behindWindow)
-            // Its width is the HUD's; its height follows its words (one or two lines).
-            card.widthAnchor.constraint(equalToConstant: messageSize.width).isActive = true
-            noticeCard = card
-        }
-        let face = Self.face(of: message, style: style)
-        card.set(title: "Dictation", status: face.status, tone: face.tone, line: face.line, symbol: face.symbol)
-        let width = messageSize.width
-        card.layoutSubtreeIfNeeded()
-        let fit = card.fittingSize
-        if p.contentView !== card { p.contentView = card }
-        let height = max(44, ceil(fit.height))
-        p.setFrame(NSRect(x: p.frame.minX, y: p.frame.minY, width: width, height: height), display: false)
-        layout(bottomLeft: true)
-        p.orderFrontRegardless()
-        hideWork?.cancel()
-        guard let seconds = autoHide else { return }
-        let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
-    }
-
-    /// How a dictation message reads on the card: "Inserted: words" is the status "Inserted" and the
-    /// words; a step on its way is its own status; a failure says so and why.
-    static func face(of message: String, style: Style) -> (status: String, line: String, tone: NoticeCardView.Tone, symbol: String) {
-        switch style {
-        case .recording: return ("Listening", "", .live, "mic.fill")
-        case .working: return (message, "", .live, "waveform")
-        case .done:
-            if let r = message.range(of: ": ") {
-                return (String(message[..<r.lowerBound]), String(message[r.upperBound...]), .ok, "checkmark")
-            }
-            return ("Done", message, .ok, "checkmark")
-        case .error: return ("Not done", message, .warn, "exclamationmark.triangle.fill")
-        }
-    }
-
-    // MARK: Plumbing
-
-    private func buildIfNeeded() {
-        guard panel == nil else { return }
-        let p = NSPanel(contentRect: NSRect(origin: .zero, size: messageSize),
-                        styleMask: [.borderless, .nonactivatingPanel],
-                        backing: .buffered, defer: false)
-        p.isFloatingPanel = true
-        p.level = .statusBar
-        p.hidesOnDeactivate = false
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.ignoresMouseEvents = true
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-        let c = NSView(frame: p.contentView!.bounds)
-        c.autoresizingMask = [.width, .height]
-        c.wantsLayer = true
-        c.layer?.cornerRadius = 11
-        c.layer?.borderWidth = 1
-        c.layer?.shadowOpacity = 0.22
-        c.layer?.shadowRadius = 10
-        c.layer?.shadowOffset = CGSize(width: 0, height: -2)
-
-        let d = NSView(frame: NSRect(x: 14, y: 18, width: 9, height: 9))
-        d.wantsLayer = true
-        d.layer?.cornerRadius = 4.5
-        c.addSubview(d)
-        dot = d
-
-        let l = NSTextField(labelWithString: "")
-        l.font = .systemFont(ofSize: 12.5)
-        l.lineBreakMode = .byTruncatingTail
-        c.addSubview(l)
-        label = l
-
-        let w = NSView(frame: .zero)
-        w.wantsLayer = true
-        w.isHidden = true
-        c.addSubview(w)
-        waveContainer = w
-
-        p.contentView = c
-        container = c
-        panel = p
-    }
-
-    private func setPanelSize(_ size: NSSize) {
-        guard let p = panel else { return }
-        var frame = p.frame
-        frame.size = size
-        p.setFrame(frame, display: false)
-        // The pill mode is fully rounded; the wider message pill keeps softer corners.
-        container?.layer?.cornerRadius = size.height == waveHeight ? waveHeight / 2 : 11
-    }
-
-    /// On whichever screen has the mouse, so it shows where the user is working on a
-    /// multi-display setup: the live waveform bottom-centre (as the system's own dictation pill),
-    /// a message card at the bottom left, where every Walnut notice shows.
-    private func layout(bottomLeft: Bool = false) {
-        guard let p = panel else { return }
-        let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        guard let frame = screen?.visibleFrame else { return }
-        let size = p.frame.size
-        p.setFrameOrigin(bottomLeft
-            ? NoticeCardView.bottomLeftOrigin(in: frame)
-            : NSPoint(x: frame.midX - size.width / 2, y: frame.minY + bottomGap))
+        theHUD().showWaveform()
     }
 }
