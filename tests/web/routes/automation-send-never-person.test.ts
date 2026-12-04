@@ -46,7 +46,7 @@ const req = (headers: Record<string, string>) => ({ headers: { host: 'localhost:
  * Every call in a route file that puts words into a session or into the person's name: a send, a
  * start, a lane, a letter's answer, a Send now (comments stripped, as only code decides).
  */
-const ENTRY = /\b(sendMessageToSession|deliverToSession|enqueueMessage|startSessionForTask|quickStartSession|continueTaskConversation|performSessionSend|performMobileLaunch|getOrCreateLaneSession|answerLetterAndDeliver|answerLetterOnThread|sendQueuedNow)\(|sessionRunner\.startSession\(|bus\.emit\(EventNames\.SESSION_START\b/g
+const ENTRY = /\b(sendMessageToSession|deliverToSession|enqueueMessage|startSessionForTask|quickStartSession|continueTaskConversation|performSessionSend|performMobileLaunch|getOrCreateLaneSession|answerLetterAndDeliver|answerLetterOnThread|answerFollowUp|sendQueuedNow)\(|sessionRunner\.startSession\(|bus\.emit\(EventNames\.SESSION_START\b/g
 const code = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
@@ -60,14 +60,14 @@ const entryCalls = (text: string) => [...text.matchAll(ENTRY)].filter((m) => !/f
 const ROUTE_SENDERS: Record<string, { calls: number; reads: RegExp[]; why: string }> = {
   'src/web/routes/messages-v1.ts': { calls: 2, reads: [/wordsCallerSid\(req\) === OUTSIDE_CALLER_SID/, /const callerSid = wordsCallerSid\(req\)/], why: 'task_send / session_send and Send now: wordsCallerSid, every mode' },
   'src/web/routes/human-inbox-v1.ts': { calls: 1, reads: [/const answererSid = wordsCallerSid\b/], why: 'a letter\'s answer, reply or settle: wordsCallerSid' },
-  'src/web/routes/session-send-v1.ts': { calls: 2, reads: [/sentThread && record\.taskId && routeIsPerson\(req\)/, /source: routeSource\('mobile', req\)/], why: 'the phone and HTTP send, and a letter answered from it: routeSource (routeIsPerson reads it)' },
+  'src/web/routes/session-send-v1.ts': { calls: 2, reads: [/answerFollowUp\(\{[^}]*person: routeIsPerson\(req\)/, /source: routeSource\('mobile', req\)/], why: 'the phone and HTTP send, and a decision answered from it (core/org/follow-up-answer.ts): routeSource (routeIsPerson reads it)' },
   'src/web/routes/quick-input-v1.ts': { calls: 4, reads: [/routeSource\('ui', req\)/, /startRouteSource\('quick-input', req\)/, /startRouteSource\('api-v1', req\)/], why: 'quick input: routeSource and startRouteSource' },
   'src/web/routes/sessions.ts': { calls: 2, reads: [/source: startRouteSource\('quick-start', req\)/, /attributionSource: 'execute-plan:framed-message'/], why: 'quick start: startRouteSource; a plan\'s execution: framed' },
   'src/web/routes/task-v1.ts': { calls: 1, reads: [/startRouteSource\('api-v1', req\)/], why: 'task_start: startRouteSource' },
   'src/web/routes/session-launch-v1.ts': { calls: 2, reads: [/startRouteSource\('cloud-exec-launch', req\)/, /startRouteSource\('mobile-launch', req\)/], why: 'mobile and cloud launches: startRouteSource' },
   'src/web/routes/session-chat.ts': {
     calls: 5,
-    reads: [/rpcCallerIsPerson\(\) \? \{\} : \{ callerSid: OUTSIDE_CALLER_SID \}/, /rpcCallerIsPerson\(\) \? attributedUnlessAutomated/, /const source = person \? 'ui' : 'api-agent'/, /if \(person && sentThread/, /source: person \? 'web-ui-retry' : 'peer'/],
+    reads: [/rpcCallerIsPerson\(\) \? \{\} : \{ callerSid: OUTSIDE_CALLER_SID \}/, /rpcCallerIsPerson\(\) \? attributedUnlessAutomated/, /const source = person \? 'ui' : 'api-agent'/, /answerFollowUp\(\{[^}]*\bperson,/, /source: person \? 'web-ui-retry' : 'peer'/],
     why: 'the socket: the upgrade\'s person rule (ws/rpc-caller.ts) on start, continue, send, a letter\'s answer and a retry',
   },
   'src/web/routes/triage-rules-v1.ts': { calls: 2, reads: [/source: 'api-agent',\s*callerLabel: 'Inbox Triage routing rule'/, /message: text, source: 'api-agent'/], why: 'a routed item: a fixed non-person source' },

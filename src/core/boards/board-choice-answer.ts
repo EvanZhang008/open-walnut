@@ -14,17 +14,22 @@ import { briefOffNow } from '../org/brief-off.js'
 /** How long an answer waits for its choice's thread to settle (brief_off). */
 export const CHOICE_THREAD_WAIT_MS = 2_000
 
-export type ChoiceDelivery = BoardDelivery | { state: 'skipped'; reason: 'unchanged' | 'cleared' | 'self' }
+/** `in_session`: his words reached the task's session as a message of their own (boards/choice-follow-up.ts). */
+export type ChoiceDelivery = BoardDelivery | { state: 'skipped'; reason: 'unchanged' | 'cleared' | 'self' | 'in_session' }
 
 export async function answerBoardChoice(
   boardTaskId: string,
   choiceId: string,
   input: { option?: string; text?: string; images?: string[] },
   caller: BoardCaller,
-  opts: { overrideUser?: boolean } = {},
+  /**
+   * `inSession`: his words are in the session already as a message of their own: recorded, never over
+   * an answer the Board has by then (whileOpen), and not delivered again.
+   */
+  opts: { overrideUser?: boolean; inSession?: boolean } = {},
 ): Promise<{ choice: Awaited<ReturnType<typeof setBoardChoice>>['choice']; delivery: ChoiceDelivery }> {
   const result = await setBoardChoice(boardTaskId, choiceId, input, {
-    writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser,
+    writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser, ...(opts.inSession ? { whileOpen: true } : {}),
     ...(caller.kind === 'task' || (caller.kind === 'agent' && caller.untracked) ? { sessionId: caller.sessionId } : {}),
   })
   let delivery: ChoiceDelivery
@@ -33,6 +38,7 @@ export async function answerBoardChoice(
   else if (!result.changed && !result.choice.undelivered) delivery = { state: 'skipped', reason: 'unchanged' }
   // The board task's own session answering its own choice: it knows already.
   else if (caller.kind === 'task' && caller.taskId === boardTaskId) delivery = { state: 'skipped', reason: 'self' }
+  else if (opts.inSession) delivery = { state: 'skipped', reason: 'in_session' }
   else {
     const board = await getBoard(boardTaskId)
     const text = await picturesHeader(result.choice.images) + await buildChoicePrompt(board?.html ?? '', choiceId, result.choice)

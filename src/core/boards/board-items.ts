@@ -321,7 +321,8 @@ export async function setBoardChoice(
   taskId: string,
   id: string,
   input: { option?: string; text?: string; images?: string[] },
-  opts: { writer?: BoardWriterStamp; overrideUser?: boolean; sessionId?: string } = {},
+  /** `whileOpen`: only while the choice has no answer, checked under the Board's lock (the same answer again is a repeat). */
+  opts: { writer?: BoardWriterStamp; overrideUser?: boolean; sessionId?: string; whileOpen?: boolean } = {},
 ): Promise<ChoiceResult> {
   checkItemId(id, 'choice');
   // New pictures replace the answer's; none given keeps the ones it has (as the words are kept).
@@ -358,6 +359,9 @@ export async function setBoardChoice(
     const now = new Date().toISOString();
     const nextOption = option ?? prev?.option ?? '';
     const nextText = text ?? prev?.text ?? '';
+    if (opts.whileOpen && prev && (prev.option || prev.text) && (nextOption !== (prev.option ?? '') || nextText !== (prev.text ?? ''))) {
+      throw new BoardError('choice_answered', 409, { choice: id }, 'This choice was answered a moment ago');
+    }
     if (prev && !human && opts.overrideUser !== true) {
       if (prev.option && nextOption !== prev.option && isUsers(prev.by)) throw userWrote('answer', { choice: id, part: 'option' });
       if (prev.text && nextText !== prev.text && isUsers(prev.text_by)) throw userWrote('answer', { choice: id, part: 'text' });

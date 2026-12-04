@@ -393,6 +393,14 @@ describe('choices', () => {
     expect((await getBoard(T))!.choices).toEqual({})
   })
 
+  it('whileOpen (his words already in the session, boards/choice-follow-up.ts): answers an open choice, the same answer again is a repeat, another answer is refused under the lock', async () => {
+    expect(await setBoardChoice(T, 'when', { option: 'now' }, { whileOpen: true })).toMatchObject({ changed: true, choice: { option: 'now' } })
+    expect(await setBoardChoice(T, 'when', { option: 'now' }, { whileOpen: true })).toMatchObject({ changed: false })
+    expect(await boardError(() => setBoardChoice(T, 'when', { option: 'wait' }, { whileOpen: true }))).toMatchObject({ code: 'choice_answered', statusCode: 409 })
+    expect(await boardError(() => setBoardChoice(T, 'when', { text: 'Only after the backup.' }, { whileOpen: true }))).toMatchObject({ code: 'choice_answered' })
+    expect((await getBoard(T))!.choices?.when).toMatchObject({ option: 'now' })
+  })
+
   it('an option not on the element is 400 bad_option; a choice not on the page is 404', async () => {
     expect(await boardError(() => setBoardChoice(T, 'when', { option: 'later' })))
       .toMatchObject({ code: 'bad_option', statusCode: 400, details: { options: ['wait', 'now'] } })

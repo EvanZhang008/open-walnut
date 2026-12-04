@@ -215,36 +215,27 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // (core/hints/hint-send.ts): a rich session answers the phone in the same
     // style, and a voice send asks for the voice-reply hint, which goes last
     // (it overrides the output style for this one reply).
-    // His words on a thread holding a live decision letter answer that letter, once by the qm- id
-    // (a resend of it finds the same answer), never from an automated client (core/org/letter-follow-up.ts).
+    // His words on a thread holding a live decision (a letter, a Board choice) answer it, once by the
+    // qm- id, never from an automated client: the one judgment every arrival makes (core/org/follow-up-answer.ts).
     // The 202 is an ordinary accepted send to an older app: its thread Follow up keeps no chat bubble.
-    // His answer from a card names no thread: the decision letter its thread holds is answered with
-    // his words, the same way (core/org/card-answer-thread.ts).
-    const cardLetter = !namedThread && record.taskId && routeIsPerson(req)
-      ? await (await import('../../core/org/card-answer-thread.js')).cardAnswerLetter(record.taskId, text) : null
-    const sentThread = namedThread ?? cardLetter?.threadId
-    if (sentThread && record.taskId && routeIsPerson(req)) {
-      const { answerLetterOnThread } = await import('../../core/org/letter-follow-up.js')
-      const answered = await answerLetterOnThread({
-        taskId: record.taskId, threadId: sentThread, text: cardLetter?.words ?? text,
+    const answer = record.taskId
+      ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
+        taskId: record.taskId, text, person: routeIsPerson(req), ...(namedThread ? { threadId: namedThread } : {}),
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(clientMessageId ? { clientId: clientMessageId } : {}),
       })
-      if (answered?.delivery.status === 'failed') {
+      : null
+    if (answer?.kind === 'letter') {
+      if (answer.delivery.status === 'failed') {
         // On the letter, not delivered: the app keeps his words, and its resend of this id delivers that turn.
-        sendError(res, 502, 'letter_answer_not_delivered', `Your answer is on the letter but did not reach the task${answered.delivery.reason ? ` (${answered.delivery.reason})` : ''}. Send it again.`)
+        sendError(res, 502, 'letter_answer_not_delivered', `Your answer is on the letter but did not reach the task${answer.delivery.reason ? ` (${answer.delivery.reason})` : ''}. Send it again.`)
         return
       }
-      if (answered) {
-        res.status(202).json({ messageId: clientMessageId ?? `letter-${answered.letterId}`, answeredLetter: { id: answered.letterId, threadId: answered.threadId } })
-        return
-      }
-      // A thread holding a live Board choice: his words answer the choice on its Board (core/boards/choice-follow-up.ts).
-      const { answerChoiceOnThread } = await import('../../core/boards/choice-follow-up.js')
-      const chose = !namedThread ? null : await answerChoiceOnThread({ taskId: record.taskId, threadId: namedThread, text, ...(savedPaths.length ? { images: savedPaths } : {}) })
-      if (chose) {
-        res.status(202).json({ messageId: clientMessageId ?? `choice-${chose.threadId}`, answeredChoice: { board: chose.board, id: chose.choiceId, threadId: chose.threadId } })
-        return
-      }
+      res.status(202).json({ messageId: clientMessageId ?? `letter-${answer.letterId}`, answeredLetter: { id: answer.letterId, threadId: answer.threadId } })
+      return
+    }
+    if (answer?.kind === 'choice') {
+      res.status(202).json({ messageId: clientMessageId ?? `choice-${answer.threadId}`, answeredChoice: { board: answer.board, id: answer.choiceId, threadId: answer.threadId } })
+      return
     }
     const outputMode = await prepareHintedSend(sessionId, record, enqueueText ?? text, {
       sentBy: routeIsPerson(req) ? 'person' : 'agent', ...(voice ? { requested: { 'voice-reply': {} } } : {}),

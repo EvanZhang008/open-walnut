@@ -14,10 +14,17 @@
  * is there), and a send with pictures stays a follow-up, which carries them. A resend of the same
  * words is the same answer (the Board keeps one per choice; an unchanged one is not delivered
  * again).
+ *
+ * Words the session gets as a plain message without this answer (`inSession`, as for a letter:
+ * org/letter-follow-up.ts): the choice is answered with them and nothing is delivered, never over an
+ * answer the Board already has (`whileOpen`); after the fact (`sentAt`) only when the thread holds
+ * nothing newer than them, and a redrain finds its own answer as the same one. Called only through
+ * org/follow-up-answer.ts.
  */
 import { log } from '../../logging/index.js';
 import { isBareYes, wordsAnswer } from '../human-inbox/answer-approval.js';
 import type { ThreadChoice } from '../org/choice-thread-model.js';
+import type { InSession } from '../org/letter-follow-up.js';
 
 export interface ChoiceFollowUp { board: string; choiceId: string; threadId: string; option?: string }
 
@@ -42,6 +49,7 @@ export async function answerChoiceOnThread(input: {
   text: string;
   images?: string[];
   confirmOnly?: boolean;
+  inSession?: InSession;
 }): Promise<ChoiceFollowUp | null> {
   if (input.confirmOnly || input.images?.length || !input.text.trim()) return null;
   try {
@@ -54,11 +62,27 @@ export async function answerChoiceOnThread(input: {
     const { threadHolder } = await import('../org/threads-store.js');
     const { holdsChoice } = await import('../org/choice-thread-model.js');
     const t = (await threadHolder(input.taskId, input.threadId))?.thread;
-    if (!t?.choice || !holdsChoice(t)) return null;
+    const s = input.inSession;
+    const late = s?.sentAt !== undefined ? new Date(s.sentAt).toISOString() : undefined;
+    // After the fact, a choice that ended may be this send's own answer (a redrain): the Board says.
+    const repeat = !!late && !!t?.choice?.done && !t.choice.off;
+    if (!t?.choice || (!holdsChoice(t) && !repeat)) return null;
+    if (late && !repeat) {
+      const { answersAfterTheFact } = await import('../org/thread-late.js');
+      if (!answersAfterTheFact(t, late, s?.messageId)) return null;
+    }
     const pick = choiceWordsPick(input.text, t.choice);
     if (!pick) return null;
-    const { answerBoardChoice } = await import('./board-choice-answer.js');
-    await answerBoardChoice(t.choice.board, t.choice.id, pick, { kind: 'human' });
+    if (repeat) {
+      // Read only: his own answer, the same one, on the Board; anything else ended it, and his words are a follow-up.
+      const { getBoard } = await import('./board-store.js');
+      const had = (await getBoard(t.choice.board))?.choices?.[t.choice.id];
+      const same = !!had && ('option' in pick ? !had.by && had.option === pick.option : !had.text_by && (had.text ?? '') === pick.text);
+      if (!same) return null;
+    } else {
+      const { answerBoardChoice } = await import('./board-choice-answer.js');
+      await answerBoardChoice(t.choice.board, t.choice.id, pick, { kind: 'human' }, s ? { inSession: true } : {});
+    }
     const option = 'option' in pick ? pick.option : undefined;
     log.task.info('choice threads: his words answered the choice their thread holds', {
       taskId: input.taskId, threadId: t.id, board: t.choice.board, choice: t.choice.id, picked: !!option,

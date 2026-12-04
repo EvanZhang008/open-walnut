@@ -58,3 +58,18 @@ export function withLateMessage(t: OrgThread, m: ThreadMessage): OrgThread {
   const newer = Date.parse(m.at) > Date.parse(t.updatedAt);
   return { ...t, messages: placedByTime(t.messages, m), ...(newer ? { updatedAt: m.at, by: 'human' as const } : {}) };
 }
+
+/**
+ * Whether his words of `at`, filed after the fact, still answer the decision thread `t` holds (a
+ * letter, a Board choice: org/follow-up-answer.ts): nothing on it is newer than them. No write of the
+ * node or Walnut after them (isLateFor, without the node's turn end: the node's turn after his words
+ * is it reading them, which settles no decision), the thread not opened after them, and no other
+ * message of his after them (his newer words stand; `key` is this send's own, on a redrain). Only
+ * times of this leader's clock (above).
+ */
+export function answersAfterTheFact(t: OrgThread, at: string, key?: string): boolean {
+  const atMs = Date.parse(at);
+  if (!Number.isFinite(atMs)) return false;
+  return !isLateFor(t, at) && !after(t.createdAt, atMs)
+    && !t.messages.some((m) => (key === undefined || m.key !== key) && after(m.at, atMs));
+}

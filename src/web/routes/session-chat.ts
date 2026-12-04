@@ -296,39 +296,27 @@ export function registerSessionChatRpc(): void {
       return { messageId: `model-switch-${Date.now()}` }
     }
 
-    // A send that names a thread holding a live decision letter answers that letter with his words,
-    // once by the send's own id, instead of reaching the chat as a follow-up (core/org/letter-follow-up.ts).
+    // A send that names a thread holding a live decision (a letter, a Board choice) answers it with
+    // his words, once by the send's own id, instead of reaching the chat as a follow-up; his answer
+    // from a card names no thread and finds its letter. Only the person's own socket answers
+    // (ws/rpc-caller.ts): the one judgment every arrival makes (core/org/follow-up-answer.ts).
     // Before the retry branch: a Retry or a resend after a lost receipt finds the same answer.
     const namedThread = followUpThreadOf(data.threadId)
-    // His answer from a card names no thread: the decision letter its thread holds is answered with
-    // his words, the same way (core/org/card-answer-thread.ts; 2026-11-25: such a letter stayed open).
-    // Only the person's own socket answers his letters (ws/rpc-caller.ts), as session-send-v1.ts
-    // answers one only for routeSource's person.
-    const cardLetter = person && !namedThread && record?.taskId
-      ? await (await import('../../core/org/card-answer-thread.js')).cardAnswerLetter(record.taskId, data.message as string) : null
-    const sentThread = namedThread ?? cardLetter?.threadId
-    clock.mark('cardLetter')
-    if (person && sentThread && record?.taskId) {
-      const { answerLetterOnThread } = await import('../../core/org/letter-follow-up.js')
-      const confirmOnly = data.confirmLetterAnswer === true
-      const answered = await answerLetterOnThread({
-        taskId: record.taskId, threadId: sentThread, text: cardLetter?.words ?? data.message as string,
+    const answer = record?.taskId
+      ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
+        taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}),
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(userUuid ? { clientId: userUuid } : {}),
-        ...(confirmOnly ? { confirmOnly } : {}),
+        ...(data.confirmLetterAnswer === true ? { confirmOnly: true } : {}),
       })
-      if (answered?.delivery.status === 'failed') {
+      : null
+    if (answer?.kind === 'letter') {
+      if (answer.delivery.status === 'failed') {
         // His words are on the letter, its delivery failed: the box keeps them, and a Retry delivers that turn.
-        throw new Error(`Your answer is on the letter but did not reach the task${answered.delivery.reason ? ` (${answered.delivery.reason})` : ''}. Retry to send it again.`)
+        throw new Error(`Your answer is on the letter but did not reach the task${answer.delivery.reason ? ` (${answer.delivery.reason})` : ''}. Retry to send it again.`)
       }
-      if (answered) return { messageId: `letter-${answered.letterId}`, answeredLetter: { id: answered.letterId, threadId: answered.threadId } }
-      // A thread holding a live Board choice: his words answer the choice on its Board (core/boards/choice-follow-up.ts).
-      const { answerChoiceOnThread } = await import('../../core/boards/choice-follow-up.js')
-      const chose = !namedThread ? null : await answerChoiceOnThread({
-        taskId: record.taskId, threadId: namedThread, text: data.message as string,
-        ...(savedPaths.length ? { images: savedPaths } : {}), ...(confirmOnly ? { confirmOnly } : {}),
-      })
-      if (chose) return { messageId: `choice-${chose.threadId}`, answeredChoice: { board: chose.board, id: chose.choiceId, threadId: chose.threadId } }
+      return { messageId: `letter-${answer.letterId}`, answeredLetter: { id: answer.letterId, threadId: answer.threadId } }
     }
+    if (answer?.kind === 'choice') return { messageId: `choice-${answer.threadId}`, answeredChoice: { board: answer.board, id: answer.choiceId, threadId: answer.threadId } }
     clock.mark('letter')
     // A client asking whether a lost send answered a letter never enqueues anything.
     if (data.confirmLetterAnswer === true) return { notKept: true }

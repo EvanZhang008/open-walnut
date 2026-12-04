@@ -20,12 +20,25 @@
  *    answered meanwhile (a tap in the inbox) leaves his words a plain follow-up on the thread.
  *  - A failed delivery is returned, so the box keeps his words and says so.
  *  - On a replica the letter is the leader's: the turn goes there, as the inbox route's does.
+ *  - Words the session gets as a plain message without this answer (`inSession`: the companion's
+ *    relay enqueues them, or they were delivered while no leader could take them): the letter is
+ *    answered with them and records the delivery they had, never delivered again; after the fact
+ *    (`sentAt`), only when the thread holds nothing newer than them (thread-late.ts answersAfterTheFact).
+ * Called only through org/follow-up-answer.ts, the one judgment every arrival of a Follow up makes.
  */
 import { log } from '../../logging/index.js';
 import { holdsLetter } from './letter-thread-model.js';
+import { answersAfterTheFact } from './thread-late.js';
 import type { LetterDelivery } from '../human-inbox/letter-ops.js';
 
 export interface LetterFollowUp { letterId: string; threadId: string; delivery: LetterDelivery }
+
+/**
+ * Words the session gets as a plain message, not through this answer: the message they are
+ * (`messageId`, in `sessionId`), and when they were sent if that was before this leader saw them
+ * (`sentAt`, this leader's clock: the drain's measured offset).
+ */
+export interface InSession { sessionId: string; messageId: string; sentAt?: number }
 
 /** How long a send waits for the delivery before it answers "on its way" (the inbox route's budget). */
 export const LETTER_ANSWER_WAIT_MS = 10_000;
@@ -44,6 +57,8 @@ export async function answerLetterOnThread(input: {
   /** The send's own id: a retry of it answers once. */
   clientId?: string;
   confirmOnly?: boolean;
+  /** The words reach the session as this message without the letter (above): record, deliver nothing. */
+  inSession?: InSession;
 }): Promise<LetterFollowUp | null> {
   if (!input.text.trim() && !input.images?.length && !input.confirmOnly) return null;
   try {
@@ -55,19 +70,27 @@ export async function answerLetterOnThread(input: {
     const { threadHolder } = await import('./threads-store.js');
     const t = (await threadHolder(input.taskId, input.threadId))?.thread;
     if (!t?.letter || t.letter.off) return null;
-    // A thread still waiting answers; any other names its turn by the send's id or stays a follow-up.
-    const fresh = holdsLetter(t) && !input.confirmOnly;
+    const { isFollower } = await import('../server-role.js');
+    const s = input.inSession;
+    // Words already on their way into the session are settled on the leader, where the letter is.
+    if (s && isFollower()) return null;
+    // A thread still waiting answers (after the fact, only with nothing newer than his words); any
+    // other names its turn by the send's id or stays a follow-up.
+    const fresh = holdsLetter(t) && !input.confirmOnly
+      && (s?.sentAt === undefined || answersAfterTheFact(t, new Date(s.sentAt).toISOString(), input.clientId));
     if (!fresh && !input.clientId) return null;
     const turn = {
       text: input.text,
       ...(input.clientId ? { clientId: input.clientId } : {}),
       ...(fresh ? { whileWaiting: true as const } : { repeatOnly: true as const }),
     };
-    const { isFollower } = await import('../server-role.js');
     const delivery = isFollower()
       ? await viaLeader(t.letter.id, turn, !!input.images?.length)
       : (await (await import('../human-inbox/letter-ops.js')).humanReplyAndDeliver(t.letter.id, {
         ...turn, ...(input.images?.length ? { images: input.images } : {}),
+        // A read or archive flag he set after his words still wins (as a replayed inbox reply's).
+        ...(s?.sentAt !== undefined ? { flagsAt: s.sentAt } : {}),
+        ...(s ? { delivered: { status: 'queued' as const, sessionId: s.sessionId, messageId: s.messageId } } : {}),
       }, { answerBy: Date.now() + LETTER_ANSWER_WAIT_MS })).delivery;
     if (!delivery) return null;
     log.notif.info('letter threads: his words answered the letter their thread holds', {
