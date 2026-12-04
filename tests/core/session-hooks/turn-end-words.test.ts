@@ -233,3 +233,29 @@ describe('a follow-up end while work is still held open (review round 1, S1)', (
     expect(session().settle({ source: 'followup-result', result: REPLY })?.withheld).toBeUndefined()
   })
 })
+
+describe('a withheld result\'s own end, then the drain\'s result (2026-12-04)', () => {
+  const LAST = `Both beds are dug and planted.\n\n${LINE}`
+
+  it('the drain by idle carries the same words in the same turn: read none', () => {
+    const s = session()
+    s.words(REPLY, 'm1')
+    const first = s.settle({ source: 'withheld-result', result: REPLY, withheld: true })
+    expect(read(first, EventNames.SESSION_TURN_SETTLED)).toMatchObject({ reply: REPLY })
+    expect(first?.withheld).toBe(true)
+    const drain = s.result(REPLY)
+    expect(read(drain, EventNames.SESSION_RESULT)).toMatchObject({ reply: undefined, settledOnly: true })
+  })
+
+  it('the drain by a follow-up carries the last reply\'s words: a new end, never a re-read in the first one\'s place', () => {
+    const s = session()
+    s.words(REPLY, 'm1')
+    s.settle({ source: 'withheld-result', result: REPLY, withheld: true })
+    s.words(LAST, 'm2')
+    const drain = s.result(LAST)
+    expect(drain).toMatchObject({ result: LAST, replies: [LAST] })
+    expect(drain?.reread).toBeUndefined()
+    expect(drain?.wordsHeard).toBeUndefined()
+    expect(read(drain, EventNames.SESSION_RESULT)).toMatchObject({ reply: LAST })
+  })
+})

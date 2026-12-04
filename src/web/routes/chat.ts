@@ -29,6 +29,7 @@ import { truncateToTokenBudget } from '../../utils/token-truncate.js'
 import { log } from '../../logging/index.js'
 import { validateAgentId, validateConversationId, GLOBAL_SKILLS_DIR } from '../../constants.js'
 import { enqueueAgentTurn, getLastTurnTokens } from '../agent-turn-queue.js'
+import { caughtUpUndrawn } from '../../core/sessions/caught-up.js'
 import {
   shouldUpdateWorkingMemory,
   executeWorkingMemoryUpdate,
@@ -809,7 +810,7 @@ export function registerChatRpc(): void {
           if (relaySessionId === null || d.sessionId !== relaySessionId) return
           // Subagent output belongs to its own lane, and a replayed event is
           // JSONL history being re-read — neither is this turn's live stream.
-          if (d.parentToolUseId || d.replayed) return
+          if (d.parentToolUseId || d.replayed || caughtUpUndrawn(event)) return
           if (event.name === EventNames.SESSION_TEXT_DELTA) {
             flushThinking()
             if (d.delta) sayText(hold.text(d.msgId, d.delta, liveHoldScript()))

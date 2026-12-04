@@ -6087,7 +6087,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // subscribers that would only early-return on these deltas anyway.
   // A host's turn end this handler ran leaves no boot-reconcile mark (session-channel/turn-ends.ts).
   const { clearingTurnEndMarks } = await import('../core/session-channel/turn-ends.js')
+  const { caughtUpUndrawn } = await import('../core/sessions/caught-up.js')
   bus.subscribe('main-ai', clearingTurnEndMarks(async (event) => {
+    // A line a session read again after this server restarted (BusEvent.caughtUp): the chat already
+    // has it, or reads it from the transcript; it is never streamed again (core/sessions/caught-up.ts).
+    if (caughtUpUndrawn(event)) return
     // ── Streaming events: buffer server-side + broadcast to all clients (filtered client-side) ──
     if (event.name === 'session:text-delta') {
       const { sessionId, taskId, delta, msgId, parentToolUseId, subagentType, taskDescription, replayed } = eventData<'session:text-delta'>(event)

@@ -44,8 +44,12 @@ function settleEmits(files = FILES): Array<{ file: string; source: string | null
     while ((m = re.exec(f.text))) {
       const call = f.text.slice(m.index, m.index + 600)
       // The data object ends where the destinations begin (`}, ['*']`): the emit's own options name a source too.
-      const lit = /\bsource:\s*'([^']+)'/.exec(call.slice(0, call.search(/\}\s*,\s*\[/)))
-      out.push({ file: f.rel, source: lit ? lit[1] : null })
+      // A source chosen between two literals (`kind === 'x' ? 'a' : 'b'`) names both.
+      const data = call.slice(0, call.search(/\}\s*,\s*\[/))
+      const pick = /\bsource:\s*[^?,}]*?\?\s*'([^']+)'\s*:\s*'([^']+)'/.exec(data)
+      const lit = pick ? null : /\bsource:\s*'([^']+)'/.exec(data)
+      if (pick) out.push({ file: f.rel, source: pick[1] }, { file: f.rel, source: pick[2] })
+      else out.push({ file: f.rel, source: lit ? lit[1] : null })
     }
   }
   return out
@@ -74,8 +78,9 @@ describe('every announcer of a turn end is named, with where its words come from
       { rel: 'a.ts', text: "bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId, source: 'zz-a' }, ['*'])" },
       { rel: 'b.ts', text: "bus.emit('session:turn-settled', { sessionId, source: 'zz-b' }, ['*'])" },
       { rel: 'c.ts', text: 'bus.emit("session:turn-settled", { sessionId }, [\'*\'])' },
+      { rel: 'd.ts', text: "bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId, source: kind === 'w' ? 'zz-d1' : 'zz-d2' }, ['*'])" },
     ]
-    expect(settleEmits(probe)).toEqual([{ file: 'a.ts', source: 'zz-a' }, { file: 'b.ts', source: 'zz-b' }, { file: 'c.ts', source: null }])
+    expect(settleEmits(probe)).toEqual([{ file: 'a.ts', source: 'zz-a' }, { file: 'b.ts', source: 'zz-b' }, { file: 'c.ts', source: null }, { file: 'd.ts', source: 'zz-d1' }, { file: 'd.ts', source: 'zz-d2' }])
   })
 
   it('the hook derivation turns exactly the result and the settle into onTurnComplete', () => {
@@ -141,5 +146,35 @@ describe('each announcer: words present where it holds them, read once', () => {
     expect(settleAnnouncer('pull-30s')).toBe(TURN_END_ANNOUNCERS.snapshot)
     expect(settleAnnouncer('followup-result').datedAtIdle).toBe(false)
     expect(settleAnnouncer('result')).toBe(TURN_END_ANNOUNCERS.snapshot)
+  })
+})
+
+/**
+ * Every way the runner's result handler leaves a result line (each `break` of its `case 'result'`) says
+ * that end, or names why it says none: a result event, its own end (announceOwnEnd: a follow-up's, a
+ * withheld result's), the withheld turn completed, or a replay the watermark already judged. 2026-12-04:
+ * a result withheld for background work said nothing until the drain, whose result carried a later
+ * reply's words, and the first reply's card line was never read. A new way out fails here until it is
+ * one of these.
+ */
+describe('every way out of the runner\'s result handler says its end, or why not', () => {
+  const SAYS = ['bus.emit(EventNames.SESSION_RESULT', 'this.announceOwnEnd(', 'this._completeTurnOnIdle(']
+  /** A line the runner judged already (the replay guards): no end to say. */
+  const JUDGED = ['suppressing replayed result (at/below consumed watermark)', 'ignoring duplicate result event (no init since last result)', 'suppressing replayed result (session already complete)']
+
+  it('each break of the result case is after an end said, a withheld turn completed, or a replay guard', () => {
+    const text = FILES.find((f) => f.rel === 'src/providers/claude-code-session.ts')!.text
+    const start = text.indexOf("      case 'result': {")
+    expect(start).toBeGreaterThan(0)
+    const end = text.indexOf('\n      case \'', start + 10)
+    const body = text.slice(start, end)
+    const ways = body.split(/\n\s*break\n/).slice(0, -1)
+    expect(ways.length).toBeGreaterThanOrEqual(5)
+    for (const [i, w] of ways.entries()) {
+      // What the handler did between the last way out and this one.
+      const branch = w
+      const says = SAYS.some((s) => branch.includes(s)) || JUDGED.some((j) => branch.includes(j))
+      expect(says, `way out ${i + 1} of the result case says no end and names no replay guard:\n${branch.slice(-400)}`).toBe(true)
+    }
   })
 })

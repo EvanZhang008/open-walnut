@@ -27,6 +27,7 @@ import { isQuietTurn } from '../../core/sessions/quiet-turn.js'
 import { stripInternalLines } from '../../lib/internal-lines.js'
 import { LiveReplyHold } from '../../lib/reply-language-live.js'
 import { liveHoldScript } from '../../core/reply-language-gate-setting.js'
+import { caughtUpUndrawn } from '../../core/sessions/caught-up.js'
 
 /** A follow that sees no end in this long stops; the reply is still in Main's chat. */
 export const MAIN_FOLLOW_MAX_MS = 15 * 60_000
@@ -175,7 +176,8 @@ export function followMainReply(
   }
 
   bus.subscribe(subName, (event) => {
-    if (over) return
+    // A line a session read again after a restart (BusEvent.caughtUp) was drawn before: not this follow's.
+    if (over || caughtUpUndrawn(event)) return
     if (sid === null) {
       if (early.length < EARLY_MAX) early.push(event)
       return

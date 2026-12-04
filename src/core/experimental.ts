@@ -682,6 +682,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: true,
     ownSwitchOnly: true,
   },
+  {
+    id: 'sessions_attach_read_on',
+    name: 'Sessions read on after a restart',
+    summary: 'After Walnut restarts, a running session reads what it wrote meanwhile, so no reply is missed.',
+    description: 'When Walnut restarts while a session it runs keeps working, the session reads on from the last turn end Walnut handled, so a reply or a turn end it wrote while Walnut was down is read once (its card lines reach their threads) and nothing is shown twice. A gap larger than a few megabytes is skipped as before. Off: after a restart a running session reads only what it writes next, as before.',
+    default: false,
+  },
 ] as const;
 
 /**

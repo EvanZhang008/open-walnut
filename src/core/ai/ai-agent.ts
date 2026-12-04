@@ -14,6 +14,7 @@ import crypto from 'node:crypto'
 import { log } from '../../logging/index.js'
 import { AiError, type AiCaller, type AiNeeds } from './ai-types.js'
 import { callerKey } from './ai-policy.js'
+import { caughtUpUndrawn } from '../sessions/caught-up.js'
 
 export const AI_LANE_PREFIX = 'ai:'
 
@@ -232,7 +233,8 @@ async function runTurn(call: AgentCall, permissions: AgentPermissions): Promise<
     bus.subscribe(name, (event) => {
       const data = event.data as { sessionId?: string; delta?: string; costDelta?: number; model?: string }
       if (data?.sessionId !== sessionId) return
-      if (event.name === EventNames.SESSION_TEXT_DELTA && typeof data.delta === 'string') call.onText?.(data.delta)
+      // A line read again after a restart (BusEvent.caughtUp) was said before this call listened.
+      if (event.name === EventNames.SESSION_TEXT_DELTA && typeof data.delta === 'string' && !caughtUpUndrawn(event)) call.onText?.(data.delta)
       if (event.name === EventNames.SESSION_RESULT) {
         if (typeof data.costDelta === 'number') costUsd += data.costDelta
         if (data.model) model = data.model

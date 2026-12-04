@@ -103,7 +103,7 @@ export function subscribeLaneTurnFrames(subName: string, emit: LaneFrameEmitter)
     if (turnSettled) return
     // Own lane only, and never a `replayed` event (JSONL history being re-read,
     // not this turn happening). Identical gate for all four event kinds.
-    if (laneSessionId === null || d.sessionId !== laneSessionId || d.replayed) return
+    if (laneSessionId === null || d.sessionId !== laneSessionId || d.replayed || event.caughtUp) return
     // `parentToolUseId` = a SUBAGENT's nested activity. Dropped for every kind:
     // this channel drives ONE activity line for the main turn, and a subagent's
     // tools would overwrite "Task (investigate the crash)" with whatever the

@@ -79,6 +79,14 @@ function streamJsonInput(args: string[]): boolean {
  *  then the write answers EAGAIN with the line half written, as a dead reader would leave it.
  *  EPIPE (the reader closed after the open) is the CLI's death, as ENXIO: mock-fifo-write.mjs. */
 const FIFO_WAIT_MS = 5_000
+
+/** The end of a stream file's last complete line (0 when there is no file yet). */
+function completeLineEnd(file: string): number {
+  try {
+    const buf = fs.readFileSync(file)
+    return buf.lastIndexOf(0x0a) + 1
+  } catch { return 0 }
+}
 type FifoWriteOutcome = ReturnType<typeof writeFifoLine>
 
 /** writeFifoLine off the loop, for a start's own line: the CLI may still be booting, so the
@@ -887,8 +895,10 @@ export class MockDaemon {
       return this.sendError(ws, id, `session not found: ${sid}`)
     }
 
-    // Resume polling from the requested offset
-    session.offset = fromOffset
+    // Resume polling from the requested offset. The future-only sentinel reads on from the file's
+    // last complete line, as the real daemon's watcher does (daemon-session-commands.ts: a watcher
+    // left at the sentinel would never read a line again).
+    session.offset = fromOffset >= Number.MAX_SAFE_INTEGER ? completeLineEnd(session.jsonlPath) : fromOffset
 
     // Stop any existing poll timer for this session (e.g. from a previous WS connection)
     if (session.pollTimer) {

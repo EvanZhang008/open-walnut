@@ -35,6 +35,7 @@ const READERS: Record<string, string> = {
   'src/core/session-channel/flow-merge.ts': 'no reader: merges flow records on the channel',
   'src/core/session-channel/stand-down-held.ts': 'no reader: a turn went on',
   'src/core/session-hooks/derive/session.ts': 'no chat: hook state',
+  'src/core/sessions/caught-up.ts': 'no reader: the kinds a line read again after a restart never draws again',
   'src/core/subagents/on-host.ts': 'no chat: a subagent run\'s own answer',
   'src/core/ai/ai-agent.ts': 'no chat: an internal model call\'s answer',
   'web/src/api/ws.ts': 'no reader: the log suppression list',

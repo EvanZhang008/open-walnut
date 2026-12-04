@@ -236,6 +236,23 @@ function runNext() {
     holdUntil(hold[1], `echo: released ${hold[1]}`)
     return
   }
+  // "please start helpers then follow up with <a> and end with <b> after <path>": the turn starts two
+  // background helpers and ends while they run (a result the runner withholds); helper a's
+  // notification wakes a follow-up turn whose answer is <a> while helper b still runs; once <path>
+  // exists, helper b's notification wakes the last one, <b>, which drains the withheld turn. Each
+  // follow-up ends on a result marked as the CLI marks one a notification woke (origin task-notification).
+  const helpers = /^please start helpers then follow up with (.+) and end with (.+) after (~?\/\S+)$/i.exec(words.trim())
+  if (helpers) {
+    const [, first, last, gatePath] = helpers
+    for (const id of ['helper-a', 'helper-b']) out({ type: 'system', subtype: 'task_started', task_id: id, task_type: 'local_agent', description: id })
+    setTimeout(() => {
+      finish('echo: two helpers are at work')
+      setTimeout(() => followup('helper-a', first, () => {
+        const gate = setInterval(() => { if (fs.existsSync(gateAt(gatePath))) { clearInterval(gate); followup('helper-b', last) } }, 50)
+      }), THINK_MS)
+    }, THINK_MS)
+    return
+  }
   const stream = /^please stream (\d+) lines at (\d+) per second$/i.exec(words.trim())
   if (stream) {
     streamLines(Number(stream[1]), Number(stream[2]), (n) => finish(`echo: streamed ${JSON.stringify(n)}`))
@@ -263,6 +280,22 @@ function runNext() {
     busy = false
     runNext()
   }
+}
+/** A follow-up turn a background helper's notification woke: its answer `reply`, then `then`. */
+function followup(id, reply, then) {
+  out({ type: 'system', subtype: 'task_notification', task_id: id, status: 'completed', summary: `${id} completed` })
+  out({ type: 'system', subtype: 'session_state_changed', state: 'running' })
+  const message = {
+    id: `msg_${crypto.randomBytes(6).toString('hex')}`, type: 'message', role: 'assistant', model: 'mock-model',
+    content: [{ type: 'text', text: reply }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 },
+  }
+  out({ type: 'assistant', message, parent_tool_use_id: null })
+  const answerUuid = crypto.randomUUID()
+  file({ type: 'assistant', uuid: answerUuid, parentUuid: parent, message })
+  parent = answerUuid
+  out({ type: 'result', subtype: 'success', is_error: false, result: reply, duration_ms: THINK_MS, num_turns: 1, total_cost_usd: (turnsDone += 1) / 1000, usage: { input_tokens: 1, output_tokens: 1 }, origin: { kind: 'task-notification' } })
+  out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+  if (then) then()
 }
 /**
  * "please stream <n> lines at <r> per second": a busy turn's output, paced at r lines a second, in

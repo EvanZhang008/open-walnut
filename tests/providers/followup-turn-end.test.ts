@@ -62,7 +62,9 @@ afterEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
 })
 
-const settles = () => ends.filter((e) => e.name === EventNames.SESSION_TURN_SETTLED)
+/** The follow-up ends said (a withheld result's own end, source 'withheld-result', is counted apart: withheldEnds). */
+const settles = () => ends.filter((e) => e.name === EventNames.SESSION_TURN_SETTLED && e.data.source !== 'withheld-result')
+const withheldEnds = () => ends.filter((e) => e.name === EventNames.SESSION_TURN_SETTLED && e.data.source === 'withheld-result')
 const results = () => ends.filter((e) => e.name === EventNames.SESSION_RESULT)
 
 describe('a follow-up turn of the CLI\'s own ends with its words', () => {
@@ -92,6 +94,8 @@ describe('a follow-up turn of the CLI\'s own ends with its words', () => {
     const s = running()
     feed(s, [init(), started('agent-a', false), started('agent-b', false), said('Two helpers are on it.'), result('Two helpers are on it.')])
     expect(results()).toHaveLength(0)
+    // The user turn's own reply is said at its result, withheld (announceOwnEnd 'withheld').
+    expect(withheldEnds().map((e) => e.data)).toEqual([expect.objectContaining({ result: 'Two helpers are on it.', withheld: true })])
     feed(s, [finished('agent-a'), said(FOLLOWUP), followup(FOLLOWUP)])
     expect(settles().map((e) => e.data.result)).toEqual([FOLLOWUP])
     const LAST = `Both helpers are done: the beds are ready.\n\n${LINE}`
@@ -198,5 +202,62 @@ describe('a follow-up end said inside a withheld turn is not said again after a 
     await updateSessionRecord(SID, { followupSaidV: 60, fieldOfANewerVersion: 7 } as never)
     const back = await getSessionByClaudeId(SID)
     expect(back).toMatchObject({ claudeSessionId: SID, taskId: 'task-followup', followupSaidV: 60, fieldOfANewerVersion: 7 })
+  })
+})
+
+/**
+ * A result of the user's turn that comes while background work still runs is withheld; the drain's
+ * result carries the LAST reply's words (fullText), so this reply's card lines were read only when no
+ * later reply spoke for the same thread (2026-12-04). It is said at its result now, withheld (its card
+ * lines only), once per result line, and the drain reads none of its words again.
+ */
+describe('a withheld result says its end with its words (announceOwnEnd withheld)', () => {
+  const WORK = `Two helpers are on the beds now; I will report when both are back.\n\n${LINE}`
+  const held: Array<[number, string]> = [[10, init()], [12, started('agent-a', false)], [14, started('agent-b', false)], [20, said(WORK)], [30, result(WORK)]]
+
+  it('said once at its result, withheld, with the runner\'s turn and its line', () => {
+    const s = running()
+    feedAt(s, held)
+    expect(withheldEnds().map((e) => e.data)).toEqual([expect.objectContaining({ sessionId: SID, source: 'withheld-result', result: WORK, withheld: true, v: 30, turnGen: s.turnGen })])
+    expect(results()).toHaveLength(0)
+    // The same lines read again (a re-stream, a told-line replay): said no more.
+    feedAt(s, held)
+    expect(withheldEnds()).toHaveLength(1)
+  })
+
+  it('kept on the record (followupSaidV): a runner after a restart, seeded from it, says it no more', async () => {
+    await createSessionRecord(SID, 'task-followup', 'test-project', WALNUT_HOME)
+    feedAt(running(), held)
+    await vi.waitFor(async () => { expect((await getSessionByClaudeId(SID))?.followupSaidV).toBe(30) })
+    const again = running()
+    ClaudeCodeSession.seedWatermarks(again, (await getSessionByClaudeId(SID))!)
+    feedAt(again, held)
+    expect(withheldEnds()).toHaveLength(1)
+  })
+
+  it('not said for an error, a stop, or a result with no words', () => {
+    const e = running()
+    feed(e, [init(), started('agent-a', false), said('It broke.'), result('It broke.', { is_error: true })])
+    const t = running()
+    feed(t, [init(), started('agent-a', false), said('Cut short.'), result('Cut short.', { terminal_reason: 'aborted_streaming' })])
+    const n = running()
+    feed(n, [init(), started('agent-a', false), result('')])
+    expect(withheldEnds()).toEqual([])
+  })
+
+  it('the drain by idle (no follow-up wrote words) carries the same words: the result is the withheld reply\'s', () => {
+    const s = running()
+    feed(s, [init(), started('agent-a', false), said(WORK), result(WORK), finished('agent-a'), state('idle')])
+    expect(withheldEnds().map((e) => e.data.result)).toEqual([WORK])
+    expect(results().map((e) => e.data.result)).toEqual([WORK])
+    expect(results()[0].data.turnGen).toBe(withheldEnds()[0].data.turnGen)
+  })
+
+  it('the drain by a follow-up carries the last reply\'s words, not the withheld one\'s', () => {
+    const s = running()
+    const LAST = `Both helpers are back: the beds are dug.\n\n${LINE}`
+    feed(s, [init(), started('agent-a', false), said(WORK), result(WORK), finished('agent-a'), said(LAST), followup(LAST)])
+    expect(withheldEnds().map((e) => e.data.result)).toEqual([WORK])
+    expect(results().map((e) => e.data.result)).toEqual([LAST])
   })
 })

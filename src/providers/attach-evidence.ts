@@ -187,12 +187,21 @@ export function toldPastItsFile(
  *
  * `atTurnEnd`: the floor is a result's own line (a judged floor always; a told one when its fact was the
  * turn end), so the next line replayed is that result's companion idle: the attach owes it, and the
- * turn it closes was handled (claude-code-session.ts: one idle of debt, resultEmitted).
+ * turn it closes was handled (claude-code-session.ts: resultEmitted, and a host's own read owes one idle).
  *
  * Null otherwise: the attach subscribes to what comes next, as before. The floor is also the attach's
  * replay watermark: a result past it is new, a line at or below it was handled. `watermark` is the
  * in-memory one after the stale-watermark heal (-1 when there is none, or when it belongs to a dead
  * file), so the judged floor is never a position in another file.
+ *
+ * `leader`: a session this server runs and judges itself that is not a host's own row (the leader's
+ * own sessions, experiment sessions_attach_read_on; 2026-12-04: a reply and its result written while
+ * the leader restarted for a deploy were never read). It has no told line, so only the judged floor
+ * applies, under three more bounds: the record's stream epoch is this file's when both know one; the
+ * floor is taken for a turn still running past it too (its words streamed before the restart are
+ * read again, so its end is read with them); and the stretch to read again is at most `maxSpan`
+ * bytes (over it: null, today's attach, and `over` says by how much). The lines of that stretch are
+ * read again for the session's state and the turn's words only (claude-code-session.ts catch-up).
  */
 export function judgedReplayFloor(
   ownHostJudged: boolean, watermark: number, evidence: StreamEvidence, told?: { epoch?: string; v: number; end?: true } | null,
@@ -200,13 +209,28 @@ export function judgedReplayFloor(
   file?: { fileSize: number; streamEpoch?: string } | null,
   /** The stale-watermark heal found the record's watermark past this file (a new file). */
   healed = false,
+  leader?: { recordEpoch?: string; maxSpan: number; over?: (span: number) => void },
 ): { floor: number; from: 'told' | 'judged'; atTurnEnd: boolean } | null {
-  if (!ownHostJudged) return null
+  if (!ownHostJudged && !leader) return null
   const at = typeof evidence === 'string' ? file ?? null : evidence
   const sameFile = toldInFile(told, at, healed)
-  if (told && at && sameFile && Number.isSafeInteger(told.v) && told.v >= 0 && told.v <= at.fileSize) return { floor: told.v, from: 'told', atTurnEnd: told.end === true }
+  if (!leader && told && at && sameFile && Number.isSafeInteger(told.v) && told.v >= 0 && told.v <= at.fileSize) return { floor: told.v, from: 'told', atTurnEnd: told.end === true }
   if (typeof evidence === 'string') return null
   if (!Number.isInteger(watermark) || watermark < 0 || watermark >= evidence.fileSize) return null
   const end = evidence.fold.lastResult?.endOffset
-  return typeof end === 'number' && end > watermark ? { floor: watermark, from: 'judged', atTurnEnd: true } : null
+  const resultPast = typeof end === 'number' && end > watermark
+  if (!leader) return resultPast ? { floor: watermark, from: 'judged', atTurnEnd: true } : null
+  if (leader.recordEpoch && evidence.streamEpoch && leader.recordEpoch !== evidence.streamEpoch) return null
+  if (!resultPast && evidence.fold.turnEnded) return null
+  const span = evidence.fileSize - watermark
+  if (span > leader.maxSpan) { leader.over?.(span); return null }
+  return { floor: watermark, from: 'judged', atTurnEnd: true }
 }
+
+/**
+ * The most a leader's attach reads again (judgedReplayFloor `leader`): the daemon's own catch-up cap
+ * (daemon-session-tailer.ts REPLAY_BACKFILL_MAX_BYTES), so the daemon never cuts a read-on short (a
+ * cut one would start past the turn's first line). The daemon sends it one line per frame, so the
+ * leader handles it a socket read at a time, never as one block on its event loop.
+ */
+export const LEADER_READ_ON_MAX_BYTES = 8 * 1024 * 1024

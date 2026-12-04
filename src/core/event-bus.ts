@@ -258,6 +258,23 @@ export interface BusEvent {
   /** A host's fact the leader applies long after it happened (a leader that was away read it
    *  back; session-channel/channel.ts): a subscriber that acts only on what happens now skips it. */
   late?: true;
+  /**
+   * A line of a session this server runs, read again after a restart of this server (the attach read
+   * on from its last judged turn end: claude-code-session.ts, experiment sessions_attach_read_on).
+   * What it rebuilds is state and the turn's words; nothing draws it again in a chat. Set with `late`
+   * on every event but a turn end's (emitStamp).
+   */
+  caughtUp?: true;
+}
+
+/**
+ * What an emit is marked with by where it is emitted from (BusEvent.late, BusEvent.caughtUp): set by
+ * the session runner, asked on each emit only while one is installed. Null: nothing.
+ */
+export type EmitStamp = (name: string, data: unknown) => { late?: true; caughtUp?: true } | null;
+let emitStamp: EmitStamp | null = null;
+export function setEmitStamp(fn: EmitStamp | null): void {
+  emitStamp = fn;
 }
 
 export interface EmitOptions {
@@ -443,6 +460,11 @@ export class EventBus {
       ...(options?.reemit ? { reemit: true } : {}),
       ...(options?.late ? { late: true } : {}),
     };
+    if (emitStamp) {
+      const stamp = emitStamp(name, data);
+      if (stamp?.late) event.late = true;
+      if (stamp?.caughtUp) event.caughtUp = true;
+    }
 
     // Ring buffer for live debugging
     eventHistory.push(event);

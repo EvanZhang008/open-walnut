@@ -35,6 +35,9 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import type { SessionRecord } from '../../src/core/types.js'
+import { updateConfig } from '../../src/core/config-manager.js'
+import { LEADER_READ_ON_MAX_BYTES } from '../../src/providers/attach-evidence.js'
+import { log } from '../../src/logging/index.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 const streams = fs.mkdtempSync(path.join(os.tmpdir(), 'judged-replay-'))
@@ -82,12 +85,13 @@ function seed(sid: string, pid: number, secondTurn: boolean): { watermark: numbe
 const PHASES = ['TODO', 'IN_PROGRESS', 'NEED_ACTION', 'COMPLETE'] as const
 type Phase = typeof PHASES[number]
 
-async function attach(sid: string, pid: number, watermark: number, phase: Phase): Promise<ClaudeCodeSession> {
+async function attach(sid: string, pid: number, watermark: number, phase: Phase, judge: 'host' | 'leader' = 'host'): Promise<ClaudeCodeSession> {
   const { task } = await addTask({ title: `Judged replay ${sid}` })
   // The host's copy of the task, whatever it says (a copy behind the leader's, a task that stays in progress).
   await updateTaskRaw(task.id, { phase })
   await createSessionRecord(sid, task.id, 'proj', '/tmp', { pid, outputFile: `remote://__local__/${sid}`, messageCount: 1 })
-  const record = { ...(await getSessionByClaudeId(sid))!, judge: 'host', host: '__local__', consumedOffset: watermark } as SessionRecord
+  const row = (await getSessionByClaudeId(sid))!
+  const record = (judge === 'host' ? { ...row, judge: 'host', host: '__local__', consumedOffset: watermark } : { ...row, consumedOffset: watermark }) as SessionRecord
   return ClaudeCodeSession.attachToExisting(record, MOCK_CLI, `ws://127.0.0.1:${daemon.port}`)
 }
 
@@ -131,6 +135,12 @@ function seedHeld(sid: string, pid: number): { watermark: number; told: number }
   fs.writeFileSync(path.join(streams, `${sid}.jsonl`), lines.map((l) => l + '\n').join(''))
   daemon.seedSession(sid, { pid, alive: true })
   return { watermark: ends[1]!, told: ends[4]! }
+}
+
+/** Assistant messages of 16 KB each, at least `bytes` in all: a long turn's ordinary lines. */
+function padding(bytes: number): string[] {
+  const pad = JSON.stringify({ type: 'assistant', message: { id: 'msg-pad', role: 'assistant', content: [{ type: 'text', text: 'y'.repeat(16 * 1024) }] } })
+  return Array.from({ length: Math.ceil(bytes / pad.length) + 4 }, () => pad)
 }
 
 const lastAttach = (sid: string) => daemon.getAttachHistory().filter((a) => a.sid === sid).at(-1)?.fromOffset
@@ -261,6 +271,119 @@ describe.each(PHASES)('attaching a session this host judges (its task copy at %s
     await settle(300)
     expect(results).toEqual([])
     session.detach()
+  })
+
+  // Its twin with the experiment on (sessions_attach_read_on): the leader reads on from the judged turn end.
+  it('a session this server does not judge as its host reads on from its last judged turn end (the switch on)', async () => {
+    own.hostKey = ''
+    await updateConfig({ experimental: { sessions_attach_read_on: true } } as never)
+    const sid = id('jr-leader-on')
+    const { watermark } = seed(sid, 6104, true)
+    const results = resultsOf(sid)
+    const session = await attach(sid, 6104, watermark, phase, 'leader')
+    expect(lastAttach(sid)).toBe(watermark)
+    await vi.waitFor(() => expect(results).toEqual(['echo: ROUND two']), { timeout: 5_000 })
+    await settle(300)
+    expect(results, 'said once').toEqual(['echo: ROUND two'])
+    session.detach()
+  })
+})
+
+/**
+ * 2026-12-04: a leader restart (a deploy) left a reply and its result written while no runner read
+ * them; the future-only attach skipped both and the reply's card line was never read. With the
+ * experiment on, the leader reads on from its last judged turn end, inside bounds: a position in this
+ * file, a stretch of at most LEADER_READ_ON_MAX_BYTES, and what it reads again is never drawn again
+ * (caughtUp) nor acted on as now (late), save the turn's end itself.
+ */
+describe('a session the leader runs itself, attached after its restart (experiment sessions_attach_read_on)', () => {
+  beforeEach(async () => {
+    own.hostKey = ''
+    await updateConfig({ experimental: { sessions_attach_read_on: true } } as never)
+  })
+
+  it('reads the turn written in the gap once: its lines marked caught up, its end not late, a line after the catch-up live', async () => {
+    const sid = 'jr-lead-catchup'
+    const { watermark } = seedMidTurn(sid, 6130)
+    const marks: Array<[string, boolean | undefined, boolean | undefined]> = []
+    bus.subscribe(`judged-replay-marks-${sid}`, (e) => {
+      if ((e.data as { sessionId?: string }).sessionId !== sid) return
+      if (e.name === EventNames.SESSION_TOOL_USE || e.name === EventNames.SESSION_RESULT) marks.push([e.name, e.caughtUp, e.late])
+    }, { global: true })
+    const session = await attach(sid, 6130, watermark, 'IN_PROGRESS', 'leader')
+    expect(lastAttach(sid)).toBe(watermark)
+    await vi.waitFor(() => expect(marks.filter((m) => m[0] === EventNames.SESSION_RESULT).length).toBe(1), { timeout: 5_000 })
+    expect(marks.filter((m) => m[0] === EventNames.SESSION_TOOL_USE), 'the tool call read again: not drawn, not now').toEqual([[EventNames.SESSION_TOOL_USE, true, true]])
+    expect(marks.filter((m) => m[0] === EventNames.SESSION_RESULT), 'the turn end: its first reading, not late').toEqual([[EventNames.SESSION_RESULT, true, undefined]])
+    // A line the CLI writes after the attach read its file is the session's now.
+    fs.appendFileSync(path.join(streams, `${sid}.jsonl`), toolUse('toolu_live') + '\n')
+    await vi.waitFor(() => expect(marks.length).toBe(3), { timeout: 5_000 })
+    expect(marks[2]).toEqual([EventNames.SESSION_TOOL_USE, undefined, undefined])
+    session.detach()
+  })
+
+  it('a stretch over the cap is not read: future lines only, as before, and one log row names its span', async () => {
+    const sid = 'jr-lead-over-cap'
+    const first = [user('ROUND one'), result(sid, 'echo: ROUND one')].map((l) => l + '\n').join('')
+    const watermark = Buffer.byteLength(first)
+    // A long turn of ordinary lines (messages of 16 KB each) past the cap, then a short one.
+    const turn = [idle(), user('ROUND big'), ...padding(LEADER_READ_ON_MAX_BYTES), result(sid, 'echo: ROUND big'), idle(), user('ROUND last'), result(sid, 'echo: ROUND last'), idle()]
+    fs.writeFileSync(path.join(streams, `${sid}.jsonl`), first + turn.map((l) => l + '\n').join(''))
+    daemon.seedSession(sid, { pid: 6131, alive: true })
+    const results = resultsOf(sid)
+    const warn = vi.spyOn(log.session, 'warn')
+    try {
+      const session = await attach(sid, 6131, watermark, 'IN_PROGRESS', 'leader')
+      expect(lastAttach(sid)).toBe(Number.MAX_SAFE_INTEGER)
+      const rows = warn.mock.calls.filter((c) => String(c[0]).includes('over the cap'))
+      expect(rows).toHaveLength(1)
+      expect(rows[0]![1]).toMatchObject({ sessionId: sid, cap: LEADER_READ_ON_MAX_BYTES, floor: watermark })
+      expect((rows[0]![1] as { span: number }).span).toBeGreaterThan(LEADER_READ_ON_MAX_BYTES)
+      await settle(300)
+      expect(results).toEqual([])
+      session.detach()
+    } finally { warn.mockRestore() }
+  })
+
+  it('a turn longer than the stream evidence reads (no fold of it): future lines only, as before, and one log row says why', async () => {
+    const sid = 'jr-lead-whale'
+    const first = [user('ROUND one'), result(sid, 'echo: ROUND one')].map((l) => l + '\n').join('')
+    const watermark = Buffer.byteLength(first)
+    const turn = [idle(), user('ROUND whale'), ...padding(3 * 1024 * 1024), result(sid, 'echo: ROUND whale'), idle()]
+    fs.writeFileSync(path.join(streams, `${sid}.jsonl`), first + turn.map((l) => l + '\n').join(''))
+    daemon.seedSession(sid, { pid: 6134, alive: true })
+    const results = resultsOf(sid)
+    const warn = vi.spyOn(log.session, 'warn')
+    try {
+      const session = await attach(sid, 6134, watermark, 'IN_PROGRESS', 'leader')
+      expect(lastAttach(sid)).toBe(Number.MAX_SAFE_INTEGER)
+      const rows = warn.mock.calls.filter((c) => String(c[0]).includes('no stream evidence to read on from'))
+      expect(rows).toHaveLength(1)
+      expect(rows[0]![1]).toMatchObject({ sessionId: sid, reason: 'tail-window-exhausted', floor: watermark })
+      await settle(300)
+      expect(results).toEqual([])
+      session.detach()
+    } finally { warn.mockRestore() }
+  })
+
+  it('nothing past the judged turn end, or a watermark of another file: future lines only', async () => {
+    const quiet = 'jr-lead-quiet'
+    const q = seed(quiet, 6132, false)
+    const s1 = await attach(quiet, 6132, q.watermark, 'IN_PROGRESS', 'leader')
+    expect(lastAttach(quiet)).toBe(Number.MAX_SAFE_INTEGER)
+    s1.detach()
+
+    const other = 'jr-lead-other-file'
+    const o = seed(other, 6133, true)
+    const { task } = await addTask({ title: 'Another file' })
+    await createSessionRecord(other, task.id, 'proj', '/tmp', { pid: 6133, outputFile: `remote://__local__/${other}`, messageCount: 1 })
+    const record = { ...(await getSessionByClaudeId(other))!, consumedOffset: o.watermark, streamEpoch: '1:2:3' } as SessionRecord
+    const results = resultsOf(other)
+    const s2 = await ClaudeCodeSession.attachToExisting(record, MOCK_CLI, `ws://127.0.0.1:${daemon.port}`)
+    expect(lastAttach(other)).toBe(Number.MAX_SAFE_INTEGER)
+    await settle(300)
+    expect(results).toEqual([])
+    s2.detach()
   })
 })
 

@@ -12,6 +12,7 @@
  *                session:result from the channel, links the task and moves it on; it parses no
  *                CLI line of that session
  *   S2 send      a message sent on the Mac reaches the host; its answer comes back as a fact
+ *   S2c helpers  a follow-up ends while another helper still runs: each end said once, with its words
  *   S3 live      each fact of a linked live turn is on the Mac's bus while the turn still runs
  *                (held on the host until the Mac has them all), sent live on one link that stayed up
  *   S4 away      the Mac stopped past its quiet window: a send made on the host completes there;
@@ -165,6 +166,38 @@ describe.skipIf(!RUN)('a host runs and judges its sessions, every piece a real p
     expect(onHost.some((e) => e.name === 'session:send' && String(e.data?.message ?? '').includes('ROUND two')), JSON.stringify(onHost.map((e) => e.name))).toBe(true)
     expect((await h.mac(`/parses?sid=${sid}`)).parses).toBe(0)
   }, 180_000)
+
+  it('S2c: a follow-up ends while another helper still runs: the host says each end once with its words, and the Mac hears each once', async () => {
+    // 2026-12-04: a result withheld for background work said nothing until the drain, whose result
+    // carried a later reply's words. The turn: two helpers start and the turn's result comes while they
+    // run (withheld); helper a's follow-up answers while helper b still runs; helper b's follow-up,
+    // after the gate, drains the turn.
+    const gate = path.join(h.c.base, 'gate-s2c')
+    const FIRST = 'Helper a found the spare key under the blue pot.'
+    const LAST = 'Both helpers are done with the shed.'
+    const before = (await hostFacts(0)).head
+    const sent = await h.c.mac('POST', `/api/v1/sessions/${sid}/messages`, { text: `please start helpers then follow up with ${FIRST} and end with ${LAST} after ${gate}` })
+    expect(sent.status, JSON.stringify(sent.json)).toBeLessThan(300)
+    const settles = (events: ProbeEvent[]) => events.filter((e) => e.name === 'session:turn-settled').map((e) => ({ source: e.data?.source, result: e.data?.result, withheld: e.data?.withheld === true }))
+    const ends = async () => (await factsAfter(sid, before)).map(({ e }) => e)
+    await waitFor(async () => settles(await channelEvents(sid)).some((x) => x.source === 'followup-result' && x.result === FIRST), 120_000, 'helper a\'s follow-up end on the Mac').catch((err) => { throw new Error(say(String(err))) })
+    // While helper b runs: the withheld result and helper a's follow-up, each said once with its own words; no turn end yet.
+    const held = await ends()
+    expect(settles(held)).toEqual([
+      { source: 'withheld-result', result: 'echo: two helpers are at work', withheld: true },
+      { source: 'followup-result', result: FIRST, withheld: true },
+    ])
+    expect(held.filter((e) => e.name === 'session:result')).toEqual([])
+    fs.writeFileSync(gate, 'go')
+    await waitFor(async () => resultOn(await channelEvents(sid), LAST), 120_000, 'the drained turn\'s end on the Mac').catch((err) => { throw new Error(say(String(err))) })
+    // The drain's result carries the last follow-up's words; nothing above was said again.
+    const all = await ends()
+    expect(all.filter((e) => e.name === 'session:result').map((e) => e.data?.result)).toEqual([LAST])
+    // Each end with words was said once; any other settle (a snapshot seeing the idle) carries none.
+    expect(settles(all).filter((x) => x.result !== undefined).map((x) => x.source)).toEqual(['withheld-result', 'followup-result'])
+    expect(settles(all).filter((x) => x.result === undefined).map((x) => x.source).every((src) => src !== 'withheld-result' && src !== 'followup-result')).toBe(true)
+    expect((await h.mac(`/parses?sid=${sid}`)).parses).toBe(0)
+  }, 300_000)
 
   it('S3: while linked, each fact of a live turn is on the Mac\'s bus while the turn still runs', async () => {
     // The turn streams its output, then holds until the gate exists, which is written only after

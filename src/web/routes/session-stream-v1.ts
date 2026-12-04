@@ -46,6 +46,7 @@ import { postSessionMessage, getSessionMessageStatus } from './session-send-v1.j
 import { putLocalUploadChunk, putSessionUploadChunk, uploadChunkBody } from './session-upload-v1.js'
 import { transcriptFromJsonl, TRANSCRIPT_TAIL_BYTES } from '../../core/sessions/transcript-from-jsonl.js'
 import { log } from '../../logging/index.js'
+import { caughtUpUndrawn } from '../../core/sessions/caught-up.js'
 
 export const sessionStreamV1Router = Router()
 
@@ -118,6 +119,8 @@ function ensureBusSubscriber(): void {
   // Read the user's script now, so the first reply a phone streams is held to it (session-event-sse.ts).
   liveHoldScript()
   bus.subscribe('session-sse', async (event) => {
+    // A line read again after a restart is never streamed to a phone again (core/sessions/caught-up.ts).
+    if (caughtUpUndrawn(event)) return
     const d = event.data as Record<string, unknown>
     const sid = typeof d.sessionId === 'string' ? d.sessionId : undefined
     if (!sid || !interested.has(sid)) return

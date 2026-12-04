@@ -60,7 +60,7 @@ const ROLE_ASK = /\b(?:isHostReplica|isFollower|isCompanion|followerKind|role|pl
 /** Each such ask in the class files, by file and name: how many, and why none is a local-only path. */
 const ROLE_ASKS: Record<string, Record<string, { count: number; why: string }>> = {
   'src/providers/claude-code-session.ts': {
-    'thisHostKey(': { count: 2, why: 'with rowOwnedHere: a host\'s own row read on from the line its leader was last told (attachToExisting), and attachOwnLive; both exist only where the judge and the leader are two processes, and the leader\'s own sessions have no told line to read on from' },
+    'thisHostKey(': { count: 2, why: 'with rowOwnedHere: a host\'s own row read on from the line its leader was last told (attachToExisting), and attachOwnLive; both exist only where the judge and the leader are two processes, and the leader\'s own sessions have no told line to read on from; the attach\'s ask also keeps a leader\'s read-on from its last judged turn end (experiment sessions_attach_read_on) off a host, where every row it runs is its own' },
     'hostStandsDown(': { count: 1, why: 'the same told-line replay, off while a host stands down for an older leader' },
     'isCompanion(': { count: 2, why: 'the Walnut MCP mount at a start and a resume: the companion has no machine of its own for a CLI to mount a local server on' },
     'judgingHostOf(': { count: 1, why: 'the leader\'s runner hands a host-judged session to its host (host-judged-runner.ts): the proxy branch, not a path of the leader\'s own sessions' },

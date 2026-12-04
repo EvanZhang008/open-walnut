@@ -24,6 +24,7 @@ import type {
   OnSessionWillReapPayload,
 } from '../types.js';
 import { isQuietTurn } from '../../sessions/quiet-turn.js';
+import { isOwnEnd } from '../../sessions/turn-end-announcers.js';
 import { log } from '../../../logging/index.js';
 
 // ── Per-session derived state ──
@@ -68,7 +69,7 @@ function wordsKey(words: string): string {
  * This end's words against what the turn's last end was read with, in the same turn of the runner
  * (`gen`; unknown is never the same turn): `heard`, the same words again (read none); `again`, the
  * same end's own other words after a settle that read what had streamed (read them, in the place of
- * the first); and the record moved on. `end`: how this end was said: a result, a follow-up's own end
+ * the first); and the record moved on. `end`: how this end was said: a result, a follow-up's or a withheld result's own end (turn-end-announcers.ts ownEnd)
  * (an end of its own: never the same end as one read before), or a settle that read what had
  * streamed. A turn end with no words leaves it as it was.
  *
@@ -322,7 +323,7 @@ export function deriveSessionHookPoints(
       const result = settledResult(data);
       const endedOnError = state.endedOnError === true;
       state.endedOnError = undefined;
-      const seen = endedOnError ? {} : heardBefore(state, endWords(result, replies), data.source === 'followup-result' ? 'followup' : 'seen', endGen(data), replies.length > 0);
+      const seen = endedOnError ? {} : heardBefore(state, endWords(result, replies), isOwnEnd(data.source) ? 'followup' : 'seen', endGen(data), replies.length > 0);
       results.push({
         hookPoint: 'onTurnComplete',
         extraPayload: {
