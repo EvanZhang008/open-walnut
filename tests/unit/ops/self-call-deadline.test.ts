@@ -107,6 +107,16 @@ describe('an op run for a relayed caller', () => {
     expect(hits).toBe(3)
   }, 15_000)
 
+  it('a cap the caller set (a lost read\'s copy) ends a self-call before its caller\'s wait', async () => {
+    answer = () => 'never'
+    const t0 = Date.now()
+    const out = await withAnswerBy(t0 + 10_000, () => executeOp('self_call_test_read', {}, {
+      origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human', selfCallUntil: t0 + 400,
+    }), { fresh: true })
+    expect(out).toMatchObject({ ok: false, lost: true })
+    expect(Date.now() - t0).toBeLessThan(5_000)
+  })
+
   it('with no caller deadline an op waits its own time, as before', async () => {
     answer = () => 600
     const out = await executeOp('self_call_test_write', {}, { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' })

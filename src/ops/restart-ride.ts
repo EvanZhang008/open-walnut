@@ -88,8 +88,9 @@ async function resendLostRead(name: string, args: Record<string, unknown>, optio
     callId: options.callId ?? 'oc-in-process', startedAt, rerun: false, readOnly: true, waitMs: deps.lostWaitMs ?? LOST_READ_WAIT_MS,
     read: () => Promise.reject(new Error('a read is never followed')),
     ...(deps.sleep ? { sleep: deps.sleep } : {}),
-    resend: async (_leftMs, spentMs) => {
-      again = await execute(name, argsWithWaitLeft(args, spentMs, defaultMs), options)
+    // The copy waits only what is left of its caller's wait, its self-calls included.
+    resend: async (leftMs, spentMs) => {
+      again = await execute(name, argsWithWaitLeft(args, spentMs, defaultMs), { ...options, selfCallUntil: Date.now() + leftMs })
       return again.ok ? { ok: true, result: {} } : { ok: false, error: { code: 'internal', message: again.message } }
     },
   })

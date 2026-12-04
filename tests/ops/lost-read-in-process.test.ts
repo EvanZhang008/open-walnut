@@ -57,6 +57,16 @@ describe('a lost read in the Mac\'s own CLI and MCP server', () => {
     } finally { removePluginOps('acme') }
   })
 
+  it('a copy\'s self-calls wait no longer than what is left of its caller\'s wait', async () => {
+    const f = fake([LOST, ANSWER])
+    const before = Date.now()
+    await executeOpRidingRestart('task_get', { id: 't1' }, OPTIONS, { execute: f.execute, sleep: noPause, env: {}, lostWaitMs: 20_000 })
+    expect(f.calls[0].options.selfCallUntil).toBeUndefined()
+    const until = f.calls[1].options.selfCallUntil!
+    expect(until).toBeGreaterThan(before)
+    expect(until).toBeLessThanOrEqual(Date.now() + 20_000)
+  })
+
   it('a read\'s copy waits only what is left of its wait_ms', async () => {
     const f = fake([LOST, ANSWER])
     await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'hx-abcd', wait_ms: 30_000 }, OPTIONS, { execute: f.execute, sleep: noPause, env: {} })

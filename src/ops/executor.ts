@@ -496,6 +496,11 @@ export interface ExecuteOpOptions {
    */
   callerWaitsUntil?: number
   /**
+   * No self-call of this run waits past it (epoch ms): a lost read's copy sent again in this process
+   * gets only what is left of its caller's wait (restart-ride.ts resendLostRead).
+   */
+  selfCallUntil?: number
+  /**
    * REQUIRED: who this call acts for (src/lib/caller-origin.ts). `__local__` only
    * for a caller on this Mac; a gateway call passes its host, a route passes the
    * request's origin. A missing value runs as the strictest class, and the origin
@@ -755,7 +760,7 @@ export async function executeOp(
     // Cut here, inside the once-run: the call id's copy is matched by the arguments as asked.
     const hold = clampHold(op, args, options.callerWaitsUntil, Date.now())
     holdNote = hold.cut ? holdCutNote(op, hold.cut) : undefined
-    const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, hold.args, base, prov, fit, agentSurface, options.callerWaitsUntil))))
+    const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, hold.args, base, prov, fit, agentSurface, options))))
     // A handler that caught a lost or refused-for-now self-call and answered ok (a bulk op's
     // failed row): a copy must run it again, and the ledger answers the rows that applied.
     if (outcome.ok) {
@@ -884,11 +889,16 @@ async function runOp(
   prov: CallerProvenance,
   fit: AnswerFit | undefined,
   agentSurface: AnswerSurface | undefined,
-  callerWaitsUntil: number | undefined,
+  limits: Pick<ExecuteOpOptions, 'callerWaitsUntil' | 'selfCallUntil'>,
 ): Promise<OpOutcome> {
   const timeoutMs = (typeof op.timeoutMs === 'function' ? op.timeoutMs(args) : op.timeoutMs) ?? REQUEST_TIMEOUT_MS
-  // Each self-call's own deadline, read when it goes: never shorter than what its caller still waits.
-  const selfCallMs = () => selfCallTimeoutMs(timeoutMs, ambientAnswerBy(), callerWaitsUntil, Date.now())
+  // Each self-call's own deadline, read when it goes: never shorter than what its caller still waits,
+  // and never past a cap the caller set.
+  const selfCallMs = () => {
+    const now = Date.now()
+    const ms = selfCallTimeoutMs(timeoutMs, ambientAnswerBy(), limits.callerWaitsUntil, now)
+    return limits.selfCallUntil === undefined ? ms : Math.max(1, Math.min(ms, limits.selfCallUntil - now))
+  }
   if (op.handler) {
     try {
       const call = async (method: HttpBinding['method'], path: string, body?: unknown): Promise<unknown> => {
