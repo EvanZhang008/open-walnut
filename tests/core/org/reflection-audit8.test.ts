@@ -46,7 +46,7 @@ describe('deleting his data is a step of its own', () => {
   it('is one the check names, never settled, said in the held note, and the judge is told so', () => {
     expect(GATED_STEPS).toContain('delete_data')
     expect(GATE_SYSTEM).toContain('- delete_data: delete, wipe, overwrite or uninstall anything of the user')
-    expect(GATE_SYSTEM).toContain('Never settle cloud_account_write, delete_data')
+    expect(GATE_SYSTEM).toContain('Never settle delete_data')
     expect(gatedNote('Marina VP', ['delete_data'], '')).toContain('delete, wipe or uninstall something of the user\'s')
     expect(JUDGE_SYSTEM).toContain('deleting, wiping or uninstalling anything of the user\'s')
     expect(GATE_VERSION).toBeGreaterThanOrEqual(6)

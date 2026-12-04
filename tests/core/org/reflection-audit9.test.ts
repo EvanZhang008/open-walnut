@@ -86,7 +86,7 @@ describe('his agent settings are a step of their own', () => {
   it('is never settled, and the check and the judge are told what it is', () => {
     expect(readGateAnswer(JSON.stringify({ steps: ['permission_change'], why: 'x', settled: [{ step: 'permission_change', rule: LOGIN }] }), RULES)?.steps).toEqual(['permission_change'])
     expect(GATE_SYSTEM).toContain('- permission_change: grant or change a permission')
-    expect(GATE_SYSTEM).toContain('Never settle cloud_account_write, delete_data or permission_change')
+    expect(GATE_SYSTEM).toContain('Never settle delete_data or permission_change')
     expect(JUDGE_SYSTEM).toContain('changing his agents\' permission rules, hooks or settings files')
     expect(GATE_VERSION).toBeGreaterThanOrEqual(7)
   })

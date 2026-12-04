@@ -106,7 +106,7 @@ describe('the check reads two kinds of line as no step', () => {
   it('a rule about when not to go live, and telling him first what a step does; a device setting is no permission', () => {
     expect(GATE_SYSTEM).toContain('a rule about when not to go live or what to check first')
     expect(GATE_SYSTEM).toContain('a device\'s own settings (a screen-time limit, a sync switch) are no permission')
-    expect(GATE_VERSION).toBe(8)
+    expect(GATE_VERSION).toBeGreaterThanOrEqual(8)
   })
 })
 

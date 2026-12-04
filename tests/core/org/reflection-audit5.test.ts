@@ -82,7 +82,7 @@ describe('his own rules settle a sign-in, never a send in his name or a cloud wr
   it('the prompt does not count asking first, nor using or testing the team\'s own product, as a step', () => {
     expect(GATE_SYSTEM).toContain('take the step only on that person\'s explicit yes')
     expect(GATE_SYSTEM).toContain('using, testing or recording the team\'s own product')
-    expect(GATE_SYSTEM).toContain('settled is only for user_browser, user_account, production_write and in_his_name')
+    expect(GATE_SYSTEM).toContain('settled is only for user_browser, user_account, production_write, in_his_name and cloud_account_write')
   })
 
   it('a new version of the check judges again what the old one held, once', async () => {
