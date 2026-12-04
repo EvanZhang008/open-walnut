@@ -18,7 +18,8 @@
  *   GET  /control/ready    the cluster is up, its ids and its seed (a note, a letter, a routine, the favorites, a theme)
  *   GET  /control/code     a browser sign-in code minted on the Mac
  *   POST /control/pair     {name}: a device token made on the Mac, once its copy is on the replica
- *   POST /control/sleep    SIGSTOP the Mac and its daemon; answers once the replica answers away
+ *   POST /control/sleep    SIGSTOP the Mac and its daemon; answers once the replica judged it away
+ *                          (its quiet window: x-walnut-offline-why away, not a failed stream's suspect)
  *   POST /control/wake     SIGCONT; answers once the replica forwards to the Mac again
  *   POST /control/drain    waits for the Mac's return to settle: it forwards again and has
  *                          drained the host's journal (every record acked, WP10)
@@ -182,7 +183,7 @@ control = http.createServer((req, res) => {
       if (req.method === 'GET' && url.pathname === '/control/code') return reply(200, { code: await c.browserCode() })
       // A device token made on the Mac, its copy on the replica (the iOS stub flows pair with it).
       if (req.method === 'POST' && url.pathname === '/control/pair') return reply(200, { token: await c.pairDevice(String(body.name ?? 'ios-sim')) })
-      if (req.method === 'POST' && url.pathname === '/control/sleep') { c.sleepMac(); return reply(200, { ms: await c.waitAway(probeToken) }) }
+      if (req.method === 'POST' && url.pathname === '/control/sleep') { c.sleepMac(); return reply(200, { ms: await c.waitAway(probeToken, undefined, { judged: true }) }) }
       if (req.method === 'POST' && url.pathname === '/control/wake') { c.wakeMac(); return reply(200, { ms: await c.waitBack(probeToken) }) }
       if (req.method === 'POST' && url.pathname === '/control/drain') {
         const t0 = Date.now()
@@ -299,7 +300,7 @@ async function noteControl(method: string, url: URL, body: Record<string, unknow
   if (!now.includes(find)) return [409, { error: `"${find}" is not in the note`, content: now }]
   const r = await c.mac('PUT', notesApi(rel), { content: now.replace(find, String(body.replace)), expectedHash: sha12(now) })
   if (r.status >= 300) return [r.status, r.json]
-  if (body.sleep === true) { c.sleepMac(); return [200, { ...r.json, ms: await c.waitAway(probeToken) }] }
+  if (body.sleep === true) { c.sleepMac(); return [200, { ...r.json, ms: await c.waitAway(probeToken, undefined, { judged: true }) }] }
   return [200, r.json]
 }
 

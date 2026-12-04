@@ -230,8 +230,13 @@ export interface ReplicaCluster {
    * signal does. It stays stopped.
    */
   stepReplica(o: { sliceMs: number; gapMs: number; maxSteps: number; until(): boolean }): Promise<number>
-  /** Waits until the replica answers `token`'s reads from its copies (x-walnut-offline). */
-  waitAway(token: string, timeoutMs?: number): Promise<number>
+  /**
+   * Waits until the replica answers `token`'s reads from its copies (x-walnut-offline). With `judged`, until
+   * it answers so because it judged the Mac away by its quiet window (x-walnut-offline-why: away), not only
+   * because a stream to the stopped Mac just failed (`suspect`, presence `unreachable`): what a test that
+   * reads "the Mac is asleep" from here on waits for (2026-12-04, Nightly extra tests 47364161231).
+   */
+  waitAway(token: string, timeoutMs?: number, opts?: { judged?: boolean }): Promise<number>
   /** Waits until the replica forwards `token`'s reads to the Mac again. */
   waitBack(token: string, timeoutMs?: number): Promise<number>
   /** The replica's device copy (replica/devices.json), or null. */
@@ -1093,9 +1098,12 @@ export async function startReplicaCluster(opts: { twin?: Twin; app?: ClusterApp;
       await waitFor(answers, timeoutMs, 'the restarted replica to answer')
       return next.pid
     },
-    async waitAway(token, timeoutMs = WINDOWS.quietMs + 30_000) {
+    async waitAway(token, timeoutMs = WINDOWS.quietMs + 30_000, opts = {}) {
       const t0 = Date.now()
-      await waitFor(async () => offlineOf((await replicaCall('GET', '/api/tasks', { token })).headers) !== null, timeoutMs, 'the replica to answer away', 500)
+      await waitFor(async () => {
+        const { headers } = await replicaCall('GET', '/api/tasks', { token })
+        return offlineOf(headers) !== null && (!opts.judged || headers['x-walnut-offline-why'] === 'away')
+      }, timeoutMs, opts.judged ? 'the replica to judge the Mac away' : 'the replica to answer away', 500)
       return Date.now() - t0
     },
     async waitBack(token, timeoutMs = 60_000) {
