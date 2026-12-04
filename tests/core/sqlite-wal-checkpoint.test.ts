@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import Database, { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, type Database as Db } from '../../src/lib/sqlite.js'
-import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, startWalCheckpointer, stopWalCheckpointer, walCheckpointStats, walFramesPending } from '../../src/core/sqlite-wal-checkpoint.js'
+import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, startWalCheckpointer, stopWalCheckpointer, walCheckpointsRunning, walCheckpointStats, walFramesPending } from '../../src/core/sqlite-wal-checkpoint.js'
 
 const dirs: string[] = []
 const open: Db[] = []
@@ -83,8 +83,8 @@ describe('WAL checkpoints off the event loop', () => {
     await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
     expect(await walFramesPending(file)).toBe(0)
     // The -wal kept its size; nothing is left to copy, so the rounds leave it alone.
-    for (let i = 0; i < 5; i++) await checkpointRound()
-    await new Promise((r) => setTimeout(r, 300))
+    // A round starts its worker before it returns: none running after it means it started none.
+    for (let i = 0; i < 5; i++) { await checkpointRound(); expect(walCheckpointsRunning()).toBe(0) }
     expect(walCheckpointStats().runs).toBe(before + 1)
   })
 
@@ -134,7 +134,7 @@ describe('WAL checkpoints off the event loop', () => {
     write(db, 40)
     const before = walCheckpointStats().runs
     await checkpointRound()
-    await new Promise((r) => setTimeout(r, 300))
+    expect(walCheckpointsRunning()).toBe(0)
     expect(walCheckpointStats().runs).toBe(before)
   })
 

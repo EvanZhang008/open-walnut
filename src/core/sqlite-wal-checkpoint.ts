@@ -21,6 +21,7 @@ import os from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { log } from '../logging/index.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
+import { setAwakeTimeout } from '../lib/awake-deadline.js'
 import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, WORKER_SQLITE, type Database } from '../lib/sqlite.js'
 
 export const CHECK_EVERY_MS = 10_000
@@ -66,12 +67,11 @@ export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLI
     const settle = (r: CheckpointResult): void => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      timer.clear()
       void worker.terminate()
       resolve(r)
     }
-    const timer = setTimeout(() => settle({ ok: false, message: `the checkpoint took over ${Math.round(deadlineMs / 1000)} s` }), deadlineMs)
-    timer.unref?.()
+    const timer = setAwakeTimeout(() => settle({ ok: false, message: `the checkpoint took over ${Math.round(deadlineMs / 1000)} s` }), deadlineMs).unref()
     worker.unref()
     worker.once('message', (m: CheckpointResult) => settle(m))
     worker.once('error', (err) => settle({ ok: false, message: err instanceof Error ? err.message : String(err) }))
@@ -83,6 +83,13 @@ interface FileState { running: boolean; fails: number; pageSize: number | null }
 const files = new Map<string, FileState>()
 const stats = { rounds: 0, runs: 0, failures: 0, maxMs: 0, fellBack: 0 }
 let timer: ReturnType<typeof setInterval> | null = null
+
+/** Checkpoints running on a worker now. */
+export function walCheckpointsRunning(): number {
+  let n = 0
+  for (const s of files.values()) if (s.running) n += 1
+  return n
+}
 
 /** What the checkpointer did since it started. */
 export function walCheckpointStats(): Readonly<typeof stats> { return { ...stats } }

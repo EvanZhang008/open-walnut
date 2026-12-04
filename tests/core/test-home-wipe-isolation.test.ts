@@ -224,6 +224,7 @@ const EXEMPT: Record<string, string> = {
   'src/hooks/session-status-store.ts': 'opens the path it is given and closes it in the same call',
   'src/lib/sqlite.ts': 'the VACUUM INTO and inspect workers: one read-only connection per copy or check, ended with it',
   'src/lib/sqlite-late-index.ts': 'the late index worker: one connection per build, closed with it; it never makes a file that is gone',
+  'src/core/sqlite-wal-checkpoint.ts': 'the off-thread checkpoint worker: one connection per checkpoint, closed with it; opened with create: false, so it never makes a file that is gone',
   'src/lib/sqlite-read-worker.ts': 'the off-thread read worker: one read-only connection per read, closed with it; opened with create: false, so it never makes a file that is gone',
   'src/core/leader/switch/flow.ts': 'the leader switch lists unsettled mail sends in the promoted home: one read-only connection, closed before it returns',
   'src/core/leader/switch/home-path-rules.ts': 'the leader switch rewrites the promoted home\'s ledger once, with no server running on it: opened and closed in one call',
