@@ -156,7 +156,12 @@ export interface SignalProc {
 export function namedOnSignal(name: string, args: Record<string, unknown>, runId: string | null,
   write: (text: string) => void = (t) => { process.stderr.write(t) }, proc: SignalProc = process as unknown as SignalProc): () => void {
   if (!runId) return () => {}
-  const lines = lostRunLines(name, args, runId)
+  return linesOnSignal(lostRunLines(name, args, runId), write, proc)
+}
+
+/** The same for any lines (a lost call's, while the CLI follows it with op_result). */
+export function linesOnSignal(lines: readonly string[],
+  write: (text: string) => void = (t) => { process.stderr.write(t) }, proc: SignalProc = process as unknown as SignalProc): () => void {
   if (!lines.length) return () => {}
   const handlers = STOP_SIGNALS.map((sig) => [sig, () => { write(`${lines.join('\n')}\n`); off(); proc.kill(proc.pid, sig) }] as const)
   const off = () => { for (const [sig, fn] of handlers) proc.removeListener(sig, fn) }

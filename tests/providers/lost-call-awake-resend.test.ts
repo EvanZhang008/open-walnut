@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 import { createWalnutMcpHandler } from '../../src/providers/walnut-mcp-stdio.js'
 import { LOST_RESEND_MIN_MS, armAwakeForTest, recoverLostCall } from './lost-call-test-kit.js'
+import { LOST_FOLLOW_GRACE_MS, LOST_FOLLOW_MS, followWithinWaitMs } from '../../src/providers/lost-call-follow.js'
 import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 
 const formatError = (e: { code: string; message: string }) => [`walnut: ${e.code}: ${e.message}`]
@@ -207,5 +208,18 @@ describe('the one rule (recoverLostCall)', () => {
     })
     expect(end).toEqual({ kind: 'answered', resp: { ok: true, result: { id: 't1' } } })
     expect(resent).toBe(0)
+  })
+})
+
+describe('the host CLI\'s follow of a lost write', () => {
+  it('runs at most what is left of its wait plus a grace, never past LOST_FOLLOW_MS', () => {
+    const clock = armAwakeForTest(T0)
+    const mark = clock.mark()
+    expect(followWithinWaitMs(mark, 90_000)).toBe(LOST_FOLLOW_MS)
+    // 2026-12-04 review: a hub_timeout after about 90 s, then 30 s more, met a Bash tool's 120 s limit.
+    clock.awake(85_000)
+    expect(followWithinWaitMs(mark, 90_000)).toBe(5_000 + LOST_FOLLOW_GRACE_MS)
+    clock.awake(10_000)
+    expect(followWithinWaitMs(mark, 90_000)).toBe(LOST_FOLLOW_GRACE_MS)
   })
 })

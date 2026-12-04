@@ -6,7 +6,7 @@
  * MACHINE SAFETY: a stand-in process; no signal is sent to anything.
  */
 import { describe, expect, it } from 'vitest'
-import { namedOnSignal, type SignalProc } from '../../src/providers/host-exec-run-id.js'
+import { linesOnSignal, namedOnSignal, type SignalProc } from '../../src/providers/host-exec-run-id.js'
 
 function standIn() {
   const listeners = new Map<string, Set<() => void>>()
@@ -45,5 +45,19 @@ describe('a stop signal while a run is out', () => {
     namedOnSignal('task_get', {}, null, (t) => out.push(t), p.proc)
     expect(p.count()).toBe(0)
     expect(out).toEqual([])
+  })
+})
+
+describe('a stop signal while the CLI follows a lost call', () => {
+  it('prints the lost call\'s lines, then ends the process by that signal; none set for no lines', () => {
+    const p = standIn()
+    const out: string[] = []
+    linesOnSignal(['walnut: no answer came back for task_send (call oc-0123456789abcdef).'], (t) => out.push(t), p.proc)
+    p.fire('SIGTERM')
+    expect(out.join('')).toContain('(call oc-0123456789abcdef)')
+    expect(p.count()).toBe(0)
+    expect(p.killed).toEqual(['4242:SIGTERM'])
+    linesOnSignal([], (t) => out.push(t), p.proc)
+    expect(p.count()).toBe(0)
   })
 })

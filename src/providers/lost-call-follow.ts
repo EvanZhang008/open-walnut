@@ -122,6 +122,18 @@ export function resendWaitMs(startedAt: AwakeMark, waitMs: number, slept = slept
   return slept ? waitMs : Math.max(0, waitMs - awakeSinceMs(startedAt))
 }
 
+/** What a follow may run past the caller's wait, so one op_result read still fits. */
+export const LOST_FOLLOW_GRACE_MS = 10_000
+
+/**
+ * A follow bounded by what is left of the caller's wait plus LOST_FOLLOW_GRACE_MS, never past
+ * LOST_FOLLOW_MS. The host CLI's: a CLI that waited 90 s and then followed 30 s more reached a Bash
+ * tool's 120 s limit and was stopped before it printed the call id (2026-12-04 review).
+ */
+export function followWithinWaitMs(startedAt: AwakeMark, waitMs: number): number {
+  return Math.min(LOST_FOLLOW_MS, resendWaitMs(startedAt, waitMs) + LOST_FOLLOW_GRACE_MS)
+}
+
 /** What made a resend safe: the op only reads, or op_result says nothing of the call can apply twice. */
 export type ResendWhy = 'read' | 'nothing_applied'
 

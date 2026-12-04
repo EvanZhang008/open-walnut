@@ -43,11 +43,11 @@ import {
 import { SKILL_POINTER, formatOpHelp, formatToolsTable, inGroup, type ToolGroupRow, type ToolRow } from '../ops/op-help.js'
 import { failureOnStdout, gatewayFailureCode, renderToolCallFailure, splitToolsJsonFlag, toolCallFailure } from './tool-call-output.js'
 import { CLIENT_REFUSAL_CODES, reportRefusedCheckCall } from './check-call-report.js'
-import { awayLines, callerRunId, catalogAwayLines, dropRunId, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
+import { awayLines, callerRunId, catalogAwayLines, dropRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { AFTER_WAKE_CALLER_GRACE_MS, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
-import { callStarted, recoverLostCall } from './lost-call-follow.js'
+import { callStarted, followWithinWaitMs, recoverLostCall } from './lost-call-follow.js'
 import { argsWithWaitLeft } from '../ops/wait-args.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { answerForShell } from '../lib/tool-answer-fit.js'
@@ -1133,8 +1133,15 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       // A read is known only by the lost answer's `readOnly`: this CLI carries no op catalog (its bundle
       // stays small), so a server too old to say it leaves a read to op_result's rule, as a write.
       const readOnly = resp.error.readOnly === true
+      const wait = waitMs ?? cliWaitMs()
+      const followMs = followWithinWaitMs(startedAt, wait)
+      // A caller that stops this CLI while it follows (a Bash tool's 120 s limit) still gets the call
+      // id and how to read it: printed on the stop, as a run's are, so a follow that answers keeps
+      // stderr one document. The follow itself ends within the wait left plus a grace.
+      unarmRun()
+      unarmRun = linesOnSignal(lostRunNotes())
       const end = await recoverLostCall({
-        callId, startedAt, rerun: callIdNamed, readOnly, waitMs: waitMs ?? cliWaitMs(),
+        callId, startedAt, rerun: callIdNamed, readOnly, waitMs: wait, followMs,
         read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: 'cli' }, ms)),
         // Its own wait is mostly spent by then: an op_result that gets no answer either ends the follow.
         stopOnNoAnswer: true,

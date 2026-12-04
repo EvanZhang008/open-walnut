@@ -18,6 +18,7 @@ import { runWalnutCli } from '../../../src/providers/wn-cli.js'
 import { createWalnutMcpHandler } from '../../../src/providers/walnut-mcp-stdio.js'
 import { runTools } from '../../../src/commands/tools.js'
 import { CALL_ID_RE, writeOpId } from '../../../src/lib/op-call-id.js'
+import { LOST_FOLLOW_MS } from '../../../src/providers/lost-call-follow.js'
 
 const HUB_TIMEOUT = { ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } }
 const SENT = { ok: true, result: { delivery: 'queued', messageId: 'qm-1' } }
@@ -90,6 +91,31 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     expect(failure.error.message).toContain(`walnut tools call task_send '${JSON.stringify({ ...SEND, _call_id: callId })}'`)
     expect(failure.error.detail).toMatchObject({ call_id: callId, state: 'unknown' })
     expect(r.out).toBe('')
+  })
+
+  it('while it follows a lost write with op_result, a stop prints the call id; the follow ends within the wait left plus a grace', async () => {
+    const before = process.listenerCount('SIGTERM')
+    let armed = -1
+    let followMs = -1
+    const gw = await gateway(dir, (req) => {
+      if (req.args.name !== 'op_result') return HUB_TIMEOUT
+      armed = process.listenerCount('SIGTERM') - before
+      followMs = (req as unknown as { waitMs?: number }).waitMs ?? -1
+      return { ok: true, result: { state: 'lost', writes_sent: 1, writes_unanswered: 1 } }
+    })
+    process.env.WALNUT_AGENT_SOCKET = gw.sock
+    process.env.WALNUT_SESSION_ID = 'probe-sid'
+    const r = await run(['tools', 'call', 'task_send', JSON.stringify(SEND)])
+    gw.close()
+    expect(r.code).toBe(5)
+    // The stop handler was on while op_result was read, and is off again once the call ended.
+    expect(armed).toBe(1)
+    expect(process.listenerCount('SIGTERM')).toBe(before)
+    // Answered at once here: what is left of the 90 s wait plus the grace, never past LOST_FOLLOW_MS.
+    expect(followMs).toBeGreaterThan(0)
+    expect(followMs).toBeLessThanOrEqual(LOST_FOLLOW_MS)
+    // Still one JSON document on stderr.
+    expect(JSON.parse(r.err)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
   })
 
   it('a re-run with "_call_id" sends that id and takes the key out of the op\'s arguments', async () => {
