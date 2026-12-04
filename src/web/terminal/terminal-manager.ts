@@ -24,7 +24,7 @@ import type { Pty } from '../../lib/pty.js'
 import { sendToClient } from '../ws/handler.js'
 import { resolveSpawnForSession } from './spawn.js'
 import type { TerminalMode } from './dtach-check.js'
-import { getSessionByClaudeId } from '../../core/session-tracker.js'
+import { terminalSessionOf } from './session-of.js'
 import { MAX_TERMINAL_SLOTS, parseTerminalKey, terminalKeyFor } from '../../core/terminal-key.js'
 import { log } from '../../logging/index.js'
 import { assertDemoAdmission } from '../../core/sessions/demo-admission.js'
@@ -342,7 +342,7 @@ class TerminalManager {
   }
 
   private async spawnTerminal(sessionId: string, slot: number, ws: WebSocket, cols: number, rows: number, mode: TerminalMode): Promise<OpenResult> {
-    const record = await getSessionByClaudeId(sessionId)
+    const record = await terminalSessionOf(sessionId)
     if (!record) throw new Error(`Session not found: ${sessionId}`)
 
     const terminalId = terminalKeyFor(sessionId, slot)

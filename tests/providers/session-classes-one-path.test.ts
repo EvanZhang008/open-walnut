@@ -88,6 +88,7 @@ const KEYS_BY_NAME = 'keyed by the machine\'s name as the leader names it (usage
 const RAW_PLACE_ALLOWED: Record<string, { count: number; why: string }> = {
   'src/commands/demo-server.ts': { count: 3, why: 'the demo server picks the seeded rows it shows by host name; no session runs there' },
   'src/core/frequent-dirs.ts': { count: 2, why: `the folders a person picked, ${KEYS_BY_NAME}` },
+  'src/core/hosts/this-machine-row.ts': { count: 1, why: 'it turns a record on this machine\'s own row into a local one; the raw host only picks that case' },
   'src/core/hosts/found-host-alert.ts': { count: 1, why: 'a host phase event names a host, not a session row' },
   'src/core/human-inbox/credential-ask.ts': { count: 1, why: 'a credential ask names a host by name, not a session row' },
   'src/core/human-inbox/letter-check.ts': { count: 1, why: 'a credential ask names a host by name, not a session row' },
@@ -110,7 +111,7 @@ const RAW_PLACE_ALLOWED: Record<string, { count: number; why: string }> = {
   'src/web/routes/session-stop-v1.ts': { count: 1, why: 'a label: the name of the session\'s machine for a sentence' },
   'src/web/terminal/dtach-check.ts': { count: 1, why: 'a terminal ref names the machine its terminal opens on; it carries no judge' },
   'src/web/terminal/dtach-lifecycle.ts': { count: 2, why: 'a terminal ref names the machine its terminal opens on; it carries no judge' },
-  'src/web/terminal/spawn.ts': { count: 2, why: 'a terminal ref names the machine its terminal opens on; it carries no judge' },
+  'src/web/terminal/spawn.ts': { count: 1, why: 'a terminal ref names the machine its terminal opens on; it carries no judge' },
 }
 
 function srcFiles(dir: string): string[] {

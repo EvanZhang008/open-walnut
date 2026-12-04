@@ -48,6 +48,15 @@ export function asLocalIfOwn(config: OwnRowConfig, alias: string): string {
   return ownHostRowsOf(config).includes(alias) ? OWN_ROW_LINK : alias
 }
 
+/**
+ * A session record as the terminal and VS Code read it: a session recorded on the own row is a session of this machine, so its
+ * host is dropped (as `__local__` reads) and nothing builds an ssh target for the row. Any other record comes back as it is.
+ */
+export async function localIfOwnRow<T extends { host?: string | null }>(record: T): Promise<T> {
+  if (!record.host || record.host === OWN_ROW_LINK) return record
+  return (await isOwnRowNow(record.host)) ? { ...record, host: undefined } : record
+}
+
 /** This machine's own rows by the config as it is now (a part that holds no config). */
 export async function ownRowsNow(): Promise<string[]> {
   const { getConfig } = await import('../config-manager.js')

@@ -22,6 +22,7 @@ import type { SessionRecord } from '../../core/types.js'
 import { resolveLocalDtach, resolveRemoteDtach, type DtachResolution, type HostOs } from './dtach-provision.js'
 import { toHostOs } from './dtach-probe-script.js'
 import { resolveTerminalRoute } from './terminal-route.js'
+import { localIfOwnRow } from '../../core/hosts/this-machine-row.js'
 import { log } from '../../logging/index.js'
 import { compilerInstallCommands, XCODE_TOOLS } from '../../core/hosts/compiler-install.js'
 
@@ -123,7 +124,9 @@ async function terminalWay(host: string): Promise<{ via: 'ssh' | 'link'; refused
  * Probe (= provision) dtach for a session and decide how its terminal runs.
  * `fresh` (the UI's Retry) re-probes even when a failure was cached moments ago.
  */
-export async function probeTerminalMode(record: SessionRecord, opts: { fresh?: boolean } = {}): Promise<TerminalModeDecision> {
+export async function probeTerminalMode(recorded: SessionRecord, opts: { fresh?: boolean } = {}): Promise<TerminalModeDecision> {
+  // A session recorded on the leading machine's own row is this machine's (this-machine-row.ts): its dtach is the local one.
+  const record = await localIfOwnRow(recorded)
   const host = record.host && record.host !== '__local__' ? record.host : undefined
   const way = host ? await terminalWay(host) : { via: 'ssh' as const, refused: null }
   if (way.refused) return way.refused

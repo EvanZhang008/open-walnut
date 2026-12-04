@@ -482,6 +482,12 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
     expect(read('src/core/hosts/link.ts')).toMatch(/if \(target === 'own'\) return dc\.getDaemonConnection\(LOCAL_LINK, \{ hostname: LOCAL_LINK \}\)/)
     expect(read('src/core/hosts/host-warmup.ts')).toMatch(/if \(host\.own === true\) return 'skipped'/)
     expect(read('src/web/server.ts')).toMatch(/\.\.\.\(isOwn \? \{ own: true \} : \{\}\)/)
+    // A terminal and VS Code of a session recorded on the row: this machine's, never an ssh target built for it.
+    expect(read('src/web/terminal/terminal-route.ts')).toMatch(/if \(ownRowsOf\(config\)\.includes\(host\)\) throw new Error\(/)
+    expect(read('src/web/terminal/spawn.ts')).toMatch(/const record = await localIfOwnRow\(recorded\)/)
+    expect(read('src/web/terminal/dtach-check.ts')).toMatch(/const record = await localIfOwnRow\(recorded\)/)
+    expect(read('src/web/terminal/session-of.ts')).toMatch(/localIfOwnRow\(record\)/)
+    expect(read('src/core/session-vscode-uri.ts')).toMatch(/!ownRowsOf\(config!\)\.includes\(recordedHost!\)/)
     expect(read('src/core/host-server/manager.ts')).toMatch(/deps\.ownRows\?\.\(\)[^\n]*includes\(hostKey\)\) return asThisComputer\(/)
   })
 })

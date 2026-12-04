@@ -61,6 +61,7 @@ import { remoteDtachPath, localDtachPath } from './dtach-provision.js'
 import { dtachPidFileFor, dtachRecordScript } from './dtach-master.js'
 import { openLinkPty } from './link-pty.js'
 import { resolveTerminalRoute, sshControlMasterArgs } from './terminal-route.js'
+import { localIfOwnRow } from '../../core/hosts/this-machine-row.js'
 import { assertNoTrialDial } from '../../providers/daemon-dial-gate.js'
 
 export { sshControlMasterArgs, terminalControlSocket } from './terminal-route.js'
@@ -412,16 +413,18 @@ export const TERMINAL_SESSION_ENV = 'WALNUT_TERMINAL_SESSION_ID'
  * shell with no dtach at all (the RPC layer's fallback when dtach is missing).
  */
 export async function resolveSpawnForSession(
-  record: SessionRecord,
+  recorded: SessionRecord,
   cols: number,
   rows: number,
   opts: { persistent?: boolean; terminalKey?: string } = {},
 ): Promise<SpawnResult> {
   assertDemoAdmission()
   const persistent = opts.persistent !== false
-  if (IS_DEMO && (!persistent || record.host && record.host !== '__local__')) {
+  if (IS_DEMO && (!persistent || recorded.host && recorded.host !== '__local__')) {
     throw new Error('Demo needs a persistent local terminal so reset can confirm every process stopped. Retry after dtach is available.')
   }
+  // A session recorded on the leading machine's own row is this machine's (this-machine-row.ts): no ssh to itself.
+  const record = await localIfOwnRow(recorded)
   const pty = await loadPty()
   // Which of the session's terminals (core/terminal-key.ts): its dtach socket and
   // pid record are named by it. Slot 1's key is the session id.

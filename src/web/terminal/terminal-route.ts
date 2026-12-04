@@ -14,6 +14,7 @@ import path from 'node:path'
 import type { SshTarget } from '../../providers/session-io.js'
 import { getConfig } from '../../core/config-manager.js'
 import { terminalRouteKind } from '../../core/hosts/host-status.js'
+import { ownRowsOf } from '../../core/hosts/this-machine-row.js'
 import { linkTarget } from '../../core/hosts/link.js'
 import { DoorOnlyHostError, reachedOnlyThroughDoor } from '../../core/hosts/host-transports.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
@@ -37,6 +38,9 @@ export async function resolveTerminalRoute(host: string): Promise<TerminalRoute>
   const config = await getConfig()
   const def = config.hosts?.[host]
   if (!def) throw new Error(`Unknown host: ${host}`)
+  // The leading machine's own row is this machine (hosts/this-machine-row.ts): a terminal there opens here, never over ssh to
+  // itself. A session recorded on it is read as local before it gets here (session-of.ts); this stops any other caller.
+  if (ownRowsOf(config).includes(host)) throw new Error(`${def.label || host} is this computer: its terminal opens here, not over ssh`)
   // A door host: no link of this Walnut's own goes there, so no terminal either (host-transports.ts).
   if (reachedOnlyThroughDoor(def)) throw markLinkFailure(new DoorOnlyHostError(host, 'a terminal cannot open there', def.label || host), 'no-link')
   // The daemon link it rides, or null for its SSH route.

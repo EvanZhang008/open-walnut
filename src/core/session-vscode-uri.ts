@@ -10,6 +10,7 @@ import { doorOnlySentence, reachedOnlyThroughDoor } from './hosts/host-transport
 import type { SessionRecord } from './types.js'
 import type { SshTarget } from '../providers/session-io.js'
 import { readHostOf } from './sessions/session-row-owner.js'
+import { ownRowsOf } from './hosts/this-machine-row.js'
 
 const execFileAsync = promisify(execFile)
 const LOCAL_GIT_TIMEOUT_MS = 5_000
@@ -133,7 +134,11 @@ export async function buildSessionVscodeUri(
   if (!session) throw new SessionVscodeUriError('session not found', 404)
   if (!session.cwd) throw new SessionVscodeUriError('session has no working directory', 400)
 
-  const isRemote = Boolean(readHostOf(session))
+  // A session recorded on the leading machine's own row is a session of this machine (hosts/this-machine-row.ts): its folder
+  // opens here, as a `__local__` session's does, never over ssh to itself.
+  const recordedHost = readHostOf(session)
+  const config = recordedHost ? await getConfig() : null
+  const isRemote = Boolean(recordedHost) && !ownRowsOf(config!).includes(recordedHost!)
   if (!isRemote) {
     const cwd = expandLocalHome(session.cwd)
     const root = await findLocalGitRoot(cwd) ?? cwd
@@ -141,8 +146,7 @@ export async function buildSessionVscodeUri(
   }
 
   const host = session.host!
-  const config = await getConfig()
-  const hostDef = config.hosts?.[host]
+  const hostDef = config!.hosts?.[host]
   if (!hostDef?.hostname) {
     throw new SessionVscodeUriError(`Unknown session host alias: ${host}`, 400)
   }
@@ -152,7 +156,7 @@ export async function buildSessionVscodeUri(
     throw new SessionVscodeUriError(reachedOnlyThroughDoor(hostDef) ? doorOnlySentence(hostDef.label ?? host, 'VS Code cannot open its folders') : `VS Code opens a remote folder over SSH, and ${thisMachine()} reaches ${hostDef.label ?? host} ${hostDef.transport === 'net' ? 'through the host network' : 'through the cloud companion'}, not SSH`, 400)
   }
 
-  const target: SshTarget = linkTarget(host, config)
+  const target: SshTarget = linkTarget(host, config!)
   // Widen to the Like interface: link returns the concrete class, whose Promise
   // type would otherwise poison the union for withTimeout.
   const connectRemote: (host: string, target: SshTarget) => Promise<DaemonConnectionLike> =

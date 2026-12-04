@@ -29,7 +29,7 @@ import { terminalManager } from './terminal-manager.js'
 import { probeTerminalMode, type TerminalMode } from './dtach-check.js'
 import { endDtachForTerminal } from './terminal-end.js'
 import { prewarmRemoteHost } from './spawn.js'
-import { getSessionByClaudeId } from '../../core/session-tracker.js'
+import { terminalSessionOf } from './session-of.js'
 import { log } from '../../logging/index.js'
 import { loadPty } from '../../lib/pty.js'
 import { isSafeTerminalKey, isTerminalSlot, parseTerminalKey, terminalKeyFor } from '../../core/terminal-key.js'
@@ -82,7 +82,7 @@ export async function registerTerminalRpc(): Promise<boolean> {
     const slot = o.slot === undefined ? 1 : o.slot
     if (!isTerminalSlot(slot)) throw new Error('terminal:open requires slot to be a whole number from 1 to 8')
 
-    const record = await getSessionByClaudeId(sessionId)
+    const record = await terminalSessionOf(sessionId)
     if (!record) throw new Error(`Session not found: ${sessionId}`)
 
     // A live terminal is reattached as it is; only an explicit Retry re-probes,
@@ -112,7 +112,7 @@ export async function registerTerminalRpc(): Promise<boolean> {
     const o = asObj(payload, 'terminal:reserve')
     const sessionId = str(o, 'sessionId', 'terminal:reserve')
     const exclude = Array.isArray(o.exclude) ? o.exclude.filter(isTerminalSlot) : []
-    const record = await getSessionByClaudeId(sessionId)
+    const record = await terminalSessionOf(sessionId)
     if (!record) throw new Error(`Session not found: ${sessionId}`)
     let hostSlots: number[] = []
     try {
@@ -129,7 +129,7 @@ export async function registerTerminalRpc(): Promise<boolean> {
   registerMethod('terminal:list', async (payload: unknown) => {
     const o = asObj(payload, 'terminal:list')
     const sessionId = str(o, 'sessionId', 'terminal:list')
-    const record = await getSessionByClaudeId(sessionId)
+    const record = await terminalSessionOf(sessionId)
     if (!record) return { slots: [], listed: true }
     const slots = new Set<number>(terminalManager.liveSlots(sessionId).map((t) => t.slot))
     let listed = true
@@ -151,7 +151,7 @@ export async function registerTerminalRpc(): Promise<boolean> {
     // Only a terminal key in its own form (it names a socket path the host is asked about).
     const none = { cwd: null, root: null }
     if (terminalKeyFor(sessionId, slot) !== terminalId || !isSafeTerminalKey(terminalId)) return none
-    const record = await getSessionByClaudeId(sessionId)
+    const record = await terminalSessionOf(sessionId)
     if (!record) return none
     try {
       const place = await terminalShellCwd({ claudeSessionId: record.claudeSessionId, host: record.host, terminalKey: terminalId }, terminalManager.plainLocalPid(terminalId))
@@ -168,7 +168,7 @@ export async function registerTerminalRpc(): Promise<boolean> {
   registerMethod('terminal:prewarm', async (payload: unknown) => {
     const o = asObj(payload, 'terminal:prewarm')
     const sessionId = str(o, 'sessionId', 'terminal:prewarm')
-    const record = await getSessionByClaudeId(sessionId)
+    const record = await terminalSessionOf(sessionId)
     if (!record) return { warmed: false } // session gone; nothing to warm
     // Don't await — return immediately so the UI's fire-and-forget call resolves
     // fast; the warming happens in the background and the next open reuses it.
@@ -211,7 +211,7 @@ export async function registerTerminalRpc(): Promise<boolean> {
     // A master left running answers { killed: false, unconfirmed, reason }.
     // Other windows viewing it hear it exited.
     terminalManager.end(terminalId, client)
-    const record = await getSessionByClaudeId(parseTerminalKey(terminalId).sessionId)
+    const record = await terminalSessionOf(parseTerminalKey(terminalId).sessionId)
     if (!record) return { killed: true }
     return endDtachForTerminal(terminalId, { claudeSessionId: record.claudeSessionId, host: record.host, terminalKey: terminalId })
   })

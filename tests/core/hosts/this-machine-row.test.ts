@@ -4,7 +4,7 @@
  * test (link, warmup, manager, status, pickers, tunnel). Machine and host names are neutral stand-ins.
  */
 import { describe, expect, it } from 'vitest'
-import { OWN_ROW_LINK as OWN_ROW, asLocalIfOwn, hostsWithoutOwn, isOwnRowNow, ownRowsOf, withoutOwnRows } from '../../../src/core/hosts/this-machine-row.js'
+import { OWN_ROW_LINK as OWN_ROW, asLocalIfOwn, localIfOwnRow, hostsWithoutOwn, isOwnRowNow, ownRowsOf, withoutOwnRows } from '../../../src/core/hosts/this-machine-row.js'
 import { OWN_ROW_ON, asMachine } from '../../helpers/own-row-machine.js'
 
 const hosts = { 'home-pc': { hostname: 'home.example' }, 'cloud-box': { hostname: 'cloud.example' }, devbox: { hostname: 'dev.example' } }
@@ -38,6 +38,17 @@ describe('this machine\'s own row', () => {
       expect(asLocalIfOwn(off, 'cloud-box')).toBe('cloud-box')
       expect(hostsWithoutOwn({ ...OWN_ROW_ON })).toBeUndefined()
     })
+  })
+
+  it('localIfOwnRow drops the host of a record on the own row and leaves every other record as it is', async () => {
+    const own = { claudeSessionId: 's', host: 'cloud-box' }
+    const other = { claudeSessionId: 's', host: 'devbox' }
+    const local = { claudeSessionId: 's', host: '__local__' }
+    // No config.yaml in a test home: no row is this machine, so nothing is dropped.
+    expect(await localIfOwnRow(own)).toBe(own)
+    expect(await localIfOwnRow(local)).toBe(local)
+    expect(await localIfOwnRow({ claudeSessionId: 's' })).toEqual({ claudeSessionId: 's' })
+    expect(other.host).toBe('devbox')
   })
 
   it('isOwnRowNow reads the config as it is now (the part that holds none)', async () => {
