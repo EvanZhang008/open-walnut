@@ -190,4 +190,45 @@ describe('stopped archives', () => {
     expect(spy.mock.calls.filter(([p]) => String(p) === transcriptCachePath(sid))).toHaveLength(1)
     spy.mockRestore()
   })
+
+  // 2026-12-04: the heads lived in memory only, so the first pass after every restart (about 50 a
+  // day) parsed all 6,962 saved copies of stopped sessions, 315 MB of JSON, in the server's first
+  // minutes: the objects, arrays and strings its memory peaks were made of.
+  it('a restart keeps the heads: the first pass after it reads no unchanged saved copy, and a rewritten one again', async () => {
+    const sid = 'sess-memo-stopped-restart'
+    const other = 'sess-memo-stopped-restart-2'
+    for (const id of [sid, other]) {
+      await createSessionRecord(id, '', '', CWD, { title: 'Old work', initialProcessStatus: 'idle' })
+      await writeTranscriptCache(id, { version: 1, sessionId: id, exportedAt: '2030-01-01T00:00:00.000Z', truncated: false, messages: [] })
+      await updateSessionRecord(id, { process_status: 'stopped' })
+    }
+    await sweep()
+    _restartTranscriptExportMemoForTesting()
+    // Someone else rewrote one copy while the server was down.
+    await writeTranscriptCache(other, { version: 1, sessionId: other, exportedAt: '2030-01-02T00:00:00.000Z', truncated: false, messages: [] })
+    const spy = vi.spyOn(fs, 'readFile')
+    await sweep()
+    const readsOf = (id: string) => spy.mock.calls.filter(([p]) => String(p) === transcriptCachePath(id)).length
+    expect(readsOf(sid)).toBe(0)
+    expect(readsOf(other)).toBe(1)
+    spy.mockRestore()
+  })
+
+  it('a heads file with broken entries reads the saved copy once, as before', async () => {
+    const sid = 'sess-memo-stopped-oldmemo'
+    await createSessionRecord(sid, '', '', CWD, { title: 'Old work', initialProcessStatus: 'idle' })
+    await writeTranscriptCache(sid, { version: 1, sessionId: sid, exportedAt: '2030-01-01T00:00:00.000Z', truncated: false, messages: [] })
+    await updateSessionRecord(sid, { process_status: 'stopped' })
+    const file = path.join(path.dirname(path.dirname(transcriptCachePath(sid))), 'transcript-archive-heads.json')
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    const stamp = async () => { const st = await fs.stat(transcriptCachePath(sid)); return `${st.ino}:${st.size}:${st.mtimeMs}` }
+    // Each broken shape, under the file's real stamp so only the shape check can refuse it.
+    for (const heads of [[1, 2], 'x', null, { [sid]: { stamp: 42, exportedAt: 'x' } }, { [sid]: { stamp: await stamp(), exportedAt: 7 } }]) {
+      await fs.writeFile(file, JSON.stringify({ version: 1, heads }))
+      _restartTranscriptExportMemoForTesting()
+      let reads = 0
+      expect(await archiveHeadOf(sid, async () => { reads++; return readSessionTranscript(sid) })).toEqual({ exportedAt: '2030-01-01T00:00:00.000Z' })
+      expect(reads).toBe(1)
+    }
+  })
 })

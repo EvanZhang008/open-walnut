@@ -63,14 +63,16 @@ export async function archiveHeadOf(
   sessionId: string,
   read: () => Promise<{ exportedAt: string } | null>,
 ): Promise<ArchiveHead | null> {
+  await loadWritten()
   const stamp = await stampOf(sessionId)
-  if (stamp === null) { heads.delete(sessionId); return null }
+  if (stamp === null) { if (heads.delete(sessionId)) headsDirty = true; return null }
   const kept = heads.get(sessionId)
   if (kept && kept.stamp === stamp) return kept.head
   const full = await read()
   const head = full ? { exportedAt: full.exportedAt } : null
   // The stamp read before the parse: a write in between reads as changed next time.
   bounded(heads, sessionId, { stamp, head })
+  headsDirty = true
   return head
 }
 
@@ -135,7 +137,7 @@ export async function noteTailWritten(sessionId: string, digest: string, now = D
   bounded(written, sessionId, kept)
   noteBuiltFrom(sessionId, kept, source)
   // The sweep's own write: the head it would parse next is this content's.
-  heads.delete(sessionId)
+  if (heads.delete(sessionId)) headsDirty = true
 }
 
 /**
@@ -193,11 +195,14 @@ export async function tailSourcesOf(rows: readonly TailSourceRow[]): Promise<Map
   return out
 }
 
-// ── The saves survive a restart (a deploy restarts the server about every 20 minutes) ──
+// ── The saves and heads survive a restart (a deploy restarts the server about every 20 minutes) ──
 
 const memoFile = (): string => path.join(WALNUT_HOME, 'cache', 'transcript-export-memo.json')
+/** The stopped sessions' heads, in a file of their own: it changes only when a head does, the tails' file every pass. */
+const headsFile = (): string => path.join(WALNUT_HOME, 'cache', 'transcript-archive-heads.json')
 let loaded: Promise<void> | null = null
 let dirty = false
+let headsDirty = false
 
 function loadWritten(): Promise<void> {
   loaded ??= (async () => {
@@ -208,28 +213,52 @@ function loadWritten(): Promise<void> {
         written.set(sid, { digest: t.digest, stamp: t.stamp, at: t.at, ...(typeof t.builtFrom === 'string' ? { builtFrom: t.builtFrom } : {}) })
       }
     } catch { /* none yet, or unreadable: every tail is built once */ }
+    try {
+      const raw = JSON.parse(await fsp.readFile(headsFile(), 'utf8')) as { heads?: Record<string, { stamp?: unknown; exportedAt?: unknown }> }
+      const saved = raw?.heads && typeof raw.heads === 'object' && !Array.isArray(raw.heads) ? raw.heads : {}
+      for (const [sid, h] of Object.entries(saved)) {
+        if (heads.has(sid) || typeof h?.stamp !== 'string') continue
+        if (h.exportedAt !== null && typeof h.exportedAt !== 'string') continue
+        heads.set(sid, { stamp: h.stamp, head: h.exportedAt === null ? null : { exportedAt: h.exportedAt } })
+      }
+    } catch { /* none yet, or unreadable: every saved copy is read once */ }
   })()
   return loaded
 }
 
 /**
- * Write what the saves were built from, after a pass that changed it. Only the saves young enough
- * to be skipped (UNCHANGED_TAIL_REWRITE_MS) go: an older one is built again anyway. Never throws.
+ * Write what the saves were built from and the stopped sessions' heads, after a pass that changed
+ * them. Only the saves young enough to be skipped (UNCHANGED_TAIL_REWRITE_MS) go: an older one is
+ * built again anyway. Never throws.
  */
 export async function saveTranscriptExportMemo(now = Date.now()): Promise<void> {
-  if (!dirty) return
-  dirty = false
-  const tails: Record<string, WrittenTail> = {}
-  for (const [sid, t] of written) if (now - t.at < UNCHANGED_TAIL_REWRITE_MS) tails[sid] = t
-  const file = memoFile()
+  if (dirty) {
+    dirty = false
+    const tails: Record<string, WrittenTail> = {}
+    for (const [sid, t] of written) if (now - t.at < UNCHANGED_TAIL_REWRITE_MS) tails[sid] = t
+    if (!(await writeAtomically(memoFile(), { version: 1, tails }))) dirty = true // the next pass tries again
+  }
+  if (headsDirty) {
+    headsDirty = false
+    // Each stopped session's saved head by its file's stamp: without it the first pass after every
+    // restart parsed every stopped session's saved copy (2026-12-04: 6,962 files, 284 MB of JSON,
+    // about 50 restarts a day).
+    const saved: Record<string, { stamp: string; exportedAt: string | null }> = {}
+    for (const [sid, h] of heads) saved[sid] = { stamp: h.stamp, exportedAt: h.head?.exportedAt ?? null }
+    if (!(await writeAtomically(headsFile(), { version: 1, heads: saved }))) headsDirty = true
+  }
+}
+
+async function writeAtomically(file: string, value: unknown): Promise<boolean> {
   const tmp = `${file}.${process.pid}.tmp`
   try {
     await fsp.mkdir(path.dirname(file), { recursive: true })
-    await fsp.writeFile(tmp, JSON.stringify({ version: 1, tails }), { mode: 0o600 })
+    await fsp.writeFile(tmp, JSON.stringify(value), { mode: 0o600 })
     await fsp.rename(tmp, file)
+    return true
   } catch {
     await fsp.unlink(tmp).catch(() => {})
-    dirty = true // the next pass tries again
+    return false
   }
 }
 
@@ -245,10 +274,12 @@ export function _restartTranscriptExportMemoForTesting(): void {
   unconfirmed.clear()
   loaded = null
   dirty = false
+  headsDirty = false
 }
 
 export async function _resetTranscriptExportMemoForTesting(): Promise<void> {
   _restartTranscriptExportMemoForTesting()
   sourceKeys = hostSourceKeys
   await fsp.rm(memoFile(), { force: true })
+  await fsp.rm(headsFile(), { force: true })
 }

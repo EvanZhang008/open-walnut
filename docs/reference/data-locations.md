@@ -212,6 +212,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/history-dead-sets.json` | rebuildable | no | Which lines of rewound transcripts too big to read whole are abandoned; lost, the first read after a restart asks the host again |
 | `~/.open-walnut/cache/history-tail-windows/` | rebuildable | no | Tail windows of remote sessions' transcripts; lost, the first read after a restart moves the whole window again |
 | `~/.open-walnut/cache/transcript-export-memo.json` | rebuildable | no | What each saved transcript tail was built from (its host key and row); lost, the next sweep rebuilds every alive tail once |
+| `~/.open-walnut/cache/transcript-archive-heads.json` | rebuildable | no | When each stopped session's saved transcript was exported, by its file's stamp; lost, the next sweep reads every saved copy once |
 | `~/.open-walnut/cache/attachment-hashes.json` | rebuildable | no | File hashes of the notes' pictures and files the attachments copy sends; lost, it hashes them all once |
 | `~/.open-walnut/cache/projections/` | rebuildable | no | Session and task list snapshots |
 | `~/.open-walnut/cache/transcripts/` | rebuildable | no | Transcript tails |
