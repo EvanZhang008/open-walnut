@@ -48,7 +48,8 @@ export { handOffLine, type HandOffResult } from './thread-handoff.js';
 export type FollowTask = Pick<Task, 'id' | 'title' | 'org_role' | 'parent_task_id' | 'project' | 'org_leads' | 'phase' | 'status' | 'created_at' | 'org_name' | 'threads_on'>;
 
 const openTask = (t: FollowTask | undefined): boolean => !!t && t.phase !== 'COMPLETE' && t.status !== 'done';
-const isNode = (t: FollowTask | undefined): boolean => t?.org_role === 'main' || t?.org_role === 'lead';
+/** Main or a lead: an Org node (the follow rule and the hand-off move threads between these). */
+export const isNode = (t: FollowTask | undefined): boolean => t?.org_role === 'main' || t?.org_role === 'lead';
 
 export interface OrgPlaces {
   byId: ReadonlyMap<string, FollowTask>;

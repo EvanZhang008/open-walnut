@@ -13,7 +13,7 @@ import { orgDisplayTitle } from './org-tree.js';
 import { isOpen, threadIdNow, type OrgThread, type ThreadWriter } from './threads-model.js';
 import { oneIdOn, openTask, sameIdTaskLine, stayWords } from './thread-one-id.js';
 import { AWAITING_NAMED_MAX, awaitingThreads, handOffParties, sameIdDecision, type HandOffResult } from './thread-handoff.js';
-import { handOffTo, moveEnd as end, orgNodesAbove, ownersKey, runMove, type FollowTask, type OrgPlaces } from './thread-follow.js';
+import { handOffTo, isNode, moveEnd as end, orgNodesAbove, ownersKey, runMove, type FollowTask, type OrgPlaces } from './thread-follow.js';
 
 /** Every route that hands work to another task, and so may hand a thread on with it (guard test). */
 export const HANDOFF_ROUTES = [
@@ -23,7 +23,6 @@ export const HANDOFF_ROUTES = [
 ] as const;
 
 const q = (s: string) => JSON.stringify(s);
-const isNode = (t: FollowTask | undefined): boolean => t?.org_role === 'main' || t?.org_role === 'lead';
 
 /**
  * A node handed work to task `target` (a send, a start, a create). With `threadId`, that thread of

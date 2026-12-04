@@ -21,6 +21,8 @@ const RAW_NODE_CHECK = /org_role\s*[!=]==\s*'main'\s*(?:&&|\|\|)\s*[\w?.!]*org_r
 const ALLOWED: Record<string, string> = {
   // A thread moves with its work between Org nodes; a task with Threads on keeps its own.
   'core/org/thread-follow.ts': 'moves between Org nodes',
+  // The hand-off, split out of the follow rule: a thread handed to a node moves to it.
+  'core/org/thread-handoff-run.ts': 'moves between Org nodes',
   // A task with Threads on keeps his words as its asks too (hint-send.ts): read back from there.
   'core/sessions/own-readback.ts': 'Org nodes read their work back from threads; a task from its asks',
   'core/sessions/user-spoke.ts': 'a task with Threads on keeps his words as its asks too',

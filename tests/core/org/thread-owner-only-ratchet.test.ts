@@ -39,6 +39,8 @@ const WRITERS: Record<string, string> = {
   moveThread: 'under threads_pop_up the record leaves the old node whole (relocateThreadOut)',
   noteClosesTold: 'marks records in place',
   noteThreadsRechecked: 'marks records in place',
+  noteHandQuoted: 'marks a record of the node that holds it in place (a quoted hand-off, threads_hand_quoted)',
+  takeHandQuoted: 'takes those marks off the same records in place, under the lock',
   setThreadAnswers: 'writes answers onto messages in place',
   joinOneReplyCards: 'joins the node\'s own cards that say one reply, in place on its own records',
   writeOwnThreads: 'a task\'s own writes on its own records',

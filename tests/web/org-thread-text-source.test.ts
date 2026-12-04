@@ -136,13 +136,14 @@ describe('guard: the server records each writer from Walnut\'s own record only',
     // The caller's sid, or the outside caller for a request that is not the person (changed-by.ts).
     expect(route).toMatch(/resolveThreadCaller\(callerSidOrOutside\(req\)\)/)
     // Every caller of the two writes that record a writer, anywhere in the server.
+    // One call per match: a match never runs past its statement's `;` into the next call's text.
     const calls: string[] = []
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name)
         if (e.isDirectory()) walk(p)
         else if (/\.ts$/.test(e.name) && p !== path.resolve('src/core/org/threads-store.ts')) {
-          for (const m of code(path.relative(process.cwd(), p)).matchAll(/\b(patchThread|openNodeThread)\(([\s\S]*?)\)\s*$/gm)) calls.push(`${path.relative(process.cwd(), p)}: ${m[1]}(${m[2].replace(/\s+/g, ' ')})`)
+          for (const m of code(path.relative(process.cwd(), p)).matchAll(/\b(patchThread|openNodeThread)\(([^;]*?)\)\s*$/gm)) calls.push(`${path.relative(process.cwd(), p)}: ${m[1]}(${m[2].replace(/\s+/g, ' ')})`)
         }
       }
     }
