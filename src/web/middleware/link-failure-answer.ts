@@ -31,6 +31,7 @@ import { isNeedsLeaderError } from '../../core/replication/needs-leader.js'
 import { codedRefusalOf } from '../../lib/coded-refusal.js'
 import { log } from '../../logging/index.js'
 import { routeLogMessage } from '../../core/notifications/route-condition.js'
+import { noteRouteAway } from './away-repeat.js'
 
 export type { LinkFailureAnswer }
 
@@ -55,7 +56,11 @@ export function sendLinkFailure(req: Request, res: Response, err: unknown): bool
   const link = linkFailureAnswer(err, req.method)
   if (!link) return false
   const detail = err instanceof Error ? err.message : String(err)
-  log.web.warn(routeLogMessage(req.method, req.originalUrl, link.status), { reqId: req.reqId, detail, url: req.originalUrl, link: link.kind })
+  // A poll through one outage is one warn line per caller and route; its repeats are info (away-repeat.ts).
+  const repeats = noteRouteAway(req)
+  const meta = { reqId: req.reqId, detail, url: req.originalUrl, link: link.kind, ...(repeats > 0 ? { repeats } : {}) }
+  if (repeats > 0) log.web.info(routeLogMessage(req.method, req.originalUrl, link.status), meta)
+  else log.web.warn(routeLogMessage(req.method, req.originalUrl, link.status), meta)
   if (res.headersSent) { res.end(); return true }
   const v1 = req.originalUrl.startsWith('/api/v1/')
   res.status(link.status).json(v1

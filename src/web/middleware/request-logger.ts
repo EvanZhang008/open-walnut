@@ -39,7 +39,8 @@ import { log } from '../../logging/index.js'
 import { observe } from '../../core/observability/metrics.js'
 import { routeLogMessage, routeRecoveryKey } from '../../core/notifications/route-condition.js'
 import { createRecoveryTransitionTracker } from '../../core/notifications/recovery-transition.js'
-import { isHandledFailure, isRepeatAnswer } from './handled-failure.js'
+import { isHandledFailure, isRepeatAnswer, isRepeatJudged } from './handled-failure.js'
+import { noteRouteAnswered, noteRouteAway, routeAwayCounted } from './away-repeat.js'
 import { registerBurstContext } from '../../core/observability/memory-ledger.js'
 import { isLongPoll } from '../../core/usage-watch/normalize.js'
 import { recordRequestUse } from '../../core/usage-watch/request-record.js'
@@ -326,6 +327,11 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     // a failure of the route by this field (a count of `→ 5xx` lines took a day of them for 190
     // server errors of one polled plugin route, 2026-11-28).
     if (isHostUnreachableAnswer(res)) meta.hostAway = true
+    // A host-away answer (or a link failure's 504) its caller already had from this route in this
+    // outage: info, not a warn line per poll (away-repeat.ts). sendLinkFailure counted its own already;
+    // a host call's refusal is counted by its host (markHostRefusalRepeat).
+    const awayRepeats = routeAwayCounted(req) ?? (isHostUnreachableAnswer(res) && !isRepeatJudged(res) ? noteRouteAway(req) : undefined)
+    if (awayRepeats) meta.repeats = awayRepeats
     if (isServerStopAnswer(res)) meta.serverStop = true
     // A session's MCP tool call, for the line its next compaction reads (core/sessions/loaded-tools.ts).
     if (req.headers[MCP_TOOL_HEADER]) noteMcpToolRequest(req.headers)
@@ -406,7 +412,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // A 4xx the route marked as the same answer again (a poll of a gone job) is info: one warn per cause.
       // So is a 503 saying its host is away that its route marked as a repeat (a poll through an outage).
       // A 503 for work this server's own stop cut short is info: the stop is logged once (`SERVER EXIT`).
-      if (status >= 400 && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res)) && !isServerStopAnswer(res)) log.web.warn(line, meta)
+      // So is a host-away answer (or a link failure's 504) repeated to the same caller by the same route.
+      if (status >= 400 && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res)) && !(awayRepeats && awayRepeats > 0) && !isServerStopAnswer(res)) log.web.warn(line, meta)
       else if (isQuietPath(req.path)) log.web.debug(line, meta)
       else log.web.info(line, meta)
       // Recovery edge: this endpoint answered. A 4xx (or a designed 501, or a
@@ -422,6 +429,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // Retiring a route's error card on that would clear a red card for a route
       // that is still broken, which is worse than leaving it up.
       const answered = !aborted || res.headersSent
+      if (answered && status < 400) noteRouteAnswered(req)
       const key = routeRecoveryKey(method, url)
       if (answered && publishRouteRecovery && routeHealth.isFailing(key)) {
         routeHealth.forget(key)

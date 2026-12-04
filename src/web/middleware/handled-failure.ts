@@ -44,6 +44,18 @@ export function markRepeatAnswer(res: Response): Response {
   return res
 }
 
+/**
+ * The route counted this answer's repeats itself (a host call's refusal: markHostRefusalRepeat, keyed
+ * by its host), so the request logger's own count for a host-away answer (away-repeat.ts) stays out.
+ */
+const REPEAT_JUDGED = Symbol('walnut.repeatJudged')
+export function markRepeatJudged(res: Response): void {
+  (res as Response & { [REPEAT_JUDGED]?: true })[REPEAT_JUDGED] = true
+}
+export function isRepeatJudged(res: Response): boolean {
+  return (res as Response & { [REPEAT_JUDGED]?: true })[REPEAT_JUDGED] === true
+}
+
 /** True when the route said this answer repeats one the caller already had (see markRepeatAnswer). */
 export function isRepeatAnswer(res: Pick<Response, 'getHeader'>): boolean {
   return res.getHeader(REPEAT_ANSWER_HEADER) === '1'
@@ -106,6 +118,7 @@ function requestPrint(body: unknown): string {
  * `repeats` (the refusals of it before this one), so a loop reading its answer can tell it is stuck.
  */
 export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: { status?: number; code: string; data: Record<string, unknown> }): void {
+  markRepeatJudged(res)
   if (typeof err.data.repeats === 'number') { markRepeatAnswerIf(res, err.data); return }
   if (HOST_AWAY_CODES.has(err.code)) {
     if (noteFinalAnswer(hostAwayKey(req)) > 0) markRepeatAnswer(res)
