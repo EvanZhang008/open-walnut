@@ -45,6 +45,9 @@
  * happening at all.
  */
 
+import { isFollower } from '../../core/server-role.js'
+import { settleSavedByMessageId } from '../../core/sessions/saved-messages.js'
+
 const SEND_ONCE_TTL_MS = 60 * 60_000
 const SEND_ONCE_MAX = 2_000
 /** A client id, never a path or markup: letters, digits and `_.:-`, at most 128. */
@@ -143,6 +146,10 @@ export function claimChatSend(
     started: (startedTurnId?: string) => {
       if (done) return
       done = true
+      // The words went out: a saved message (Save for later) claimed under this id is not saved any
+      // more. Every path that takes a chat message on the leader ends here (a new turn, a join, a
+      // relay from the companion); the leader keeps that store, so a replica leaves it alone.
+      if (!isFollower()) void settleSavedByMessageId(messageId)
       if (mine()) {
         entry.state = 'started'
         if (startedTurnId) entry.turnId = startedTurnId

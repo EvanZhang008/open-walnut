@@ -220,18 +220,22 @@ final class SavedMessagesModel {
                 break
             }
             let token = UUID().uuidString
+            // The id the words go under: a send the server takes under it removes the saved one there.
+            let messageId = UUID().uuidString
             busyIds.insert(item.id)
             defer { busyIds.remove(item.id) }
             generation += 1
             do {
-                let claimed = try await api.claimSavedMessage(sessionId: sessionId, id: item.id, version: item.version, token: token)
+                let claimed = try await api.claimSavedMessage(
+                    sessionId: sessionId, id: item.id, version: item.version, token: token, messageId: messageId
+                )
                 adopt(claimed)
             } catch {
                 refused(error, "send it")
                 break
             }
-            let renewing = renewClaim(item, token: token)
-            let wentOut = await sendWords(item.text, SavedClaim(id: item.id, token: token))
+            let renewing = renewClaim(item, token: token, messageId: messageId)
+            let wentOut = await sendWords(item.text, SavedClaim(id: item.id, token: token, messageId: messageId))
             renewing.cancel()
             if wentOut {
                 sent += 1
@@ -252,13 +256,13 @@ final class SavedMessagesModel {
     /// Claim again with the same token and version every `renewEvery` seconds, until cancelled: the
     /// server renews the claim for the same token, so a long send never lets it lapse. A refusal
     /// (the send was accepted and the message is gone) is nothing to report.
-    private func renewClaim(_ item: SavedMessage, token: String) -> Task<Void, Never> {
+    private func renewClaim(_ item: SavedMessage, token: String, messageId: String) -> Task<Void, Never> {
         Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Self.renewEvery))
                 guard let self, !Task.isCancelled else { return }
                 _ = try? await self.api.claimSavedMessage(
-                    sessionId: self.sessionId, id: item.id, version: item.version, token: token
+                    sessionId: self.sessionId, id: item.id, version: item.version, token: token, messageId: messageId
                 )
             }
         }

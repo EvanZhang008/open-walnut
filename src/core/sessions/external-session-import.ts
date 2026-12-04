@@ -359,6 +359,8 @@ async function cleanupLegacyBuckets(excludedCwds: Record<string, string[]>): Pro
       await deleteSessionRecords(
         new Set([...sessions.map((s) => s.claudeSessionId), ...(bucket.legacy_session_ids ?? [])]),
         'external-import v1 bucket migration (re-imported as one task per session)',
+        // They come back under the same ids: their saved messages (Save for later) wait for them.
+        { keepSaved: true },
       );
       await deleteTask(bucket.id);
       cleaned++;

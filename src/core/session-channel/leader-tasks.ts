@@ -79,6 +79,11 @@ export async function noteHostSessionStarted(sid: string, taskId: string | undef
  * (claude-code-session.ts persists the renamed record, then links it).
  */
 export async function noteHostSessionRenamed(from: string, to: string): Promise<void> {
+  // Its saved messages (Save for later) follow the new id, as a session this server runs moves them
+  // with its queue (session-queue-park.ts migrateSessionQueue): none is left under the old one.
+  await (await import('../sessions/saved-messages.js')).moveSaved(from, to).catch((err: unknown) => {
+    log.session.warn('host-run session: its saved messages did not move to the new id', { from, to, error: err instanceof Error ? err.message : String(err) })
+  })
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js')
     const row = await getSessionByClaudeId(to)

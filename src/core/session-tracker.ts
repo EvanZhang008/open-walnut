@@ -3789,7 +3789,8 @@ async function stopAcpWorkers(rows: Pick<SessionRecord, 'claudeSessionId' | 'hos
  * `reason` names the caller in the durable audit trail (inc-2026-08-10:
  * a vanished record could not be attributed because runtime logs had rotated).
  */
-export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecified'): Promise<number> {
+/** `keepSaved`: the sessions come back under the same ids (a re-import), so their saved messages stay. */
+export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecified', opts: { keepSaved?: boolean } = {}): Promise<number> {
   if (ids.size === 0) return 0;
   await ensureSessionInit();
   const removedIds: string[] = [];
@@ -3845,6 +3846,9 @@ export async function deleteSessionRecords(ids: Set<string>, reason = 'unspecifi
   }
   const { removeCancelledSnapshots } = await import('./session-queue-store.js');
   await removeCancelledSnapshots(ids);
+  // Their saved messages (Save for later) go with them on the leader, which keeps that store: no
+  // words are left under an id no page opens. An id that only changed moved them first (moveSaved).
+  if (removedIds.length > 0 && !opts.keepSaved && !isFollower()) await (await import('./sessions/saved-messages.js')).dropSavedOf(removedIds);
   return removed;
 }
 

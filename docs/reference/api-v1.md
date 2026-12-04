@@ -289,7 +289,7 @@ path on the companion".
 | PATCH | `/api/v1/sessions/:id/saved/:savedId` | Edit `{ text, version }` → `{ item }`; 409 `changed` (another version: `item` is the newer one), `sending`, `gone` (cloud relays) |
 | DELETE | `/api/v1/sessions/:id/saved/:savedId` | Delete → `{ item }`; `?token=` removes one whose send was accepted (no Undo then) (cloud relays) |
 | POST | `/api/v1/sessions/:id/saved/:savedId/restore` | Undo a delete within a minute → `{ item }` in its old place; 409 `gone` after (cloud relays) |
-| POST | `/api/v1/sessions/:id/saved/:savedId/claim` | Hold one for a send `{ version, token }` → `{ item }`; 409 `changed` / `sending` / `gone`. Claiming again with the same token renews it. Then send its words as usual (`POST /sessions/:id/messages`) with `savedClaim: { id, token }`: an accepted send removes it on the server; DELETE it with the token as well (already gone is fine), or `release` it when the send was refused. An unsettled claim lapses after 2 minutes (cloud relays) |
+| POST | `/api/v1/sessions/:id/saved/:savedId/claim` | Hold one for a send `{ version, token, messageId? }` → `{ item }`; 409 `changed` / `sending` / `gone`. Claiming again with the same token renews it. Then send its words as usual (`POST /sessions/:id/messages`) with `savedClaim: { id, token }`: an accepted send removes it on the server. `messageId` (additive) is the id the words will be sent under: any accepted send under it (a chat's `POST /conversations/:id/messages` included, now or later from the client's own queue) removes it on the server too, and an id another saved message holds is refused `400`; DELETE it with the token as well (already gone is fine), or `release` it when the send was refused. An unsettled claim lapses after 2 minutes (cloud relays) |
 | POST | `/api/v1/sessions/:id/saved/:savedId/release` | `{ token }`: the send was refused, it is saved again (cloud relays) |
 | GET | `/api/v1/files/list?path=&host=` | One directory level of a session file tree (cloud relays) |
 | GET | `/api/v1/files/resolve-path?rel=&cwd=&host=` | Resolve a transcript-mentioned path (cloud relays) |
@@ -722,6 +722,8 @@ first turn is still running (where it would otherwise be a `409 turn_active`).
 - Every user row of the conversation names the `messageId` it was sent under (see
   `GET /conversations/:id/messages`), which is how a client can tell that its own
   copy of the message has arrived without comparing words.
+- A saved message (Save for later) claimed with this `messageId`
+  (`POST /sessions/:id/saved/:savedId/claim`) is removed once this POST is answered `202`.
 
 `join` (additive, 2026-11): `true` asks to send the message INTO the turn already
 running on the conversation, the way a session's message goes into its running

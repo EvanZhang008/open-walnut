@@ -8,7 +8,7 @@
  *   PATCH  /sessions/:id/saved/:savedId { text, version }   → { item } | 409 changed / sending / gone
  *   DELETE /sessions/:id/saved/:savedId?token=          → { item }   (token: its send was accepted)
  *   POST   /sessions/:id/saved/:savedId/restore         → { item }   (Undo of a delete, within a minute)
- *   POST   /sessions/:id/saved/:savedId/claim { version, token } → { item } | 409 (held for one send)
+ *   POST   /sessions/:id/saved/:savedId/claim { version, token, messageId? } → { item } | 409 (held for one send)
  *   POST   /sessions/:id/saved/:savedId/release { token }        → { item } (its send was refused)
  *
  * A refusal is 409 { error: { code: changed | sending | gone | full }, item? } with the item as it is
@@ -70,7 +70,7 @@ sessionSavedV1Router.delete('/sessions/:id/saved/:savedId', (req, res, next) =>
 sessionSavedV1Router.post('/sessions/:id/saved/:savedId/restore', (req, res, next) => answer(req, res, next, 'saved.restore', {}))
 sessionSavedV1Router.post('/sessions/:id/saved/:savedId/claim', (req, res, next) => {
   const b = body(req)
-  return answer(req, res, next, 'saved.claim', { version: b.version, token: b.token })
+  return answer(req, res, next, 'saved.claim', { version: b.version, token: b.token, ...(b.messageId !== undefined ? { messageId: b.messageId } : {}) })
 })
 sessionSavedV1Router.post('/sessions/:id/saved/:savedId/release', (req, res, next) =>
   answer(req, res, next, 'saved.release', { token: body(req).token }))

@@ -34,9 +34,14 @@ struct SavedMessage: Codable, Equatable, Identifiable {
 /// The claim a saved message's send carries (`savedClaim` on `POST /sessions/:id/messages`): once the
 /// server accepts the send it removes that saved message itself, so a lost answer on the phone can
 /// never leave the words both sent and saved.
+///
+/// `messageId`: the id the words are sent under. The claim names it, so a send that carries no claim
+/// (the Chat page's, which may wait in the phone's own queue first) still has the server remove the
+/// saved message when it takes a message under that id.
 struct SavedClaim: Equatable, Encodable, Sendable {
     let id: String
     let token: String
+    var messageId: String? = nil
 }
 
 /// The server refused a change with a 409 `{ error: { code, message }, item? }`. `code` is one of
@@ -73,7 +78,7 @@ protocol SavedMessagesTransport {
     /// Without a token: removed, restorable for a minute. With the claim's token: its send went.
     func deleteSavedMessage(sessionId: String, id: String, token: String?) async throws
     func restoreSavedMessage(sessionId: String, id: String) async throws -> SavedMessage
-    func claimSavedMessage(sessionId: String, id: String, version: Int, token: String) async throws -> SavedMessage
+    func claimSavedMessage(sessionId: String, id: String, version: Int, token: String, messageId: String?) async throws -> SavedMessage
     func releaseSavedMessage(sessionId: String, id: String, token: String) async throws
 }
 
@@ -123,10 +128,11 @@ extension WalnutAPI: SavedMessagesTransport {
     }
 
     /// Holds the message for one send, as `version`; 409 changed / sending / gone → `SavedRefusal`.
-    func claimSavedMessage(sessionId: String, id: String, version: Int, token: String) async throws -> SavedMessage {
-        struct Body: Encodable { let version: Int; let token: String }
+    func claimSavedMessage(sessionId: String, id: String, version: Int, token: String, messageId: String?) async throws -> SavedMessage {
+        struct Body: Encodable { let version: Int; let token: String; let messageId: String? }
         let saved: SavedItem = try await savedRequest(
-            "POST", savedPath(sessionId, id) + "/claim", body: Body(version: version, token: token), timeout: 15
+            "POST", savedPath(sessionId, id) + "/claim",
+            body: Body(version: version, token: token, messageId: messageId), timeout: 15
         )
         return saved.item
     }

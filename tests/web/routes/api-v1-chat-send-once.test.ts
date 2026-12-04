@@ -532,3 +532,49 @@ describe('a chat row names the message id it was sent under (send-once gate r1, 
     }
   }, 25_000)
 })
+
+describe('a saved message sent from a chat is removed by the send itself (Save for later)', () => {
+  it('a 202 under the claimed message id removes it; a refused POST under another id leaves its own', async () => {
+    const { addSaved, claimSaved, listSaved } = await import('../../../src/core/sessions/saved-messages.js')
+    await boot({ provider: 'claude-code' })
+    const convId = await createConv()
+    const SID = 'sess-chat-saved'
+    const one = await addSaved(SID, { text: 'ask after lunch' })
+    const two = await addSaved(SID, { text: 'and this one stays' })
+    if (!one.ok || !two.ok) throw new Error('save failed')
+    await claimSaved(SID, one.item.id, { version: 1, token: 'token-chat-1', messageId: 'qm-saved-1' })
+    await claimSaved(SID, two.item.id, { version: 1, token: 'token-chat-2', messageId: 'qm-saved-2' })
+    const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
+    try {
+      // Refused (no words): nothing was sent, so the saved one it names stays.
+      expect((await postMessage(convId, '   ', 'qm-saved-2')).status).toBe(400)
+      expect((await postMessage(convId, 'ask after lunch', 'qm-saved-1')).status).toBe(202)
+      await sse.waitFor((e) => e.event === 'message-end')
+      // The removal runs once the turn is taken, beside the 202.
+      await vi.waitFor(async () => expect((await listSaved(SID)).map((m) => m.text)).toEqual(['and this one stays']), { timeout: 5_000 })
+    } finally {
+      sse.close()
+    }
+  }, 25_000)
+
+  it('a send relayed from the companion removes it on the primary, which keeps the store', async () => {
+    const { addSaved, claimSaved, listSaved } = await import('../../../src/core/sessions/saved-messages.js')
+    await boot({ provider: 'claude-code' })
+    const convId = await createConv()
+    const SID = 'sess-chat-saved-relay'
+    const one = await addSaved(SID, { text: 'sent through the companion' })
+    if (!one.ok) throw new Error('save failed')
+    await claimSaved(SID, one.item.id, { version: 1, token: 'token-relay-1', messageId: 'qm-saved-relay-1' })
+    const sse = await connectSse(apiUrl(`/api/v1/conversations/${convId}/stream`))
+    try {
+      const relayed = await handlePrimaryChatTurnRelay({
+        agentId: 'general', conversationId: convId, text: 'sent through the companion',
+        turnId: 'turn-relayed-saved', messageId: 'qm-saved-relay-1',
+      })
+      expect(relayed).toMatchObject({ accepted: true })
+      await vi.waitFor(async () => expect(await listSaved(SID)).toEqual([]), { timeout: 5_000 })
+    } finally {
+      sse.close()
+    }
+  }, 25_000)
+})

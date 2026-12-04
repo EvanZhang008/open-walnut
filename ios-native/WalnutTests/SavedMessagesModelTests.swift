@@ -62,7 +62,7 @@ final class SavedMessagesModelTests: XCTestCase {
             return item
         }
 
-        func claimSavedMessage(sessionId: String, id: String, version: Int, token: String) async throws -> SavedMessage {
+        func claimSavedMessage(sessionId: String, id: String, version: Int, token: String, messageId: String?) async throws -> SavedMessage {
             calls.append("claim:\(id)")
             claims.append((token, version))
             if let refusal = claimRefusal {

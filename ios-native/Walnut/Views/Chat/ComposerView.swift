@@ -2802,9 +2802,10 @@ struct ComposerView: View {
             ChatSavedHost(
                 lane: savedLane, agentID: store.activeAgentID, conversationID: store.activeID,
                 streamConnects: store.streamConnects,
-                // The chat's own send (`/conversations/:id/messages`) cannot carry the saved claim, so the
-                // phone removes the saved message itself once the chat holds the words.
-                sendWords: { text, _ in await Self.sendKeepingWords(store, text, []) }
+                // The chat's own send goes under the claim's message id: when the server takes it (now,
+                // or later from the phone's own queue) it removes the saved message itself, so a lost
+                // delete here never leaves it saved as well as sent (saved-messages.ts).
+                sendWords: { text, claim in await Self.sendKeepingWords(store, text, [], messageId: claim.messageId) }
             )
         )
     }
@@ -2910,12 +2911,12 @@ struct ComposerView: View {
     /// why this deliberately does NOT read whether the POST succeeded.
     @MainActor
     static func sendKeepingWords(
-        _ chat: ChatStore, _ text: String, _ images: [SelectedImage]
+        _ chat: ChatStore, _ text: String, _ images: [SelectedImage], messageId: String? = nil
     ) async -> Bool {
         if chat.pendingQuestion, !text.isEmpty {
             return await chat.answerQuestionReportingOutcome(text) == .delivered
         }
-        return await chat.sendReportingOutcome(text, images: images).keptTheWords
+        return await chat.sendReportingOutcome(text, images: images, messageId: messageId).keptTheWords
     }
 }
 

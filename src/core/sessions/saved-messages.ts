@@ -51,7 +51,9 @@ export interface SavedMessage {
   updatedAt: number
   /** Raised by every edit: a claim names the version the person saw. */
   version: number
-  claim?: { token: string; at: number }
+  /** `messageId`: the id the client sends the words under, when it told it: an accepted send
+   *  under that id removes this message on the leader by itself (settleSavedByMessageId). */
+  claim?: { token: string; at: number; messageId?: string }
 }
 
 /** What a client reads: `sending` while a live claim holds it. */
@@ -84,6 +86,8 @@ const SID_RE = /^[A-Za-z0-9_-]{1,128}$/
 const ID_RE = /^sv-[A-Za-z0-9-]{1,64}$/
 const CLIENT_ID_RE = /^[A-Za-z0-9-]{8,64}$/
 const TOKEN_RE = /^[A-Za-z0-9-]{8,64}$/
+/** A send's client id (chat-send-once.ts validChatMessageId, session qm- ids). */
+const MESSAGE_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/
 
 export class SavedMessageInputError extends Error {
   readonly status = 400
@@ -270,11 +274,15 @@ export async function restoreSaved(sessionId: string, id: string): Promise<Saved
 }
 
 /** Hold one for sending: only the version the person saw, and only one device at a time. */
-export async function claimSaved(sessionId: string, id: string, input: { version?: unknown; token?: unknown }): Promise<SavedResult> {
+export async function claimSaved(sessionId: string, id: string, input: { version?: unknown; token?: unknown; messageId?: unknown }): Promise<SavedResult> {
   checkSid(sessionId); checkId(id)
   const token = typeof input.token === 'string' && TOKEN_RE.test(input.token) ? input.token : ''
   if (!token) throw new SavedMessageInputError('token is required')
   if (typeof input.version !== 'number') throw new SavedMessageInputError('version is required')
+  if (input.messageId !== undefined && (typeof input.messageId !== 'string' || !MESSAGE_ID_RE.test(input.messageId))) {
+    throw new SavedMessageInputError('Invalid messageId')
+  }
+  const messageId = input.messageId as string | undefined
   return mutate<SavedResult>((s, now) => {
     const m = find(s, sessionId, id)
     if (!m) return { result: GONE }
@@ -284,7 +292,11 @@ export async function claimSaved(sessionId: string, id: string, input: { version
     if (input.version !== m.version) {
       return { result: { ok: false, outcome: 'changed', message: 'It was changed on another device: check the newer version', item: viewOf(m, now) } }
     }
-    m.claim = { token, at: now }
+    // One message id names one saved message: a send under it removes exactly that one.
+    if (messageId && Object.values(s.sessions).some((list) => list.some((o) => o !== m && o.claim?.messageId === messageId))) {
+      throw new SavedMessageInputError('messageId is already held by another saved message')
+    }
+    m.claim = { token, at: now, ...(messageId ? { messageId } : {}) }
     return { result: { ok: true, item: viewOf(m, now) }, changed: [sessionId] }
   })
 }
@@ -332,7 +344,7 @@ export async function runSavedAction(action: SavedAction, sessionId: string, p: 
     case 'saved.edit': r = await editSaved(sessionId, id, { text: p.text, version: p.version }); break
     case 'saved.delete': r = await removeSaved(sessionId, id, { token: p.token }); break
     case 'saved.restore': r = await restoreSaved(sessionId, id); break
-    case 'saved.claim': r = await claimSaved(sessionId, id, { version: p.version, token: p.token }); break
+    case 'saved.claim': r = await claimSaved(sessionId, id, { version: p.version, token: p.token, messageId: p.messageId }); break
     case 'saved.release': r = await releaseSaved(sessionId, id, { token: p.token }); break
   }
   return r.ok ? { item: r.item } : { refused: { code: r.outcome, message: r.message }, ...(r.item ? { item: r.item } : {}) }
@@ -350,4 +362,59 @@ export async function settleSentSaved(sessionId: string, claim: unknown): Promis
   if (!SID_RE.test(sessionId) || !ID_RE.test(c.id) || !TOKEN_RE.test(c.token)) return
   const r = await removeSaved(sessionId, c.id, { token: c.token })
   if (!r.ok) log.session.warn('a sent saved message was not removed', { sessionId, id: c.id, outcome: r.outcome })
+}
+
+/**
+ * A send under the client id `messageId` was accepted (a chat turn, a session message): the saved
+ * message claimed for that id goes, whatever path the words took (a phone's own send queue
+ * drained them later, a join into the running turn). The claim's id outlives its lapse, as its
+ * token does; an edit since ends it, so new words are never taken. Never throws.
+ */
+export async function settleSavedByMessageId(messageId: unknown): Promise<void> {
+  if (typeof messageId !== 'string' || !MESSAGE_ID_RE.test(messageId)) return
+  try {
+    const s0 = await readStore()
+    const any = Object.values(s0.sessions).some((list) => list.some((m) => m.claim?.messageId === messageId))
+    if (!any) return
+    const gone = await mutate<number>((s) => {
+      const changed: string[] = []
+      for (const [sid, list] of Object.entries(s.sessions)) {
+        const keep = list.filter((m) => m.claim?.messageId !== messageId)
+        if (keep.length !== list.length) { s.sessions[sid] = keep; changed.push(sid) }
+      }
+      return { result: changed.length, changed }
+    })
+    if (gone) log.session.info('a saved message was sent under its message id and removed', { messageId })
+  } catch (err) {
+    log.session.warn('a sent saved message was not removed by its message id', { messageId, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/**
+ * Sessions whose records were deleted (session-tracker.ts deleteSessionRecords): their saved
+ * messages go with them, and their Undo entries, so no saved words are left under an id no page
+ * can open. A session that only changed id moves its messages first (moveSaved). Never throws.
+ */
+export async function dropSavedOf(sessionIds: readonly string[]): Promise<void> {
+  const ids = sessionIds.filter((sid) => typeof sid === 'string' && SID_RE.test(sid))
+  if (ids.length === 0) return
+  try {
+    const s0 = await readStore()
+    if (!ids.some((sid) => s0.sessions[sid]?.length || s0.removed?.[sid])) return
+    const n = await mutate<number>((s) => {
+      let count = 0
+      const changed: string[] = []
+      for (const sid of ids) {
+        const had = s.sessions[sid]?.length ?? 0
+        if (had || s.removed?.[sid]) changed.push(sid)
+        count += had
+        delete s.sessions[sid]
+        if (s.removed) delete s.removed[sid]
+      }
+      return { result: count, changed }
+    })
+    if (n) log.session.info('saved messages of deleted sessions removed', { sessionIds: ids, count: n })
+  } catch (err) {
+    log.session.warn('saved messages of deleted sessions were not removed', { sessionIds: ids, error: err instanceof Error ? err.message : String(err) })
+  }
 }
