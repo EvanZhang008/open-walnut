@@ -58,6 +58,11 @@
 #   WALNUT_HEAVY_SLOT_SCRIPT  machine-wide heavy-command admission script.
 #   WALNUT_UITEST_ISOLATED=1  confirms the loopback fixture, never a paired live server.
 #   WALNUT_UITEST_DD      derived data path. Default: /tmp/walnut-uitest-dd.
+#   WALNUT_UITEST_BUILD_ONLY=1  build for testing into WALNUT_UITEST_DD and stop: no test
+#                         run (CI's ios-build job, which builds once for every UI shard).
+#   WALNUT_UITEST_PREBUILT=1  run the build already in WALNUT_UITEST_DD, never building
+#                         (a CI shard, with the run's build unpacked there); this run's server
+#                         and token are written into its .xctestrun, whatever it was built with.
 #   WALNUT_UITEST_LEASE_HELD=1  the caller already holds the simulator alone (the fleet's
 #                         remote-run.sh: its own lock, or a queue lease), so no lane lock is
 #                         taken here.
@@ -91,6 +96,8 @@ if [ "$#" -gt 0 ]; then ONLY=("$@"); else ONLY=(-only-testing:WalnutUITests); fi
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '\n!! %s\n' "$*" >&2; exit 1; }
+[ "${WALNUT_UITEST_BUILD_ONLY:-}" = 1 ] && [ "${WALNUT_UITEST_PREBUILT:-}" = 1 ] \
+  && die "WALNUT_UITEST_BUILD_ONLY and WALNUT_UITEST_PREBUILT ask for opposite runs: set one"
 
 # The simulator (scripts/lib/sim-device.sh): WALNUT_UITEST_UDID, else WALNUT_SIM_UDID,
 # else a lease from WALNUT_SIM_QUEUE_SCRIPT on SIM_LANE, else a refusal. One queue name
@@ -209,6 +216,9 @@ fi
 
 # 1. Generate the .xctestrun WITH the runner env baked in. This is the step that
 #    has to carry TEST_RUNNER_*; a later `test` action cannot add them.
+if [ "${WALNUT_UITEST_PREBUILT:-}" = 1 ]; then
+say "build-for-testing skipped: WALNUT_UITEST_PREBUILT=1 runs the build already in $DD"
+else
 say "build-for-testing → $DD"
 # WALNUT_UITEST_ALLOW_SPRINGBOARD_LAUNCH=1 opts into the one test whose launch comes
 # from SpringBoard and therefore CANNOT be pinned to $SERVER — it runs against
@@ -232,6 +242,7 @@ run_heavy xcodebuild build-for-testing \
   "TEST_RUNNER_WALNUT_UITEST_SERVER=$SERVER" \
   "TEST_RUNNER_WALNUT_UITEST_TOKEN=$TOKEN" \
   || die "build-for-testing failed"
+fi
 
 # 2. An explicit -derivedDataPath is also what makes the NEXT line safe: several
 #    Walnut-* DerivedData trees exist on a machine that builds from more than one
@@ -239,6 +250,10 @@ run_heavy xcodebuild build-for-testing \
 XCTESTRUN=$(ls -t "$DD"/Build/Products/*.xctestrun 2>/dev/null | head -1)
 [ -n "$XCTESTRUN" ] || die "no .xctestrun under $DD/Build/Products"
 say "xctestrun $XCTESTRUN"
+if [ "${WALNUT_UITEST_BUILD_ONLY:-}" = 1 ]; then
+  say "built only (WALNUT_UITEST_BUILD_ONLY=1): no test run"
+  exit 0
+fi
 
 # 3. PROVE the variable landed rather than trusting that it did. This check is the
 #    whole reason the recipe can't rot back into "it skipped and nobody knew why".
@@ -251,6 +266,7 @@ if [ -n "$ALLOW_SPRINGBOARD" ] || [ -n "$ROW_ID" ] || [ -n "$ROW_QUERY" ] \
   || [ "${WALNUT_UITEST_REAL_SERVER:-}" = 1 ] \
   || [ "${WALNUT_UITEST_MAY_ERASE_APP_DATA:-}" = 1 ] \
   || [ -n "${WALNUT_UITEST_LETTER_VIDEO:-}" ] || [ -n "${WALNUT_UITEST_VIDEO_MARKS:-}" ] \
+  || [ "${WALNUT_UITEST_PREBUILT:-}" = 1 ] \
   || ! /usr/bin/plutil -p "$XCTESTRUN" | grep -q WALNUT_UITEST_SERVER; then
   say "injecting runner environment into the .xctestrun directly"
   # A python whose plistlib loads. A Homebrew python can be built against a newer

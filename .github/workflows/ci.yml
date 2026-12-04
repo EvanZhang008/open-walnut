@@ -1018,7 +1018,8 @@ jobs:
   # WalnutUITests runs through ios-native/tests/ui/run-ui-tests.sh, the only way its
   # pairing reaches the XCUITest runner (ios-native/README.md), at its offline
   # default: a dead loopback port, no server and nobody's data.
-  # The UI layer runs in shards, each its own runner with its own simulator and build: one
+  # The UI layer runs in shards, each its own runner and simulator, all on the one build ios-build
+  # made for the run (below; until 2026-12-04 each shard built for itself): one
   # leg reached 38 of its tests in its 50 minute step (run 42735468568; about 61 minutes of
   # tests, after 12 minutes of boot and build). ios-native/tests/ui/ci-shard.py deals every
   # UI class with tests that IOS_CI_SKIP_UI does not leave out to a shard, weighed by the
@@ -1035,6 +1036,10 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 55
     continue-on-error: ${{ matrix.layer == 'ui' }}
+    needs: ios-build
+    # Whatever ios-build concluded: the unit leg needs none of it, and a shard without the run's
+    # build (it failed, or ran on another Xcode) builds for itself, as every shard did before.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       max-parallel: ${{ github.event_name != 'pull_request' && 2 || 10 }}
@@ -1129,12 +1134,26 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/ios-unit.xcresult" \
             -only-testing:WalnutTests $IOS_CI_SKIP_UNIT
+      # The build ios-build made for this run on this Xcode (a runner image can move between the
+      # two jobs), from the run's cache.
+      - name: This runner's Xcode
+        if: matrix.layer == 'ui'
+        id: xcode
+        shell: bash
+        run: echo "version=$(xcodebuild -version | tr -cs 'A-Za-z0-9.' '-')" >> "$GITHUB_OUTPUT"
+      - name: This run's build of the app and its UI tests
+        if: matrix.layer == 'ui'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-ui-build.tar
+          key: ios-ui-build-${{ github.run_id }}-${{ steps.xcode.outputs.version }}
       # Its own limit, under the job's 55: a job that runs out of time is cancelled, and a
       # cancelled job runs no failure() step, so a hang would keep no evidence. A step that
-      # runs out fails, and the steps below still run (a shard builds for about 8 minutes,
-      # then runs about 20 of tests; this limit plus the evidence step's stays 5 minutes
-      # under the job's). The shard's classes are named, never the whole target: a shard
-      # with none fails here rather than run every class.
+      # runs out fails, and the steps below still run (a shard unpacks the run's build in
+      # seconds, then runs about 20 minutes of tests; one with no build of the run builds for
+      # itself first, and may run out as every shard could before; this limit plus the evidence step's
+      # stays 5 minutes under the job's). The shard's classes are named, never the whole
+      # target: a shard with none fails here rather than run every class.
       - name: UI tests (WalnutUITests, offline pairing)
         if: matrix.layer == 'ui'
         timeout-minutes: 45
@@ -1143,7 +1162,14 @@ jobs:
           only=$(python3 ios-native/tests/ui/ci-shard.py ${{ matrix.shard }} ${{ matrix.shards }} $IOS_CI_SKIP_UI) || exit 1
           echo "UI shard ${{ matrix.shard }} of ${{ matrix.shards }} runs:"
           echo "$only"
-          WALNUT_UITEST_UDID="$SIM_UDID" WALNUT_UITEST_DD="$RUNNER_TEMP/dd" \
+          prebuilt=
+          if [ -f "$RUNNER_TEMP/ios-ui-build.tar" ]; then
+            mkdir -p "$RUNNER_TEMP/dd/Build" && tar -C "$RUNNER_TEMP/dd/Build" -xf "$RUNNER_TEMP/ios-ui-build.tar"
+            prebuilt=1
+          else
+            echo "::warning title=iOS ui ${{ matrix.shard }}::no build of this run for this Xcode in the cache: this shard builds for itself"
+          fi
+          WALNUT_UITEST_UDID="$SIM_UDID" WALNUT_UITEST_DD="$RUNNER_TEMP/dd" WALNUT_UITEST_PREBUILT=$prebuilt \
             WALNUT_UITEST_RESULT_BUNDLE="$RUNNER_TEMP/ios-ui.xcresult" \
             bash ios-native/tests/ui/run-ui-tests.sh $only $IOS_CI_SKIP_UI
       # The result bundle stays on the runner, never an artifact: a public repo's artifacts
@@ -1179,6 +1205,77 @@ jobs:
           path: ${{ runner.temp }}/ios-ui-evidence
           if-no-files-found: ignore
           retention-days: 7
+
+  # The app and its UI tests, built once for every UI shard of the run. Until 2026-12-04 each
+  # shard built for itself: on CI run 47342050702 a build took 26 to 30 minutes (11 to 16 on the
+  # run before, the same image), left 15 of its shard's 45 minutes to the tests, and three shards
+  # ran out with tests still to run; nine shards built the same app nine times. The build goes to
+  # the run's cache, keyed by the run and its Xcode (never an artifact: a public repo's artifacts
+  # are anyone's to download); each shard on the same Xcode restores it, and a shard run again
+  # restores the same run's build. It turns no run red by itself: a shard without it builds for
+  # itself, and an app that does not build fails the unit leg and every shard.
+  # tests/scripts/ci-ios.test.ts holds the two sides together.
+  ios-build:
+    name: iOS app (build)
+    runs-on: macos-26
+    timeout-minutes: 55
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - name: This runner's Xcode
+        id: xcode
+        shell: bash
+        run: echo "version=$(xcodebuild -version | tr -cs 'A-Za-z0-9.' '-')" >> "$GITHUB_OUTPUT"
+      # A job run again whose build is kept already builds nothing.
+      - name: Is this run's build kept already
+        id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-ui-build.tar
+          key: ios-ui-build-${{ github.run_id }}-${{ steps.xcode.outputs.version }}
+          lookup-only: true
+      - name: XcodeGen
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+      # The iPhone a shard boots, picked as the shards pick it (the same lines as their
+      # "Boot an iPhone simulator", which tests/scripts/ci-ios.test.ts keeps equal), and not
+      # booted: a build needs none.
+      - name: The iPhone the shards boot
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          xcodebuild -version
+          # The newest iOS runtime's first available iPhone: a fixed name ("iPhone 16
+          # Pro") disappears when the image moves to a new Xcode.
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          rt = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in rt if ".SimRuntime.iOS-" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-", 1)[1].split("-")])
+          for k in reversed(ios):
+              for d in rt[k]:
+                  if d["name"].startswith("iPhone") and d.get("isAvailable", True):
+                      print(d["udid"]); sys.exit(0)
+          sys.exit("no available iPhone simulator")
+          ')
+          echo "simulator: $udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+      # The build-for-testing a shard ran itself (run-ui-tests.sh). Its own limit, so a slow
+      # build fails here with its time on record, never in a shard's test time.
+      - name: Build the app and its UI tests
+        if: steps.kept.outputs.cache-hit != 'true'
+        timeout-minutes: 45
+        shell: bash
+        run: |
+          WALNUT_UITEST_UDID="$SIM_UDID" WALNUT_UITEST_DD="$RUNNER_TEMP/dd" WALNUT_UITEST_BUILD_ONLY=1 \
+            bash ios-native/tests/ui/run-ui-tests.sh
+          tar -C "$RUNNER_TEMP/dd/Build" -cf "$RUNNER_TEMP/ios-ui-build.tar" Products
+          du -sh "$RUNNER_TEMP/ios-ui-build.tar"
+      - name: Keep the build for this run's UI shards
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ios-ui-build.tar
+          key: ios-ui-build-${{ github.run_id }}-${{ steps.xcode.outputs.version }}
 
   # ── The compiled file on every system it claims (binary-matrix.yml) ──────
   #
@@ -1266,7 +1363,7 @@ jobs:
   ask-ci-start:
     name: Ask CI start
     runs-on: ubuntu-24.04
-    needs: [build, node-side, test, test-heavy, test-e2e, onboarding, remote-host, rehearsal, field, live, old-node, archive-targets, browser, browser-baseline, ios, binary-matrix, ci-ok]
+    needs: [build, node-side, test, test-heavy, test-e2e, onboarding, remote-host, rehearsal, field, live, old-node, archive-targets, browser, browser-baseline, ios-build, ios, binary-matrix, ci-ok]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     continue-on-error: true
     timeout-minutes: 5

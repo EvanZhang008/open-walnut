@@ -43,8 +43,8 @@ const KEEPS_NODE: Record<string, Record<string, string>> = {
     'old-node': 'the npm launcher on the oldest Node npm installs it with (8 and 10), and npm for its real-npm test',
   },
 }
-/** Jobs that start no JavaScript runtime at all (ios: xcodebuild on a simulator). */
-const NO_RUNTIME: Record<string, string[]> = { 'ci.yml': ['ci-ok', 'ios', 'ask-ci-start'] }
+/** Jobs that start no JavaScript runtime at all (ios, ios-build: xcodebuild for a simulator). */
+const NO_RUNTIME: Record<string, string[]> = { 'ci.yml': ['ci-ok', 'ios', 'ios-build', 'ask-ci-start'] }
 /** Jobs that call another workflow, with no steps of their own (binary-matrix.yml is judged in its own right). */
 const CALLS: Record<string, string[]> = { 'ci.yml': ['binary-matrix'] }
 

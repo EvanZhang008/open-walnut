@@ -47,7 +47,8 @@ function testClasses(target: string): { name: string; file: string; body: string
 const SHARD_SCRIPT = path.join(ROOT, 'ios-native/tests/ui/ci-shard.py')
 // Minutes a UI shard's step spends building and installing before its first test: 8 on run
 // 42735468568, 9 to 15 on run 42831643140, whose third shard then ran out of its step.
-const UI_BUILD_MINUTES = 15
+/** The slowest build of the app and its UI tests CI measured (CI run 47342050702: 26 to 30 minutes). */
+const UI_BUILD_MINUTES = 30
 type ShardPlan = { shards: number; skipped: string[]; legs: { shard: number; seconds: number; classes: string[] }[] }
 
 /** The number of UI shards the ios matrix runs. */
@@ -152,7 +153,7 @@ describe('the iOS job in ci.yml', () => {
     expect(step.run).toContain('failed-tests.py "${{ matrix.layer }}"')
     const unit = job.steps.find((s) => s.if === "matrix.layer == 'unit'" && s.run?.includes('xcodebuild test'))!
     expect(unit.run).toContain('-resultBundlePath "$RUNNER_TEMP/ios-unit.xcresult"')
-    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'")!
+    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'" && !!s.run?.includes('run-ui-tests.sh'))!
     expect(ui.run).toContain('WALNUT_UITEST_RESULT_BUNDLE="$RUNNER_TEMP/ios-ui.xcresult"')
   })
 
@@ -160,10 +161,10 @@ describe('the iOS job in ci.yml', () => {
     // A job past its timeout-minutes is cancelled, and a cancelled job runs no failure() step.
     const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'" && s.run?.includes('run-ui-tests.sh'))!
     const stepLimit = ui['timeout-minutes']!
-    // The step builds first (up to 15 minutes on run 42831643140), then runs its shard's tests,
-    // which a slow runner may stretch by half. When a shard outgrows that, add a shard.
+    // The step runs the run's build (ios-build's), then its shard's tests, which a slow runner
+    // may stretch by half. When a shard outgrows that, add a shard.
     const longest = Math.max(...shardPlan(uiShards()).legs.map((l) => l.seconds)) / 60
-    expect(UI_BUILD_MINUTES + 1.5 * longest, `the longest UI shard (${longest.toFixed(1)} min of tests) no longer fits its step: add a UI shard to the ios matrix`).toBeLessThanOrEqual(stepLimit)
+    expect(1.5 * longest, `the longest UI shard (${longest.toFixed(1)} min of tests) no longer fits its step: add a UI shard to the ios matrix`).toBeLessThanOrEqual(stepLimit)
     // The evidence step has its own limit too (its screen is linear, seconds on a 2 MB text),
     // and both together stay 5 minutes under the job's, for the boot and the upload.
     const ev = job.steps.find((s) => s.id === 'evidence')!
@@ -180,7 +181,7 @@ describe('the iOS job in ci.yml', () => {
     expect(unit.run).toContain('-only-testing:WalnutTests')
     // Unsigned, the app has no entitlements and the keychain tests read -34018.
     expect(unit.run).not.toContain('CODE_SIGNING_ALLOWED=NO')
-    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'")!
+    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'" && !!s.run?.includes('run-ui-tests.sh'))!
     expect(ui.run).toContain('ios-native/tests/ui/run-ui-tests.sh')
     expect(fs.existsSync(path.join(ROOT, 'ios-native/tests/ui/run-ui-tests.sh'))).toBe(true)
   })
@@ -220,7 +221,7 @@ describe('the iOS job in ci.yml', () => {
       expect(probes !== skips.includes(name), `${name}: list it in PROBES_ITS_FIXTURE (it skips without its fixture) or in IOS_CI_SKIP_UI`).toBe(true)
     }
     for (const name of PROBES_ITS_FIXTURE) expect(fixture, `${name} no longer talks to a fixture`).toContain(name)
-    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'")!
+    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'" && !!s.run?.includes('run-ui-tests.sh'))!
     // Arguments replace the runner's default target, so the leg names its shard's classes,
     // and the skip list still applies to a method it names.
     expect(ui.run).toContain('only=$(python3 ios-native/tests/ui/ci-shard.py ${{ matrix.shard }} ${{ matrix.shards }} $IOS_CI_SKIP_UI) || exit 1')
@@ -368,6 +369,95 @@ describe('the iOS job in ci.yml', () => {
     expect([...new Set(found)]).toEqual(caught.map((m) => [...m.matchAll(/func (test\w+)/g)].pop()![1]))
     // Each one's line points at its assertion.
     for (const g of wallClockGates(body)) expect(body.split('\n')[g.line - 1]).toMatch(/XCTAssert|XCTFail|\bif\b|\bguard\b|assertFast\(/)
+  })
+})
+
+describe('the one build of the app and its UI tests a run makes', () => {
+  const build = doc.jobs['ios-build']!
+  const key = '${{ github.run_id }}-${{ steps.xcode.outputs.version }}'
+  const tar = '${{ runner.temp }}/ios-ui-build.tar'
+  const make = build.steps.find((s) => s.run?.includes('run-ui-tests.sh'))!
+  const script = fs.readFileSync(path.join(ROOT, 'ios-native/tests/ui/run-ui-tests.sh'), 'utf8')
+
+  it('is built once, before every leg, through run-ui-tests.sh, and kept in the run cache, never an artifact', () => {
+    expect(build['runs-on']).toBe(job['runs-on'])
+    expect([job.needs ?? []].flat()).toEqual(['ios-build'])
+    // It turns no run red by itself, and the iOS legs run whatever it concluded.
+    expect(build['continue-on-error']).toBe(true)
+    expect(job.if).toBe('${{ !cancelled() }}')
+    expect(make.run).toContain('WALNUT_UITEST_BUILD_ONLY=1')
+    expect(make.run).toContain('tar -C "$RUNNER_TEMP/dd/Build" -cf "$RUNNER_TEMP/ios-ui-build.tar" Products')
+    const save = build.steps.find((s) => s.uses?.startsWith('actions/cache/save@'))!
+    expect(save.with).toEqual({ path: tar, key: `ios-ui-build-${key}` })
+    // A job run again whose build is kept already builds nothing.
+    const kept = build.steps.find((s) => s.id === 'kept')!
+    expect(kept.uses).toMatch(/^actions\/cache\/restore@/)
+    expect(kept.with).toEqual({ path: tar, key: `ios-ui-build-${key}`, 'lookup-only': true })
+    for (const s of build.steps.filter((x) => x !== kept && x.id !== 'xcode' && !x.uses?.startsWith('actions/checkout@'))) {
+      expect(s.if, s.name).toBe("steps.kept.outputs.cache-hit != 'true'")
+    }
+    const text = JSON.stringify(build)
+    expect(text).not.toMatch(/upload-artifact|secrets\./)
+    expect(text).not.toMatch(/DEVELOPMENT_TEAM|APP_STORE|altool|notarytool|archive/)
+  })
+
+  it('has its own limit, which the slowest build CI measured fits, under the job\'s', () => {
+    const limit = make['timeout-minutes']!
+    expect(UI_BUILD_MINUTES).toBeLessThanOrEqual(limit)
+    expect(limit).toBeLessThanOrEqual(build['timeout-minutes']! - 5)
+  })
+
+  it('keys the build by the run and the Xcode that made it, read the same way on both sides', () => {
+    const made = build.steps.find((s) => s.id === 'xcode')!
+    const used = job.steps.find((s) => s.id === 'xcode')!
+    expect(made.run).toContain('xcodebuild -version')
+    expect(used.run).toBe(made.run)
+    expect(used.if).toBe("matrix.layer == 'ui'")
+    expect(build.steps.indexOf(made)).toBeLessThan(build.steps.findIndex((s) => s.id === 'kept'))
+    expect(job.steps.indexOf(used)).toBeLessThan(job.steps.findIndex((s) => s.uses?.startsWith('actions/cache/restore@')))
+  })
+
+  it('every UI shard runs that build, unpacked before its tests; one without it builds for itself and says so', () => {
+    const restore = job.steps.find((s) => s.uses?.startsWith('actions/cache/restore@'))!
+    expect(restore.if).toBe("matrix.layer == 'ui'")
+    expect(restore.with).toEqual({ path: tar, key: `ios-ui-build-${key}` })
+    const ui = job.steps.find((s) => s.if === "matrix.layer == 'ui'" && s.run?.includes('run-ui-tests.sh'))!
+    expect(job.steps.indexOf(restore)).toBeLessThan(job.steps.indexOf(ui))
+    const unpack = ui.run!.indexOf('tar -C "$RUNNER_TEMP/dd/Build" -xf "$RUNNER_TEMP/ios-ui-build.tar"')
+    expect(unpack).toBeGreaterThan(-1)
+    expect(unpack).toBeLessThan(ui.run!.indexOf('run-ui-tests.sh'))
+    // PREBUILT only when the run's build was there; else a warning and the shard's own build.
+    expect(ui.run).toMatch(/if \[ -f "\$RUNNER_TEMP\/ios-ui-build\.tar" \]; then\n[^\n]*tar -C [^\n]*\n\s*prebuilt=1\n\s*else\n\s*echo "::warning [^\n]*builds for itself"\n\s*fi/)
+    expect(ui.run).toContain('WALNUT_UITEST_PREBUILT=$prebuilt')
+    expect(ui.run).toContain('WALNUT_UITEST_DD="$RUNNER_TEMP/dd"')
+  })
+
+  it('run-ui-tests.sh builds only or runs a build it was given, never both, and a build only runs no test', () => {
+    expect(script).toMatch(/WALNUT_UITEST_BUILD_ONLY:-\}" = 1 \] && \[ "\$\{WALNUT_UITEST_PREBUILT:-\}" = 1 \][^\n]*\n\s*&& die /)
+    const skip = script.indexOf('if [ "${WALNUT_UITEST_PREBUILT:-}" = 1 ]; then')
+    const build = script.indexOf('xcodebuild build-for-testing')
+    expect(skip).toBeGreaterThan(-1)
+    expect(skip).toBeLessThan(build)
+    expect(script.slice(skip, build)).toContain('else')
+    const stop = script.indexOf('if [ "${WALNUT_UITEST_BUILD_ONLY:-}" = 1 ]; then')
+    expect(stop).toBeGreaterThan(build)
+    expect(stop).toBeLessThan(script.indexOf('xcodebuild test-without-building'))
+    expect(script.slice(stop, stop + 200)).toContain('exit 0')
+    // A build made elsewhere gets this run's server and token written in, whatever it was built with.
+    const inject = script.indexOf('injecting runner environment into the .xctestrun directly')
+    expect(script.slice(script.lastIndexOf('\nif ', inject), inject)).toContain('|| [ "${WALNUT_UITEST_PREBUILT:-}" = 1 ]')
+  })
+
+  it('builds for the iPhone the shards boot, picked by the same lines', () => {
+    const picker = (run: string | undefined) => run?.match(/udid=\$\(xcrun simctl list devices available -j \| python3 -c '\n([\s\S]*?)\n\s*'\)/)?.[1]
+    const boot = job.steps.find((s) => s.name === 'Boot an iPhone simulator')!
+    const pick = build.steps.find((s) => s.name === 'The iPhone the shards boot')!
+    expect(picker(boot.run)).toBeTruthy()
+    expect(picker(pick.run)).toBe(picker(boot.run))
+    expect(pick.run).toContain('echo "SIM_UDID=$udid" >> "$GITHUB_ENV"')
+    expect(pick.run).not.toContain('simctl boot')
+    expect(make.run).toContain('WALNUT_UITEST_UDID="$SIM_UDID"')
+    expect(build.steps.indexOf(pick)).toBeLessThan(build.steps.indexOf(make))
   })
 })
 
