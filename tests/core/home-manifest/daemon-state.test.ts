@@ -11,9 +11,10 @@
  *   - the check of a handed-over home (home-kept.ts) holds leader data and machine data to the
  *     byte and skips, and lists, the rebuildable and daemon state changes.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { quotedStrings } from '../../helpers/source-literals.js'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { classifyHomePath, homeEntries, homePathClass, isUnnamedHomePath } from '../../../src/core/home-manifest/index.js'
@@ -150,6 +151,29 @@ describe('a handed-over home kept as it was (home-kept.ts)', () => {
     fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true })
     fs.writeFileSync(path.join(home, rel), text)
   }
+
+  it('a folder or file that vanishes while the snapshot walks (a lock folder of a live server) is left out, not a failure', async () => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-kept-'))
+    write('tasks/x.json', '{}')
+    fs.mkdirSync(path.join(home, 'cron-jobs.json.lock'))
+    write('notes/gone.md', 'x')
+    // The walk listed both, then they were gone: a lock taken and released, a file removed.
+    const real = fsp.readdir.bind(fsp)
+    const spy = vi.spyOn(fsp, 'readdir').mockImplementation(((dir: string, ...rest: unknown[]) => {
+      if (String(dir).endsWith('cron-jobs.json.lock')) return Promise.reject(Object.assign(new Error(`ENOENT: no such file or directory, scandir '${dir}'`), { code: 'ENOENT' }))
+      return (real as (...a: unknown[]) => Promise<unknown>)(dir, ...rest)
+    }) as unknown as typeof fsp.readdir)
+    const realRead = fs.createReadStream
+    const stream = vi.spyOn(fs, 'createReadStream').mockImplementation(((f: string, ...rest: unknown[]) => (
+      String(f).endsWith('gone.md') ? realRead(path.join(home, 'no-such-file-here')) : (realRead as (...a: unknown[]) => fs.ReadStream)(f, ...rest)
+    )) as unknown as typeof fs.createReadStream)
+    try {
+      const snap = await snapshotHome(home)
+      expect(snap.has('tasks/x.json')).toBe(true)
+      expect(snap.has('notes/gone.md')).toBe(false)
+      expect(snap.has('cron-jobs.json.lock/')).toBe(false)
+    } finally { spy.mockRestore(); stream.mockRestore() }
+  })
 
   it('holds leader data and machine data to the byte, skips rebuildable and daemon state, and lists what it skipped', async () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-kept-'))

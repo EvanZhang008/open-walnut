@@ -49,17 +49,27 @@ function placed(rel: string): Pick<KeptPath, 'cls' | 'daemonState'> {
   return { cls: entry?.class ?? UNKNOWN_HOME_PATH_CLASS, daemonState: entry?.daemonState === true }
 }
 
+/** A file or folder that is gone by the time the walk looks at it: a live server's lock folder, a temp file. */
+const vanished = (err: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException)?.code ?? '')
+
 export async function snapshotHome(home: string): Promise<HomeSnapshot> {
   const out: HomeSnapshot = new Map()
   const walk = async (rel: string): Promise<void> => {
+    // An entry that vanished between its listing and its read is not in the snapshot (it was not there to keep).
     const entries = await fsp.readdir(rel ? path.join(home, rel) : home, { withFileTypes: true })
     for (const e of entries) {
       const p = rel ? `${rel}/${e.name}` : e.name
       const where = placed(p)
-      if (e.isDirectory()) { out.set(`${p}/`, { ...where, sum: 'dir' }); await walk(p) }
-      else if (e.isSymbolicLink()) out.set(p, { ...where, sum: `link ${await fsp.readlink(path.join(home, p))}` })
-      else if (e.isFile()) out.set(p, { ...where, sum: await sumOf(path.join(home, p)) })
-      else out.set(p, { ...where, sum: 'other' })
+      try {
+        if (e.isDirectory()) { out.set(`${p}/`, { ...where, sum: 'dir' }); await walk(p) }
+        else if (e.isSymbolicLink()) out.set(p, { ...where, sum: `link ${await fsp.readlink(path.join(home, p))}` })
+        else if (e.isFile()) out.set(p, { ...where, sum: await sumOf(path.join(home, p)) })
+        else out.set(p, { ...where, sum: 'other' })
+      } catch (err) {
+        if (!vanished(err)) throw err
+        out.delete(p)
+        out.delete(`${p}/`)
+      }
     }
   }
   await walk('')
