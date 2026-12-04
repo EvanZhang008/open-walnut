@@ -6,7 +6,9 @@
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 
 const SRC = fs.readFileSync(path.resolve(__dirname, '../../scripts/lib/deploy-queue.sh'), 'utf8')
 function defaultOf(name: string, env: string): number {
@@ -25,5 +27,25 @@ describe('deploy queue gaps', () => {
     expect(busy).toBeGreaterThan(gap)
     expect(mem).toBeGreaterThan(gap)
     expect(mem).toBeLessThanOrEqual(busy)
+  })
+
+  it('the gap counts from the last planned server start too: an app update restarts with no deploy', () => {
+    // 2026-12-04 06:27Z a deploy restarted production, 06:33Z the Mac app's update restarted it again
+    // (no deploy), and the next deploy went at 06:48Z, 15.1 minutes after it: last-restart knew only deploys.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dq-planned-'))
+    try {
+      fs.mkdirSync(path.join(home, 'local'))
+      const read = () => spawnSync('bash', ['-c', `source "${path.resolve(__dirname, '../../scripts/lib/deploy-queue.sh')}"; dq_last_planned_start`],
+        { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, WALNUT_DEPLOY_DATA_DIR_TEST: home } }).stdout.trim()
+      expect(read()).toBe('0')
+      fs.writeFileSync(path.join(home, 'local', 'last-planned-stop.json'), JSON.stringify({ reason: 'app-update', pid: 0, takenAt: 1796366023412 }))
+      expect(read()).toBe('1796366023')
+      fs.writeFileSync(path.join(home, 'local', 'last-planned-stop.json'), '{"reason":"deploy","takenAt":"soon"}')
+      expect(read()).toBe('0')
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true })
+    }
+    // The runner's gap reads it beside last-restart, and never a time still to come.
+    expect(SRC).toMatch(/last="\$\(dq_num "\$q\/last-restart"\)"\n\s+at="\$\(dq_last_planned_start\)"; \(\( at > last && at <= \$\(date \+%s\) \)\) && last=\$at/)
   })
 })

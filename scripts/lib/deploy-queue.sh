@@ -409,6 +409,18 @@ dq_change_kind() {
 }
 
 dq_num() { local v; v="$(cat "$1" 2>/dev/null || true)"; [[ "$v" =~ ^[0-9]+$ ]] && printf '%s' "$v" || printf '0'; }
+# When the last server took a planned stop (a deploy's, or the Mac app's update, which restarts it
+# with no deploy: desktop/apply-update.sh), in epoch seconds, from the record that server wrote
+# (src/core/planned-restart.ts lastPlannedStopFile: {"takenAt": <ms>}); 0 when there is none. The
+# gap counts from it too (2026-12-04: an app update restarted production 5.7 minutes after a deploy,
+# and the next deploy went 15.1 minutes after the update: last-restart knew only deploys).
+dq_last_planned_start() {
+  local ms
+  # A queue of a test's own (WALNUT_DEPLOY_QUEUE_DIR) reads no production record unless it names one.
+  if [[ -n "${WALNUT_DEPLOY_QUEUE_DIR:-}" && -z "${WALNUT_DEPLOY_DATA_DIR_TEST:-}" ]]; then printf '0'; return 0; fi
+  ms="$(sed -n 's/.*"takenAt":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$(dq_data_dir)/local/last-planned-stop.json" 2>/dev/null | head -1)"
+  [[ "$ms" =~ ^[0-9]{10,16}$ ]] && printf '%s' "$(( ms / 1000 ))" || printf '0'
+}
 dq_clock() { date -r "$1" '+%H:%M:%S' 2>/dev/null || date -d "@$1" '+%H:%M:%S' 2>/dev/null || printf '%s' "$1"; }
 
 # The runner holding the lock, alive and still this script (a reused pid is not), or nothing.
@@ -537,6 +549,7 @@ dq_runner() {
     fi
     # The gap since the last restart, and since the last attempt (dev-prod.sh's cooldown).
     last="$(dq_num "$q/last-restart")"
+    at="$(dq_last_planned_start)"; (( at > last && at <= $(date +%s) )) && last=$at
     at="$(dq_num "$(dq_devprod_tmp)/open-walnut-dev-prod.last-success")"; (( at > last )) && last=$at
     [[ "$built" =~ ^[0-9]+$ ]] && (( built > last )) && last=$built
     at="$(dq_num "$(dq_devprod_tmp)/open-walnut-dev-prod.last-attempt")"
