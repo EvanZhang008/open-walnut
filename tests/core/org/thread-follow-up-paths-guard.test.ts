@@ -12,6 +12,10 @@
  * mention of a carrier's name is counted as well, so a destructured alias (`{ sendViaHost: s }`) or a
  * call through a value fails until it is listed; a replica's `port.send` is counted and classified.
  *
+ * Since 2026-12-04 (fuanswer) every arrival of a Follow up at the leader also asks whether his words
+ * answer the decision their thread holds, through one function (core/org/follow-up-answer.ts): the
+ * arrivals are enumerated below (section 4), each must call it, and nothing else calls the answers.
+ *
  * One shape no text check can see: a command named by a computed string (`'follower' + '.send'`).
  * It cannot file his words: the daemon keeps words only when the follower's entry hands it
  * `person: true` (its one deliverHuman call, pinned below), so a carrier this guard misses delivers
@@ -87,7 +91,7 @@ type How = { n: number } & (
 const CALLS: Record<string, How> = {
   'src/web/routes/session-send-v1.ts': { n: 1, carries: 'body', mustContain: /followUpThreadOf\(req\.body\?\.threadId\)/ },
   'src/web/routes/session-chat.ts': { n: 1, carries: 'ws', mustContain: /followUpThreadOf\(data\.threadId\)/ },
-  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framedThread\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,400}threadKey: messageId/ },
+  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,400}threadKey: messageId/ },
   'src/core/org/thread-follow.ts': { n: 1, carries: 'moved', mustContain: /prepareHintedSend\([^)]*threadId: input\.threadId/ },
   'src/core/org/thread-reply.ts': { n: 1, carries: 'owner', mustContain: /prepareHintedSend\([^)]*threadId: first\.thread\.id/ },
   'src/core/hints/hint-send.ts': { n: 1, carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up' },
@@ -196,6 +200,33 @@ function checkSkips(table: Record<string, Skip>, found: Record<string, number>, 
     if ('daemon' in how && how.passes) expect(read(file), `${file} (${what}) hands the daemon the thread`).toMatch(how.passes)
     if ('person' in how) expect(read(file), `${file} (${what}) says whether the person sent it`).toMatch(how.person)
   }
+}
+
+// ── 4. Every arrival judges the decision its thread holds, through one function ──
+
+/**
+ * Every call of answerFollowUp (core/org/follow-up-answer.ts), counted per file: each is one arrival of
+ * a person's Follow up at the leader, and `must` pins how it calls it (the person's fact, and on the
+ * settling paths the message the words already are, with no second delivery and no follow-up filed).
+ */
+const ARRIVALS: Record<string, { n: number; must: RegExp }> = {
+  // The leader's route: the answer is the delivery (through the letter or the Board).
+  'src/web/routes/session-send-v1.ts': { n: 1, must: /answerFollowUp\(\{[^}]*person: routeIsPerson\(req\)/ },
+  'src/web/routes/session-chat.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,/ },
+  // The companion's relay: settled once the row is stored, then not filed as a follow-up.
+  'src/providers/daemon-connection.ts': { n: 1, must: /answerFollowUp\(\{[^\n]*\n[^\n]*person: framed\.person === true[^\n]*inSession: \{ sessionId: msg\.sessionId, messageId: msg\.id \}[\s\S]{0,120}commit\(undefined, answer \? \{ filed: false \} : undefined\)/ },
+  // Both drains (the companion's and a host's journal): after the fact, then not filed.
+  'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,200}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at \}[\s\S]{0,40}\}\);\n\s*if \(answer\) return 'answered';/ },
+}
+/** The prepareHintedSend paths (section 1) that are arrivals: the rest are reached after one judged it, or carry no Follow up. */
+const ARRIVING_CARRIES = new Set(['body', 'ws', 'frame'])
+/** Every caller of the drain's door (org/delivered-send-filing.ts fileDeliveredSend): each reaches answerFollowUp through it. */
+const DRAIN_DOORS = { 'src/core/offline-merge/apply-session-send-direct.ts': 1, 'src/core/offline-handover.ts': 1 }
+/** Every prepareThreadCapture call: a person's words filed in Threads, each after its arrival's judgment. */
+const CAPTURES: Record<string, string> = {
+  'src/core/hints/hint-send.ts': 'reached through prepareHintedSend, whose arrivals are listed above',
+  'src/core/org/delivered-send-filing.ts': 'the drain\'s door, which judges first',
+  'src/web/routes/session-chat.ts': 'an engine switch\'s request, judged earlier in the same send',
 }
 
 describe('a thread Follow up keeps its thread on every way to the session', () => {
@@ -323,6 +354,32 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     for (const [name, files] of Object.entries(MENTIONS)) {
       expect(callCounts(new RegExp(`\\b${name}\\b`)), `every mention of ${name} (a destructured alias is one): classify it, then list it`).toEqual(files)
     }
+  })
+
+  it('every arrival of a Follow up at the leader asks whether his words answer the decision their thread holds, through one function', () => {
+    const { ['src/core/org/follow-up-answer.ts']: _def, ...found } = callCounts(/(?<!function )\banswerFollowUp\(/)
+    expect(found, 'a new caller of answerFollowUp is an arrival: list it with how it calls it').toEqual(countsOf(ARRIVALS))
+    for (const [file, a] of Object.entries(ARRIVALS)) expect(code(read(file)), file).toMatch(a.must)
+    // Every prepareHintedSend path a Follow up arrives by is one of them.
+    const arriving = Object.entries(CALLS).filter(([, how]) => ARRIVING_CARRIES.has(how.carries)).map(([f]) => f)
+    expect(arriving.filter((f) => !(f in ARRIVALS)), 'a path that carries a Follow up\'s thread must call answerFollowUp').toEqual([])
+    // The drains reach it through their one door, and every person's words filed in Threads come after a judgment.
+    const { ['src/core/org/delivered-send-filing.ts']: _door, ...doors } = callCounts(/(?<!function )\bfileDeliveredSend\(/)
+    expect(doors, 'a new caller of fileDeliveredSend: is it a drain (it answers through the door)?').toEqual(DRAIN_DOORS)
+    expect(Object.keys(callCounts(/(?<!function )\bprepareThreadCapture\(/)).sort(), 'a new filing of his words: does an arrival judge it first?').toEqual(Object.keys(CAPTURES).sort())
+    // The relay settles only after its row is stored (a refused enqueue answers nothing).
+    const conn = code(read('src/providers/daemon-connection.ts'))
+    const relay = conn.slice(conn.indexOf('private async enqueueRelayedMessage('))
+    expect(relay.indexOf('await sendMessageToSession(sessionId, message,')).toBeGreaterThan(0)
+    expect(relay.indexOf('answerFollowUp(')).toBeGreaterThan(relay.indexOf('await sendMessageToSession(sessionId, message,'))
+    // The answers themselves are called from that function only (no route keeps a copy of the judgment).
+    for (const name of ['answerLetterOnThread', 'answerChoiceOnThread', 'cardAnswerLetter']) {
+      expect(callCounts(new RegExp(`(?<!function )\\b${name}\\(`)), `${name} is called only by answerFollowUp`).toEqual({ 'src/core/org/follow-up-answer.ts': 1 })
+    }
+    // The relay's person: every frame carries the mark, and the daemon relays it.
+    for (const f of messageFrames()) expect(f.literal, `${f.file}: the session.message frame names person`).toMatch(/\bperson\b/)
+    const relays = read('src/providers/daemon-bridge-relays.ts')
+    expect(relays.slice(relays.indexOf('function cmdMessageRelay('), relays.indexOf('function cmdMessageResult('))).toMatch(/const request = \{[\s\S]*?cmd\.person === true \? \{ person: true \}[\s\S]*?\}/)
   })
 
   it('the phone announces the thread before it sends, under the same message id (older daemons drop the frame\'s field)', () => {
