@@ -507,6 +507,10 @@ const sessionErrorCards = createSessionErrorCards({
     const { getSessionByClaudeId } = await import('../core/session-tracker.js')
     return (await getSessionByClaudeId(sid))?.taskId ?? null
   },
+  taskDone: async (taskId) => {
+    const task = await getTask(taskId).catch(() => null)
+    return !task || task.phase === 'COMPLETE'
+  },
   publishRecovery: (keys) => publishRecovery(keys),
 })
 
@@ -557,6 +561,15 @@ function recoverSessionErrors(sessionId: string | undefined, taskId: string | un
 }
 
 /**
+ * A session or task card that already exists (the log bridge raised it, or the store held it at
+ * boot) is failing: tracked, tied to its task, and retired at once when it no longer stands (its
+ * task finished before it was tracked), since nothing would retire it later.
+ */
+function markRaisedSessionCard(key: string): void {
+  void sessionErrorCards.markFailing(key).then((m) => { if (!m.stands) void publishRecovery([key]) })
+}
+
+/**
  * Publish a session-scoped error AND mark it failing, tied to its task, so the next clean result
  * or the task moving on retires it. The task is read from the session's record when the producer
  * left it out (a parked delivery's error carries only its session), so the card names its task and
@@ -572,7 +585,15 @@ async function publishSessionErrorNotification(input: {
   const key = input.sessionId
     ? sessionErrorCards.keyOf(input.sessionId)
     : input.taskId ? `task:${input.taskId}` : undefined
-  const taskId = key ? await sessionErrorCards.markFailing(key, input.taskId) : input.taskId
+  let taskId = input.taskId
+  if (key) {
+    const marked = await sessionErrorCards.markFailing(key, input.taskId)
+    taskId = marked.taskId
+    if (!marked.stands) {
+      log.web.info('session error card not raised: retired before it was published', { key, taskId: taskId ?? null, title: input.title })
+      return false
+    }
+  }
   return publishErrorNotification({ ...input, ...(taskId ? { taskId } : {}), ...(key ? { recoveryKey: key } : {}) })
 }
 
@@ -1839,7 +1860,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // session's next clean result like a hand-published Session Error does:
       // recoverSessionErrors only publishes for a key this tracker saw fail.
       onConditionRaised: (key) => {
-        if (key.startsWith('session:') || key.startsWith('task:')) void sessionErrorCards.markFailing(key)
+        if (key.startsWith('session:') || key.startsWith('task:')) markRaisedSessionCard(key)
         else if (key === 'git' || key === REPO_SIZE_RECOVERY_KEY) gitRecoveryTracker.observe(key, true)
         else if (key === LOCAL_DAEMON_RECOVERY_KEY) localDaemonTracker.observe(key, true)
       },
@@ -5448,7 +5469,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         if (seeded.length > 0) {
           seedFailingRoutes(seeded)
           for (const key of seeded) {
-            if (key.startsWith('session:') || key.startsWith('task:')) void sessionErrorCards.markFailing(key)
+            if (key.startsWith('session:') || key.startsWith('task:')) markRaisedSessionCard(key)
             else if (key === 'git' || key === REPO_SIZE_RECOVERY_KEY) gitRecoveryTracker.observe(key, true)
             else if (key === LOCAL_DAEMON_RECOVERY_KEY) localDaemonTracker.observe(key, true)
           }

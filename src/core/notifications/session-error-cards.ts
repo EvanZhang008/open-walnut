@@ -21,6 +21,8 @@ import { createRecoveryTransitionTracker } from './recovery-transition.js';
 export interface SessionErrorCardsDeps {
   /** The task a session belongs to, from its record (null: unknown or none). */
   taskOfSession: (sessionId: string) => Promise<string | null | undefined>;
+  /** Whether a task is finished (COMPLETE or gone): nothing of it waits on a card any more. */
+  taskDone: (taskId: string) => Promise<boolean>;
   /** Retire the cards of these condition keys (the server's publishRecovery). */
   publishRecovery: (keys: string[]) => unknown;
 }
@@ -30,9 +32,12 @@ export interface SessionErrorCards {
   keyOf: (sessionId: string) => string;
   /**
    * A card for `key` was raised: mark it failing and, for a session card, tie it to its task
-   * (`taskId` when the producer knows it, else the session record's). Resolves to that task.
+   * (`taskId` when the producer knows it, else the session record's). Resolves to that task and
+   * whether the card still stands: not when a clean result retired it during the lookup, nor when
+   * its task already finished (its completion's retire ran before this card existed). A card that
+   * no longer stands is not published.
    */
-  markFailing: (key: string, taskId?: string | null) => Promise<string | undefined>;
+  markFailing: (key: string, taskId?: string | null) => Promise<{ taskId?: string; stands: boolean }>;
   /** Tie a session's card to its task (the boot seeding from the store). */
   link: (taskId: string, sessionId: string) => void;
   /**
@@ -66,13 +71,18 @@ export function createSessionErrorCards(deps: SessionErrorCardsDeps): SessionErr
 
     async markFailing(key, taskId) {
       tracker.observe(key, true);
-      if (!key.startsWith(SESSION_PREFIX)) return taskId ?? undefined;
-      const sessionId = key.slice(SESSION_PREFIX.length);
-      if (!sessionId) return taskId ?? undefined;
-      const tid = taskId || (await deps.taskOfSession(sessionId).catch(() => null)) || undefined;
-      // Only while it still fails: a clean result that landed during the lookup already retired it.
-      if (tid && tracker.isFailing(key)) link(tid, sessionId);
-      return tid;
+      const sessionId = key.startsWith(SESSION_PREFIX) ? key.slice(SESSION_PREFIX.length) : '';
+      const tid = taskId || (sessionId ? (await deps.taskOfSession(sessionId).catch(() => null)) : null) || undefined;
+      // A clean result that landed during the lookup already retired it.
+      if (!tracker.isFailing(key)) return { taskId: tid, stands: false };
+      // Its task finished before the card existed: the completion's retire already ran, so a card
+      // raised now would wait on nothing for good.
+      if (tid && await deps.taskDone(tid).catch(() => false)) {
+        tracker.forget(key);
+        return { taskId: tid, stands: false };
+      }
+      if (tid && sessionId && tracker.isFailing(key)) link(tid, sessionId);
+      return { taskId: tid, stands: tracker.isFailing(key) };
     },
 
     recover(sessionId, taskId, opts = {}) {
