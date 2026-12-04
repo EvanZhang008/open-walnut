@@ -89,6 +89,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/session-message-queue.ts': 2,          // the queue's own enqueue inside sendMessageToSession, and enqueueUntilStored's retry of it
   'src/core/sessions/adopt-notice.ts': 1,
   'src/core/sessions/title-topic-notice.ts': 1,       // a task whose title gained a topic is told, as Walnut's notice
+  'src/core/org/follow-up-answer.ts': 1,             // a session told its decision was settled by words it already has, as Walnut's quiet note
   'src/core/org/reflection/pipeline.ts': 1,          // a node's reflection corrects a session it manages, as Walnut's note
   'src/core/org/thread-audit-tell.ts': 1,            // the thread check tells a node what it found on its threads, as Walnut's note
   'src/core/org/card-owed.ts': 1,                    // the card check tells a card's writer what its card leaves out, as Walnut's note
