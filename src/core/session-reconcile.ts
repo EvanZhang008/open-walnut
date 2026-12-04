@@ -264,275 +264,311 @@ export function foldSessionTail(
     syntheticAnchor?: boolean
   },
 ): SessionTailFold {
-  const fold: SessionTailFold = {
-    foundTurnAnchor: false,
-    lastResult: null,
-    trailingIdle: false,
-    bgTasks: {},
-    gatingBgCount: 0,
-    detachedBgCount: 0,
-    teamActive: false,
-    turnEnded: false,
-    ...(opts?.syntheticAnchor ? { anchorSynthetic: true, sawTurnActivity: false } : {}),
-  }
-
+  const s = newTailFoldState(baseOffset, opts?.syntheticAnchor === true)
   const lines = content.split('\n')
-  // Level universe for the #870 reconciliation: ids ever listed by a
-  // background_tasks_changed snapshot inside this window. Only those may be
-  // absent-marked by a later snapshot (a live sync subagent is legitimately
-  // absent from every level payload).
-  const seenInLevel = new Set<string>()
-  // A synthetic anchor sits at the end of an already consumed turn: the main turn's result is already outside the window.
-  let sawNormalResult = opts?.syntheticAnchor === true
-  let followupResult = false
-  let failedLocalCommand = false
-  let localCommandErrorText = ''
-  let commandFold = initialFoldState(0)
-  if (opts?.syntheticAnchor) { commandFold.sawAnchor = true; commandFold.turnActive = true; commandFold.sawNormalResult = true }
   // Pass 1: locate the turn anchor — the LAST real user line in the window.
   // Skipped in syntheticAnchor mode: the window start IS the anchor.
-  let anchorIdx = -1
-  if (!opts?.syntheticAnchor) {
+  if (!s.synthetic) {
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i]
       if (!line || !line.includes('"type":"user"')) continue
       try {
-        if (isRealUserLine(JSON.parse(line) as Record<string, unknown>)) { anchorIdx = i; break }
+        if (isRealUserLine(JSON.parse(line) as Record<string, unknown>)) { s.anchorIdx = i; break }
       } catch { /* torn/partial line */ }
     }
-    if (anchorIdx === -1) return fold
+    if (s.anchorIdx === -1) return s.fold
   }
-  fold.foundTurnAnchor = true
-
-  let lineEndOffset = baseOffset
-
-  // Keep detached work that spans turns inside the window first; the turn-end verdict still looks only past the last anchor.
+  s.fold.foundTurnAnchor = true
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (i === lines.length - 1 && line === '') continue
-    if (lineEndOffset !== undefined) lineEndOffset += Buffer.byteLength(line, 'utf8') + 1
-    if (!line.trim()) continue
-    commandFold = foldLine(commandFold, line, lineEndOffset ?? i + 1)
-    failedLocalCommand = commandFold.failedLocalCommand === true
-    if (i <= anchorIdx && !/"type"\s*:\s*"(?:user|system|result)"/.test(line)
-      && !line.includes('local_command_outcome')) continue
-    let parsed: Record<string, unknown>
-    try { parsed = JSON.parse(line) as Record<string, unknown> } catch {
-      // Synthetic mode: an unparseable non-empty line is a torn/mid-write line —
-      // the stream is being actively written, i.e. a turn is likely alive.
-      // Counting it as activity withholds the no-result verdict (safe direction).
-      if (opts?.syntheticAnchor) fold.sawTurnActivity = true
-      continue
-    }
-    const type = parsed.type as string | undefined
+    if (i === lines.length - 1 && lines[i] === '') continue
+    foldTailLine(s, lines[i], i)
+  }
+  return finishTailFold(s)
+}
 
-    // Synthetic-anchor activity tracking: the no-result verdict below requires
-    // that NOTHING but post-turn bookkeeping was written after the watermark.
-    // Everything else — a new user line (incl. tool_result echoes), assistant
-    // output, stream deltas, init, state running, control_request, unknown
-    // types — means a turn began (or is streaming) after the watermark. This
-    // deliberately includes lines with no turn-STARTING semantics: a legacy
-    // marker-less FIFO send leaves no user line, so the first visible trace of
-    // its turn may be an assistant/stream_event line.
-    if (opts?.syntheticAnchor && !fold.sawTurnActivity && !isPostTurnBookkeeping(parsed, type)) {
-      fold.sawTurnActivity = true
-    }
+/**
+ * The fold's running state (foldSessionTail), kept in one object so a fold can go a slice of lines
+ * at a time (foldAfterWatermark yields to the event loop between slices) and give the same answer.
+ */
+interface TailFoldState {
+  fold: SessionTailFold
+  synthetic: boolean
+  baseOffset: number | undefined
+  /** The anchor line's index; -1 in synthetic mode (every line is past it). */
+  anchorIdx: number
+  // Level universe for the #870 reconciliation: ids ever listed by a
+  // background_tasks_changed snapshot inside this window. Only those may be
+  // absent-marked by a later snapshot (a live sync subagent is legitimately
+  // absent from every level payload).
+  seenInLevel: Set<string>
+  sawNormalResult: boolean
+  followupResult: boolean
+  failedLocalCommand: boolean
+  localCommandErrorText: string
+  commandFold: ReturnType<typeof initialFoldState>
+  lineEndOffset: number | undefined
+}
 
-    if (type === 'user' && isRealUserLine(parsed)) {
-      fold.lastResult = null
-      sawNormalResult = false
-      followupResult = false
-      fold.trailingIdle = false
-      fold.cliState = undefined
-      fold.teamActive = false
-      for (const [id, task] of Object.entries(fold.bgTasks)) {
-        if (task.isBackgrounded && !BG_TERMINAL.has(task.status) && !task.endedPerLevel) continue
-        delete fold.bgTasks[id]
-        seenInLevel.delete(id)
-      }
-      continue
-    }
-    if (i <= anchorIdx && type === 'assistant' && !parsed.parent_tool_use_id
-      && (parsed.local_command_outcome as { kind?: string } | undefined)?.kind === 'failed') {
-      failedLocalCommand = true
-      const content = (parsed.message as { content?: Array<{ type?: string; text?: string }> } | undefined)?.content
-      localCommandErrorText = Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text ?? '').join('\n') : ''
-    }
-    if (i <= anchorIdx && type !== 'system') continue
-    if (i <= anchorIdx && !['task_started', 'task_progress', 'task_updated', 'task_notification', 'background_tasks_changed'].includes(String(parsed.subtype))) continue
+function newTailFoldState(baseOffset: number | undefined, synthetic: boolean): TailFoldState {
+  const commandFold = initialFoldState(0)
+  if (synthetic) { commandFold.sawAnchor = true; commandFold.turnActive = true; commandFold.sawNormalResult = true }
+  return {
+    fold: {
+      foundTurnAnchor: false,
+      lastResult: null,
+      trailingIdle: false,
+      bgTasks: {},
+      gatingBgCount: 0,
+      detachedBgCount: 0,
+      teamActive: false,
+      turnEnded: false,
+      ...(synthetic ? { anchorSynthetic: true, sawTurnActivity: false } : {}),
+    },
+    synthetic,
+    baseOffset,
+    anchorIdx: -1,
+    seenInLevel: new Set<string>(),
+    // A synthetic anchor sits at the end of an already consumed turn: the main turn's result is already outside the window.
+    sawNormalResult: synthetic,
+    followupResult: false,
+    failedLocalCommand: false,
+    localCommandErrorText: '',
+    commandFold,
+    lineEndOffset: baseOffset,
+  }
+}
 
-    // ScheduleWakeup confirmation (tool_result user line): latest wins. Keep
-    // in parity with daemon-fold's wakeupAt extraction.
-    if (type === 'user') {
-      const tur = parsed.tool_use_result as { scheduledFor?: unknown } | undefined
-      if (tur && typeof tur.scheduledFor === 'number' && tur.scheduledFor > 0) {
-        fold.wakeupAt = tur.scheduledFor
-      }
-    }
+/** One line of the window (its index `i`), in order. Keeps detached work that spans turns inside the window first; the turn-end verdict still looks only past the last anchor. */
+function foldTailLine(s: TailFoldState, line: string, i: number): void {
+  const fold = s.fold
+  const seenInLevel = s.seenInLevel
+  const anchorIdx = s.anchorIdx
+  if (s.lineEndOffset !== undefined) s.lineEndOffset += Buffer.byteLength(line, 'utf8') + 1
+  if (!line.trim()) return
+  s.commandFold = foldLine(s.commandFold, line, s.lineEndOffset ?? i + 1)
+  s.failedLocalCommand = s.commandFold.failedLocalCommand === true
+  if (i <= anchorIdx && !/"type"\s*:\s*"(?:user|system|result)"/.test(line)
+    && !line.includes('local_command_outcome')) return
+  let parsed: Record<string, unknown>
+  try { parsed = JSON.parse(line) as Record<string, unknown> } catch {
+    // Synthetic mode: an unparseable non-empty line is a torn/mid-write line —
+    // the stream is being actively written, i.e. a turn is likely alive.
+    // Counting it as activity withholds the no-result verdict (safe direction).
+    if (s.synthetic) fold.sawTurnActivity = true
+    return
+  }
+  const type = parsed.type as string | undefined
 
-    if (type === 'system') {
-      const subtype = parsed.subtype as string | undefined
-      const taskId = parsed.task_id as string | undefined
-      const toolUseId = typeof parsed.tool_use_id === 'string' && parsed.tool_use_id.length > 0 ? parsed.tool_use_id : undefined
-      const differentInvocation = !!(taskId && toolUseId && fold.bgTasks[taskId]?.toolUseId
-        && fold.bgTasks[taskId].toolUseId !== toolUseId)
-      if (differentInvocation && (subtype === 'task_progress' || subtype === 'task_updated' || subtype === 'task_notification')) continue
-      // walnutTurn: the daemon spawned this process on a line it writes (daemon-fold.ts):
-      // the same new-turn edge as its init, which comes only once the CLI booted.
-      if (subtype === 'init' || (subtype === 'walnut_process' && parsed.walnutTurn === true)) {
-        // A new init after a result means a NEW turn (or auto-continuation)
-        // began after that result — the result cannot be the current turn's
-        // verdict. Without this, a turn started by a plain-text FIFO send
-        // (invisible in legacy stream files without delivery markers) gets
-        // judged by the PREVIOUS turn's stale result (inc-1783644415695).
-        fold.lastResult = null
-        fold.trailingIdle = false
-        followupResult = false
-      } else if (subtype === 'session_state_changed') {
-        const s = parsed.state as SessionTailFold['cliState']
-        fold.cliState = s
-        if (s === 'idle') {
-          if (fold.lastResult || failedLocalCommand) fold.trailingIdle = true
-        }
-        else if (s === 'running') {
-          // Same invalidation as init: the CLI went back to work after that
-          // result, so it did not end the turn. Mid-turn workflow results
-          // (one per subagent) are naturally superseded by the final result.
-          fold.trailingIdle = false
-          fold.lastResult = null
-          followupResult = false
-        }
-      } else if (taskId && (subtype === 'task_started' || subtype === 'task_progress')) {
-        const prev = fold.bgTasks[taskId]
-        const restarted = (subtype === 'task_started' && differentInvocation) || resumesEndedCall(parsed, prev?.toolUseId)
-        fold.bgTasks[taskId] = {
-          status: !restarted && prev && BG_TERMINAL.has(prev.status) ? prev.status : 'running',
-          toolUseId: toolUseId ?? prev?.toolUseId,
-          taskType: typeof parsed.task_type === 'string' ? parsed.task_type : prev?.taskType,
-          subagentType: typeof parsed.subagent_type === 'string' ? parsed.subagent_type : prev?.subagentType,
-          ownedBySubagent: typeof parsed.owned_by_subagent === 'boolean' ? parsed.owned_by_subagent : prev?.ownedBySubagent,
-          // A run_in_background Bash task carries is_backgrounded:true TOP-LEVEL
-          // on its task_started (verified live, local_bash 2026-08-28). Sticky,
-          // same as the task_updated patch path. Keep in parity with daemon-fold.
-          isBackgrounded: parsed.is_backgrounded === true || (!restarted && prev?.isBackgrounded),
-        }
-      } else if (taskId && subtype === 'task_updated') {
-        const prev = fold.bgTasks[taskId]
-        const patch = parsed.patch as Record<string, unknown> | undefined
-        fold.bgTasks[taskId] = {
-          // Keep what task_started said (its type, its owner), but not a level
-          // snapshot's endedPerLevel mark: the task's own event un-marks it, as
-          // daemon-fold's task_updated does (gatingBgCount parity).
-          ...prev,
-          endedPerLevel: undefined,
-          status: (patch?.status as string | undefined) ?? prev?.status ?? 'running',
-          toolUseId: toolUseId ?? prev?.toolUseId,
-          // Sticky: is_backgrounded=true detaches the task from gating forever.
-          isBackgrounded: patch?.is_backgrounded === true || prev?.isBackgrounded,
-        }
-      } else if (taskId && subtype === 'task_notification') {
-        const prev = fold.bgTasks[taskId]
-        fold.bgTasks[taskId] = {
-          ...prev,
-          endedPerLevel: undefined,
-          status: (parsed.status as string | undefined) ?? 'completed',
-          isBackgrounded: prev?.isBackgrounded,
-          toolUseId: toolUseId ?? prev?.toolUseId,
-        }
-      } else if (subtype === 'background_tasks_changed') {
-        // #870 level reconciliation, replay flavor — same rules as the live handler:
-        // replace semantics, universe guard (only ever-listed ids may be absent-marked),
-        // reversible mark, terminal untouched. Heals a lost terminal bookend so the
-        // reconciler's gatingBgCount can converge a wedged 'running' session.
-        const levelTasks = parsed.tasks
-        if (Array.isArray(levelTasks)) {
-          const present = new Set<string>()
-          for (const t of levelTasks) {
-            const id = (t as Record<string, unknown> | null)?.task_id
-            if (typeof id !== 'string') continue
-            present.add(id)
-            seenInLevel.add(id)
-            const prev = fold.bgTasks[id]
-            if (prev?.endedPerLevel) fold.bgTasks[id] = { ...prev, endedPerLevel: undefined }
-            if (!prev) fold.bgTasks[id] = { status: 'running' }
-          }
-          for (const [id, t] of Object.entries(fold.bgTasks)) {
-            if (present.has(id) || !seenInLevel.has(id)) continue
-            if (BG_TERMINAL.has(t.status)) continue
-            fold.bgTasks[id] = { ...t, endedPerLevel: true }
-          }
-        }
-      }
-    } else if (type === 'result') {
-      const notification = (parsed.origin as { kind?: string } | undefined)?.kind === 'task-notification'
-      followupResult = notification && sawNormalResult
-      if (!notification) sawNormalResult = true
-      // daemon-fold already judged this line (aborted turns, notifications, command failures): one rule, not two copies.
-      failedLocalCommand = commandFold.failedLocalCommand === true
-      fold.lastResult = {
-        isError: commandFold.lastResult?.isError === true,
-        numTurns: parsed.num_turns as number | undefined,
-        ...(lineEndOffset !== undefined ? { endOffset: lineEndOffset } : {}),
-      }
-      fold.trailingIdle = false
-    } else if (type === 'assistant') {
-      if (!parsed.parent_tool_use_id && (parsed.local_command_outcome as { kind?: string } | undefined)?.kind === 'failed') {
-        failedLocalCommand = true
-        const content = (parsed.message as { content?: Array<{ type?: string; text?: string }> } | undefined)?.content
-        localCommandErrorText = Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text ?? '').join('\n') : ''
-      }
-      const blocks = (parsed.message as { content?: unknown } | undefined)?.content
-      if (Array.isArray(blocks)) {
-        for (const b of blocks) {
-          if (!b || typeof b !== 'object' || (b as { type?: string }).type !== 'tool_use') continue
-          const name = (b as { name?: string }).name
-          if (name === 'TeamCreate') fold.teamActive = true
-          else if (name === 'TeamDelete') fold.teamActive = false
-          // Cron: window-scoped best-effort. Arm on create; only an
-          // EMPTY-input-tracking delete clears (job-id matching needs the
-          // full-file fold — the daemon owns that; here any delete after the
-          // last create un-arms, which errs toward re-killable = the
-          // direction that merely restores the old behavior).
-          else if (name === 'CronCreate') fold.cronActive = true
-          else if (name === 'CronDelete') fold.cronActive = false
-        }
-      }
+  // Synthetic-anchor activity tracking: the no-result verdict below requires
+  // that NOTHING but post-turn bookkeeping was written after the watermark.
+  // Everything else — a new user line (incl. tool_result echoes), assistant
+  // output, stream deltas, init, state running, control_request, unknown
+  // types — means a turn began (or is streaming) after the watermark. This
+  // deliberately includes lines with no turn-STARTING semantics: a legacy
+  // marker-less FIFO send leaves no user line, so the first visible trace of
+  // its turn may be an assistant/stream_event line.
+  if (s.synthetic && !fold.sawTurnActivity && !isPostTurnBookkeeping(parsed, type)) {
+    fold.sawTurnActivity = true
+  }
+
+  if (type === 'user' && isRealUserLine(parsed)) {
+    fold.lastResult = null
+    s.sawNormalResult = false
+    s.followupResult = false
+    fold.trailingIdle = false
+    fold.cliState = undefined
+    fold.teamActive = false
+    for (const [id, task] of Object.entries(fold.bgTasks)) {
+      if (task.isBackgrounded && !BG_TERMINAL.has(task.status) && !task.endedPerLevel) continue
+      delete fold.bgTasks[id]
+      seenInLevel.delete(id)
+    }
+    return
+  }
+  if (i <= anchorIdx && type === 'assistant' && !parsed.parent_tool_use_id
+    && (parsed.local_command_outcome as { kind?: string } | undefined)?.kind === 'failed') {
+    s.failedLocalCommand = true
+    const content = (parsed.message as { content?: Array<{ type?: string; text?: string }> } | undefined)?.content
+    s.localCommandErrorText = Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text ?? '').join('\n') : ''
+  }
+  if (i <= anchorIdx && type !== 'system') return
+  if (i <= anchorIdx && !['task_started', 'task_progress', 'task_updated', 'task_notification', 'background_tasks_changed'].includes(String(parsed.subtype))) return
+
+  // ScheduleWakeup confirmation (tool_result user line): latest wins. Keep
+  // in parity with daemon-fold's wakeupAt extraction.
+  if (type === 'user') {
+    const tur = parsed.tool_use_result as { scheduledFor?: unknown } | undefined
+    if (tur && typeof tur.scheduledFor === 'number' && tur.scheduledFor > 0) {
+      fold.wakeupAt = tur.scheduledFor
     }
   }
 
+  if (type === 'system') {
+    const subtype = parsed.subtype as string | undefined
+    const taskId = parsed.task_id as string | undefined
+    const toolUseId = typeof parsed.tool_use_id === 'string' && parsed.tool_use_id.length > 0 ? parsed.tool_use_id : undefined
+    const differentInvocation = !!(taskId && toolUseId && fold.bgTasks[taskId]?.toolUseId
+      && fold.bgTasks[taskId].toolUseId !== toolUseId)
+    if (differentInvocation && (subtype === 'task_progress' || subtype === 'task_updated' || subtype === 'task_notification')) return
+    // walnutTurn: the daemon spawned this process on a line it writes (daemon-fold.ts):
+    // the same new-turn edge as its init, which comes only once the CLI booted.
+    if (subtype === 'init' || (subtype === 'walnut_process' && parsed.walnutTurn === true)) {
+      // A new init after a result means a NEW turn (or auto-continuation)
+      // began after that result — the result cannot be the current turn's
+      // verdict. Without this, a turn started by a plain-text FIFO send
+      // (invisible in legacy stream files without delivery markers) gets
+      // judged by the PREVIOUS turn's stale result (inc-1783644415695).
+      fold.lastResult = null
+      fold.trailingIdle = false
+      s.followupResult = false
+    } else if (subtype === 'session_state_changed') {
+      const state = parsed.state as SessionTailFold['cliState']
+      fold.cliState = state
+      if (state === 'idle') {
+        if (fold.lastResult || s.failedLocalCommand) fold.trailingIdle = true
+      }
+      else if (state === 'running') {
+        // Same invalidation as init: the CLI went back to work after that
+        // result, so it did not end the turn. Mid-turn workflow results
+        // (one per subagent) are naturally superseded by the final result.
+        fold.trailingIdle = false
+        fold.lastResult = null
+        s.followupResult = false
+      }
+    } else if (taskId && (subtype === 'task_started' || subtype === 'task_progress')) {
+      const prev = fold.bgTasks[taskId]
+      const restarted = (subtype === 'task_started' && differentInvocation) || resumesEndedCall(parsed, prev?.toolUseId)
+      fold.bgTasks[taskId] = {
+        status: !restarted && prev && BG_TERMINAL.has(prev.status) ? prev.status : 'running',
+        toolUseId: toolUseId ?? prev?.toolUseId,
+        taskType: typeof parsed.task_type === 'string' ? parsed.task_type : prev?.taskType,
+        subagentType: typeof parsed.subagent_type === 'string' ? parsed.subagent_type : prev?.subagentType,
+        ownedBySubagent: typeof parsed.owned_by_subagent === 'boolean' ? parsed.owned_by_subagent : prev?.ownedBySubagent,
+        // A run_in_background Bash task carries is_backgrounded:true TOP-LEVEL
+        // on its task_started (verified live, local_bash 2026-08-28). Sticky,
+        // same as the task_updated patch path. Keep in parity with daemon-fold.
+        isBackgrounded: parsed.is_backgrounded === true || (!restarted && prev?.isBackgrounded),
+      }
+    } else if (taskId && subtype === 'task_updated') {
+      const prev = fold.bgTasks[taskId]
+      const patch = parsed.patch as Record<string, unknown> | undefined
+      fold.bgTasks[taskId] = {
+        // Keep what task_started said (its type, its owner), but not a level
+        // snapshot's endedPerLevel mark: the task's own event un-marks it, as
+        // daemon-fold's task_updated does (gatingBgCount parity).
+        ...prev,
+        endedPerLevel: undefined,
+        status: (patch?.status as string | undefined) ?? prev?.status ?? 'running',
+        toolUseId: toolUseId ?? prev?.toolUseId,
+        // Sticky: is_backgrounded=true detaches the task from gating forever.
+        isBackgrounded: patch?.is_backgrounded === true || prev?.isBackgrounded,
+      }
+    } else if (taskId && subtype === 'task_notification') {
+      const prev = fold.bgTasks[taskId]
+      fold.bgTasks[taskId] = {
+        ...prev,
+        endedPerLevel: undefined,
+        status: (parsed.status as string | undefined) ?? 'completed',
+        isBackgrounded: prev?.isBackgrounded,
+        toolUseId: toolUseId ?? prev?.toolUseId,
+      }
+    } else if (subtype === 'background_tasks_changed') {
+      // #870 level reconciliation, replay flavor — same rules as the live handler:
+      // replace semantics, universe guard (only ever-listed ids may be absent-marked),
+      // reversible mark, terminal untouched. Heals a lost terminal bookend so the
+      // reconciler's gatingBgCount can converge a wedged 'running' session.
+      const levelTasks = parsed.tasks
+      if (Array.isArray(levelTasks)) {
+        const present = new Set<string>()
+        for (const t of levelTasks) {
+          const id = (t as Record<string, unknown> | null)?.task_id
+          if (typeof id !== 'string') continue
+          present.add(id)
+          seenInLevel.add(id)
+          const prev = fold.bgTasks[id]
+          if (prev?.endedPerLevel) fold.bgTasks[id] = { ...prev, endedPerLevel: undefined }
+          if (!prev) fold.bgTasks[id] = { status: 'running' }
+        }
+        for (const [id, t] of Object.entries(fold.bgTasks)) {
+          if (present.has(id) || !seenInLevel.has(id)) continue
+          if (BG_TERMINAL.has(t.status)) continue
+          fold.bgTasks[id] = { ...t, endedPerLevel: true }
+        }
+      }
+    }
+  } else if (type === 'result') {
+    const notification = (parsed.origin as { kind?: string } | undefined)?.kind === 'task-notification'
+    s.followupResult = notification && s.sawNormalResult
+    if (!notification) s.sawNormalResult = true
+    // daemon-fold already judged this line (aborted turns, notifications, command failures): one rule, not two copies.
+    s.failedLocalCommand = s.commandFold.failedLocalCommand === true
+    fold.lastResult = {
+      isError: s.commandFold.lastResult?.isError === true,
+      numTurns: parsed.num_turns as number | undefined,
+      ...(s.lineEndOffset !== undefined ? { endOffset: s.lineEndOffset } : {}),
+    }
+    fold.trailingIdle = false
+  } else if (type === 'assistant') {
+    if (!parsed.parent_tool_use_id && (parsed.local_command_outcome as { kind?: string } | undefined)?.kind === 'failed') {
+      s.failedLocalCommand = true
+      const content = (parsed.message as { content?: Array<{ type?: string; text?: string }> } | undefined)?.content
+      s.localCommandErrorText = Array.isArray(content) ? content.filter(b => b.type === 'text').map(b => b.text ?? '').join('\n') : ''
+    }
+    const blocks = (parsed.message as { content?: unknown } | undefined)?.content
+    if (Array.isArray(blocks)) {
+      for (const b of blocks) {
+        if (!b || typeof b !== 'object' || (b as { type?: string }).type !== 'tool_use') continue
+        const name = (b as { name?: string }).name
+        if (name === 'TeamCreate') fold.teamActive = true
+        else if (name === 'TeamDelete') fold.teamActive = false
+        // Cron: window-scoped best-effort. Arm on create; only an
+        // EMPTY-input-tracking delete clears (job-id matching needs the
+        // full-file fold — the daemon owns that; here any delete after the
+        // last create un-arms, which errs toward re-killable = the
+        // direction that merely restores the old behavior).
+        else if (name === 'CronCreate') fold.cronActive = true
+        else if (name === 'CronDelete') fold.cronActive = false
+      }
+    }
+  }
+}
+
+/** The verdict once every line of the window was folded. */
+function finishTailFold(s: TailFoldState): SessionTailFold {
+  const fold = s.fold
   // A settled failure's text is reported only once its turn is over: during an automatic turn it would read as a new pending failure.
-  if (localCommandErrorText && (failedLocalCommand
-    || (commandFold.settledCommandFailure && !commandFold.turnActive && commandFold.lastResult?.isError))) fold.localCommandErrorText = localCommandErrorText
-  if (localCommandErrorText && commandFold.settledCommandFailure) fold.settledCommandErrorText = localCommandErrorText
-  if (failedLocalCommand && commandFold.commandFailureHeld) fold.commandFailureHeld = true
+  if (s.localCommandErrorText && (s.failedLocalCommand
+    || (s.commandFold.settledCommandFailure && !s.commandFold.turnActive && s.commandFold.lastResult?.isError))) fold.localCommandErrorText = s.localCommandErrorText
+  if (s.localCommandErrorText && s.commandFold.settledCommandFailure) fold.settledCommandErrorText = s.localCommandErrorText
+  if (s.failedLocalCommand && s.commandFold.commandFailureHeld) fold.commandFailureHeld = true
   for (const t of Object.values(fold.bgTasks)) {
     if (t.endedPerLevel || BG_TERMINAL.has(t.status)) continue
     if (t.isBackgrounded) fold.detachedBgCount++
     else fold.gatingBgCount++
   }
 
-  if (failedLocalCommand || (commandFold.settledCommandFailure && commandFold.lastResult?.isError)) {
-    fold.lastResult = commandFold.lastResult ? {
-      isError: commandFold.lastResult.isError,
-      numTurns: commandFold.lastResult.numTurns,
-      ...(baseOffset !== undefined ? { endOffset: commandFold.lastResult.endOffset } : {}),
+  if (s.failedLocalCommand || (s.commandFold.settledCommandFailure && s.commandFold.lastResult?.isError)) {
+    fold.lastResult = s.commandFold.lastResult ? {
+      isError: s.commandFold.lastResult.isError,
+      numTurns: s.commandFold.lastResult.numTurns,
+      ...(s.baseOffset !== undefined ? { endOffset: s.commandFold.lastResult.endOffset } : {}),
     } : null
-    fold.trailingIdle = commandFold.trailingIdle
-    fold.turnEnded = !commandFold.turnActive
+    fold.trailingIdle = s.commandFold.trailingIdle
+    fold.turnEnded = !s.commandFold.turnActive
     if (fold.turnEnded) fold.workStatus = 'error'
     return fold
   }
   if (fold.lastResult) {
-    if (fold.lastResult.isError && (!failedLocalCommand || !commandFold.turnActive)) {
+    if (fold.lastResult.isError && (!s.failedLocalCommand || !s.commandFold.turnActive)) {
       // An error result may not get a companion idle (the CLI can bail) — the
       // error itself is terminal evidence.
       fold.turnEnded = true
       fold.workStatus = 'error'
-    } else if ((fold.trailingIdle || followupResult) && fold.gatingBgCount === 0 && !fold.teamActive) {
+    } else if ((fold.trailingIdle || s.followupResult) && fold.gatingBgCount === 0 && !fold.teamActive) {
       fold.turnEnded = true
       fold.workStatus = 'agent_complete'
     }
-  } else if (opts?.syntheticAnchor && !fold.sawTurnActivity
+  } else if (s.synthetic && !fold.sawTurnActivity
     && fold.gatingBgCount === 0 && !fold.teamActive) {
     // Watermark verdict (no result in the window): the window base IS a
     // consumed turn-end position — _advanceConsumedOffset's invariant is that
@@ -700,47 +736,72 @@ export async function fetchStreamTailFold(
   return foldAfterWatermark(sessionId, host, { path: streamPath, size, ...(streamEpoch !== undefined ? { epoch: streamEpoch } : {}) }, watermark, reader)
 }
 
+/** The bytes of the stream one step of foldAfterWatermark reads, decodes and folds before it yields. */
+const FOLD_STEP_BYTES = 512 * 1024
+
 /**
  * The stream's lines after `watermark` (a turn-end position of this very file, which the caller
  * checked: 0 < watermark < file.size), folded from a synthetic anchor there. The reconciler's
  * whale-turn fallback above reads at most TAIL_WINDOW_MAX_BYTES this way; a leader's read-on past a
  * tail window with no anchor reads up to its own cap (attach-evidence.ts readOnPastTailWindow).
+ *
+ * A step at a time (FOLD_STEP_BYTES): each step's bytes are decoded and folded alone, and the fold
+ * yields to the event loop between steps, so neither the whole stretch's string nor its whole fold
+ * is ever one block on this server's loop (2026-12-04 review: an 8 MB stretch of delta lines in one
+ * go held it for about 65 ms). The same answer as folding the stretch at once (foldSessionTail).
  */
 export async function foldAfterWatermark(
   sessionId: string,
   host: string | null | undefined,
   file: { path: string; size: number; epoch?: string },
   watermark: number,
-  given?: { readFileRange(p: string, start: number): Promise<{ content: string } | null> },
+  given?: { readRangeBytes(p: string, start: number, length: number): Promise<{ buf: Buffer; eof: boolean } | null> },
 ): Promise<{ fold: SessionTailFold; fileSize: number; streamEpoch?: string } | 'no-stream-file' | 'stream-read-failed'> {
   const reader = given ?? new (await import('./daemon-file-reader.js')).DaemonFileReader(host ?? '__local__')
   const { path: streamPath, size, epoch: streamEpoch } = file
-  let content: string
-  try {
-    const res = await reader.readFileRange(streamPath, watermark)
-    if (res === null) return 'no-stream-file'
-    content = res.content
-  } catch (err) {
-    log.session.debug('reconcile: watermark tail read failed', {
-      sessionId, host: host ?? '__local__',
-      error: err instanceof Error ? err.message : String(err),
-    })
-    return 'stream-read-failed'
-  }
+  const s = newTailFoldState(watermark, true)
+  s.fold.foundTurnAnchor = true
+  let offset = watermark
+  let carry: Buffer = Buffer.alloc(0)
   // The watermark is a line-END offset by construction (_advanceConsumedOffset
-  // stores the daemon `v` of a consumed line), so content starts at a line
+  // stores the daemon `v` of a consumed line), so the stretch starts at a line
   // boundary; keep the torn-prefix guard anyway for robustness (a corrupted
   // watermark must not feed half a line into the fold).
-  let base = watermark
-  if (!content.startsWith('{')) {
-    const nl = content.indexOf('\n')
-    base = nl >= 0 ? watermark + Buffer.byteLength(content.slice(0, nl + 1), 'utf8') : size
-    content = nl >= 0 ? content.slice(nl + 1) : ''
+  let torn: boolean | undefined
+  let i = 0
+  for (;;) {
+    let res: { buf: Buffer; eof: boolean } | null
+    try {
+      res = await reader.readRangeBytes(streamPath, offset, FOLD_STEP_BYTES)
+    } catch (err) {
+      log.session.debug('reconcile: watermark tail read failed', {
+        sessionId, host: host ?? '__local__',
+        error: err instanceof Error ? err.message : String(err),
+      })
+      return 'stream-read-failed'
+    }
+    if (res === null) return 'no-stream-file'
+    const at = offset - carry.length // the file position of buf's first byte
+    offset += res.buf.length
+    let buf = carry.length ? Buffer.concat([carry, res.buf]) : res.buf
+    if (torn === undefined && buf.length > 0) torn = buf[0] !== 0x7b // '{'
+    if (torn) {
+      const nl = buf.indexOf(0x0a)
+      if (nl < 0) buf = Buffer.alloc(0)
+      else { s.lineEndOffset = at + nl + 1; buf = buf.subarray(nl + 1); torn = false }
+    }
+    // Whole lines only: a newline byte never sits inside a multi-byte character, so each step's
+    // lines decode alone; what follows the last newline waits for the next step.
+    const nl = buf.lastIndexOf(0x0a)
+    if (nl >= 0) {
+      for (const line of buf.subarray(0, nl).toString('utf8').split('\n')) foldTailLine(s, line, i++)
+      carry = Buffer.from(buf.subarray(nl + 1))
+    } else carry = Buffer.from(buf)
+    if (res.eof || res.buf.length === 0) break
+    await new Promise<void>((resolve) => setImmediate(resolve))
   }
-  const partialTail = content.slice(content.lastIndexOf('\n') + 1)
-  content = content.slice(0, content.lastIndexOf('\n') + 1)
-  const fold = foldSessionTail(content, base, { syntheticAnchor: true })
-  if (partialTail.trim()) { fold.sawTurnActivity = true; fold.turnEnded = false; delete fold.workStatus }
+  const fold = finishTailFold(s)
+  if (carry.toString('utf8').trim()) { fold.sawTurnActivity = true; fold.turnEnded = false; delete fold.workStatus }
   log.session.info('reconcile: whale-turn watermark fold', {
     sessionId, host: host ?? '__local__', watermark, fileSize: size,
     turnEnded: fold.turnEnded, workStatus: fold.workStatus,
