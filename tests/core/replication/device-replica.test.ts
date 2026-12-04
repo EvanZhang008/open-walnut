@@ -119,15 +119,13 @@ describe('a round on pairing (create and rotate)', () => {
     const deps = { targets: () => [target], devices: async () => [PHONE] }
     const sync = startDeviceReplicaSync(deps)
     try {
-      // The listeners are wired after a dynamic import: let it land.
-      await new Promise((r) => setTimeout(r, 300))
       const { syncDeviceReplica } = await import('../../../src/core/replication/device-replica.js')
       expect((await syncDeviceReplica(deps)).map((r) => r.action)).toEqual(['failed'])
       // The failed round rests the target: a round now sends nothing, even with the doors open.
       open = true
       expect((await syncDeviceReplica(deps)).map((r) => r.action)).toEqual(['skipped'])
-      notifyOutwardDoorsOpened()
-      await until(() => sent.length === 1, 1_500)
+      // The scheduler's listeners are wired after a dynamic import: the doors are said open until it hears them.
+      await until(() => { notifyOutwardDoorsOpened(); return sent.length === 1 }, 3_000)
       expect(sent[0].devices).toEqual([PHONE])
     } finally { sync.stop() }
   })

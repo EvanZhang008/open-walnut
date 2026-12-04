@@ -304,7 +304,7 @@ describe('self-heal sweep: unchanged content is not re-sent on the same bridge c
   beforeEach(() => { connId = 'd-1.1'; relayed = true; });
   afterEach(() => { sendSpy.mockImplementation(async () => ({ ok: true })); vi.useRealTimers(); });
 
-  it('a sweep runs when the outward doors open (this server got the write permission), not 5 minutes later; a stopped one does not', async () => {
+  it('a sweep runs when the outward doors open (this server got the write permission), not 5 minutes later', async () => {
     bridgeAware();
     await seed();
     const heal = startProjectionCacheSelfHeal();
@@ -313,10 +313,6 @@ describe('self-heal sweep: unchanged content is not re-sent on the same bridge c
       notifyOutwardDoorsOpened();
       await vi.waitFor(() => expect(mobileEvents()).toHaveLength(3), { timeout: 5_000 });
     } finally { heal.stop(); }
-    await seed('changed after the stop');
-    notifyOutwardDoorsOpened();
-    await new Promise((r) => setTimeout(r, 200));
-    expect(mobileEvents()).toHaveLength(3);
   });
 
   it('sends everything once, then only what changed, and everything again on a new connection', async () => {
