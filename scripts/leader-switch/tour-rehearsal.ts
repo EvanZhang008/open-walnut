@@ -49,7 +49,7 @@ export interface TourKit extends StandbyRecoveryKit {
   sessionOnThird(m: Machine, taskId: string, message: string): Promise<{ sid: string; ok: boolean; why?: string }>
 }
 
-/** The plugin the walk places on the third host. */
+/** The plugin the walk places on the third host (the IMAP Mail plugin it depends on goes with it: both are listed). */
 const PLACED = { id: 'mail', name: 'Mail' }
 
 /** How long the recording stays on a state, for a person to read it; a gate's words stay longer. */
@@ -170,7 +170,7 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       await dlg.waitFor({ state: 'visible', timeout: 10_000 })
       const groups = (await dlg.locator('[data-testid^="rh-switch-confirm-"]').allInnerTexts()).map((g) => g.replace(/\s+/g, ' ').trim())
       const wants = [/^Moves The CEO and your routines/, /^Needs attention .*An agent that cannot move keeps working on /]
-      if (placed) wants.push(new RegExp(`^Stays on its host Sessions on ${H}`), new RegExp(`^To confirm The ${PLACED.name} plugin: placed on ${H}, it runs on ${B.id} until ${H} reports it`))
+      if (placed) wants.push(new RegExp(`^Stays on its host Sessions on ${H}`), new RegExp(`^To confirm .*\\bThe ${PLACED.name} plugin: placed on ${H}, it runs on ${B.id} until ${H} reports it`))
       for (const want of wants) {
         if (!groups.some((g) => want.test(g))) throw new Error(`the confirm misses ${want}: ${groups.join(' | ')}`)
       }
@@ -286,7 +286,7 @@ export async function tour(k: TourKit, label: string): Promise<void> {
       await walk.shot('05c-what-moved')
       await hold(GATE_MS)
       const rows = (await p.getByTestId('rh-switched-rows').innerText()).replace(/\n/g, ' | ')
-      const kept = placed ? [new RegExp(`Stayed on its host \\| Sessions on ${H}`), new RegExp(`To confirm \\| .*The ${PLACED.name} plugin is placed on ${H}; it runs here until ${H} reports it running`)] : []
+      const kept = placed ? [new RegExp(`Stayed on its host \\| Sessions on ${H}`), new RegExp(`To confirm \\| .*\\bThe ${PLACED.name} plugin is placed on ${H}; it runs here until ${H} reports it running`)] : []
       for (const want of [/Moved/, ...kept]) if (!want.test(rows)) throw new Error(`the rows miss ${want}: ${rows}`)
       await p.getByTestId('rh-switched-close').click()
       await panel.waitFor({ state: 'detached', timeout: 10_000 })
