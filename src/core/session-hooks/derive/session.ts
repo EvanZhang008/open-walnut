@@ -71,12 +71,19 @@ function wordsKey(words: string): string {
  * the first); and the record moved on. `end`: how this end was said: a result, a follow-up's own end
  * (an end of its own: never the same end as one read before), or a settle that read what had
  * streamed. A turn end with no words leaves it as it was.
+ *
+ * The last end's very words, at an end that streamed nothing of its own (`streamed` false), are
+ * heard in any turn, a send between or not: words carried over, not a new reply (review round 3,
+ * M1: a follow-up that only called tools completes the withheld turn with the earlier follow-up's
+ * text, in a later turn of the runner, and its part went under a newer message of his the CLI had
+ * read). The same words in a turn that streamed them are that turn's own, and read.
  */
-function heardBefore(state: SessionState, words: string, end: 'result' | 'followup' | 'seen', gen: number | undefined): { heard?: true; again?: true } {
+function heardBefore(state: SessionState, words: string, end: 'result' | 'followup' | 'seen', gen: number | undefined, streamed: boolean): { heard?: true; again?: true } {
   if (!words.trim()) return {};
   const key = wordsKey(words);
   const was = state.handed;
   state.handed = { key, seen: end === 'seen', ...(gen !== undefined ? { gen } : {}) };
+  if (!streamed && was?.key === key) return { heard: true };
   if (gen === undefined || was?.gen !== gen) return {};
   if (was.key === key) return { heard: true };
   return was.seen && end !== 'followup' ? { again: true } : {};
@@ -180,7 +187,9 @@ export function deriveSessionHookPoints(
     case EventNames.SESSION_SEND: {
       const state = getOrCreateSessionState(states, sessionId);
       state.awaitingFirstResponse = true;
-      state.handed = undefined;
+      // `handed` stays: the runner's turn number tells this turn from the last, and words carried
+      // over across a send (his message read mid-turn, then a tools-only follow-up) are still the
+      // last end's (heardBefore; review round 3, M1).
       // Skip onMessageSend for automated sources (triage session_send, subagent-runner,
       // peer-session gateway sends, a program's own message into its run). User-initiated sources
       // (web-ui, cli, web-api) fire hooks normally.
@@ -313,7 +322,7 @@ export function deriveSessionHookPoints(
       const result = settledResult(data);
       const endedOnError = state.endedOnError === true;
       state.endedOnError = undefined;
-      const seen = endedOnError ? {} : heardBefore(state, endWords(result, replies), data.source === 'followup-result' ? 'followup' : 'seen', endGen(data));
+      const seen = endedOnError ? {} : heardBefore(state, endWords(result, replies), data.source === 'followup-result' ? 'followup' : 'seen', endGen(data), replies.length > 0);
       results.push({
         hookPoint: 'onTurnComplete',
         extraPayload: {
@@ -368,7 +377,7 @@ export function deriveSessionHookPoints(
 
       const replies = takeReplies(state);
       // The same words an earlier end of this turn was read with: this is that end heard again.
-      const seen = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result', endGen(data));
+      const seen = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result', endGen(data), replies.length > 0);
       if (isError) {
         results.push({
           hookPoint: 'onTurnError',

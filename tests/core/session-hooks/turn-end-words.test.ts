@@ -146,20 +146,32 @@ describe('once means these words once (review round 1, S2)', () => {
     expect(read(twice, EventNames.SESSION_TURN_SETTLED)).toMatchObject({ reply: undefined, settledOnly: true })
   })
 
-  it('a new turn starts a new record: the same words in it are read', () => {
+  it('a new turn that streams the same words reads them', () => {
     const s = session()
     s.settle({ source: 'followup-result', result: REPLY })
     s.run(EventNames.SESSION_SEND, { message: 'Again, please.' })
-    expect(read(s.result(REPLY), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+    s.words(REPLY, 'm2')
+    expect(read(s.result(REPLY, 2), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+  })
+
+  it('a send between does not make carried-over words new: the last end\'s words with nothing streamed are heard (review round 3, M1)', () => {
+    const s = session()
+    s.settle({ source: 'followup-result', result: REPLY, turnGen: 2, withheld: true })
+    // His message 2 is read by the CLI mid-turn; then a tools-only follow-up completes the turn.
+    s.run(EventNames.SESSION_SEND, { message: 'And the propagator lid?' })
+    s.run(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 'tu-3' })
+    expect(s.result(REPLY, 3)?.wordsHeard).toBe(true)
   })
 })
 
 describe('the same end is one turn of the runner (review round 2, MF1)', () => {
   const OTHER = `The south bed is dug as well, and the hose is coiled by the shed.\n\n${LINE}`
 
-  it('Q1: a later turn no send started here ends with the same words: they are read, not skipped', () => {
+  it('Q1: a later turn no send started here streams and ends with the same words: they are read, not skipped', () => {
     const s = session()
+    s.words(REPLY)
     expect(read(s.result(REPLY, 1), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+    s.words(REPLY, 'm2')
     const next = s.result(REPLY, 2)
     expect(next?.wordsHeard).toBeUndefined()
     expect(read(next, EventNames.SESSION_RESULT).reply).toBe(REPLY)
@@ -181,6 +193,7 @@ describe('the same end is one turn of the runner (review round 2, MF1)', () => {
       const s = session()
       s.words(REPLY)
       s.settle({ turnGen: first })
+      s.words(REPLY, 'm2')
       const same = s.result(REPLY, second)
       expect(same?.wordsHeard).toBeUndefined()
       expect(read(same, EventNames.SESSION_RESULT).reply).toBe(REPLY)
@@ -191,11 +204,25 @@ describe('the same end is one turn of the runner (review round 2, MF1)', () => {
     }
   })
 
-  it('a follow-up end said again names its own turn: the same turn reads none, the next turn reads it', () => {
+  it('a follow-up end said again names its own turn: the same turn reads none, the next turn that streamed it reads it', () => {
     const s = session()
     s.settle({ source: 'followup-result', result: REPLY, turnGen: 4 })
     expect(s.settle({ source: 'followup-result', result: REPLY, turnGen: 4 })?.wordsHeard).toBe(true)
+    s.words(REPLY, 'm5')
     expect(s.settle({ source: 'followup-result', result: REPLY, turnGen: 5 })?.wordsHeard).toBeUndefined()
+  })
+
+  it('Q4 (review round 3, M1): a later turn that streamed nothing ends with the last end\'s words (a tools-only follow-up completing the withheld turn): heard, read none', () => {
+    const s = session()
+    // Follow-up 1 ends with its words, said as a withheld settle.
+    s.words(REPLY, 'm1')
+    expect(read(s.settle({ source: 'followup-result', result: REPLY, turnGen: 2, withheld: true }), EventNames.SESSION_TURN_SETTLED).reply).toBe(REPLY)
+    // Follow-up 2 only calls a tool; the turn's completion carries follow-up 1's text, in a later turn.
+    s.run(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 'tu-9' })
+    const done = s.result(REPLY, 3)
+    expect(done?.replies).toEqual([])
+    expect(done?.wordsHeard).toBe(true)
+    expect(read(done, EventNames.SESSION_RESULT)).toMatchObject({ reply: undefined, settledOnly: true })
   })
 })
 
