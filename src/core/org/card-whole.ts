@@ -49,6 +49,14 @@ export interface CardFace {
   buttons?: readonly ChoiceShape[];
   /** The older words a new summary replaced, still shown under it (card-full.ts answeredFace): read as such. */
   earlier?: string;
+  /**
+   * What else the card draws that its words may lean on (card-face.ts; answered cards only): his own
+   * messages shown as rows, the thread it hangs under, the one it asks again about, where it moved from.
+   */
+  hisRows?: readonly string[];
+  partOf?: string;
+  asksAgainAbout?: string;
+  movedFrom?: string;
 }
 
 /** At most this much of the card is read (a card shows far less). */
@@ -67,6 +75,11 @@ export function cardFaceText(face: CardFace): string {
   const parts: string[] = [];
   if (one(face.title)) parts.push(`Title: ${one(face.title)}`);
   if (one(face.question) && one(face.question) !== one(face.title)) parts.push(`Question: ${one(face.question)}`);
+  if (one(face.partOf)) parts.push(`Part of: ${one(face.partOf)}`);
+  if (one(face.asksAgainAbout)) parts.push(`Asks again about: ${one(face.asksAgainAbout)}`);
+  if (one(face.movedFrom)) parts.push(`Moved here from: ${one(face.movedFrom)}`);
+  const rows = (face.hisRows ?? []).map(one).filter(Boolean);
+  if (rows.length) parts.push(`His messages (rows on the card):\n${rows.map((r) => `- ${r}`).join('\n')}`);
   const summary = (face.summary ?? '').trim();
   if (summary) parts.push(`Summary:\n${summary}`);
   const buttons = (face.buttons ?? []).filter((b) => one(b.label));

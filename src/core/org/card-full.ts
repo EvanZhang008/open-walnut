@@ -24,6 +24,8 @@ import { log } from '../../logging/index.js';
 import { cardFullOn } from './card-full-switch.js';
 import { cardKey, judgeCardWhole, WHOLE_RULE_LINES, type CardFace, type WholeJudgement } from './card-whole.js';
 import { cardView } from './thread-view.js';
+import { hisRowsOnCard, movedFromWords, relatedTitles, type RelatedTitles } from './card-face.js';
+import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardWordsOf } from './thread-one-matter.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { keepFullTold, TOLD_WINDOW_MS } from './card-full-told.js';
@@ -127,6 +129,8 @@ export const FULL_ANSWERED_RULES = [
   ...COUNT_GAP,
   ...REFERENT_GAP,
   'Things are on the card when any part shown writes them out. The card may be in any language.',
+  // 2026-12-03: "your two sentences" were his own rows on the card; a short name was spelled out in its parent's title.
+  'The parts "His messages", "Part of", "Asks again about" and "Moved here from" are drawn on the card: they write out "your messages" and the thread it belongs to.',
   // 2026-12-02: the words read as gaps stood in the older note stacked under a complete new line.
   'The part "Earlier" holds older words the summary replaced: what it writes out is on the card, and nothing in it is a gap.',
   'Never a gap: a card that is short or could say more, when what it names is plain; a person named by name (he knows the people',
@@ -175,12 +179,20 @@ export async function tellLineCuts(input: { taskId: string; sessionId: string; c
  * that note, under a complete new line). `before`: the card before the write (null: it is new), so only
  * a note of words it held is read apart (splitEarlier); a head a node typed itself stays its summary. Pure.
  */
-export function answeredFace(t: OrgThread, before?: OrgThread | null): CardFace {
-  const card = cardView(t);
+export function answeredFace(t: OrgThread, before?: OrgThread | null, related: RelatedTitles = {}): CardFace {
+  // threads_reply_is_card: the card draws every unread exchange whole, so the face reads the same view (thread-view.ts cardView `reply`).
+  const reply = replyIsCardNow();
+  const card = cardView(t, undefined, reply ? { reply: true } : undefined);
   const under = card.unread.map((x) => (x.answer?.text ?? x.opener?.text ?? '').trim()).filter((s) => s && s !== card.summary.text);
   const { head: main, note: earlier } = splitEarlier(card.summary.text, before === undefined ? undefined : before ? cardWordsOf(before) : '');
   const older = [earlier, card.summary.earlier?.trim()].filter(Boolean).join('\n\n');
-  return { title: t.title, summary: [main, ...under].join('\n\n'), ...(older ? { earlier: older } : {}) };
+  const hisRows = reply ? hisRowsOnCard(t, card) : [];
+  const movedFrom = related.movedFrom ?? movedFromWords(t);
+  return {
+    title: t.title, summary: [main, ...under].join('\n\n'), ...(older ? { earlier: older } : {}),
+    ...(hisRows.length ? { hisRows } : {}), ...(related.partOf ? { partOf: related.partOf } : {}),
+    ...(related.asksAgainAbout ? { asksAgainAbout: related.asksAgainAbout } : {}), ...(movedFrom ? { movedFrom } : {}),
+  };
 }
 
 /** The write put a summary in his sight: answered and open now, and newly so or with new words. Pure. */
@@ -242,7 +254,7 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
       log.task.info('card full: quiet after tellings', { taskId, threadId: after.id, door, tellings: told.count });
       return { note: null, verdict: 'skipped' };
     }
-    const j = await judgeCardWhole(answeredFace(after, input.before ?? null), taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS });
+    const j = await judgeCardWhole(answeredFace(after, input.before ?? null, await relatedTitles(taskId, after)), taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS });
     log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
     if (j.verdict !== 'missing' || told.sigs.includes(j.sig)) return { note: null, verdict: j.verdict };
     // Counted only once it reached the session (noteTold), never here.

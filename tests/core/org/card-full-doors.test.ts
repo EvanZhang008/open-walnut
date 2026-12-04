@@ -228,8 +228,8 @@ describe('every write that can put a session\'s summary in his sight is read', (
     const full = src('core/org/card-full.ts')
     expect(full).toMatch(/if \(!\(await cardFullOn\(\)\)\) return \{ note: null, verdict: 'off' \}/)
     // The card before the write goes with it: only a note of words it held is read apart (splitEarlier).
-    expect(full).toMatch(/judgeCardWhole\(answeredFace\(after, input\.before \?\? null\), taskId, now, \{ rules: FULL_ANSWERED_RULES/)
-    expect(full).toMatch(/const card = cardView\(t\)/)
+    expect(full).toMatch(/judgeCardWhole\(answeredFace\(after, input\.before \?\? null, await relatedTitles\(taskId, after\)\), taskId, now, \{ rules: FULL_ANSWERED_RULES/)
+    expect(full).toMatch(/const card = cardView\(t, undefined, reply \? \{ reply: true \} : undefined\)/)
     // A card that asks him: its doors read it by the stricter rules while the switch is on.
     expect(src('core/org/card-whole.ts')).toMatch(/askReadNow\(\)[\s\S]{0,200}judgeCardWhole\(face, taskId, now, \{ handIn: key, \.\.\.\(full \?\? \{\}\) \}\)/)
   })

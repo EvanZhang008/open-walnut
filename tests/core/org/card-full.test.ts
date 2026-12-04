@@ -115,9 +115,9 @@ describe('the rules', () => {
     // A card that asks him: a count his choice turns on is a gap beside written-out buttons too.
     expect(FULL_ASK_RULES).toMatch(/On a card that asks him, a count of what his choice turns on .* is this gap too, even when the choices are written out/)
     expect(FULL_ANSWERED_RULES).not.toMatch(/what his choice turns on/)
-    // Sent on every read: 4,931 and 3,284 bytes on 2026-12-02; 5,564 and 3,624 on 2026-12-03 (the classes of round 3).
+    // Sent on every read: 4,931 and 3,284 bytes on 2026-12-02; 5,564 and 3,624 on 2026-12-03 (the classes of round 3); 5,564 and 3,786 after the parts he sees (card-face.ts).
     expect(Buffer.byteLength(FULL_ASK_RULES)).toBeLessThanOrEqual(5_600)
-    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(3_650)
+    expect(Buffer.byteLength(FULL_ANSWERED_RULES)).toBeLessThanOrEqual(3_800)
   })
 
   it('round 3: a name the decision turns on, never explained, is a gap of a card that asks him only; the older note is never one', () => {
