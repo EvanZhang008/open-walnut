@@ -130,13 +130,14 @@ const settle = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** What the bus carried for this session: each result, each withheld end, and each drawn reply with its marks. */
 function watch(sid: string) {
-  const seen = { results: [] as string[], withheld: [] as string[], earlier: [] as string[], deltas: [] as Array<{ delta: string; caughtUp?: true }> }
+  const seen = { results: [] as string[], withheld: [] as string[], earlier: [] as string[], followups: [] as string[], deltas: [] as Array<{ delta: string; caughtUp?: true }> }
   bus.subscribe(`attach-read-on-${sid}`, (e) => {
     const d = e.data as { sessionId?: string; result?: string; source?: string; delta?: string }
     if (d.sessionId !== sid) return
     if (e.name === EventNames.SESSION_RESULT) seen.results.push(String(d.result))
     if (e.name === EventNames.SESSION_TURN_SETTLED && d.source === 'withheld-result') seen.withheld.push(String(d.result))
     if (e.name === EventNames.SESSION_TURN_SETTLED && d.source === 'earlier-result') seen.earlier.push(String(d.result))
+    if (e.name === EventNames.SESSION_TURN_SETTLED && d.source === 'followup-result') seen.followups.push(String(d.result))
     if (e.name === EventNames.SESSION_TEXT_DELTA && d.delta?.includes('wax cylinder')) seen.deltas.push({ delta: d.delta, ...(e.caughtUp ? { caughtUp: true as const } : {}) })
   }, { global: true })
   return seen
@@ -307,6 +308,63 @@ describe('a read-on reads each turn end once, at its own time', () => {
     expect(t.messages[0].answer?.text).toContain('wax cylinder')
     expect(t.messages[1]?.answer?.text ?? '', 'heard by the hooks: not filed again').not.toContain('wax cylinder')
     s1.detach()
+    await settleStatusQuestion(sid, 10_000)
+  }, 90_000)
+
+  // Round 2's review, S-b: a follow-up end said inside the withheld turn is heard at the drain after a restart too.
+  for (const restart of [true, false]) {
+    it(`S-b: a follow-up said while another helper runs, his new message, ${restart ? 'a restart' : 'no restart (the control)'}, then a drain with no follow-up: the follow-up is read once`, async () => {
+      const { sid, vent, seen, s1, L } = await withheldSaid()
+      const HINGE = `The door hinge is oiled and swings without a squeak.\n\n<walnut-card thread="${vent}" state="answered"/>`
+      await say('And is the door hinge oiled?', vent)
+      await cliAnswers(await cliTakes())
+      // Helper b starts, helper a ends: its follow-up answers him while b still runs (said, held open).
+      append(sid, [L.started('agent-b'), L.finished('agent-a'), L.said(HINGE, 'msg-hinge'), L.result(HINGE, { origin: { kind: 'task-notification' } })])
+      await vi.waitFor(() => { expect(seen.followups).toEqual([HINGE]) }, { timeout: 10_000, interval: 100 })
+      await vi.waitFor(async () => { expect((await getSessionByClaudeId(sid))?.followupSaidV ?? -1).toBeGreaterThan(0) }, { timeout: 5_000, interval: 100 })
+      await settle(1500)
+      const first = (await thread(vent)).messages.map((m) => m.answer?.text ?? '')
+      expect(first[1], 'the follow-up was read under his second message').toContain('door hinge is oiled')
+      // His newest message, which the CLI reads while helper b runs.
+      await say('And are the seed trays watered?', vent)
+      await cliAnswers(await cliTakes())
+      let s = s1
+      if (restart) { s1.detach(); s = await restartAttach(sid); await settle(1500) }
+      // Helper b ends with no follow-up of its own: the idle drains the turn with the follow-up's words.
+      append(sid, [L.finished('agent-b'), L.idle()])
+      await vi.waitFor(() => { expect(seen.results).toEqual([HINGE]) }, { timeout: 10_000, interval: 100 })
+      await settle(2000)
+      const t = await thread(vent)
+      expect(t.messages.slice(0, first.length).map((m) => m.answer?.text ?? ''), 'what the follow-up filed stays where it was first read').toEqual(first)
+      expect(t.messages.at(-1)?.text).toContain('seed trays')
+      expect(t.messages.at(-1)?.answer?.text ?? '', 'his newest message does not get the follow-up\'s words').not.toContain('door hinge')
+      expect(seen.followups, 'the follow-up said once in all').toEqual([HINGE])
+      s.detach()
+      await settleStatusQuestion(sid, 10_000)
+    }, 90_000)
+  }
+
+  it('M2: a withheld turn drained inside the window before a later turn ends: its words once, card lines only; the last end is live', async () => {
+    await readOn(true)
+    const { sid, pid } = await freshTask()
+    const vent = await heAsks()
+    const L = line(sid)
+    const card = `${VENT}\n\n<walnut-card thread="${vent}" state="answered"/>`
+    const DOOR = 'I also oiled the door hinge.'
+    await writeStream(sid, pid, [L.init(), L.user('Good morning.'), L.said('Morning.', 'msg-0'), L.result('Morning.')], [
+      L.idle(), L.user('Is the greenhouse vent fixed?'), L.init(), L.started('agent-a'), L.said(card, 'msg-vent'), L.result(card), L.finished('agent-a'), L.idle(),
+      L.init(), L.said(DOOR, 'msg-door'), L.result(DOOR), L.idle(),
+    ])
+    const seen = watch(sid)
+    const before = handOns(sid)
+    const s = await restartAttach(sid)
+    await vi.waitFor(() => { expect(seen.results).toEqual([DOOR]) }, { timeout: 10_000, interval: 100 })
+    await vi.waitFor(async () => { expect((await thread(vent)).messages[0].answer?.text).toContain('wax cylinder') }, { timeout: 10_000, interval: 200 })
+    await settle(1500)
+    expect(seen.results, 'the drained turn is no result event; the last end is, once').toEqual([DOOR])
+    expect([...seen.withheld, ...seen.earlier], 'the withheld reply read once, with its card line').toEqual([card])
+    expect(handOns(sid) - before, 'the queue handed on once, for the last end').toBe(1)
+    s.detach()
     await settleStatusQuestion(sid, 10_000)
   }, 90_000)
 

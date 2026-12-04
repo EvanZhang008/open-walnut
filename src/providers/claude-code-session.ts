@@ -2202,10 +2202,16 @@ export class ClaudeCodeSession {
       log.session.info('withheld result: no card line, so its end is left to the drain', { sessionId: sid, taskId: this.taskId, v: this._currentEventV })
       return false
     }
+    // Said inside an open withheld turn (now, or by the read before a restart): the drain that carries
+    // these same words reads them as heard, whatever the hooks remember (review M1; round 2, S-b).
+    const said = (): true => {
+      if (this._deferredOutcome) this._deferredOutcome.saidText = text
+      return true
+    }
     const v = this._currentEventV
     if (v !== undefined && (v <= this._followupSaidV || lineBeingRead(sid)?.said === true)) {
       log.session.info(`${kind} result: its turn end was said already (a read of the stream again)`, { sessionId: sid, taskId: this.taskId, v })
-      return true
+      return said()
     }
     if (v !== undefined && v < Number.MAX_SAFE_INTEGER) {
       this._followupSaidV = v
@@ -2217,7 +2223,7 @@ export class ClaudeCodeSession {
       sessionId: sid, ...(this.taskId ? { taskId: this.taskId } : {}), source: kind === 'withheld' ? 'withheld-result' : kind === 'earlier' ? 'earlier-result' : 'followup-result', result: text, turnGen: this._turnGen,
       ...(v !== undefined ? { v } : {}), ...(withheld ? { withheld: true as const } : {}),
     }, ['*'], { source: 'session-runner' })
-    return true
+    return said()
   }
 
   /** Emit the withheld turn-over (NEED_ACTION + SESSION_RESULT) exactly once. Called by
@@ -9426,7 +9432,10 @@ export class ClaudeCodeSession {
         // Its card lines are read with its own words, once (announceOwnEnd 'earlier', card lines
         // only); nothing else of it is live: no result event (no push, no triage, no phase, no
         // processNext). The lines after it rebuild the session's state; the window's last end is live.
-        if (this._isEarlierCaughtUpEnd()) {
+        // Not while background work is in flight: the attach seeds that set from the fold at the
+        // file's end, so it says a turn is still held open where the window ends, and its results
+        // (the withheld one, its follow-ups) take their own paths below, its drain ending it live.
+        if (this._isEarlierCaughtUpEnd() && !this.hasActiveBackgroundWork()) {
           if (!result.is_error && typeof result.result === 'string') this.announceOwnEnd(result.result, true, 'earlier')
           log.session.info('suppressing an earlier turn end of the read-on (card lines only)', {
             sessionId: this.claudeSessionId, taskId: this.taskId, v: this._currentEventV,
@@ -9639,11 +9648,8 @@ export class ClaudeCodeSession {
             duration: result.duration_ms,
           }
           // Its reply is said now, withheld (card lines only): the drain's result carries the last
-          // reply's words, so this one is read here or not at all (announceOwnEnd).
-          // Said now or by the read before a restart (its line at or below the said line, SessionRecord.followupSaidV):
-          // the drain that carries these same words reads them as heard, whatever the hooks remember (review M1).
-          if (!this._deferredOutcome.isError && !this._deferredOutcome.interrupted && typeof result.result === 'string'
-            && this.announceOwnEnd(result.result, true, 'withheld')) this._deferredOutcome.saidText = result.result
+          // reply's words, so this one is read here or not at all (announceOwnEnd, which keeps it as said).
+          if (!this._deferredOutcome.isError && !this._deferredOutcome.interrupted && typeof result.result === 'string') this.announceOwnEnd(result.result, true, 'withheld')
           this._processStatus = 'running'
           this._activity = this._workflowName ? `Workflow: ${this._workflowName}` : 'Background tasks running'
           this.emitStatusChanged('IN_PROGRESS')
