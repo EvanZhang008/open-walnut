@@ -1,0 +1,22 @@
+/**
+ * A person's message the companion relayed (providers/daemon-connection.ts enqueueRelayedMessage)
+ * whose words answered a decision (org/follow-up-answer.ts): what the decision delivers in their
+ * place (a letter's reply frame, a Board choice's prompt) is the row the relay's id names. That row
+ * takes the id's relay fate in the same write (relay-fates.ts, as the relay's own row does), so a
+ * replay of the id is deduped by the ledger and the companion never delivers it another way; and it
+ * keeps the phone's stop fence when it goes into the session the phone sent to.
+ */
+export interface RelayedAs {
+  /** The relay's own id (qm-mobile-...): the row's id. */
+  messageId: string;
+  /** The session the phone sent to. */
+  sessionId: string;
+  /** The stop fence the phone saw for that session. */
+  stopFence: string | null;
+}
+
+/** The queue options a row carrying `r` into session `sid` takes (none without a relay). */
+export function relayedRowOpts(r: RelayedAs | undefined, sid: string): { relayTaken?: true; stopFence?: string | null } {
+  if (!r) return {};
+  return { relayTaken: true, ...(r.sessionId === sid ? { stopFence: r.stopFence } : {}) };
+}

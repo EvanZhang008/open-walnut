@@ -163,7 +163,7 @@ export async function deliverBoardText(
   taskId: string,
   text: string,
   ctx: Record<string, unknown>,
-  opts: { callerSid?: string; source?: string } = {},
+  opts: { callerSid?: string; source?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs } = {},
 ): Promise<BoardDelivery> {
   if (opts.callerSid !== undefined) {
     const { getTask } = await import('../task-manager.js');
@@ -179,6 +179,7 @@ export async function deliverBoardText(
     const result = await performSessionSend({
       to: taskId, text, callerSid: opts.callerSid, expectReply: false,
       wakeReason: 'a Board item its lead acts on', ...(opts.source ? { source: opts.source } : {}),
+      ...(opts.relayed ? { messageId: opts.relayed.messageId, relayed: opts.relayed } : {}),
     });
     return { state: result.delivery, sessionId: result.targetSessionId };
   } catch (err) {

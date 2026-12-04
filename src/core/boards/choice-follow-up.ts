@@ -15,7 +15,8 @@
  * words is the same answer (the Board keeps one per choice; an unchanged one is not delivered
  * again).
  *
- * Words the session gets as a plain message without this answer (`inSession`, as for a letter:
+ * Words the companion relayed (`relayed`): the Board's prompt goes as the relay's own row
+ * (sessions/relayed-row.ts), as on the leader's route. Words the session already has (`inSession`, as for a letter:
  * org/letter-follow-up.ts): the choice is answered with them and nothing is delivered, never over an
  * answer the Board already has (`whileOpen`); after the fact (`sentAt`) only when the thread holds
  * nothing newer than them, and a redrain finds its own answer as the same one. Called only through
@@ -50,6 +51,7 @@ export async function answerChoiceOnThread(input: {
   images?: string[];
   confirmOnly?: boolean;
   inSession?: InSession;
+  relayed?: import('../sessions/relayed-row.js').RelayedAs;
 }): Promise<ChoiceFollowUp | null> {
   if (input.confirmOnly || input.images?.length || !input.text.trim()) return null;
   try {
@@ -81,7 +83,7 @@ export async function answerChoiceOnThread(input: {
       if (!same) return null;
     } else {
       const { answerBoardChoice } = await import('./board-choice-answer.js');
-      await answerBoardChoice(t.choice.board, t.choice.id, pick, { kind: 'human' }, s ? { inSession: true } : {});
+      await answerBoardChoice(t.choice.board, t.choice.id, pick, { kind: 'human' }, s ? { inSession: true } : input.relayed ? { relayed: input.relayed } : {});
     }
     const option = 'option' in pick ? pick.option : undefined;
     log.task.info('choice threads: his words answered the choice their thread holds', {

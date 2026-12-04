@@ -4260,6 +4260,12 @@ export class DaemonConnection {
         // the middle drops the frame's field: org/thread-follow-up-intent.ts); the id dedupes a retry.
         const { followUpThreadOf, followUpIntentFor } = await import('../core/org/thread-follow-up-intent.js')
         const threadId = followUpThreadOf(framed.threadId) ?? followUpIntentFor(record.taskId, messageId)
+        // His words on a thread holding a live decision answer it, as on the leader's route: judged before
+        // anything is queued, delivered through the letter or the Board as this relay's own row, and his
+        // plain words are then neither queued nor filed (org/follow-up-answer.ts; only with the person's mark).
+        const answered = framed.person === true && record.taskId
+          ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, messageId, stopFence, threadId) : null
+        if (answered) return answered
         const outputMode = await prepareHintedSend(sessionId, record, message, {
           sentBy: 'person', upstreamBlocks: [voiceReplyBlock()], threadKey: messageId, ...(threadId ? { threadId } : {}),
         })
@@ -4275,12 +4281,7 @@ export class DaemonConnection {
           ...(outputMode.changed ? { enqueueMessage: outputMode.enqueueText } : {}),
           hinted: true,
         })
-        // Stored: his words answer the decision their thread holds, delivered as this message, and
-        // are then not filed as a follow-up (org/follow-up-answer.ts; only with the person's mark).
-        const answer = record.taskId ? await (await import('../core/org/follow-up-answer.js')).answerFollowUp({
-          taskId: record.taskId, text: message, person: framed.person === true, clientId: messageId, ...(threadId ? { threadId } : {}), inSession: { sessionId: msg.sessionId, messageId: msg.id },
-        }) : null
-        await outputMode.commit(undefined, answer ? { filed: false } : undefined)
+        await outputMode.commit()
         log.session.info('DaemonConnection: message relay enqueued (durable)', {
           host: this.hostKey, relayId, sessionId, messageId: msg.id,
         })
@@ -4288,6 +4289,34 @@ export class DaemonConnection {
       }
     }
     return reply
+  }
+
+  /**
+   * The relay's reply when his words answered the decision their thread holds, else null (they go on
+   * as a message). A send from before the session's latest stop is refused first, as its enqueue
+   * would be, so a stopped send never answers a decision. The answer's row carries this relay's id and
+   * fate in one write (sessions/relayed-row.ts): a replay is deduped by the ledger. A delivery that did
+   * not store yet is `not_stored`: the companion keeps it and asks again with the same id, and the
+   * letter's turn for that id is delivered then (letter-ops.ts humanReplyAndDeliver).
+   */
+  private async answerRelayedFollowUp(
+    relayId: number, sessionId: string, taskId: string, message: string, messageId: string, stopFence: string | null, threadId: string | undefined,
+  ): Promise<Record<string, unknown> | null> {
+    const { sessionStops, SessionStopSupersededError } = await import('../core/sessions/session-stop.js')
+    const stopped = async () => stopFence !== await sessionStops.fence(sessionId)
+    if (await stopped()) throw new SessionStopSupersededError('Message predates the latest stop; send a new message to continue')
+    const answer = await (await import('../core/org/follow-up-answer.js')).answerFollowUp({
+      taskId, text: message, person: true, clientId: messageId, ...(threadId ? { threadId } : {}), relayed: { messageId, sessionId, stopFence },
+    })
+    if (!answer) return null
+    log.session.info('DaemonConnection: message relay answered the decision its thread holds', {
+      host: this.hostKey, relayId, sessionId, messageId, kind: answer.kind, threadId: answer.threadId,
+    })
+    if (answer.kind === 'letter' && (answer.delivery.status === 'failed' || answer.delivery.status === 'pending')) {
+      if (await stopped()) throw new SessionStopSupersededError('Message predates the latest stop; send a new message to continue')
+      return { relayId, error: `the answer is on the letter but not delivered yet${answer.delivery.reason ? ` (${answer.delivery.reason})` : ''}`, errorKind: 'not_stored' }
+    }
+    return { relayId, result: { messageId } }
   }
 
   /**

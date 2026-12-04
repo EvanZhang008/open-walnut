@@ -482,9 +482,11 @@ export function buildLetterDeliveryText(
 export async function deliverLetterToOrigin(
   letter: LetterRecord,
   human: { choice?: string; text?: string; by?: LetterAnsweredBy; replaces?: LetterAnsweredBy; images?: string[] },
-  options: { messageId?: string } = {},
+  /** `relayed`: the companion's relay of his words answered it; the row is that relay's (sessions/relayed-row.ts). */
+  options: { messageId?: string; relayed?: import('../sessions/relayed-row.js').RelayedAs } = {},
 ): Promise<LetterDelivery> {
   const sid = letter.sender.sessionId;
+  const rowId = options.messageId ?? options.relayed?.messageId;
   if (!sid || sid === 'external') {
     return { status: 'skipped', reason: 'no_origin_session' };
   }
@@ -505,11 +507,11 @@ export async function deliverLetterToOrigin(
       const fresh = await getSessionByClaudeId(sid);
       if (!fresh) throw new Error(`Origin session ${sid} no longer exists`);
       const { assertAreaDelivery } = await import('../router/delivery-scope.js');
-      assertAreaDelivery(fresh, sid, human.by ? 'peer' : 'human-inbox', options.messageId);
-      const { enqueueMessage } = await import('../session-message-queue.js');
+      assertAreaDelivery(fresh, sid, human.by ? 'peer' : 'human-inbox', rowId);
+      const [{ enqueueMessage }, { relayedRowOpts }] = await Promise.all([import('../session-message-queue.js'), import('../sessions/relayed-row.js')]);
       // No deadline: a raw enqueue starts its store at once, and a store under way is answered by
       // its own outcome, never "timed out" (lib/send-deadline.ts); the store bounds itself.
-      const parked = await enqueueMessage(sid, frameForSource(text, human.by ? 'peer' : 'human-inbox'), { ...(options.messageId ? { id: options.messageId } : {}), sentBy: human.by ? 'agent' : 'person' });
+      const parked = await enqueueMessage(sid, frameForSource(text, human.by ? 'peer' : 'human-inbox'), { ...(rowId ? { id: rowId } : {}), ...relayedRowOpts(options.relayed, sid), sentBy: human.by ? 'agent' : 'person' });
       log.notif.info('human-inbox: answer queued without dispatch — origin awaits a permission prompt', {
         letterId: letter.id,
         sessionId: sid,
@@ -520,7 +522,7 @@ export async function deliverLetterToOrigin(
         status: 'deferred', reason: 'origin_awaiting_permission', sessionId: sid, messageId: parked.id,
       };
     }
-    const { sendMessageToSession } = await import('../session-message-queue.js');
+    const [{ sendMessageToSession }, { relayedRowOpts }] = await Promise.all([import('../session-message-queue.js'), import('../sessions/relayed-row.js')]);
     // A deadline, because a failed answer is sent again (humanReplyAndDeliver's repeat of a
     // `failed` turn). It ends only a send that stored nothing yet: a row on its way to the disk is
     // the answer, never "timed out" (the repeat would deliver it twice). lib/send-deadline.ts.
@@ -530,7 +532,8 @@ export async function deliverLetterToOrigin(
       source: human.by ? 'peer' : 'human-inbox',
       // The answer its letter waits on: never held for a cold session's next wake (sessions/cold-hold.ts).
       wakeReason: 'an answer to the session\'s letter to the user',
-      ...(options.messageId ? { messageId: options.messageId } : {}),
+      ...(rowId ? { messageId: rowId } : {}),
+      ...relayedRowOpts(options.relayed, sid),
       ...(record.taskId ? { taskId: record.taskId } : {}),
       stillWanted: gate.inTime,
       onStored: (m) => { storedId = m.id; gate.stored(); },
@@ -821,6 +824,8 @@ export async function humanReplyAndDeliver(
     text: string; clientId?: string; by?: LetterAnsweredBy; images?: string[]; flagsAt?: number; whileWaiting?: boolean; repeatOnly?: boolean;
     /** A replica already handed the reply to the session (offline-merge/apply-inbox-reply.ts): record this outcome, deliver nothing. */
     delivered?: LetterDelivery;
+    /** The companion relayed his words: the reply goes as that relay's row (sessions/relayed-row.ts). */
+    relayed?: import('../sessions/relayed-row.js').RelayedAs;
   },
   wait: DeliveryWait = {},
 ): Promise<AnsweredLetter> {
@@ -838,7 +843,7 @@ export async function humanReplyAndDeliver(
       text: entry?.text ?? input.text,
       ...(entry?.by ? { by: entry.by } : {}),
       ...(entry?.images ? { images: entry.images } : {}),
-    }, input.delivered);
+    }, input.delivered, input.relayed);
     trackInFlight(key, attempt);
   }
   return answerWhenDue(record, turn, attempt, wait);
@@ -926,8 +931,9 @@ async function deliverAndRecord(
   human: { choice?: string; text?: string; by?: LetterAnsweredBy; replaces?: LetterAnsweredBy; images?: string[] },
   /** The outcome a replica's own delivery had: recorded as it is, nothing delivered here. */
   delivered?: LetterDelivery,
+  relayed?: import('../sessions/relayed-row.js').RelayedAs,
 ): Promise<LetterDelivery> {
-  const delivery = delivered ?? await deliverLetterToOrigin(record, human);
+  const delivery = delivered ?? await deliverLetterToOrigin(record, human, relayed ? { relayed } : {});
   const entry = record.thread[turn];
   if (entry) {
     try {

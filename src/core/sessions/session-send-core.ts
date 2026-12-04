@@ -120,6 +120,8 @@ export interface SessionSendInput {
   reason?: string;
   /** Idempotency id (qm-…) forwarded to the durable queue. */
   messageId?: string;
+  /** The companion's relay of a person's words that this send answers for (sessions/relayed-row.ts): with `messageId`, its row takes the relay's fate. */
+  relayed?: import('./relayed-row.js').RelayedAs;
   /** The plugin the call was made through (`x-walnut-plugin-id`, ops/executor.ts CALLER_PLUGIN_HEADER):
    *  with an outside caller it is a program's own message (sessions/plugin-run.ts isProgramCall). */
   callerPluginId?: string;
@@ -518,6 +520,8 @@ export async function deliverToSession(
   opts: {
     busText: string; enqueueText: string; source: string; taskId?: string; messageId?: string; fromLeader?: boolean; endsWait?: boolean;
     liveOnly?: import('./ask-answer.js').LiveDelivery;
+    /** A relayed person's message this row stands for (sessions/relayed-row.ts). */
+    relayed?: import('./relayed-row.js').RelayedAs;
     /** Checked again just before the row is stored: false and nothing is queued (SendNoLongerWantedError). */
     stillWanted?: () => boolean;
     /** Why a notice whose kind asks nothing must start a turn (sendMessageToSession, sessions/wake-policy.ts). */
@@ -552,14 +556,16 @@ export async function deliverToSession(
     assertAreaDelivery(fresh, sid, opts.source, opts.messageId);
     const { enqueueMessage } = await import('../session-message-queue.js');
     const { escapeHintTags } = await import('../hints/hint-format.js');
+    const { relayedRowOpts } = await import('./relayed-row.js');
     const sentBy = queueSentBy(opts.source);
     // No deadline: a raw enqueue starts its store at once, and a store under way is answered by
     // its own outcome, never "timed out, retry" (lib/send-deadline.ts); the store bounds itself.
     // Escaped like every queued send (hints/hint-format.ts); no hint rides a parked row.
-    const parked = await enqueueMessage(sid, frameForSource(escapeHintTags(opts.enqueueText), opts.source), { recentText: opts.busText, ...(opts.messageId ? { id: opts.messageId } : {}), ...(sentBy ? { sentBy } : {}), ...(guard ? { stopFence: guard.stopFence } : {}) });
+    const parked = await enqueueMessage(sid, frameForSource(escapeHintTags(opts.enqueueText), opts.source), { recentText: opts.busText, ...(opts.messageId ? { id: opts.messageId } : {}), ...(sentBy ? { sentBy } : {}), ...relayedRowOpts(opts.relayed, sid), ...(guard ? { stopFence: guard.stopFence } : {}) });
     return { delivery: 'deferred', messageId: parked.id };
   }
   const { sendMessageToSession } = await import('../session-message-queue.js');
+  const { relayedRowOpts } = await import('./relayed-row.js');
   const callerWants = opts.stillWanted;
   // Every reason not to store, asked right before the row is stored.
   const wanted = (): boolean => (!callerWants || callerWants()) && (!guard || guard.stillWanted());
@@ -571,6 +577,7 @@ export async function deliverToSession(
     ...(leaderAnswersQuestion ? { closesPrompt: true } : {}),
     ...(opts.endsWait ? { endsWait: true } : {}),
     ...(opts.wakeReason ? { wakeReason: opts.wakeReason } : {}),
+    ...relayedRowOpts(opts.relayed, sid),
     ...(guard ? { stopFence: guard.stopFence } : {}),
     // The deadline last: passed, the row is committed (lib/send-deadline.ts).
     stillWanted: gate ? () => wanted() && gate.inTime() : wanted,
@@ -1257,6 +1264,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     const deliver = () => deliverToSession(target.session, {
       busText: body, enqueueText, source, taskId, messageId: rowId, fromLeader,
       ...(input.liveOnly ? { liveOnly: input.liveOnly } : {}),
+      ...(input.relayed ? { relayed: input.relayed } : {}),
       ...(wakeReason ? { wakeReason } : {}),
       ...(input.deadline ? { deadline: true as const } : {}),
     });

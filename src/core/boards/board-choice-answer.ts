@@ -24,9 +24,10 @@ export async function answerBoardChoice(
   caller: BoardCaller,
   /**
    * `inSession`: his words are in the session already as a message of their own: recorded, never over
-   * an answer the Board has by then (whileOpen), and not delivered again.
+   * an answer the Board has by then (whileOpen), and not delivered again. `relayed`: the companion
+   * relayed his words; the prompt goes as that relay's row (sessions/relayed-row.ts).
    */
-  opts: { overrideUser?: boolean; inSession?: boolean } = {},
+  opts: { overrideUser?: boolean; inSession?: boolean; relayed?: import('../sessions/relayed-row.js').RelayedAs } = {},
 ): Promise<{ choice: Awaited<ReturnType<typeof setBoardChoice>>['choice']; delivery: ChoiceDelivery }> {
   const result = await setBoardChoice(boardTaskId, choiceId, input, {
     writer: await boardWriterStamp(caller), overrideUser: opts.overrideUser, ...(opts.inSession ? { whileOpen: true } : {}),
@@ -43,7 +44,7 @@ export async function answerBoardChoice(
     const board = await getBoard(boardTaskId)
     const text = await picturesHeader(result.choice.images) + await buildChoicePrompt(board?.html ?? '', choiceId, result.choice)
     delivery = await deliverBoardText(boardTaskId, text, { choice: choiceId, option: result.choice.option },
-      caller.kind === 'human' ? undefined : { callerSid: caller.sessionId })
+      caller.kind === 'human' ? (opts.relayed ? { relayed: opts.relayed } : undefined) : { callerSid: caller.sessionId })
     result.choice = await markChoiceDelivery(boardTaskId, choiceId, result.choice, delivery.state !== 'stored')
   }
   // brief_off: the choice's thread settles before the answer returns, so the card a click came from

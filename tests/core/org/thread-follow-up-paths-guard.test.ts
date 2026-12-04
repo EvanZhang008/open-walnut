@@ -91,7 +91,7 @@ type How = { n: number } & (
 const CALLS: Record<string, How> = {
   'src/web/routes/session-send-v1.ts': { n: 1, carries: 'body', mustContain: /followUpThreadOf\(req\.body\?\.threadId\)/ },
   'src/web/routes/session-chat.ts': { n: 1, carries: 'ws', mustContain: /followUpThreadOf\(data\.threadId\)/ },
-  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,400}threadKey: messageId/ },
+  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,1200}threadKey: messageId/ },
   'src/core/org/thread-follow.ts': { n: 1, carries: 'moved', mustContain: /prepareHintedSend\([^)]*threadId: input\.threadId/ },
   'src/core/org/thread-reply.ts': { n: 1, carries: 'owner', mustContain: /prepareHintedSend\([^)]*threadId: first\.thread\.id/ },
   'src/core/hints/hint-send.ts': { n: 1, carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up' },
@@ -213,10 +213,11 @@ const ARRIVALS: Record<string, { n: number; must: RegExp }> = {
   // The leader's route: the answer is the delivery (through the letter or the Board).
   'src/web/routes/session-send-v1.ts': { n: 1, must: /answerFollowUp\(\{[^}]*person: routeIsPerson\(req\)/ },
   'src/web/routes/session-chat.ts': { n: 1, must: /answerFollowUp\(\{[^}]*\bperson,/ },
-  // The companion's relay: settled once the row is stored, then not filed as a follow-up.
-  'src/providers/daemon-connection.ts': { n: 1, must: /answerFollowUp\(\{[^\n]*\n[^\n]*person: framed\.person === true[^\n]*inSession: \{ sessionId: msg\.sessionId, messageId: msg\.id \}[\s\S]{0,120}commit\(undefined, answer \? \{ filed: false \} : undefined\)/ },
-  // Both drains (the companion's and a host's journal): after the fact, then not filed.
-  'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,200}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at \}[\s\S]{0,40}\}\);\n\s*if \(answer\) return 'answered';/ },
+  // The companion's relay: judged before anything is queued, only with the frame's person mark; the
+  // answer is delivered as the relay's own row (its id, its fate and stop fence: sessions/relayed-row.ts).
+  'src/providers/daemon-connection.ts': { n: 1, must: /framed\.person === true && record\.taskId\s*\?\s*await this\.answerRelayedFollowUp\([\s\S]*answerFollowUp\(\{[^\n]*\n[^\n]*relayed: \{ messageId, sessionId, stopFence \}/ },
+  // Both drains (the companion's and a host's journal): after the fact, then not filed; the session is told in a quiet note.
+  'src/core/org/delivered-send-filing.ts': { n: 1, must: /answerFollowUp\(\{[\s\S]{0,200}inSession: \{ sessionId: input\.sessionId, messageId: input\.messageId, sentAt: input\.at \}[\s\S]{0,40}\}\);\n\s*if \(answer\) \{[\s\S]{0,200}tellSettledInSession\(input\.sessionId, input\.messageId, words, answer\);\n\s*return 'answered';/ },
 }
 /** The prepareHintedSend paths (section 1) that are arrivals: the rest are reached after one judged it, or carry no Follow up. */
 const ARRIVING_CARRIES = new Set(['body', 'ws', 'frame'])
@@ -367,11 +368,18 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     const { ['src/core/org/delivered-send-filing.ts']: _door, ...doors } = callCounts(/(?<!function )\bfileDeliveredSend\(/)
     expect(doors, 'a new caller of fileDeliveredSend: is it a drain (it answers through the door)?').toEqual(DRAIN_DOORS)
     expect(Object.keys(callCounts(/(?<!function )\bprepareThreadCapture\(/)).sort(), 'a new filing of his words: does an arrival judge it first?').toEqual(Object.keys(CAPTURES).sort())
-    // The relay settles only after its row is stored (a refused enqueue answers nothing).
+    // The relay judges before it plans the hints or queues his words: an answered send queues only the
+    // decision's own delivery, and its words carry no "filed under" hint.
     const conn = code(read('src/providers/daemon-connection.ts'))
-    const relay = conn.slice(conn.indexOf('private async enqueueRelayedMessage('))
-    expect(relay.indexOf('await sendMessageToSession(sessionId, message,')).toBeGreaterThan(0)
-    expect(relay.indexOf('answerFollowUp(')).toBeGreaterThan(relay.indexOf('await sendMessageToSession(sessionId, message,'))
+    const relay = conn.slice(conn.indexOf('private async enqueueRelayedMessage('), conn.indexOf('private async answerRelayedFollowUp('))
+    expect(relay.indexOf('this.answerRelayedFollowUp(')).toBeGreaterThan(0)
+    expect(relay.indexOf('if (answered) return answered')).toBeGreaterThan(relay.indexOf('this.answerRelayedFollowUp('))
+    expect(relay.indexOf('prepareHintedSend(')).toBeGreaterThan(relay.indexOf('if (answered) return answered'))
+    expect(relay.indexOf('await sendMessageToSession(sessionId, message,')).toBeGreaterThan(relay.indexOf('prepareHintedSend('))
+    // Every row an answer delivers for a relay takes the relay's fate: both enqueue paths of the letter's
+    // delivery and of a session send (the Board's prompt) spread relayedRowOpts (sessions/relayed-row.ts).
+    const { ['src/core/sessions/relayed-row.ts']: _rowDef, ...rowOpts } = callCounts(/(?<!function )\brelayedRowOpts\(/)
+    expect(rowOpts, 'a new row for a relayed answer: does it take the relay\'s fate?').toEqual({ 'src/core/human-inbox/letter-ops.ts': 2, 'src/core/sessions/session-send-core.ts': 2 })
     // The answers themselves are called from that function only (no route keeps a copy of the judgment).
     for (const name of ['answerLetterOnThread', 'answerChoiceOnThread', 'cardAnswerLetter']) {
       expect(callCounts(new RegExp(`(?<!function )\\b${name}\\(`)), `${name} is called only by answerFollowUp`).toEqual({ 'src/core/org/follow-up-answer.ts': 1 })

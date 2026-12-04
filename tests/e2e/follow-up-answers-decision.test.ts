@@ -6,14 +6,17 @@
  *
  *   the companion's relay (DaemonConnection's message-request, as the daemon hands it up)
  *     1. a person's Follow up on a letter's thread: the letter is answered with his words and no
- *        longer waits on him, its turn records the queued message as its delivery, the session gets
- *        his words once (one queued row, no letter delivery), and they are not filed as a follow-up;
- *        the companion's relay of the same id again is the same answer and the same row;
+ *        longer waits on him; the session gets the letter's reply frame, as on the leader's route, as
+ *        the relay's own row (its qm- id), never his plain words with a "filed under" hint; they are
+ *        not filed as a follow-up; the companion's relay of the same id again is the same answer and
+ *        the same row;
  *     2. a frame without the person's mark (an older companion or daemon in the middle, an agent's
  *        send): nothing is answered, the words are a follow-up, as before;
- *     3. a Board choice's thread: the choice is answered, the Board delivers nothing;
+ *     2b. a send from before the session's latest stop answers nothing and is refused, as its enqueue is;
+ *     3. a Board choice's thread: the choice is answered, and the Board's prompt is the relay's row;
  *   a host's delivery while no server led, filed when the leader drains it (offline-handover.ts)
- *     4. the letter is answered once with his words and nothing is delivered; a redrain is the same answer;
+ *     4. the letter is answered once with his words and nothing is delivered; the session is told in
+ *        one quiet note held for its next message; a redrain is the same answer and the same note;
  *     5. late: words older than the node asking again leave the letter waiting, filed in their place;
  *     6. an agent's delivery keeps no words, and answers nothing.
  *
@@ -49,6 +52,8 @@ import { runOfflineHandover } from '../../src/core/offline-handover.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { executeOp } from '../../src/ops/index.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { held } from '../../src/core/sessions/held-notices-store.js'
+import { relayFate } from '../../src/core/sessions/mobile-relay-ledger.js'
 
 let server: Server
 let daemon: MockDaemon
@@ -56,7 +61,7 @@ let port = 0
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 let lead = { taskId: '', sid: '' }
 /** Every row queued for a session, with its source (a letter's or the Board's delivery has its own). */
-const queued: Array<{ sid: string; message: string; source?: string }> = []
+const queued: Array<{ sid: string; message: string; source?: string; messageId?: string }> = []
 
 async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
   const res = await fetch(`http://127.0.0.1:${port}${p}`, {
@@ -80,12 +85,12 @@ async function decide(subject: string): Promise<string> {
 }
 
 /** The companion's relay of a phone send, as the daemon hands it to this server. */
-async function relay(text: string, messageId: string, threadId: string, person: boolean): Promise<Record<string, unknown>> {
+async function relay(text: string, messageId: string, threadId: string, person: boolean, stopFence?: string): Promise<Record<string, unknown>> {
   const conn = new DaemonConnection('__local__', null)
   const sent: Array<Record<string, unknown>> = []
   ;(conn as unknown as { send: (cmd: string, params: Record<string, unknown>) => Promise<unknown> }).send = async (_cmd, params) => { sent.push(params); return { ok: true } }
   await (conn as unknown as { handleMessageRequest: (e: Record<string, unknown>) => Promise<void> })
-    .handleMessageRequest({ ev: 'message-request', relayId: 1, sessionId: lead.sid, message: text, messageId, threadId, ...(person ? { person: true } : {}) })
+    .handleMessageRequest({ ev: 'message-request', relayId: 1, sessionId: lead.sid, message: text, messageId, threadId, ...(person ? { person: true } : {}), ...(stopFence ? { stopFence } : {}) })
   return sent[0] ?? {}
 }
 
@@ -104,7 +109,10 @@ async function hostDrain(records: Array<Record<string, unknown>>, times = 1): Pr
 const rowsWith = (words: string) => queued.filter((r) => r.sid === lead.sid && r.message.includes(words))
 const humanTurns = async (letterId: string) => ((await getLetter(letterId))?.thread ?? []).filter((t) => t.from === 'human')
 const threadOf = async (id: string) => (await readThreads(lead.taskId)).threads.find((t) => t.id === id)
-const filedAnywhere = async (words: string) => (await readThreads(lead.taskId)).threads.flatMap((t) => t.messages).filter((m) => m.text === words)
+/** His words filed in Threads as a message of his own (a follow-up, a chat message), not as a letter's answer. */
+const filedAnywhere = async (words: string) => (await readThreads(lead.taskId)).threads.flatMap((t) => t.messages).filter((m) => m.text === words && m.via !== 'letter')
+/** The quiet notes held for the lead's session, each part's text with its message id (sessions/quiet-notes.ts). */
+const heldNotes = () => [...(held.get(lead.sid)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ text: string; mid?: string }>)
 /** Long enough for any delivery a path would make to have been queued. */
 const settle = () => new Promise((r) => setTimeout(r, 800))
 
@@ -125,8 +133,8 @@ beforeAll(async () => {
   await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
   lead = { taskId: t.id, sid }
   bus.subscribe('test-follow-up-answers-decision', (event) => {
-    const d = event.data as { sessionId: string; message?: string; source?: string }
-    queued.push({ sid: d.sessionId, message: d.message ?? '', ...(d.source ? { source: d.source } : {}) })
+    const d = event.data as { sessionId: string; message?: string; source?: string; messageId?: string }
+    queued.push({ sid: d.sessionId, message: d.message ?? '', ...(d.source ? { source: d.source } : {}), ...(d.messageId ? { messageId: d.messageId } : {}) })
   }, { global: true, interest: [EventNames.SESSION_MESSAGE_QUEUED] })
 }, 120_000)
 
@@ -141,7 +149,7 @@ afterAll(async () => {
 }, 60_000)
 
 describe('the companion\'s relay of his Follow up answers the decision its thread holds', () => {
-  it('a letter: answered once with his words, out of his inbox, delivered once as his message, not filed as a follow-up', async () => {
+  it('a letter: answered once with his words, out of his inbox, delivered as the letter\'s reply under the relay\'s id, not filed as a follow-up', async () => {
     const letter = await decide('Graft the new pear scions this week?')
     const reply = await relay('Graft them on Saturday', 'qm-mobile-fuans00001', letterThreadId(letter), true)
     expect(reply.result).toMatchObject({ messageId: 'qm-mobile-fuans00001' })
@@ -151,10 +159,17 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
     await vi.waitFor(async () => expect((await threadOf(letterThreadId(letter)))?.state).not.toBe('needs'), { timeout: 10_000, interval: 200 })
     await settle()
-    expect(rowsWith('Graft them on Saturday'), 'his words once, as his own message, never also as the letter\'s answer').toEqual([expect.objectContaining({ source: 'mobile' })])
+    const rows = rowsWith('Graft them on Saturday')
+    expect(rows, 'once, as the letter\'s answer under the relay\'s own id, never also as his plain words').toEqual([expect.objectContaining({ source: 'human-inbox', messageId: 'qm-mobile-fuans00001' })])
+    expect(rows[0].message).toContain('[Letter reply]')
+    expect(rows[0].message).toContain(letter)
+    expect(rows[0].message, 'no hint says his words were filed').not.toMatch(/filed under thread/)
+    // Its row took the relay's fate in the same write: the companion never delivers the id another way.
+    expect(await relayFate('qm-mobile-fuans00001')).toBe('taken')
     expect(await filedAnywhere('Graft them on Saturday'), 'not filed as a follow-up').toEqual([])
     // The companion relays the same id again (its retry after a lost answer): the same answer, the same row.
-    await relay('Graft them on Saturday', 'qm-mobile-fuans00001', letterThreadId(letter), true)
+    const again = await relay('Graft them on Saturday', 'qm-mobile-fuans00001', letterThreadId(letter), true)
+    expect(again.result).toMatchObject({ messageId: 'qm-mobile-fuans00001' })
     await settle()
     expect(await humanTurns(letter)).toHaveLength(1)
     expect(rowsWith('Graft them on Saturday')).toHaveLength(1)
@@ -170,7 +185,16 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     expect(rowsWith('Net them tomorrow')).toHaveLength(1)
   }, 60_000)
 
-  it('a Board choice: answered with his pick, and the Board delivers nothing (his words are the message)', async () => {
+  it('a send from before the session\'s latest stop answers nothing: refused as its enqueue would be', async () => {
+    const letter = await decide('Water the young walnut trees twice a week?')
+    const reply = await relay('Twice a week', 'qm-mobile-fuans00007', letterThreadId(letter), true, 'a-stop-the-session-no-longer-has')
+    expect(reply).toMatchObject({ errorKind: 'session_stopped' })
+    expect(await humanTurns(letter)).toEqual([])
+    expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
+    expect(queued.filter((r) => r.messageId === 'qm-mobile-fuans00007')).toEqual([])
+  }, 60_000)
+
+  it('a Board choice: answered with his pick, and the Board\'s prompt goes under the relay\'s id (never his plain words)', async () => {
     await setBoardHtml(lead.taskId, '<html><body><h1>Orchard</h1><walnut-choice id="fence-paint" title="Paint the orchard fence green or white?" options="green:Green,white:White"></walnut-choice></body></html>', { by: `task:${lead.taskId}` })
     const id = choiceThreadId(lead.taskId, 'fence-paint')
     await vi.waitFor(async () => expect((await threadOf(id))?.state).toBe('needs'), { timeout: 20_000, interval: 200 })
@@ -178,8 +202,10 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     expect((await getBoard(lead.taskId))?.choices?.['fence-paint']).toMatchObject({ option: 'white' })
     await vi.waitFor(async () => expect((await threadOf(id))?.choice?.done).toBe(true), { timeout: 10_000, interval: 200 })
     await settle()
-    expect(queued.filter((r) => r.sid === lead.sid && /fence/i.test(r.message)), 'no Board delivery').toEqual([])
-    expect(rowsWith('White')).toHaveLength(1)
+    const rows = queued.filter((r) => r.sid === lead.sid && r.messageId === 'qm-mobile-fuans00003')
+    expect(rows, 'the Board\'s prompt, once, as the relay\'s row').toHaveLength(1)
+    expect(rows[0].message).toMatch(/fence-paint|orchard fence/i)
+    expect(queued.filter((r) => r.sid === lead.sid && r.source === 'mobile' && r.message.includes('White')), 'his plain words never go').toEqual([])
   }, 60_000)
 })
 
@@ -196,6 +222,11 @@ describe('a host\'s delivery while no server led, drained here, answers the deci
     await settle()
     expect(queued.slice(before).filter((r) => r.sid === lead.sid), 'the words are in the session already: nothing delivered').toEqual([])
     expect(await filedAnywhere('Order ten of them')).toEqual([])
+    // The session is told which decision its words settled: one quiet note, held for its next message.
+    const notes = heldNotes().filter((n) => n.mid === 'qm-alone-fuans00004-answered')
+    expect(notes, 'one note, a redrain holds nothing more').toHaveLength(1)
+    expect(notes[0].text).toContain(letter)
+    expect(notes[0].text).toContain('Order ten of them')
   }, 60_000)
 
   it('late: words older than the node\'s newer ask on that thread leave the letter waiting, filed in their place', async () => {

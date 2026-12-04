@@ -372,10 +372,8 @@ export interface PreparedHintedSend {
   /** The hints this message carries. */
   hints: CarriedHint[];
   /** Record the send. Call ONLY after the text is safely queued. Never throws.
-   *  `intoSessionId`: the session the text went to when it had no record yet. `filed: false`: his
-   *  words answered the decision their thread holds (org/follow-up-answer.ts), so they are filed as
-   *  neither a thread message nor an ask; the rest is recorded as usual. */
-  commit(intoSessionId?: string, opts?: { filed?: false }): Promise<void>;
+   *  `intoSessionId`: the session the text went to when it had no record yet. */
+  commit(intoSessionId?: string): Promise<void>;
 }
 
 export interface HintSendOptions {
@@ -478,13 +476,12 @@ export async function prepareHintedSend(
       displayText: body,
       changed: enqueueText !== message,
       hints: [...plan.carried, ...(upstream ? parseHinted(message).hints : [])],
-      async commit(intoSessionId?: string, commitOpts?: { filed?: false }): Promise<void> {
+      async commit(intoSessionId?: string): Promise<void> {
         const sid = intoSessionId ?? sessionId;
         const at = now();
-        const filed = commitOpts?.filed !== false;
-        if (thread && filed) await thread.commit({ told: !!plan.told.threads });
+        if (thread) await thread.commit({ told: !!plan.told.threads });
         // Not awaited: the send's own bookkeeping goes first; the ask's write is locked and deduped.
-        if (userAsk && filed) void userAsk.commit();
+        if (userAsk) void userAsk.commit();
         // An Ask here question is kept for the Stop hook (sessions/ask-unanswered.ts) under the
         // name its hint gave it, which a follow-up in its thread repeats.
         const ask = plan.carried.find((h) => h.kind === 'question' && h.arg);

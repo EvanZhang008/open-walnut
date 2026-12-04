@@ -20,10 +20,11 @@
  *    answered meanwhile (a tap in the inbox) leaves his words a plain follow-up on the thread.
  *  - A failed delivery is returned, so the box keeps his words and says so.
  *  - On a replica the letter is the leader's: the turn goes there, as the inbox route's does.
- *  - Words the session gets as a plain message without this answer (`inSession`: the companion's
- *    relay enqueues them, or they were delivered while no leader could take them): the letter is
- *    answered with them and records the delivery they had, never delivered again; after the fact
- *    (`sentAt`), only when the thread holds nothing newer than them (thread-late.ts answersAfterTheFact).
+ *  - Words the companion relayed (`relayed`): delivered as on the leader's route, the letter's
+ *    reply frame, as the relay's own row (sessions/relayed-row.ts), never also as his plain words.
+ *  - Words the session already has (`inSession`: delivered while no leader could take them): the
+ *    letter is answered with them and records the delivery they had, never delivered again, only
+ *    when the thread holds nothing newer than them (thread-late.ts answersAfterTheFact).
  * Called only through org/follow-up-answer.ts, the one judgment every arrival of a Follow up makes.
  */
 import { log } from '../../logging/index.js';
@@ -59,6 +60,8 @@ export async function answerLetterOnThread(input: {
   confirmOnly?: boolean;
   /** The words reach the session as this message without the letter (above): record, deliver nothing. */
   inSession?: InSession;
+  /** The companion relayed the words: the reply frame goes as its row. */
+  relayed?: import('../sessions/relayed-row.js').RelayedAs;
 }): Promise<LetterFollowUp | null> {
   if (!input.text.trim() && !input.images?.length && !input.confirmOnly) return null;
   try {
@@ -72,8 +75,8 @@ export async function answerLetterOnThread(input: {
     if (!t?.letter || t.letter.off) return null;
     const { isFollower } = await import('../server-role.js');
     const s = input.inSession;
-    // Words already on their way into the session are settled on the leader, where the letter is.
-    if (s && isFollower()) return null;
+    // Words already on their way into the session, or relayed to it, are settled on the leader, where the letter is.
+    if ((s || input.relayed) && isFollower()) return null;
     // A thread still waiting answers (after the fact, only with nothing newer than his words); any
     // other names its turn by the send's id or stays a follow-up.
     const fresh = holdsLetter(t) && !input.confirmOnly
@@ -91,6 +94,7 @@ export async function answerLetterOnThread(input: {
         // A read or archive flag he set after his words still wins (as a replayed inbox reply's).
         ...(s?.sentAt !== undefined ? { flagsAt: s.sentAt } : {}),
         ...(s ? { delivered: { status: 'queued' as const, sessionId: s.sessionId, messageId: s.messageId } } : {}),
+        ...(input.relayed ? { relayed: input.relayed } : {}),
       }, { answerBy: Date.now() + LETTER_ANSWER_WAIT_MS })).delivery;
     if (!delivery) return null;
     log.notif.info('letter threads: his words answered the letter their thread holds', {

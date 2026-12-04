@@ -21,7 +21,8 @@
  * First, as every arrival of a Follow up does (org/follow-up-answer.ts): his words on a thread that
  * holds a live decision letter or Board choice answer it, with nothing delivered (they are in the
  * session), only when the thread holds nothing newer than them (thread-late.ts answersAfterTheFact),
- * and are then not filed as a follow-up or an ask, as on the leader's own route. Only a person's
+ * and are then not filed as a follow-up or an ask, as on the leader's own route; the session is told
+ * which decision its words settled in a quiet note that rides its next message. Only a person's
  * words come here (the journal's mark, the host's kept words).
  */
 import type { Task } from '../types.js';
@@ -56,7 +57,11 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
     taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId } : {}),
     inSession: { sessionId: input.sessionId, messageId: input.messageId, sentAt: input.at },
   });
-  if (answer) return 'answered';
+  if (answer) {
+    // The node has his words but not what they settled: told once, quietly (no turn starts).
+    await (await import('./follow-up-answer.js')).tellSettledInSession(input.sessionId, input.messageId, words, answer);
+    return 'answered';
+  }
   const [{ prepareThreadCapture }, { prepareUserAskCapture }] = await Promise.all([import('./thread-capture.js'), import('../sessions/user-asks.js')]);
   // Filed after the fact, which only this filer states (thread-late.ts): with when the node's session
   // last ended a turn, as this leader heard it (its clock, as `at` is).

@@ -9,19 +9,21 @@
  *   the leader's send route and console (web/routes/session-send-v1.ts, session-chat.ts)
  *       the answer is how his words reach the session: through the letter, or the Board;
  *   the companion's relay (providers/daemon-connection.ts enqueueRelayedMessage)
- *       his words are queued as a message of their own; settled once the row is stored;
+ *       judged before anything is queued (`relayed`): the answer is delivered as on the leader's
+ *       route, as the relay's own row, and his plain words are not queued;
  *   a send delivered without the leader, filed when it drains (org/delivered-send-filing.ts)
- *       his words are in the session already; settled after the fact.
+ *       his words are in the session already (`inSession`): the decision is answered with them,
+ *       after the fact, nothing is delivered again, and the session is told in a quiet note.
  *
- * In both settling modes (`inSession`) the decision is answered with his words and nothing is
- * delivered again, and the caller files no follow-up for them (the decision's thread settles with
- * his answer, as on the leader's route).
+ * Either way the caller files no follow-up for them (the decision's thread settles with his
+ * answer, as on the leader's route).
  *
  * The judgment, in order: only a person's send (the caller's fact: routeIsPerson, socketIsPerson, the
  * relay frame's or the journal's `person: true`); his answer from a card that names no thread finds
  * the letter it answers (card-answer-thread.ts); then the letter (letter-follow-up.ts), then the
  * Board choice (boards/choice-follow-up.ts), each with its own rules. Never throws.
  */
+import { log } from '../../logging/index.js';
 import type { LetterFollowUp, InSession } from './letter-follow-up.js';
 import type { ChoiceFollowUp } from '../boards/choice-follow-up.js';
 
@@ -42,8 +44,10 @@ export interface FollowUpArrival {
   person: boolean;
   /** Only find a send already on record by its id (a lost receipt). */
   confirmOnly?: boolean;
-  /** His words reach the session as a message of their own: settle the decision with them, deliver nothing. */
+  /** His words are in the session already: settle the decision with them, deliver nothing. */
   inSession?: InSession;
+  /** The companion relayed his words: the answer is delivered as that relay's row (sessions/relayed-row.ts). */
+  relayed?: import('../sessions/relayed-row.js').RelayedAs;
 }
 
 /** The decision his words answered, or null: they go on as a follow-up. */
@@ -52,7 +56,7 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
   try {
     // The companion composes the voice block into a voice send: not his words (hint-send.ts upstreamBlocks).
     let text = input.text;
-    if (input.inSession) {
+    if (input.inSession || input.relayed) {
       const [{ splitHinted }, { voiceReplyBlock }] = await Promise.all([import('../hints/hint-format.js'), import('../sessions/voice-reply.js')]);
       text = splitHinted(text, [voiceReplyBlock()])?.text ?? text;
     }
@@ -64,6 +68,7 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
       ...(input.images?.length ? { images: input.images } : {}),
       ...(input.confirmOnly ? { confirmOnly: true } : {}),
       ...(input.inSession ? { inSession: input.inSession } : {}),
+      ...(input.relayed ? { relayed: input.relayed } : {}),
     };
     const { answerLetterOnThread } = await import('./letter-follow-up.js');
     const letter = await answerLetterOnThread({ ...shared, text: card?.words ?? text, ...(input.clientId ? { clientId: input.clientId } : {}) });
@@ -75,5 +80,32 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
     return choice ? { kind: 'choice', ...choice } : null;
   } catch {
     return null;
+  }
+}
+
+/** The quiet note's source: Walnut's own, so it is held for the session's next message (sessions/quiet-notes.ts). */
+export const FOLLOW_UP_ANSWER_SOURCE = 'follow-up-answer';
+
+/** The note's words (English: the models read them). Exported for tests. */
+export function settledInSessionNote(words: string, answer: FollowUpAnswer): string {
+  const quoted = words.trim().replace(/\s+/g, ' ');
+  const his = `The user's message "${quoted.length > 120 ? `${quoted.slice(0, 117)}...` : quoted}", which reached you while Walnut's leader was away,`;
+  const what = answer.kind === 'letter'
+    ? `answered your letter ${answer.letterId} on thread ${answer.threadId}: the letter is answered with those words`
+    : `answered your Board choice ${answer.choiceId} on thread ${answer.threadId}${answer.option ? ` with the option "${answer.option}"` : ' with those words as his note'}`;
+  return `${his} ${what}, and the thread is settled. Act on it as that answer; do not ask him again.`;
+}
+
+/**
+ * Tell the session that words it already has answered a decision (the drain's `inSession`): one quiet
+ * note that starts no turn and rides its next message, keyed by the send's id so a redrain holds
+ * nothing more (session-send-core.ts holdQuietNote). Never throws.
+ */
+export async function tellSettledInSession(sessionId: string, messageId: string, words: string, answer: FollowUpAnswer): Promise<void> {
+  try {
+    const { performSessionSend } = await import('../sessions/session-send-core.js');
+    await performSessionSend({ to: sessionId, text: settledInSessionNote(words, answer), wake: false, source: FOLLOW_UP_ANSWER_SOURCE, messageId: `${messageId}-answered` });
+  } catch (err) {
+    log.notif.info('follow-up answer: the session was not told its decision was answered', { sessionId, messageId, error: err instanceof Error ? err.message : String(err) });
   }
 }
