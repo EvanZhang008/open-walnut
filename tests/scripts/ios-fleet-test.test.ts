@@ -1002,7 +1002,7 @@ describe('mac-share.sh (what the Mac half asks of the Mac before it takes anythi
     const q = fakeQueue()
     const runDir = path.join(dir, 'run'); fs.mkdirSync(runDir)
     fs.writeFileSync(path.join(runDir, 'queued'), `${q}\nb\nfleet-run1\n`)
-    const r = spawnSync('bash', ['-c', `D="${runDir}"; ${mine.slice(1, -1)}`], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: dir } })
+    const r = spawnSync('bash', ['-c', `D="${runDir}"; ${mine.slice(1, -1)}`], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: dir } })
     expect(r.status, r.stderr).toBe(0)
     expect(queueCalls()).toEqual(['b leave fleet-run1'])
     expect(fs.existsSync(path.join(runDir, 'queued'))).toBe(false)
