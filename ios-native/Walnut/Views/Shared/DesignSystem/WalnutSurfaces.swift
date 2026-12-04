@@ -10,6 +10,9 @@ struct WalnutBadge: View {
     var systemImage: String? = nil
     /// A least width, so a column of one-letter badges (M, A, D) lines up.
     var minWidth: CGFloat? = nil
+    /// Gives up its whole word to fit a column narrower than it (a long host name stacked
+    /// alone at the largest text sizes): it then shortens in the middle, never pushes the page wider.
+    var shrinks: Bool = false
 
     /// The accent tone is the chat's grey inside a chat (`WalnutPalette`).
     @Environment(\.walnutPalette) private var palette
@@ -22,8 +25,9 @@ struct WalnutBadge: View {
         .font(Theme.TextSize.xs.weight(.semibold))
         .foregroundStyle(ink)
         .lineLimit(1)
+        .truncationMode(.middle)
         // A badge keeps its whole word at every text size; the line around it wraps instead.
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize(horizontal: !shrinks, vertical: false)
         .padding(.horizontal, Theme.Space.s)
         .padding(.vertical, Theme.Space.xxs)
         .frame(minWidth: minWidth)

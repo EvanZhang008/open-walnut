@@ -42,6 +42,10 @@ final class TaskPageLargeTypeUITests: XCTestCase {
         // The header is measured where it comes to rest: read as the sheet still rose, Watch's frame
         // sat 0.7 pt past the right edge at ax5 (lane B, 2026-12-03: maxX 403.2 of 402.5).
         XCTAssertTrue(waitStill(eye), "the task page's header never came to rest at \(name)")
+        // The whole page fits the sheet's width, every row of it: one row that could not shrink
+        // (a line of session tags at ax5) once made the scroll content wider than the sheet, and
+        // the header, which spans that width, ran past both edges (2026-12-04, lane B).
+        try assertPageFitsSheet(app, name)
         for (label, control) in [("Watch", eye), ("Status", status)] {
             let frame = control.frame
             XCTAssertTrue(control.isHittable, "\(label) is not tappable at \(name)")
@@ -70,6 +74,27 @@ final class TaskPageLargeTypeUITests: XCTestCase {
         eye.tap()
         let restored = NSPredicate(format: "value == %@", before ?? "")
         XCTAssertTrue(waitToMatch(eye, restored, timeout: 10))
+    }
+
+    /// Every element of the task page's scroll view, the scroll view included, lies inside the
+    /// sheet's width (its navigation bar's). One snapshot of the tree, so a long page stays cheap.
+    @MainActor
+    private func assertPageFitsSheet(_ app: XCUIApplication, _ name: String) throws {
+        let sheet = app.navigationBars["Task"].frame
+        let scroll = app.scrollViews["task.detail.scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 5), "no task page scroll view at \(name)")
+        var outside: [String] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            let frame = node.frame
+            if frame.width > 0, frame.minX < sheet.minX - 0.5 || frame.maxX > sheet.maxX + 0.5 {
+                let id = node.identifier.isEmpty ? node.label : node.identifier
+                outside.append("\(node.elementType.rawValue) '\(id.prefix(40))' \(frame)")
+            }
+            node.children.forEach(walk)
+        }
+        walk(try scroll.snapshot())
+        XCTAssertTrue(outside.isEmpty,
+                      "the task page is wider than its sheet \(sheet) at \(name): \(outside.prefix(6).joined(separator: "; "))")
     }
 
     /// Pixels in `rect` (points) that stand out from the strip's usual color: a glyph's

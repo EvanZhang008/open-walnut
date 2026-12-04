@@ -42,23 +42,36 @@ struct SessionRowView: View {
                         .background(Color(.tertiarySystemFill), in: Capsule(style: .continuous))
                     }
                 }
-                HStack(spacing: 6) {
-                    chip(session.isLocal ? "Mac" : session.host,
-                         icon: session.isLocal ? "laptopcomputer" : "server.rack")
-                    if let model = session.model {
-                        chip(WalnutSession.shortModelName(model), icon: nil)
-                    }
-                    if let when = session.lastActiveValue {
-                        Text(AppClock.relativeNamed(when))
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
+                // The tags never shrink (a badge keeps its one line), so at the largest text
+                // sizes one row of them was wider than the screen and pushed the whole task
+                // page past both edges (2026-12-04, lane B: Watch 0.7 pt off the right edge).
+                // When they do not fit side by side, they stack, and a tag still wider than the
+                // column (a long host name) shortens rather than widen the page.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { metaItems(shrinks: false) }
+                    VStack(alignment: .leading, spacing: 3) { metaItems(shrinks: true) }
                 }
             }
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
         .accessibilityIdentifier("task.session.\(session.id)")
+    }
+
+    /// The host tag, the model tag and when the session last ran.
+    @ViewBuilder
+    private func metaItems(shrinks: Bool) -> some View {
+        chip(session.isLocal ? "Mac" : session.host,
+             icon: session.isLocal ? "laptopcomputer" : "server.rack", shrinks: shrinks)
+        if let model = session.model {
+            chip(WalnutSession.shortModelName(model), icon: nil, shrinks: shrinks)
+        }
+        if let when = session.lastActiveValue {
+            Text(AppClock.relativeNamed(when))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
     }
 
     private var statusDot: some View {
@@ -77,8 +90,8 @@ struct SessionRowView: View {
     }
 
     /// The host and model tags: the family badge, neutral.
-    private func chip(_ text: String, icon: String?) -> some View {
-        WalnutBadge(text: text, systemImage: icon)
+    private func chip(_ text: String, icon: String?, shrinks: Bool) -> some View {
+        WalnutBadge(text: text, systemImage: icon, shrinks: shrinks)
     }
 
 }
