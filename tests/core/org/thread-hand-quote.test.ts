@@ -169,8 +169,12 @@ describe('at the caller\'s turn end: does a thread listed by quote go on? (quote
     expect(quoteSettleDecision(withState(thread, { state: 'answered' }), [mark(thread)])).toEqual({ move: false, stay: 'answered' })
     expect(quoteSettleDecision(withState(thread, { state: 'working', doneAt: at(1) }), [mark(thread)])).toEqual({ move: false, stay: 'answered' })
     expect(quoteSettleDecision(withState(thread, { state: 'needs' }), [mark(thread)])).toEqual({ move: false, stay: 'asks' })
-    const whole = withState(thread, { state: 'working', messages: thread.messages.map((m) => ({ ...m, answer: { text: 'The fence is mended.', at: at(1) } })) })
-    expect(quoteSettleDecision(whole, [mark(thread)])).toEqual({ move: false, stay: 'answered' })
+    // The answered check judged the sender's plain words his answer.
+    const judged = withState(thread, { state: 'working', messages: thread.messages.map((m) => ({ ...m, answer: { text: 'The fence is mended.', at: at(1), judged: true as const } })) })
+    expect(quoteSettleDecision(judged, [mark(thread)])).toEqual({ move: false, stay: 'answered' })
+    // The chat's read of any reply under his message is no verdict: holding words are filed there too.
+    const read = withState(thread, { state: 'working', messages: thread.messages.map((m) => ({ ...m, answer: { text: 'Passed to the fence task.', at: at(1) } })) })
+    expect(quoteSettleDecision(read, [mark(thread)])).toEqual({ move: true, task: TARGET })
   })
 
   it('a merge carries the marks of both threads into the one it keeps: the turn end judges it on every task quoted to', () => {

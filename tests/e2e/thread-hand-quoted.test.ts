@@ -18,7 +18,8 @@
  *      both marks and goes; nothing of the subject is left open on the lead;
  *   3. the lead answers him itself and quotes him to a helper: its answer stands on its card, the helper
  *      is listed; the same words to two tasks: both listed, the card stays; a needs line in the same
- *      turn: it stays; no card line at all: it goes;
+ *      turn: it stays; no card line for it: it waits for the turn's answered check, else the follow
+ *      pass (tests/e2e/thread-hand-quoted-plain.test.ts runs the answered check itself);
  *   4. a task that keeps no Threads: listed, stays; a task of another lead's team: the follow pass
  *      leaves it while it is marked, and the turn end sends it to that lead, or keeps the lead's answer;
  *   5. a restart between the send and the turn end: the follow pass settles it;
@@ -52,6 +53,7 @@ import { oneIdNow } from '../../src/core/org/thread-one-id.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { QUOTE_SETTLE_AFTER_MS } from '../../src/core/org/thread-hand-quote-settle.js'
+import { cardsWritten } from '../../src/core/sessions/status-thread-carded.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -301,11 +303,21 @@ describe('what the lead\'s own turn says wins', () => {
     await answerAll()
   }, 60_000)
 
-  it('no card line at all in the turn: it goes', async () => {
+  it('no card line for it in the turn: the turn end leaves it marked; with no answered check for that turn, the follow pass settles it once old enough, and it goes', async () => {
+    const other = await hisWords('Water the young pear trees on Monday.')
     const a = await hisWords('Stake the young plum trees by the gate.')
     await send(fence.taskId, 'He wrote: "Stake the young plum trees by the gate." Yours.')
-    turnEnds(vp, 'Handed to the fence task.')
-    await vi.waitFor(async () => { expect(await copiesOf(a.id)).toEqual({ open: [fence.taskId], closed: [vp.taskId] }) }, { timeout: 30_000, interval: 200 })
+    turnEnds(vp, `Handed the plum trees to the fence task; I water the pears myself.\n\n${working(other.id)}`)
+    // The turn end wrote its one line, then settled what it could: a thread no line spoke for waits.
+    await vi.waitFor(async () => { expect((await on(other.id)).state).toBe('working') }, { timeout: 30_000, interval: 200 })
+    expect(await cardsWritten(vp.sid)).toBe(true)
+    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
+    expect((await on(a.id)).handQuoted?.map((m) => m.task)).toEqual([fence.taskId])
+    // The leads' status questions are never answered here, so no answered check runs: the pass is the fallback.
+    await runThreadFollowPass()
+    expect(await copiesOf(a.id)).toEqual({ open: [vp.taskId], closed: [] })
+    await runThreadFollowPass({ now: Date.now() + QUOTE_SETTLE_AFTER_MS + 1000 })
+    expect(await copiesOf(a.id)).toEqual({ open: [fence.taskId], closed: [vp.taskId] })
     await answerAll()
   }, 60_000)
 })
@@ -430,6 +442,8 @@ describe('a start, and a thread waiting on his decision', () => {
     const sent = await send(bottles.taskId, 'He asked: "Which cider apples should we press first?" Compare the two.', walnut)
     expect(sent.json.thread_handoff?.linked).toEqual([{ id: asked.id, title: expect.any(String), quoted: true }])
     turnEnds(walnut, 'The decision is his.')
+    // No line for it: the pass settles it (no answered check runs here), and it stays.
+    await runThreadFollowPass({ now: Date.now() + QUOTE_SETTLE_AFTER_MS + 1000 })
     await settled(asked.id, walnut)
     expect(await copiesOf(asked.id)).toEqual({ open: [walnut.taskId], closed: [] })
     expect((await on(asked.id, walnut)).tasks).toEqual([bottles.taskId])

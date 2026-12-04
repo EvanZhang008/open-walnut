@@ -214,7 +214,12 @@ async function saveStatusAnswer(
   // he did not start among them): judged after the lines, never awaited (org/thread-answered-check.ts).
   // `storedAt`: a summary written after this answer was stored is newer than the check, even one that waited in line.
   const storedAt = Date.now();
-  if (!opts.midTurn) void import('../org/thread-answered-check.js').then((m) => m.checkTurnAnswers(taskId, sessionId, turnEndedMs, storedAt, opts.turn)).catch(() => {});
+  // threads_hand_quoted: a thread the turn listed a task on by his quoted words and wrote no line for
+  // is settled once this check ran, so a plain-words answer it files keeps the thread (org/thread-hand-quote-settle.ts).
+  if (!opts.midTurn) {
+    void import('../org/thread-answered-check.js').then((m) => m.checkTurnAnswers(taskId, sessionId, turnEndedMs, storedAt, opts.turn))
+      .then(() => import('../org/thread-hand-quote-settle.js')).then((m) => m.settleQuotedAfterAnswers(taskId, sessionId, turnEndedMs)).catch(() => {});
+  }
   const { applyReportPhase } = await import('./report-phase.js');
   if (!opts.midTurn) await applyReportPhase(taskId, sessionId, report, turnEndedMs);
   // A lead's or Main's promise with nothing to bring it back gets a follow-up (promise-alarm.ts).

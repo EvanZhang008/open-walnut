@@ -6,8 +6,8 @@
  * the node's and the one the task already held. Naming `thread` was a prompt rule; this is the
  * server's brake: a hand-off that names no thread but QUOTES a whole message of his, still waiting
  * on one of the caller's threads, lists the task on that thread at the send and marks it
- * (OrgThread.handQuoted); at the caller's turn end, once its own reply's lines are written, the
- * thread is handed on as if it had been named (thread-handoff-run.ts handOne, the named path) when the
+ * (OrgThread.handQuoted); after the caller's turn, once its own reply's lines (or, with none for
+ * the thread, the turn's answered check) are written, the thread is handed on as if it had been named (thread-handoff-run.ts handOne, the named path) when the
  * turn left it to the task (quoteSettleDecision), and stays listed otherwise
  * (thread-hand-quote-settle.ts). Nothing moves before the caller's own reply is read: a lead that
  * answers him itself and quotes him to a helper keeps its answer, and words sent to two tasks list both.
@@ -181,10 +181,11 @@ export type QuoteSettle = { move: true; task: string } | { move: false; stay: Qu
 /**
  * Pure: at the caller's turn end, does a thread its hand-offs listed by quote (`marks`) go with the
  * work, as if named, to the one task they listed? Only when it is still open on the caller, the
- * turn gave it no result or ask of its own (not answered, done or needs; no whole answer under a
- * message the hand-offs quoted: a holding line, working, waiting, pending or no line at all), and
+ * turn gave it no result or ask of its own (not answered, done or needs; no answer the answered
+ * check judged under a message the hand-offs quoted: a holding line, working, waiting, pending, or
+ * plain holding words with no line), and
  * exactly one task was listed by quote for it (two: the caller combines their answers). `t`: the
- * thread after the turn's own lines were written.
+ * thread after the turn's own lines and its answered check were written.
  */
 export function quoteSettleDecision(t: OrgThread | undefined, marks: readonly HandQuoteMark[]): QuoteSettle {
   const stay = (why: QuoteStay): QuoteSettle => ({ move: false, stay: why });
@@ -192,7 +193,9 @@ export function quoteSettleDecision(t: OrgThread | undefined, marks: readonly Ha
   if (t.state === 'needs') return stay('asks');
   if (t.state === 'answered' || t.doneAt) return stay('answered');
   const quoted = new Set(marks.flatMap((m) => m.messages));
-  if (t.messages.some((m) => quoted.has(m.id) && m.answer && !isInterim(m))) return stay('answered');
+  // The answered check's own answer (`judged`): it read the sender's plain words as his answer. The chat's
+  // read of any reply under his message is no verdict (holding words are filed there too).
+  if (t.messages.some((m) => quoted.has(m.id) && m.answer?.judged && !isInterim(m))) return stay('answered');
   const tasks = [...new Set(marks.map((m) => m.task))];
   return tasks.length === 1 ? { move: true, task: tasks[0] } : stay('several');
 }

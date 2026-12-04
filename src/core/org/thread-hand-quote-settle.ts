@@ -1,18 +1,25 @@
 /**
- * A quoted hand-off is settled at its sender's turn end (experiment threads_hand_quoted,
+ * A quoted hand-off is settled after its sender's turn (experiment threads_hand_quoted,
  * thread-hand-quote.ts). The send only listed the task on the thread his quoted words are on and
  * marked it (OrgThread.handQuoted, kept in the thread's own record, so a restart keeps it; an older
- * version keeps it unread and never moves the thread by it). Once the sender's turn ended and its
- * reply's card lines are written (org/reply-card.ts turnEndedWith), each thread it marked in that
- * turn goes on as if the sender had named it (thread-handoff-run.ts handOne, the named path) when
- * quoteSettleDecision says the turn left it to the one task quoted to; otherwise it stays on the
- * sender with its chips. The marks are taken off under the lock first (takeHandQuoted), so a second
- * turn end, a redelivered send's settle or the pass below settles each once.
+ * version keeps it unread and never moves the thread by it). Each marked thread then goes on as if
+ * the sender had named it (thread-handoff-run.ts handOne, the named path) when quoteSettleDecision
+ * says the turn left it to the one task quoted to; otherwise it stays on the sender with its chips.
+ * The marks are taken off under the lock first (takeHandQuoted), so a second turn end, a redelivered
+ * send's settle or the pass below settles each once. When:
  *
- * A turn that ended with no turn-end hook (a restart, a crash, a sender that is no session any more)
- * is settled by the thread follow pass (thread-follow.ts runThreadFollowPass): a mark older than
- * QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own. With the switch off, a mark left
- * from when it was on is taken off at the sender's turn end and nothing moves.
+ *  1. at the sender's turn end, once its reply's card lines are written (org/reply-card.ts
+ *     turnEndedWith), a thread a line of the sender spoke for since the send (lines-spoken.ts: a
+ *     state line, a merge line, a decision): the line is the sender's word on it;
+ *  2. a thread no line spoke for waits for that turn's answered check (sessions/status-question.ts,
+ *     after the turn's status answer is stored: org/thread-answered-check.ts reads a plain-words
+ *     answer of the sender as his question's answer, the thread reads answered and stays). So the
+ *     decision reads the turn's answer whether the sender wrote a line or only chat words;
+ *  3. a turn that never got either (a restart, a crash, no status answer stored, a sender that is no
+ *     session any more): the thread follow pass (thread-follow.ts runThreadFollowPass), for a mark
+ *     older than QUOTE_SETTLE_AFTER_MS whose sender is not in a turn of its own.
+ *
+ * With the switch off, a mark left from when it was on stays as it is and nothing moves.
  */
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
@@ -62,9 +69,29 @@ async function settle(taskId: string, pick: (t: OrgThread, m: HandQuoteMark) => 
   }
 }
 
-/** The turn of `sessionId` on `task` ended and its lines are written: settle what it marked (and marks of no session). */
+/** The mark was made by this session (or by none it can name). */
+const madeBy = (m: HandQuoteMark, sessionId: string): boolean => !m.sid || m.sid === sessionId;
+
+/**
+ * The turn of `sessionId` on `task` ended and its lines are written: settle what it marked on the
+ * threads a line of the sender spoke for since the mark (by any id the thread had: a merge line names
+ * the thread merged away too). The rest waits for the turn's answered check (settleQuotedAfterAnswers).
+ */
 export async function settleQuotedAtTurnEnd(task: Pick<Task, 'id'>, sessionId: string): Promise<number> {
-  return settle(task.id, (_t, m) => !m.sid || m.sid === sessionId);
+  const { linesSpokenSince } = await import('./lines-spoken.js');
+  const spoke = (t: OrgThread, m: HandQuoteMark): boolean => {
+    const ids = linesSpokenSince(task.id, Date.parse(m.at));
+    return ids.has(t.id) || (t.was ?? []).some((id) => ids.has(id));
+  };
+  return settle(task.id, (t, m) => madeBy(m, sessionId) && spoke(t, m));
+}
+
+/**
+ * The answered check of the turn of `sessionId` that ended at `turnEndedMs` has run (whatever it
+ * found): settle every mark that turn made, a plain-words answer it filed now on the thread.
+ */
+export async function settleQuotedAfterAnswers(taskId: string, sessionId: string, turnEndedMs: number): Promise<number> {
+  return settle(taskId, (_t, m) => madeBy(m, sessionId) && Date.parse(m.at) <= turnEndedMs);
 }
 
 /**
