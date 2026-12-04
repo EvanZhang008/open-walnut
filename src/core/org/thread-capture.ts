@@ -172,6 +172,12 @@ export async function prepareThreadCapture(input: {
   now?: number;
   /** A message filed after the fact: when its session last ended a turn (threads-model.ts FileMessageInput.nodeAfter). */
   nodeAfter?: string;
+  /**
+   * File it, never send it: the words already reached a session (a send this leader files when it
+   * drains its record, delivered-send-filing.ts). A thread that moved or belongs to a task below gets
+   * the message filed where it lives now, and no session is sent anything.
+   */
+  fileOnly?: boolean;
   /** False where its hint is never sent (a filing alone): no related-threads lookup. */
   related?: boolean;
 }): Promise<ThreadCapture | null> {
@@ -228,7 +234,7 @@ export async function prepareThreadCapture(input: {
       hint: { threadId: away.id, title: away.title, created: false, duplicate: false, followUp: true, open: [], closed: [], movedTo },
       async commit() {
         const { deliverMovedFollowUp } = await import('./thread-follow.js');
-        await deliverMovedFollowUp({ node: movedTo.task, threadId: away.id, title: away.title, message, key, from: task.id, filed: false });
+        await deliverMovedFollowUp({ node: movedTo.task, threadId: away.id, title: away.title, message, key, from: task.id, filed: false, ...(input.fileOnly ? { fileOnly: true, at } : {}) });
       },
     };
   }
@@ -241,9 +247,11 @@ export async function prepareThreadCapture(input: {
     return {
       hint: { threadId: below.thread.id, title: below.thread.title, created: false, duplicate: false, followUp: true, open: [], closed: [], movedTo: { task: below.node, title }, popped: true },
       async commit() {
-        const { replyOnThread } = await import('./thread-reply.js');
-        await replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key! })
-          .catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
+        // Filed only: on the owner's thread with no delivery waiting, so nothing wakes the owner to send it.
+        const filing = input.fileOnly
+          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key! })
+          : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key! }));
+        await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },
     };
   }
@@ -279,8 +287,9 @@ export async function prepareThreadCapture(input: {
           if (filed.thread.id !== planned.thread.id) {
             log.session.warn('org threads: filed elsewhere than told', { taskId: task.id, told: planned.thread.id, filed: filed.thread.id });
           }
-          // The thread moved to another node between the plan and the write: that node gets his message.
-          if (filed.node !== task.id && !filed.duplicate) {
+          // The thread moved to another node between the plan and the write: that node gets his message
+          // (filed there already; a filing only sends nothing).
+          if (filed.node !== task.id && !filed.duplicate && !input.fileOnly) {
             const { deliverMovedFollowUp } = await import('./thread-follow.js');
             await deliverMovedFollowUp({ node: filed.node, threadId: filed.thread.id, title: filed.thread.title, message: input.message, key: draft.key!, from: task.id, filed: true });
           }

@@ -15,6 +15,8 @@
  *   - an older Mac (its drain does not name the kind) gets no record: nothing is written;
  *   - a task that is no Org node keeps it as an ask it owes an answer (sessions/user-asks.ts), once;
  *   - only the person's words: an agent's send is not saved, and a record without the mark is not filed;
+ *   - a filing only: a thread moved to another node, or one of a task below, gets the message where
+ *     it lives now and no session is sent anything, on a redrain either;
  *   - no log row carries his words.
  *
  * CLOUD_MODE is read at import, so the companion and the Mac are two module graphs
@@ -54,6 +56,13 @@ vi.mock('../../../src/core/session-projection.js', async (importOriginal) => ({
   })),
 }))
 
+/** threads_pop_up for the cases that need it (thread-popup-rules.ts reads it from the config otherwise). */
+const popup = vi.hoisted(() => ({ on: false }))
+vi.mock('../../../src/core/org/thread-popup-rules.js', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../../src/core/org/thread-popup-rules.js')>()
+  return { ...mod, threadsPopUpOn: async () => { mod.setThreadsPopUp(popup.on); return popup.on } }
+})
+
 async function loadCompanion() {
   vi.resetModules()
   vi.doMock('../../../src/constants.js', () => ({ ...constantsBase, CLOUD_MODE: true }))
@@ -75,6 +84,7 @@ async function loadMac() {
     ingest: await import('../../../src/core/cloud-ingest.js'),
     sessions: await import('../../../src/core/session-tracker.js'),
     org: await import('../../../src/core/org/org-store.js'),
+    follow: await import('../../../src/core/org/thread-follow.js'),
     threads: await import('../../../src/core/org/threads-store.js'),
     model: await import('../../../src/core/org/threads-model.js'),
     view: await import('../../../src/core/org/thread-view.js'),
@@ -280,6 +290,43 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
     expect(result).toMatchObject({ failed: 0, replayed: 0 })
     expect(directRecords()).toEqual([])
     expect(JSON.stringify(await leadThreads())).toBe(before)
+  })
+
+  it('a thread moved to another lead: filed there, nothing sent to any session, once on a redrain', async () => {
+    const orchard = (await mac.org.ensureProjectLead('Orchard')).id
+    // The lead it moved to has a session: a delivery would go to it, and none may.
+    await mac.sessions.createSessionRecord('abababab-7777-4777-8777-abababababab', orchard, 'Orchard', '/tmp', { title: 'Orchard lead' })
+    const id = await answered('Mend the orchard gate')
+    await mac.threads.moveThread({ from: { task: leadId, title: 'Garden' }, to: { task: orchard, title: 'Orchard' }, threadId: id, by: 'agent', kind: 'hand', owners: orchard })
+    const rec = { sessionId: SID, messageId: 'qm-mobile-sd0000000010', text: 'use the spare hinge', threadId: id, madeAt: Date.now(), how: 'direct' as const, person: true }
+    for (let round = 0; round < 2; round++) {
+      await companion.sent.noteSentWithoutLeader(rec)
+      expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
+    }
+    const there = (await mac.threads.readThreads(orchard)).threads.find((x) => x.id === id)!
+    expect(there.messages.filter((m) => m.text === 'use the spare hinge')).toHaveLength(1)
+    expect(delivered.sends).toEqual([])
+  })
+
+  it('a thread of a task below (threads_pop_up): filed on that task\'s thread with no delivery waiting, once on a redrain', async () => {
+    popup.on = true
+    try {
+      const below = await mac.threads.fileThreadMessage(workerId, { text: 'Which pots for the herbs?', via: 'chat', at: iso(Date.now() - 60_000) })
+      const rec = { sessionId: SID, messageId: 'qm-mobile-sd0000000011', text: 'the clay ones', threadId: below.thread.id, madeAt: Date.now(), how: 'direct' as const, person: true }
+      for (let round = 0; round < 2; round++) {
+        await companion.sent.noteSentWithoutLeader(rec)
+        expect(await mac.drain.drainCompanionJournalNow()).toMatchObject({ failed: 0 })
+      }
+      const t = (await mac.threads.readThreads(workerId)).threads.find((x) => x.id === below.thread.id)!
+      const filed = t.messages.filter((m) => m.text === 'the clay ones')
+      expect(filed).toHaveLength(1)
+      // No delivery waits on it (thread-reply.ts would send a pending one to the owner's session).
+      expect(filed[0].delivery).toBeUndefined()
+      expect(delivered.sends).toEqual([])
+      expect((await leadThreads()).flatMap((x) => x.messages).filter((m) => m.text === 'the clay ones')).toEqual([])
+    } finally {
+      popup.on = false
+    }
   })
 
   it('a session the Mac does not know is skipped and leaves the companion', async () => {

@@ -262,14 +262,22 @@ async function tellNodes(move: { from: FollowTask; to: FollowTask; threadId: str
  * (thread-answers.ts). `filed`: the store already filed it there under `key` (it moved between the
  * plan and the write), so the send finds it filed and files nothing again. With no session there, it is filed only. Never throws.
  */
-export async function deliverMovedFollowUp(input: { node: string; threadId: string; title: string; message: string; key: string; from: string; filed: boolean }): Promise<void> {
+export async function deliverMovedFollowUp(input: {
+  node: string; threadId: string; title: string; message: string; key: string; from: string; filed: boolean;
+  /** File it where the thread lives now and send nothing (its words reached a session already), at `at`. */
+  fileOnly?: boolean; at?: string;
+}): Promise<void> {
   const store = await import('./threads-store.js');
   const fileOnly = async (): Promise<void> => {
     if (input.filed) return;
     const { userWordsOf } = await import('./thread-capture.js');
     const words = userWordsOf(input.message, { inChat: true });
-    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: new Date().toISOString() });
+    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: input.at ?? new Date().toISOString() });
   };
+  if (input.fileOnly) {
+    await fileOnly().catch((err) => log.task.warn('org threads: moved follow-up not filed', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) }));
+    return;
+  }
   try {
     const { leadSession } = await import('./org-store.js');
     const s = await leadSession(input.node);

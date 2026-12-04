@@ -8,8 +8,10 @@
  * prepareThreadCapture, prepareUserAskCapture), keyed by the send's message id, so a record applied
  * twice, or a send this leader also filed, is one message and one ask.
  *
- * Nothing is delivered: the words are already in the session. The node is not told which thread it
- * went to (a threads hint rides only a send this leader makes).
+ * Nothing is delivered: the words are already in the session (a filing only: a thread that moved to
+ * another node, or belongs to a task below, gets the message filed where it lives, and no session is
+ * sent it, on a redrain either). The node is not told which thread it went to (a threads hint rides
+ * only a send this leader makes).
  *
  * The node may have answered it before this leader files it: the session's last turn end rides the
  * filing, so a message older than the node's newer writes is filed late (thread-late.ts: in its
@@ -40,7 +42,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   const [{ prepareThreadCapture }, { prepareUserAskCapture }] = await Promise.all([import('./thread-capture.js'), import('../sessions/user-asks.js')]);
   const nodeAfter = record.turnEnds?.last;
   const capture = await prepareThreadCapture({
-    task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, related: false,
+    task, message: words, inChat: true, key: input.messageId, sid: input.sessionId, now: input.at, related: false, fileOnly: true,
     ...(input.threadId ? { threadId: input.threadId } : {}),
     ...(nodeAfter ? { nodeAfter } : {}),
   });
