@@ -256,6 +256,7 @@
   "UntilRetry",
   "VoiceOffHereError",
   "VoidBatch",
+  "WaitsApart",
   "WalnutCallCancelledError",
   "WalnutCliTimeoutError",
   "WalnutFileUnavailableError",
