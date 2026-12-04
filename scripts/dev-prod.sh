@@ -1454,6 +1454,7 @@ fi
 # (dq_hold_gap), so restarts stay a gap apart.
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_gap; fi
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_moves; fi
+if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
 
 # ── Only an awake Mac stops its server ───────────────────────────────────────
 # 2026-11-21: a deploy that began before the lid closed went on in a dark wake (the few seconds

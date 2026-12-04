@@ -305,6 +305,43 @@ dq_dir() {
   fi
 }
 
+# A freeze holds every deploy until a time: something runs beside production that a restart would
+# spoil, and it cannot run again (2026-12-04: a leader-switch drill on the Mac, about 30 minutes, which
+# compares production's process every minute and counts once). The file <queue dir>/freeze holds
+# "<until epoch> <why>" (scripts/deploy-freeze.sh writes and removes it). A time past, one further
+# than WALNUT_DEPLOY_FREEZE_MAX_SECS (3600) from when the file was written, or a line that is not
+# one holds nothing and the file goes. A forced deploy (WALNUT_DEVPROD_FORCE=1) passes it, as it
+# passes every other hold. Prints "<until> <why>" while it holds, else nothing.
+DQ_FREEZE_MAX="${WALNUT_DEPLOY_FREEZE_MAX_SECS:-3600}"
+[[ "$DQ_FREEZE_MAX" =~ ^[0-9]+$ ]] || DQ_FREEZE_MAX=3600
+dq_frozen() {
+  local f till why now written
+  f="$(dq_dir)/freeze"
+  [[ -f "$f" ]] || return 0
+  till=; why=
+  { read -r till why; } 2>/dev/null < "$f" || true
+  now="$(date +%s)"; written="$(dq_mtime "$f")"
+  if [[ "$till" =~ ^[0-9]+$ ]] && (( till > now && till - written <= DQ_FREEZE_MAX )); then
+    printf "%s %s" "$till" "${why:-a freeze}"; return 0
+  fi
+  rm -f "$f"
+  return 0
+}
+
+# Right before production is stopped (dev-prod.sh): a freeze set while the build ran holds the stop
+# until its time, then it goes. WALNUT_DEPLOY_MOVE_POLL_SECS (5) is how often it looks.
+dq_hold_freeze() {
+  local frozen poll="${WALNUT_DEPLOY_MOVE_POLL_SECS:-5}"
+  [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
+  frozen="$(dq_frozen)"
+  [[ -n "$frozen" ]] || return 0
+  dq_log "deploys are frozen (${frozen#* }): stopping production waits until $(dq_clock "${frozen%% *}")"
+  dq_hold_set "for a freeze (${frozen#* }) to end at $(dq_utc "${frozen%% *}")"
+  while [[ -n "$(dq_frozen)" ]]; do sleep "$poll"; done
+  dq_log "the freeze ended: production stops now"
+  dq_hold_clear
+}
+
 # Where dev-prod.sh keeps its stamps (its default_tmpdir, or a rehearsal's state dir).
 dq_devprod_tmp() {
   if dq_rehearsal; then printf '%s' "${WALNUT_DEVPROD_REHEARSAL_DIR%/}/rehearsal-state"; return; fi
@@ -522,10 +559,10 @@ dq_runner() {
   cd "$SERVE_ROOT"
   dq_lock "$q" || return 0
   # A disk note a runner killed outright (SIGKILL, power loss) left behind is no reading of now.
-  rm -f "$q/disk" "$q/holding"
+  rm -f "$q/disk" "$q/holding" "$q/frozen"
   trap 'dq_unlock "'"$q"'"' EXIT
   dq_log "runner $$ started (gap ${DQ_GAP}s)"
-  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" disk_since="" nogap web web_refused=""
+  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" disk_since="" nogap web web_refused="" frozen frozen_said=""
   while :; do
     served="$(dq_served)"; served_sha="${served%% *}"; built="${served##* }"
     # Requests production already carries are answered.
@@ -545,6 +582,15 @@ dq_runner() {
       if [[ -n "$(ls "$q/requests" 2>/dev/null)" ]] && dq_lock "$q"; then continue; fi
       break
     fi
+    # A freeze holds every deploy, a web swap too, until its time (dq_frozen).
+    frozen="$(dq_frozen)"
+    if [[ -n "$frozen" ]]; then
+      [[ "$frozen_said" == "$frozen" ]] || { frozen_said="$frozen"; dq_log "deploys are frozen (${frozen#* }): the deploy waits until $(dq_clock "${frozen%% *}")"; }
+      dq_put "$q/next-at" "${frozen%% *}"; dq_put "$q/frozen" "$frozen"
+      sleep 5
+      continue
+    fi
+    [[ -z "$frozen_said" ]] || { dq_log "the freeze ended: the deploy goes on"; frozen_said=""; rm -f "$q/frozen"; }
     # A deploy that changes only the web app swaps it under the running server (deploy-web.sh): no
     # restart, so none of the waits for one (the gap, a busy Mac, a move). Judged on the newest
     # commit; once a swap is refused under a build, every target restarts until production serves
@@ -785,6 +831,9 @@ dq_request() {
       fi
       hold="$(dq_hold_note "$q")"
       [[ -z "$hold" ]] || line="$line Its build is ready and $hold; production keeps serving meanwhile."
+    elif [[ -f "$q/next-at" && -f "$q/frozen" ]]; then
+      next="$(dq_num "$q/next-at")"
+      line="Deploy queued: deploys are frozen ($(cut -d' ' -f2- "$q/frozen" 2>/dev/null)); the next deploy goes at $(dq_clock "$next"), with the newest commit then, which includes ${sha:0:12}."
     elif [[ -f "$q/next-at" && -f "$q/moving" ]]; then
       next="$(dq_num "$q/next-at")"
       line="Deploy queued: production runs a move ($(cat "$q/moving" 2>/dev/null)); the next deploy goes once it ends, at $(dq_clock "$next") at the latest, with the newest commit then, which includes ${sha:0:12}."
