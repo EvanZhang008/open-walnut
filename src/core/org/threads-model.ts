@@ -329,7 +329,7 @@ export interface HandQuoteMark {
 /**
  * A quoted hand-off's settle left the thread on its node (OrgThread.quoteKept): the node answered him
  * itself, asked him, or quoted him to several tasks. `owners`: its listed tasks' nodes then
- * (thread-follow.ts ownersKey).
+ * (thread-follow.ts ownersKey), which also says which tasks the keep covers: one listed later is not.
  */
 export interface QuoteKept { owners: string; at: string }
 /** Marks kept on one thread at most (a hand-off to the same task again replaces its mark). */

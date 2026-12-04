@@ -120,6 +120,16 @@ describe('which threads move (planThreadFollows)', () => {
       const oldLead = { ...marina, id: 'lead-old', project: 'Walnut-Idea', phase: 'COMPLETE' } as FollowTask
       expect(planThreadFollows([{ node: oldLead, threads: [kept] }], orgPlaces([main, oldLead, walnut, atWalnut]), { quoteHeld: true }).map((m) => m.to.id)).toEqual([walnut.id])
     })
+    // Review 2026-12-04, S2: a keep covers the tasks listed when it was made; one the lead lists later
+    // on purpose is followed as before the feature.
+    it('a task of another team the lead lists later: followed, as with no keep', () => {
+      const t2 = task('t2', { project: 'Walnut' })
+      const places = orgPlaces([main, marina, walnut, atWalnut, t2])
+      expect(planThreadFollows([{ node: marina, threads: [{ ...kept, tasks: ['t2'] }] }], places, { quoteHeld: true }).map((m) => m.to.id)).toEqual([walnut.id])
+      expect(planThreadFollows([{ node: marina, threads: [{ ...kept, tasks: ['t1', 't2'] }] }], places, { quoteHeld: true }).map((m) => m.to.id)).toEqual([walnut.id])
+      // The tasks it covered, still as they were: it stays.
+      expect(planThreadFollows([{ node: marina, threads: [kept] }], places, { quoteHeld: true })).toEqual([])
+    })
     it('a move clears it: the copy on the other node keeps no keep', () => {
       const moved = moveThreadIn(emptyThreads(walnut.id), kept, { task: marina.id, title: 'Marina VP' }, 'agent', at(4))
       expect(moved.thread.quoteKept).toBeUndefined()
