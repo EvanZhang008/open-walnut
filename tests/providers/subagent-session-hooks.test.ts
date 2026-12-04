@@ -14,16 +14,18 @@ import { isSubagentLane, SUBAGENT_LANE_PREFIX } from '../../src/core/subagents/t
 
 const env = {} as NodeJS.ProcessEnv
 const commands = (hooks: Record<string, unknown> | null): string[] => JSON.stringify(hooks ?? {}).match(/"command":"(?:[^"\\]|\\.)*"/g) ?? []
+/** A hook that asks Walnut what is open: its CLI call, never a hook that only names the op (the readback check's list of ops). */
+const readsOpen = (c: string): boolean => /walnut tools call open_items/.test(c)
 
 describe('the hooks of a subagent\'s session', () => {
   it('include no hook that reads open items, and every other hook a task session has', () => {
     const task = commands(sessionSettingsHooks(env))
     const sub = commands(sessionSettingsHooks(env, { subagent: true }))
     // The task session's own does read them (else this guard would check nothing).
-    expect(task.some((c) => c.includes('open_items'))).toBe(true)
-    expect(sub.filter((c) => c.includes('open_items'))).toEqual([])
+    expect(task.some(readsOpen)).toBe(true)
+    expect(sub.filter(readsOpen)).toEqual([])
     // Nothing else is dropped: the subagent's hooks are the task session's minus those.
-    expect(sub).toEqual(task.filter((c) => !c.includes('open_items')))
+    expect([...sub].sort()).toEqual(task.filter((c) => !readsOpen(c)).sort())
   })
 
   it('are chosen from the lane its session starts in', () => {

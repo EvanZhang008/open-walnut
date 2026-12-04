@@ -1,0 +1,366 @@
+/**
+ * The readback check (src/providers/readback-guard-hook.ts), run for real: the exact command Walnut
+ * puts in `--settings`, through every POSIX shell on this machine, with the JSON Claude Code hands
+ * a PostToolUse, PreToolUse and Stop hook on stdin, against a state folder of its own per test.
+ *
+ * It is also the class guard of src/lib/readback-kinds.ts: every outward kind has a write that it
+ * classifies and a read-back that closes it, every known outward command is one of them, and every
+ * Walnut op whose words reach someone (USER_TEXT_OPS) is checked before it runs. A new kind, a new
+ * outward command or a new op that reaches the user without a read-back check fails here.
+ *
+ * MACHINE SAFETY: the hook reads its stdin and writes only its state file under the test's own
+ * temp folder; every command below is data in that JSON and never runs.
+ */
+import { describe, it, expect, afterAll } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { guardedPath } from '../setup/exec-guard.js'
+import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
+import { OUTWARD_KINDS } from '../../src/lib/readback-kinds.js'
+import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
+import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
+
+const SHELLS = ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash', '/bin/zsh'].filter((s) => fs.existsSync(s))
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'readback-guard-'))
+afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }))
+
+// Test data in Chinese, as \u escapes: "all three draft reviews are updated", "it is because", "not read back".
+const ZH_UPDATED = '\u4e09\u4e2a\u8349\u7a3f PR \u90fd\u5df2\u66f4\u65b0\u3002'
+const ZH_CAUSE = '\u8fd9\u662f\u56e0\u4e3a\u4f60\u8bef\u6309\u4e86\u5feb\u6377\u952e\u3002'
+const ZH_UNREAD = '\u5df2\u66f4\u65b0\uff0c\u4f46\u8fd8\u6ca1\u8bfb\u56de\u3002'
+
+let n = 0
+/** One session's hook, in a state folder of its own. */
+function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
+  const tmp = fs.mkdtempSync(path.join(ROOT, 's-'))
+  const sid = `sess-${++n}`
+  const call = (event: Record<string, unknown>, opts: { ascii?: boolean } = {}) => {
+    let input = JSON.stringify({ session_id: sid, transcript_path: '/x.jsonl', cwd: '/home/u/repo', permission_mode: 'bypassPermissions', ...event })
+    // Some CLIs write every non-ASCII character as a \u escape.
+    if (opts.ascii) input = input.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+    // The PostToolUse command carries the program and writes it; the other two run the file it wrote.
+    const command = event.hook_event_name === 'PostToolUse' || event.hook_event_name === 'Warm' ? READBACK_GUARD_COMMAND : event.hook_event_name === 'PreToolUse' ? READBACK_PRE_COMMAND : READBACK_CHECK_COMMAND
+    const r = spawnSync(shell, ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp } })
+    expect(r.status).toBe(0)
+    expect(r.stderr).toBe('')
+    return r.stdout ? JSON.parse(r.stdout) as Record<string, any> : null
+  }
+  let id = 0
+  const post = (tool_name: string, tool_input: Record<string, unknown>, response: unknown = { stdout: 'ok' }) =>
+    call({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response: response, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput?.additionalContext as string | undefined
+  const bash = (command: string) => post('Bash', { command, description: 'd' })
+  const stop = (text: string, opts: { active?: boolean; ascii?: boolean } = {}) =>
+    call({ hook_event_name: 'Stop', stop_hook_active: !!opts.active, last_assistant_message: text }, opts) as { decision?: string; reason?: string } | null
+  const pre = (tool_name: string, tool_input: Record<string, unknown>) =>
+    call({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined
+  const state = () => {
+    const dir = fs.readdirSync(tmp).find((d) => d.startsWith('walnut-readback-'))
+    const f = dir ? path.join(tmp, dir, sid) : ''
+    return f && fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''
+  }
+  // Any earlier tool call on this host wrote the program (another session's counts too).
+  if (opts.warm !== false) call({ hook_event_name: 'Warm' })
+  return { post, bash, stop, pre, state, tmp, sid }
+}
+
+/** Per kind: commands it writes with, and a command that reads each one back. */
+const EXAMPLES: Record<string, { writes: string[]; readback: string }> = {
+  code_review: { writes: ['gh pr create --fill', 'cd repo && gh pr merge 12 --squash', 'git push origin HEAD:refs/for/main'], readback: 'gh pr view 12 --json state' },
+  git_push: { writes: ['git push origin wt/x', 'git -C /w/repo push', 'cd r && git push --force-with-lease'], readback: 'git ls-remote origin wt/x' },
+  package: { writes: ['npm publish --access public', 'docker push registry.example/app:1', 'gh release create v1.2.0'], readback: 'npm view open-thing version' },
+  remote_copy: { writes: ['scp build.tgz box:/srv/', 'rsync -a out/ box:/srv/out/', 'aws s3 cp x.json s3://bucket/x.json', 'aws --profile p s3 sync site s3://b'], readback: 'aws s3 ls s3://bucket/' },
+  deploy: { writes: ['kubectl apply -f k.yaml', 'terraform apply -auto-approve', 'aws --region us-west-2 ec2 create-tags --resources i-1', 'bash scripts/deploy-committed.sh', 'aws lambda invoke --function-name f out.json'], readback: 'kubectl get pods -n x' },
+  http_write: { writes: ['curl -sS -X POST https://api.example.com/v1/items -d @x.json', 'curl --json \'{"a":1}\' https://api.example.com/v1/items'], readback: 'curl -sS https://api.example.com/v1/items/7' },
+  outward: { writes: ['python3 /x/scripts/reviews.py --update -i PkgA', 'cdk deploy MyStack', 'twine upload dist/*', 'cargo publish', 'python3 ~/skills/chat/q.py post "#chan" "hello"', 'mytool publish', '"$CLI" tools call post_message \'{"channel":"#c"}\''], readback: 'python3 ~/skills/chat/q.py thread "#chan" 1712.5' },
+}
+
+/** Commands that write nothing outside this machine. */
+const LOCAL: string[] = [
+  'git commit -m "publish the docs and push later"', 'git status', 'git stash push -m tag', 'npm run build', 'npm update', 'brew update', 'ls -la',
+  'grep -rn publish src', 'kubectl get pods', 'aws s3 ls s3://b', 'curl -sS https://example.com/x', 'curl -X POST http://localhost:3456/api/tasks -d x',
+  'curl -sS http://host.docker.internal:8402/v1/messages -d @req.json', 'npm publish --dry-run', 'cat > notes.md <<\'EOF\'\ngit push origin main\nnpm publish\nEOF',
+  'python3 - <<EOF\nimport x\nx.update_state()\nEOF', 'cd ws && build-tool release > /tmp/b.log 2>&1', 'walnut tools call task_send \'{"to":"t","text":"x"}\'',
+]
+
+describe('readback check: what writes outside, and what reads it back (class guard)', () => {
+  it('every kind has an example table here, a hint and a read-back', () => {
+    expect(Object.keys(EXAMPLES).sort()).toEqual(OUTWARD_KINDS.map((k) => k.id).sort())
+    for (const k of OUTWARD_KINDS) { expect(k.readback.length).toBeGreaterThan(5); expect(k.hint.length).toBeGreaterThan(5) }
+  })
+
+  for (const shell of SHELLS) {
+    it(`each outward command is a write of its kind, noted once, and its read-back closes it (${shell})`, () => {
+      for (const [kind, ex] of Object.entries(EXAMPLES)) {
+        for (const cmd of ex.writes) {
+          const s = session(shell)
+          const note = s.bash(cmd)
+          expect(note ?? '', `${kind}: ${cmd}`).toMatch(/^Walnut readback: that call wrote outside this machine/)
+          expect(s.state(), cmd).toMatch(new RegExp(`^w\\ttoolu_1\\t[0-9]+\\t${kind}\\t`))
+          expect(s.stop('Done: it is pushed and published.')?.decision, cmd).toBe('block')
+          const t = session(shell)
+          t.bash(cmd)
+          expect(t.bash(ex.readback), ex.readback).toBeUndefined()
+          expect(t.stop('Done: it is pushed and published.'), `${cmd} then ${ex.readback}`).toBeNull()
+        }
+      }
+    })
+  }
+
+  it('a local command writes nothing and holds nothing', () => {
+    for (const cmd of LOCAL) {
+      const s = session()
+      expect(s.bash(cmd), cmd).toBeUndefined()
+      expect(s.stop('All updated and pushed.'), cmd).toBeNull()
+    }
+  })
+
+  it('a push whose output holds the remote\'s own ref update is read back already; one whose output was cut is not', () => {
+    const s = session()
+    expect(s.post('Bash', { command: 'git push origin wt/x' }, { stdout: '', stderr: 'To example.com:o/r.git\n   1a2b3c4..5d6e7f8  wt/x -> wt/x\n' })).toBeUndefined()
+    expect(s.post('Bash', { command: 'git push -u origin new' }, { stderr: ' * [new branch]      new -> new' })).toBeUndefined()
+    expect(s.stop('Pushed.')).toBeNull()
+    const t = session()
+    expect(t.post('Bash', { command: 'git push origin x 2>&1 | tail -1' }, { stdout: 'done' })).toMatch(/a push to a git remote/)
+    expect(t.stop('Pushed.')?.decision).toBe('block')
+  })
+
+  it('a write whose own command reads it back after it needs no more', () => {
+    const s = session()
+    expect(s.bash('git push origin x && git ls-remote origin x')).toBeUndefined()
+    expect(s.stop('Pushed.')).toBeNull()
+  })
+})
+
+describe('readback check: the 2026-12-03 upload that printed success', () => {
+  it('holds the claim in chat and to the lead once each, until the review is read back', () => {
+    const s = session()
+    // The update's output went to a file, and only its last two lines were shown.
+    expect(s.bash('cd ~/ws && python3 /x/scripts/reviews.py --update PR-104233 -i PkgA > /e/r4.txt 2>&1; tail -n 2 /e/r4.txt')).toMatch(/read it back at the source/)
+    const held = s.stop(ZH_UPDATED)
+    expect(held?.decision).toBe('block')
+    expect(held?.reason).toContain('\u5df2\u66f4\u65b0')
+    expect(held?.reason).toContain('reviews.py --update PR-104233')
+    // The turn goes on after the hold: it is not held twice.
+    expect(s.stop(ZH_UPDATED, { active: true })).toBeNull()
+    // The same claim to its lead: refused once, then let through.
+    const refused = s.pre('mcp__walnut__task_send', { in_reply_to: 'rq-1', text: 'All three draft reviews are updated.' })
+    expect(refused?.permissionDecision).toBe('deny')
+    expect(refused?.permissionDecisionReason).toMatch(/then call task_send again/)
+    expect(s.pre('mcp__walnut__task_send', { in_reply_to: 'rq-1', text: 'All three draft reviews are updated.' })).toBeUndefined()
+  })
+
+  it('a read of the review by its id closes the write, through any tool', () => {
+    const s = session()
+    s.bash('python3 /x/reviews.py --update PR-104233')
+    expect(s.post('mcp__forge__GetPullRequest', { number: 'PR-104233' })).toBeUndefined()
+    expect(s.stop(ZH_UPDATED)).toBeNull()
+    expect(s.pre('mcp__walnut__task_send', { text: 'updated' })).toBeUndefined()
+  })
+
+  it('a read of another review leaves it open', () => {
+    const s = session()
+    s.bash('python3 /x/reviews.py --update PR-104233')
+    s.post('mcp__forge__GetPullRequest', { number: 'PR-104118' })
+    expect(s.stop(ZH_UPDATED)?.decision).toBe('block')
+  })
+})
+
+describe('readback check: what a claim is', () => {
+  it('a text that says it is not read back, or not done, is left alone', () => {
+    for (const text of [ZH_UNREAD, 'Uploaded, not read back yet.', 'The push is unverified.', 'It is not yet pushed.', 'Nothing was published.']) {
+      const s = session()
+      s.bash('git push origin x')
+      expect(s.stop(text), text).toBeNull()
+    }
+  })
+
+  it('reads a claim whose every character is a \\u escape', () => {
+    const s = session()
+    s.bash('git push origin x')
+    expect(s.stop(ZH_UPDATED, { ascii: true })?.decision).toBe('block')
+  })
+
+  it('a write over an hour old is no longer held', () => {
+    const s = session()
+    s.bash('git push origin x')
+    const dir = fs.readdirSync(s.tmp).find((d) => d.startsWith('walnut-readback-'))!
+    const f = path.join(s.tmp, dir, s.sid)
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/^(w\t[^\t]+\t)[0-9]+/m, '$1100'))
+    expect(s.stop('Pushed.')).toBeNull()
+  })
+
+  it('the turn end keeps only the writes still open', () => {
+    const s = session()
+    s.bash('git push origin a')
+    s.bash('git ls-remote origin a')
+    s.bash('npm publish')
+    expect(s.stop('Working on it.')).toBeNull()
+    const lines = s.state().trim().split('\n').filter((l) => l.startsWith('w\t'))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/^w\ttoolu_3\t[0-9]+\tpackage\t/)
+  })
+})
+
+describe('readback check: a cause or a phone number told with nothing read', () => {
+  it('holds a cause in a turn that read no source, once per turn', () => {
+    const s = session()
+    expect(s.stop(ZH_CAUSE)?.reason).toMatch(/gives a cause .*nothing was read at the source for 30 min/)
+    expect(s.stop(ZH_CAUSE, { active: true })).toBeNull()
+    // The next turn that reads the log first may give it.
+    s.post('Read', { file_path: '/tmp/app.log' })
+    expect(s.stop('The root cause is the expired certificate.')).toBeNull()
+  })
+
+  it('a source read over half an hour ago no longer counts', () => {
+    const s = session()
+    s.post('Read', { file_path: '/tmp/app.log' })
+    expect(s.stop('Working on it.')).toBeNull()
+    const dir = fs.readdirSync(s.tmp).find((d) => d.startsWith('walnut-readback-'))!
+    const f = path.join(s.tmp, dir, s.sid)
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/^t\t[0-9]+/m, 't\t100'))
+    expect(s.stop('The root cause is the expired certificate.')?.decision).toBe('block')
+  })
+
+  it('a turn of bookkeeping and others\' reports read nothing', () => {
+    const s = session()
+    s.post('mcp__walnut__task_history', { id: 't1' })
+    s.post('ToolSearch', { query: 'x' })
+    s.bash('walnut tools call task_get \'{"id":"t1"}\'')
+    expect(s.stop('This happened because the job timed out.')?.decision).toBe('block')
+    const t = session()
+    t.post('mcp__walnut__search', { q: 'x' })
+    expect(t.stop('This happened because the job timed out.')).toBeNull()
+  })
+
+  it('holds a phone number given from memory', () => {
+    expect(session().stop('Call the lab at (206) 555-0142 to book.')?.reason).toMatch(/gives a phone number/)
+    const s = session()
+    s.post('mcp__walnut__browser', { action: 'read', url: 'https://lab.example.com/contact' })
+    expect(s.stop('Call the lab at (206) 555-0142 to book.')).toBeNull()
+  })
+})
+
+describe('readback check: tools and Walnut ops', () => {
+  it('an MCP tool whose name writes is read back by the same server naming the same thing', () => {
+    const s = session()
+    expect(s.post('mcp__tracker__TicketAddComment', { id: 'T1', text: 'x' })).toMatch(/a write through mcp__tracker/)
+    s.post('mcp__tracker__InternalSearch', { q: 'x' })
+    expect(s.stop('Comment posted.')?.decision).toBe('block')
+    const t = session()
+    t.post('mcp__tracker__TicketAddComment', { id: 'T1', text: 'x' })
+    t.post('mcp__tracker__GetTicketComments', { id: 'T1' })
+    expect(t.stop('Comment posted.')).toBeNull()
+  })
+
+  it('a command or a tool run on another host through Walnut is classified the same', () => {
+    const s = session()
+    expect(s.post('mcp__walnut__host_exec', { host: 'box', command: 'git push origin main' })).toMatch(/a push to a git remote/)
+    expect(s.post('mcp__walnut__host_mcp_call', { host: 'box', server: 'chat', tool: 'post_message', args: {} })).toMatch(/a write through host chat/)
+    expect(s.stop('Pushed and posted.')?.reason).toMatch(/2 writes were not read back/)
+  })
+
+  it('a Walnut op of its own is neither a write nor a read', () => {
+    const s = session()
+    expect(s.post('mcp__walnut__task_update', { id: 't', phase: 'COMPLETE' })).toBeUndefined()
+    expect(s.state()).toBe('')
+  })
+
+  it('checks every op whose words reach someone, by MCP and through the CLI, and leaves the user\'s quoted words out', () => {
+    const hooks = readbackGuardHooks({})!
+    const matcher = new RegExp(`^(${(hooks.PreToolUse as Array<{ matcher: string }>)[0].matcher})$`)
+    expect(REPORT_OPS).toEqual(Object.keys(USER_TEXT_OPS).sort())
+    for (const op of Object.keys(USER_TEXT_OPS)) {
+      expect(matcher.test(`mcp__walnut__${op}`), op).toBe(true)
+      const s = session()
+      s.bash('git push origin x')
+      expect(s.pre(`mcp__walnut__${op}`, { text: 'it is pushed' })?.permissionDecision, op).toBe('deny')
+    }
+    const s = session()
+    s.bash('git push origin x')
+    expect(s.pre('mcp__walnut__task_send', { text: 'on it', user_words: 'is it pushed' })).toBeUndefined()
+    expect(s.pre('Bash', { command: 'walnut tools call task_complete \'{"result":"Merged and pushed."}\'' })?.permissionDecisionReason).toMatch(/Your task_complete message/)
+    expect(s.pre('Bash', { command: 'git log' })).toBeUndefined()
+  })
+})
+
+describe('readback check: what review found (2026-12-04)', () => {
+  it('a text that is left alone keeps the open writes for the next claim', () => {
+    const s = session()
+    s.bash('npm publish')
+    expect(s.stop('Still investigating.')).toBeNull()
+    expect(s.stop('Published.')?.decision).toBe('block')
+  })
+
+  it('a read of another remote or branch leaves a push open', () => {
+    const s = session()
+    s.bash('git push origin alpha')
+    s.bash('git ls-remote mirror beta')
+    expect(s.stop('Pushed.')?.decision).toBe('block')
+    s.bash('git ls-remote origin alpha')
+    expect(s.stop('Pushed.')).toBeNull()
+  })
+
+  it('prints valid JSON when a claim word touches Chinese text or a name holds a backslash', () => {
+    const s = session()
+    s.post('mcp__walnut__host_mcp_call', { server: 'ex\\query', tool: 'post_message', args: {} })
+    // JSON.parse in call() fails on anything invalid.
+    expect(s.stop('Pushed\u4e86')?.reason).toMatch(/"pushed"/)
+  })
+
+  it('reads a command of one 60 KB word in well under the hook\'s time', () => {
+    const s = session()
+    const t0 = Date.now()
+    s.bash(`echo ${'a'.repeat(60_000)}`)
+    expect(Date.now() - t0).toBeLessThan(2500)
+  })
+
+  it('uses no state folder that is a link or another user\'s', () => {
+    const s = session(SHELLS[0], { warm: false })
+    const dir = path.join(s.tmp, `walnut-readback-${process.getuid?.() ?? 0}`)
+    const elsewhere = fs.mkdtempSync(path.join(ROOT, 'other-'))
+    fs.symlinkSync(elsewhere, dir)
+    expect(s.bash('git push origin x')).toBeUndefined()
+    expect(fs.readdirSync(elsewhere)).toEqual([])
+  })
+
+  it('leaves the user\'s quoted words and the reason for Walnut out of a message it checks', () => {
+    const s = session()
+    s.bash('git push origin x')
+    expect(s.pre('mcp__walnut__task_complete', { result: 'Done the docs.', reason: 'pushed earlier' })).toBeUndefined()
+  })
+})
+
+describe('readback check: its settings', () => {
+  it('rides every session on three events, and WALNUT_READBACK_GUARD=0 turns it off', () => {
+    expect(readbackGuardHooks({ WALNUT_READBACK_GUARD: '0' })).toBeNull()
+    for (const opts of [{}, { subagent: true }]) {
+      const all = sessionSettingsHooks({}, opts) as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
+      for (const [ev, command] of [['PreToolUse', READBACK_PRE_COMMAND], ['PostToolUse', READBACK_GUARD_COMMAND], ['Stop', READBACK_CHECK_COMMAND]]) {
+        expect(all[ev].some((g) => g.hooks.some((h) => h.command === command)), ev).toBe(true)
+      }
+    }
+  })
+
+  it('the program rides one command only, and the check runs only a file of this user\'s', () => {
+    // Under the hook-file size (hook-files.ts HOOK_FILE_MIN_CHARS): it stays inline in the settings.
+    expect(READBACK_CHECK_COMMAND.length).toBeLessThan(512)
+    expect(READBACK_GUARD_COMMAND).toContain('awk -f "$p"')
+    // Before any tool call wrote the program, a turn's end checks nothing.
+    const cold = session(SHELLS[0], { warm: false })
+    expect(cold.stop('This is because the job timed out.')).toBeNull()
+    cold.post('Read', { file_path: '/a' })
+    const t = session(SHELLS[0], { warm: false })
+    expect(t.stop('This is because the job timed out.')).toBeNull()
+    t.post('ToolSearch', { query: 'x' })
+    expect(t.stop('This is because the job timed out.')?.decision).toBe('block')
+  })
+
+  it('reads a huge tool answer in well under the hook\'s time', () => {
+    const s = session()
+    const t0 = Date.now()
+    expect(s.post('Bash', { command: 'git push origin x' }, { stdout: 'x'.repeat(3_000_000) })).toMatch(/a push to a git remote/)
+    expect(Date.now() - t0).toBeLessThan(2500)
+  })
+})

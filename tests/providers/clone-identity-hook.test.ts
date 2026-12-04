@@ -306,14 +306,15 @@ describe('cloneIdentityHooks', () => {
     const all = sessionSettingsHooks({}) as Record<string, Groups>
     // Beside it on PreToolUse: the temp-dir git guard, the approval-records guard, the shell-dollar
     // guard, the pattern-kill guard, the sound guard, the type check guard, the Codex provider guard and
-    // the AskUserQuestion link note and reply-language gate.
-    expect(all.PreToolUse.map((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toEqual([false, false, true, false, false, false, false, false, false, false])
-    // After each Bash command, beside it: the /tmp write note and the screen gate's end stamp (sound-guard-hook.ts).
-    expect(all.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash', 'Bash'])
+    // the AskUserQuestion link note and reply-language gate, and the readback check.
+    expect(all.PreToolUse.map((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toEqual([false, false, true, false, false, false, false, false, false, false, false])
+    // After each Bash command, beside it: the /tmp write note and the screen gate's end stamp (sound-guard-hook.ts);
+    // after every tool, the readback check.
+    expect(all.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash', 'Bash', '*'])
     expect(all.PostToolUse.filter((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toHaveLength(1)
     const off = sessionSettingsHooks({ WALNUT_CLONE_IDENTITY: '0' }) as Record<string, Groups>
-    expect(off.PreToolUse).toHaveLength(9)
-    expect(off.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash'])
+    expect(off.PreToolUse).toHaveLength(10)
+    expect(off.PostToolUse.map((g) => g.matcher)).toEqual(['Write|Bash', 'Bash', '*'])
     expect(off.PostToolUse.some((g) => g.hooks[0].command === CLONE_IDENTITY_COMMAND)).toBe(false)
   })
 })

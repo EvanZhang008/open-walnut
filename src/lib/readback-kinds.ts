@@ -1,0 +1,232 @@
+/**
+ * What the readback check (src/providers/readback-guard-hook.ts) counts as a write outside the
+ * session's machine, what reads one back, and which words claim it happened. One list, read by
+ * the hook and by its class guard (tests/providers/readback-guard-hook.test.ts), which fails when
+ * a kind has no read-back, no hint or no examples, or a known outward command classifies as none.
+ *
+ * Every pattern is a POSIX extended regular expression the hook's awk runs as it is (no `{n}`
+ * intervals: older awks lack them; no single quote: the program rides a single-quoted word).
+ * Command patterns match the command as written (case kept, a heredoc's body left out); claim
+ * patterns match the text lowercased.
+ */
+
+/** A word starts here: never inside another word, path or flag. */
+export const W = '(^|[^A-Za-z0-9_./-])'
+/** A word ends here. */
+export const E = '([^A-Za-z0-9_-]|$)'
+/** git's options before its subcommand (`git -C dir push`). */
+export const GIT = `${W}git( +-[Cc] +[^ ;&|]+| +--[a-z-]+(=[^ ;&|]+)?)*`
+/** aws's options before its service (`aws --profile p --region r ec2 ...`). */
+export const AWS = `${W}aws( +--[a-z-]+( +[^ ;&|-][^ ;&|]*)?)*`
+/** A program, optionally run with a script (`python3 tool.py`), then its subcommand. */
+export const PROG = '(^|[;&|(] *|&& *)[A-Za-z0-9_./~$"-]+( +[^ ;&|]+[.](py|js|mjs|cjs|ts|sh|rb|pl))?'
+
+const alt = (xs: readonly string[]): string => `(${xs.join('|')})`
+
+export interface OutwardKind {
+  id: string
+  /** What the write reaches, for the note and the refusal: "a git push". */
+  what: string
+  /** The command that writes. */
+  write: string
+  /** A command that matches `write` but writes nothing outside (a local target). */
+  not?: string
+  /** A later command that reads the result back where it landed. */
+  readback: string
+  /** How to read it back, for the note and the refusal. */
+  hint: string
+  /** The write's own output when it relays the other side's answer (git's ref update lines): read back already. */
+  confirm?: string
+}
+
+/** Tried in order: the first kind whose `write` matches is the command's. */
+export const OUTWARD_KINDS: readonly OutwardKind[] = [
+  {
+    id: 'code_review',
+    what: 'a code review write',
+    write: alt([
+      `${W}gh +pr +(create|edit|merge|ready|comment|review|close|reopen)${E}`,
+      `${GIT} +push[^;&|]*refs/for/`,
+    ]),
+    readback: alt([
+      `${W}gh +(pr +(view|checks|diff|list|status)|api)${E}`,
+    ]),
+    hint: 'gh pr view, or the review page: its newest revision',
+  },
+  {
+    id: 'git_push',
+    what: 'a push to a git remote',
+    write: `${GIT} +push${E}`,
+    readback: alt([
+      `${GIT} +(ls-remote|fetch)${E}`,
+      `${GIT} +(log|show|rev-parse|diff|branch)[^;&|]*(origin|upstream|refs/remotes|@[{]u)`,
+      `${W}gh +(api|pr +(view|checks|status|list)|run +(view|list|watch)|browse)${E}`,
+    ]),
+    hint: 'git ls-remote <remote> <branch>',
+    // The remote's own report of each ref it updated, or that none needed it.
+    confirm: '[0-9a-f][0-9a-f]*[.][.][.]?[0-9a-f][0-9a-f]* +[^ ]+ +-> |[*] [[]new (branch|tag)[]]|Everything up-to-date',
+  },
+  {
+    id: 'package',
+    what: 'a publish',
+    write: alt([
+      `${W}(npm|pnpm|bun) +publish${E}`,
+      `${W}yarn( +npm)? +publish${E}`,
+      `${W}(docker|podman) +push${E}`,
+      `${W}docker +buildx +build[^;&|]*--push`,
+      `${W}gh +release +(create|upload|edit)${E}`,
+    ]),
+    readback: alt([
+      `${W}(npm|pnpm|yarn|bun) +(view|info|show)${E}`,
+      `${W}(docker|podman) +(manifest +inspect|pull)${E}`,
+      `${W}docker +buildx +imagetools${E}`,
+      `${W}gh +release +(view|list)${E}`,
+      `${W}curl +`,
+    ]),
+    hint: 'npm view, docker manifest inspect or gh release view',
+  },
+  {
+    id: 'remote_copy',
+    what: 'a remote copy',
+    write: alt([
+      `${W}scp${E}`,
+      `${W}rsync +[^;&|]*[A-Za-z0-9_.@-]+:`,
+      `${AWS} +s3 +(cp|mv|sync|rm|rb|mb)${E}`,
+      `${AWS} +s3api +(put|delete|copy|create|upload|complete)-`,
+    ]),
+    readback: alt([
+      `${W}ssh${E}`,
+      `${AWS} +s3 +ls${E}`,
+      `${AWS} +s3api +(head|get|list)-`,
+      `${W}rsync +[^;&|]*(--dry-run| -n )`,
+    ]),
+    hint: 'ls it where it landed',
+  },
+  {
+    id: 'deploy',
+    what: 'a deploy or cloud change',
+    write: alt([
+      `${W}kubectl +(apply|create|replace|patch|delete|set|scale|annotate|label|rollout +(restart|undo))${E}`,
+      `${W}terraform +(apply|destroy|import)${E}`,
+      `${W}helm +(install|upgrade|uninstall|rollback)${E}`,
+      `${AWS} +[a-z0-9-]+ +((create|put|update|delete|modify|start|stop|run|attach|detach|tag|register|deregister|publish|send|set|enable|disable|associate|reboot|terminate|deploy|execute|add|remove)-[a-z0-9-]+|invoke)${E}`,
+      `(^|[;&|(] *|&& *|bash +|sh +|zsh +)[^ ;&|]*deploy[^ ;&|/]*[.]sh${E}`,
+    ]),
+    readback: alt([
+      `${W}kubectl +(get|describe|logs|rollout +(status|history))${E}`,
+      `${AWS} +[a-z0-9-]+ +(get|describe|list|head|lookup|search|batch-get|query|scan)(-[a-z0-9-]+)?${E}`,
+      `${W}terraform +(show|state|output|plan)${E}`,
+      `${W}helm +(status|list|get|history)${E}`,
+      `${W}(cdk|sam) +diff${E}`,
+      `${W}(curl|wget|xh|http|https) +`,
+    ]),
+    hint: 'describe or get it, or its live version',
+  },
+  {
+    id: 'http_write',
+    what: 'an HTTP write',
+    write: alt([
+      `${W}(curl|wget|http|https|xh)[^;&|]*( -X *(POST|PUT|PATCH|DELETE)| --request[ =]*(POST|PUT|PATCH|DELETE)| -d | --data[a-z-]*[ =]| -F | --form[ =]| -T | --upload-file[ =]| --json[ =]| --post-(data|file)[ =])`,
+      `${W}(http|https|xh) +(POST|PUT|PATCH|DELETE) `,
+    ]),
+    // A request to this machine (a local server, the model proxy) writes nothing outside.
+    not: '(localhost|127[.]0[.]0[.]1|0[.]0[.]0[.]0|[[]::1[]]|host[.]docker[.]internal)',
+    readback: `${W}(curl|wget|xh|http|https) +`,
+    hint: 'GET the same resource back',
+  },
+  {
+    id: 'outward',
+    what: 'an upload or post',
+    write: alt([
+      `${W}--(update|upload|publish|submit|post|send)([ =]|$)`,
+      // Any tool's upload, publish or deploy (cdk deploy, cargo publish, twine upload) and a chat or review tool's post;
+      // never `release`, which most build tools use for a local build.
+      `${PROG} +(upload|publish|deploy|submit|push|post|send|delete|react|reply|comment|merge|approve|land)${E}`,
+      `${W}(tools +)?call +["]?(post|send|create|update|delete|add|upload|publish|edit|reply|remove|merge|submit|approve|comment)_[a-z0-9_]+`,
+    ]),
+    readback: alt([
+      `${PROG} +(view|get|show|status|info|describe|list|ls|read|fetch|search|thread|messages|history|live|check|verify|inspect)${E}`,
+      `${W}(tools +)?call +["]?(get|list|read|search|fetch|view|describe|find)_[a-z0-9_]+`,
+      `${W}--(view|get|show|status|info|check|verify)${E}`,
+    ]),
+    hint: 'the tool\'s view or get, or the page',
+  },
+]
+
+/**
+ * An MCP tool whose name says it writes (its name in snake case, lowercased: `TicketAddComment` is
+ * `ticket_add_comment`). Read back by a later call to the same server that names the same thing
+ * (a noun of the name, `comment`), or by any call that names the id or URL the write named.
+ */
+export const MCP_WRITE_WORDS = ['create', 'creator', 'update', 'updates', 'write', 'writes', 'edit', 'editor', 'post', 'send', 'publish', 'delete', 'remove', 'upload', 'merge', 'submit', 'approve', 'comment', 'reply', 'put', 'set', 'add', 'revise', 'revision', 'modify', 'move', 'close', 'reopen', 'assign', 'transition', 'deploy', 'release', 'cancel', 'archive', 'invite', 'schedule', 'book', 'pay', 'purchase', 'order']
+/** The words of MCP_WRITE_WORDS that also name a thing (a comment, a release): a noun to match a read by, too. */
+export const MCP_NOUN_WORDS = ['comment', 'revision', 'transition', 'deploy', 'release', 'invite', 'schedule', 'book', 'pay', 'purchase', 'order']
+
+/** Name parts that say what a tool does or that every tool has, never what it is about (with MCP_WRITE_WORDS but the nouns among them). */
+export const MCP_NAME_STOP_WORDS = ['read', 'reads', 'get', 'list', 'search', 'view', 'describe', 'fetch', 'query', 'find', 'info', 'action', 'actions', 'tool', 'tools', 'mcp', 'api', 'by', 'for', 'of', 'to', 'the', 'a', 'my', 'all', 'new']
+
+/** Walnut ops that pass a call to another machine: what they run is classified like a command or a tool. */
+export const WALNUT_PASS_THROUGH = { command: ['host_exec', 'host_exec_pinned'], mcp: 'host_mcp_call' } as const
+
+/** Walnut ops that read a page or a host's answer: they read a write back when they name its id or URL. */
+export const WALNUT_SOURCE_READS = ['host_exec_read', 'host_http', 'browser'] as const
+
+/**
+ * Tools that read no source at all: Claude Code's own bookkeeping, and a report of someone else's
+ * (a subagent's answer, a task's). A cause told in a turn of only these read nothing.
+ */
+export const NOT_A_SOURCE_TOOLS = ['ToolSearch', 'TodoWrite', 'Skill', 'Agent', 'Task', 'SendMessage', 'AskUserQuestion', 'ExitPlanMode', 'TaskStop', 'ScheduleWakeup'] as const
+/** Walnut ops that read a source (its search over sessions, notes, memory, the API, a host's state); every other op coordinates or hands on someone else's word. */
+export const WALNUT_SOURCE_OPS = ['search', 'note_read', 'note_search', 'memory_read', 'api', 'walnut_status', 'host_list', 'host_get', 'host_mcp_list', 'host_mcp_tools', 'host_mcp_result'] as const
+
+// The claim words, lowercased. Chinese is written as \u escapes (repo rule: no Chinese in code).
+const ZH_DONE_VERBS = ['\u4e0a\u4f20', '\u53d1\u5e03', '\u66f4\u65b0', '\u63a8\u9001', '\u5408\u5e76', '\u90e8\u7f72', '\u4e0a\u7ebf', '\u751f\u6548']
+const ZH_DONE = alt([
+  // yi(jing) + verb: already uploaded / published / updated / pushed / merged / deployed / live / in effect / sent / submitted
+  `\u5df2(\u7ecf)?${alt([...ZH_DONE_VERBS, '\u53d1\u51fa', '\u53d1\u9001', '\u63d0\u4ea4', '\u4f20\u4e0a'])}`,
+  // verb (+ hao) + le
+  `${alt([...ZH_DONE_VERBS, '\u4f20\u4e0a\u53bb'])}(\u597d)?\u4e86`,
+])
+
+/** Words that say an outside write happened, in English (a whole word) and in Chinese. */
+export const DONE_EN = `(^|[^a-z])(uploaded|published|updated|pushed|merged|deployed|released|shipped|landed|posted|submitted|went live|is live|are live|now live|live on|rolled out|took effect|takes effect|in effect)([^a-z]|$)`
+export const DONE_ZH = ZH_DONE
+
+/** A claim word said not to have happened ("not yet pushed"): taken out before the claim words are read. */
+export const NEGATED_CLAIM = `(not|n.t|never|nothing( has| was| is)?|yet to be|failed to be)( yet)?( been)? +(uploaded|published|updated|pushed|merged|deployed|released|shipped|landed|posted|submitted|live|rolled out)`
+
+/** Words that say the session has not read it back: the text is honest about it, nothing to hold. */
+export const UNREAD_MARK = alt([
+  'not read back', 'not yet read', 'unread', 'not verified', 'unverified', 'not checked', 'unchecked', 'not confirmed', 'unconfirmed', 'not read[)]', ', not read', 'could not read', 'cannot read', 'did not read',
+  'still investigating', 'not yet known', 'not known yet', 'have not checked', 'haven.t checked', 'not sure', 'probably', 'my guess', 'a guess',
+  // wei/mei du hui, he shi, yan zheng, que ren; dai que ren, dai he shi; wei/mei cha
+  `(\u672a|\u6ca1|\u6ca1\u6709|\u8fd8\u6ca1)${alt(['\u8bfb\u56de', '\u6838\u5b9e', '\u9a8c\u8bc1', '\u786e\u8ba4', '\u67e5'])}`,
+  `\u5f85${alt(['\u786e\u8ba4', '\u6838\u5b9e'])}`,
+  // zai cha, dai cha, hai bu zhi dao, bu que ding, ke neng, cai
+  '\u5728\u67e5', '\u5f85\u67e5', '\u8fd8\u4e0d\u77e5\u9053', '\u4e0d\u786e\u5b9a', '\u53ef\u80fd', '\u731c',
+])
+
+/** Words that give a cause. */
+export const CAUSE_CLAIM = alt([
+  'root cause', 'the cause', 'caused by', 'is because', 'was because', 'happened because', 'is due to', 'was due to', 'the reason is', 'that is why', 'this is why',
+  // yuan yin shi, yuan yin zai yu, gen yin, gen ben yuan yin, qi yin shi, shi yin wei, dao zhi de, zao cheng de, yin qi de
+  '\u539f\u56e0\u662f', '\u539f\u56e0\u5728\u4e8e', '\u6839\u56e0', '\u6839\u672c\u539f\u56e0', '\u8d77\u56e0\u662f', '\u662f\u56e0\u4e3a', '\u5bfc\u81f4\u7684', '\u9020\u6210\u7684', '\u5f15\u8d77\u7684',
+])
+
+/** A phone number: 3-3-4 digits (US style) or an 11-digit mobile number. */
+export const PHONE_NUMBER = alt([
+  '(^|[^0-9])[(]?[0-9][0-9][0-9][)]?[ .-][0-9][0-9][0-9][ .-][0-9][0-9][0-9][0-9]([^0-9]|$)',
+  '(^|[^0-9])1[3-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]([^0-9]|$)',
+])
+
+/** Ids and links a write names: a later call that names one of them reads that write back. */
+export const WRITE_TOKEN = '[a-z][a-z0-9]*-[0-9][0-9][0-9][0-9]*|https?://[^ "<>)]+'
+
+/** Arguments that are not the session's words to a reader: the user's own words it quotes, a reason for Walnut. */
+export const HIS_WORDS_KEYS = ['user_words', 'user_kind_words', 'user_request', 'personText', 'reason', 'same_ask_reason'] as const
+
+/** Minutes a write that was never read back is still held against a claim: a claim long after is about something else. */
+export const OPEN_WRITE_MINUTES = 60
+
+/** Minutes a source read lets a cause or a phone number be told (the turns of one look into it). */
+export const SOURCE_READ_MINUTES = 30

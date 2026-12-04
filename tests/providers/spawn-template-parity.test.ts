@@ -68,6 +68,7 @@ afterEach(() => {
   delete process.env.WALNUT_SUBAGENT_WAIT
   delete process.env.WALNUT_LINK_NOTE
   delete process.env.WALNUT_REPLY_LANGUAGE_GATE
+  delete process.env.WALNUT_READBACK_GUARD
   delete process.env.WALNUT_SHELL_DOLLAR_GUARD
   delete process.env.WALNUT_PATTERN_KILL_GUARD
   delete process.env.WALNUT_SOUND_GUARD
@@ -82,7 +83,7 @@ interface Case {
   mode?: string
   model?: string
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-  env: { WALNUT_CLAUDE_DEBUG?: string; WALNUT_COMPACT_OPEN_ITEMS?: string; WALNUT_TMP_GIT_GUARD?: string; WALNUT_APPROVALS_GUARD?: string; WALNUT_TMP_WRITE_NOTE?: string; WALNUT_CLONE_IDENTITY?: string; WALNUT_SHELL_DOLLAR_GUARD?: string; WALNUT_PATTERN_KILL_GUARD?: string; WALNUT_SOUND_GUARD?: string; WALNUT_CODEX_PROVIDER_GUARD?: string; WALNUT_TYPECHECK_GUARD?: string; WALNUT_STOP_UNANSWERED?: string; WALNUT_SUBAGENT_WAIT?: string; WALNUT_LINK_NOTE?: string; WALNUT_REPLY_LANGUAGE_GATE?: string }
+  env: { WALNUT_CLAUDE_DEBUG?: string; WALNUT_COMPACT_OPEN_ITEMS?: string; WALNUT_TMP_GIT_GUARD?: string; WALNUT_APPROVALS_GUARD?: string; WALNUT_TMP_WRITE_NOTE?: string; WALNUT_CLONE_IDENTITY?: string; WALNUT_SHELL_DOLLAR_GUARD?: string; WALNUT_PATTERN_KILL_GUARD?: string; WALNUT_SOUND_GUARD?: string; WALNUT_CODEX_PROVIDER_GUARD?: string; WALNUT_TYPECHECK_GUARD?: string; WALNUT_STOP_UNANSWERED?: string; WALNUT_SUBAGENT_WAIT?: string; WALNUT_LINK_NOTE?: string; WALNUT_REPLY_LANGUAGE_GATE?: string; WALNUT_READBACK_GUARD?: string }
   streamPartial?: boolean
   permissionPrompt?: boolean
   bypassAllowed?: boolean
@@ -94,7 +95,7 @@ const CASES: Case[] = [
   { name: 'defaults: Auto model, the host default mode, debug and the compact hook on', sid: '11111111-2222-4333-8444-555555555551', env: {} },
   { name: 'plan, opus, low effort', sid: '11111111-2222-4333-8444-555555555552', mode: 'plan', model: 'opus', effort: 'low', env: {} },
   { name: 'haiku with an effort', sid: '11111111-2222-4333-8444-555555555553', model: 'haiku', effort: 'high', env: {} },
-  { name: 'debug off, compact hook, /tmp git guard, /tmp write note, clone identity, shell dollar guard, pattern kill guard, sound guard, codex provider guard, type check guard, stop reminder, subagent wait, link note and reply-language gate off (no --settings at all)', sid: '11111111-2222-4333-8444-555555555554', model: 'sonnet-1m', env: { WALNUT_CLAUDE_DEBUG: '0', WALNUT_COMPACT_OPEN_ITEMS: '0', WALNUT_TMP_GIT_GUARD: '0', WALNUT_APPROVALS_GUARD: '0', WALNUT_TMP_WRITE_NOTE: '0', WALNUT_CLONE_IDENTITY: '0', WALNUT_SHELL_DOLLAR_GUARD: '0', WALNUT_PATTERN_KILL_GUARD: '0', WALNUT_SOUND_GUARD: '0', WALNUT_CODEX_PROVIDER_GUARD: '0', WALNUT_TYPECHECK_GUARD: '0', WALNUT_STOP_UNANSWERED: '0', WALNUT_SUBAGENT_WAIT: '0', WALNUT_LINK_NOTE: '0', WALNUT_REPLY_LANGUAGE_GATE: '0' } },
+  { name: 'debug off, compact hook, /tmp git guard, /tmp write note, clone identity, shell dollar guard, pattern kill guard, sound guard, codex provider guard, type check guard, stop reminder, subagent wait, link note, reply-language gate and readback check off (no --settings at all)', sid: '11111111-2222-4333-8444-555555555554', model: 'sonnet-1m', env: { WALNUT_CLAUDE_DEBUG: '0', WALNUT_COMPACT_OPEN_ITEMS: '0', WALNUT_TMP_GIT_GUARD: '0', WALNUT_APPROVALS_GUARD: '0', WALNUT_TMP_WRITE_NOTE: '0', WALNUT_CLONE_IDENTITY: '0', WALNUT_SHELL_DOLLAR_GUARD: '0', WALNUT_PATTERN_KILL_GUARD: '0', WALNUT_SOUND_GUARD: '0', WALNUT_CODEX_PROVIDER_GUARD: '0', WALNUT_TYPECHECK_GUARD: '0', WALNUT_STOP_UNANSWERED: '0', WALNUT_SUBAGENT_WAIT: '0', WALNUT_LINK_NOTE: '0', WALNUT_REPLY_LANGUAGE_GATE: '0', WALNUT_READBACK_GUARD: '0' } },
   { name: 'the /tmp write note alone (compact hook and git guard off)', sid: '11111111-2222-4333-8444-55555555555b', env: { WALNUT_COMPACT_OPEN_ITEMS: '0', WALNUT_TMP_GIT_GUARD: '0' } },
   { name: 'the /tmp git guard alone (compact hook off)', sid: '11111111-2222-4333-8444-55555555555a', env: { WALNUT_COMPACT_OPEN_ITEMS: '0' } },
   { name: 'no partial messages, no permission prompt tool', sid: '11111111-2222-4333-8444-555555555555', env: {}, streamPartial: false, permissionPrompt: false },
@@ -141,6 +142,7 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
       if (!('WALNUT_SUBAGENT_WAIT' in c.env)) delete process.env.WALNUT_SUBAGENT_WAIT
       if (!('WALNUT_LINK_NOTE' in c.env)) delete process.env.WALNUT_LINK_NOTE
       if (!('WALNUT_REPLY_LANGUAGE_GATE' in c.env)) delete process.env.WALNUT_REPLY_LANGUAGE_GATE
+      if (!('WALNUT_READBACK_GUARD' in c.env)) delete process.env.WALNUT_READBACK_GUARD
       const hs = createHostStart({ fs, path, dir, keyOf: () => 'k', now: () => 1, log: () => {}, busy: () => 0 })
       hs.setTemplate(HOME, pushed(buildHostSpawnTemplate({
         home: HOME, hostKey: 'marina', cwd: dir, env: { ...process.env },
@@ -174,7 +176,7 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
       expect(payload.mode).toBe(filled.plan.mode)
 
       const settingsAt = built.indexOf('--settings')
-      if (c.env.WALNUT_COMPACT_OPEN_ITEMS === '0' && c.env.WALNUT_TMP_GIT_GUARD === '0' && c.env.WALNUT_APPROVALS_GUARD === '0' && c.env.WALNUT_TMP_WRITE_NOTE === '0' && c.env.WALNUT_CLONE_IDENTITY === '0' && c.env.WALNUT_SHELL_DOLLAR_GUARD === '0' && c.env.WALNUT_PATTERN_KILL_GUARD === '0' && c.env.WALNUT_SOUND_GUARD === '0' && c.env.WALNUT_TYPECHECK_GUARD === '0' && c.env.WALNUT_CODEX_PROVIDER_GUARD === '0' && c.env.WALNUT_STOP_UNANSWERED === '0' && c.env.WALNUT_SUBAGENT_WAIT === '0' && c.env.WALNUT_LINK_NOTE === '0' && c.env.WALNUT_REPLY_LANGUAGE_GATE === '0') {
+      if (c.env.WALNUT_COMPACT_OPEN_ITEMS === '0' && c.env.WALNUT_TMP_GIT_GUARD === '0' && c.env.WALNUT_APPROVALS_GUARD === '0' && c.env.WALNUT_TMP_WRITE_NOTE === '0' && c.env.WALNUT_CLONE_IDENTITY === '0' && c.env.WALNUT_SHELL_DOLLAR_GUARD === '0' && c.env.WALNUT_PATTERN_KILL_GUARD === '0' && c.env.WALNUT_SOUND_GUARD === '0' && c.env.WALNUT_TYPECHECK_GUARD === '0' && c.env.WALNUT_CODEX_PROVIDER_GUARD === '0' && c.env.WALNUT_STOP_UNANSWERED === '0' && c.env.WALNUT_SUBAGENT_WAIT === '0' && c.env.WALNUT_LINK_NOTE === '0' && c.env.WALNUT_REPLY_LANGUAGE_GATE === '0' && c.env.WALNUT_READBACK_GUARD === '0') {
         expect(JSON.parse(built[settingsAt + 1]).permissions.allow).toContain('mcp__walnut__task_create')
       } else {
         const settings = JSON.parse(built[settingsAt + 1]) as { env?: unknown; hooks?: { SessionStart?: Array<{ matcher: string }>; PreToolUse?: Array<{ matcher: string }>; PostToolUse?: Array<{ matcher: string }> } }
@@ -184,13 +186,16 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
           ...(c.env.WALNUT_SHELL_DOLLAR_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_PATTERN_KILL_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_SOUND_GUARD === '0' ? [] : ['Bash']),
           ...(c.env.WALNUT_TYPECHECK_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_CODEX_PROVIDER_GUARD === '0' ? [] : ['Bash']),
           ...(c.env.WALNUT_LINK_NOTE === '0' ? [] : ['AskUserQuestion']), ...(c.env.WALNUT_REPLY_LANGUAGE_GATE === '0' ? [] : ['AskUserQuestion']),
+          // The readback check (readback-guard-hook.ts) on the ops whose words reach someone.
+          ...(c.env.WALNUT_READBACK_GUARD === '0' ? [] : ['Bash|mcp__walnut__.*']),
         ])
         expect(settings.hooks?.PostToolUse?.map((g) => g.matcher)).toEqual([
           ...(c.env.WALNUT_TMP_WRITE_NOTE === '0' ? [] : ['Write|Bash']), ...(c.env.WALNUT_CLONE_IDENTITY === '0' ? [] : ['Bash']),
           // The screen gate's end stamp rides with the sound guard (screen-gate.ts).
           ...(c.env.WALNUT_SOUND_GUARD === '0' ? [] : ['Bash']),
+          ...(c.env.WALNUT_READBACK_GUARD === '0' ? [] : ['*']),
         ])
-        expect(((settings.hooks as { Stop?: unknown[] } | undefined)?.Stop ?? []).length).toBe(c.env.WALNUT_STOP_UNANSWERED === '0' ? 0 : 1)
+        expect(((settings.hooks as { Stop?: unknown[] } | undefined)?.Stop ?? []).length).toBe((c.env.WALNUT_STOP_UNANSWERED === '0' ? 0 : 1) + (c.env.WALNUT_READBACK_GUARD === '0' ? 0 : 1))
         expect(((settings.hooks as { SubagentStop?: unknown[] } | undefined)?.SubagentStop ?? []).length).toBe(c.env.WALNUT_SUBAGENT_WAIT === '0' ? 0 : 1)
         // A remote host's session never carries the Mac's API root.
         expect(settings.env).toBeUndefined()
@@ -292,6 +297,10 @@ describe('a filled routine template equals what claude-code-session.ts builds fo
 describe('the hooks of a template, for either kind of daemon (hook-files.ts)', () => {
   const settingsOf = (argv: SpawnTemplate['argv']) => argv[argv.indexOf('--settings') + 1] as string
   const ROOM = 120 * 1024 // host-start-core.ts MAX_TEMPLATE_STRING
+  // What an older daemon's one settings string may take: 2026-12-03 a third of the room was left for
+  // the next hooks; 2026-12-04 the readback check (readback-guard-hook.ts, its program in one command)
+  // took 9 KB of it, and 30% stays.
+  const PACKED_MAX = ROOM * 0.7
   type Hooks = Record<string, Array<{ hooks: Array<{ command: string }> }>>
   const commands = (settings: string) => Object.values(JSON.parse(settings).hooks as Hooks).flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)))
   const template = () => buildHostSpawnTemplate({ home: HOME, hostKey: 'marina', cwd: dir, env: {}, now: 1 })
@@ -311,8 +320,8 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
     const packed = commands(settingsOf(sent as SpawnTemplate['argv']))
     expect(packed).toEqual(plain.map((c) => (c.length >= HOOK_PACK_MIN_CHARS ? packedHookCommand(c) : c)))
     expect(plain.filter((c) => c.length >= HOOK_PACK_MIN_CHARS).length).toBeGreaterThan(8)
-    // As they are, the hooks no longer fit (2026-12-03); packed, a third of the room is left for the next ones.
-    for (const a of sent) if (typeof a === 'string') expect(a.length).toBeLessThan(ROOM * 2 / 3)
+    // As they are, the hooks no longer fit (2026-12-03); packed, 30% of the room is left for the next ones.
+    for (const a of sent) if (typeof a === 'string') expect(a.length).toBeLessThan(PACKED_MAX)
     expect(packHookArgs(['claude', '-p'])).toEqual(['claude', '-p'])
   })
 
@@ -339,7 +348,7 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
       expect(plain.filter((c) => c.length >= HOOK_PACK_MIN_CHARS).length).toBeGreaterThan(8)
       expect(plain.some((c) => c.startsWith('walnut_hook='))).toBe(false)
       expect(commands(settingsOf(inline))).toEqual(plain.map((c) => (c.length >= HOOK_PACK_MIN_CHARS ? packedHookCommand(c) : c)))
-      for (const a of inline) expect(a.length).toBeLessThan(ROOM * 2 / 3)
+      for (const a of inline) expect(a.length).toBeLessThan(PACKED_MAX)
     } finally { await older.stop() }
   })
 

@@ -1,0 +1,368 @@
+/**
+ * The readback check: a session may not tell anyone that a write outside its machine happened (a
+ * code review updated, a package published, a deploy live) before it read the result back at the
+ * source, nor give a cause or a phone number in a turn that read nothing.
+ *
+ * Why a hook (2026-12-03): a task ran a code review tool's update with its output sent to a file
+ * and `tail -2` of it, which showed only the tool's "created/updated" line; the push inside had
+ * failed on an expired SSH certificate. 45 seconds later it told the user "all three reviews are
+ * updated" and its lead the same; its first read of the review, two minutes after, showed the old
+ * revision. The rule "a status only once checked at the source" was in every prompt (056493de made
+ * it louder) and did not hold, and no scan of the output could have seen the error it hid. What
+ * tells the two apart is only whether something read the result back after the write.
+ *
+ * One command for three events (POSIX sh + awk: a remote host may have no node):
+ * - PostToolUse, every tool: a call that writes outside (src/lib/readback-kinds.ts: a command of an
+ *   outward kind, an MCP tool whose name writes, either through Walnut's host_exec or host_mcp_call)
+ *   is kept as an open write, with the ids and links it names, and gets one line of context: read
+ *   it back. Any other call is a read: it closes each open write it reads back (its kind's read-back
+ *   command, the same MCP server naming the same thing, or any call naming the write's id or link),
+ *   and, unless it is bookkeeping or someone else's report, counts as a source read of this turn.
+ * - Stop: the turn's final text claims a write happened while one is open -> the turn goes on with
+ *   the reason, once per write (a write within the last hour: a claim long after is about something
+ *   else; git's own ref update lines count as the remote's answer); it gives a cause or a phone number
+ *   and nothing was read at the source for half an hour -> once per turn. A text that says it is not
+ *   read back, not verified, still being looked into or a guess is left alone.
+ * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
+ *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write.
+ * It holds once and then lets go: a session that read it back, or says it could not, goes on.
+ *
+ * State: `${TMPDIR:-/tmp}/walnut-readback-<uid>/<session id>`, one line per event, rewritten at
+ * each turn's end to the writes still open (a lost file forgets them; nothing breaks). Off:
+ * WALNUT_READBACK_GUARD=0 on the server.
+ */
+import { createHash } from 'node:crypto'
+import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
+import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
+import {
+  OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
+  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+} from '../lib/readback-kinds.js'
+
+/** An ERE as an awk regex literal. */
+const re = (src: string): string => `/${src.replace(/\//g, '\\/')}/`
+const names = (xs: readonly string[]): string => `^(${xs.join('|')})$`
+/** An awk string literal. */
+/** A shell single-quoted word. */
+const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
+const str = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+
+/** The Walnut ops whose words reach someone: the refusal site and no source read. */
+export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
+
+/** The prefixes every pattern repeats, kept once as awk strings: the program rides an older daemon's one argv string. */
+const PARTS: Array<[string, string]> = ([['GIT', GIT], ['AWS', AWS], ['PROG', PROG], ['W', W], ['E', E]] as Array<[string, string]>)
+/** An ERE as an awk string expression, its repeated prefixes by name. */
+function expr(src: string): string {
+  const out: string[] = []
+  let lit = ''
+  for (let i = 0; i < src.length;) {
+    const part = PARTS.find(([, v]) => src.startsWith(v, i))
+    if (part) { if (lit) out.push(str(lit)); lit = ''; out.push(part[0]); i += part[1].length } else lit += src[i++]
+  }
+  if (lit) out.push(str(lit))
+  return out.join(' ')
+}
+/** Each kind as awk arrays, by its place in OUTWARD_KINDS: its id, patterns, what it is and its hint. */
+const PATTERNS = OUTWARD_KINDS.map((k, i) => [
+  `KI[${i}] = ${str(k.id)}; KW[${i}] = ${expr(k.write)}; KR[${str(k.id)}] = ${expr(k.readback)}`,
+  `WHAT[${str(k.id)}] = ${str(k.what)}; HINT[${str(k.id)}] = ${str(k.hint)}`,
+  ...(k.not ? [`KN[${i}] = ${expr(k.not)}`] : []), ...(k.confirm ? [`KC[${str(k.id)}] = ${expr(k.confirm)}`] : []),
+].join('\n')).join('\n') + `\nNK = ${OUTWARD_KINDS.length}`
+
+const PROGRAM = String.raw`
+function hexv(h,   i, v, c) { v = 0; for (i = 1; i <= 4; i++) { c = index("0123456789abcdef", tolower(substr(h, i, 1))); if (!c) return -1; v = v * 16 + c - 1 }; return v }
+function u8(c) { if (c < 128) return sprintf("%c", c); if (c < 2048) return sprintf("%c%c", 192 + int(c / 64), 128 + c % 64); return sprintf("%c%c%c", 224 + int(c / 4096), 128 + int(c / 64) % 64, 128 + c % 64) }
+# A JSON string's escaped text, decoded: \uXXXX as UTF-8 (a control character or a lone surrogate as a space).
+function dec(raw,   parts, n, i, p, c, out, v) {
+  gsub(/\\\\/, "\001", raw)
+  n = split(raw, parts, /\\/); out = parts[1]
+  for (i = 2; i <= n; i++) {
+    p = parts[i]; c = substr(p, 1, 1); p = substr(p, 2)
+    if (c == "u") { v = hexv(substr(p, 1, 4)); c = (v < 32 || (v >= 55296 && v < 57344)) ? " " : u8(v); p = substr(p, 5) }
+    else if (c == "n") c = "\n"
+    else if (c == "t" || c == "r" || c == "b" || c == "f") c = " "
+    out = out c p
+  }
+  gsub(/\001/, " ", out)
+  return out
+}
+# The escaped text of key's string value in s ("" when none), at most LIM characters of it.
+function rawval(s, key) {
+  if (!match(s, "\"" key "\"[ \t]*:[ \t]*\"")) return ""
+  s = substr(s, RSTART + RLENGTH, LIM)
+  match(s, /^([^"\\]|\\.)*/)
+  return substr(s, 1, RLENGTH)
+}
+# The tool's arguments as written in the payload (still escaped), never its answer.
+function toolinput(s,   p, e, t) {
+  p = index(s, "\"tool_input\":"); if (!p) return ""
+  t = substr(s, p + 13, LIM)
+  e = index(t, "\"tool_response\":"); if (e) t = substr(t, 1, e - 1)
+  e = index(t, "\"tool_use_id\":"); if (e) t = substr(t, 1, e - 1)
+  return t
+}
+# A command without the bodies of its heredocs: text it writes into a file is no command it runs.
+function noheredoc(c,   out, d, rest, nl, line) {
+  out = ""
+  while (match(c, /<<-?[ \t]*["']?[A-Za-z_][A-Za-z0-9_]*["']?/)) {
+    d = substr(c, RSTART, RLENGTH); sub(/^<<-?[ \t]*["']?/, "", d); sub(/["']$/, "", d)
+    out = out substr(c, 1, RSTART + RLENGTH - 1); rest = substr(c, RSTART + RLENGTH)
+    nl = index(rest, "\n"); if (!nl) return out rest
+    out = out substr(rest, 1, nl - 1) "\n"; rest = substr(rest, nl + 1)
+    while (rest != "") {
+      nl = index(rest, "\n"); line = nl ? substr(rest, 1, nl - 1) : rest; rest = nl ? substr(rest, nl + 1) : ""
+      sub(/^\t+/, "", line); if (line == d) break
+    }
+    c = rest
+  }
+  return out c
+}
+function kindof(c,   i) {
+  if (c ~ /--dry-run/) return ""
+  for (i = 0; i < NK; i++) if (match(c, KW[i]) && !((i in KN) && c ~ KN[i])) { KEND = RSTART + RLENGTH; return KI[i] }
+  return ""
+}
+function rb(k, c) { return (k in KR) && c ~ KR[k] }
+function what(k, srv) { return k == "mcp" ? "a write through " srv : WHAT[k] }
+function hint(k) { return k == "mcp" ? "its server's get or read tool" : HINT[k] }
+# The write's own output already holds the other side's answer.
+function confirmed(k, s,   p) { p = index(s, "\"tool_response\":"); return p && (k in KC) && substr(s, p, LIM) ~ KC[k] }
+# TicketAddComment -> ticket_add_comment
+function snake(n,   i, c, p, q, out) {
+  out = ""; p = ""
+  for (i = 1; i <= length(n); i++) {
+    c = substr(n, i, 1); q = substr(n, i + 1, 1)
+    if (c ~ /[A-Z]/ && ((p ~ /[a-z0-9]/) || (p ~ /[A-Z]/ && q ~ /[a-z]/))) out = out "_"
+    out = out c; p = c
+  }
+  gsub(/[^A-Za-z0-9]+/, "_", out)
+  return tolower(out)
+}
+# The parts of a tool's name that say what it is about: ticket_add_comment -> "ticket comment".
+function nouns(sn,   parts, n, i, w, out) {
+  out = ""; n = split(sn, parts, "_")
+  for (i = 1; i <= n; i++) { w = parts[i]; if (length(w) > 3) sub(/s$/, "", w); if (w != "" && w !~ STOPW) out = out " " w }
+  return out " "
+}
+function shares(a, b,   parts, n, i) { n = split(a, parts, " "); for (i = 1; i <= n; i++) if (parts[i] != "" && index(b, " " parts[i] " ")) return 1; return 0 }
+# The ids and links a call names (at most 6, each at most 200 characters): split into words first,
+# so no pattern runs over a long word.
+function tokens(t,   out, n, ws, nw, i, m) {
+  out = ""; n = 0; nw = split(substr(t, 1, 20000), ws, /[] \t\n"'<>(),;={}[]+/)
+  for (i = 1; i <= nw && n < 6; i++) {
+    m = ws[i]; if (length(m) > 200 || !match(m, ${re(WRITE_TOKEN)})) continue
+    m = substr(m, RSTART, RLENGTH); sub(/[.,:]+$/, "", m)
+    if (index(" " out " ", " " m " ") == 0) { out = out (n ? " " : "") m; n++ }
+  }
+  return out
+}
+# Words after git push that name where it went (remote, branch; a refspec's destination).
+function pushwords(c,   ws, nw, i, out, n, w) {
+  out = ""; n = 0; nw = split(substr(c, KEND, 2000), ws, /[ \t]+/)
+  for (i = 1; i <= nw && n < 3; i++) { w = ws[i]; if (w ~ /^[;&|]/) break; if (w == "" || w ~ /^-/) continue; sub(/^.*:/, "", w); sub(/^refs\/heads\//, "", w); if (w ~ /^[A-Za-z0-9_.\/-]+$/ && length(w) <= 200) { out = out (n ? " " : "") tolower(w); n++ } }
+  return out
+}
+function load(   line, f) {
+  NW = 0; LR = 0
+  while ((getline line < F) > 0) {
+    split(line, f, "\t")
+    if (f[1] == "w") { NW++; WID[NW] = f[2]; WAT[NW] = f[3] + 0; WK[NW] = f[4]; WS[NW] = f[5]; WN[NW] = f[6]; WT[NW] = f[7]; WL[NW] = f[8] }
+    else if (f[1] == "d") DN[f[2]] = 1
+    else if (f[1] == "x") TOLD[f[2], f[3]] = 1
+    else if (f[1] == "t" && f[2] + 0 > LR) LR = f[2] + 0
+    else if (f[1] == "c") CT[f[2]] = 1
+  }
+  close(F)
+}
+function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
+function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
+function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
+
+# A tool call ended.
+function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, parts, hit, tk, pw) {
+  tn = dec(rawval(s, "tool_name")); ti = toolinput(s); cmd = ""; srv = ""; name = ""; op = ""
+  if (tn ~ /^mcp__walnut__/) {
+    op = substr(tn, 14)
+    if (op ~ PASSCMD) cmd = dec(rawval(ti, "command"))
+    else if (op == PASSMCP) { srv = "host " dec(rawval(ti, "server")); name = dec(rawval(ti, "tool")) }
+    else if (op !~ SRCREAD) { if (op ~ WSRC) print "t\t" NOW >> F; return }
+  }
+  else if (tn ~ /^mcp__/) { srv = tn; sub(/__[^_]+(_[^_]+)*$/, "", srv); name = substr(tn, length(srv) + 3) }
+  else if (tn == "Bash") {
+    cmd = dec(rawval(ti, "command"))
+    # A Walnut op run through the CLI is that op: one that coordinates reads no source.
+    if (match(cmd, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) { op = substr(cmd, RSTART, RLENGTH); sub(/^.* /, "", op); if (op ~ WSRC) print "t\t" NOW >> F; return }
+  }
+  else if (tn ~ NOSRCTOOL) return
+  low = tolower(cmd != "" ? cmd : dec(ti))
+  k = ""
+  if (cmd != "") { cmd = substr(noheredoc(cmd), 1, 20000); if (cmd !~ /(^|[^A-Za-z0-9_-])walnut +tools +call /) k = kindof(cmd) }
+  else if (name != "") { sn = snake(name); if (sn ~ MCPW) k = "mcp" }
+  if (k != "") {
+    id = dec(rawval(s, "tool_use_id")); gsub(/[^A-Za-z0-9_-]/, "", id); if (id == "") id = NOW "-" length(s)
+    # A write whose own command reads it back after it (push && ls-remote) needs no more.
+    if (k != "mcp" && (rb(k, substr(cmd, KEND)) || confirmed(k, s))) return
+    tk = tokens(low); if (k == "git_push") { pw = pushwords(cmd); tk = tk (tk != "" && pw != "" ? " " : "") pw }
+    # One short line: appends of parallel calls stay whole (a write of under 4 KB is atomic).
+    print "w\t" id "\t" NOW "\t" k "\t" substr(srv, 1, 200) "\t" (k == "mcp" ? substr(nouns(sn), 1, 300) : "") "\t" tk "\t" label(cmd != "" ? cmd : name) >> F
+    printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"%s\"}}\n", jesc("Walnut readback: that call wrote outside this machine (" what(k, srv) "). A success line is no proof: read it back at the source (" hint(k) ") before you say it happened, or say it is not read back.")
+    return
+  }
+  # A read: it counts for this turn, and closes each open write it reads back.
+  print "t\t" NOW >> F
+  load()
+  if (name != "") { sn = snake(name); rn = nouns(sn) }
+  for (i = 1; i <= NW; i++) {
+    if (WID[i] in DN) continue
+    # A write that named ids, links or a branch is read back only by a call that names one of them.
+    hit = 0; nt = split(WT[i], parts, " ")
+    for (j = 1; j <= nt && !hit; j++) if (parts[j] != "" && index(low, parts[j])) hit = (WK[i] != "git_push" || rb(WK[i], cmd))
+    if (!hit && !nt && WK[i] == "mcp" && srv != "" && srv == WS[i] && shares(WN[i], rn)) hit = 1
+    if (!hit && !nt && WK[i] != "mcp" && cmd != "" && rb(WK[i], cmd)) hit = 1
+    if (hit) { print "d\t" WID[i] >> F; DN[WID[i]] = 1 }
+  }
+}
+
+# The words of text claim what this session has not checked: the reason, or "".
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why) {
+  low = tolower(text); gsub(${re(NEGATED_CLAIM)}, " ", low)
+  if (low ~ ${re(UNREAD_MARK)}) return ""
+  w = ""
+  if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
+  else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
+  if (w != "") {
+    n = 0; list = ""; hints = ""
+    for (i = 1; i <= NW; i++) if (open_(i, site)) {
+      n++; h = hint(WK[i])
+      if (n <= 3) list = list (n > 1 ? "; " : "") label(WL[i]) " (" what(WK[i], WS[i]) ", " ago(NOW - WAT[i]) ")"
+      if (!index(hints, h)) hints = hints (hints == "" ? "" : "; ") h
+      print "x\t" WID[i] "\t" site >> F; TOLD[WID[i], site] = 1
+    }
+    if (n) return "Walnut readback: " who " says it happened (\"" w "\"), but " (n == 1 ? "this write was" : n " writes were") " not read back: " list (n > 3 ? "; " (n - 3) " more" : "") ". A success line is no proof: read it back now (" hints ") and " again ", or say it is not read back. Asked once."
+  }
+  if (NOW - LR >= READSECS && !(site in CT)) {
+    why = ""
+    if (match(low, ${re(CAUSE_CLAIM)})) why = "gives a cause (\"" substr(low, RSTART, RLENGTH) "\")"
+    else if (text ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
+    if (why != "") {
+      print "c\t" site >> F; CT[site] = 1
+      return "Walnut readback: " who " " why ", and nothing was read at the source for " int(READSECS / 60) " min. Read the log, code or official page and " again ", or say it is a guess or whose word it is. Asked once."
+    }
+  }
+  return ""
+}
+# The turn's end: only the writes still open stay.
+function compact(   i, N) {
+  N = F ".new"; printf "" > N
+  if (LR) print "t\t" LR > N
+  for (i = 1; i <= NW; i++) if (!(WID[i] in DN) && NOW - WAT[i] < OPENSECS && !(((WID[i], "s") in TOLD) && ((WID[i], "p") in TOLD))) {
+    print "w\t" WID[i] "\t" WAT[i] "\t" WK[i] "\t" WS[i] "\t" WN[i] "\t" WT[i] "\t" WL[i] > N
+    if ((WID[i], "s") in TOLD) print "x\t" WID[i] "\ts" > N
+    if ((WID[i], "p") in TOLD) print "x\t" WID[i] "\tp" > N
+  }
+  # The shell moves it over the state file when awk is done: a rename is whole.
+  close(N); print "" > (F ".done"); close(F ".done")
+}
+BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/) NOW = ENVIRON["WRB_NOW"] + 0; LIM = 60000 }
+{
+  # The payload is one record; the state file is read line by line.
+  s = $0; RS = "\n"; ev = rawval(s, "hook_event_name"); sid = rawval(s, "session_id"); gsub(/[^A-Za-z0-9_-]/, "", sid)
+  if (sid == "" || ENVIRON["WRB_DIR"] == "") exit 0
+  F = ENVIRON["WRB_DIR"] "/" sid
+  if (ev != "PostToolUse") load()
+  if (ev == "PostToolUse") { post(s); exit 0 }
+  if (ev == "Stop") {
+    if (s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) { compact(); exit 0 }
+    r = claim("s", dec(rawval(s, "last_assistant_message")), "Your reply", "answer from what you read")
+    if (r != "") { printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(r); exit 0 }
+    compact(); exit 0
+  }
+  if (ev == "PreToolUse") {
+    tn = dec(rawval(s, "tool_name")); ti = toolinput(s)
+    if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); gsub(HISWORDS, " ", ti) }
+    else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; gsub(HISWORDS, " ", ti); ti = dec(ti) }
+    else exit 0
+    r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
+    if (r != "") printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", jesc(r)
+    exit 0
+  }
+}
+`
+
+const VARS = String.raw`
+BEGIN {
+  W = ${str(W)}
+  E = ${str(E)}
+  GIT = W ${str(GIT.slice(W.length))}
+  AWS = W ${str(AWS.slice(W.length))}
+  PROG = ${str(PROG)}
+${PATTERNS}
+  OPENSECS = ${OPEN_WRITE_MINUTES * 60}
+  READSECS = ${SOURCE_READ_MINUTES * 60}
+  WW = ${str(MCP_WRITE_WORDS.filter((w) => !MCP_NOUN_WORDS.includes(w)).join('|'))}
+  MCPW = "(^|_)(" WW "|" ${str(MCP_NOUN_WORDS.join('|'))} ")(_|$)"
+  STOPW = "^(" WW "|" ${str(MCP_NAME_STOP_WORDS.join('|'))} ")$"
+  PASSCMD = ${str(names(WALNUT_PASS_THROUGH.command))}
+  PASSMCP = ${str(WALNUT_PASS_THROUGH.mcp)}
+  SRCREAD = ${str(names(WALNUT_SOURCE_READS))}
+  OPS = ${str(REPORT_OPS.join('|'))}
+  WSRC = ${str(names(WALNUT_SOURCE_OPS))}
+  NOSRCTOOL = ${str(names(NOT_A_SOURCE_TOOLS))}
+  REPORTOP = "^(" OPS ")$"
+  REPORTCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +(" OPS ")( |$)"
+  HISWORDS = ${str(`"(${HIS_WORDS_KEYS.join('|')})"[ \t]*:[ \t]*"([^"\\\\]|\\\\.)*"`)}
+}
+`
+
+const PROGRAM_TEXT = slimAwk(VARS + JESC_AWK + PROGRAM)
+/** The program's file, named by its content: a session of another Walnut version reads its own. */
+const PROGRAM_FILE = `rb-${createHash('sha256').update(PROGRAM_TEXT).digest('hex').slice(0, 16)}.awk`
+/**
+ * The state folder and the program file in it. Only a folder of this user's own that is no link is
+ * used (another user of a shared /tmp could make one first): a folder that fails the check turns the
+ * check off for that session, and nothing else.
+ */
+const PLACE = `d="\${TMPDIR:-/tmp}/walnut-readback-$(id -u)"; p="$d/${PROGRAM_FILE}"`
+const OWN = '[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 0'
+const AWK = '[ -O "$p" ] && WRB_DIR="$d" LC_ALL=C awk -f "$p" 2>/dev/null'
+/** A turn's end, or the call after it, moves each rewritten state file over its old one: a rename is whole. */
+const SWAP = 'for x in "$d"/*.done; do [ -f "$x" ] || continue; mv -f "${x%.done}.new" "${x%.done}" 2>/dev/null; rm -f "$x"; done'
+const RUN = [AWK, SWAP, 'exit 0'].join('\n')
+
+/**
+ * The PostToolUse command: it writes the program into the state folder when it is not there yet, then
+ * runs it. awk reads its program from a file, never its argv: macOS checks every new process's
+ * argv, and a 20 KB one cost each call about 80 ms where the file costs 7 (measured 2026-12-04).
+ * The program rides this one command only: an older daemon gets every hook inline in one argv
+ * string (hook-files.ts packHookArgs), with no room for three copies.
+ */
+export const READBACK_GUARD_COMMAND = [
+  PLACE,
+  '[ -d "$d" ] || (umask 077; mkdir -p "$d" && chmod 700 "$d") 2>/dev/null',
+  OWN,
+  `[ -f "$p" ] || (umask 077; printf '%s' ${shQuote(PROGRAM_TEXT)} > "$p.$$" && mv -f "$p.$$" "$p") 2>/dev/null`,
+  RUN,
+].join('\n')
+
+/**
+ * The Stop and PreToolUse commands: the same program, from the file the PostToolUse command wrote.
+ * Before any tool call of any session on this host ran this version, there is none and they check
+ * nothing (a turn with no tool call on a host just started or just cleaned). Only a turn's end
+ * rewrites the state file, so only it swaps it.
+ */
+export const READBACK_CHECK_COMMAND = [PLACE, OWN, RUN].join('\n')
+export const READBACK_PRE_COMMAND = [PLACE, OWN, AWK, 'exit 0'].join('\n')
+
+/** Seconds the CLI waits for it: the bound on what it can add to any tool call or turn end. */
+const HOOK_TIMEOUT_SECS = 5
+
+export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
+  if (env.WALNUT_READBACK_GUARD === '0') return null
+  const check = { type: 'command', command: READBACK_CHECK_COMMAND, timeout: HOOK_TIMEOUT_SECS }
+  return {
+    PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
+    PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: READBACK_GUARD_COMMAND }] }],
+    Stop: [{ hooks: [check] }],
+  }
+}
