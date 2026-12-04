@@ -4266,8 +4266,12 @@ export class DaemonConnection {
         const answered = framed.person === true && record.taskId
           ? await this.answerRelayedFollowUp(relayId, sessionId, record.taskId, message, messageId, stopFence, threadId) : null
         if (answered) return answered
-        const outputMode = await prepareHintedSend(sessionId, record, message, {
-          sentBy: 'person', upstreamBlocks: [voiceReplyBlock()], threadKey: messageId, ...(threadId ? { threadId } : {}),
+        // His words with pictures stay a follow-up there: the node is told why, in one block Walnut composes.
+        const left = framed.person === true && record.taskId && threadId
+          ? await (await import('../core/org/follow-up-answer.js')).picturesLeftDecision(record.taskId, threadId, message) : null
+        const leftBlock = left ? (await import('../core/hints/decision-pictures-note.js')).decisionPicturesBlock(left) : null
+        const outputMode = await prepareHintedSend(sessionId, record, leftBlock ? `${message}\n\n${leftBlock}` : message, {
+          sentBy: 'person', upstreamBlocks: [voiceReplyBlock(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId } : {}),
         })
         const { sendMessageToSession } = await import('../core/session-message-queue.js')
         // The row and the id's fate are one write (relay-fates.ts): no crash
@@ -4278,7 +4282,7 @@ export class DaemonConnection {
           messageId,
           stopFence,
           relayTaken: true,
-          ...(outputMode.changed ? { enqueueMessage: outputMode.enqueueText } : {}),
+          ...(outputMode.changed || leftBlock ? { enqueueMessage: outputMode.enqueueText } : {}),
           hinted: true,
         })
         await outputMode.commit()
@@ -4313,6 +4317,11 @@ export class DaemonConnection {
       host: this.hostKey, relayId, sessionId, messageId, kind: answer.kind, threadId: answer.threadId,
     })
     if (answer.kind === 'letter' && (answer.delivery.status === 'failed' || answer.delivery.status === 'pending')) {
+      // A stop that landed between the check above and the row (milliseconds): the row carried the
+      // phone's fence and was refused, so the letter reads answered with a turn that never reached the
+      // task, and the phone is told to send a new message (a new id: a plain follow-up). The leader's
+      // route has the same window, answered 502 there. Closing it needs the session's stop checked
+      // under the letter's own lock (2026-12-04 review, S7): left, the window is that small.
       if (await stopped()) throw new SessionStopSupersededError('Message predates the latest stop; send a new message to continue')
       return { relayId, error: `the answer is on the letter but not delivered yet${answer.delivery.reason ? ` (${answer.delivery.reason})` : ''}`, errorKind: 'not_stored' }
     }

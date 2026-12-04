@@ -31,7 +31,8 @@ vi.mock('../../../src/core/boards/board-choice-answer.js', () => ({ answerBoardC
 vi.mock('../../../src/core/boards/board-store.js', () => ({ getBoard: async () => h.board }))
 vi.mock('../../../src/core/org/card-answer-thread.js', () => ({ cardAnswerLetter: async () => h.card }))
 
-import { answerFollowUp, settledInSessionNote } from '../../../src/core/org/follow-up-answer.js'
+import { answerFollowUp, picturesLeftDecision, settledInSessionNote } from '../../../src/core/org/follow-up-answer.js'
+import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { voiceReplyBlock } from '../../../src/core/sessions/voice-reply.js'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
 
@@ -185,6 +186,21 @@ describe('answerFollowUp', () => {
       expect(board).toContain('gate-color')
       expect(board).not.toMatch(/\bask\b/i)
     }
+  })
+
+  it('a picture send that stayed a follow-up names the open decision it left, and nothing else does', async () => {
+    const pictured = withImagePaths('Like this one', ['/home/dev/.walnut/uploads/bed.png'])
+    expect(await picturesLeftDecision('lead-1', LETTER_TH, pictured)).toBe('your letter lt-beans')
+    expect(await picturesLeftDecision('lead-1', CHOICE_TH, pictured)).toBe('your Board choice gate-color')
+    // The host route's record counts its pictures; its text names none.
+    expect(await picturesLeftDecision('lead-1', LETTER_TH, 'Like this one', 2)).toBe('your letter lt-beans')
+    // No pictures, a thread with no decision, a closed thread or an ended decision: nothing to say.
+    expect(await picturesLeftDecision('lead-1', LETTER_TH, 'Like this one')).toBeNull()
+    expect(await picturesLeftDecision('lead-1', 'th-000000000000', pictured)).toBeNull()
+    h.threads.set(LETTER_TH, letterThread({ closed: { how: 'acked', at: at(7), by: 'human' } }))
+    expect(await picturesLeftDecision('lead-1', LETTER_TH, pictured)).toBeNull()
+    h.threads.set(CHOICE_TH, choiceThread({ choice: { ...choiceThread().choice, done: true } }))
+    expect(await picturesLeftDecision('lead-1', CHOICE_TH, pictured)).toBeNull()
   })
 
   it('a store refusal (answered a moment ago) leaves a follow-up', async () => {

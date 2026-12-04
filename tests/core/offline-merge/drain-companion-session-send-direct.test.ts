@@ -489,6 +489,11 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
       expect(mac.decision.awaitsUserDecision(after)).toBe(true)
       const texts = (await leadThreads()).find((x) => x.id === id)!.messages.map((m) => m.text)
       expect(texts, 'filed as follow-ups, his words clean of the header').toEqual(['Move it, see the gutter', 'And the corner too'])
+      // The node is told why each settled nothing, once, in a quiet note (hints/decision-pictures-note.ts).
+      const notes = [...(mac.held.held.get(SID)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ text: string; mid?: string }>)
+      for (const mid of ['qm-mobile-sd0000000030-pictures', 'qm-mobile-sd0000000031-pictures']) {
+        expect(notes.filter((n) => n.mid === mid).map((n) => n.text), mid).toEqual([expect.stringContaining(`did not take it as the answer to your letter ${letter.id}`)])
+      }
       expect(delivered.sends).toEqual([])
     } finally {
       await mac.config.updateConfig({ experimental: { letters_as_threads: false, threads_one_card: false } } as never)

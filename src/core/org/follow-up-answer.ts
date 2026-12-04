@@ -137,3 +137,36 @@ export async function tellSettledInSession(sessionId: string, messageId: string,
     log.notif.info('follow-up answer: the session was not told its decision was answered', { sessionId, messageId, error: err instanceof Error ? err.message : String(err) });
   }
 }
+
+/**
+ * The open decision a picture send left unanswered, named for the node ("your letter lt-..."): on the
+ * relay and the drains such a send stays a follow-up (answerFollowUp), and the node is told so
+ * (hints/decision-pictures-note.ts). Null when the text names no files and `pictures` is none, or the
+ * thread holds no live letter or Board choice (with its experiment on). Never throws.
+ */
+export async function picturesLeftDecision(taskId: string, threadId: string, text: string, pictures = 0): Promise<string | null> {
+  try {
+    const { sentWords } = await import('../sessions/cloud-images.js');
+    if (!sentWords(text).attached && pictures <= 0) return null;
+    const [{ threadHolder }, { liveHeld }] = await Promise.all([import('./threads-store.js'), import('./held-thread-model.js')]);
+    const t = (await threadHolder(taskId, threadId))?.thread;
+    if (!t || t.closed) return null;
+    if (t.letter && liveHeld(t, 'letter') && await (await import('./one-card.js')).oneCardOn()) return `your letter ${t.letter.id}`;
+    if (t.choice && liveHeld(t, 'choice') && await (await import('./brief-off.js')).briefOffOn()) return `your Board choice ${t.choice.id}`;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** On a drain: the node already has his words with the pictures; it is told once, quietly, why they settled nothing. Never throws. */
+export async function tellPicturesLeftDecision(sessionId: string, messageId: string, decision: string): Promise<void> {
+  try {
+    const [{ performSessionSend }, { decisionPicturesText }] = await Promise.all([
+      import('../sessions/session-send-core.js'), import('../hints/decision-pictures-note.js'),
+    ]);
+    await performSessionSend({ to: sessionId, text: decisionPicturesText(decision), wake: false, source: FOLLOW_UP_ANSWER_SOURCE, messageId: `${messageId}-pictures` });
+  } catch (err) {
+    log.notif.info('follow-up answer: the session was not told a picture send left its decision open', { sessionId, messageId, error: err instanceof Error ? err.message : String(err) });
+  }
+}

@@ -93,7 +93,7 @@ type How = { n: number } & (
 const CALLS: Record<string, How> = {
   'src/web/routes/session-send-v1.ts': { n: 1, carries: 'body', mustContain: /followUpThreadOf\(req\.body\?\.threadId\)/ },
   'src/web/routes/session-chat.ts': { n: 1, carries: 'ws', mustContain: /followUpThreadOf\(data\.threadId\)/ },
-  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,1200}threadKey: messageId/ },
+  'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,2000}threadKey: messageId/ },
   'src/core/org/thread-follow.ts': { n: 1, carries: 'moved', mustContain: /prepareHintedSend\([^)]*threadId: input\.threadId/ },
   'src/core/org/thread-reply.ts': { n: 1, carries: 'owner', mustContain: /prepareHintedSend\([^)]*threadId: first\.thread\.id/ },
   'src/core/hints/hint-send.ts': { n: 1, carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up' },
@@ -416,7 +416,7 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     // Pictures: the relay and the drains read a send's text with withImagePaths' own inverse, defined beside
     // it (cloud-images.ts sentWords: no second parser), and the one journal whose text names none (the host
     // route: the host saved them) counts them on its record, which the drain hands on.
-    expect(callCounts(/(?<!function )\bsentWords\(/), 'one reader of a send\'s pictures: the judgment').toEqual({ 'src/core/org/follow-up-answer.ts': 1 })
+    expect(callCounts(/(?<!function )\bsentWords\(/), 'one reader of a send\'s pictures: the judgment').toEqual({ 'src/core/org/follow-up-answer.ts': 2 })
     expect(code(read('src/core/sessions/cloud-images.ts'))).toMatch(/export function withImagePaths\([\s\S]{0,400}export function sentWords\(/)
     expect(code(read('src/web/routes/cloud-session-send.ts'))).toMatch(/noteSentWithoutLeader\(\{[^\n]*how: 'host'[^\n]*pictures: images\.length/)
     expect(code(read('src/core/offline-merge/apply-session-send-direct.ts'))).toMatch(/fileDeliveredSend\(\{[\s\S]{0,200}\{ pictures \}/)

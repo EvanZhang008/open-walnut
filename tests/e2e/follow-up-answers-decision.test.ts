@@ -13,6 +13,8 @@
  *     2. a frame without the person's mark (an older companion or daemon in the middle, an agent's
  *        send): nothing is answered, the words are a follow-up, as before;
  *     2b. a send from before the session's latest stop answers nothing and is refused, as its enqueue is;
+ *     2c. a crash after the letter turn was recorded and before its row, or a delivery on record as
+ *        failed: the companion's resend of the same id delivers that turn once, as the relay's row;
  *     3. a Board choice's thread: the choice is answered, and the Board's prompt is the relay's row;
  *     3b. with pictures (the paths spliced into the text, as every frame and bank row carries them):
  *        neither the letter nor the choice is answered; the words go on as a follow-up with them;
@@ -45,7 +47,7 @@ import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { updateThread } from '../../src/core/org/threads-model.js'
-import { getLetter } from '../../src/core/human-inbox/store.js'
+import { getLetter, humanReplyTurn, recordTurnDelivery } from '../../src/core/human-inbox/store.js'
 import { awaitsUserDecision } from '../../src/core/human-inbox/open-decision.js'
 import { lettersAsThreadsNow } from '../../src/core/human-inbox/letter-threads.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
@@ -67,7 +69,7 @@ let port = 0
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 let lead = { taskId: '', sid: '' }
 /** Every row queued for a session, with its source (a letter's or the Board's delivery has its own). */
-const queued: Array<{ sid: string; message: string; source?: string; messageId?: string }> = []
+const queued: Array<{ sid: string; message: string; source?: string; messageId?: string; row: string }> = []
 
 async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
   const res = await fetch(`http://127.0.0.1:${port}${p}`, {
@@ -139,8 +141,9 @@ beforeAll(async () => {
   await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })
   lead = { taskId: t.id, sid }
   bus.subscribe('test-follow-up-answers-decision', (event) => {
-    const d = event.data as { sessionId: string; message?: string; source?: string; messageId?: string }
-    queued.push({ sid: d.sessionId, message: d.message ?? '', ...(d.source ? { source: d.source } : {}), ...(d.messageId ? { messageId: d.messageId } : {}) })
+    const d = event.data as { sessionId: string; message?: string; source?: string; messageId?: string; rowText?: string; queuedText?: string }
+    // `row`: the text as the row holds it (its hint blocks included), when it differs from the words.
+    queued.push({ sid: d.sessionId, message: d.message ?? '', ...(d.source ? { source: d.source } : {}), ...(d.messageId ? { messageId: d.messageId } : {}), row: d.rowText ?? d.queuedText ?? d.message ?? '' })
   }, { global: true, interest: [EventNames.SESSION_MESSAGE_QUEUED] })
 }, 120_000)
 
@@ -200,6 +203,28 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     expect(queued.filter((r) => r.messageId === 'qm-mobile-fuans00007')).toEqual([])
   }, 60_000)
 
+  // The leader died after recording his turn (pending) and before the row was written: the companion
+  // was told nothing, holds the send and asks again with the same id.
+  for (const [how, failed] of [['a crash after the turn was recorded, before its row', false], ['a delivery on record as failed', true]] as const) {
+    it(`${how}: the resend of the same id delivers that turn once, as the relay's row`, async () => {
+      const id = failed ? 'qm-mobile-fuans00014' : 'qm-mobile-fuans00013'
+      const words = failed ? 'Graft the plums on Monday' : 'Graft the pears on Sunday'
+      const letter = await decide(failed ? 'Graft the plum scions this week?' : 'Graft the late pear scions this week?')
+      const { record, turn } = await humanReplyTurn(letter, { text: words, clientId: id, whileWaiting: true })
+      expect(record.thread[turn].delivery?.status).toBe('pending')
+      if (failed) await recordTurnDelivery(letter, turn, { at: record.thread[turn].at }, { status: 'failed', at: Date.now(), reason: 'timeout' })
+      const reply = await relay(words, id, letterThreadId(letter), true)
+      expect(reply.result).toMatchObject({ messageId: id })
+      await until(() => expect(queued.filter((r) => r.messageId === id)).toEqual([expect.objectContaining({ source: 'human-inbox', message: expect.stringContaining('[Letter reply]') })]))
+      const turns = await humanTurns(letter)
+      expect(turns.map((t) => [t.text, t.delivery?.status])).toEqual([[words, 'queued']])
+      // Asked again: the ledger has the id, nothing more.
+      await relay(words, id, letterThreadId(letter), true)
+      expect(queued.filter((r) => r.messageId === id)).toHaveLength(1)
+      expect(rowsWith(words).filter((r) => r.source === 'mobile'), 'never also his plain words').toEqual([])
+    }, 60_000)
+  }
+
   it('a Board choice: answered with his pick, and the Board\'s prompt goes under the relay\'s id (never his plain words)', async () => {
     await setBoardHtml(lead.taskId, '<html><body><h1>Orchard</h1><walnut-choice id="fence-paint" title="Paint the orchard fence green or white?" options="green:Green,white:White"></walnut-choice></body></html>', { by: `task:${lead.taskId}` })
     const id = choiceThreadId(lead.taskId, 'fence-paint')
@@ -228,6 +253,10 @@ describe('a relayed Follow up with pictures is a follow-up, with them', () => {
     expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
     expect((await threadOf(letterThreadId(letter)))?.messages.map((m) => [m.via, m.text]), 'his words, clean of the header').toEqual([['follow-up', 'Paint it like the photo']])
     expect(queued.filter((r) => r.messageId === 'qm-mobile-fuans00008'), 'the session gets the words with the pictures').toEqual([expect.objectContaining({ source: 'mobile', message: expect.stringContaining('/home/dev/.walnut/uploads/gate.png') })])
+    // And one line saying why the letter is still open (hints/decision-pictures-note.ts).
+    const row = queued.find((r) => r.messageId === 'qm-mobile-fuans00008')!.row
+    expect(row).toContain(`did not take it as the answer to your letter ${letter}`)
+    expect(row.match(/decision-pictures/g), 'one block').toHaveLength(1)
   }, 60_000)
 
   it('a Board choice: not answered, never a note made of the header', async () => {
@@ -236,7 +265,7 @@ describe('a relayed Follow up with pictures is a follow-up, with them', () => {
     await vi.waitFor(async () => expect((await threadOf(id))?.state).toBe('needs'), { timeout: 20_000, interval: 200 })
     await relay(withImagePaths('Blue, like the photo of the old gate', ['/home/dev/.walnut/uploads/old-gate.png']), 'qm-mobile-fuans00009', id, true)
     expect((await getBoard(lead.taskId))?.choices?.['gate-colour']).toBeUndefined()
-    expect(queued.filter((r) => r.messageId === 'qm-mobile-fuans00009')).toEqual([expect.objectContaining({ source: 'mobile' })])
+    expect(queued.filter((r) => r.messageId === 'qm-mobile-fuans00009')).toEqual([expect.objectContaining({ source: 'mobile', row: expect.stringContaining('did not take it as the answer to your Board choice gate-colour') })])
   }, 60_000)
 })
 
@@ -281,6 +310,8 @@ describe('a host\'s delivery while no server led, drained here, answers the deci
     expect(await humanTurns(letter)).toEqual([])
     expect(awaitsUserDecision((await getLetter(letter))!)).toBe(true)
     expect((await threadOf(letterThreadId(letter)))?.messages.map((m) => m.text)).toEqual(['Stake them like this'])
+    // The node is told why, once, in a quiet note that rides its next message.
+    await until(() => expect(heldNotes().filter((n) => n.mid === 'qm-alone-fuans00010-pictures').map((n) => n.text)).toEqual([expect.stringContaining(`answer to your letter ${letter}`)]))
   }, 60_000)
 
   // The node's reply to his words, as the turn's end writes it on his card: a status line that moves it to working.

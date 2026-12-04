@@ -65,6 +65,9 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
     await (await import('./follow-up-answer.js')).tellSettledInSession(input.sessionId, input.messageId, words, answer);
     return 'answered';
   }
+  // Words with pictures on a thread whose decision is open stayed a follow-up: the node is told why, once, quietly.
+  const left = input.threadId ? await (await import('./follow-up-answer.js')).picturesLeftDecision(task.id, input.threadId, words, input.pictures) : null;
+  if (left) await (await import('./follow-up-answer.js')).tellPicturesLeftDecision(input.sessionId, input.messageId, left);
   const [{ prepareThreadCapture }, { prepareUserAskCapture }] = await Promise.all([import('./thread-capture.js'), import('../sessions/user-asks.js')]);
   // Filed after the fact, which only this filer states (thread-late.ts): with when the node's session
   // last ended a turn, as this leader heard it (its clock, as `at` is).
