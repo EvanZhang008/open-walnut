@@ -87,6 +87,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-view.ts > cardView': 'the held rows (`waiting`): drawn with their own key, which asks unreadReplyOf',
   'src/core/org/thread-view.ts > hasThreadNews': 'a result after his reaction (reopens a card closed by reaction, places an acknowledged one): holding words are no result; his sight of them is shownToHim\'s hasUnreadReply',
   'src/core/org/thread-view.ts > newsSince': 'a snooze ends on news: holding words never end one (a card he snoozed stays snoozed)',
+  'src/core/org/thread-hand-quote.ts > quoteSettleDecision': 'a quoted hand-off moves at the turn end unless a whole answer is under his quoted words: holding words never stop it',
   'src/core/org/thread-view.ts > threadOverdue': 'the reply clock of a held question runs as before',
   'src/core/org/thread-view.ts > unreactedAnswers': 'the count of results waiting on his reaction, read by the prompt',
   'src/core/org/threads-model.ts > checkClose': 'a close may not take a held question with it',
