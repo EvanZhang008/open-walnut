@@ -157,7 +157,7 @@ final class TouchTargetUITests: XCTestCase {
         let chips = app.buttons.matching(identifier: "newSessionChat.quickDir")
         XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 15), "the demo has no quick folders")
         let other = try XCTUnwrap(
-            (0..<chips.count).map { chips.element(boundBy: $0) }.first { !$0.isSelected && $0.isHittable },
+            waitForReachable(chips, first: true, also: { !$0.isSelected }),
             "every quick folder is already the current one"
         )
         let name = other.label
@@ -272,7 +272,7 @@ final class TouchTargetOrgUITests: ThreadPushUITestCase {
 
         let snoozes = app.descendants(matching: .any).matching(identifier: "org.thread.snooze")
         XCTAssertTrue(snoozes.firstMatch.waitForExistence(timeout: 15), "no Snooze on the VP's open threads")
-        let snooze = try XCTUnwrap((0..<snoozes.count).map { snoozes.element(boundBy: $0) }.first { $0.isHittable },
+        let snooze = try XCTUnwrap(waitForReachable(snoozes, first: true),
                                    "no Snooze on screen")
         waitStill(snooze)
         print("[touch] org.thread.snooze frame \(snooze.frame)")

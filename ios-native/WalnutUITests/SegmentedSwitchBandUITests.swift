@@ -112,7 +112,7 @@ class SegmentedSwitchBandUITests: XCTestCase {
         // The menu's row, not a same-named button under it: the one on top that a tap reaches.
         let rows = app.buttons.matching(NSPredicate(format: "label == %@", name))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), "\(picker.identifier)'s menu has no \(name)", file: file, line: line)
-        let item = (0..<rows.count).map { rows.element(boundBy: $0) }.last { $0.isHittable }
+        let item = waitForReachable(rows)
         XCTAssertNotNil(item, "\(picker.identifier)'s menu row \(name) is not reachable", file: file, line: line)
         item?.tap()
         XCTAssertTrue(waitToMatch(picker, NSPredicate(format: "label ENDSWITH %@", ": \(name)"), timeout: 10),

@@ -363,7 +363,7 @@ final class SessionStopSteerUITests: XCTestCase {
         // The strip behind the sheet offers its own Undo: the one that can be tapped is the list's.
         let undos = app.buttons.matching(NSPredicate(format: "label == 'Undo'"))
         XCTAssertTrue(undos.firstMatch.waitForExistence(timeout: 10), "no way to take it back")
-        guard let undo = undos.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+        guard let undo = waitForReachable(undos, first: true) else {
             return XCTFail("no Undo the finger can reach")
         }
         XCTAssertFalse(text(app, containing: "Bravo waiting words").exists, "the withdrawn message is still listed")

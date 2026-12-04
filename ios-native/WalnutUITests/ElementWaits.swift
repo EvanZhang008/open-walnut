@@ -55,6 +55,27 @@ func pollUntil(timeout: TimeInterval, _ read: () -> Bool) -> Bool {
     }
 }
 
+/// The match of `query` a finger can reach once there is one, within `timeout`: the last such (the
+/// one on top: a menu, sheet or strip that came up over the page sits last in the tree), or the
+/// first with `first`, among the matches that also pass `also`. Nil when none is reachable in time.
+///
+/// A menu, sheet or list that is still coming in has its rows in the tree before a tap can reach
+/// them: the first match exists, and a read of `isHittable` at once reads false. CI run 47272060824
+/// (2026-12-04): the New Session sheet's Permission Mode menu had its Plan row 0.6 s after the key's
+/// tap, not yet reachable, and SegmentedSwitchBandUITests chose among the rows at that one read
+/// ("newSession.mode's menu row Plan is not reachable"). Every choice of the reachable match waits
+/// here; `tests/web/ios-ui-test-reachable-match-guard.test.ts` fails on one made at once again.
+func waitForReachable(_ query: XCUIElementQuery, first: Bool = false, timeout: TimeInterval = 10,
+                      also: (XCUIElement) -> Bool = { _ in true }) -> XCUIElement? {
+    var found: XCUIElement?
+    _ = pollUntil(timeout: timeout) {
+        let reachable = query.allElementsBoundByIndex.filter { $0.isHittable && also($0) }
+        found = first ? reachable.first : reachable.last
+        return found != nil
+    }
+    return found
+}
+
 /// One read of `element`: its snapshot, or nil when it is not there.
 ///
 /// Reading `exists` and then a property is two queries, and an element that went between them fails
