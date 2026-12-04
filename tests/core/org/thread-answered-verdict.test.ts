@@ -106,7 +106,8 @@ describe('each way the check can end: the threads it judged', () => {
     { name: 'named, the second read fails', set: () => setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => { throw new Error('model down') }), judged: 'none' },
     { name: 'named, the second read says nothing readable', set: () => setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => 'Hard to say.'), judged: 'none' },
     { name: 'named, the check runs out of time before the second read answers', set: () => { __setCheckDeadline(200); setAnsweredJudgeOverride(async () => 'ANSWERED: 1', () => hang(1500)) }, judged: 'none' },
-    { name: 'the turn\'s reply has no prose (holding words too short to judge)', set: () => { setAnsweredJudgeOverride(async () => 'NONE'); state.rows = [{ role: 'assistant', text: 'On it.', timestamp: new Date().toISOString() }] }, judged: 'thread' },
+    { name: 'the turn\'s only words are the agent acknowledgement line: no reply of the node\'s, nothing judged', set: () => { setAnsweredJudgeOverride(async () => { throw new Error('never asked') }); state.rows = [{ role: 'assistant', text: '<walnut-turn status="agent-ack"/>', timestamp: new Date().toISOString() }] }, judged: 'none' },
+    { name: 'short holding words: read by the model like any reply, which names none', set: () => { setAnsweredJudgeOverride(async () => 'NONE'); state.rows = [{ role: 'assistant', text: 'On it.', timestamp: new Date().toISOString() }] }, judged: 'thread' },
     { name: 'no reply of the turn in the transcript (or its read timed out)', set: () => { setAnsweredJudgeOverride(async () => 'NONE'); state.rows = [] }, judged: 'none' },
     { name: 'his question is no question of this turn (not a candidate)', set: () => setAnsweredJudgeOverride(async () => 'NONE'), after: () => new Date(Date.now() - 60_000).toISOString(), judged: 'none' },
   ]
@@ -121,6 +122,29 @@ describe('each way the check can end: the threads it judged', () => {
       expect(v.marked).toBe(c.marked ?? 0)
     })
   }
+
+  // Review 2026-12-04, S1: under 40 code points counted as no answer, so a real answer of 32 Chinese
+  // characters moved the thread and was then held as holding words.
+  it('a short real answer in Chinese is read, not taken for holding words: answered', async () => {
+    const id = waiting()
+    const SHORT = '\u4fee\u597d\u4e86\uff0c\u63d0\u4ea4 abc1234 \u5df2\u7ecf\u4e0a\u7ebf\uff0c\u5237\u65b0\u9875\u9762\u5c31\u80fd\u770b\u5230\u65b0\u6309\u94ae\u3002'
+    expect(Array.from(SHORT).length).toBeLessThan(40)
+    state.rows = [{ role: 'assistant', text: SHORT, timestamp: new Date().toISOString() }]
+    setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => '"\u5237\u65b0\u9875\u9762\u5c31\u80fd\u770b\u5230\u65b0\u6309\u94ae" => YES')
+    const v = await checkTurn()
+    expect(v.marked).toBe(1)
+    expect(v.read).toEqual([id])
+    expect(state.file.threads.find((t) => t.id === id)!.messages[0]!.answer).toMatchObject({ text: SHORT, judged: true })
+  })
+
+  it('short holding words: the model is asked, and its NONE is the verdict', async () => {
+    waiting()
+    let calls = 0
+    setAnsweredJudgeOverride(async () => { calls++; return 'NONE' })
+    state.rows = [{ role: 'assistant', text: 'On it.', timestamp: new Date().toISOString() }]
+    await checkTurn()
+    expect(calls).toBe(1)
+  })
 
   it('no turn handed to the check (a restart between its end and the check): nothing judged', async () => {
     waiting()
@@ -184,6 +208,17 @@ describe('his words a quoted hand-off of this turn named are judged, whatever th
     const v = await checkTurn()
     expect(calls).toBe(1)
     expect([...v.messages].sort()).toEqual([q.message, firstMessage(id)].sort())
+  })
+
+  it('his question of the turn that the turn quoted: read though no chat row matches his words (the node quoted them)', async () => {
+    // No holding words under it and no row of his in the transcript read (a Walnut notice batched after
+    // his words breaks the row's match): only the quote shows the node read it.
+    const at = new Date(Date.now() - 60_000).toISOString()
+    const a = fileMessage(emptyThreads(NODE), { text: QUESTION, via: 'chat', at, sid: SID })
+    const mark = { task: 'mill-helper', sid: SID, at: new Date(Date.now() - 30_000).toISOString(), messages: [a.message.id] }
+    state.file = { ...a.file, threads: a.file.threads.map((t) => (t.id === a.thread.id ? { ...t, handQuoted: [mark] } : t)) }
+    setAnsweredJudgeOverride(async () => 'NONE')
+    expect((await checkTurn()).messages).toEqual([a.message.id])
   })
 
   it('a mark another session made, or one made after the turn ended: not this turn\'s, nothing judged', async () => {

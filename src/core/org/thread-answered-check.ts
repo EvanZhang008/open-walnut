@@ -52,7 +52,7 @@
  * Bounds: one call per reply (a reply judged once per node), at most LIST_MAX questions in its list
  * (the questions still waiting first, newest first, then the answers this check wrote that a later
  * reply may still replace, JUDGED_REOPEN_MS; the cap cuts those first), the reply cut to
- * REPLY_MAX; nothing for an agent acknowledgement or a reply under REPLY_MIN characters. The memory
+ * REPLY_MAX; nothing for an agent acknowledgement or a reply with no prose. The memory
  * of judged replies is in memory and bounded. Never awaited by the status answer; never throws.
  */
 import crypto from 'node:crypto';
@@ -102,8 +102,6 @@ export const LIST_MAX = 12;
  * the list, and every turn read the transcript and called the model).
  */
 export const JUDGED_REOPEN_MS = 2 * 3600_000;
-/** A reply shorter than this answers nothing worth a call ("On it.", "Done, see above."). */
-export const REPLY_MIN = 40;
 /** How much of the reply, each title, his question and his last later word there the model reads. */
 export const REPLY_MAX = 3000;
 const TITLE_MAX = 200;
@@ -130,16 +128,18 @@ const QUOTE_MIN = 12;
 const PIECE_MIN = 4;
 
 /**
- * The reply as the model reads it: the prose only, or null when it says nothing worth judging (only
- * an agent acknowledgement, empty, short). Words before an agent-ack line are a reply like any other,
- * as every chat shows them (lib/turn-end-marker.ts; 2026-11-30, four agents ended an answer with the
- * line). Pure.
+ * The reply as the model reads it: the prose only, or null when it says nothing (only an agent
+ * acknowledgement, a card line or a tasks line, or empty). A short reply is read like any other
+ * (2026-12-04, review S1: under 40 code points counted as no answer, which is two full sentences in
+ * Chinese, so a real short answer moved a quoted thread and was then held as holding words). Words
+ * before an agent-ack line are a reply like any other, as every chat shows them
+ * (lib/turn-end-marker.ts; 2026-11-30, four agents ended an answer with the line). Pure.
  */
 export function replyProse(text: string): string | null {
   // The marker read takes the ack line, the card lines and the tasks line off.
   const marker = readTurnMarker(text);
   const prose = withoutWalnutControl(marker.text).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-  if (Array.from(prose).length < REPLY_MIN) return null;
+  if (!prose) return null;
   return prose.length > REPLY_MAX ? `${prose.slice(0, REPLY_MAX - 1)}…` : prose;
 }
 
@@ -221,6 +221,10 @@ export function answerCandidates(file: ThreadsFile, replyAt: string, nowMs: numb
 /** Whose turn's quoted hand-offs the check reads: the sender's session, and the turn's end (the marks it made by then). */
 export interface QuotedBy { sid: string; upTo: string }
 
+/** His messages on `t` the turn's quoted hand-offs named (a mark of `by.sid`, or of no session named, made by the turn's end). Pure. */
+const quotedIds = (t: OrgThread, by: QuotedBy): Set<string> =>
+  new Set((t.handQuoted ?? []).filter((m) => (!m.sid || m.sid === by.sid) && m.at <= by.upTo).flatMap((m) => m.messages));
+
 /**
  * The threads a quoted hand-off of the turn marked (OrgThread.handQuoted: a mark of `by.sid`, or of no
  * session named, made by the turn's end), open and here, no line of the node spoke for since the reply
@@ -232,7 +236,7 @@ export function quotedCandidates(file: ThreadsFile, replyAt: string, by: QuotedB
   const out: AnswerCandidate[] = [];
   for (const t of file.threads) {
     if (!t.handQuoted?.length || t.closed || movedAway(t) || spoken.has(t.id) || !OUT_OF_SIGHT.has(t.state) || t.doneAt) continue;
-    const ids = new Set(t.handQuoted.filter((m) => (!m.sid || m.sid === by.sid) && m.at <= by.upTo).flatMap((m) => m.messages));
+    const ids = quotedIds(t, by);
     const question = t.messages.find((m) => ids.has(m.id) && m.at < replyAt);
     if (!question || t.messages.some((m) => m.at > replyAt)) continue;
     out.push({ thread: t, question, rejudge: false, quoted: true });
@@ -248,8 +252,11 @@ export function quotedCandidates(file: ThreadsFile, replyAt: string, by: QuotedB
 export function turnCandidates(file: ThreadsFile, replyAt: string, nowMs: number, spoken: ReadonlySet<string>, turn: ReplyTurn | undefined, by: QuotedBy | undefined): AnswerCandidate[] {
   const asked = answerCandidates(file, replyAt, nowMs, spoken, turn);
   if (!by) return asked;
-  const quoted = quotedCandidates(file, replyAt, by, spoken).filter((c) => !asked.some((a) => a.thread.id === c.thread.id));
-  return [...quoted, ...asked];
+  const quoted = quotedCandidates(file, replyAt, by, spoken);
+  // A question of his the turn quoted is read as before, and known read by the node (it quoted it): the
+  // chat row's match is not needed (a Walnut notice batched after his words there breaks it).
+  const both = asked.map((a) => (quoted.some((c) => c.thread.id === a.thread.id) && quotedIds(a.thread, by).has(a.question.id) ? { ...a, quoted: true as const } : a));
+  return [...quoted.filter((c) => !asked.some((a) => a.thread.id === c.thread.id)), ...both];
 }
 
 /** His messages one candidate's read covers: its question, and the last later word of his the model read beside it. Pure. */
@@ -566,7 +573,7 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const row = at >= 0 ? rows[at] : null;
   const prose = row ? replyProse(row.text) : null;
   if (!row) return 0;
-  // The turn's reply says nothing worth judging (short, only an acknowledgement): no answer, a verdict.
+  // The turn's reply has no prose at all (its words are only control lines): no answer, a verdict.
   if (!prose) { judgedOn(v, open); return 0; }
   // The threads a line of the node spoke for since this reply are the node's (lines-spoken.ts), read again at the write.
   const { linesSpokenSince } = await import('./lines-spoken.js');

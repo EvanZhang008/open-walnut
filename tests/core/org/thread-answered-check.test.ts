@@ -160,12 +160,13 @@ describe('the bounds', () => {
     expect(replyKey({ text: REAL, timestamp: at(9) })).not.toBe(replyKey({ text: REAL, timestamp: at(10) }))
   })
 
-  it('an agent acknowledgement alone, an empty or a short reply is never judged; a long one is cut', () => {
+  it('an agent acknowledgement alone or an empty reply is never judged; a short one is; a long one is cut', () => {
     expect(replyProse('<walnut-turn status="agent-ack"/>')).toBeNull()
     // Words before the line are a reply, as the chat shows them (2026-11-30).
     expect(replyProse(`${REAL}\n\n<walnut-turn status="agent-ack"/>`)).toBe(REAL)
     expect(replyProse('   ')).toBeNull()
-    expect(replyProse('On it, back soon.')).toBeNull()
+    // Short words are read too (review 2026-12-04, S1): only no prose at all is no reply.
+    expect(replyProse('On it, back soon.')).toBe('On it, back soon.')
     expect(replyProse(`${REAL}\n\n<walnut-about tasks="t-1"/>`)).toBe(REAL)
     const long = replyProse('The fence posts. '.repeat(400))!
     expect(Array.from(long).length).toBeLessThanOrEqual(REPLY_MAX)

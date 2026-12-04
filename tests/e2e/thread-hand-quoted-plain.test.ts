@@ -43,9 +43,13 @@ const HOLDING = 'I passed the fence to the helper task; it reports back once it 
 const DID = 'I stacked the empty crates behind the barn myself this morning, all twelve of them.'
 
 /** The model's stand-ins: a reply holding the answer's words answers the one question listed; holding words answer none. */
-const judge = async (input: string): Promise<string> => (input.includes('two posts rotted') || input.includes('stacked the empty crates behind the barn myself') ? 'ANSWERED: 1' : 'NONE')
+/** A short real answer in Chinese (test data: "Fixed: two new posts are in, painted on Thursday."), under 40 code points. */
+const SHORT_ZH = '\u4fee\u597d\u4e86\uff0c\u4e24\u6839\u65b0\u6869\u5df2\u7ecf\u88c5\u4e0a\uff0c\u5468\u56db\u518d\u6d82\u6f06\u3002'
+const SHORT_ZH_QUOTE = '\u4e24\u6839\u65b0\u6869\u5df2\u7ecf\u88c5\u4e0a'
+const judge = async (input: string): Promise<string> => (input.includes('two posts rotted') || input.includes('stacked the empty crates behind the barn myself') || input.includes(SHORT_ZH_QUOTE) ? 'ANSWERED: 1' : 'NONE')
 const confirm = async (input: string): Promise<string> => (input.includes('two posts rotted') ? '"two posts rotted at the base" => YES'
-  : input.includes('stacked the empty crates behind the barn myself') ? '"I stacked the empty crates behind the barn myself" => YES' : '"-" => NO')
+  : input.includes('stacked the empty crates behind the barn myself') ? '"I stacked the empty crates behind the barn myself" => YES'
+    : input.includes(SHORT_ZH_QUOTE) ? `"${SHORT_ZH_QUOTE}" => YES` : '"-" => NO')
 
 let helper = ''
 
@@ -116,6 +120,24 @@ describe('the sender answers in plain words, with no card line for the thread', 
     const moved = (await holders(id)).helper
     expect(moved?.answer).toMatchObject({ text: HOLDING, interim: true, handedTo: [helper] })
     expect(moved?.answer?.judged).toBeUndefined()
+  }, 60_000)
+})
+
+describe('a short answer (review 2026-12-04, S1)', () => {
+  it('a short real answer in Chinese with no card line: read as his answer, so it stays answered, never held as holding words', async () => {
+    // Test data: "Is the north fence fixed? Have the helper look too."
+    const Q = '\u5317\u95e8\u7684\u7bf1\u7b06\u4fee\u597d\u4e86\u5417\uff1f\u8bf7\u5e2e\u624b\u4e5f\u770b\u4e00\u4e0b\u3002'
+    await say(Q)
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0])
+    expect((await handOn(`He wrote: "${Q}" Look too.`))?.linked).toEqual([expect.objectContaining({ id, quoted: true })])
+    flow.statusAnswer = STATUS
+    await questionAfter(await turnEnds(rows, SHORT_ZH))
+    await vi.waitFor(async () => { expect((await holders(id)).planner?.marked).toBe(false) }, { timeout: 15_000, interval: 100 })
+    expect((await holders(id)).planner).toMatchObject({ closed: false, state: 'answered', tasks: [helper], answer: SHORT_ZH })
+    const t = (await readThreads(flow.taskId)).threads.find((x) => x.id === id)!
+    expect(t.messages[0]!.answer).toMatchObject({ judged: true })
+    expect(t.messages[0]!.answer?.interim).toBeUndefined()
   }, 60_000)
 })
 

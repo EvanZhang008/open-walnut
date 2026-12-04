@@ -1120,7 +1120,8 @@ thread" and the status question offered the merge. On, "Every experiment on" inc
   most 12 questions in the list (the questions still waiting first, newest first, then those answers
   the check wrote that may still be replaced, which the cap cuts first; older waiting ones wait until
   newer ones are answered or closed), each title cut to 200 characters, his question to 300, his last later word there to 200,
-  the reply to 3,000; none for an agent acknowledgement or a reply under 40 characters. A call reads
+  the reply to 3,000; none for an agent acknowledgement or a reply with no prose (a short reply is read:
+  under 40 characters was skipped until 2026-12-04, two full sentences in Chinese). A call reads
   about 1.8 KB typically (two questions, a 600-character reply) and at most about 13,100 characters
   (12 questions at their cuts, a full reply). **A question the list call names is read a second
   time, alone beside the reply, and only a YES that quotes the reply marks it** (`confirmNamed`;
