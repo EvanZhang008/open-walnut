@@ -3,7 +3,7 @@
  *
  *   bun scripts/leader-switch/real/mac/judge-evidence.ts <evidence dir> [--production-update <deploy shape>] [--known-written <globs>]
  *
- * Prints PASS or FAIL per check, VOID when a deploy of the Mac's production happened (exit 4, never a pass), exit 1 on a
+ * Prints PASS or FAIL per check, VOID when a deploy of the Mac's production happened (exit 4, never a pass, never run again), exit 1 on a
  * failure, 0 when all passed. The dir holds the operator's saved outputs (preflight.txt = gate.sh before, post.txt = gate.sh
  * after the cleanup, cleanup.txt, written-since.txt, selftest.txt) and the driver's (tunnels.txt, nat.txt, procs-during.txt).
  */

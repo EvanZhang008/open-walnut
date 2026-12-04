@@ -1,11 +1,11 @@
 /**
  * What the Mac rehearsal judges from text the Mac printed (scripts/leader-switch/mac-judge.ts), fed saved-shape output
  * (tests/helpers/mac-fixtures.ts): the gate (go, WAIT, refuse), the production snapshot, the deploy shape (VOID) against any
- * other change (ABORT), dialogs, host_exec answers, the void ledger. Red controls first: each refusal and each wait has its own.
+ * other change (ABORT), dialogs, host_exec answers. Red controls first: each refusal and each wait has its own.
  * What only the Mac shows: that the real output has these shapes (the read-only dry run S1).
  */
 import { describe, expect, it } from 'vitest'
-import { dialogShaped, judgeDeploy, judgeHostExecAnswer, judgeMacGate, ledgerAdd, ledgerRefusal, MAX_VOIDS, newDialogs, parseDeployShape, parseGate, parseSections, portsHeld, productionVerdict, readLedger, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
+import { dialogShaped, judgeDeploy, judgeHostExecAnswer, judgeMacGate, newDialogs, parseDeployShape, parseGate, parseSections, portsHeld, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { macKnownPatterns } from '../../scripts/leader-switch/mac-written.js'
 import { gateText, GIB, PS_PROD } from '../helpers/mac-fixtures.js'
@@ -122,7 +122,6 @@ describe('the Mac deploy shape: VOID against ABORT', () => {
     'replaces /Applications/Walnut.app/Contents/MacOS/walnut-server',
     'helper /bin/bash deploy',
     'helper /usr/bin/git',
-    'steady 90',
   ].join('\n')
   const shape = parseDeployShape(shapeText)
   const ctx = { home: '/Users/sam', uid: '501' }
@@ -142,9 +141,8 @@ describe('the Mac deploy shape: VOID against ABORT', () => {
   ].join('\n'))
 
   it('parses the file and refuses what is not a plain line', () => {
-    expect(shape.steadySeconds).toBe(90)
     expect(shape.helpers).toEqual([{ glob: '/bin/bash', word: 'deploy' }, { glob: '/usr/bin/git' }])
-    for (const bad of ['replaces relative/x', 'replaces /a/../b', 'replaces /a/**/b', 'helper /bin/sh a b', 'frob /x', 'steady 5', '# only a note']) expect(() => parseDeployShape(bad)).toThrow()
+    for (const bad of ['replaces relative/x', 'replaces /a/../b', 'replaces /a/**/b', 'helper /bin/sh a b', 'frob /x', 'steady 90', '# only a note']) expect(() => parseDeployShape(bad)).toThrow()
   })
   it('the same snapshot is no change', () => { expect(productionVerdict(before, [before], shape, ctx).kind).toBe('same') })
   it('a session CLI of the person\'s own work coming and going is logged, never a change', () => {
@@ -181,18 +179,24 @@ describe('the Mac deploy shape: VOID against ABORT', () => {
   })
 })
 
-describe('the void ledger', () => {
-  it('stops after two voids in a row, and a pass or an abort in between lets the next run start', () => {
-    let l = readLedger(null)
-    expect(ledgerRefusal(l)).toBeNull()
-    l = ledgerAdd(l, 'void'); expect(ledgerRefusal(l)).toBeNull()
-    l = ledgerAdd(l, 'void'); expect(ledgerRefusal(l)).toMatch(/last 2 runs were voided.*tell the lead/)
-    expect(MAX_VOIDS).toBe(2)
-    expect(ledgerRefusal(ledgerAdd(l, 'pass'))).toBeNull()
-    expect(ledgerRefusal(ledgerAdd(ledgerAdd(readLedger(null), 'void'), 'abort'))).toBeNull()
+describe('a deploy is judged alike on a baseline with program paths and on later snapshots with them', () => {
+  // The server is `node /Applications/.../server.js`: its program is only known from lsof (the gate's `paths` part).
+  const ps = (pid: number, start: string) => `  ${pid}     1 ${start}   501 ??       node /Applications/Walnut.app/Contents/Resources/walnut-server.js`
+  const lsof = (pid: number) => `p${pid}\nfcwd\nn/Applications/Walnut.app\nftxt\nn/Applications/Walnut.app/Contents/Frameworks/node\n`
+  const shape = parseDeployShape('replaces /Applications/Walnut.app/Contents/Frameworks/node')
+  const ctx = { home: '/Users/sam', uid: '501' }
+  const b = parseGate(gateText({ ps: ps(110, 'Thu Dec  3 08:00:00 2026'), paths: lsof(110) }))
+  const a = parseGate(gateText({ ps: ps(410, 'Thu Dec  4 11:00:00 2026'), paths: lsof(410) }))
+  const before = snapshotFromRows(b.rows, { uid: 501, selfPid: -1, paths: b.paths })
+  const after = snapshotFromRows(a.rows, { uid: 501, selfPid: -1, paths: a.paths })
+  it('the gate carries the program path of each Walnut-shaped process', () => { expect(before).toContain(' /Applications/Walnut.app/Contents/Frameworks/node service ') })
+  it('a replaced server is a VOID with the paths, and was an ABORT without them (the first word of the command is not the program)', () => {
+    expect(productionVerdict(before, [after], shape, ctx, true).kind).toBe('void')
+    const bare = (g: ReturnType<typeof parseGate>) => snapshotFromRows(g.rows, { uid: 501, selfPid: -1 })
+    expect(productionVerdict(bare(b), [bare(a)], shape, ctx, true).kind).toBe('abort')
   })
-  it('an unreadable ledger is an empty one', () => { expect(readLedger('not json')).toEqual({ runs: [] }) })
 })
+
 
 describe('judgeHostExecAnswer: only Allow is a person\'s; every other prompt stops the run', () => {
   const stops: Array<[string, unknown]> = [
@@ -204,11 +208,26 @@ describe('judgeHostExecAnswer: only Allow is a person\'s; every other prompt sto
     ['a run found at a dialog', { status: 'blocked', note: 'found waiting at a dialog' }],
     ['a plain 403', { code: 403, error: 'forbidden' }],
     ['the answer asking for allow_prompts', 'pass allow_prompts: true after asking the user'],
+    ['an empty answer (a refusal that went to stderr)', ''],
+    ['a failure with no known word', { ok: false, code: 'spawn_failed' }],
+    ['a refusal in words the check does not know', { status: '409', error: 'Walnut refused: Keychain' }],
+    ['a refusal as plain text', 'Error: 409 may prompt'],
+    ['an object of an unknown shape', { hello: 'world' }],
+    ['text that is not JSON', 'something happened'],
+    ['a Keychain dialog named in the output of a failed call', { error: 'a Keychain dialog would appear' }],
   ]
   it.each(stops)('%s stops', (_n, a) => { expect(judgeHostExecAnswer(a).kind).toBe('stop') })
   it('the first call\'s 403 exec_grant_required is the one tap that is Evan\'s', () => { expect(judgeHostExecAnswer({ code: 403, error: 'exec_grant_required' }).kind).toBe('needs-allow') })
   it('429 busy is a wait, not a prompt', () => { expect(judgeHostExecAnswer({ code: 429, error: 'busy' }).kind).toBe('busy') })
-  it('a normal answer is fine', () => { expect(judgeHostExecAnswer({ exitCode: 0, output: 'ok' }).kind).toBe('ok') })
+  it('words in what the command printed (a process list with a Keychain agent, a pid 409) are not the host\'s answer', () => {
+    expect(judgeHostExecAnswer({ exitCode: 0, output: '  409 1 /System/Library/CoreServices/CloudKeychainProxy\nmay_prompt in a log line' }).kind).toBe('ok')
+  })
+  it('429 in text or with a string code is busy too', () => { expect(judgeHostExecAnswer('HTTP 429: host_busy').kind).toBe('busy'); expect(judgeHostExecAnswer({ status: '429' }).kind).toBe('busy') })
+  it('a success answer is fine: a finished call, a started job, a read of its output', () => {
+    expect(judgeHostExecAnswer({ exitCode: 0, output: 'ok' }).kind).toBe('ok')
+    expect(judgeHostExecAnswer({ jobId: 'j1', state: 'running' }).kind).toBe('ok')
+    expect(judgeHostExecAnswer(JSON.stringify({ output: 'x', nextOffset: 4 })).kind).toBe('ok')
+  })
 })
 
 describe('macKnownPatterns', () => {
@@ -221,3 +240,18 @@ describe('macKnownPatterns', () => {
   })
 })
 void GIB
+
+describe('one run only (Evan: "run it once"): a VOID or an ABORT stops, nothing starts it again', () => {
+  it('has no ledger, no steady wait and no rerun in the judge', async () => {
+    const m = await import('../../scripts/leader-switch/mac-judge.js')
+    for (const gone of ['ledgerAdd', 'ledgerRefusal', 'readLedger', 'MAX_VOIDS', 'steadyFor']) expect(gone in m).toBe(false)
+    expect(() => parseDeployShape('replaces /a/b\nsteady 90')).toThrow(/production-deploy line/)
+  })
+  it('the rehearsal driver refuses the old --real-void-ledger flag instead of keeping a rerun count', async () => {
+    const { spawnSync } = await import('node:child_process')
+    const path = await import('node:path')
+    const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../scripts/leader-switch-rehearsal.ts'), '/tmp/none', '--remote', '--real-dial', 'mac', '--real-plan', '/nonexistent', '--real-token-file', '/nonexistent', '--real-gate', '/nonexistent', '--real-evidence', '/nonexistent/e', '--real-void-ledger', '/tmp/x', '--only', 'mac-shaped'], { encoding: 'utf8', timeout: 60_000 })
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('--real-void-ledger is gone')
+  })
+})

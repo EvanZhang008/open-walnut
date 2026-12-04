@@ -39,6 +39,10 @@ describe('trackedEvidenceProblems (the guard\'s own red controls)', () => {
     const read = (p: string) => (p.endsWith('a.txt') ? 'dial 10.20.30.40:5555 refused' : 'dial 127.0.0.1:5555 refused')
     expect(trackedEvidenceProblems(['evidence/run/a.txt', 'evidence/run/b.txt', 'src/c.txt'], read)).toEqual(['evidence/run/a.txt: an evidence file with an address in it'])
   })
+  it('an IPv6 or hardware address in an evidence file is a problem; ::1, a time of day and a timestamp are not', () => {
+    const read = (p: string) => (p.endsWith('a.txt') ? 'inet6 fe80::1c2d:3e4f:5a6b:7c8d' : p.endsWith('b.txt') ? 'link aa:bb:cc:dd:ee:ff' : 'dial [::1]:5555 at 12:34:56 on 2026-12-04T15:37:52Z')
+    expect(trackedEvidenceProblems(['evidence/r/a.txt', 'evidence/r/b.txt', 'evidence/r/c.txt'], read)).toEqual(['evidence/r/a.txt: an evidence file with an address in it', 'evidence/r/b.txt: an evidence file with an address in it'])
+  })
   it('fixtures under tests/ are not evidence', () => { expect(trackedEvidenceProblems(['tests/helpers/evidence/x.txt'], () => '10.0.0.1')).toEqual([]) })
 })
 

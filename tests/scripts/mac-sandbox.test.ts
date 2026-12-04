@@ -18,14 +18,22 @@ describe('renderSandboxProfile', () => {
     for (const p of ['/usr/bin/say', '/usr/bin/afplay', '/usr/bin/security', '/usr/bin/osascript', '/usr/bin/pmset', '/bin/launchctl', '/usr/bin/sudo']) expect(DENIED_PROGRAMS).toContain(p)
     for (const p of DENIED_PROGRAMS) expect(sb).toContain(`(deny process-exec (literal "${p}"))`)
   })
-  it('allows loopback and unix sockets only, and denies the production\'s ports after the allow (the last matching rule wins)', () => {
+  it('allows loopback and unix sockets under the root only, and denies the production\'s ports after the allow (the last matching rule wins)', () => {
     expect(sb).toContain('(deny network-bind)')
-    expect(sb).toContain('(allow network-bind (local ip "localhost:*") (local unix-socket))')
-    expect(sb).toContain('(allow network-outbound (remote ip "localhost:*") (remote unix-socket))')
-    const allow = sb.indexOf('(allow network-outbound (remote ip "localhost:*")')
-    for (const p of [3456, 3457]) { const at = sb.indexOf(`(deny network-outbound (remote ip "localhost:${p}"))`); expect(at).toBeGreaterThan(allow) }
+    expect(sb).toContain('(allow network-bind (local ip "localhost:*") (local unix-socket (subpath "/private/tmp/wrb-ab12cd")))')
+    expect(sb).toContain('(allow network-outbound (remote ip "localhost:*") (remote unix-socket (subpath "/private/tmp/wrb-ab12cd"))')
+    // No unix socket of anything else (the production\'s, the person\'s ssh control path): a bare unix-socket filter is never there.
+    expect(sb).not.toMatch(/unix-socket\)/)
+    for (const dir of ['network-outbound (remote', 'network-bind (local']) {
+      const allow = sb.indexOf(`(allow ${dir} ip "localhost:*")`)
+      expect(allow).toBeGreaterThan(0)
+      for (const p of [3456, 3457]) expect(sb.indexOf(`(deny ${dir} ip "localhost:${p}"))`)).toBeGreaterThan(allow)
+    }
     expect(sb.indexOf('(deny network-bind)')).toBeLessThan(sb.indexOf('(allow network-bind'))
     expect(sb).not.toMatch(/allow network-(outbound|bind|inbound)\s*\)/)
+  })
+  it('also denies the production\'s state and share folders and its config folder', () => {
+    for (const f of ['/Users/sam/.local/state/open-walnut', '/Users/sam/.local/share/open-walnut', '/Users/sam/.config/walnut']) expect(sb).toContain(`(deny file-read* file-write* (subpath "${f}"))`)
   })
   it('the decoys have the same rules as the real things (what the self test tries)', () => {
     expect(sb).toContain('(deny file-read* file-write* (subpath "/private/tmp/wrb-ab12cd/decoy/home"))')

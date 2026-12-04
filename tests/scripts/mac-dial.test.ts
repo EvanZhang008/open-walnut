@@ -174,6 +174,17 @@ describe('the dial-in transport with a real agent over a real unix socket', () =
     child.kill('SIGKILL')
   }, 60_000)
 
+  it('red: an agent told to dial any port but the plan\'s control port (the production\'s 3456, say) exits without dialing', async () => {
+    const w = agentWorld()
+    const child = spawn(process.execPath, ['scripts/leader-switch/machine-agent.ts', '--dial', '127.0.0.1:3456', '--token-file', path.join(w.R, 'run', 'token')], { cwd: REPO, env: w.env, stdio: ['ignore', 'pipe', 'pipe'] })
+    cleanups.push(() => { child.kill('SIGKILL') })
+    let err = ''
+    child.stderr.on('data', (d) => { err += String(d) })
+    const code = await new Promise<number | null>((res) => child.once('exit', res))
+    expect(code).toBe(2)
+    expect(err).toMatch(/is not the plan's control port/)
+  }, 30_000)
+
   it('a world path shorter than 103 bytes is required: a longer shared folder fails at listen, not at the first tunnel', async () => {
     const w = agentWorld()
     const long = path.join(w.sd, 'x'.repeat(90))

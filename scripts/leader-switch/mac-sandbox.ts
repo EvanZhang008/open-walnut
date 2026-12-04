@@ -30,7 +30,7 @@ export const DENIED_PROGRAMS: readonly string[] = [
 ]
 
 /** Folders of the account the rehearsal must neither read nor write. */
-export const denyFolders = (home: string): string[] => [`${home}/.open-walnut`, `${home}/.claude`, `${home}/.ssh`, `${home}/Library/Keychains`, `${home}/Library/LaunchAgents`, '/Library/Keychains', '/private/tmp/open-walnut']
+export const denyFolders = (home: string): string[] => [`${home}/.open-walnut`, `${home}/.local/state/open-walnut`, `${home}/.local/share/open-walnut`, `${home}/.config/walnut`, `${home}/.claude`, `${home}/.ssh`, `${home}/Library/Keychains`, `${home}/Library/LaunchAgents`, '/Library/Keychains', '/private/tmp/open-walnut']
 
 const quote = (p: string): string => {
   if (!p.startsWith('/') || /["\\\n\r()]/.test(p)) throw new Error(`a sandbox path must be absolute and plain (no quote, backslash, parenthesis or newline): ${JSON.stringify(p)}`)
@@ -50,21 +50,22 @@ export function renderSandboxProfile(o: SandboxOptions): string {
     ...folders.map((f) => `(deny file-read* file-write* (subpath ${quote(f)}))`),
     '; programs that make sound, ask for a Keychain, change power settings, install a job, or run as another user',
     ...execs.map((p) => `(deny process-exec (literal ${quote(p)}))`),
-    '; network: loopback and unix sockets only, in and out; the production server\'s ports never',
+    '; network: loopback, and unix sockets under the root (plus the two system ones a resolver and a logger use), in and out; the production server\'s ports never',
     '(deny network-outbound)',
-    '(allow network-outbound (remote ip "localhost:*") (remote unix-socket))',
+    `(allow network-outbound (remote ip "localhost:*") (remote unix-socket (subpath ${quote(o.root)})) (remote unix-socket (path-literal "/private/var/run/mDNSResponder")) (remote unix-socket (path-literal "/private/var/run/syslog")))`,
     ...ports.map((p) => `(deny network-outbound (remote ip "localhost:${p}"))`),
     '(deny network-bind)',
-    '(allow network-bind (local ip "localhost:*") (local unix-socket))',
+    `(allow network-bind (local ip "localhost:*") (local unix-socket (subpath ${quote(o.root)})))`,
+    ...ports.map((p) => `(deny network-bind (local ip "localhost:${p}"))`),
     '(deny network-inbound)',
-    '(allow network-inbound (local ip "localhost:*") (local unix-socket))',
+    `(allow network-inbound (local ip "localhost:*") (local unix-socket (subpath ${quote(o.root)})))`,
     '',
   ]
   return L.join('\n')
 }
 
 /** The self test's output lines (real/mac/prepare.sh prints `selftest: PASS|FAIL <name>`): every wanted check passed. */
-export const SELFTEST_CHECKS = ['read of the decoy data folder is denied', 'connect to the decoy port is denied', 'run of the decoy program is denied', 'connect to a loopback port of the root works', 'a file in the root can be written', 'the server module loads under the sandbox with the run\'s environment'] as const
+export const SELFTEST_CHECKS = ['control: the decoy data folder reads outside the sandbox', 'control: the decoy port accepts outside the sandbox', 'control: the decoy program runs outside the sandbox', 'read of the decoy data folder is denied', 'connect to the decoy port is denied', 'run of the decoy program is denied', 'connect to a loopback port of the root works', 'a file in the root can be written', 'the server module loads under the sandbox with the run\'s environment'] as const
 export function judgeSelfTest(out: string): { ok: boolean; missing: string[]; failed: string[] } {
   const pass = new Set<string>()
   const failed: string[] = []

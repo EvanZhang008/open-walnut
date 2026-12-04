@@ -47,9 +47,13 @@ const tgz = (name: string, cmd: string, a: string[], cwd = REPO) => new Promise<
   const p = spawn(cmd, a, { cwd, stdio: ['ignore', 'pipe', 'inherit'] })
   const z = spawn('gzip', ['-1'], { stdio: ['pipe', 'pipe', 'inherit'] })
   p.stdout.pipe(z.stdin); z.stdout.pipe(out)
-  out.on('finish', () => resolve())
+  // Done only when the archiver exited 0 AND the file is written: a failed tar must not leave a partial archive with a valid hash.
+  let archived = false
+  let written = false
+  const done = () => { if (archived && written) resolve() }
+  out.on('finish', () => { written = true; done() })
   p.on('error', reject); z.on('error', reject)
-  p.on('close', (c) => { if (c !== 0) reject(new Error(`${cmd} ${a[0]} exited ${c}`)) })
+  p.on('close', (c) => { if (c !== 0) reject(new Error(`${cmd} ${a[0]} exited ${c}`)); else { archived = true; done() } })
 })
 await tgz('code.tgz', 'git', ['archive', '--format=tar', commit])
 await tgz('dist.tgz', 'tar', ['-c', '-C', REPO, '--exclude=*.map', '--exclude=dist/daemon-binaries/daemon-linux-*', '--exclude=dist/daemon-binaries/dtach-linux-*', 'dist'])

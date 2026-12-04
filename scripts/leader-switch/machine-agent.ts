@@ -54,6 +54,11 @@ if (dial) {
   const tokenFile = argOf('--token-file')
   if (!tokenFile || !inside(tokenFile)) { console.error('machine-agent: --dial needs --token-file inside the rehearsal root'); process.exit(2) }
   const { dialDriver } = await import('./mac-dial.js')
+  // The only port it dials is the plan's control tunnel (the staged plan, in the root): never the production's, never another.
+  try {
+    const plan = JSON.parse(fs.readFileSync(path.join(root, 'run', 'plan.json'), 'utf8')) as { control: number }
+    if (dial !== `127.0.0.1:${plan.control}`) { console.error(`machine-agent: --dial ${dial} is not the plan's control port ${plan.control}`); process.exit(2) }
+  } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') { console.error(`machine-agent: the plan could not be read: ${(err as Error).message}`); process.exit(2) } }
   const sock = await dialDriver(dial, fs.readFileSync(tokenFile, 'utf8').trim(), { log: (s) => console.error(s) })
   out = sock
   input = sock

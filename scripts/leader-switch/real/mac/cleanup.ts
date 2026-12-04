@@ -105,7 +105,7 @@ export async function cleanupRoot(rootArg: string, o: CleanupOptions = {}): Prom
   const left = new Set<number>()
   const now = [...rows().values()].filter((r) => r.uid === uid && r.pid > 1 && !ancestors.has(r.pid))
   const nowPaths = provider.paths(now.map((r) => r.pid))
-  for (const r of now) { const e = nowPaths.get(r.pid); if (e && (isUnder(e.cwd, root) || isUnder(e.exe, root)) && !/^\[.*\]$|<defunct>/.test(r.cmd) && !isZombie(r.pid)) left.add(r.pid) }
+  for (const r of now) { const e = nowPaths.get(r.pid); if (e && (isUnder(e.cwd, root) || isUnder(e.exe, root)) && !/^\[.*\]$|^\(.*\)$|<defunct>/.test(r.cmd) && !isZombie(r.pid)) left.add(r.pid) }
   if (left.size || recordedLeft) {
     for (const pid of left) say(`LEFT ${describe(pid)}`)
     say(`cleanup: a process of the rehearsal is still there; ${root} kept`)
@@ -130,6 +130,8 @@ function isZombie(pid: number): boolean {
 if (import.meta.main) {
   const args = process.argv.slice(2)
   const root = args.find((a) => !a.startsWith('--')) ?? ''
+  // The only folder this ever removes is a run's root (the emergency script and prepare.sh check the same name).
+  if (!/^\/private\/tmp\/wrb-[0-9a-f]+$/.test(root) && process.env.WALNUT_REHEARSAL_TEST !== '1') { console.log(`cleanup: refusing root '${root}': not /private/tmp/wrb-<run>`); process.exit(2) }
   const spare = args.filter((a) => a.startsWith('--spare=')).map((a) => Number(a.slice(8))).filter(Number.isInteger)
   const r = await cleanupRoot(root, { keepRoot: args.includes('--keep-root'), spare })
   for (const l of r.lines) console.log(l)

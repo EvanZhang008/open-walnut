@@ -7,7 +7,7 @@
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote [--only <scenario,...>] [--gb N [--filler tracked|ignored] [--slow-copy-back]] [--in-process-daemon default|off] [--git-watch <log>] [--keep]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-known-written <file>] [--real-production-update <file>] [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-fake <folder here> [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
- *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-dial mac --real-plan <plan.json> --real-token-file <file> --real-gate <gate output> --real-evidence <dir outside any repo> [--real-production-update <Mac deploy shape>] [--real-void-ledger <file>] [--real-wait-minutes N] --only mac-shaped
+ *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-dial mac --real-plan <plan.json> --real-token-file <file> --real-gate <gate output> --real-evidence <dir outside any repo> [--real-production-update <Mac deploy shape>] [--real-wait-minutes N] --only mac-shaped
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-dial-fake <folder here> [--real-evidence <dir>] --only mac-shaped
  *
  * Without a scenario flag it runs the main one: A leads, a standby copy to B, load through
@@ -143,11 +143,12 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   let knownWritten: RegExp[] = []
   let productionUpdate: import('./leader-switch/production-watch.js').UpdateShape | undefined
   let dialOpts: import('./leader-switch/real-world.js').RealOptions['dial']
-  let dialLedger: { file: string; ledger: import('./leader-switch/mac-judge.js').Ledger } | null = null
   if (macDial || dialFake) {
     const { DialTransport } = await import('./leader-switch/mac-dial.js')
     const { randomBytes } = await import('node:crypto')
     if (macDial) {
+      // One run only (Evan's word: run it once). A VOID or an ABORT cleans up and stops: there is no ledger and no automatic rerun.
+      if (flag('--real-void-ledger')) { console.error('--real-void-ledger is gone: a Mac run is made once, a VOID or an ABORT stops it and the lead is told'); process.exit(2) }
       // The Mac runs only a commit that is on trunk, from a clean tree, and its evidence never goes into a repository (nat.txt holds the Mac's addresses).
       const dirty = git(['status', '--porcelain', '--untracked-files=no'])
       const onTrunk = (() => { try { execFileSync('git', ['-C', repo, 'merge-base', '--is-ancestor', commit, 'refs/trunk/main']); return true } catch { return false } })()
@@ -160,19 +161,12 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       const plan = JSON.parse(fs.readFileSync(flag('--real-plan')!, 'utf8')) as import('./leader-switch/mac-dial.js').DialPlan
       bRoot = plan.root
       transport = new DialTransport({ plan, token: fs.readFileSync(flag('--real-token-file')!, 'utf8').trim(), log: (l) => console.log(`DIAL  ${l}`) })
-      const { parseDeployShape, readLedger, ledgerRefusal } = await import('./leader-switch/mac-judge.js')
+      const { parseDeployShape } = await import('./leader-switch/mac-judge.js')
       let deploy = null
       const pu = flag('--real-production-update')
       if (pu) { try { deploy = parseDeployShape(fs.readFileSync(pu, 'utf8')) } catch (err) { console.error(`--real-production-update ${pu}: ${(err as Error).message}`); process.exit(2) } }
-      const lf = flag('--real-void-ledger')
-      if (lf) {
-        const ledger = readLedger((() => { try { return fs.readFileSync(lf, 'utf8') } catch { return null } })())
-        const refusal = ledgerRefusal(ledger)
-        if (refusal) { console.error(`--real-void-ledger ${lf}: ${refusal}`); process.exit(2) }
-        dialLedger = { file: lf, ledger }
-      }
       const evidenceDir = path.resolve(flag('--real-evidence')!, path.basename(work))
-      dialOpts = { gate: fs.readFileSync(flag('--real-gate')!, 'utf8'), deploy, waitMs: Number(flag('--real-wait-minutes') ?? 30) * 60_000, natFile: path.join(evidenceDir, 'nat.txt'), ports: [] }
+      dialOpts = { gate: fs.readFileSync(flag('--real-gate')!, 'utf8'), deploy, waitMs: Number(flag('--real-wait-minutes') ?? 30) * 60_000, natFile: path.join(evidenceDir, 'nat.txt'), ports: [plan.control] }
     } else {
       // The driver's own test: the Mac is a folder of this computer, its agent a local process that dials, the stand-in `-L` a relay here.
       bRoot = path.join(path.resolve(fakeDir!), 'b2b-real')
@@ -266,18 +260,8 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     makeWritable(work)
     process.exit(exit)
   }
-  const exit0 = (code: number, update: boolean) => (update ? 'a deploy of the Mac\'s production voided this run (exit 4): wait for the production to be steady, then run again (at most 2 voids in a row)' : `exit ${code}`)
+  const exit0 = (code: number, update: boolean) => (update ? 'a deploy of the Mac\'s production voided this run (exit 4): it is cleaned up and stopped, it proves nothing, and it is NOT run again: report to the lead' : `exit ${code}`)
   const updateLine = (u: import('./leader-switch/real-world.js').UpdateResult) => `VOIDED  production updated, voided (never a pass): daemon ${u.daemonBefore} -> ${u.daemonAfter}; runtime -> ${u.runtimeAfter.join(' ') || 'none'}; ${u.recovered} (production-update.txt)`
-  // The void ledger: a Mac run ends as a pass (0), a void (4), an abort (3) or a failure; two voids in a row stop the reruns.
-  if (dialLedger) {
-    const { ledgerAdd } = await import('./leader-switch/mac-judge.js')
-    const { file } = dialLedger
-    let { ledger } = dialLedger
-    process.on('exit', (code) => {
-      const kind = code === 0 ? 'pass' : code === 4 ? 'void' : code === 3 ? 'abort' : code === 2 || code === 5 ? null : 'fail'
-      if (kind) { ledger = ledgerAdd(ledger, kind); try { fs.writeFileSync(file, `${JSON.stringify(ledger)}\n`) } catch { /* the lead reads the log */ } }
-    })
-  }
   // An error nothing caught ends the run the same way: the other machine is cleaned up before this process goes.
   process.on('uncaughtException', (err) => { console.error(err); void abort(`an uncaught error: ${err instanceof Error ? err.message : String(err)}`, 1) })
   process.on('unhandledRejection', (err) => { console.error(err); void abort(`an unhandled rejection: ${err instanceof Error ? err.message : String(err)}`, 1) })

@@ -17,13 +17,19 @@ M=${1:-}
 H=$(cd "$HOME" && pwd -P)
 T=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
 walk() {
-  # $1 folder, then find's own arguments
+  # $1 folder, then find's own arguments. find writes to a file named after the marker (so the final filter drops it), and its own
+  # status is read there: a pipe would hide the alarm's 142.
   d=$1; shift
   [ -d "$d" ] || return 0
-  perl -e 'alarm 60; exec @ARGV' find "$d" "$@" ! -type d -newer "$M" 2>/dev/null | while IFS= read -r f; do
+  out="$M.walk"
+  perl -e 'alarm 60; exec @ARGV' find "$d" "$@" ! -type d -newer "$M" -print > "$out" 2>/dev/null
+  rc=$?
+  while IFS= read -r f; do
     if [ -L "$f" ]; then echo "l $f"; elif [ -f "$f" ]; then echo "f $f"; else echo "o $f"; fi
-  done
-  [ $? -eq 142 ] && echo "written-since: $d timed out after 60 s: the list of $d is partial"
+  done < "$out"
+  rm -f "$out"
+  [ "$rc" -eq 142 ] && echo "written-since: $d timed out after 60 s: the list of $d is partial"
+  return 0
 }
 {
   walk "$H" -maxdepth 1

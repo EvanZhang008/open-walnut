@@ -54,7 +54,8 @@ Host for every step: \`__local__\` (the Mac). Never pass allow_prompts, never re
 through \`bun scripts/leader-switch/real/mac/check-answer.ts\` (\`stop\` ends the run: C1 then report; \`needs-allow\` is Evan's one tap).
 The only things Evan does: says go, taps Allow once, and renews his own sign-in if S3 says it expired.
 
-S1  gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
+S1  (its own step: read only, nothing is written on the Mac; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
+    waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
     then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${stg} --gate ${i.evidence}/preflight.txt ...
 S2  make the root (inline; run/started is the start second the cleanup compares process starts with):
     umask 077 && [ ! -e ${R} ] && mkdir -p ${R}/run ${R}/code ${R}/bin ${R}/tmp ${R}/tls ${R}/machine ${R}/decoy ${R}/stage && perl -e 'print time' > ${R}/run/started && echo ${i.run} > ${R}/run/id && : > ${R}/run/pids.jsonl && touch /private/tmp/wrb-${i.run}.since
@@ -76,6 +77,8 @@ C1  host_exec_stop the agent job; then (inline, short):
 C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/post.txt;
     sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt ; rm -f /private/tmp/wrb-${i.run}.since
     sandbox denials: log show --last 2h --predicate 'sender == "Sandbox"' | grep -c deny   (saved as sandbox-denials.txt as "denials: N")
-    then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence}
+    then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence}   (PASS exit 0, FAIL 1, VOID 4)
+After a VOID (a deploy of the Mac's production during the run) or an ABORT: C1 and C2 first, then stop and report to the lead. The run is made
+    once (Evan's word): no rerun, no ledger, no waiting for the production to settle and starting again.
 `
 }

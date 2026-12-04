@@ -199,7 +199,7 @@ export class DialTransport implements Transport {
       const got = Buffer.from(line)
       const ok = got.length === want.length && timingSafeEqual(got, want)
       if (!ok) { this.rejected.push(`a dial with a wrong hello (${line.slice(0, 5)}...)`); this.o.log?.('dial: a connection with a wrong token was dropped'); c.destroy(); return }
-      if (this.proc.connected) { this.rejected.push('a second dial while the agent is connected'); c.destroy(); return }
+      if (this.proc.connected || this.proc.exitCode !== null) { this.rejected.push(this.proc.connected ? 'a second dial while the agent is connected' : 'a dial after the agent\'s channel ended (one agent per run)'); c.destroy(); return }
       this.o.log?.('dial: the agent on the Mac connected')
       this.proc.attach(c, buf.subarray(nl + 1))
     }

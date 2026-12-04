@@ -257,7 +257,7 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
 
   // 2. Its production processes before.
   const before = gate
-    ? { code: 0, out: snapshotFromRows(gate.rows, { uid: gate.uid, selfPid: -1 }), err: '' }
+    ? { code: 0, out: snapshotFromRows(gate.rows, { uid: gate.uid, selfPid: -1, paths: gate.paths }), err: '' }
     : await must(t.sh(scr('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }), 'snapshot there')
   evidence('procs-before.txt', before.out)
   // The production's own update: the folders whose new names it may write to, as they are now (read only).

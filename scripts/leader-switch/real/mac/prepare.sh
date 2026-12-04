@@ -47,6 +47,11 @@ sleep 2
 SBX() { /usr/bin/sandbox-exec -f "$SB" "$@"; }
 ok() { echo "selftest: PASS $1"; }
 no() { echo "selftest: FAIL $1"; fail=1; }
+# Positive controls, outside the sandbox: a denial proves something only when the same thing works without the sandbox
+# (a decoy that never started, or a folder that is not there, would make every denial below pass on nothing).
+if /bin/ls "$ROOT/decoy/home/.open-walnut" >/dev/null 2>&1; then ok "control: the decoy data folder reads outside the sandbox"; else no "control: the decoy data folder reads outside the sandbox"; fi
+if "$BUN" -e "const s=require('net').connect($PORT,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then ok "control: the decoy port accepts outside the sandbox"; else no "control: the decoy port accepts outside the sandbox"; fi
+if [ "$("$ROOT/decoy/bin/tool" 2>/dev/null)" = ran ]; then ok "control: the decoy program runs outside the sandbox"; else no "control: the decoy program runs outside the sandbox"; fi
 if SBX /bin/ls "$ROOT/decoy/home/.open-walnut" >/dev/null 2>&1; then no "read of the decoy data folder is denied"; else ok "read of the decoy data folder is denied"; fi
 if SBX "$BUN" -e "const s=require('net').connect($PORT,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),4000)" >/dev/null 2>&1; then no "connect to the decoy port is denied"; else ok "connect to the decoy port is denied"; fi
 if [ "$(SBX "$ROOT/decoy/bin/tool" 2>/dev/null)" = ran ]; then no "run of the decoy program is denied"; else ok "run of the decoy program is denied"; fi

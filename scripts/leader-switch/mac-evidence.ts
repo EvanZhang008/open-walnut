@@ -26,6 +26,9 @@ export function evidenceInRepo(dir: string): string | null {
 }
 
 const IPV4 = /\b(?!127\.|0\.0\.0\.0)\d{1,3}(?:\.\d{1,3}){3}\b/
+/** An IPv6 address (or a hardware address) written out: four or more hex groups. `::1` and a time of day (three groups) are not one. */
+const IPV6 = /\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){3,7}\b/i
+const address = (t: string) => IPV4.test(t) || IPV6.test(t.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/g, ''))
 const EVIDENCE_DIR = /(^|\/)(evidence|mac-rehearsal)\//
 /**
  * Paths that must never be tracked: nat.txt, a file named like an address, and a text file under an evidence folder that
@@ -37,10 +40,10 @@ export function trackedEvidenceProblems(paths: string[], read: (p: string) => st
   for (const p of paths) {
     const base = path.basename(p)
     if (base === 'nat.txt') out.push(`${p}: nat.txt holds the Mac's addresses`)
-    else if (IPV4.test(base)) out.push(`${p}: a file named like an address`)
+    else if (address(base)) out.push(`${p}: a file named like an address`)
     else if (EVIDENCE_DIR.test(p) && /\.(txt|log|json)$/.test(p) && !p.startsWith('tests/')) {
       const t = read(p)
-      if (t && IPV4.test(t)) out.push(`${p}: an evidence file with an address in it`)
+      if (t && address(t)) out.push(`${p}: an evidence file with an address in it`)
     }
   }
   return out
@@ -67,11 +70,11 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   add('mac: the root is gone after the cleanup', !after.rootExists, after.rootExists ? 'the root still exists' : 'absent')
 
   const ctx = { home: before.home, uid: String(before.uid) }
-  const snapB = snapshotFromRows(before.rows, { uid: before.uid, selfPid: -1 })
-  const snapA = snapshotFromRows(after.rows, { uid: before.uid, selfPid: -1 })
+  const snapB = snapshotFromRows(before.rows, { uid: before.uid, selfPid: -1, paths: before.paths })
+  const snapA = snapshotFromRows(after.rows, { uid: before.uid, selfPid: -1, paths: after.paths })
   const v = productionVerdict(snapB, [...(o.during ?? []), snapA], o.deploy ?? null, ctx, true)
   if (v.kind === 'same') add(`mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
-  else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); wait for it to be steady, then run again`, false, v.lines.slice(0, 4).join(' | '), true)
+  else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
   else add('mac: the production processes are the same before and after', false, `${v.why.slice(0, 3).join(' | ') || v.lines.slice(0, 3).join(' | ')}`)
 
   add('mac: launchd holds nothing new (launchctl list and ~/Library/LaunchAgents are the same before and after)', before.launchctl === after.launchctl && before.launchAgents === after.launchAgents, before.launchctl === after.launchctl ? (before.launchAgents === after.launchAgents ? 'the same' : 'LaunchAgents changed') : 'launchctl list changed')

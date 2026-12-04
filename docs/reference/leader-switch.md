@@ -2467,17 +2467,19 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   and a port in the plan's range (`validateTunnelSpec`); the proxies and fronts take ephemeral ports, so the five are not
   known before the world is built.
 - **Not the Mac's production.** The processes of the run are started under `sandbox-exec` with a profile that denies the
-  account's data folders (`~/.open-walnut`, `~/.claude`, `~/.ssh`, Keychains, LaunchAgents), the programs that make sound or
-  ask for a Keychain or an administrator, every non-loopback address, and ports 3456, 3457 and 3491. `prepare.sh` proves it
-  on decoys (a decoy folder, port and program) before anything starts; if the self test fails the run does not start.
+  account's data folders (`~/.open-walnut`, the production's `~/.local/state/open-walnut`, `~/.local/share/open-walnut` and `~/.config/walnut`, `~/.claude`, `~/.ssh`, Keychains, LaunchAgents), the programs that make sound or
+  ask for a Keychain or an administrator, every non-loopback address, any unix socket outside the run's root, and ports 3456, 3457 and 3491 (connect and bind). `prepare.sh`
+  proves it on decoys (a decoy folder, port and program) before anything starts, each denial next to a control that the same thing
+  works outside the sandbox; if the self test fails the run does not start.
 - **Gate** (`gate.sh`, `mac-judge.ts judgeMacGate`): refuse (not an Apple silicon Mac, a hold file, 22:00 to 08:00 local, under
   9 GiB of disk, no Command Line Tools, an unknown ssh host key) or wait (load, memory pressure, another test or build
-  running, a Playwright lease, a simulator lock). A wait is never a refusal and never takes another run's place; the run
-  ends with exit 5 and starts again after the wait.
-- **VOID and ABORT.** A change of the Mac's production processes that has the shape of a deploy (a file named by
-  `--real-production-update`: the server, daemon and walnut-net replaced, with the deploy's own helpers) is VOID: the run is
-  cleaned up, waits for the new processes to stay the same, and starts again, at most 2 times (`--real-void-ledger`). Any
-  other change is ABORT: no rerun, the lead is told first. A session CLI of the person's own work is logged, never a change.
+  running, a Playwright lease under 3 hours old, a simulator lock). A wait is never a refusal and never takes another run's
+  place: the driver itself does not wait, it ends with exit 5 and the operator reads the gate again after the wait.
+- **One run, VOID and ABORT.** A Mac run is made once. A change of the Mac's production processes that has the shape of a
+  deploy (a file named by `--real-production-update`: the server, daemon and walnut-net replaced, with the deploy's own
+  helpers) is VOID: the run proves nothing and is never a pass. Any other change is ABORT. Both do the same: clean up, stop
+  and report, with no automatic rerun and no run counter (the old `--real-void-ledger` flag is refused). The two differ only
+  in what is reported. A session CLI of the person's own work is logged, never a change.
 - **Only three things need the person**: say go, tap Allow once on the host_exec grant, and sign in himself if his login has
   expired. Any other prompt or dialog (`judgeHostExecAnswer`: `may_prompt`, `makes_sound`, `foreground_input`, a screen in
   use, a 403 other than `exec_grant_required`, and any new SecurityAgent, osascript, say, afplay, security or "Install Command

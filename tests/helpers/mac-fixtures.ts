@@ -9,7 +9,7 @@ export interface GateSpec {
   os?: string; arch?: string; ncpu?: number; load?: number; freePages?: number; pressure?: number; idle?: number; diskKb?: number
   hold?: string | null; night?: boolean; hour?: number; clt?: boolean; tools?: Record<string, boolean>; hostkey?: number; agentKeys?: number
   home?: string; uid?: number; rootExists?: boolean; listeners?: string; ps?: string; comm?: string; launchctl?: string; launchagents?: string
-  pwlease?: string; simlock?: string
+  pwlease?: string; simlock?: string; paths?: string
 }
 
 export const PS_PROD = [
@@ -48,6 +48,7 @@ export function gateText(g: GateSpec = {}): string {
     '@@ comm', g.comm ?? '101 /Users/sam/.local/share/open-walnut/daemon/versions/aaa111/daemon\n110 /Applications/Walnut.app/Contents/MacOS/walnut-server\n300 /usr/bin/vim',
     '@@ launchctl', g.launchctl ?? '501\t0\tcom.openwalnut.daemon\n-\t0\tcom.apple.example',
     '@@ launchagents', g.launchagents ?? 'total 8\n-rw-r--r--  1 sam  staff  500 Dec  1 09:00 com.openwalnut.daemon.plist',
+    '@@ paths', g.paths ?? '',
     '@@ pwlease', g.pwlease ?? '',
     '@@ simlock', g.simlock ?? '',
     '@@ fw', 'Firewall is disabled. (State = 0)',
