@@ -415,6 +415,8 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   c.add('main: the routine fires on A before the switch', firedA)
   // A trigger A set on B as a host, as it stood before any switch: after the switch it is on B's own row.
   const legacy = await legacyOwnRowTrigger(c, w, A, B)
+  // A check A runs on its own daemon: after the switch it is A's row on B (the old machine's daemon holds the script), after the switch back local.
+  const swapCheck = await localCheckBeforeSwitch(c, w, A)
   const load = startLoad(w, A)
   await waitFor('the load acknowledged on A', async () => load.acked.length > 0, 60_000, 100).catch(() => {})
   // A's standby as it answers at A's address, from the switch on: once A's console stands (its host service of B,
@@ -539,6 +541,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
     backUp.ok ? `batch ${backUp.batch} (${(backUp.batchMs / 1000).toFixed(1)} s) after ${(backUp.waitedMs / 1000).toFixed(1)} s` : `${backUp.why} (no switch back was tried)`)) return
   await checkOwnRowQuiet(c, w, B, 'main A -> B', Date.parse(String(sw.state?.startedAt)) || Date.now() - 600_000)
   const keptTrigger = await checkOwnRowTrigger(c, w, B, 'main A -> B', legacy)
+  await checkRunsOn(c, w, B, A, B, swapCheck, { label: 'main A -> B', go: swapCheck?.goSwitched ?? '', host: A.id })
   const back = await switchCmd(w, B, ['--back'])
   log(back.out)
   const tb = await targetDone(back.state)
@@ -548,6 +551,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   await checkIgnoresKept(c, 'main B -> A', A)
   await checkOwnRowQuiet(c, w, A, 'main B -> A', Date.parse(String(back.state?.startedAt)) || Date.now() - 600_000)
   await checkOwnRowTriggerAfterBack(c, w, A, B, keptTrigger)
+  await checkRunsOn(c, w, A, A, B, swapCheck, { label: 'main B -> A', go: swapCheck?.goBack ?? '', host: '__local__' })
   const leaderAgain = (await w.api(A, 'GET', '/api/leader/status').catch(() => null))?.json as { daemonInProcess?: boolean } | null
   const againAlive = await pidAlive(A, ownPid)
   const againNamed = await cliPidOf(w.daemons.a.dir, own.sid)
@@ -2318,3 +2322,67 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
 ]
 /** Scenarios that run only when `--only` names them. */
 const NAMED_ONLY = new Set(['tour'])
+
+/**
+ * A check the leader runs on its own daemon follows the switch (src/core/leader/switch/check-hosts.ts): it is stored on the
+ * old leader's host row once the other machine leads (the old machine's daemon still holds the script), fires there, and is on
+ * its own daemon again after the switch back. Its script and log are beside A's daemon, not in the data home the switches move.
+ * Before the switch the check is quiet; each phase's `go` file makes it fire for one new item.
+ */
+interface HostSwapCheck { id: string; goSwitched: string; goBack: string; log: string }
+
+async function localCheckBeforeSwitch(c: Checks, w: RemoteWorld, A: Machine): Promise<HostSwapCheck | null> {
+  const what = `main: before the switch, ${A.id} (the leader) sets a check on its own daemon (stored local)`
+  try {
+    const dir = w.daemons.a.dir
+    const goSwitched = path.join(dir, 'check-host-swap-go-switched')
+    const goBack = path.join(dir, 'check-host-swap-go-back')
+    const log = path.join(dir, 'check-host-swap-runs.log')
+    const script = path.join(dir, 'check-host-swap.sh')
+    await write(script, [
+      '#!/bin/sh',
+      `echo "$WALNUT_DAEMON_DIR $(date +%s)" >> '${log}'`,
+      'items=""',
+      `if [ -e '${goSwitched}' ]; then items='{"id":"swap-1","title":"after the switch"}'; fi`,
+      `if [ -e '${goBack}' ]; then items="\${items:+$items,}{\\"id\\":\\"swap-2\\",\\"title\\":\\"after the switch back\\"}"; fi`,
+      'if [ -n "$items" ]; then printf \'%s\\n\' "{\\"fire\\":true,\\"items\\":[$items]}"; else printf \'%s\\n\' \'{"fire":false}\'; fi',
+      '',
+    ].join('\n'))
+    const task = await w.api(A, 'POST', '/api/tasks', { title: 'Check host swap target', project: 'Rehearsal check host swap' })
+    const taskId = task.json?.task?.id as string | undefined
+    if (!taskId) { c.add(what, false, `the task was not made: ${task.status}`); return null }
+    const made = await w.api(A, 'POST', '/api/v1/routines/trigger', {
+      name: 'Check host swap', session: taskId, every: '10s', prompt: 'Read the item.', description: 'Rehearsal: a check the leader runs on its own daemon follows the switch.', run: `sh '${script}'`,
+    })
+    const job = made.json?.job as { id?: string; check?: { host?: string } } | undefined
+    const stored = job?.check?.host
+    c.add(what, made.status < 300 && !!job?.id && (!stored || stored === '__local__'), made.status < 300 ? `job ${job?.id}; stored on ${stored ?? '(local)'}` : `${made.status} ${JSON.stringify(made.json).slice(0, 200)}`)
+    return job?.id ? { id: job.id, goSwitched, goBack, log } : null
+  } catch (err) {
+    c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
+    return null
+  }
+}
+
+/** One phase of the check: it is stored on `host`, fires for the phase's new item, and every run since was by A's daemon (B's ran none). */
+async function checkRunsOn(c: Checks, w: RemoteWorld, leader: Machine, A: Machine, B: Machine, kept: HostSwapCheck | null, phase: { label: string; go: string; host: string }): Promise<void> {
+  const what = `${phase.label}: the check is stored on ${phase.host === '__local__' ? 'the leader\'s own daemon (local)' : `host ${phase.host}`}, fires on ${A.id}'s daemon, and ${B.id}'s daemon does not run it`
+  if (!kept) { c.add(what, false, 'the check was not made before the switch'); return }
+  try {
+    const job = async () => ((await w.api(leader, 'GET', `/api/routines/${kept.id}`).catch(() => null))?.json as { job?: { state?: { fireCount?: number }; check?: { host?: string } } } | null)?.job
+    const before = (await job())?.state?.fireCount ?? 0
+    const lines = async () => ((await text(kept.log)) ?? '').split('\n').filter(Boolean)
+    const seenBefore = (await lines()).length
+    await write(phase.go, 'go\n')
+    const fired = await waitFor(`the check to fire (${phase.label})`, async () => (((await job())?.state?.fireCount ?? 0) > before ? true : null), 150_000, 2_000).then(() => true).catch(() => false)
+    const runs = (await lines()).slice(seenBefore).map((l) => l.split(' ')[0] ?? '')
+    const byA = runs.filter((d) => d === w.daemons.a.dir).length
+    const byB = runs.filter((d) => d === w.daemons.b.dir).length
+    const stored = (await job())?.check?.host ?? '__local__'
+    const hostOk = phase.host === '__local__' ? (stored === '__local__' || stored === '') : stored === phase.host
+    // The script runs on A's daemon in both phases: on the old leader's row after the switch, on its own daemon after the switch back.
+    c.add(what, fired && hostOk && byA > 0 && byB === 0, `${fired ? 'fired' : 'never fired in 150 s'}; stored on ${stored}; ${runs.length} run(s) since: ${byA} by A's daemon, ${byB} by B's`)
+  } catch (err) {
+    c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
+  }
+}
