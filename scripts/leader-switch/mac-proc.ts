@@ -21,11 +21,12 @@ export interface ProcRow {
   cmd: string
 }
 
-/** macOS `ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command=` (one -o per column; LC_ALL=C: `Thu Dec  4 13:33:50 2026`, tty `??` for none). */
+/** macOS `ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command=` (one -o per column; LC_ALL=C: `Thu Dec  4 13:33:50 2026`, tty `??` for none;
+ * uid -2 is macOS's nobody, as the first real gate showed for distnoted and IPConfigurationHelper). */
 export function parsePs(raw: string): ProcRow[] {
   const out: ProcRow[] = []
   for (const l of raw.split('\n')) {
-    const m = /^\s*(\d+)\s+(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d\d:\d\d:\d\d\s+\d{4})\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l)
+    const m = /^\s*(\d+)\s+(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d\d:\d\d:\d\d\s+\d{4})\s+(-?\d+)\s+(\S+)\s+(.*)$/.exec(l)
     if (!m) continue
     const t = Date.parse(m[3]!.replace(/\s+/g, ' '))
     if (!Number.isFinite(t)) continue

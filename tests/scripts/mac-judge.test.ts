@@ -24,12 +24,22 @@ describe('parseGate', () => {
     expect(f.rows).toHaveLength(5)
     expect(f.holdFile).toBeNull()
   })
+  it('lists no unread ps line for a normal output, and every line it cannot read', () => {
+    expect(gate().psUnread).toEqual([])
+    const raw = gateText().replace('@@ comm', '  77 1 Thu Dec  4 13:33\n  garbage line\n@@ comm')
+    expect(parseGate(raw).psUnread.map((l) => l.trim())).toEqual(['77 1 Thu Dec  4 13:33', 'garbage line'])
+  })
   it('splits sections and ignores text before the first one', () => {
     expect([...parseSections('junk\n@@ a\n1\n2\n@@ b\n3\n').entries()]).toEqual([['a', '1\n2'], ['b', '3']])
   })
 })
 
 describe('judgeMacGate', () => {
+  it('refuses when a ps line could not be read (a snapshot would miss that process)', () => {
+    const v = judgeMacGate(parseGate(gateText().replace('@@ comm', '  garbage line\n@@ comm')))
+    expect(v.verdict).toBe('refuse')
+    expect(v.refuse.join('\n')).toMatch(/1 ps line\(s\) could not be read, e\.g\. garbage line/)
+  })
   it('says go for a quiet Mac', () => { expect(judgeMacGate(gate())).toMatchObject({ verdict: 'go', refuse: [], wait: [] }) })
   const refuses: Array<[string, Record<string, unknown>, RegExp]> = [
     ['not macOS', { os: 'Linux' }, /not macOS/],

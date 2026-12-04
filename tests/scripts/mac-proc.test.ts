@@ -27,6 +27,10 @@ describe('parsePs (macOS ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o c
     const [a, b] = parsePs('  5 1 Thu Dec  4 13:33:50 2026 501 ?? /bin/a\n  6 1 Thu Dec  4 13:33:51 2026 501 ?? /bin/b')
     expect(b!.start - a!.start).toBe(1)
   })
+  it('reads a negative uid (macOS nobody is -2), as the first real gate printed it', () => {
+    const rows = parsePs('  791     1 Thu Nov 12 10:26:15 2026        -2 ??       /usr/sbin/distnoted agent')
+    expect(rows).toEqual([expect.objectContaining({ pid: 791, ppid: 1, uid: -2, tty: '', cmd: '/usr/sbin/distnoted agent' })])
+  })
   it('leaves out a line it cannot read (a header, a blank)', () => {
     expect(parsePs('  PID  PPID STARTED\n\n garbage')).toEqual([])
   })

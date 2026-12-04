@@ -23,6 +23,8 @@ export interface StageInput {
   bunVersion: string
   /** The task's evidence folder for this run (outside any repository). */
   evidence: string
+  /** The Mac's own production checkout, whose scripts/deploy-freeze.sh holds the deploy queue for the run (F1, F2). */
+  freezeRepo: string
 }
 
 export const NEVER = [3456, 3457, 3491]
@@ -66,6 +68,9 @@ The only things Evan does: says go, taps Allow once, and renews his own sign-in 
 S1  (its own step: read only, nothing is written on the Mac; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
     waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
     then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt ...
+F1  only after S1 says go and the deploy freeze is live (the lead says so): hold the Mac's deploy queue for the run (inline):
+    cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ${i.run}" && bash scripts/deploy-freeze.sh status
+    the status must say frozen; anything else stops here (nothing of the run is made yet). Save the answer as ${i.evidence}/freeze-start.txt
 S2  make the root (inline; run/started is the start second the cleanup compares process starts with):
     umask 077 && [ ! -e ${R} ] && mkdir -p ${R}/run ${R}/code ${R}/bin ${R}/tmp ${R}/tls ${R}/machine ${R}/decoy ${R}/stage && perl -e 'print time' > ${R}/run/started && echo ${i.run} > ${R}/run/id && : > ${R}/run/pids.jsonl && touch /private/tmp/wrb-${i.run}.since
 S3  the ssh master, as its own background job (wait_for file ${R}/run/c), cwd ${R}/run:
@@ -87,7 +92,9 @@ C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/po
     sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt ; rm -f /private/tmp/wrb-${i.run}.since
     sandbox denials: log show --last 2h --predicate 'sender == "Sandbox"' | grep -c deny   (saved as sandbox-denials.txt as "denials: N")
     then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence}   (PASS exit 0, FAIL 1, VOID 4)
-After a VOID (a deploy of the Mac's production during the run) or an ABORT: C1 and C2 first, then stop and report to the lead. The run is made
+F2  last, after C2 (and after any VOID or ABORT): end the hold (inline), save as ${i.evidence}/freeze-end.txt:
+    cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status
+After a VOID (a deploy of the Mac's production during the run) or an ABORT: C1, C2 and F2 first, then stop and report to the lead. The run is made
     once (Evan's word): no rerun, no ledger, no waiting for the production to settle and starting again.
 `
 }

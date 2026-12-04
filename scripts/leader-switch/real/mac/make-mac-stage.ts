@@ -2,7 +2,7 @@
  * D1: make what the Mac pulls, on clouddev (in the dev container, from a worktree at the landed commit):
  *
  *   bun scripts/leader-switch/real/mac/make-mac-stage.ts <the shared folder $SD (0700)> --gate <preflight.txt> --cd <ssh alias> \
- *     --evidence <dir outside any repo> [--ports 32768-60999] [--no-node-modules]
+ *     --evidence <dir outside any repo> --freeze-repo <the Mac's production checkout> [--ports 32768-60999] [--no-node-modules]
  *
  * Writes code.tgz (git archive of the commit), dist.tgz (the web build and the darwin daemon, no Linux daemons), nm.tgz,
  * bun (the pinned darwin runtime from clouddev's cross-compile cache), run.tgz (plan.json, rehearsal.sb, token 0600,
@@ -20,8 +20,8 @@ import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageI
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const args = process.argv.slice(2)
 const flag = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
-const sd = path.resolve(args.find((a) => !a.startsWith('--') && a !== flag('--gate') && a !== flag('--cd') && a !== flag('--evidence') && a !== flag('--ports')) ?? '')
-if (!flag('--gate') || !flag('--cd') || !flag('--evidence') || !fs.existsSync(sd)) { console.error('usage: make-mac-stage.ts <the shared folder (0700), the stage is made in it as mac-<run>> --gate <file> --cd <alias> --evidence <dir> [--ports lo-hi] [--no-node-modules]'); process.exit(2) }
+const sd = path.resolve(args.find((a) => !a.startsWith('--') && a !== flag('--gate') && a !== flag('--cd') && a !== flag('--evidence') && a !== flag('--ports') && a !== flag('--freeze-repo')) ?? '')
+if (!flag('--gate') || !flag('--cd') || !flag('--evidence') || !flag('--freeze-repo') || !fs.existsSync(sd)) { console.error('usage: make-mac-stage.ts <the shared folder (0700), the stage is made in it as mac-<run>> --gate <file> --cd <alias> --evidence <dir> --freeze-repo <the Mac\'s production checkout> [--ports lo-hi] [--no-node-modules]'); process.exit(2) }
 if ((fs.statSync(sd).mode & 0o077) !== 0) { console.error(`${sd} is open to other users: the shared folder must be 0700 (it holds the run token)`); process.exit(2) }
 const inRepo = evidenceInRepo(path.resolve(flag('--evidence')!))
 if (inRepo) { console.error(`--evidence is ${inRepo}: never`); process.exit(2) }
@@ -31,6 +31,8 @@ const commit = git(['rev-parse', 'HEAD'])
 try { execFileSync('git', ['-C', REPO, 'merge-base', '--is-ancestor', commit, 'refs/trunk/main']) } catch { console.error(`the commit ${commit} is not on trunk`); process.exit(2) }
 const gate = parseGate(fs.readFileSync(flag('--gate')!, 'utf8'))
 if (!gate.home.startsWith('/')) { console.error('the gate has no home: run gate.sh first'); process.exit(2) }
+const freezeRepo = flag('--freeze-repo')!
+if (!freezeRepo.startsWith(`${gate.home}/`) || freezeRepo.split('/').includes('..')) { console.error(`--freeze-repo must be a folder under the Mac's home ${gate.home}: ${freezeRepo}`); process.exit(2) }
 const run = randomBytes(3).toString('hex')
 const stg = path.join(sd, `mac-${run}`)
 const [lo, hi] = (flag('--ports') ?? '32768-60999').split('-').map(Number) as [number, number]
@@ -41,7 +43,7 @@ const heldOnMac = new Set(gate.listeners.map((l) => Number(l.addr.slice(l.addr.l
 const pick = (from: number, to: number, not: number[] = []): number => pickPort(from, to, heldOnMac, not)
 const control = pick(20000, 29999)
 const decoyPort = pick(lo, hi, [control])
-const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd, cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], decoyPort, bunVersion, evidence: path.resolve(flag('--evidence')!) }
+const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd, cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], decoyPort, bunVersion, evidence: path.resolve(flag('--evidence')!), freezeRepo }
 const plan = buildPlan(input)
 fs.mkdirSync(stg, { recursive: true, mode: 0o700 })
 fs.mkdirSync(path.join(input.evidence), { recursive: true })

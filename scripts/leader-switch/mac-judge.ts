@@ -40,6 +40,8 @@ export interface GateFacts {
   home: string; user: string; uid: number; rootExists: boolean; nowMs: number
   listeners: Array<{ pid: number; addr: string }>; rows: ProcRow[]; paths: Map<number, { cwd?: string; exe?: string }>; comm: Array<{ pid: number; name: string }>
   launchctl: string; launchAgents: string; pwLease: string[]; simLock: string; ssh: Record<string, string>
+  /** Lines of the `ps` part the parser could not read: a row the snapshots would silently miss. */
+  psUnread: string[]
 }
 
 const num = (s: string | undefined, d = NaN) => { const n = Number((s ?? '').trim()); return Number.isFinite(n) ? n : d }
@@ -66,6 +68,7 @@ export function parseGate(raw: string): GateFacts {
     listeners: parseListeners(g('listeners')), rows: parsePsRows(g('ps')), paths: parseLsofPaths(g('paths')), comm: g('comm').split('\n').flatMap((l) => { const m = /^\s*(\d+)\s+(.+)$/.exec(l); return m ? [{ pid: Number(m[1]), name: m[2]!.trim() }] : [] }),
     launchctl: g('launchctl'), launchAgents: g('launchagents'),
     pwLease: g('pwlease').split('\n').map((l) => l.trim()).filter(Boolean), simLock: g('simlock').trim(), ssh,
+    psUnread: g('ps').split('\n').filter((l) => l.trim() && parsePsRows(l).length === 0),
   }
 }
 
@@ -94,6 +97,8 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[] } = {}): Gate
   if (!Number.isFinite(f.memAvailBytes) || f.memAvailBytes < 3 * GIB) refuse.push(`${fmt(f.memAvailBytes)} of memory available, under 3 GiB`)
   if (!Number.isFinite(f.diskAvailBytes) || f.diskAvailBytes < 9 * GIB) refuse.push(`${fmt(f.diskAvailBytes)} of disk free, under 9 GiB (3 x 3 GiB)`)
   if (!Number.isFinite(f.ncpu) || !Number.isFinite(f.load1)) refuse.push('the load or the core count could not be read')
+  // Any `ps` line the parser drops is a process no snapshot would see: the format changed, so the parser is fixed and tested first.
+  if (f.psUnread.length) refuse.push(`${f.psUnread.length} ps line(s) could not be read, e.g. ${f.psUnread[0]!.trim().slice(0, 100)}`)
   // Wait, not refuse: the machine is busy with its own work (the repo's gates: tests/setup/cpu-idle.ts, a load line of 2 per core, a backstop of 4).
   if (Number.isFinite(f.ncpu) && Number.isFinite(f.load1) && f.load1 / f.ncpu > 4) wait.push(`load ${f.load1} on ${f.ncpu} cores is over 4 per core`)
   if (f.idlePct !== null && f.idlePct < 20) wait.push(`${f.idlePct}% of the CPU is idle, under 20%`)

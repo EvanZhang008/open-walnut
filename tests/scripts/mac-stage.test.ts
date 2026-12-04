@@ -11,7 +11,7 @@ import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageI
 import { judgeHostExecAnswer } from '../../scripts/leader-switch/mac-judge.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
-const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [32768, 60999], decoyPort: 41000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1' }
+const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [32768, 60999], decoyPort: 41000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1', freezeRepo: '/Users/sam/src/walnut' }
 
 describe('buildPlan', () => {
   it('makes the plan for a good input', () => { expect(buildPlan(input)).toMatchObject({ run: 'ab12cd', control: 24680, never: [3456, 3457, 3491] }) })
@@ -45,7 +45,14 @@ describe('pickPort', () => {
 describe('the sheet', () => {
   const sheet = renderSheet(input, buildPlan(input), ['code.tgz', 'dist.tgz', 'nm.tgz', 'run.tgz', 'bun', 'manifest.txt'])
   it('has every step with its values filled in', () => {
-    for (const s of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C1', 'C2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
+    for (const s of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C1', 'C2', 'F1', 'F2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
+    // The deploy hold: started after the gate and before anything is made, ended last (also after a VOID or an ABORT).
+    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && bash scripts/deploy-freeze.sh status`)
+    expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status`)
+    expect(sheet.indexOf('\nF1 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
+    expect(sheet.indexOf('\nF1 ')).toBeLessThan(sheet.indexOf('\nS2 '))
+    expect(sheet.indexOf('\nF2 ')).toBeGreaterThan(sheet.indexOf('\nC2 '))
+    expect(sheet).toMatch(/C1, C2 and F2 first/)
     expect(sheet).toContain('--dial 127.0.0.1:24680 --token-file /private/tmp/wrb-ab12cd/run/token')
     expect(sheet).toContain('-L 127.0.0.1:24680:/home/u/.local/state/open-walnut/tasks/t/s/ag-ab12cd.sock')
     expect(sheet).toContain('/usr/bin/sandbox-exec -f /private/tmp/wrb-ab12cd/run/rehearsal.sb')
