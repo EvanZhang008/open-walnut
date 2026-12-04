@@ -62,6 +62,9 @@ struct OrgThreadEntriesBlock: View {
                 }
             }
         }
+        // Its own element, so the id stays on the block and each row keeps its own (an id on a plain
+        // stack is given to every child element that has none of its own above it).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.entries")
     }
 }

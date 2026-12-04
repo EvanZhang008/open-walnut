@@ -129,9 +129,9 @@ final class OrgThreadUnreadReplyTests: XCTestCase {
     }
 
     func testAReplyAfterHisAcknowledgeIsDrawnForHimNotAsAcknowledged() throws {
-        // He acknowledged the card at 01:00, and a reply to his words came at 01:21 (server: unread too).
-        let t = try working(answer: #"{"text":"\#(Self.substance)","at":"2026-12-04T01:21:30Z","part":true}"#, state: "pending",
-                            extra: #","shown":true,"counted":true,"group":"read","stands":"waiting","known":{"through":"tm-0","at":"2026-12-04T01:00:00Z","by":"human"},"ackedAt":"2026-12-04T01:00:00Z""#)
+        // He asked at 00:50 and acknowledged the card at 01:00; the reply to his words came at 01:21
+        // (server: a reply written after his Acknowledge is unread too).
+        let t = try thread(#"{"id":"th-1","title":"T","state":"pending","createdAt":"2026-12-04T00:40:00Z","updatedAt":"2026-12-04T01:21:30Z","shown":true,"counted":true,"group":"read","stands":"waiting","ackedAt":"2026-12-04T01:00:00Z","messages":[{"id":"tm-1","at":"2026-12-04T00:50:00Z","text":"why is it on?","via":"chat","answer":{"text":"\#(Self.substance)","at":"2026-12-04T01:21:30Z","part":true}}]}"#)
         XCTAssertTrue(OrgThreadModel.isKnown(t))
         XCTAssertEqual(OrgThreadModel.group(t, inView: true, now: Self.now), .read)
         XCTAssertEqual(OrgThreadTriage.tagLabel(t, inView: true, now: Self.now), "Waiting")
