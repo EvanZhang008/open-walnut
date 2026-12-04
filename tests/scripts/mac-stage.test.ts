@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { buildPlan, manifestText, profileFor, renderSheet, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
+import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageInput } from '../../scripts/leader-switch/real/mac/stage.js'
 import { judgeHostExecAnswer } from '../../scripts/leader-switch/mac-judge.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
@@ -22,6 +22,24 @@ describe('buildPlan', () => {
     ['an alias with a space', { cd: 'a b' }, /plain/],
     ['a range holding 3456', { range: [3000, 4000] as [number, number] }, /production's ports/],
   ])('refuses %s', (_n, over, re) => { expect(() => buildPlan({ ...input, ...over })).toThrow(re) })
+})
+
+describe('pickPort', () => {
+  it('stays in range, avoids what the Mac holds, the production\'s ports and the ports it is told to', () => {
+    const held = new Set([32768, 32769])
+    const seen = new Set<number>()
+    for (let i = 0; i < 200; i++) seen.add(pickPort(32768, 32775, held, [32770]))
+    expect([...seen].sort()).toEqual([32771, 32772, 32773, 32774, 32775])
+    const seq = [0.5, 0.9, 0.0]
+    let n = 0
+    // 0.5 and 0.9 land on 3456 and 3457 (the production's), so the third draw, 3455, is the answer.
+    expect(pickPort(3455, 3457, new Set(), [], () => seq[n++]!)).toBe(3455)
+  })
+  it('says so when no port is free in the range', () => { expect(() => pickPort(40000, 40001, new Set([40000, 40001]))).toThrow(/no port to pick/) })
+  it('a decoy picked in the plan\'s range makes a plan buildPlan accepts (the first smoke run caught a decoy outside it)', () => {
+    const decoyPort = pickPort(32768, 60999, new Set(), [24680])
+    expect(() => buildPlan({ ...input, decoyPort })).not.toThrow()
+  })
 })
 
 describe('the sheet', () => {

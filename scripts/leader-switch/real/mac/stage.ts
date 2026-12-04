@@ -27,6 +27,15 @@ export interface StageInput {
 
 export const NEVER = [3456, 3457, 3491]
 
+/** A port in `from` to `to` that the Mac does not hold (the gate's listeners), is not the production's, and is not in `not`. */
+export function pickPort(from: number, to: number, held: ReadonlySet<number>, not: number[] = [], rnd: () => number = Math.random): number {
+  for (let i = 0; i < 500; i++) {
+    const p = from + Math.floor(rnd() * (to - from + 1))
+    if (!held.has(p) && !NEVER.includes(p) && !not.includes(p)) return p
+  }
+  throw new Error(`no port to pick between ${from} and ${to} that the Mac does not hold`)
+}
+
 export function buildPlan(i: StageInput): DialPlan {
   const plan: DialPlan = { run: i.run, root: i.root, sd: i.sd, cd: i.cd, control: i.control, range: i.range, never: NEVER }
   const bad = judgePlan(plan)

@@ -9,15 +9,13 @@
  * bun.version, decoy-port), manifest.txt, plan.json, token and sheet.md. Prints the sheet.
  */
 import fs from 'node:fs'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { parseGate } from '../../mac-judge.js'
 import { evidenceInRepo } from '../../mac-evidence.js'
-import { buildPlan, manifestText, profileFor, renderSheet, type StageInput } from './stage.js'
-import { freePort } from '../../../lib/free-port.mjs'
+import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageInput } from './stage.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const args = process.argv.slice(2)
@@ -35,9 +33,13 @@ if (!gate.home.startsWith('/')) { console.error('the gate has no home: run gate.
 const run = randomBytes(3).toString('hex')
 const [lo, hi] = (flag('--ports') ?? '32768-60999').split('-').map(Number) as [number, number]
 const bunVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).packageManager.replace(/^bun@/, '') as string
-// The control port is the Mac's loopback port too: made up here below the tunnel range (20000 to 29999), free on this computer, never the production's.
-const control = await (async () => { for (let i = 0; i < 50; i++) { const p = 20000 + Math.floor(Math.random() * 10000); if (await new Promise<boolean>((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))) })) return p } throw new Error('no free control port') })()
-const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd: path.dirname(stg), cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], decoyPort: await freePort(), bunVersion, evidence: path.resolve(flag('--evidence')!) }
+// The control port and the decoy port are the Mac's own loopback ports: made up here (control below the tunnel range, 20000 to 29999;
+// the decoy inside it), not held on the Mac at the gate, never the production's. This computer's ports do not matter for them.
+const heldOnMac = new Set(gate.listeners.map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))))
+const pick = (from: number, to: number, not: number[] = []): number => pickPort(from, to, heldOnMac, not)
+const control = pick(20000, 29999)
+const decoyPort = pick(lo, hi, [control])
+const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd: path.dirname(stg), cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], decoyPort, bunVersion, evidence: path.resolve(flag('--evidence')!) }
 const plan = buildPlan(input)
 fs.mkdirSync(stg, { recursive: true, mode: 0o700 })
 fs.mkdirSync(path.join(input.evidence), { recursive: true })
