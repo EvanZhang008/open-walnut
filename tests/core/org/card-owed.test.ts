@@ -343,9 +343,12 @@ describe('review round 1 (2026-12-04): each case failed before its fix', () => {
     expect(sends).toEqual([])
     expect(stored.b!.mark).toMatchObject({ verdict: 'missing', missing: 'the three questions' })
     expect(stored.b!.mark!.told).toBeUndefined()
-    // While it is finished, a pass tells and calls nothing.
+    // While it is finished, a pass tells and calls nothing, and does not even try it.
+    const info = vi.spyOn(log.task, 'info')
     await passOf(Date.now())
     expect(sends).toEqual([])
+    expect(info.mock.calls.filter((c) => c[0] === 'card owed: its writer finished, not told')).toEqual([])
+    info.mockRestore()
     // Reopened for another reason, its card no longer asking: nothing.
     tasks['task-b'] = { id: 'task-b', phase: 'IN_PROGRESS' }
     const kept = stored.b!

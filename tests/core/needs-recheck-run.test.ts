@@ -21,10 +21,11 @@ vi.mock('../../src/core/task-manager.js', () => ({
 vi.mock('../../src/core/task-wait-until.js', () => ({
   WAIT_UNTIL_SEND_SOURCE: 'wait-until',
 }))
-/** A slow session lookup, held until a test lets it go (null: answers at once). */
+/** A slow session lookup, held until a test lets it go (null: answers at once); `arrived` counts the lookups held. */
 let held: Promise<void> | null = null
+let arrived = 0
 vi.mock('../../src/core/session-tracker.js', () => ({
-  getSessionsForTask: async (id: string) => { if (held) await held; return id === 'nosess' ? [] : [{ claudeSessionId: `s-${id}`, taskId: id, process_status: 'stopped' } as SessionRecord] },
+  getSessionsForTask: async (id: string) => { if (held) { arrived++; await held } return id === 'nosess' ? [] : [{ claudeSessionId: `s-${id}`, taskId: id, process_status: 'stopped' } as SessionRecord] },
 }))
 vi.mock('../../src/core/routines/session-target.js', () => ({
   pickDeliverySession: (rows: SessionRecord[]) => rows[0] ?? null,
@@ -55,9 +56,13 @@ describe('a re-check pass', () => {
   it('a tick while the last pass still runs does nothing: one note, never two (2026-12-04 review: a slow pass overlapped)', async () => {
     let release!: () => void
     held = new Promise<void>((r) => { release = r })
+    arrived = 0
     const first = runNeedsRecheck(NOW)
     // The second tick comes while the first waits before its stamp.
-    const second = runNeedsRecheck(NOW + 1_000)
+    let secondDone = false
+    const second = runNeedsRecheck(NOW + 1_000).then((w) => { secondDone = true; return w })
+    // Both passes as far as they go: the second at the same wait, or already done with nothing.
+    await vi.waitFor(() => expect(arrived + (secondDone ? 1 : 0)).toBe(2))
     release()
     held = null
     expect(await second).toEqual([])
