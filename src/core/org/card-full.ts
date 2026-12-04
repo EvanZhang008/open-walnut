@@ -29,6 +29,7 @@ import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardWordsOf } from './thread-one-matter.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { keepFullTold, sameGap, TOLD_WINDOW_MS } from './card-full-told.js';
+import { outOfScopeOnAnswered } from './card-full-confirm.js';
 import { THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 
 /** The experiment threads_card_full (card-full-switch.ts holds it, light enough for the ops). */
@@ -334,7 +335,12 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
       return { note: null, verdict: 'skipped' };
     }
     const j = await judgeCardWhole(face, taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS, confirm: true, ref: after.id });
-    log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.verdict === 'missing' ? { missing: j.missing } : {}) });
+    // Rule K (card-full-confirm.ts outOfScopeOnAnswered): a gap of the kind COUNT_MEMBERS is not told on an answered
+    // card; the read counts as read (its face is not read again) but not as whole, so a gap told before stays told
+    // (sameGap), and no telling is counted.
+    const outOfScope = j.verdict === 'missing' && outOfScopeOnAnswered({ verdict: j.confirm ?? 'none', ...(j.label ? { label: j.label } : {}) });
+    log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: outOfScope ? 'whole' : j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(outOfScope ? { outOfScope: true } : j.verdict === 'missing' ? { missing: j.missing } : {}) });
+    if (outOfScope) { readNow(key, j.sig); return { note: null, verdict: 'whole' }; }
     if (j.verdict === 'whole') readNow(key, j.sig, true);
     if (j.verdict !== 'missing') return { note: null, verdict: j.verdict };
     if (told.sigs.includes(j.sig)) { readNow(key, j.sig); return { note: null, verdict: 'missing' }; }

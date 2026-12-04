@@ -24,7 +24,7 @@ import { emptyThreads, openThread, updateThread, type OrgThread } from '../../..
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
-import { FULL_CASES } from '../../helpers/card-full-cases.js'
+import { FULL_CASES, LABEL_KNOWN_MISSES, WRITE_CASES } from '../../helpers/card-full-cases.js'
 
 const AT = '2026-12-01T10:00:00.000Z'
 const TASK = 'garden-task'
@@ -165,9 +165,8 @@ describe('the rules', () => {
     // A shape the model does not get says so with what it measured, never asserted as caught.
     for (const c of FULL_CASES.filter((x) => x.knownMiss)) expect(c.knownMiss, c.name).toMatch(/\d+ of \d+ runs/)
     expect(FULL_CASES.filter((c) => c.knownMiss).map((c) => c.name).sort()).toEqual([
-      '"the reviewer" when two were named', 'a bare code name', 'a bare count of a job nothing names', 'a settled set of no named kind', 'a title count for a step long done',
-      'a title of an earlier wait, the summary past it', 'four reviews, two found problems that block it', 'reviews of the work still running, ship or wait', 'the change he approves, only a link',
-      'two switches, neither named',
+      '"1 and 3" never written out', '"the reviewer" when two were named', 'a bare code name', 'a title count for a step long done',
+      'reviews of the work still running, ship or wait', 'the change he approves, only a link',
     ])
   })
 
@@ -186,7 +185,8 @@ describe('the rules', () => {
     // so the rules hold neither and the shapes are known misses; the nested count read whole already.
     for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES]) expect(rules).not.toMatch(/runs on itself|title is a label/)
     expect(FULL_CASES.filter((c) => c.gap === 'awaited').map((c) => c.kind).sort()).toEqual(['answered', 'answered', 'answered', 'ask'])
-    expect(FULL_CASES.filter((c) => c.gap === 'title').every((c) => c.expect === 'WHOLE' && c.knownMiss)).toBe(true)
+    // Round 11: rule K reads the earlier wait's title whole; the step long done stays a known miss.
+    expect(FULL_CASES.filter((c) => c.gap === 'title').map((c) => [c.expect, !!c.knownMiss])).toEqual([['WHOLE', true], ['WHOLE', false]])
     // Round 9: the confirm read (card-full-confirm.ts) reads the two answered awaited shapes whole; the ask one stays a known miss.
     expect(FULL_CASES.filter((c) => c.gap === 'awaited').map((c) => [c.kind, !!c.knownMiss]).sort()).toEqual([['answered', false], ['answered', false], ['answered', false], ['ask', true]])
     // Round 9, class E: counts giving the scale of a job the card names read whole; a bare count of a job is the counterpart.
@@ -196,6 +196,25 @@ describe('the rules', () => {
     for (const name of ['reviewers\' questions wait for his answer', 'awaited things of no named kind', 'the summary leans on the title\'s count of asks', 'the summary leans on the title\'s count of failures', 'a count written out short of its number', 'a count whose list names two of three']) {
       expect(FULL_CASES.find((c) => c.name === name)?.expect, name).toBe('MISSING')
     }
+  })
+
+  it('round 11: count shapes on an answered card are out of scope since rule K, with their numbers, never a known miss or asserted caught', () => {
+    const out = FULL_CASES.filter((c) => c.outOfScope)
+    expect(out.map((c) => c.name).sort()).toEqual([
+      '3 of 8 dropped, which 3 not said', '5 failing items still being compared, none named', 'a bare count of a job nothing names', 'a count of what is left, which ones not said',
+      'a count whose list names two of three', 'a count written out short of its number', 'a settled set of no named kind', 'awaited things of no named kind',
+      'four reviews, two found problems that block it', 'reviewers\' questions wait for his answer', 'the summary leans on the title\'s count of asks',
+      'the summary leans on the title\'s count of failures', 'two switches, neither named',
+    ])
+    for (const c of out) {
+      expect([c.kind, c.expect, !!c.knownMiss], c.name).toEqual(['answered', 'MISSING', false])
+      expect(c.outOfScope, c.name).toMatch(/^out of scope since rule K \(2026-12-04, round 11\): told after the confirm \d+ of 20 runs, after rule K \d+ of 20/)
+    }
+    expect(WRITE_CASES.filter((w) => w.outOfScope).map((w) => w.shape)).toEqual(['f'])
+    // The same kind of gap on a card that asks him stays in scope.
+    expect(FULL_CASES.some((c) => c.kind === 'ask' && c.outOfScope)).toBe(false)
+    expect(LABEL_KNOWN_MISSES.map((m) => m.shape)).toEqual(['a picked option named only by its letter'])
+    expect(FULL_CASES.find((c) => c.name === 'the picked option named only by its letter')).toMatchObject({ kind: 'answered', expect: 'MISSING' })
   })
 
   it('the measured set holds a gap and its control for each of the four, in both kinds of card', () => {

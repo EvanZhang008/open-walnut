@@ -245,6 +245,8 @@ export interface WholeJudgement {
   refusals?: number;
   /** The confirm read's verdict on the gap (card-full-confirm.ts): `not_needed` turned a MISSING whole; `none` kept it. */
   confirm?: 'needed' | 'not_needed' | 'none';
+  /** The confirm read's label of the gap's kind (card-full-confirm.ts GAP_LABELS), when it named one. */
+  label?: import('./card-full-confirm.js').GapLabel;
 }
 
 /**
@@ -278,12 +280,14 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
     // threads_card_full: a gap is told or refused only once a second read confirms he needs it (card-full-confirm.ts),
     // inside this read's own deadline; no answer keeps the MISSING.
     let confirm: WholeJudgement['confirm'];
+    let label: WholeJudgement['label'];
     if (opts.confirm) {
       const c = await (await import('./card-full-confirm.js')).confirmGap({ card: text, gap: answer.missing, taskId, ...(opts.ref ?? opts.handIn ? { ref: opts.ref ?? opts.handIn } : {}), ...(opts.background ? {} : { capMs: WHOLE_CAP_MS - (Date.now() - started) }) });
       if (c.verdict === 'not_needed') return readWhole(r.ms + c.ms, 'not_needed');
       confirm = c.verdict;
+      label = c.label;
     }
-    const conf = confirm ? { confirm } : {};
+    const conf = { ...(confirm ? { confirm } : {}), ...(label ? { label } : {}) };
     if (!opts.handIn) return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, ...conf };
     const prior = rowOf(opts.handIn, now);
     // Two hand-ins of one card read at once (other words, so no shared read): the one that ends second finds
@@ -374,7 +378,7 @@ export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskI
   const rules = full?.rules;
   const j = await judgeCardWhole(face, taskId, now, { handIn: key, ...(full ?? {}) });
   if (j.called || j.verdict === 'missing') {
-    log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
+    log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
   }
   if (j.verdict === 'missing') return { refusal: notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count, !!rules) };
   // The mark is for the card's words; it says when the stricter rules read them (ask-read-mark.ts `full`).

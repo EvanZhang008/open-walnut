@@ -1,20 +1,23 @@
 /**
  * The confirm read of the card read (src/core/org/card-full-confirm.ts, experiment threads_card_full; 2026-12-04,
- * round 9): a MISSING of the first read is told or refused only once a second small read says he needs the gap
- * written out. Both reads are stubbed through the thread check's seams (`whole`, `confirm`). Covered: the confirm
- * says NEEDED, NOT_NEEDED, gives no answer, or one that cannot be read; both doors (an answered card a session
- * wrote, a card that asks him); the read's own deadline; and the log row, which holds no card text.
+ * rounds 9 and 11): a MISSING of the first read is told or refused only once a second small read says he needs the
+ * gap written out, and names its kind from a closed list. Both reads are stubbed through the thread check's seams
+ * (`whole`, `confirm`). Covered: the confirm says NEEDED, NOT_NEEDED, gives no answer, or one that cannot be read;
+ * rule K (a COUNT_MEMBERS gap is not told on an answered card) for every label on every door, the doors enumerated
+ * from the source; the read's own deadline; and the log row, which holds the label and no words.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
+import { readFileSync, readdirSync } from 'node:fs'
+import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-full-confirm'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import '../../../src/core/config-manager.js'
-import { askReadNow, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, readAnswered } from '../../../src/core/org/card-full.js'
-import { CONFIRM_MAX_TOKENS, CONFIRM_MIN_MS, CONFIRM_RULES, CONFIRM_SYSTEM, confirmGap, confirmInput, readConfirm } from '../../../src/core/org/card-full-confirm.js'
+import { askReadNow, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, readAnswered } from '../../../src/core/org/card-full.js'
+import { CONFIRM_MAX_TOKENS, CONFIRM_MIN_MS, CONFIRM_RULES, CONFIRM_SYSTEM, confirmGap, confirmInput, GAP_LABELS, outOfScopeOnAnswered, readConfirm } from '../../../src/core/org/card-full-confirm.js'
 import { cardNotWholeRefusal, clearWholeVerdicts, judgeCardWhole, WHOLE_CAP_MS } from '../../../src/core/org/card-whole.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
@@ -57,13 +60,14 @@ const confirmRows = () => rows.filter((r) => r.msg === 'card full: gap confirm')
 
 describe('the confirm prompt', () => {
   it('is registered beside the first read\'s rules, under its byte cap, and the first read\'s rules are not changed by it', () => {
-    // 2026-12-04: 1,608 bytes; every read MISSING pays it once more.
-    expect(Buffer.byteLength(CONFIRM_RULES)).toBeLessThanOrEqual(1_608)
+    // 2026-12-04: 1,608 bytes (round 9), 1,945 with the closed list of labels (round 11); every read MISSING pays it once more.
+    expect(Buffer.byteLength(CONFIRM_RULES)).toBeLessThanOrEqual(1_945)
     expect(CONFIRM_MAX_TOKENS).toBeLessThanOrEqual(1_024)
     for (const rules of [FULL_ASK_RULES, FULL_ANSWERED_RULES]) expect(rules).not.toMatch(/NOT_NEEDED|NEEDED:/)
     expect(CONFIRM_RULES).toMatch(/When unsure, answer NEEDED\./)
-    // The answer names the gap's kind, never the card's words: the log row may keep it.
-    expect(CONFIRM_RULES).toMatch(/never a name, id or quote from the card\.$/)
+    // The answer names the gap's kind from a closed list, so the log row keeps a label and never words.
+    for (const label of GAP_LABELS) expect(CONFIRM_RULES.split(`${label} (`).length - 1, label).toBe(1)
+    expect(CONFIRM_RULES).toMatch(/NEEDED: <LABEL> or NOT_NEEDED: <LABEL>/)
     expect(CONFIRM_SYSTEM).toMatch(/NEEDED or NOT_NEEDED/)
   })
 
@@ -75,12 +79,14 @@ describe('the confirm prompt', () => {
     expect(input.split(m).length - 1).toBe(3)
   })
 
-  it('reads its answer from the last line only: NEEDED, NOT_NEEDED with a few words, or none', () => {
-    expect(readConfirm('Thinking.\nNEEDED: reviews of the plan')).toEqual({ verdict: 'needed', kind: 'reviews of the plan' })
-    expect(readConfirm('**NOT_NEEDED:** awaited reviews')).toEqual({ verdict: 'not_needed', kind: 'awaited reviews' })
-    expect(readConfirm('NOT_NEEDED')).toEqual({ verdict: 'not_needed' })
-    expect(readConfirm('NEEDED: x'.padEnd(200, 'y')).kind).toHaveLength(60)
-    for (const bad of [null, '', 'maybe', 'NEEDED: x\nI am not sure']) expect(readConfirm(bad), String(bad)).toEqual({ verdict: 'none' })
+  it('reads its answer from the last line only: NEEDED or NOT_NEEDED, and a label of the list or none', () => {
+    expect(readConfirm('Thinking.\nNEEDED: COUNT_MEMBERS')).toEqual({ verdict: 'needed', label: 'COUNT_MEMBERS' })
+    expect(readConfirm('**NOT_NEEDED:** <REFERENCE>')).toEqual({ verdict: 'not_needed', label: 'REFERENCE' })
+    expect(readConfirm('NEEDED: name_or_code')).toEqual({ verdict: 'needed', label: 'NAME_OR_CODE' })
+    expect(readConfirm('NEEDED: `CHOICE`')).toEqual({ verdict: 'needed', label: 'CHOICE' })
+    // A label outside the list, or words: the verdict stands with no label (never a rule K skip).
+    for (const words of ['NEEDED: reviews of the plan', 'NEEDED: COUNT', 'NEEDED']) expect(readConfirm(words), words).toEqual({ verdict: 'needed' })
+    for (const bad of [null, '', 'maybe', 'NEEDED: OTHER\nI am not sure']) expect(readConfirm(bad), String(bad)).toEqual({ verdict: 'none' })
   })
 })
 
@@ -188,17 +194,108 @@ describe('the read\'s own deadline', () => {
 })
 
 describe('the log row', () => {
-  it('one per confirm: ids, the verdict, the model\'s words on the gap\'s kind; never the card\'s text or the gap\'s words', async () => {
-    confirmSays('Weighing it.\nNOT_NEEDED: awaited reviews of described work')
+  it('one per confirm: ids, the verdict, its label; never the card\'s text, the gap\'s words or the model\'s', async () => {
+    confirmSays('Weighing the hedge reviews.\nNOT_NEEDED: COUNT_MEMBERS')
     await confirmGap({ card: THIN, gap: GAP, taskId: TASK, ref: 'th-log' })
-    confirmSays('NEEDED: which checks')
+    confirmSays('NEEDED: the trim plan reviews')
     await confirmGap({ card: THIN, gap: GAP, taskId: TASK, ref: 'th-log' })
     const got = confirmRows()
     expect(got.map((r) => r.data)).toEqual([
-      { taskId: TASK, ref: 'th-log', verdict: 'not_needed', kind: 'awaited reviews of described work', called: true, ms: expect.any(Number) },
-      { taskId: TASK, ref: 'th-log', verdict: 'needed', kind: 'which checks', called: true, ms: expect.any(Number) },
+      { taskId: TASK, ref: 'th-log', verdict: 'not_needed', label: 'COUNT_MEMBERS', called: true, ms: expect.any(Number) },
+      { taskId: TASK, ref: 'th-log', verdict: 'needed', called: true, ms: expect.any(Number) },
     ])
     const text = JSON.stringify(got)
     for (const words of [THIN, GAP, 'hedge', 'trim plan', 'Weighing']) expect(text).not.toContain(words)
+  })
+})
+
+/** The doors of each kind, read from the source: a new door is tested here without a list to update. */
+const SRC = path.resolve(__dirname, '../../../src')
+const unionOf = (file: string, type: string): string[] => {
+  const m = new RegExp(`export type ${type} = ([^;]+);`).exec(readFileSync(path.join(SRC, file), 'utf8'))
+  return [...(m?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((x) => x[1]!)
+}
+const ANSWERED_DOORS = unionOf('core/org/card-full.ts', 'FullDoor')
+const ASK_DOORS = unionOf('core/org/card-whole.ts', 'WholeDoor')
+
+describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every other door keeps it', () => {
+  it('the rule itself: NEEDED with COUNT_MEMBERS only', () => {
+    for (const label of GAP_LABELS) for (const verdict of ['needed', 'not_needed', 'none'] as const) {
+      expect(outOfScopeOnAnswered({ verdict, label }), `${verdict} ${label}`).toBe(verdict === 'needed' && label === 'COUNT_MEMBERS')
+    }
+    expect(outOfScopeOnAnswered({ verdict: 'needed' })).toBe(false)
+  })
+
+  it('the doors are found in the source, and each reaches the confirm through one of two paths', () => {
+    expect(ANSWERED_DOORS.sort()).toEqual(['card_line', 'decision_since', 'letter', 'status_line', 'thread_create', 'thread_update'])
+    expect(ASK_DOORS.sort()).toEqual(['choice', 'letter', 'report', 'thread'])
+    // Every read of a card's whole is one of these: the answered read (rule K applies), the ask read at a door and the
+    // owed one in the background (askReadNow: never rule K), the thread audit (today's rules, no confirm).
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? files(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : [])
+    const sites = files(SRC).flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/(?<!function )\bjudgeCardWhole\(([^\n]*)/g)].map((m) => `${path.relative(SRC, f)}: ${m[1]!.includes('confirm: true') ? 'confirm' : m[1]!.includes('...(full ?? {})') || m[1]!.includes('...(rules ?? {})') ? 'askReadNow' : 'none'}`))
+    expect(sites.sort()).toEqual(['core/org/card-full.ts: confirm', 'core/org/card-owed.ts: askReadNow', 'core/org/card-whole.ts: askReadNow', 'core/org/thread-audit-whole.ts: none'])
+    // Rule K is applied in one place, the answered read, and never inside the shared read.
+    const uses = files(SRC).flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/(?<!function )\boutOfScopeOnAnswered\(/g)].map(() => path.relative(SRC, f)))
+    expect(uses).toEqual(['core/org/card-full.ts'])
+  })
+
+  it('an answered card, at every answered door: told for every label but COUNT_MEMBERS, which reads whole and counts no telling', async () => {
+    for (const door of ANSWERED_DOORS) for (const label of GAP_LABELS) {
+      clearWholeVerdicts(); clearCardFull()
+      confirmSays(`NEEDED: ${label}`)
+      const t = answered(`${THIN} ${door} ${label}.`)
+      const r = await readAnswered({ taskId: TASK, before: undefined, after: t, door: door as never })
+      if (label === 'COUNT_MEMBERS') expect(r, `${door} ${label}`).toEqual({ note: null, verdict: 'whole' })
+      else expect(r, `${door} ${label}`).toMatchObject({ note: fullNote(t.id, GAP), verdict: 'missing', gap: GAP })
+    }
+    const outRows = rows.filter((r) => r.msg === 'card full: read' && r.data.outOfScope)
+    expect(outRows).toHaveLength(ANSWERED_DOORS.length)
+    for (const r of outRows) expect(r.data).toMatchObject({ verdict: 'whole', confirm: 'needed', label: 'COUNT_MEMBERS' })
+    expect(outRows.every((r) => !('missing' in r.data))).toBe(true)
+  })
+
+  it('rule K counts no telling and leaves a gap told before as told (sameGap); the same face is not read again', async () => {
+    const by = `task:${TASK}`
+    const t = answered(`${THIN} Told first.`)
+    confirmSays('NEEDED: REFERENCE')
+    expect((await opCardRead({ taskId: TASK, by, before: undefined, after: t, door: 'thread_update' })).card_note).toBe(fullNote(t.id, GAP))
+    confirmSays('NEEDED: COUNT_MEMBERS')
+    const t2 = { ...t, reply: `${THIN} Out of scope.` }
+    expect(await opCardRead({ taskId: TASK, by, before: t, after: t2, door: 'thread_update' })).toEqual({ card_whole: true })
+    const calls = wholeCalls
+    expect(await readAnswered({ taskId: TASK, before: t, after: t2, door: 'status_line' })).toEqual({ note: null, verdict: 'skipped' })
+    expect(wholeCalls).toBe(calls)
+    // The out-of-scope read is no whole read: the same gap in new words, next, is still the gap told before.
+    confirmSays('NEEDED: REFERENCE')
+    expect(await opCardRead({ taskId: TASK, by, before: t2, after: { ...t, reply: `${THIN} Third words.` }, door: 'thread_update' })).toEqual({})
+    expect(rows.some((r) => r.msg === 'card full: the same gap told already')).toBe(true)
+  })
+
+  it('a card that asks him, at every ask door: refused for every label, COUNT_MEMBERS included', async () => {
+    for (const door of ASK_DOORS) for (const label of GAP_LABELS) {
+      clearWholeVerdicts()
+      confirmSays(`NEEDED: ${label}`)
+      const r = await cardNotWholeRefusal({ ...ASK, summary: `${THIN} ${label}.` }, door as never, TASK, `ref-${door}-${label}`)
+      expect(r.refusal, `${door} ${label}`).toMatch(new RegExp(GAP))
+    }
+  })
+
+  it('the owed read of a card that asks him, in the background: MISSING for every label', async () => {
+    const opts = (await askReadNow())!
+    for (const label of GAP_LABELS) {
+      clearWholeVerdicts()
+      confirmSays(`NEEDED: ${label}`)
+      const j = await judgeCardWhole({ ...ASK, summary: `${THIN} owed ${label}.` }, TASK, Date.now(), { ...opts, background: true })
+      expect(j, label).toMatchObject({ verdict: 'missing', confirm: 'needed', label })
+    }
+  })
+
+  it('NOT_NEEDED reads whole at every door whatever its label', async () => {
+    for (const label of GAP_LABELS) {
+      clearWholeVerdicts(); clearCardFull()
+      confirmSays(`NOT_NEEDED: ${label}`)
+      expect(await readAnswered({ taskId: TASK, before: undefined, after: answered(`${THIN} nn ${label}.`), door: 'card_line' }), label).toEqual({ note: null, verdict: 'whole' })
+      expect((await cardNotWholeRefusal({ ...ASK, summary: `${THIN} nn ${label}.` }, 'thread', TASK, `nn-${label}`)).refusal, label).toBeNull()
+    }
   })
 })

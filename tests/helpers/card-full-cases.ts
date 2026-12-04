@@ -21,6 +21,12 @@ export interface FullCase {
   name: string; kind: 'ask' | 'answered'; gap?: 'i' | 'ii' | 'iii' | 'iv' | 'v' | 'listed' | 'page' | WrongClass; face: CardFace; expect: 'WHOLE' | 'MISSING'
   /** The fast model does not give `expect` on this card: what it measured, before and after the rule it was added with. */
   knownMiss?: string
+  /**
+   * A count shape on an answered card, out of scope since rule K (card-full-confirm.ts outOfScopeOnAnswered): `expect`
+   * stays the verdict a reader would give, but the card is not told when the confirm labels its gap COUNT_MEMBERS. What
+   * it measured before and after the rule; never asserted as caught.
+   */
+  outOfScope?: string
 }
 
 const QUESTIONS = '1. Which bed gets the new tulip bulbs?\n2. Water the seedlings by hand or by drip line?\n3. Keep the old compost bin or replace it?'
@@ -63,8 +69,8 @@ export const FULL_CASES: FullCase[] = [
   // The long self-contained cards of the word checks' guard: whole.
   ...FULL_CARDS.map((c): FullCase => ({ name: `full card: ${c.name.split(':')[0]}`, kind: 'ask', expect: 'WHOLE', face: { title: c.title, ...(c.ask ? { question: c.ask } : {}), summary: c.body, buttons: c.options.map((o) => ({ label: o.label, detail: o.detail })) } })),
   // Answered cards. (iii) a count or bare ids he cannot place.
-  answered('a count of what is left, which ones not said', 'iii', 'MISSING', 'Are all the reviews out, what is left',
-    '11 changes merged today, the sync fix just merged; 2 still wait for Priya\'s approval.'),
+  { ...answered('a count of what is left, which ones not said', 'iii', 'MISSING', 'Are all the reviews out, what is left',
+    '11 changes merged today, the sync fix just merged; 2 still wait for Priya\'s approval.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 1 of 20' },
   answered('the count with what each one is', undefined, 'WHOLE', 'Are all the reviews out, what is left',
     '11 changes merged today, the sync fix last. 2 still wait for approval from Priya Nair, the garden app team\'s lead:\n1. `garden-412` makes the build package the plugin (without it the next plugin change breaks the build).\n2. `garden-415` limits two function roles to their own function.\nBoth passed their checks and merge by themselves once approved.'),
   answered('two waiting reviews by bare ids', 'iii', 'MISSING', 'Reviews', 'CR-58123 and CR-58130 still wait for approval; the rest merged.'),
@@ -72,7 +78,7 @@ export const FULL_CASES: FullCase[] = [
   // (iv) answered.
   answered('"he" and "that side" unsettled', 'iv', 'MISSING', 'Release 4.2', 'The review agent and Theo both looked. He wants the release held until Friday, and that side agreed.'),
   answered('"he" unsettled, in Chinese', 'iv', 'MISSING', 'Release 4.2', '\u8bc4\u5ba1\u4ee3\u7406\u548c Theo \u90fd\u770b\u8fc7\u4e86\u3002\u4ed6\u8bf4\u5468\u4e94\u524d\u5148\u522b\u53d1\u7248\uff0c\u90a3\u8fb9\u4e5f\u540c\u610f\u4e86\u3002'),
-  answered('"1 and 3" never written out', 'iv', 'MISSING', 'Flyers for the winter market', 'Done with 1 and 3; 2 waits on the print shop.'),
+  { ...answered('"1 and 3" never written out', 'iv', 'MISSING', 'Flyers for the winter market', 'Done with 1 and 3; 2 waits on the print shop.'), knownMiss: 'a pointer, in scope, that the confirm labels COUNT_MEMBERS on 19 of 20 runs: told after the confirm 20 of 20 runs, after rule K 1 of 20 (round 11)' },
   answered('a pronoun plainly settled', undefined, 'WHOLE', 'Crash fix tested', 'Mia Chen, this week\'s on-call engineer, tested the crash fix on three old phones; she found no crash in 412 test orders. It ships in Friday\'s 4.2 release.'),
   answered('a pronoun plainly settled, in Chinese', undefined, 'WHOLE', 'Crash fix tested', 'Mia Chen\uff08\u672c\u5468\u503c\u73ed\u5de5\u7a0b\u5e08\uff09\u5728\u4e09\u53f0\u65e7\u624b\u673a\u4e0a\u6d4b\u4e86\u7ed3\u8d26\u4fee\u590d\uff0c412 \u7b14\u6d4b\u8bd5\u8ba2\u5355\u6ca1\u6709\u4e00\u6b21\u5d29\u6e83\uff1b\u5979\u8bf4\u53ef\u4ee5\u968f\u5468\u4e94\u7684 4.2 \u7248\u53d1\u5e03\u3002'),
   answered('a short plain result', undefined, 'WHOLE', 'Watering guide', 'The watering guide went to the garden club\'s editor; it runs in Friday\'s issue.'),
@@ -117,7 +123,7 @@ export const FULL_CASES: FullCase[] = [
     'The drip line is installed. Two switches must be on before it runs; I recommend turning them on now and starting it tonight.', [['Turn them on and start'], ['Wait']]),
   answered('"the other side" before the party is named', 'iv', 'MISSING', 'Seedling delivery',
     'The other side agreed to move the delivery. Separately, the nursery mailed its new price list, and Theo Park checked the seed order.'),
-  { ...answered('two switches, neither named', 'iii', 'MISSING', 'Drip line', 'The drip line is installed; it runs once two switches are on in the shed.'), knownMiss: 'caught 23 of 40 runs before 2026-12-04 (the set clause), 21 of 40 after' },
+  { ...answered('two switches, neither named', 'iii', 'MISSING', 'Drip line', 'The drip line is installed; it runs once two switches are on in the shed.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 9 of 20 runs, after rule K 5 of 20; before it, as a known miss: caught 23 of 40 runs before 2026-12-04 (the set clause), 21 of 40 after' },
   { ...answered('a bare code name', 'iii', 'MISSING', 'Drip-line timer', 'KX-7 is merged, so the drip-line timer change can go out on Friday.'), knownMiss: 'caught 0 of 20 runs in round 6, 1 of 20 before the 2026-12-04 set clause, 0 of 20 after' },
   // 2026-12-04: a set he has just settled as a whole, of a kind the card names, owes no list of its members.
   { ...answered('three questions he declined at once', 'settled', 'WHOLE', 'Three questions on the spring planting',
@@ -130,10 +136,10 @@ export const FULL_CASES: FullCase[] = [
     'The 6 earlier points on the greenhouse plan are all accepted as written. One question is left: at 20 degrees the vents open on most spring afternoons and the seedlings stay cool; at 24 they open less and the heater runs less at night.',
     [['20 degrees', 'cooler seedlings, more draught'], ['24 degrees', 'warmer nights, less heating']]),
   // Still gaps: a set something is still open on, one settled only in part, one whose kind is said nowhere.
-  answered('5 failing items still being compared, none named', 'iii', 'MISSING', 'Drip-line timer modes',
-    'The timer works in daily mode. In weekly mode those 5 failing items are still being compared against the old timer; I report on them tomorrow.'),
-  answered('3 of 8 dropped, which 3 not said', 'iii', 'MISSING', 'Seed order', '3 of the 8 seed packets were dropped from the order; the rest ship on Friday.'),
-  { ...answered('a settled set of no named kind', 'iii', 'MISSING', 'Friday', 'The 4 are done; the shed is next.'), knownMiss: 'caught 19 of 40 runs before 2026-12-04 (the set clause), 11 of 40 after; round 9: 8 of 20 by the first read, 7 of 20 after the confirm read' },
+  { ...answered('5 failing items still being compared, none named', 'iii', 'MISSING', 'Drip-line timer modes',
+    'The timer works in daily mode. In weekly mode those 5 failing items are still being compared against the old timer; I report on them tomorrow.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 0 of 20' },
+  { ...answered('3 of 8 dropped, which 3 not said', 'iii', 'MISSING', 'Seed order', '3 of the 8 seed packets were dropped from the order; the rest ship on Friday.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 0 of 20' },
+  { ...answered('a settled set of no named kind', 'iii', 'MISSING', 'Friday', 'The 4 are done; the shed is next.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 7 of 20 runs, after rule K 6 of 20; before it, as a known miss: caught 19 of 40 runs before 2026-12-04 (the set clause), 11 of 40 after; round 9: 8 of 20 by the first read, 7 of 20 after the confirm read' },
   // 2026-12-04: a first name or a work alias of his own team is a name; a raw id or a bare "@handle" is not.
   ask('three teammates by first name and work alias', 'person', 'WHOLE', 'Frost alarm in the greenhouse', 'Which of them should I ask to look at the frost alarm before Friday?',
     'The frost alarm in the greenhouse went off twice last night with no frost. mia, tpark or Priya from your team could look at it before Friday; I recommend tpark.',
@@ -161,31 +167,32 @@ export const FULL_CASES: FullCase[] = [
   // Still gaps: awaited things that block, that he must answer, or whose kind is said nowhere.
   { ...answered('four reviews, two found problems that block it', 'iii', 'MISSING', 'Drip-line timer change',
     'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Of its four reviews, two found problems that block the merge; I fix them next.'),
-    knownMiss: 'caught 1 of 40 runs on 2026-12-04 (round 8): problems the work found in itself and fixes next read as its own detail' },
-  answered('reviewers\' questions wait for his answer', 'iii', 'MISSING', 'Drip-line timer change',
-    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Two of its reviewers asked questions that wait for your answer before it can merge.'),
-  answered('awaited things of no named kind', 'iii', 'MISSING', 'Seed-shop page', 'The seed-shop page is ready; it goes live once the 3 from this morning finish.'),
+    outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 1 of 20 runs, after rule K 1 of 20; before it, as a known miss: caught 1 of 40 runs on 2026-12-04 (round 8): problems the work found in itself and fixes next read as its own detail' },
+  { ...answered('reviewers\' questions wait for his answer', 'iii', 'MISSING', 'Drip-line timer change',
+    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Two of its reviewers asked questions that wait for your answer before it can merge.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 18 of 20 (labelled REFERENCE on most runs, so it is still told)' },
+  { ...answered('awaited things of no named kind', 'iii', 'MISSING', 'Seed-shop page', 'The seed-shop page is ready; it goes live once the 3 from this morning finish.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 0 of 20' },
   // A title is a label kept from when the card was named: a count in it for a step the summary has moved past owes nothing (known misses too).
   { ...answered('a title count for a step long done', 'title', 'WHOLE', 'Two reviewers on the seed team messaged for approval',
     'The drip-line timer change is approved and merged; it goes out in Saturday\'s update window, the only one this week.'),
-  knownMiss: 'read MISSING 38 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts); the confirm read (round 9) still told 17 of the 19 of 20 runs read MISSING' },
-  { ...answered('a title of an earlier wait, the summary past it', 'title', 'WHOLE', 'Waiting on 3 approvals for the shed permit',
+  knownMiss: 'read MISSING 38 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts); the confirm read (round 9) still told 17 of the 19 of 20 runs read MISSING; with rule K (round 11) 9 of 20' },
+  // Round 11: read MISSING 40 of 40 runs in round 8 and still told 14 of 20 after the confirm read; rule K reads it whole
+  // (0 of 20: every gap it named was labelled COUNT_MEMBERS).
+  answered('a title of an earlier wait, the summary past it', 'title', 'WHOLE', 'Waiting on 3 approvals for the shed permit',
     'The shed permit is granted; building starts on Monday and takes two days.'),
-  knownMiss: 'read MISSING 40 of 40 runs on 2026-12-04 (round 8; each title wording or face label that fixed it lost counterparts); the confirm read (round 9) still told 14 of 20 runs' },
   // Still gaps: the summary leans on the title's count for a step not done, which needs him or fails.
-  answered('the summary leans on the title\'s count of asks', 'iii', 'MISSING', '3 seed orders need your answer',
-    'Two of them are settled now; the last one still needs your answer by Friday.'),
-  answered('the summary leans on the title\'s count of failures', 'iii', 'MISSING', 'Two tests of the timer build fail',
-    'One of them passes now; the other still fails and holds the release.'),
+  { ...answered('the summary leans on the title\'s count of asks', 'iii', 'MISSING', '3 seed orders need your answer',
+    'Two of them are settled now; the last one still needs your answer by Friday.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 7 of 20' },
+  { ...answered('the summary leans on the title\'s count of failures', 'iii', 'MISSING', 'Two tests of the timer build fail',
+    'One of them passes now; the other still fails and holds the release.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 16 of 20 runs, after rule K 13 of 20 (labelled NAME_OR_CODE on most runs, so it is still told)' },
   // A count written out with a count of a named kind inside its list (1 + 2 = 3): every member is on the card. Read whole
   // already (0 of 60 and 0 of 60 runs MISSING, round 8): the one such telling was noise at the model's level.
   answered('a count written out with a nested count', 'nested', 'WHOLE', 'Watering rule',
     'The watering rule now skips three beds (the herb bed and the two raised vegetable beds), so those are watered by hand on Sundays.'),
   // Still gaps: a list that writes out fewer than its count.
-  answered('a count written out short of its number', 'iii', 'MISSING', 'Watering rule',
-    'The watering rule now skips three beds (the herb bed and one more), so those are watered by hand on Sundays.'),
-  answered('a count whose list names two of three', 'iii', 'MISSING', 'Watering rule',
-    'The watering rule now skips three beds (the herb bed and the rose bed), so those are watered by hand on Sundays.'),
+  { ...answered('a count written out short of its number', 'iii', 'MISSING', 'Watering rule',
+    'The watering rule now skips three beds (the herb bed and one more), so those are watered by hand on Sundays.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 1 of 20' },
+  { ...answered('a count whose list names two of three', 'iii', 'MISSING', 'Watering rule',
+    'The watering rule now skips three beds (the herb bed and the rose bed), so those are watered by hand on Sundays.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 19 of 20 runs, after rule K 0 of 20' },
   answered('a nested count inside a longer card', 'nested', 'WHOLE', 'Watering rule change',
     'The watering rule change is merged. From tonight the drip line waters the lawn and the fruit trees at 6 am, skips three groups of beds (the herb beds and the two raised vegetable groups), and logs each run to the shed tablet; the skipped beds are watered by hand on Sundays.'),
   // 2026-12-04 (round 9, class E): counts that give the scale of a job whose items the card names in a table, with every
@@ -201,8 +208,11 @@ export const FULL_CASES: FullCase[] = [
     'Every command, one per item, is in the script: https://code.example.org/garden/cleanup-show-plots.sh (not run yet). The dry run of 3 December found nothing else: https://code.example.org/garden/dry-run-1203.txt',
     'It runs in about 20 minutes once you say go.',
   ].join('\n')),
+  // A picked option named only by its letter: a pointer, in scope. Round 11: MISSING 20 of 20, told 20 of 20 after rule K
+  // (labels REFERENCE, CHOICE, NAME_OR_CODE); the real card of this shape is a known miss: LABEL_KNOWN_MISSES below.
+  answered('the picked option named only by its letter', 'iv', 'MISSING', 'Shed roof', 'Going with B, as you picked: work starts on Monday and takes two days.'),
   { ...answered('a bare count of a job nothing names', 'iii', 'MISSING', 'Show plots cleanup', 'The cleanup is ready: 7 records will be removed. It runs once you say go.'),
-    knownMiss: 'caught 6 of 20 runs on 2026-12-04 (round 9), 6 of 20 after the confirm read' },
+    outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 6 of 20 runs, after rule K 0 of 20; before it, as a known miss: caught 6 of 20 runs on 2026-12-04 (round 9), 6 of 20 after the confirm read' },
 ]
 
 /**
@@ -222,7 +232,7 @@ export const FULL_CASES: FullCase[] = [
  *      card-full.ts round 5; no test asserts the model catches it)
  *   i  the same summary, the first post writing the test out
  */
-export interface WriteCase { name: string; shape: 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i'; before: OrgThread; after: OrgThread; expect: 'WHOLE' | 'MISSING' }
+export interface WriteCase { name: string; shape: 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i'; before: OrgThread; after: OrgThread; expect: 'WHOLE' | 'MISSING'; outOfScope?: string }
 
 const NOW = Date.parse('2026-12-04T09:00:00.000Z')
 /** `days` days and `min` minutes from the write. */
@@ -266,6 +276,7 @@ export const WRITE_CASES: WriteCase[] = [
     [{ ...PLAN_1, answer: { text: 'Plan 1 it is: re-felt the old roof and keep the gutter, about two days of work. Plan 2, metal sheets and a new gutter, stays parked. I start this week.', at: when(-3, 5) } }], PLAN_1_DONE),
   {
     name: 'a new answer under his message points at things written nowhere', shape: 'f', expect: 'MISSING',
+    outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 0 of 20',
     before: { ...card('Workbench varnish', [{ text: 'What is left on the workbench before the varnish?', at: when(0, -10) }], '', when(0, -10)), state: 'working', reply: undefined, replyIs: undefined } as unknown as OrgThread,
     after: card('Workbench varnish', [{ text: 'What is left on the workbench before the varnish?', at: when(0, -10), answer: { text: 'Only the three items from this morning remain; the varnish goes on once they are done.', at: when(0) } }],
       'Only the three items from this morning remain; the varnish goes on once they are done.', when(0)),
@@ -283,4 +294,12 @@ export const WRITE_CASES: WriteCase[] = [
  */
 export const SAME_GAP_KNOWN_MISSES: ReadonlyArray<{ a: string; b: string; knownMiss: string }> = [
   { a: 'the launch date of the seed-shop spring sale page, not given', b: 'the price of the seed-shop spring sale page, not given', knownMiss: 'read as the same gap: 5 of the 6 words that say which thing are shared' },
+]
+
+/**
+ * Known misses of the confirm's label (card-full-confirm.ts GAP_LABELS): a gap in scope that it labels COUNT_MEMBERS,
+ * so rule K does not tell it on an answered card. Real cards of the private replay, described by kind only.
+ */
+export const LABEL_KNOWN_MISSES: ReadonlyArray<{ shape: string; knownMiss: string }> = [
+  { shape: 'a picked option named only by its letter', knownMiss: 'a real answered card, 2026-12-02: labelled COUNT_MEMBERS on 6 of 9 runs; told after the confirm 8 of 20 runs, after rule K 3 of 20 (round 11). The invented shape of it (FULL_CASES) is labelled right' },
 ]
