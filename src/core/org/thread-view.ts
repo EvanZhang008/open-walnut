@@ -21,9 +21,7 @@
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
 import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
-import { heldOpen, isInterim } from './thread-answer-facts.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
-import { readsNothing } from './reads-nothing.js';
 import { heldOpen, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
 import { readsNothing, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.

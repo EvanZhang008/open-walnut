@@ -18,12 +18,14 @@ import { ackAnswersOn, ackLeavesOwed, heldCardAck } from '../../../src/core/org/
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
+import { cardLines } from '../../../src/core/org/reply-card.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 3, 9, min)).toISOString()
 const NOW = Date.parse(at(20))
 const BY = 'task:lead-1' as const
 const inForce = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on) }
-afterEach(() => { inForce(false); resetReadMarks() })
+afterEach(() => { inForce(false); resetReadMarks(); resetHandedOn() })
 const cardsOf = (reply: string) => readCardTags(reply, { reply: true }).cards
 const fileParts = (f: ThreadsFile, reply: string, turn: { after?: string; upTo: string }) =>
   setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), () => true, turn, turn.upTo), { sid: 'S1', host: '__local__' })).file
@@ -169,6 +171,30 @@ describe('review round 1', () => {
     expect(groupOf(t)).toEqual({ group: 'read', why: 'unread_reply', stands: 'waiting' })
     const w = asked(SUBSTANCE, 'working')
     expect(groupOf({ ...thread(w.f, w.id), ackedAt: new Date(Date.UTC(2026, 11, 3, 9, 1, 30)).toISOString() })).toEqual({ group: 'read', why: 'unread_reply', stands: 'working' })
+  })
+
+  it('a hand-off row of 300 characters neither brings the card into his sight nor becomes its description', () => {
+    inForce(true)
+    let f = fileMessage(emptyThreads('lead-1'), { text: 'order the parts for the gate', via: 'chat', sid: 'S1', at: at(1) }).file
+    const id = f.threads[0].id
+    f = updateThread(f, id, { state: 'working', reply: 'Looking at the gate.' }, BY, at(1)).file
+    // The node handed his request on at 2, within the turn that ends at 3.
+    noteHandedOn(thread(f, id), ['task-gate-1'], at(2))
+    const HANDOFF = `${'I gave the gate parts to the gate task: it measures both gates, orders the hinges and the latch, and reports back here. '.repeat(3)}`.slice(0, 300)
+    expect(Array.from(HANDOFF).length).toBe(300)
+    const reply = `${HANDOFF}\n<walnut-card thread="${id}" state="working"/>`
+    const turn = { sid: 'S1', after: at(0), upTo: at(3) }
+    const line = cardLines(f, readCardTags(reply, { reply: true }).cards, { queued: new Set() }, undefined, undefined, turn).fields.threads![0]!
+    expect(line.progress).toBeUndefined()
+    const g = setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), () => true, turn, turn.upTo), { sid: 'S1', host: '__local__' }), { upTo: turn.upTo }).file
+    const t = thread(g, id)
+    expect(t.messages[0].answer).toMatchObject({ handedTo: ['task-gate-1'], interim: true })
+    expect(t.reply).toBe('Looking at the gate.')
+    expect(answerForHim(t.messages[0].answer)).toBe(false)
+    expect(hasUnreadReply(t, {}, NOW)).toBe(false)
+    expect(shownToHim(t, undefined, NOW)).toBe(false)
+    expect(threadsForHim([t], NOW)).toEqual([])
+    expect(heldCardAck(t)).toEqual([])
   })
 
   it('S2: a task\'s thread state (the Board chip) carries the word its card reads', () => {

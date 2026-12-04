@@ -84,8 +84,8 @@ export function bareHold(text: string | undefined): boolean {
   return Array.from((text ?? '').trim()).length < BARE_HOLD_MAX;
 }
 
-/** An answer as answerForHim reads it. `handedTo`: a row that only says it was handed on (written by the hand-off change). */
-interface AnswerWords { text?: string; part?: boolean; interim?: boolean; handedTo?: unknown }
+/** An answer as answerForHim reads it. `handedTo`: the row of a turn that handed his request on (ThreadAnswer.handedTo, thread-handed-on.ts). */
+interface AnswerWords { text?: string; part?: boolean; interim?: boolean; handedTo?: readonly string[] }
 
 /**
  * The answer has words for him to read (threads_reply_is_card): a reply's part (only the switch
