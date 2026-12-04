@@ -33,7 +33,7 @@ import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../../src/core/leader/
 import { witnessHoldMs } from '../../src/core/leader/permit/rules.js'
 import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version-check.js'
 import { ioAt } from './machine-io.js'
-import { clockReport } from './clocks.js'
+import { clockGap, clockReport } from './clocks.js'
 import { commitAfterServerGone, mintAfterOwnCommit } from './own-commit.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 import { orgNodesFaults } from './org-follow-faults.js'
@@ -245,7 +245,8 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   // world (rehearsal (a) only: its H runs under a service launcher), and each takeover fault (the takeover on: the
   // shared world keeps it off). In rehearsal (b) a takeover runs only when named: each fault then makes a world of its own there.
   const ownWorlds = async () => {
-    if (want('mac-shaped') && !opts.world) await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log)
+    // With another machine's B (rehearsal (b)) it runs only when named, and alone: it is a world of its own, and a run makes one there.
+    if (want('mac-shaped') && (!opts.world || only?.includes('mac-shaped'))) await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log)
     // The experiment turned off on the Mac-shaped leader after a switch to it (mac-stand-down.ts): its witnesses are
     // kept by host services with the leader's config copy, and w-k.
     if (want('mac-stand-down') && !opts.world) {
@@ -272,8 +273,12 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
       await rehearseRemoteStandDown(path.join(root, `sd-${i}`), c, way, { portA: opts.portA + 50 + 2 * i, portB: opts.portB + 50 + 2 * i, inProcessDaemon: setting, log, ...(opts.world ? { world: opts.world } : {}) }, times, notes)
     }
   }
-  // `--only` of worlds of their own (mac-shaped, door-host, the takeovers): those alone.
-  if (only?.length && only.every((n) => OWN_WORLDS.includes(n) || n in TAKEOVER_SCENARIOS || n in STAND_DOWN_SCENARIOS) && (!opts.world || !only.some((n) => OWN_WORLDS.includes(n)))) {
+  if (opts.world && only?.includes('mac-shaped') && only.length > 1) {
+    c.add('mac-shaped with another machine\'s B runs alone (--only mac-shaped): it is a world of its own and a real run makes one world', false, `--only ${only.join(',')}`)
+    return { checks: c, times, inProcessDaemon, notes }
+  }
+  // `--only` of worlds of their own (mac-shaped, door-host, the takeovers): those alone. With another machine's B, only mac-shaped is one.
+  if (only?.length && only.every((n) => OWN_WORLDS.includes(n) || n in TAKEOVER_SCENARIOS || n in STAND_DOWN_SCENARIOS) && (!opts.world || !only.some((n) => OWN_WORLDS.includes(n) && n !== 'mac-shaped'))) {
     await ownWorlds()
     return { checks: c, times, inProcessDaemon, notes }
   }
@@ -369,7 +374,7 @@ export async function bootWorld(c: Checks, w: RemoteWorld, o: { fillerGb?: numbe
   // setup-only link, closed now; from here on (b)'s A reaches w-b by its door, and once B has led over its daemon link to B's host replica (way c's own link is (a)'s). The Mac
   // shape: w-h's door answered init's reads only and closes now (nobody reaches a dev box's door from the Mac).
   const setupClosed = w.wayC && w.shape !== 'mac' ? true : await w.endSetupLink().catch(() => false)
-  if (!w.wayC && setupClosed) notes.push(`${w.kind === 'two-machines' ? '(b)' : 'this run'} has no way c link of its own: after the one-time setup of w-b (over a setup-only link to its machine, closed right after init), A reaches w-b by its door (w-b's host replica on ${w.label}) and, once B has led, also over its daemon link to B's host replica (the 'link' way); every cut of w-b severs both (world.witnessDown, cutAllWays), and each cut is checked to leave no way open`)
+  if (!w.wayC && w.shape !== 'mac' && setupClosed) notes.push(`${w.kind === 'two-machines' ? '(b)' : 'this run'} has no way c link of its own: after the one-time setup of w-b (over a setup-only link to its machine, closed right after init), A reaches w-b by its door (w-b's host replica on ${w.label}) and, once B has led, also over its daemon link to B's host replica (the 'link' way); every cut of w-b severs both (world.witnessDown, cutAllWays), and each cut is checked to leave no way open`)
   if (!c.add(`${boot}: init sets up w-a and w-k from nothing, A leads, init again adds ${third} ${w.shape === 'mac' ? 'over A\'s link to H\'s service (way c), and w-h\'s door closes for good' : w.wayC ? 'over A\'s link to B\'s service' : 'over a setup-only link to its machine, closed after it (no way c from here on)'}; all three hold A`, leads === true && init2.code === 0 && allThree && setupClosed,
     `init 1 exit ${init1.code}, A leads ${leads === true}, init 2 exit ${init2.code}, setup link closed ${setupClosed}: ${last(init2.out, 4)}${init2.code === 0 ? '' : ` (init 1: ${last(init1.out, 4)})`}`)) return null
   if (fillerGb) await writeFiller(w.a.home, fillerGb, log, o.filler)
@@ -1513,13 +1518,13 @@ export interface MacShapedVariant {
   then: (x: { c: Checks; w: RemoteWorld; times: Record<string, string>; log: (s: string) => void }, walnutId: string) => Promise<void>
 }
 
-async function rehearseMacShaped(root: string, c0: Checks, opts: { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting }, times: Record<string, string>, notes: string[], log: (s: string) => void, variant?: MacShapedVariant): Promise<void> {
+async function rehearseMacShaped(root: string, c0: Checks, opts: { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting; world?: MakeWorld }, times: Record<string, string>, notes: string[], log: (s: string) => void, variant?: MacShapedVariant): Promise<void> {
   // A variant's checks go to the same list, under its own prefix.
   const c: Checks = variant ? Object.assign(Object.create(c0) as Checks, { add: (n: string, ok: boolean, d?: string) => c0.add(n.replace(/^mac-shaped/, () => variant.prefix), ok, d) }) : c0
   const off = variant?.portOffset ?? 20
   let w: RemoteWorld
   try {
-    w = await makeRemoteWorld(path.join(root, variant?.dir ?? 'mac'), { portA: opts.portA + off, portB: opts.portB + off, log, inProcessDaemon: opts.inProcessDaemon, shape: 'mac', ...(variant?.world ?? {}) })
+    w = await (opts.world ?? makeRemoteWorld)(path.join(root, variant?.dir ?? 'mac'), { portA: opts.portA + off, portB: opts.portB + off, log, inProcessDaemon: opts.inProcessDaemon, shape: 'mac', ...(variant?.world ?? {}) })
   } catch (err) {
     c.add('mac-shaped: the world starts (B keeps no witness, H\'s service keeps w-h)', false, err instanceof Error ? err.message : String(err))
     return
@@ -1585,6 +1590,9 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   c.add('mac-shaped: the companion\'s relay answers for w-h with w-h\'s own door (H\'s service, a real follower of A on H\'s daemon, parked its streams at the companion over H\'s bridge)',
     parked?.status === 200, JSON.stringify(parked))
 
+  // B on another machine (rehearsal (b)): what B's processes listen on answers nobody, before anything switches.
+  await w.isolation?.probe('after the setup')
+
   // Settings > Remote Hosts on A: B's check refused, as the command's preflight below (its commit needs the relay).
   await writeAndBatch(x, 'mac-0')
   await hostsView(hostsViewKit(x, A, B), 'mac-shaped hosts-view (A leads)', 'refused')
@@ -1608,6 +1616,24 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
 
   // 3. The accept test: A's server stops, B commits by 2 of 3, nobody dials B.
   await editSwitch((ls) => { for (const e of ls.witnesses) if (e.id === 'w-h') e.relay = 'w-k' })
+  // 2b. Rehearsal (b), the red control on the real tunnel: the relay is on and relay_commit is on, but B's one way to the
+  // companion's door and bridge (its -R for the companion's TLS front) is cut: B reaches 0 of 3 and the preflight refuses.
+  // With no real tunnel (the fake transport) the companion's door proxy stands in, and the check names which it was.
+  if (w.isolation) {
+    await writeAndBatch(x, 'mac-2b')
+    before = (await switchState(A.home))?.id ?? null
+    const kind = await w.isolation.cut()
+    const r2b = await runSwitch(x, 'mac-shaped: B cut off from the companion (red control)', { notCaughtUp: 'return' }).finally(() => w.isolation!.restore())
+    c.add(`mac-shaped (red control, ${kind === 'tunnel' ? 'the real tunnel cancelled' : 'the companion\'s door proxy: this transport has no tunnel'}): relay on, relay_commit on, B's way to the companion's door cut: B reaches 0 of 3 and the preflight refuses`,
+      r2b.code === 1 && /machine-b reaches 0 of 3 witnesses without a leader link/.test(r2b.out), `exit ${r2b.code}: ${last(r2b.out, 2)}`)
+    await unchanged('the cut-off red control', before)
+    // Put back: the relay stands as it did before the cut (a cut of the companion's proxy, the stand-in, drops H's parked
+    // streams, which H's service parks again after its backoff; B's tunnel is no part of H's path, so there it is at once).
+    const backAt = Date.now()
+    const back = await waitFor('the companion\'s relay to answer for w-h again', async () => { const r = await relayAnswer(); return r && r.status === 200 ? r : null }, 420_000, 2_000).catch(() => null)
+    x.times['mac-shaped: the relay answered for w-h again, after the cut was put back'] = back ? `${((Date.now() - backAt) / 1000).toFixed(1)} s` : 'not within 420 s'
+    c.add('mac-shaped: with the cut put back the companion\'s relay answers for w-h again (the next switch starts from the world it had)', !!back, JSON.stringify(back))
+  }
   // The token cache B gets has no token for H (as A's did on 2026-11-29: two mints at once, one dropped the other's
   // token, the race a4ff87a94b fixed): B's first push to H mints, the companion answers "already exists", and the mint
   // deletes and re-creates H's device, which revokes the credential H dials with (and w-h's relay rides H's bridge).
@@ -1637,7 +1663,9 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   const done = r3.code === 0 && r3.state?.step === 'done' && t?.step === 'done'
   c.add('mac-shaped: the switch to the Mac-shaped B completes (relay_commit on, w-h relayed by w-k)', done, `exit ${r3.code}; source ${r3.state?.step}; target ${t?.step}; ${last(r3.out, 3)}`)
   // B's own commit (own-commit.ts: its may-act line of a record above the handover), against A's process end, one clock.
-  const afterGone = commitAfterServerGone({ machine: B.id, handover: t?.handover ?? NaN, mayAct: await mayAct(B.home), goneSeenAt: aStoppedAt || null, oneClock: w.kind === 'one-box' })
+  // A's server is on this computer; B's may be on another machine: its commit is ordered against the end by the measured clock gap and its bound.
+  const gap = await clockGap(A.home, B.home)
+  const afterGone = commitAfterServerGone({ machine: B.id, handover: t?.handover ?? NaN, mayAct: await mayAct(B.home), goneSeenAt: aStoppedAt || null, oneClock: gap.clocks === 1, clock: gap })
   c.add('mac-shaped: B\'s commit stood after A\'s server process had ended (B\'s own commit line, A\'s pid seen gone)', afterGone.ok,
     `A's server pid ${aPid ?? 'none'}; ${afterGone.why}`)
   const report = r3.state ? JSON.parse((await text(path.join(switchFolder(B.standbyDir), checkReportName(r3.state.id)))) ?? 'null') as CheckReport | null : null
@@ -1655,6 +1683,13 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   x.roles.other = A
   await checkCarried(c, w, B, A, x.carried, 'mac-shaped A -> B')
   await oneLeader(x, 'mac-shaped', B)
+  await w.isolation?.probe('B leads')
+  // B names no door (a Mac behind a NAT names none): the handover's host steps did not run, so A is no host of B's, and B has
+  // no way to w-a. Its lease stands on w-k and w-h through the relay alone (2 of 3, no spare), as the doc says of a Mac.
+  if (w.isolation) {
+    const hostService = await (async () => { try { return JSON.parse((await text(path.join(A.home, 'local', 'leader-switch', 'host-service.json'))) ?? 'null') } catch { return null } })()
+    c.add('mac-shaped (B names no door, as a Mac): the handover\'s host steps did not run: no host service of B\'s is recorded beside A\'s home, so A is no host of B\'s', hostService === null, JSON.stringify(hostService))
+  }
   // A variant goes on from B leading (mac-stand-down.ts), in place of the switch back.
   if (then) { await then(x, walnutId); return }
 
@@ -1666,7 +1701,9 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   offCfg.leader_switch.relay_commit = false
   await write(bCfgFile, YAML.stringify(offCfg))
   await writeAndBatch(x, 'mac-view')
-  await hostsView(hostsViewKit(x, B, A), 'mac-shaped hosts-view (the Mac-shaped B leads, relay_commit off)', 'one-way')
+  // With B on another machine it names no door, so the handover's host steps did not run and A is no host of B's: B reaches
+  // w-a over no leader link (it holds A's old record), and its page counts the two witnesses that hold B's own.
+  await hostsView(hostsViewKit(x, B, A), 'mac-shaped hosts-view (the Mac-shaped B leads, relay_commit off)', 'one-way', w.isolation ? 2 : 3)
   await write(bCfgFile, bCfg)
 
   // 4. Back to A: a dev box with its own witness (here, and the companion's door).
@@ -1674,6 +1711,7 @@ async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then
   const r4 = await runSwitch(x, 'mac-shaped: back to A')
   c.add('mac-shaped: back to A (its own witness and the companion\'s door)', r4.code === 0 && r4.target?.step === 'done', `exit ${r4.code}: ${last(r4.out, 3)}`)
   if (r4.code === 0) await oneLeader(x, 'mac-shaped back', A)
+  await w.isolation?.probe('the end')
 }
 
 /** H's daemon's bridge lines (its daemon-*.log files, JSON lines), oldest first. H's daemon runs on this computer. */

@@ -34,6 +34,7 @@ import { describeMachine, REPO } from './world.js'
 import { AgentIO, registerMachineRoot } from './machine-io.js'
 import { linkBound, noteClockAtStart } from './clocks.js'
 import { shq, type ShResult, type Transport } from './transport.js'
+import type { ProbeRecord, TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 
@@ -148,6 +149,10 @@ export interface RealWorld extends RemoteWorld {
   listeners: () => { samples: number; seen: number; open: string[] }
   /** Every tunnel the run asked for that did not open (a port taken there or here). */
   tunnelFailures: () => string[]
+  /** The tunnels the run asked for, as asked (isolation.ts judgeTunnels). */
+  tunnelLog: () => TunnelLog
+  /** The probes made on B's machine (world.isolation.probe), in order. */
+  probes: () => ProbeRecord[]
 }
 
 async function must(r: Promise<ShResult>, what: string): Promise<ShResult> {
@@ -413,11 +418,15 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
     const tunnelFailures: string[] = []
     const failedPorts = new Set<number>()
     const forwarded = new Set<number>()
+    // Every tunnel asked for, as asked (the Mac shape's proof that nothing but B's daemon is tunnelled to B), and the probes made on B's machine.
+    const tunnelLog: TunnelLog = { forward: [], reverse: [], daemonPorts: [] }
+    const probes: ProbeRecord[] = []
     // Each tunnel, as it is opened (the evidence names every port the run opened there).
     const tunnel = (line: string) => fs.appendFileSync(path.join(opts.evidence, 'tunnels.txt'), `${new Date().toISOString()} ${line}\n`)
     const forward = async (port: number) => {
       if (forwarded.has(port)) return
       forwarded.add(port)
+      if (!tunnelLog.forward.includes(port)) tunnelLog.forward.push(port)
       try {
         await t.forward(port)
       } catch (err) {
@@ -443,16 +452,32 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
       // Each machine's own walnut program (its daemon's bin, machine-ops.ts writeBin): the paths differ between the two.
       walnut: ['walnut-rehearsal'],
       forward, reverse: async (p) => {
+        if (!tunnelLog.reverse.includes(p)) tunnelLog.reverse.push(p)
         try { await t.reverse(p) } catch (err) { const why = `reverse ${p}: ${err instanceof Error ? err.message : String(err)}`; tunnelFailures.push(why); tunnel(`FAILED ${why}`); throw err }
         tunnel(`reverse ${p}: ${t.label}'s 127.0.0.1:${p} (a listener there) to this computer's 127.0.0.1:${p}`)
+      },
+      // A tunnel only a real transport has: the fake one's machines share one loopback, so there is nothing to cancel.
+      ...(t.sharedLoopback ? {} : { unreverse: async (p: number) => { await t.unreverse(p); tunnel(`closed reverse ${p}`) } }),
+      isolation: {
+        tunnels: () => ({ forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts] }),
+        probe: async (label, o) => {
+          const ls = await io.op('listenersUnder', R)
+          const listening = [...new Set(ls.map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))).filter((n) => Number.isInteger(n) && n > 0))]
+          // On one loopback (the fake transport) the doors that must be silent on B's are A's own: nothing to ask.
+          const result = await io.op('probeIsolation', { listening, loopbackPorts: t.sharedLoopback ? [] : o.forbidden, timeoutMs: 3_000 })
+          probes.push({ label, at: new Date().toISOString(), result })
+          fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: ${result.tried} connect(s) through ${result.addresses.join(', ') || 'no non-loopback address'} to ${listening.length} listening port(s)${t.sharedLoopback ? '' : ` and ${o.forbidden.length} port(s) that must be silent on the loopback`}; opened: ${result.opened.join(' ') || 'none'}\n`)
+          return result
+        },
       },
       unforward: async (p) => { if (!forwarded.delete(p)) return; await t.unforward(p); tunnel(`closed forward ${p}`) },
       daemonPort: (d: MachineDaemon) => {
         followed.set(d.dir, d.port)
+        if (!tunnelLog.daemonPorts.includes(d.port)) tunnelLog.daemonPorts.push(d.port)
         if (!follower) {
           follower = setInterval(() => {
             for (const [dir, cur] of followed) {
-              void io.op('daemonPort', dir).then(async (p) => { if (p && p !== cur) { await forward(p); followed.set(dir, p) } }).catch(() => {})
+              void io.op('daemonPort', dir).then(async (p) => { if (p && p !== cur) { if (!tunnelLog.daemonPorts.includes(p)) tunnelLog.daemonPorts.push(p); await forward(p); followed.set(dir, p) } }).catch(() => {})
             }
           }, 1_000)
         }
@@ -462,7 +487,7 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
       stop: stopThere,
     }
     const w = await buildRemoteWorld(root, opts, place)
-    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? judgeWritten(written, updateResult).unknown : ['(written-since did not run)']), updateBegan: () => (written ? judgeWritten(written, updateResult).updateBegan : []), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures] })
+    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? judgeWritten(written, updateResult).unknown : ['(written-since did not run)']), updateBegan: () => (written ? judgeWritten(written, updateResult).updateBegan : []), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures], tunnelLog: () => ({ forward: [...tunnelLog.forward], reverse: [...tunnelLog.reverse], daemonPorts: [...tunnelLog.daemonPorts] }), probes: () => [...probes] })
   } catch (err) {
     await stopThere()
     throw err

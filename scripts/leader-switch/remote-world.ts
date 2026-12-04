@@ -18,7 +18,8 @@
  *   w-k      the companion: the repo's companion test cluster (a WALNUT_CLOUD_MODE replica with
  *            `witness-door` on), behind TLS on loopback. A and B are paired with it (bridge-local)
  *
- * The Mac shape (WorldOptions.shape 'mac', rehearsal (a) only): the lead's layout seen from a switch back to the Mac.
+ * The Mac shape (WorldOptions.shape 'mac'): the lead's layout seen from a switch back to the Mac. On one computer
+ * (rehearsal (a)) or with B on another (rehearsal (b), `--only mac-shaped`, below).
  * B is the Mac: it keeps NO witness and nobody dials it but A's server (the copy link, which ends at A's stop); its
  * only ways out are its own links (to A's and H's daemons, used once it leads) and the companion. H is the other dev
  * box: its one Walnut service (a real host replica of A's Walnut on H's daemon, host-services.ts) keeps
@@ -73,6 +74,7 @@ import { freePort } from '../lib/free-port.mjs'
 import type { SideCall } from './machine-ops.js'
 import type { ServeResult } from './launcher-ops.js'
 import type { FolderProcess } from '../../src/lib/home-processes.js'
+import type { MacRemotePlan, ProbeResult, TunnelLog } from './isolation.js'
 
 /** A machine's daemon: its dir and bin there, its handle in the ops that keep it, its first door port. */
 export interface MachineDaemon { dir: string; bin: string; handle: string; pid: number; port: number }
@@ -188,6 +190,28 @@ export interface RemoteWorld {
   /** Start the witness machines' services once the Walnut id is known (after A's first boot): B's host replica (shape 'dev'); in shape 'mac' A's server keeps H's (host-services.ts). */
   startWitnessServices(walnutId: string): Promise<void>
   /**
+   * Shape 'mac' with B on another machine only (else null): what makes B undialable, to be proven (isolation.ts), and the
+   * red control of its one way to the companion. B's server port is tunnelled to nobody: `api` and `byHand` reach it
+   * through the agent.
+   */
+  isolation: null | {
+    /** What the plan allows and forbids (isolation.ts judgeTunnels). */
+    plan: MacRemotePlan
+    /** B's server port: nothing on this computer may listen on it, as nothing is tunnelled to it. */
+    bServerPort: number
+    /** Every tunnel the run asked for so far. */
+    tunnels(): TunnelLog
+    /** The probe on B's machine, recorded under `label` (isolation.ts probeIsolation). */
+    probe(label: string): Promise<ProbeResult>
+    /**
+     * B's way to the companion's door and bridge cut: B's `-R` for the companion's TLS front cancelled ('tunnel'), or,
+     * where the transport has no tunnel (the fake one: both machines are one loopback), the companion's door proxy
+     * put out of reach for every machine ('proxy'). `restore` puts it back.
+     */
+    cut(): Promise<'tunnel' | 'proxy'>
+    restore(): Promise<void>
+  }
+  /**
    * Rehearsal (b): A's link to w-b's machine for the one-time setup only (a host replica's witness has no setup
    * route on its door: in a real deployment its setup comes over the leader's daemon link to that service). Closed
    * here, after `witnesses init`: from then on A reaches w-b by its door, and once B has led over its daemon link to B's host replica. Shape 'mac': w-h's door, which
@@ -232,6 +256,10 @@ export interface BPlacement {
   /** A forward closed again (the setup-only link once w-b is set up). */
   unforward(port: number): Promise<void>
   reverse(port: number): Promise<void>
+  /** A reverse closed again (the real tunnel red control); absent where the transport has no tunnel. */
+  unreverse?(port: number): Promise<void>
+  /** Rehearsal (b): the tunnels asked for so far and the probe on B's machine (isolation.ts); absent on one computer. */
+  isolation?: { tunnels(): TunnelLog; probe(label: string, o: { forbidden: number[] }): Promise<ProbeResult> }
   /** The port B's daemon publishes now (daemon.port), as a link to it dials at each connect. */
   daemonPort(d: MachineDaemon): () => number
   /** What the placement measured (printed as TIME lines). */
@@ -285,7 +313,7 @@ const receiveBesideMachineId = (walnut: string[]): string[] => ['sh', '-c', 'WAL
 
 export interface WorldOptions {
   portA: number; portB: number; log?: (s: string) => void; inProcessDaemon?: InProcessDaemonSetting
-  /** 'mac': B keeps no witness and nobody dials it (the top of this file); rehearsal (a) only. Default 'dev'. */
+  /** 'mac': B keeps no witness and nobody dials it (the top of this file); on another machine too (rehearsal (b), `--only mac-shaped`). Default 'dev'. */
   shape?: WorldShape
   /** Rehearsal diagnostics: log every git on a machine's home here (git-watch.ts; the machines on this computer only). */
   gitWatch?: string
@@ -338,7 +366,8 @@ export async function makeRemoteWorld(root: string, opts: WorldOptions): Promise
 export async function buildRemoteWorld(root: string, opts: WorldOptions, place: BPlacement): Promise<RemoteWorld> {
   const inProcessDaemon = opts.inProcessDaemon ?? 'default'
   const mac = opts.shape === 'mac'
-  if (mac && place.kind !== 'one-box') throw new Error('the Mac shape is rehearsal (a)\'s only')
+  // The Mac shape with B on another machine: B keeps no witness, no host replica and no door, and nothing is tunnelled to its server.
+  const remoteMac = mac && place.kind !== 'one-box'
   const doorWorld = opts.doorHost === true
   if (doorWorld && (mac || place.kind !== 'one-box')) throw new Error('the door world is rehearsal (a)\'s only, in the dev shape')
   const fromNothing = opts.fromNothing === true
@@ -411,7 +440,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     // Without way c, a setup-only link to w-b's machine (endSetupLink), the witness's record root on B.
     let setupB: { handle: string; port: number } | null = null
     let setupTarget = 0
-    if (!place.wayC) {
+    if (!place.wayC && !mac) {
       setupB = await place.io.op('startSetupWitness', { host: 'machine-b', root: path.join(b.dir, 'leader-witness') }) as { handle: string; port: number }
       const h = setupB.handle
       undo.push(async () => { await place.io.op('stopKept', h).catch(() => {}) })
@@ -436,8 +465,23 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     // What B dials on this computer, at the same port on B: its links to A's and H's daemons, every door (B is a
     // client of all three witnesses), the companion's git, and A's door for hosts. What this computer dials on B:
     // B's door for hosts (and its API), its daemon (above, followed as it moves) and its host service (startServiceB).
-    for (const p of [links.bToA.port, links.bToH.port, links.doorK.port, fronts.a.port, fronts.b.port, fronts.k.port, a.port]) await place.reverse(p)
-    await place.forward(b.port)
+    // The Mac with B on another machine dials out to what a Mac reaches and nothing else (isolation.ts): the companion's
+    // door and bridge, its git, the daemons of A and H (once it leads), and A's door for hosts (the switch back to A names it).
+    // Never a witness door of a dev box (w-a's, w-h's: the Mac reaches none), and no tunnel to B's server (its API goes through the agent).
+    const macPlan: MacRemotePlan | null = !remoteMac ? null : {
+      reverse: [
+        { port: fronts.k.port, what: 'the companion\'s TLS front (w-k\'s door, the bridge)' }, { port: links.doorK.port, what: 'the companion\'s plain door (its git)' },
+        { port: links.bToA.port, what: 'the link to A\'s daemon' }, { port: links.bToH.port, what: 'the link to H\'s daemon' }, { port: a.port, what: 'A\'s door for hosts' },
+      ],
+      forbidden: [
+        { port: fronts.a.port, what: 'w-a\'s TLS front' }, { port: links.doorA.port, what: 'w-a\'s door' },
+        { port: fronts.h!.port, what: 'w-h\'s TLS front' }, { port: links.doorH!.port, what: 'w-h\'s door' },
+        { port: fronts.b.port, what: 'w-b\'s TLS front' }, { port: links.doorB.port, what: 'w-b\'s door' },
+        { port: b.port, what: 'B\'s server' },
+      ],
+    }
+    for (const p of macPlan ? macPlan.reverse.map((r) => r.port) : [links.bToA.port, links.bToH.port, links.doorK.port, fronts.a.port, fronts.b.port, fronts.k.port, a.port]) await place.reverse(p)
+    if (!remoteMac) await place.forward(b.port)
     const door = (f: TlsFront) => `https://127.0.0.1:${f.port}${WITNESS_DOOR_PATH}`
     const keyOf = (m: Machine): 'a' | 'b' | 'h' => (m === a ? 'a' : m === b ? 'b' : 'h')
     // A route's probe (the host server manager's free ports) runs where the server runs, with a stand-in HOME there.
@@ -479,9 +523,11 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     }
     const witnessLinks = { ...(links.aToBService ? { [b.id]: links.aToBService.port } : {}), ...(links.aToHService ? { [h.id]: links.aToHService.port } : {}) }
     a.env = machineEnv(a, 'a', { [b.id]: routeFromA(b, links.copy), [h.id]: routeFromA(h, links.aToH), ...(links.aToA ? { [a.id]: routeFromA(a, links.aToA) } : {}) }, { ...(Object.keys(witnessLinks).length ? { WALNUT_REHEARSAL_WITNESS_LINKS: JSON.stringify(witnessLinks) } : {}), ...hostServices, ...doorA })
-    b.env = machineEnv(b, 'b', { [a.id]: routeFromB(a, links.bToA), [h.id]: routeFromB(h, links.bToH) }, { ...hostServices, ...(followerApp ? { WALNUT_HOST_SERVER_APP_DIR: followerApp } : {}) })
+    // B on another machine gets no host-services seam: it names H's folder and a program of this computer, which B's daemon could not run, and a Mac keeps no host's service.
+    b.env = machineEnv(b, 'b', { [a.id]: routeFromB(a, links.bToA), [h.id]: routeFromB(h, links.bToH) }, { ...(remoteMac ? {} : hostServices), ...(followerApp ? { WALNUT_HOST_SERVER_APP_DIR: followerApp } : {}) })
     // Its door for hosts (the leader's /host-door, ws:// to loopback): the handover's host steps run only when the new leader names one.
-    const m = (x: Machine) => ({ id: x.id, home: x.home, standby_dir: x.standbyDir, port: x.port, start_command: x.start, env: x.env, host_key: x.id, doors: [`ws://127.0.0.1:${x.port}/host-door`] })
+    // A Mac behind a NAT names no door for hosts to dial (the handover's host steps run only when the new leader names one): B on another machine names none.
+    const m = (x: Machine) => ({ id: x.id, home: x.home, standby_dir: x.standbyDir, port: x.port, start_command: x.start, env: x.env, host_key: x.id, ...(remoteMac && x === b ? {} : { doors: [`ws://127.0.0.1:${x.port}/host-door`] }) })
     // Where a session on a leader's own daemon works (it becomes a session of the old machine as a host after a switch).
     fs.mkdirSync(path.join(a.dir, 'work'), { recursive: true })
     await place.io.op('mkdir', path.join(b.dir, 'work'))
@@ -538,6 +584,11 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       }
     }
     const api: RemoteWorld['api'] = async (x, method, urlPath, body, opId, extra) => {
+      // B's server is tunnelled to nobody (remoteMac): its API is reached from B's own loopback, through the agent.
+      if (remoteMac && x === b) {
+        const r = await place.io.op('http', { port: x.port, method, path: urlPath, headers: { 'content-type': 'application/json', ...(opId ? { 'x-walnut-op-id': opId } : {}), ...extra }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), timeoutMs: 20_000 })
+        return { status: r.status, json: (() => { try { return JSON.parse(r.body) } catch { return null } })(), headers: new Headers(r.headers) }
+      }
       const res = await fetch(`http://127.0.0.1:${x.port}${urlPath}`, {
         method,
         headers: { 'content-type': 'application/json', ...(opId ? { 'x-walnut-op-id': opId } : {}), ...extra },
@@ -600,7 +651,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         const stop = async () => { await io.op('stopPid', r.pid, 30_000).catch(() => {}) }
         const deadline = Date.now() + timeoutMs
         while (Date.now() < deadline && await io.op('alive', r.pid)) {
-          const ok = await fetch(`http://127.0.0.1:${x.port}/api/leader/status`, { signal: AbortSignal.timeout(5_000) }).catch(() => null)
+          const ok = await (remoteMac && x === b ? io.op('http', { port: x.port, method: 'GET', path: '/api/leader/status', timeoutMs: 5_000 }) : fetch(`http://127.0.0.1:${x.port}/api/leader/status`, { signal: AbortSignal.timeout(5_000) })).catch(() => null)
           if (ok) return { ok: true, pid: r.pid, log: r.log, logText, stop }
           await new Promise((res) => setTimeout(res, 250))
         }
@@ -631,6 +682,28 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         for (const p of ways) p?.setMode(mode)
         await setRouteCut([a.id, b.id, h.id], down)
       },
+      isolation: macPlan && place.isolation ? (() => {
+        const iso = place.isolation!
+        let cutKind: 'tunnel' | 'proxy' | null = null
+        return {
+          plan: macPlan, bServerPort: b.port,
+          tunnels: () => iso.tunnels(),
+          // B's own server listens on B's loopback: only the doors a Mac cannot reach must be silent there.
+          probe: (label: string) => iso.probe(label, { forbidden: macPlan.forbidden.filter((f) => f.port !== b.port).map((f) => f.port) }),
+          async cut() {
+            // B's way to the companion's door and bridge (one port, the companion's TLS front): its -R, or, with no tunnel, the companion's proxy.
+            cutKind = place.unreverse ? 'tunnel' : 'proxy'
+            if (place.unreverse) await place.unreverse(fronts.k.port)
+            else await world.witnessDown('w-k', true)
+            return cutKind
+          },
+          async restore() {
+            if (cutKind === 'tunnel') await place.reverse(fronts.k.port)
+            else if (cutKind === 'proxy') await world.witnessDown('w-k', false)
+            cutKind = null
+          },
+        }
+      })() : null,
       async startWitnessServices(walnutId) {
         world.walnutId = walnutId
         if (mac) {

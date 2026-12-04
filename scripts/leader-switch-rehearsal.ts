@@ -30,7 +30,8 @@
  * `in_process_daemon`); `--in-process-daemon off` pins the daemon program of its own (the legacy shape).
  * The header and every TIME line name the setting. After its scenarios (a) runs `mac-shaped` in a world of its own
  * (B keeps no witness and nobody dials it: it commits through the companion's witness relay with A's server stopped);
- * `--only mac-shaped` runs that alone. Then the automatic takeover, each fault in a world of its own with the takeover on
+ * `--only mac-shaped` runs that alone (with `--real` or `--real-fake` too, and then only that alone: B on another machine, as a real Mac is, with nothing
+ * tunnelled to its server and the proofs of leader-switch/isolation.ts). Then the automatic takeover, each fault in a world of its own with the takeover on
  * (leader-switch/remote-takeover.ts: `takeover-kill`, `takeover-cut`, `takeover-sleep`; `--only takeover` runs the three
  * alone; with `--real` only when `--only` names them). `--git-watch <log>` (diagnostics) puts a git shim first on every
  * machine's PATH and logs each git on a machine's home there, and who wrote a home's empty tree object (leader-switch/git-watch.ts).
@@ -112,7 +113,7 @@ if (has('--remote')) {
   const r = await rehearseRemote(path.join(work, 'remote'), print, { portA: port + 2, portB: port + 3, fillerGb: gb, filler, log, inProcessDaemon: ipd, ...(has('--slow-copy-back') ? { slowCopyBack: true } : {}), ...(args.includes('--git-watch') ? { gitWatch: path.resolve(String(args[args.indexOf('--git-watch') + 1])) } : {}), ...(onlyAt >= 0 ? { only: String(args[onlyAt + 1]).split(',') } : {}), ...(real ? { world: real.make, onWorld: real.onWorld } : {}) })
   for (const n of r.notes) console.log(`NOTE  ${n}`)
   for (const [k, v] of Object.entries(r.times)) console.log(`TIME  ${k}: ${v} (under ${r.inProcessDaemon})`)
-  real?.after()
+  await real?.after()
   finish()
 }
 
@@ -121,7 +122,7 @@ if (has('--remote')) {
  * of the other machine itself once it ended: its cleanup there, and its production processes before and after.
  * A changed production process there, SIGINT or SIGTERM: the world is stopped (cleanup there first) and the run ends.
  */
-async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehearsal.js').MakeWorld; onWorld: (w: import('./leader-switch/remote-world.js').RemoteWorld) => void; after: () => void } | null> {
+async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehearsal.js').MakeWorld; onWorld: (w: import('./leader-switch/remote-world.js').RemoteWorld) => void; after: () => void | Promise<void> } | null> {
   const flag = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
   const host = flag('--real')
   const fakeDir = flag('--real-fake')
@@ -238,7 +239,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       }
     },
     onWorld: () => {},
-    after: () => {
+    after: async () => {
       if (!world) return
       const out = world.cleanupOut()
       print({ name: `real: the cleanup on ${transport.label} ended every process of the run there by pid${has('--keep-real-root') ? '' : ' and removed its root'}`, ok: /\[exit 0\]\s*$/.test(out), detail: out.trim().split('\n').filter((l) => /^(TERM|KILL|LEFT|cleanup:)/.test(l)).slice(-6).join(' | ') })
@@ -248,7 +249,9 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       }
       const l = world.listeners()
       // At least B's daemon and its host replica (w-b's door) were seen listening: a sampler that saw nothing proves nothing.
-      print({ name: `real: every port the run's processes on ${transport.label} listened on was on its loopback (at least B's daemon and w-b's door seen)`, ok: l.samples > 0 && l.seen >= 2 && l.open.length === 0, detail: `${l.samples} sample(s), ${l.seen} port(s)${l.open.length ? `; not on loopback: ${l.open.slice(0, 4).join('; ')}` : ''}` })
+      // The Mac shape has no host replica on B: its daemon, and its server once a switch started it.
+      const macB = world.shape === 'mac'
+      print({ name: `real: every port the run's processes on ${transport.label} listened on was on its loopback (at least B's daemon and ${macB ? 'its server' : 'w-b\'s door'} seen)`, ok: l.samples > 0 && l.seen >= 2 && l.open.length === 0, detail: `${l.samples} sample(s), ${l.seen} port(s)${l.open.length ? `; not on loopback: ${l.open.slice(0, 4).join('; ')}` : ''}` })
       if (host) {
         // The host's own components (--real-known-written) are listed apart in written-since.txt; any other file stops here.
         const u = world.writtenUnknown()
@@ -256,6 +259,15 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
         // An update's own files with no update judged: the update began (rule A), the part is void, not failed.
         const began = world.updateBegan()
         if (began.length) { voidedBy = `${UPDATE_BEGAN_REASON} (${began.length} file(s), e.g. ${began[0]}; written-since.txt)`; console.log(`VOIDED  ${voidedBy}`) }
+      }
+      // The Mac shape: nobody can dial B (isolation.ts). The dial from this computer to B's server port is made only over a
+      // real transport: in the fake one both machines are one loopback, where B's server listens.
+      if (world.isolation) {
+        const { isolationVerdicts, tryConnect } = await import('./leader-switch/isolation.js')
+        const dialHere = host ? await tryConnect('127.0.0.1', world.isolation.bServerPort) : null
+        const verdicts = isolationVerdicts({ label: transport.label, tunnels: world.tunnelLog(), plan: world.isolation.plan, probes: world.probes(), bServerPort: world.isolation.bServerPort, dialHere })
+        for (const v of verdicts) print({ name: v.name, ok: v.ok, detail: v.detail })
+        if (!host) console.log('NOTE  real-fake: both machines are one loopback, so a dial from this computer to B\'s server port and the doors a Mac cannot reach are not judged here (isolation.txt lists what the probes did)')
       }
       const tf = world.tunnelFailures()
       print({ name: `real: every tunnel the run asked for opened`, ok: tf.length === 0, detail: tf.length ? tf.slice(0, 4).join(' | ') : 'all (tunnels.txt)' })

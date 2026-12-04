@@ -47,6 +47,8 @@ export interface Transport {
   /** A forward(port) closed again: the master's forward cancelled and its relay closed. */
   unforward(port: number): Promise<void>
   reverse(port: number): Promise<void>
+  /** A reverse(port) closed again (the master's -R cancelled, its relay closed): the real tunnel red control cuts B's way to a port, then reverse(port) puts it back. Nothing when it is not open. */
+  unreverse(port: number): Promise<void>
   /** Every link closed; the master connection too when `master` (SshTransport). */
   close(o?: { master?: boolean }): Promise<void>
 }
@@ -128,6 +130,7 @@ export class FakeTransport implements Transport {
   async forward(): Promise<void> {}
   async unforward(): Promise<void> {}
   async reverse(): Promise<void> {}
+  async unreverse(): Promise<void> {}
   async close(): Promise<void> {}
 }
 
@@ -231,6 +234,16 @@ export class SshTransport implements Transport {
     const spec = ['-R', `127.0.0.1:${port}:${sock}`]
     await this.control('forward', spec)
     this.forwards.push(spec)
+  }
+
+  async unreverse(port: number): Promise<void> {
+    const sock = this.sockPath('r', port)
+    const spec = ['-R', `127.0.0.1:${port}:${sock}`]
+    const i = this.forwards.findIndex((f) => f.join(' ') === spec.join(' '))
+    if (i >= 0) { this.forwards.splice(i, 1); await this.control('cancel', spec) }
+    const j = this.relays.findIndex((r) => r.kind === 'R' && r.port === port)
+    if (j >= 0) await this.relays.splice(j, 1)[0]!.close()
+    fs.rmSync(sock, { force: true })
   }
 
   async close(o: { master?: boolean } = {}): Promise<void> {

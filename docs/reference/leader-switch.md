@@ -2271,7 +2271,7 @@ service it is, is `tests/core/host-server-switch-held.test.ts`. The runner's `st
 another machine as that machine's console, never as a second leader.
 
 `mac-shaped` (step 5's accept test, [The witness relay](#the-witness-relay)) runs in a world of its own after the others
-(`--only mac-shaped`: that world alone; rehearsal (a) only). B is the Mac: it keeps no witness, and nothing dials it but A's
+(`--only mac-shaped`: that world alone; with B on another machine too, see [the Mac shape on another machine](#the-mac-shape-on-another-machine)). B is the Mac: it keeps no witness, and nothing dials it but A's
 server's copy link, which ends at A's stop; w-a has no door anyone else reaches; H is the other dev box, whose one service is a
 real host replica of A on H's daemon (started from A's own link with the spec the switch sends the old machine,
 `scripts/leader-switch/host-services.ts`, since the rehearsal's transport runs no install) and keeps `w-h`, `relay: w-k`.
@@ -2377,6 +2377,33 @@ stand-in of the leader's daemon link a real deployment sets it up over), which t
 same loopback), and `--real-confined` then lists every file (not folder) written outside B's root and A's own places
 during the run, and apart from them the ones on places other sessions write too (the repo's git dir, the task's
 evidence folder).
+
+#### The Mac shape on another machine
+
+`--remote --real <host> ... --only mac-shaped` (alone: it is a world of its own, and a real run makes one world) runs the
+`mac-shaped` scenario above with B on `<host>`, as a real Mac is: B keeps no witness and no host replica, names no door for
+hosts (`leader_switch.machines[machine-b].doors` is left out, so the handover's host steps do not run: `hosts do not follow
+this handover`), and **nothing is tunnelled to its server**: the driver reaches B's API through the agent's `http`
+operation (a request on B's own loopback), not through a tunnel. A, H (the other dev box, with its own daemon, service and
+bridge, keeping `w-h`) and the companion (`w-k`, the relay) stay in the dev container. B's tunnels are exactly: one `-L`, its
+daemon's (the copy link, the Mac's walnut-net route in production, dialed by A's server until A's stop), and five `-R`, the
+ports a Mac dials out to: the companion's TLS front (the https door `w-k` and the bridge) and plain door (its git), the links
+to A's and H's daemons (used once B leads), and A's door for hosts (the switch back names it). No `-R` for `w-a`'s, `w-h`'s
+or `w-b`'s door or front. It is proven from both ends (`scripts/leader-switch/isolation.ts`):
+
+- the tunnels the run asked for equal that plan (`judgeTunnels`: an extra `-L` or `-R`, a missing `-R`, or a forbidden port
+  in either direction fails the check);
+- three probes on B's machine (after the setup, with B leading, at the end), through the agent's `probeIsolation`: a connect
+  through each non-loopback address of the machine to each port B's processes listen on, and a connect on 127.0.0.1 to each
+  door port that must be silent there; none may open (the fake transport shares one loopback, so it makes the first kind
+  only and says so);
+- a connect from this computer to B's server port is refused (real transport only);
+- every port the run's processes listen on is on 127.0.0.1 (as in (b)).
+
+A third red control runs on the real tunnel: with the relay on and `relay_commit` on, B's `-R` for the companion's TLS front
+is cancelled (`Transport.unreverse`) and the switch's preflight refuses with "machine-b reaches 0 of 3 witnesses without a
+leader link"; the tunnel is put back (the fake transport has none, so the companion's door proxy stands in and the check names
+which it was). Not run on a real machine yet; what it does not prove is in [Not built yet](#not-built-yet).
 
 **A plugin backend on the other machine, in (a) and (b)** (`--only plugin-backend-remote`,
 `scripts/leader-switch/plugin-backend-remote.ts`, the experiment `plugin_backend_on_host`): the installed relay stand-in is
@@ -3266,7 +3293,10 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   without it no permit runtime takes the relay at all (`permitWays`: no grant, renew or commit through it); the lead's config
   has neither `relay` nor `relay_commit`. What is left before the lead lifts it:
   - not run on real machines: the relay over a real companion and a real dev box's bridge, and the Mac's https to the
-    companion's door at its commit;
+    companion's door at its commit. The rehearsal of a Mac-shaped candidate on another machine
+    ([The Mac shape on another machine](#the-mac-shape-on-another-machine)) is built; it puts the candidate on a real
+    machine that only dials out, with the companion and the other dev box in the dev container behind a loopback TLS front, so
+    it still proves neither a public https door, nor macOS, nor a third machine for the companion;
   - a new leader's first `bridge.configure` push to a host comes before it holds the permission and is refused (no
     machine token); the push goes again when the outward doors open (`daemon-connection.ts` `bridgePushFailed`, since
     2026-11-26), so that host parks its relay stream seconds after the first lead, not at the 5-minute re-push (about

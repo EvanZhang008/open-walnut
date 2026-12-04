@@ -64,17 +64,25 @@ export function mintAfterOwnCommit(o: { machine: string; host: string; handover:
  * Did the new leader's commit stand only after the old leader's server process was gone? `goneSeenAt`: when the
  * rehearsal saw that pid gone, at or after its real end (it looks every 50 ms), so a commit at or after it stood after
  * the end; a commit in between reads as before it (a false failure, never a false pass). Both times on one clock:
- * the caller's world runs both servers on this computer (the Mac shape is rehearsal (a)'s only). On two machines
- * this cannot be told from times; there the order both sides see is the witnesses' (the final mark before the
- * record that commits), and that does not say the old server's process had ended.
+ * the caller's world runs both servers on this computer (`oneClock`). On two machines (the Mac shape with B on
+ * another machine, rehearsal (b)) the commit is the new leader's own clock and the end is this computer's: `clock` is
+ * the new leader's machine's clock minus this computer's and the bound that covers it (clocks.ts clockGap), and the
+ * commit counts as after the end only when it is after it by more than that bound; a gap inside the bound says so
+ * and fails (the order cannot be told), never passes. Without `clock` the two cannot be ordered at all.
  */
-export function commitAfterServerGone(o: { machine: string; handover: number; mayAct: MayActLine[]; goneSeenAt: number | null; oneClock: boolean }): Order {
+export function commitAfterServerGone(o: { machine: string; handover: number; mayAct: MayActLine[]; goneSeenAt: number | null; oneClock: boolean; clock?: { offsetMs: number; boundMs: number; said: string } }): Order {
   const commit = ownCommit(o.mayAct, o.machine, o.handover)
-  if (!o.oneClock) return { ok: false, why: 'the two servers run on two machines: their clocks cannot order the old server\'s end against the commit', commitAt: commit?.t }
+  if (!o.oneClock && !o.clock) return { ok: false, why: 'the two servers run on two machines: their clocks cannot order the old server\'s end against the commit', commitAt: commit?.t }
   if (o.goneSeenAt === null) return { ok: false, why: 'the old leader\'s server was never seen gone', commitAt: commit?.t }
   const gone = new Date(o.goneSeenAt).toISOString()
   if (!commit) return { ok: false, why: `${o.machine} noted no record above handover ${o.handover}; old server gone ${gone}` }
   const said = `old server seen gone ${gone}; commit (record ${commit.record}) ${commit.at}`
+  if (!o.oneClock) {
+    // The commit on this computer's clock (the offset is the other machine's clock minus ours), against the bound.
+    const gap = commit.t - o.clock!.offsetMs - o.goneSeenAt
+    if (gap <= o.clock!.boundMs) return { ok: false, why: `${said}: the commit stood ${gap.toFixed(1)} ms after the old server was seen gone on this computer's clock, within the clocks' bound of ${o.clock!.boundMs.toFixed(1)} ms: the order cannot be told (${o.clock!.said})`, commitAt: commit.t }
+    return { ok: true, why: `${said}, ${gap.toFixed(1)} ms after on this computer's clock (bound ${o.clock!.boundMs.toFixed(1)} ms; ${o.clock!.said})`, commitAt: commit.t }
+  }
   if (commit.t < o.goneSeenAt) return { ok: false, why: `${said}: the commit stood ${o.goneSeenAt - commit.t} ms before the old server was seen gone`, commitAt: commit.t }
   return { ok: true, why: `${said}, ${commit.t - o.goneSeenAt} ms after`, commitAt: commit.t }
 }
