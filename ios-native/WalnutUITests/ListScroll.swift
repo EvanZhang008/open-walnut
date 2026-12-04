@@ -18,6 +18,13 @@ import XCTest
 /// the keyboard while one is up: a drag that starts on the keyboard never scrolls the list
 /// (2026-11-26, CI: 24 drags from y 734 under a keyboard from y 540 left a thread's Follow up box
 /// at y 1111), and the keyboard starts at the predictions bar over its keys (`keyboardTop`).
+/// How far above the chat box's field (`chat.composer`) a control must end to be in sight on a
+/// page with the box under its list: a full touch target. The box's panel starts above its field,
+/// and the list's visible area ends at the panel (CI run 47307534860: a Conversation key 648 to 692,
+/// the field at 706, the list's visible bottom at 684; its tap opened nothing).
+/// tests/web/ios-ui-test-box-clearance-guard.test.ts keeps every into-sight band at it.
+let boxClearance: CGFloat = 44
+
 func listBand(_ app: XCUIApplication, clearOfTabBar: CGFloat = 8) -> ClosedRange<CGFloat> {
     let nav = app.navigationBars.firstMatch
     let tabs = app.tabBars.firstMatch

@@ -319,7 +319,10 @@ final class ThreadsModesUITests: XCTestCase {
         let band = { () -> ClosedRange<CGFloat> in
             let list = listBand(app)
             guard box.exists else { return list }
-            return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - 12))
+            // A full touch target above the box's field: the box's panel starts above the field, and
+            // the list's own visible area ends at the panel (CI run 47307534860: a toggle 648 to 692
+            // with the field at 706 reached past the list's visible bottom at 684; its tap opened nothing).
+            return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
         }
         return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
     }
@@ -499,6 +502,9 @@ final class ThreadsModesUITests: XCTestCase {
         let toggle = card.buttons["org.thread.conversation"]
         XCTAssertTrue(bringIntoSight(app, toggle), "no Conversation toggle in sight")
         toggle.tap()
+        // The tap opened it (its key now hides it), apart from whether its newest message came into view.
+        let hide = card.buttons.matching(NSPredicate(format: "identifier == 'org.thread.conversation' AND label == 'Hide the conversation'")).firstMatch
+        XCTAssertTrue(hide.waitForExistence(timeout: 5), "the tap did not open the conversation")
         let newest = card.staticTexts["Message 12 about the tiles"]
         let deadline = Date().addingTimeInterval(4)
         while Date() < deadline, !(newest.exists && newest.isHittable) { Thread.sleep(forTimeInterval: 0.2) }

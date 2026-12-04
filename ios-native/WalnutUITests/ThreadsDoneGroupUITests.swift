@@ -146,7 +146,7 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         let band = { () -> ClosedRange<CGFloat> in
             let list = listBand(app)
             guard box.exists else { return list }
-            return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - 12))
+            return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
         }
         return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
     }
