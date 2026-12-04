@@ -36,8 +36,9 @@
  * releaseHeldLocksSync): its finally never runs when fn calls process.exit.
  *
  * A lock its holder gave up without taking it off the path (the store's folder was renamed away
- * during the hold, or was reached through a link that went, so the release found nothing at the
- * path) stays where the folder went, under a live pid, so it never reads as stale. The holder
+ * during the hold, or was reached through a link that went, so the release found nothing of its
+ * own at the path: nothing at all, or the next holder's lock, which it leaves) stays where the
+ * folder went, under a live pid, so it never reads as stale. The holder
  * remembers such a token (see `stranded`) and takes that lock over when it meets it again.
  */
 import crypto from 'node:crypto';
@@ -107,7 +108,8 @@ type Step =
   | { kind: 'remove'; path: string };                               // → null (recursive)
 type Reply = string | number | string[] | null | Error;
 type Outcome = 'acquired' | 'wait' | 'retry';
-interface Holder { entry: string; token: string | null; pid: number; mtimeMs: number }
+/** `entry`: what a waiter claims to replace this holder. `at`: the entry the holder's token sits in. */
+interface Holder { entry: string; at: string; token: string | null; pid: number; mtimeMs: number }
 
 /** Who holds the lock now, and the entry a waiter claims to replace them. null: no lock. */
 function* findHolder(lock: string): Generator<Step, Holder | 'foreign' | null, Reply> {
@@ -120,17 +122,20 @@ function* findHolder(lock: string): Generator<Step, Holder | 'foreign' | null, R
     if (names === 'ENOTDIR' || !names.every((name) => LOCK_ENTRY.test(name))) return 'foreign';
     const pid = names.includes(PID) ? (yield { kind: 'pid', path: path.join(lock, PID) }) as number : 0;
     // Its mtime too: one written before this boot is a dead holder's, whoever has the pid now.
-    if (pid > 0) return { entry: OWNER, token: null, pid, mtimeMs: ((yield { kind: 'mtime', path: path.join(lock, PID) }) as number | null) ?? 0 };
+    if (pid > 0) return { entry: OWNER, at: OWNER, token: null, pid, mtimeMs: ((yield { kind: 'mtime', path: path.join(lock, PID) }) as number | null) ?? 0 };
     const mtimeMs = (yield { kind: 'mtime', path: lock }) as number | null;
-    return mtimeMs === null ? null : { entry: OWNER, token: null, pid: 0, mtimeMs };
+    return mtimeMs === null ? null : { entry: OWNER, at: OWNER, token: null, pid: 0, mtimeMs };
   }
+  let at = OWNER;
   for (let i = 0; i < MAX_CHAIN; i++) {
-    const next = (yield { kind: 'entry', path: path.join(lock, `${OWNER}-${token}`) }) as string | null;
+    const link = `${OWNER}-${token}`;
+    const next = (yield { kind: 'entry', path: path.join(lock, link) }) as string | null;
     if (next === NO_TOKEN) return 'foreign';
     if (next === null) break;
+    at = link;
     token = next;
   }
-  return { entry: `${OWNER}-${token}`, token, pid: parseInt(token, 10) || 0, mtimeMs: 0 };
+  return { entry: `${OWNER}-${token}`, at, token, pid: parseInt(token, 10) || 0, mtimeMs: 0 };
 }
 
 function isStale(holder: Holder): boolean {
@@ -142,7 +147,7 @@ function isStale(holder: Holder): boolean {
  * One attempt to take the lock. It never removes anything but the empty dir it just made, and
  * flags `mine.made` while that dir is its own and not claimed yet (for the exit release).
  */
-function* attempt(lock: string, token: string, mine: { made: boolean }): Generator<Step, Outcome, Reply> {
+function* attempt(lock: string, token: string, mine: { made: boolean; entry?: string }): Generator<Step, Outcome, Reply> {
   if ((yield { kind: 'mkdir', path: lock }) === 'ok') {
     mine.made = true;
     const claimed = yield { kind: 'claim', lock, entry: OWNER, token };
@@ -157,6 +162,7 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
     // EEXIST: a waiter that found the previous lock stale claimed this one first. It is theirs.
     if (claimed !== 'ok') return claimed === 'EEXIST' ? 'wait' : 'retry';
     // That waiter may also have held our dir and released it since: our claim then landed in its grave.
+    mine.entry = OWNER;
     return (yield* landed(lock, token)) ? 'acquired' : 'retry';
   }
   const holder = yield* findHolder(lock);
@@ -164,7 +170,7 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
   if (!holder) return 'retry';
   if (holder === 'foreign') throw new Error(`File lock path is taken by something else: ${lock}`);
   // Ours already: a claim that reported failure but landed (a lost reply on a network share).
-  if (holder.token === token) return 'acquired';
+  if (holder.token === token) { mine.entry = holder.at; return 'acquired'; }
   // A lock this process gave up and could not take off the path (see `stranded`) is nobody's:
   // taken over like a dead holder's.
   const givenUp = holder.token !== null && stranded.has(holder.token);
@@ -172,6 +178,7 @@ function* attempt(lock: string, token: string, mine: { made: boolean }): Generat
   const claimed = yield { kind: 'claim', lock, entry: holder.entry, token };
   if (claimed instanceof Error) throw claimed;
   if (claimed !== 'ok') return claimed === 'EEXIST' ? 'wait' : 'retry';
+  mine.entry = holder.entry;
   if (holder.entry === OWNER) return (yield* landed(lock, token)) ? 'acquired' : 'retry';
   // `owner-<dead token>` only joins the chain of the lock that token held. If that lock was
   // released and made again since we read it, our entry sits on no chain: check before holding.
@@ -199,6 +206,21 @@ function* holds(lock: string, token: string): Generator<Step, boolean, Reply> {
  */
 function* landed(lock: string, token: string): Generator<Step, boolean, Reply> {
   return (yield { kind: 'present', path: path.join(lock, OWNER, token) }) !== 'no';
+}
+
+/**
+ * Whether the lock on the path is `token`'s to give back. A release takes a lock off its path by that
+ * path, and the lock there need not be the one this call took: the store's folder may have been
+ * renamed away during the hold (the lock went with it) and made again, with the next holder's lock
+ * now at the path. Moving that one would let a third locker in beside its holder (2026-12-04,
+ * review). `entry` is where this call's claim landed (`owner`, or `owner-<token>` of the holder it
+ * took over): its token is there only in the lock it took. One lstat, which needs no file
+ * descriptor, so running out of them cannot make a held lock read as someone else's and leave it
+ * on the path; a look that could not tell trusts the hold, as `landed` does. Every call that
+ * acquired has its entry (attempt sets it on each path that returns 'acquired').
+ */
+function* ownsPath(lock: string, token: string, entry: string): Generator<Step, boolean, Reply> {
+  return (yield { kind: 'present', path: path.join(lock, entry, token) }) !== 'no';
 }
 
 /** An lstat's failure: the entry is not there (ENOENT, ENOTDIR), or the look could not tell. */
@@ -307,12 +329,12 @@ function graveFor(lock: string, token: string): string {
 // lock with no pid written (2026-10-08: a dead server's notifications.json lock cost the next
 // boot its recovery write, twice). The 'exit' hook gives back what is provably this process's.
 
-interface Taking { lock: string; token: string; made: boolean }
+interface Taking { lock: string; token: string; made: boolean; entry?: string }
 const taking = new Set<Taking>();
 let exitHookInstalled = false;
 
 function track(lock: string, token: string): Taking {
-  const t = { lock, token, made: false };
+  const t: Taking = { lock, token, made: false };
   taking.add(t);
   if (!exitHookInstalled) {
     exitHookInstalled = true;
@@ -335,7 +357,7 @@ export function releaseHeldLocksSync(): void {
       const holder = runSync(findHolder(t.lock));
       if (holder !== null && holder !== 'foreign' && holder.token === t.token) {
         const pid = runStepSync({ kind: 'pid', path: path.join(t.lock, PID) }) as number;
-        if (!(pid > 0 && pid !== process.pid && isPidAlive(pid))) releaseSync(t.lock, t.token);
+        if (!(pid > 0 && pid !== process.pid && isPidAlive(pid))) releaseSync(t.lock, t.token, holder.at);
       } else if (t.made) {
         fs.rmdirSync(t.lock); // fails when not empty: a claim landed in it, theirs
       }
@@ -345,11 +367,12 @@ export function releaseHeldLocksSync(): void {
 
 // ── Locks this process could not give back ──
 //
-// A release that finds no lock at its path cannot tell "already gone" from "the path no longer leads
-// to it" (the store's folder renamed away while the lock was held, a link to it removed). In the
-// second case the lock is still in that folder under this live pid, and once the folder is reached
-// again every locker waits on it for as long as this process lives (2026-12-03: a test that cut a
-// witness by renaming its folder hung this way, one run in seven on a loaded machine). Only the
+// A release that finds no lock of its own at its path (none at all, or the next holder's: ownsPath)
+// cannot tell "already gone" from "the path no longer leads to it" (the store's folder renamed away
+// while the lock was held, a link to it removed). In the second case the lock is still in that
+// folder under this live pid, and once the folder is reached again every locker waits on it for as
+// long as this process lives (2026-12-03: a test that cut a witness by renaming its folder hung
+// this way, one run in seven on a loaded machine). Only the
 // holder knows the token was given up, so it keeps the token here and `attempt` takes such a lock
 // over. Another process still waits until this one meets the lock again or exits; so does this one
 // once the token is no longer among the last STRANDED_MAX it gave up, and another copy of this
@@ -441,8 +464,12 @@ function stampSync(lock: string): void {
   try { fs.writeFileSync(path.join(lock, PID), String(process.pid)); } catch { /* best effort */ }
 }
 
-/** Take the lock off its path in one rename, so an entry landing meanwhile cannot strand it. */
-function releaseSync(lock: string, token: string): void {
+/**
+ * Take the lock off its path in one rename, so an entry landing meanwhile cannot strand it. Only
+ * its own (ownsPath): a lock of someone else at the path stays, and this token is given up.
+ */
+function releaseSync(lock: string, token: string, entry: string): void {
+  if (!runSync(ownsPath(lock, token, entry))) { strand(token); return; }
   const grave = graveFor(lock, token);
   try {
     fs.renameSync(lock, grave);
@@ -502,7 +529,7 @@ export function withFileLockSync<T>(filePath: string, fn: () => T): T {
       let outcome: Outcome;
       try { outcome = runSync(attempt(lock, token, mine)); } finally { mine.made = false; }
       if (!taking.has(mine)) { // given back at exit meanwhile: this call takes nothing more
-        if (outcome === 'acquired') releaseSync(lock, token);
+        if (outcome === 'acquired') releaseSync(lock, token, mine.entry!);
         throw new Error(`File lock given back at exit: ${lock}`);
       }
       if (outcome === 'acquired') break;
@@ -526,7 +553,7 @@ export function withFileLockSync<T>(filePath: string, fn: () => T): T {
     return fn();
   } finally {
     if (taking.delete(mine)) {
-      releaseSync(lock, token);
+      releaseSync(lock, token, mine.entry!);
       try { runSync(sweepGraves(lock)); } catch { /* housekeeping only */ }
     }
   }
@@ -594,7 +621,8 @@ async function stamp(lock: string): Promise<void> {
   await fsp.writeFile(path.join(lock, PID), String(process.pid)).catch(() => { /* best effort */ });
 }
 
-async function release(lock: string, token: string): Promise<void> {
+async function release(lock: string, token: string, entry: string): Promise<void> {
+  if (!(await run(ownsPath(lock, token, entry)))) { strand(token); return; } // releaseSync says why
   const grave = graveFor(lock, token);
   try {
     await fsp.rename(lock, grave);
@@ -657,7 +685,7 @@ async function withFileLockNow<T>(
       let outcome: Outcome;
       try { outcome = await run(attempt(lock, token, mine)); } finally { mine.made = false; }
       if (!taking.has(mine)) { // given back at exit meanwhile: this call takes nothing more
-        if (outcome === 'acquired') await release(lock, token);
+        if (outcome === 'acquired') await release(lock, token, mine.entry!);
         throw new Error(`File lock given back at exit: ${lock}`);
       }
       if (outcome === 'acquired') break;
@@ -680,7 +708,7 @@ async function withFileLockNow<T>(
     return await fn();
   } finally {
     if (taking.delete(mine)) {
-      await release(lock, token);
+      await release(lock, token, mine.entry!);
       await run(sweepGraves(lock)).catch(() => { /* housekeeping only */ });
     }
   }

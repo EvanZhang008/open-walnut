@@ -653,3 +653,86 @@ describe('a lock its holder could not take off the path', () => {
     expect(fs.readdirSync(path.join(dir, 'w1'))).toEqual(['record.json']);
   });
 });
+
+describe('a release takes only its own lock off the path', () => {
+  // 2026-12-04 (found in review): a release moved whatever lock was at its path. With the store's folder renamed away
+  // during the hold and made again there, the lock at the path is the next holder's: moving it let a third one in.
+  const folder = () => path.join(dir, 'w1');
+  const record = () => path.join(folder(), 'record.json');
+  const makeFolder = () => { fs.mkdirSync(folder()); fs.writeFileSync(record(), '{}'); };
+
+  beforeEach(makeFolder);
+
+  /** The folder goes elsewhere with whatever lock is in it, and a new one stands at its path. */
+  const swapFolder = () => { fs.renameSync(folder(), `${folder()}.away`); makeFolder(); };
+
+  it('the folder was renamed away and made again, and another holder is in there: its lock stays, and a third locker waits', async () => {
+    const firstIn = gate();
+    const first = withFileLock(record(), async () => { firstIn.hit(); await firstIn.opened; });
+    await within(firstIn.reached, 'the first holder to be in');
+    swapFolder();
+    const secondIn = gate();
+    const second = withFileLock(record(), async () => { secondIn.hit(); await secondIn.opened; });
+    await within(secondIn.reached, 'the second holder to take the lock of the new folder');
+    // The first holder releases: the lock at its path is the second holder's.
+    firstIn.open();
+    await first;
+    let thirdIn = false;
+    await expect(withFileLock(record(), async () => { thirdIn = true; }, { timeoutMs: 200 })).rejects.toThrow(/File lock timeout/);
+    expect(thirdIn).toBe(false);
+    secondIn.open();
+    await second;
+    expect(await withFileLock(record(), async () => 'in', { timeoutMs: 2_000 })).toBe('in');
+    expect(fs.readdirSync(folder())).toEqual(['record.json']);
+  });
+
+  it('the sync variant leaves another holder\'s lock at its path alone too', () => {
+    const theirs = path.join(`${record()}.lock`, 'owner', '1-0123456789ab');
+    withFileLockSync(record(), () => {
+      swapFolder();
+      // What another live process holds in the new folder (pid 1 is always alive).
+      fs.mkdirSync(theirs, { recursive: true });
+      fs.writeFileSync(path.join(`${record()}.lock`, 'pid'), '1');
+    });
+    expect(fs.existsSync(theirs)).toBe(true);
+    expect(fs.readdirSync(folder()).sort()).toEqual(['record.json', 'record.json.lock']);
+  });
+
+  it('a lock it took over from a dead holder is still its own to take off the path', async () => {
+    fs.mkdirSync(path.join(`${record()}.lock`, 'owner', `${deadPid}-0123456789ab`), { recursive: true });
+    expect(await withFileLock(record(), async () => 'in')).toBe('in');
+    expect(withFileLockSync(record(), () => 'again')).toBe('again');
+    expect(fs.readdirSync(folder())).toEqual(['record.json']);
+  });
+
+  it('a lock it took over is given back even when the lock folder cannot be read (out of file descriptors)', async () => {
+    // The check that the lock at the path is its own must not need a read of the chain: a failed read would say
+    // "not mine" and leave the held lock on the path under this live pid.
+    const lockDir = `${record()}.lock`;
+    const blind = (p: fs.PathLike): boolean => String(p).startsWith(lockDir);
+    const emfile = (): never => { throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' }); };
+    const realReaddir = fsp.readdir.bind(fsp) as (p: fs.PathLike) => Promise<string[]>;
+    const realReaddirSync = fs.readdirSync.bind(fs) as (p: fs.PathLike) => string[];
+    let inside = false;
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (p: fs.PathLike) => (inside && blind(p) ? emfile() : realReaddir(p))) as never);
+    vi.spyOn(fs, 'readdirSync').mockImplementation(((p: fs.PathLike) => (inside && blind(p) ? emfile() : realReaddirSync(p))) as never);
+    fs.mkdirSync(path.join(lockDir, 'owner', `${deadPid}-0123456789ab`), { recursive: true });
+    await withFileLock(record(), async () => { inside = true; });
+    inside = false;
+    expect(fs.readdirSync(folder())).toEqual(['record.json']);
+    fs.mkdirSync(path.join(lockDir, 'owner', `${deadPid}-0123456789ab`), { recursive: true });
+    withFileLockSync(record(), () => { inside = true; });
+    inside = false;
+    expect(fs.readdirSync(folder())).toEqual(['record.json']);
+  });
+
+  it('its own lock that went with the folder is taken over when the folder is back', async () => {
+    await withFileLock(record(), async () => { swapFolder(); });
+    // Back: the new folder goes, the old one (with the first lock in it) returns to the path.
+    fs.rmSync(folder(), { recursive: true });
+    fs.renameSync(`${folder()}.away`, folder());
+    expect(fs.readdirSync(`${record()}.lock`)).toContain('owner');
+    expect(await withFileLock(record(), async () => 'in', { timeoutMs: 2_000 })).toBe('in');
+    expect(fs.readdirSync(folder())).toEqual(['record.json']);
+  });
+});

@@ -20,6 +20,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { withFileLock, withFileLockSync } from '../../src/utils/file-lock.js';
+import { eventually } from '../helpers/wall-clock-cures.js';
 
 let dir: string;
 let store: string;
@@ -196,8 +197,9 @@ describe('a claim error that can pass', () => {
     });
     const waiter = { entered: false };
     const done = withFileLock(store, async () => { waiter.entered = true; return 'in'; });
+    // The claim is a few file system calls away: wait for it, not for a span a busy machine outlasts.
+    await eventually('the claim to fail and the older build to make its lock again', () => remade);
     expect(await stillWaiting(waiter, 60)).toBe(true);
-    expect(remade).toBe(true);
     expect(fs.readdirSync(lock)).toEqual([]);
     fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
     expect(await stillWaiting(waiter, 60)).toBe(true);
