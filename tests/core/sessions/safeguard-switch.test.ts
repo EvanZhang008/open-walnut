@@ -1,5 +1,5 @@
 /**
- * Two turns in a row the model's safeguards refused move the session to another model by itself.
+ * A turn the model's safeguards refused moves the session to another model by itself (the first one, 2026-12-05).
  * 2026-11-11: one task got "API Error: Opus 5.5's safeguards flagged this message ... [reasoning_extraction]"
  * 19 times in 34 minutes and stayed stuck until the user typed /model; Sonnet 5.5 refused it too,
  * Fable answered.
@@ -174,14 +174,9 @@ function harness(opts: { reject?: string[]; fail?: boolean; taskOpen?: boolean; 
 }
 
 describe('the safeguard switch', () => {
-  it('one refusal switches nothing; the second moves Opus to Fable, resends both messages, tells the lead once', async () => {
+  it('the first refusal moves Opus to Fable, resends the message, tells the lead once', async () => {
     const h = harness();
     h.queued('m1', 'Please fix the flag registry');
-    h.refused();
-    await pause();
-    expect(h.applied).toEqual([]);
-    expect(h.rec().safeguardSwitch?.streak).toBe(1);
-    h.queued('m2', 'continue', 'agent');
     h.refused();
     // Held from the moment the result is read, whatever the switch is doing.
     expect(safeguardSwitchHolds(SID, h.gen())).toBe(true);
@@ -190,11 +185,10 @@ describe('the safeguard switch', () => {
     expect(h.sends[0]!.source).toBe('safeguard-switch');
     expect(h.sends[0]!.text).toContain('from Opus 5.5 to Fable');
     expect(h.sends[0]!.text).toContain('Please fix the flag registry');
-    expect(h.sends[0]!.text).toContain('continue');
     await until(() => h.lead.length === 1, 'the lead line');
     expect(h.lead[0]).toContain('from Opus 5.5 to Fable');
     expect(h.notes.filter((n) => n.variant === 'info')).toHaveLength(1);
-    expect(h.rec().safeguardSwitch).toMatchObject({ streak: 0, tried: ['opus', 'fable'], switches: [{ from: 'Opus 5.5', to: 'Fable', resent: 2 }] });
+    expect(h.rec().safeguardSwitch).toMatchObject({ streak: 0, tried: ['opus', 'fable'], switches: [{ from: 'Opus 5.5', to: 'Fable', resent: 1 }] });
     // The refused result still reads held until the session's next result.
     expect(safeguardSwitchHolds(SID, h.gen())).toBe(true);
     h.clean();
@@ -202,10 +196,21 @@ describe('the safeguard switch', () => {
     expect(h.gaveUp).toEqual([]);
   });
 
+  // 2026-12-05: a task's session was refused once, on a turn Walnut's own notes started; the switch
+  // waited for a second refusal nobody sent, and the task sat on "waiting on its VP to retry".
+  it('one refusal of a turn only Walnut\'s notes started, with no one writing again, still moves the session', async () => {
+    const h = harness();
+    h.queued('n1', 'Your task now stands in project "Walnut".', 'agent');
+    h.refused('claude-opus-5-5');
+    await until(() => h.sends.length === 1, 'the switch with no second message');
+    expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]']);
+    expect(h.gaveUp).toEqual([]);
+  });
+
   it('the new model refusing the resend itself moves on at once, and the words stay owed until a clean turn', async () => {
     const h = harness();
     h.queued('m1', 'Please fix the flag registry');
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 1, 'first switch');
     h.tookNote(0);
     h.refused();
@@ -223,7 +228,7 @@ describe('the safeguard switch', () => {
   it('a family that refused is never picked again, even when the menu named it current', async () => {
     const h = harness();
     // Both refusals came from Fable although the menu says Opus: Fable is tried, Opus is current.
-    h.refused('global.anthropic.claude-fable-5-2'); h.refused('global.anthropic.claude-fable-5-2');
+    h.refused('global.anthropic.claude-fable-5-2');
     await until(() => h.sends.length === 1, 'the resend');
     expect(h.applied).toEqual(['sonnet']);
   });
@@ -232,7 +237,7 @@ describe('the safeguard switch', () => {
   // a 400); Opus refused it, and the switch "moved" it from GPT-6.2 Sol to Opus, the model that refused.
   it('a refusal by the model the CLI fell back to: that family is tried and the note names it', async () => {
     const h = harness({ current: 'gpt-6.2-sol', menu: [...MENU, { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', resolvedModel: 'gpt-6.2-sol' }] });
-    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    h.refused('claude-opus-5-5');
     await until(() => h.sends.length === 1, 'the resend');
     expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]']);
     expect(h.sends[0]!.text).toContain('from Opus 5.5 to Fable');
@@ -247,7 +252,7 @@ describe('the safeguard switch', () => {
       { id: 'fable[1m]', label: 'Fable (1M)', resolvedModel: 'claude-fable-5-2[1m]' },
     ] });
     await h.handle.instance['deps'].saveSession(SID, { modelMaxWindow: 1_000_000 });
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 1, 'the resend');
     expect(h.applied).toEqual(['fable[1m]']);
   });
@@ -259,7 +264,7 @@ describe('the safeguard switch', () => {
       { id: 'fable[1m]', label: 'Fable (1M)', resolvedModel: 'claude-fable-5-2[1m]' },
     ] });
     await h.handle.instance['deps'].saveSession(SID, { modelMaxWindow: 200_000, contextTokens: 40_000 });
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 1, 'the resend');
     expect(h.applied).toEqual(['fable']);
   });
@@ -310,7 +315,7 @@ describe('the safeguard switch', () => {
 
   it('a switch that succeeded drops its restart mark in the same write', async () => {
     const h = harness();
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 1, 'the resend');
     await h.handle.instance.settled(SID);
     expect(h.rec().safeguardSwitch?.switches).toHaveLength(1);
@@ -326,7 +331,7 @@ describe('the safeguard switch', () => {
       if (applied.length === 1) await new Promise<void>((r) => { release = r; });
       return { rejected: false };
     };
-    h.refused(); h.refused();
+    h.refused();
     await until(() => applied.length === 1, 'the apply');
     bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: SID }, ['*'], { source: 'test' });
     release();
@@ -340,7 +345,7 @@ describe('the safeguard switch', () => {
 
   it('an engine with no turn numbers (ACP): the new model\'s answer ends the hold', async () => {
     const h = harness();
-    h.refusedNoGen(); h.refusedNoGen();
+    h.refusedNoGen();
     expect(safeguardSwitchHolds(SID)).toBe(true);
     await until(() => h.lead.length === 1, 'the switch');
     expect(safeguardSwitchHolds(SID)).toBe(true);
@@ -350,7 +355,7 @@ describe('the safeguard switch', () => {
 
   it('a host Walnut cannot reach blames no model: the error is the user\'s, and the next refusal tries again', async () => {
     const h = harness({ fail: true });
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.gaveUp.length === 1, 'the hand-back');
     expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]']);
     expect(h.rec().cliModel).toBe('opus');
@@ -362,47 +367,52 @@ describe('the safeguard switch', () => {
 
   it('a Stop after the switch, with its note still queued, lets the refused turn go', async () => {
     const h = harness();
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.lead.length === 1, 'the switch');
     expect(safeguardSwitchHolds(SID)).toBe(true);
     bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: SID }, ['*'], { source: 'test' });
     expect(safeguardSwitchHolds(SID)).toBe(false);
   });
 
-  it('a clean turn between two refusals starts the count again', async () => {
+  it('a clean turn ends the streak: what the switch tried and owed is gone', async () => {
     const h = harness();
+    h.queued('m1', 'Please fix the flag registry');
     h.refused();
+    await until(() => h.sends.length === 1, 'the switch');
+    await h.handle.instance.settled(SID);
+    expect(h.rec().safeguardSwitch?.tried).toEqual(['opus', 'fable']);
+    h.tookNote(0);
     h.clean();
-    h.refused();
-    await pause();
-    expect(h.applied).toEqual([]);
-    expect(h.handle.instance.streakOf(SID)).toBe(1);
+    await h.handle.instance.settled(SID);
+    expect(h.rec().safeguardSwitch?.tried).toBeUndefined();
+    expect(h.rec().safeguardSwitch?.owed).toBeUndefined();
+    expect(h.rec().safeguardSwitch?.since).toBeUndefined();
   });
 
-  it('the new model refused twice moves on to the next family; with none left the error is the user\'s', async () => {
+  it('each new refusal moves on to the next family; with none left the error is the user\'s', async () => {
     const h = harness();
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 1, 'first switch');
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 2, 'second switch');
     expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet']);
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 3, 'third switch, to the other maker');
     expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet', 'gpt-6-astra']);
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.gaveUp.length === 1, 'the give-up');
     expect(h.sends).toHaveLength(3);
     expect(h.gaveUp[0]).toContain('no other model');
     expect(h.notes.some((n) => n.variant === 'error')).toBe(true);
     // Given up: more refusals do not try again until the session works.
-    h.refused(); h.refused();
+    h.refused();
     await pause();
     expect(h.gaveUp).toHaveLength(1);
   });
 
   it('a model the CLI refuses is skipped for the next family', async () => {
     const h = harness({ reject: ['global.anthropic.claude-fable-5-2[1m]'] });
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 1, 'the resend');
     expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet']);
     expect(h.sends[0]!.text).toContain('to Sonnet 5.5');
@@ -410,7 +420,7 @@ describe('the safeguard switch', () => {
 
   it('nothing is switched for a completed task, and the held turn is not raised as an error', async () => {
     const h = harness({ taskOpen: false });
-    h.refused(); h.refused();
+    h.refused();
     await pause();
     expect(h.applied).toEqual([]);
     expect(h.sends).toEqual([]);
@@ -421,7 +431,7 @@ describe('the safeguard switch', () => {
 
   it('a Stop during the switch sends nothing', async () => {
     const h = harness();
-    h.refused(); h.refused();
+    h.refused();
     bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: SID }, ['*'], { source: 'test' });
     await pause();
     expect(h.sends).toEqual([]);
@@ -429,7 +439,7 @@ describe('the safeguard switch', () => {
 
   it('a menu with no other family hands the error to the user at once', async () => {
     const h = harness({ menu: [{ id: 'opus', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }] });
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.gaveUp.length === 1, 'the give-up');
     expect(h.applied).toEqual([]);
     // The error edge tells the lead; the give-up itself does not.
@@ -439,7 +449,7 @@ describe('the safeguard switch', () => {
 
   it('every model the CLI refuses: the record keeps the model it had, and the error is the user\'s', async () => {
     const h = harness({ reject: ['global.anthropic.claude-fable-5-2[1m]', 'sonnet', 'gpt-6-astra'] });
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.gaveUp.length === 1, 'the give-up');
     expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet', 'gpt-6-astra']);
     expect(h.rec().cliModel).toBe('opus');
@@ -449,9 +459,10 @@ describe('the safeguard switch', () => {
   it('a quiet turn (Walnut\'s own compaction) does not count', async () => {
     const h = harness();
     beginQuietTurn(SID, 'idle-compact', 'idle-compact', Date.now());
-    h.refused(); h.refused();
+    h.refused();
     await pause();
     expect(h.handle.instance.streakOf(SID)).toBe(0);
+    expect(h.applied).toEqual([]);
   });
 
   it(`at most ${MAX_SWITCHES_PER_DAY} switches a day`, async () => {
@@ -460,28 +471,49 @@ describe('the safeguard switch', () => {
     await h.handle.instance['deps'].saveSession(SID, {
       safeguardSwitch: { streak: 0, switches: Array.from({ length: MAX_SWITCHES_PER_DAY }, () => ({ at, from: 'a', to: 'b', toId: 'b', resent: 0 })) },
     });
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.gaveUp.length === 1, 'the give-up');
     expect(h.applied).toEqual([]);
   });
 
-  it('the streak a record holds counts on after a restart', async () => {
-    const h = harness();
-    h.handle.stop();
-    stops = [];
-    const rec = { ...h.rec(), safeguardSwitch: { streak: 1, since: '2026-11-11T06:00:00Z' } } as SessionRecord;
-    const sends: string[] = [];
-    const again = startSafeguardSwitch({
-      getSession: async () => rec, saveSession: async () => {}, now: () => Date.parse('2026-11-11T06:10:00Z'),
-      modelOptions: async () => ({ models: MENU, current: 'opus' }), applyModel: async () => ({ rejected: false }),
-      send: async (_id, text) => { sends.push(text); }, stopFence: async () => null, taskOpen: async () => true,
-      deleteQueued: async () => true, emitNote: () => {}, tellLead: async () => {}, gaveUp: async () => {},
-    });
-    stops.push(again.stop);
-    await again.instance.rebuild(async () => [rec]);
-    h.refused();
-    await until(() => sends.length === 1, 'the resend after a restart');
+  // 2026-12-05: a refusal an older server counted (it waited for a second one) is moved after the restart.
+  it('a refusal a restart caught before its switch: moved after the restart; not an old one, not mid-turn', async () => {
+    const boot = (state: SessionRecord['safeguardSwitch'], status = 'idle') => {
+      const rec = { claudeSessionId: SID, taskId: 't-sg', process_status: status, cliModel: 'opus', safeguardSwitch: state } as SessionRecord;
+      let saved = rec;
+      const sends: string[] = [];
+      const again = startSafeguardSwitch({
+        getSession: async () => saved, saveSession: async (_id, u) => { saved = { ...saved, ...u }; }, now: () => Date.parse('2026-11-11T06:10:00Z'),
+        modelOptions: async () => ({ models: MENU, current: 'opus' }), applyModel: async () => ({ rejected: false }),
+        send: async (_id, text) => { sends.push(text); }, stopFence: async () => null, taskOpen: async () => true,
+        deleteQueued: async () => true, emitNote: () => {}, tellLead: async () => {}, gaveUp: async () => {}, language: async () => 'en',
+      });
+      again.instance.rerunDelayMs = 0;
+      return { again, sends, rec }
+    };
+    const owed = [{ text: 'the refused ask', at: '2026-11-11T06:00:00Z', sentBy: 'person' as const }];
+    // The 12-05 session read "error" after its refused turn.
+    const fresh = boot({ streak: 1, since: '2026-11-11T06:00:00Z', owed }, 'error');
+    await fresh.again.instance.rebuild(async () => [fresh.rec]);
+    await until(() => fresh.sends.length === 1, 'the rerun of the pending refusal');
+    expect(fresh.sends[0]).toContain('the refused ask');
+    fresh.again.stop();
+    for (const [state, status] of [
+      [{ streak: 1, since: '2026-11-10T20:00:00Z', owed }, 'idle'], // older than REFUSED_MEMORY_MS
+      [{ streak: 1, since: '2026-11-11T06:00:00Z', owed }, 'running'], // a turn runs: its own result decides
+      [{ streak: 1, since: '2026-11-11T06:00:00Z', owed }, 'stopped'], // stopped on purpose
+      [{ streak: 1, since: '2026-11-11T06:00:00Z', owed, rerunAt: '2026-11-11T06:05:00Z' }, 'idle'], // a restart ran it once
+      [{ streak: 1, since: '2026-11-11T06:00:00Z', gaveUpAt: '2026-11-11T06:01:00Z', owed }, 'idle'],
+      [{ streak: 1, since: '2026-11-11T06:00:00Z', owed, switches: [{ at: '2026-11-11T06:00:30Z', from: 'Opus 5.5', to: 'Fable', toId: 'fable', resent: 1 }] }, 'idle'],
+    ] as const) {
+      const b = boot(state as SessionRecord['safeguardSwitch'], status);
+      await b.again.instance.rebuild(async () => [b.rec]);
+      await pause();
+      expect(b.sends, JSON.stringify(state)).toEqual([]);
+      b.again.stop();
+    }
   });
+
 });
 
 /** The menu of the Walnut VP's session on 2026-12-01 (GET /api/v1/sessions/:id/model-options). */
@@ -501,7 +533,7 @@ describe('a refusal every Claude model shares (2026-12-01, the [cyber] flag)', (
     // The menu's row was GPT-6.2 Sol, but the turns ran on Opus (Claude Code's fallback).
     const h = harness({ menu: VP_MENU, current: 'gpt-6.2-sol' });
     h.queued('m1', 'rename it and fork');
-    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    h.refused('claude-opus-5-5');
     await until(() => h.sends.length === 1, 'first switch');
     expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]']);
     h.tookNote(0); h.refused('claude-fable-5-2');
@@ -513,31 +545,34 @@ describe('a refusal every Claude model shares (2026-12-01, the [cyber] flag)', (
     expect(h.gaveUp).toEqual([]);
   });
 
-  it('a family that refused lately is skipped and one refusal is enough, until REFUSED_MEMORY_MS passed', async () => {
+  it('a family that refused lately is skipped, until REFUSED_MEMORY_MS passed', async () => {
     const h = harness({ menu: VP_MENU });
-    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    h.refused('claude-opus-5-5');
     await until(() => h.sends.length === 1, 'first switch');
-    h.tookNote(0); h.clean();
+    h.tookNote(0); h.refused('claude-fable-5-2');
+    await until(() => h.sends.length === 2, 'second switch');
+    expect(h.applied).toEqual(['global.anthropic.claude-fable-5-2[1m]', 'sonnet']);
+    h.tookNote(1); h.clean();
     await h.handle.instance.settled(SID);
-    // The one-turn hold put it back on Opus; the same work comes back an hour later.
+    // The one-turn hold put it back on Opus; the same work comes back an hour later: Fable refused it lately.
     h.setCurrent('opus');
     h.setNow(Date.parse('2026-11-11T07:00:00Z'));
     h.refused('claude-opus-5-5');
-    await until(() => h.sends.length === 2, 'the switch after one refusal');
-    expect(h.applied[1]).toBe('global.anthropic.claude-fable-5-2[1m]');
-    h.tookNote(1); h.clean();
+    await until(() => h.sends.length === 3, 'the switch past the family that refused lately');
+    expect(h.applied[2]).toBe('sonnet');
+    h.tookNote(2); h.clean();
     await h.handle.instance.settled(SID);
     h.setCurrent('opus');
     h.setNow(Date.parse('2026-11-11T07:00:00Z') + REFUSED_MEMORY_MS + 60_000);
     h.refused('claude-opus-5-5');
-    await pause();
-    expect(h.sends).toHaveLength(2);
+    await until(() => h.sends.length === 4, 'the switch once the memory passed');
+    expect(h.applied[3]).toBe('global.anthropic.claude-fable-5-2[1m]');
   });
 
   it('given up: the words go out once more after the next turn that works, and the user reads it in his language', async () => {
     const h = harness({ menu: [{ id: 'opus', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }], lang: 'zh' });
     h.queued('m1', 'go');
-    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    h.refused('claude-opus-5-5');
     await until(() => h.gaveUp.length === 1, 'the give-up');
     const error = h.notes.find((n) => n.variant === 'error')!.message;
     expect(error).toContain('\u5b89\u5168\u68c0\u67e5'); // "safety check"
@@ -559,7 +594,7 @@ describe('a refusal every Claude model shares (2026-12-01, the [cyber] flag)', (
   it('a new batch of refused words after an earlier carry is carried too', async () => {
     const h = harness({ menu: [{ id: 'opus', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }] });
     h.queued('m1', 'first ask');
-    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    h.refused('claude-opus-5-5');
     await until(() => h.gaveUp.length === 1, 'the give-up');
     h.clean();
     await until(() => h.sends.length === 1, 'the carry');
@@ -572,7 +607,7 @@ describe('a refusal every Claude model shares (2026-12-01, the [cyber] flag)', (
     // Hours later, other words, refused again: they go out once more after the next turn that works.
     h.setNow(Date.parse('2026-11-11T12:00:00Z'));
     h.queued('m2', 'second ask');
-    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    h.refused('claude-opus-5-5');
     await until(() => h.gaveUp.length === 3, 'the third give-up');
     h.clean();
     await until(() => h.sends.length === 2, 'the second carry');
@@ -585,7 +620,7 @@ describe('a refusal every Claude model shares (2026-12-01, the [cyber] flag)', (
     const send = h.handle.instance['deps'].send;
     h.handle.instance['deps'].send = async (...a: Parameters<typeof send>) => { if (fail) throw new Error('queue refused'); return send(...a); };
     h.queued('m1', 'the ask');
-    h.refused('claude-opus-5-5'); h.refused('claude-opus-5-5');
+    h.refused('claude-opus-5-5');
     await until(() => h.gaveUp.length === 1, 'the give-up');
     h.clean();
     await pause();
@@ -611,7 +646,7 @@ describe('a refusal every Claude model shares (2026-12-01, the [cyber] flag)', (
 
   it('the switch line reads in the user\'s language', async () => {
     const h = harness({ lang: 'zh' });
-    h.refused(); h.refused();
+    h.refused();
     await until(() => h.sends.length === 1, 'the switch');
     const info = h.notes.find((n) => n.variant === 'info')!.message;
     expect(info).toContain('\u6362\u5230 Fable'); // "switched to Fable"

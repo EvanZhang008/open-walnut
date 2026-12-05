@@ -84,7 +84,7 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/idle-compaction.ts': 1,
   // "Prompt is too long" recovery: its bare `/compact` (unframed, a quiet turn) and the resend note, both agents'.
   'src/core/sessions/context-full-recovery.ts': 1,
-  // Two refused turns in a row: the note that names the new model and resends what got no answer (an agent's).
+  // A refused turn: the note that names the new model and resends what got no answer (an agent's).
   'src/core/sessions/safeguard-switch.ts': 1,
   'src/core/session-message-queue.ts': 2,          // the queue's own enqueue inside sendMessageToSession, and enqueueUntilStored's retry of it
   'src/core/sessions/adopt-notice.ts': 1,

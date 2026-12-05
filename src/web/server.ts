@@ -2941,7 +2941,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const { contextRecoveryGaveUp, safeguardGaveUp } = await import('../core/sessions/held-error.js')
       // Only a recovery that gave up is the user's (its banner's Compact and resend is the way on).
       contextFullRecoveryHandle = startContextFullRecovery({ gaveUp: contextRecoveryGaveUp(heldErrorCard) })
-      // Two turns in a row the model's safeguards refused move the session to another model, and what
+      // A turn the model's safeguards refused moves the session to another model, and what
       // got no answer is resent (src/core/sessions/safeguard-switch.ts).
       const { startSafeguardSwitch } = await import('../core/sessions/safeguard-switch.js')
       safeguardSwitchHandle = startSafeguardSwitch({ gaveUp: safeguardGaveUp(heldErrorCard) })

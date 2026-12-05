@@ -7,8 +7,8 @@
  *
  *   refused turn ──► streak +1 (record.safeguardSwitch.streak)            a clean turn ──► streak 0,
  *        │            its model's family joins `tried`                      tried and owed forgotten
- *        └► streak reaches REFUSALS_BEFORE_SWITCH (2), or the new model refuses the resend itself
- *           (the same words refused again: the second refusal for it):
+ *        └► streak reaches REFUSALS_BEFORE_SWITCH (1: the first refusal, 2026-12-05), or the new model
+ *           refuses the resend itself (the same words refused again):
  *             pick the next family on the session's own menu (safeguard-stop.ts pickFallbackModel:
  *             Opus, Fable, Sonnet, then another maker's (GPT Sol, Astra); never the current one, never one tried since it last worked)
  *             ─► switch it live (session-controls.ts applySessionModelChange, as the model picker)
@@ -332,9 +332,9 @@ export class SafeguardSwitch {
     if (!hadState) return
     // The session works again: its streak, the families it tried and its owed words are over (its switches stay).
     this.writeState(sessionId, (prior) => {
-      if (!prior || (!prior.streak && !prior.tried?.length && !prior.gaveUpAt && !prior.owed?.length && !prior.switchingAt)) return null
+      if (!prior || (!prior.streak && !prior.tried?.length && !prior.gaveUpAt && !prior.owed?.length && !prior.switchingAt && !prior.rerunAt)) return null
       // `refused` stays: a family that refused this session is skipped for REFUSED_MEMORY_MS, clean turns or not.
-      const { since: _s, category: _c, tried: _t, gaveUpAt: _g, owed: _o, switchingAt: _w, ...rest } = prior
+      const { since: _s, category: _c, tried: _t, gaveUpAt: _g, owed: _o, switchingAt: _w, rerunAt: _r, ...rest } = prior
       return { ...rest, streak: 0 }
     })
   }
@@ -344,7 +344,7 @@ export class SafeguardSwitch {
     const rows = this.takeTurnRows(sessionId)
     const owed = [...(this.owed.get(sessionId) ?? []), ...rows].slice(-KEEP_ROWS)
     this.owed.set(sessionId, owed)
-    // The turn that took the resend note refused the same words again: the second refusal for the new model.
+    // The turn that took the resend note refused the same words again: the new model refused them too.
     const resendRefused = this.resendRow.get(sessionId)?.taken === true
     if (resendRefused) this.resendRow.delete(sessionId)
     const now = new Date(this.deps.now()).toISOString()
@@ -358,8 +358,6 @@ export class SafeguardSwitch {
     }
     this.streak.set(sessionId, next)
     const nowMs = this.deps.now()
-    // A family that refused this session a while ago refuses the same work again: one refusal is enough.
-    const again = !!family && recentlyRefused(this.refusedState.get(sessionId), nowMs).includes(family)
     this.refusedState.set(sessionId, withRefused(this.refusedState.get(sessionId), family, now, nowMs))
     this.writeState(sessionId, (prior) => ({
       ...(prior ?? { streak: 0 }), streak: next.count, since: next.since,
@@ -368,8 +366,8 @@ export class SafeguardSwitch {
       owed: owedForRecord(owed),
       ...(withRefused(prior, family, now, nowMs).refused?.length ? { refused: withRefused(prior, family, now, nowMs).refused } : {}),
     }))
-    log.session.info('safeguard switch: refused turn', { sessionId, taskId, streak: next.count, category: next.category, resendRefused, again })
-    if ((next.count < REFUSALS_BEFORE_SWITCH && !again) || this.running.has(sessionId) || this.gaveUpOn.has(sessionId)) return
+    log.session.info('safeguard switch: refused turn', { sessionId, taskId, streak: next.count, category: next.category, resendRefused })
+    if (next.count < REFUSALS_BEFORE_SWITCH || this.running.has(sessionId) || this.gaveUpOn.has(sessionId)) return
     this.startRun(sessionId, turnGen)
   }
 
@@ -445,7 +443,7 @@ export class SafeguardSwitch {
     return null
   }
 
-  /** Two refused turns in a row: move the session to another model and hand it what got no answer. */
+  /** A refused turn: move the session to another model and hand it what got no answer. */
   async switchModel(sessionId: string, run: Run): Promise<'switched' | string> {
     const fence = await this.fenceNow(sessionId)
     if (fence === undefined) return 'stopped'
@@ -523,7 +521,7 @@ export class SafeguardSwitch {
     if (tracksTemporaryModel(rec!)) {
       await this.deps.saveSession(sessionId, { modelTemporary: markTemporary(rec!, resolveModelSwitchValue(picked.row.id) ?? picked.row.id, 'safeguard-switch', at) }).catch(() => {})
     }
-    // The new model starts one short of a switch: refusing the resend itself is the second refusal of these words.
+    // The new model starts with no refusal: refusing the resend itself moves it on (resendRefused).
     const carried: Streak = { count: 0, since: at, ...(streak.category ? { category: streak.category } : {}), families: [] }
     this.streak.set(sessionId, carried)
     this.writeState(sessionId, (p) => ({
@@ -659,20 +657,36 @@ export class SafeguardSwitch {
       if (!this.streak.has(sid)) this.streak.set(sid, { count: s.streak, since: s.since ?? new Date(this.deps.now()).toISOString(), ...(s.category ? { category: s.category } : {}), families: [] })
       if (s.owed?.length && !this.owed.get(sid)?.length) this.owed.set(sid, s.owed.map((r, i) => ({ ...r, id: `restored-${i}`, delivered: true, taken: true })))
       if (s.gaveUpAt) this.gaveUpOn.add(sid)
-      else if (s.switchingAt && !this.running.has(sid)) {
-        const t = setTimeout(() => {
-          if (this.stopped || this.running.has(sid) || this.gaveUpOn.has(sid)) return
-          // A clean turn meanwhile (onClean drops the streak and the mark) means the session works again.
-          if ((this.streak.get(sid)?.count ?? 0) < 1) return
-          void this.deps.getSession(sid).then((now) => {
-            if (now?.safeguardSwitch?.switchingAt && !this.stopped && !this.running.has(sid)) this.startRun(sid)
-          }).catch(() => {})
-        }, this.rerunDelayMs)
-        t.unref?.()
-      }
+      else if (!this.running.has(sid) && (s.switchingAt || pendingRefusal(s, this.deps.now()))) this.rerunLater(sid)
       n++
     }
     return n
+  }
+
+  /**
+   * Run the switch a restart caught once the hosts had a chance to connect: one it was making
+   * (`switchingAt`), or a refusal it had not acted on yet (`pendingRefusal`: an older server's, which
+   * waited for a second refusal nobody sent; 2026-12-05).
+   */
+  private rerunLater(sid: string): void {
+    const t = setTimeout(() => {
+      if (this.stopped || this.running.has(sid) || this.gaveUpOn.has(sid)) return
+      // A clean turn meanwhile (onClean drops the streak and the mark) means the session works again.
+      if ((this.streak.get(sid)?.count ?? 0) < 1) return
+      void this.deps.getSession(sid).then((now) => {
+        const s = now?.safeguardSwitch
+        if (!s || this.stopped || this.running.has(sid)) return
+        if (s.switchingAt) { this.startRun(sid); return }
+        // A session the refusal left where it stopped (idle, or in its error): a turn running now ends in a
+        // result of its own, which the switch reads as it comes; a stopped one was stopped on purpose.
+        if (!pendingRefusal(s, this.deps.now()) || (now.process_status !== 'idle' && now.process_status !== 'error')) return
+        // Once: a rerun that cannot switch (a host still away at boot) hands its error back, and the next
+        // restart does not raise it again.
+        this.writeState(sid, (prior) => (prior ? { ...prior, rerunAt: new Date(this.deps.now()).toISOString() } : null))
+        this.startRun(sid)
+      }).catch(() => {})
+    }, this.rerunDelayMs)
+    t.unref?.()
   }
 
   /**
@@ -777,6 +791,18 @@ export function startSafeguardSwitch(deps: Partial<SafeguardSwitchDeps> = {}): {
 function omitSwitching(state: SafeguardSwitchState): SafeguardSwitchState {
   const { switchingAt: _w, ...rest } = state
   return rest
+}
+
+/**
+ * A refused streak the switch never acted on: enough refusals, no switch, no give-up since it began, and
+ * recent (a session refused days ago is not moved now; its next refusal moves it). Pure.
+ */
+export function pendingRefusal(state: SafeguardSwitchState, nowMs: number): boolean {
+  if ((state.streak ?? 0) < REFUSALS_BEFORE_SWITCH || state.gaveUpAt || state.switchingAt) return false
+  const since = Date.parse(state.since ?? '')
+  if (!Number.isFinite(since) || nowMs - since >= REFUSED_MEMORY_MS) return false
+  if (Date.parse(state.rerunAt ?? '') >= since) return false
+  return !(state.switches ?? []).some((sw) => Date.parse(sw.at) >= since)
 }
 
 /** The state with one more refusal of `family` (none for an unknown model), older than REFUSED_MEMORY_MS dropped. Pure. */

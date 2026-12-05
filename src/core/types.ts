@@ -3973,6 +3973,8 @@ export interface SafeguardSwitchState {
   owed?: Array<{ text: string; at: string; sentBy?: 'person' | 'agent' }>;
   /** A switch is under way since then: a restart runs it again. */
   switchingAt?: string;
+  /** A restart ran this streak's switch once (it was left unswitched by an older server): never again. */
+  rerunAt?: string;
   /** Families that refused this session lately (safeguard-switch.ts REFUSED_MEMORY_MS), kept across clean turns. */
   refused?: Array<{ family: string; at: string }>;
 }
@@ -4273,7 +4275,7 @@ export interface SessionRecord {
    *  got no answer. The error banner reads it. */
   contextRecovery?: ContextRecoveryState;
   /** Turns the model's safeguards refused in a row, and the models Walnut switched the session to
-   *  after two (src/core/sessions/safeguard-switch.ts). */
+   *  (src/core/sessions/safeguard-switch.ts). */
   safeguardSwitch?: SafeguardSwitchState;
   /** A model that holds for one turn only; null or absent: the model is the session's own. */
   modelTemporary?: TemporaryModel | null;

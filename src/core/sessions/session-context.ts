@@ -131,14 +131,14 @@ import { briefOffNow } from '../org/brief-off.js'
 
 /**
  * What a session does when Claude Code answers "API Error: <model>'s safeguards flagged this message":
- * Walnut switches its model after two in a row (safeguard-switch.ts), and its lead can switch it sooner.
+ * Walnut switches its model at the first one (safeguard-switch.ts), and its lead can switch it too.
  */
 /** The Demo's line in its session context: its server is reset under a new generation, which a direct request names. */
 export const DEMO_CONTEXT_LINE = '\n\nThis is Walnut Demo. Use the walnut CLI for its API. A direct request to $WALNUT_SERVER_URL needs the header "x-walnut-demo-generation: $WALNUT_DEMO_GENERATION"; never read or adopt a newer generation after reset.'
 
-export const SAFEGUARD_SWITCH_RULE = 'When Claude Code answers "API Error: ...\'s safeguards flagged this message", Walnut moves this '
-  + 'session to another model after two in a row and resends what got no answer; sooner, ask your lead to switch you '
-  + '(a lead uses the api op: POST /api/v1/sessions/<session id>/model, the next of Opus, Fable, Sonnet, then a GPT model on its menu); '
+export const SAFEGUARD_SWITCH_RULE = 'When Claude Code answers "API Error: ...\'s safeguards flagged this message" (or "this session"), Walnut moves this '
+  + 'session to another model at once and resends what got no answer; a lead can switch you too '
+  + '(the api op: POST /api/v1/sessions/<session id>/model, the next of Opus, Fable, Sonnet, then a GPT model on its menu); '
   + 'a switch holds one turn, then Walnut moves it back.'
 
 export interface SessionContext {

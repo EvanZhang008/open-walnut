@@ -33,9 +33,9 @@ export interface SafeguardWords {
 }
 
 const flag = (category?: string) => (category ? ` ([${category}])` : '')
-/** One refusal switches a session that family refused lately: "again", not "1 turns in a row". */
-const enTimes = (count: number) => (count === 1 ? 'refused this session again' : `refused ${count} turns in a row`)
-const zhTimes = (count: number) => (count === 1 ? '再次拒答了这个会话' : `连续拒答了 ${count} 次`)
+/** One refusal switches a session (REFUSALS_BEFORE_SWITCH): "refused this session", not "1 turns in a row". */
+const enTimes = (count: number) => (count === 1 ? 'refused this session' : `refused ${count} turns in a row`)
+const zhTimes = (count: number) => (count === 1 ? '拒答了这个会话' : `连续拒答了 ${count} 次`)
 
 export const SAFEGUARD_WORDS: ByLang<SafeguardWords> = {
   en: {
@@ -47,8 +47,8 @@ export const SAFEGUARD_WORDS: ByLang<SafeguardWords> = {
     noneLeft: (tried) => `Walnut found no other model to move it to (tried: ${tried || 'none'}).`,
     nextStep: 'The words stay owed: Walnut sends them again after the next turn that works. Rephrase the request, or start a new session for this task.',
     nextStepNoCarry: 'Walnut already sent these words again once. Rephrase the request, or start a new session for this task.',
-    notSwitched: (count, why) => `The model's safeguards refused ${count} turns in a row, and Walnut did not switch its model (${why}).`,
-    couldNotSwitch: (count, error) => `The model's safeguards refused ${count} turns in a row, and Walnut could not switch its model: ${error}`,
+    notSwitched: (count, why) => `The model's safeguards ${enTimes(count)}, and Walnut did not switch its model (${why}).`,
+    couldNotSwitch: (count, error) => `The model's safeguards ${enTimes(count)}, and Walnut could not switch its model: ${error}`,
     noteNotSent: (line, error) => `${line} Its note to the session could not be sent: ${error}`,
     carried: (n) => `The session works again: Walnut sent it the ${n === 1 ? 'message' : `${n} messages`} the safeguards had refused.`,
   },
@@ -61,8 +61,8 @@ export const SAFEGUARD_WORDS: ByLang<SafeguardWords> = {
     noneLeft: (tried) => `Walnut 找不到还能换的模型（已试：${tried || '无'}）。`,
     nextStep: '这些话没丢：会话下一次正常回答后，Walnut 会再发一次。也可以换个说法，或为这个任务开一个新会话。',
     nextStepNoCarry: 'Walnut 已经把这些话重发过一次。请换个说法，或为这个任务开一个新会话。',
-    notSwitched: (count, why) => `模型的安全检查连续拒答了 ${count} 次，Walnut 没有换模型（${why}）。`,
-    couldNotSwitch: (count, error) => `模型的安全检查连续拒答了 ${count} 次，Walnut 换模型失败：${error}`,
+    notSwitched: (count, why) => `模型的安全检查${zhTimes(count)}，Walnut 没有换模型（${why}）。`,
+    couldNotSwitch: (count, error) => `模型的安全检查${zhTimes(count)}，Walnut 换模型失败：${error}`,
     noteNotSent: (line, error) => `${line} 但给会话的说明没能发出：${error}`,
     carried: (n) => `会话恢复正常：Walnut 已把之前被拒的 ${n} 条消息重新发给它。`,
   },

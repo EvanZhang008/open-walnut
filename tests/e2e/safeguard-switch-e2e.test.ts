@@ -1,13 +1,14 @@
 /**
- * A session the model's safeguards refuse twice in a row moves to another model by itself, through
+ * A session the model's safeguards refuse moves to another model by itself at the first refusal, through
  * the real server (mock daemon + mock CLI; src/core/sessions/safeguard-switch.ts). The mock refuses
  * every line while its model is one of MOCK_SAFEGUARD_REFUSE_MODELS, in Claude Code 2.1.322's own
  * stream shape (2026-11-11: one task got "API Error: Opus 5.5's safeguards flagged this message"
  * 19 times and stayed stuck until the user typed /model).
  *
- * Pinned: one refusal switches nothing; the second switches the live CLI to another model and one
- * Walnut note resends the person's words; the new model answers and the task is handed back with
- * its session; the lead hears it once on its next message; the second refusal raised no error card.
+ * Pinned: the first refusal switches the live CLI to another model and one Walnut note resends the
+ * person's words, with no second message from anyone (2026-12-05: a session refused once waited for
+ * one that never came); the new model answers and the task is handed back with its session; the lead
+ * hears it once on its next message; the refusal raised no error card.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -18,11 +19,11 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-safeguard-switch-e2e'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
-import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 
@@ -93,7 +94,7 @@ afterAll(async () => {
 })
 
 describe('a session the model\'s safeguards refuse', () => {
-  it('moves to another model after two refusals, resends the words, and its lead hears it once', async () => {
+  it('moves to another model at the first refusal, resends the words, and its lead hears it once', async () => {
     // The lead: a session of its own the worker's line rides to.
     process.env.MOCK_SAFEGUARD_REFUSE_MODELS = ''
     const leadStart = await req('POST', '/api/sessions/quick-start', { cwd: '/tmp', message: 'big-context-turn:20000:1h' })
@@ -102,19 +103,17 @@ describe('a session the model\'s safeguards refuse', () => {
     // Its CLI reads the refusal list when it spawns: wait for its clean first answer before turning it on.
     await until('lead answered', async () => results.get(lead.sid) ?? [], (l) => l.some((r) => !r.isError))
 
-    process.env.MOCK_SAFEGUARD_REFUSE_MODELS = 'mock-model'
     const started = await req('POST', '/api/sessions/quick-start', { cwd: '/tmp', message: 'hello' })
     expect(started.status, JSON.stringify(started.json)).toBe(200)
     const w = { sid: started.json.sessionId as string, taskId: started.json.taskId as string }
     const patched = await req('PATCH', `/api/tasks/${w.taskId}`, { parent_task_id: lead.taskId })
     expect(patched.status, JSON.stringify(patched.json)).toBeLessThan(300)
+    await until('worker answered', async () => results.get(w.sid) ?? [], (l) => l.some((r) => !r.isError))
+    await until('idle after it', () => getSessionByClaudeId(w.sid), (r) => r?.process_status !== 'running')
 
-    await until('first refusal', async () => results.get(w.sid) ?? [], (l) => l.filter((r) => r.refused).length === 1)
-    await until('idle after the first', () => getSessionByClaudeId(w.sid), (r) => r?.process_status !== 'running')
-    expect((await getSessionByClaudeId(w.sid))?.safeguardSwitch?.streak).toBe(1)
-    expect(sentTexts(w.sid).some((t) => t.includes('Walnut switched this session'))).toBe(false)
-
-    await sendMessageToSession(w.sid, 'please finish the flag registry', { source: 'ui', taskId: w.taskId })
+    // The mock refuses this line and every one after it until the model is Opus: one refusal, and nobody writes again.
+    await sendMessageToSession(w.sid, 'safeguard-refuse-unless:opus please finish the flag registry', { source: 'ui', taskId: w.taskId })
+    await until('the refusal', async () => results.get(w.sid) ?? [], (l) => l.filter((r) => r.refused).length === 1)
     const note = await until('the resend note', async () => sentTexts(w.sid).filter((t) => t.includes('Walnut switched this session')),
       (l) => l.length === 1, 30_000)
     expect(note[0]).toContain('please finish the flag registry')
@@ -130,9 +129,9 @@ describe('a session the model\'s safeguards refuse', () => {
     expect(rec!.safeguardSwitch!.switches![0]!.resent).toBeGreaterThanOrEqual(1)
     await until('handed back after the answer', () => task(w.taskId), (t) => t.phase === 'NEED_ACTION')
     expect((await task(w.taskId)).session_id).toBe(w.sid)
-    // Only the first refusal's card: the second was the switch's to handle.
+    // The refusal was the switch's to handle: no error card.
     const cards = await sessionCards(w.sid)
-    expect(cards.length).toBeLessThanOrEqual(1)
+    expect(cards).toHaveLength(0)
     // The lead's next message carries one line about it.
     expect(ridingKeys(lead.sid)).toContain(`safeguard-switch:${w.taskId}`)
   }, 120_000)
@@ -148,14 +147,15 @@ describe('a session the model\'s safeguards refuse', () => {
       if (typeof d.message === 'string') notes.push(d.message)
     }, { global: true, interest: [EventNames.SESSION_SYSTEM_EVENT] })
     try {
-      process.env.MOCK_SAFEGUARD_REFUSE_MODELS = 'mock-model,opus,fable,sonnet'
+      process.env.MOCK_SAFEGUARD_REFUSE_MODELS = 'opus,fable,sonnet'
       process.env.MOCK_LIST_MODELS = 'opus=Opus 5.5,fable=Fable,sonnet=Sonnet 5.5,haiku=Haiku 5.5,gpt-6.2-sol=GPT-6.2 Sol'
       const started = await req('POST', '/api/sessions/quick-start', { cwd: '/tmp', message: 'hello' })
       expect(started.status, JSON.stringify(started.json)).toBe(200)
       const w = { sid: started.json.sessionId as string, taskId: started.json.taskId as string }
-      await until('first refusal', async () => results.get(w.sid) ?? [], (l) => l.filter((r) => r.refused).length === 1)
-      await until('idle after the first', () => getSessionByClaudeId(w.sid), (r) => r?.process_status !== 'running')
-      await sendMessageToSession(w.sid, 'rename it and fork', { source: 'ui', taskId: w.taskId })
+      await until('answered', async () => results.get(w.sid) ?? [], (l) => l.some((r) => !r.isError))
+      await until('idle after it', () => getSessionByClaudeId(w.sid), (r) => r?.process_status !== 'running')
+      // Refused on its own model, then on Opus, Fable and Sonnet (the env list); a GPT model answers.
+      await sendMessageToSession(w.sid, 'safeguard-refuse-unless:gpt rename it and fork', { source: 'ui', taskId: w.taskId })
       // The switch list is written after the model is applied: wait for both.
       const rec = await until('on the GPT model', () => getSessionByClaudeId(w.sid),
         (r) => (r?.cliModel ?? '').includes('gpt-6.2-sol') && r?.safeguardSwitch?.switches?.at(-1)?.toId === 'gpt-6.2-sol', 90_000)

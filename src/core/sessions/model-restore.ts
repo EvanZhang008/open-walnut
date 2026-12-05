@@ -10,7 +10,7 @@
  *        (the model moved elsewhere meanwhile, a /model typed in the session: only the mark goes)
  *   a person picks a model (web, phone, or an agent passing user_words) ─► the mark is cleared: it is theirs
  *
- * A session the safeguards keep refusing would bounce between models all day, two refused turns each
+ * A session the safeguards keep refusing would bounce between models all day, a refused turn each
  * time: after RESTORE_PAUSE_AFTER_SWITCHES safeguard switches in a day it stays on the fallback until
  * the day's count drops. Primary only (server.ts), as the safeguard switch.
  */

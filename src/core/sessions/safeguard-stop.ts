@@ -11,7 +11,7 @@
  *   ACP engines   the prompt response's `stopReason: "refusal"` (the protocol's own stop reason).
  *
  * The engines stamp these facts on `session:result` (`safeguardStop`), and the safeguard switch
- * (sessions/safeguard-switch.ts) moves a session refused twice in a row to another model.
+ * (sessions/safeguard-switch.ts) moves a refused session to another model.
  * The model pick lives here too. No imports, so the light readers can take it.
  */
 
@@ -121,17 +121,23 @@ export function modelName(row: ModelRow | null | undefined, fallback?: string | 
 
 // ── What Walnut says ────────────────────────────────────────────────────────
 
-/** Consecutive refused turns that make Walnut switch the model. */
-export const REFUSALS_BEFORE_SWITCH = 2
+/**
+ * Refused turns that make Walnut switch the model: the first. A refusal holds the session where it is
+ * until someone writes again, and often no one does (2026-12-05: a task's session was refused once on a
+ * turn Walnut's own notes started, read "waiting on its VP to retry" and sat there; 12-01 and 11-11: the
+ * same family refused every retry anyway). A one-off refusal costs one turn on another model, since the
+ * switch holds one turn only (model-restore.ts).
+ */
+export const REFUSALS_BEFORE_SWITCH = 1
 
 export interface OwedWords { text: string; sentBy?: 'person' | 'agent'; at: string }
 
 const KEEP_CHARS = 40_000
 const NOTE_CHARS = 120_000
 
-/** Why, in one clause: "Opus 5.5's safeguards refused 2 turns in a row ([reasoning_extraction])". */
+/** Why, in one clause: "Opus 5.5's safeguards refused this session ([reasoning_extraction])". */
 export function refusedClause(fromName: string, count: number, category?: string): string {
-  return `${fromName}'s safeguards refused ${count === 1 ? 'this session again' : `${count} turns in a row`}${category ? ` ([${category}])` : ''}`
+  return `${fromName}'s safeguards refused ${count === 1 ? 'this session' : `${count} turns in a row`}${category ? ` ([${category}])` : ''}`
 }
 
 /** The timeline line: which model, and why. */
