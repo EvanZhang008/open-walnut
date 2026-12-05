@@ -18,7 +18,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, resultEnds, say, setTag, startFlow, stopFlow, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliAnswers, cliTakes, filedUnder, flow, noticeTurnEnds, resultEnds, say, setTag, startFlow, stopFlow, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { cardView, hasThreadNews, shownToHim } from '../../src/core/org/thread-view.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
@@ -139,4 +139,42 @@ describe('questions queued while a turn runs: each gets its own turn\'s answer',
     await resultEnds(rows, 'That is all for the fair.')
     await vi.waitFor(async () => { expect((await mine()).answer).toMatchObject({ text: part, part: true }) }, { timeout: 15_000, interval: 200 })
   }, 120_000)
+})
+
+// 2026-12-05, the live card's recording (D1): one rule says whether the turn saw his message, the
+// CLI took its queue row (org/reply-queued.ts), and both the words and the line ask it.
+describe('a turn that ends before his message\'s row leaves the queue', () => {
+  it('the CLI took the row: the line applies (the thread reads answered), the words go under his message', async () => {
+    await say('How many buns for the picnic?')
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0]!)
+    await turnEndsBeforeRowsLeave(rows, said(id, 'Twenty buns for the picnic.'))
+    await vi.waitFor(async () => {
+      const t = await thread(id)
+      expect(t.messages[0]!.answer).toMatchObject({ text: 'Twenty buns for the picnic.', part: true })
+      expect(t.state).toBe('answered')
+    }, { timeout: 15_000, interval: 200 })
+    await cliAnswers(rows)
+  }, 60_000)
+
+  it('his next message still in line: the line is refused and that message stays unanswered, the taken one gets the words', async () => {
+    await say('How many tarts for the picnic?')
+    const first = await cliTakes()
+    const id = filedUnder(first[0]!)
+    await say('And are the plums ripe?', id)
+    const before = (await thread(id)).state
+    await turnEndsBeforeRowsLeave(first, said(id, 'Eight tarts for the picnic.'))
+    await vi.waitFor(async () => {
+      const t = await thread(id)
+      expect(t.messages.find((m) => m.text === 'How many tarts for the picnic?')?.answer).toMatchObject({ text: 'Eight tarts for the picnic.', part: true })
+    }, { timeout: 15_000, interval: 200 })
+    const t = await thread(id)
+    expect(t.messages.find((m) => m.text === 'And are the plums ripe?')?.answer).toBeUndefined()
+    expect(t.state).toBe(before)
+    await cliAnswers(first)
+    // The row still in line is the next turn's.
+    const second = await cliTakes()
+    await turnEnds(second, said(id, 'The plums ripen next week.'))
+    await vi.waitFor(async () => { expect((await thread(id)).messages.find((m) => m.text === 'And are the plums ripe?')?.answer?.text).toBe('The plums ripen next week.') }, { timeout: 15_000, interval: 200 })
+  }, 90_000)
 })

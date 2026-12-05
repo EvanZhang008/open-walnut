@@ -129,6 +129,28 @@ export async function cliTakesAndAnswers(): Promise<QueuedMessage[]> {
   return rows
 }
 
+/**
+ * The CLI took the line carrying `rows` (its `started`): off the runner's list of lines written and
+ * not taken yet, the rows still in the queue until its answer settles them (cliAnswers).
+ */
+export function cliStarts(rows: QueuedMessage[]): void {
+  for (const r of rows) {
+    const uuid = lineOfRow.get(r.id)
+    if (uuid) takeLine(flow.sid, uuid)
+  }
+}
+
+/**
+ * The turn that took `rows` ends before their removal is done (the CLI answered, its rows leave the
+ * queue a moment after its words): its transcript holds the reply, the result is said, and only
+ * then do the rows leave. Answers when it ended.
+ */
+export async function turnEndsBeforeRowsLeave(rows: QueuedMessage[], reply: string): Promise<number> {
+  cliStarts(rows)
+  const at = await turnEndsOn(rows.map((r) => r.message), reply)
+  return at
+}
+
 /** The words of the `threads` hint on a line the CLI read. */
 export const hintOf = (row: QueuedMessage): string => parseHinted(row.message).hints.find((h) => h.kind === 'threads')?.text ?? ''
 /** The thread his message went to: the one its hint names first. */
