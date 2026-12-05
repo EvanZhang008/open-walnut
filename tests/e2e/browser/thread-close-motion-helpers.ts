@@ -288,14 +288,18 @@ export async function freezeMidFade(copy: Locator, at = FADE_AT_MS + 115): Promi
       // Past the fade's start with none of its clocks waiting (a slow engine may draw its first frame
       // past the fade's end: the picture is then taken back at `t`).
       if (box && Number(box.currentTime ?? 0) > fadeAt && !all.some((a) => a.playState === 'paused')) {
-        for (const a of all) { a.pause(); a.currentTime = t }
+        // What is drawn stops there (the copy's fades, and every glide of the page); the close's own
+        // clocks (no keyframes) run on, so what they start still happens once it plays on.
+        const drawn = (a: Animation) => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length > 0
+        for (const a of all) if (drawn(a)) { a.pause(); a.currentTime = t }
+        for (const a of document.getAnimations()) if (drawn(a) && !el.contains((a.effect as KeyframeEffect).target as Node) && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.pause()
         done()
       } else if (performance.now() > until) fail(new Error('the copy never faded with its clocks running'))
       else requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
   }), [FADE_AT_MS, at] as const)
-  return { play: () => copy.evaluate((el) => { for (const a of el.getAnimations({ subtree: true })) a.play() }) }
+  return { play: () => copy.page().evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused' && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.play() }) }
 }
 
 /** Waits until `n` more frames were drawn (a count of frames, never a time). */
