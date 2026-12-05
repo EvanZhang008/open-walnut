@@ -644,7 +644,7 @@ test('a reply after his Acknowledge of the card: drawn with its row and the row\
   await shotR1(card, 'acknowledged-then-reply-card')
 })
 
-test('a Follow up typed on the card is filed as reading nothing: the answer above it stays unread (a real send)', async ({ page, request }) => {
+test('a Follow up typed on the card reads the answer the card showed: that answer is read (a real send)', async ({ page, request }) => {
   // The server files his message by these (threads-store.ts fileThreadMessage): held, and put back as they were.
   const release = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true })
   try {
@@ -659,10 +659,10 @@ test('a Follow up typed on the card is filed as reading nothing: the answer abov
     const stored = async () => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json()).threads as Stored[]).find((x) => x.id === T.real)!
     await expect.poll(async () => (await stored()).messages.length, { timeout: 20_000 }).toBe(2)
     const t = await stored()
+    // The mark is kept for the rest of the node; typed on its own card, live, it reads what the card showed
+    // (reads-nothing.ts readsNothingOnItsThread): the answer above it, shown for well over its reading time.
     expect(t.messages[1]).toMatchObject({ text: follow, via: 'follow-up', readsNothing: true })
-    expect(t.messages[0]!.readAt).toBeUndefined()
-    expect(t.reactedAt).toBeUndefined()
-    expect(t.known).toBeUndefined()
+    expect(t.messages[0]!.readAt, 'the answer he replied under on its card is read').toBeTruthy()
   } finally {
     await release(request)
   }

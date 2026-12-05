@@ -68,9 +68,9 @@ test.beforeAll(async ({ request }) => {
       messages: [
         { id: 'tm-00000000e0011', at: at(120), text: 'How do the troughs get water this summer?', via: 'chat', readAt: at(100), answer: { at: at(110), text: `${PARA.repeat(2)}The spring is enough for now.`, part: true } },
         { id: 'tm-00000000e0012', at: at(60), text: LONG_HIS, via: 'follow-up', answer: { at: at(50), text: LONG_ANSWER, part: true } },
-        // His last question, not answered yet and filed as reading nothing before it: the long answer above
-        // stays unread, so the card is drawn for him with both entries, at work.
-        { id: 'tm-00000000e0013', at: at(5), text: `${LAST_WORDS}? Tell me in detail.`, via: 'follow-up', readsNothing: true },
+        // His last question, not answered yet, filed late (not sent live from the card), so it reads nothing
+        // before it: the long answer above stays unread and the card is drawn for him with both entries, at work.
+        { id: 'tm-00000000e0013', at: at(5), text: `${LAST_WORDS}? Tell me in detail.`, via: 'follow-up', readsNothing: true, notLive: true },
       ],
     },
     answered(1), answered(2), answered(3),
