@@ -582,8 +582,8 @@ test('inside the hold the truth wins: a refusal brings the card back as it was, 
   await openPane(page, ON, 'full')
   await cardIds(page, 3)
   await video.caption('An Acknowledge the server refuses a second in: the card comes back as it was, with the reason')
-  const was = (await page.locator(CARD(refused!)).boundingBox())!
-  const nextWas = (await page.locator(CARD(answered!)).boundingBox())!
+  const boxBefore = (await page.locator(CARD(refused!)).boundingBox())!
+  const nextBoxBefore = (await page.locator(CARD(answered!)).boundingBox())!
   const ack = page.locator(CARD(refused!)).getByTestId('org-thread-ack')
   await ack.hover()
   await startFrames(page, [refused!])
@@ -595,10 +595,10 @@ test('inside the hold the truth wins: a refusal brings the card back as it was, 
   await expect(page.locator(CARD(refused!)).locator('.thread-leaving-fill')).toHaveCount(0)
   await expect(page.locator(PANE).getByTestId('org-threads-error')).toContainText('did not save')
   // In its place: the card below it as far from it as before (the reason's line above the list moves both).
-  const now = (await page.locator(CARD(refused!)).boundingBox())!
-  const nextNow = (await page.locator(CARD(answered!)).boundingBox())!
-  expect(Math.abs((nextNow.y - now.y) - (nextWas.y - was.y)), 'back in its place').toBeLessThanOrEqual(1)
-  expect(Math.abs(now.height - was.height), 'at its size').toBeLessThanOrEqual(1)
+  const boxAfter = (await page.locator(CARD(refused!)).boundingBox())!
+  const nextBoxAfter = (await page.locator(CARD(answered!)).boundingBox())!
+  expect(Math.abs((nextBoxAfter.y - boxAfter.y) - (nextBoxBefore.y - boxBefore.y)), 'back in its place').toBeLessThanOrEqual(1)
+  expect(Math.abs(boxAfter.height - boxBefore.height), 'at its size').toBeLessThanOrEqual(1)
   const backAt = back.frames.find((f) => since(back, f) > 0 && f.cards[refused!] !== null && f.ghosts.length === 0)
   expect(backAt, 'back, no copy beside it, in one frame').toBeTruthy()
   expect(since(back, backAt!), 'inside the hold').toBeLessThan(FADE_AT_MS)
@@ -711,8 +711,17 @@ test('it leaves the flow at the end of the still hold, and the cards below are d
   const [a, b] = await Promise.all([before, after].map((x) => sharp(x).raw().toBuffer({ resolveWithObject: true })))
   let differ = 0
   for (let i = 0; i < a!.data.length; i += a!.info.channels) if (a!.data[i] !== b!.data[i] || a!.data[i + 1] !== b!.data[i + 1] || a!.data[i + 2] !== b!.data[i + 2]) differ++
-  console.log('close motion, the flip', JSON.stringify({ px: a!.info.width * a!.info.height, differ, region: below }))
-  expect(differ, 'the cards below drawn the same, pixel for pixel').toBe(0)
+  // And the same compared a device pixel up or down: what a shift of the cards would look like.
+  const shifted = (dy: number) => { let n = 0; const w = a!.info.width * a!.info.channels; for (let i = w; i < a!.data.length - w; i += a!.info.channels) { const j = i + dy * w; if (a!.data[i] !== b!.data[j] || a!.data[i + 1] !== b!.data[j + 1] || a!.data[i + 2] !== b!.data[j + 2]) n++ } return n }
+  const px = a!.info.width * a!.info.height
+  console.log('close motion, the flip', JSON.stringify({ engine: test.info().project.name, px, differ, shiftedUp: shifted(-1), shiftedDown: shifted(1), region: below }))
+  if (test.info().project.name === 'chromium') expect(differ, 'the cards below drawn the same, pixel for pixel').toBe(0)
+  else {
+    // Linux WebKit draws a line of words on a layer with its own smoothing (2026-12-05: 0.16 percent of
+    // the pixels, one bold title line): nothing moved, which a shift by a device pixel would show.
+    expect(differ / px, 'nothing below moved').toBeLessThan(0.005)
+    expect(differ * 10, 'far from a shift by a pixel').toBeLessThan(Math.min(shifted(-1), shifted(1)))
+  }
   await page.evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused') a.play() })
   await untilGone(page)
 })

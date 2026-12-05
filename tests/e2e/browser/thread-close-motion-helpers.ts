@@ -285,7 +285,9 @@ export async function freezeMidFade(copy: Locator, at = FADE_AT_MS + 115): Promi
     const tick = () => {
       const all = el.getAnimations({ subtree: true })
       const box = all.find((a) => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length > 0)
-      if (box && Number(box.currentTime ?? 0) > fadeAt && all.every((a) => a.playState === 'running')) {
+      // Past the fade's start with none of its clocks waiting (a slow engine may draw its first frame
+      // past the fade's end: the picture is then taken back at `t`).
+      if (box && Number(box.currentTime ?? 0) > fadeAt && !all.some((a) => a.playState === 'paused')) {
         for (const a of all) { a.pause(); a.currentTime = t }
         done()
       } else if (performance.now() > until) fail(new Error('the copy never faded with its clocks running'))
