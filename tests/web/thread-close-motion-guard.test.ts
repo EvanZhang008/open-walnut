@@ -371,8 +371,10 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
     // What it took away in that card stays as it stood: in a commit with a close and in one without.
     expect(code.match(/back\.push\(\.\.\.keepTaken\(ghosts, removed, root\)\);\s*holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
     const rows = codeOf('web/src/components/org/leave-own-rows.ts')
-    expect(rows).toMatch(/if \(card\) return card === cardOf\(g\);/)
-    expect(rows).toMatch(/compareDocumentPosition\(n\) & Node\.DOCUMENT_POSITION_FOLLOWING/)
+    expect(rows).toMatch(/const his = card \? card === cardOf\(g\) : !!\(\(g\.wrap \?\? g\.el\)\.compareDocumentPosition\(n\) & Node\.DOCUMENT_POSITION_FOLLOWING\);/)
+    // Past where the close is seen (its glide's own window) nothing he sees moves: it changes as before.
+    expect(rows).toMatch(/return his && !pastView\(g, n\.getBoundingClientRect\(\)\.top\);/)
+    expect(rows).toMatch(/top >= nearView\(\(g\.wrap \?\? g\.el\)\.getBoundingClientRect\(\)\.height\)\.bottom/)
     // Shown (or taken away) as the copy leaves the flow, and on every other ending.
     expect(codeOf('web/src/components/org/leave-motion-run.ts')).toMatch(/place\(g, -1, surface\);\s*showAgain\(g\.hid\);/)
     expect(code).toMatch(/reportClose\(g, surface\);\s*showAgain\(g\.hid\);/)

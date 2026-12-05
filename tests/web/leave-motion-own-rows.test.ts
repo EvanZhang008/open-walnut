@@ -12,7 +12,8 @@
  *  - a cancel (his write refused), a cut-short (its bound), a hidden page and a stop show every row at
  *    once and keep nothing: nothing is left hidden or kept in the whole list; a hand-over leaves them
  *    as they stand in the root that goes whole (its copy keeps its height);
- *  - an agent's close, a row inside another card and a row above the copy change as before.
+ *  - an agent's close, a row inside another card, a row above the copy and one past where the close
+ *    is seen change as before (the copy then still leaves the flow early).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FADE_AT_MS, FLIP_AHEAD_MS, coverMs } from '../../web/src/components/org/close-motion'
@@ -251,8 +252,10 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
 
   it('a row taken away after his copy stays as it stood; one drawn anew in its place waits: nothing moves until the copy leaves the flow', async () => {
     const { root, ul } = listInRoot('swap-row-')
-    const head = rowOf('org-thread-group')
-    const other = rowOf('org-thread-group-head')
+    // Rows of the page's own size here (an item: 50 px, leave-motion-dom.ts), so where they stood reads as in view.
+    const item = (testid: string) => { const li = document.createElement('li') as unknown as HTMLElement; li.setAttribute('data-testid', testid); return li }
+    const head = item('org-thread-group')
+    const other = item('org-thread-group-head')
     root.appendChild(head)
     root.appendChild(other)
     const run = motion.attachLeaveMotion(root)
@@ -262,7 +265,7 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     const copy = leaving(ul)!
     // The server's answer: React draws the group anew (another node in the same place) and drops the other row.
     skew += 800
-    const anew = rowOf('org-thread-group')
+    const anew = item('org-thread-group')
     root.insertBefore(anew, head)
     head.remove()
     other.remove()
@@ -301,6 +304,25 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     expect(below.isConnected, 'no action of his took it away').toBe(false)
     await endAll()
     run2.stop()
+  })
+
+  it('a row drawn past where the close is seen shows at once, and the copy still leaves the flow early', async () => {
+    const ul = list(40, 'far-')
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnLeave('far-1', true)
+    const row = document.createElement('li')
+    row.setAttribute('data-testid', 'org-thread-group-head')
+    ul.children[1]!.remove()
+    ul.appendChild(row)
+    await flush()
+    const copy = leaving(ul)!
+    expect(copy).toBeTruthy()
+    expect(hidden(row), 'two screens down: it moves nothing he sees').toBe(false)
+    await runTimers((ms) => ms === FLIP_AT)
+    expect(copy.style.position, 'out of the flow at the end of the still hold').toBe('absolute')
+    await endAll()
+    nothingLeft()
+    run.stop()
   })
 
   it('an agent\'s close, and a row above his copy, change as before', async () => {

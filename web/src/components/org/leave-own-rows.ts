@@ -15,10 +15,16 @@
  *    group that did not exist before, its head and count: 30 px about 0.8 s into the hold; a row
  *    React draws anew in place of another, so the one waiting never leaves a gap behind the other).
  * A card drawn in the list (news, or a look of the thread: drawnAs), a row inside another card, and a
- * row above the copy are not his action's to hold: they change as they did before.
+ * row above the copy are not his action's to hold: they change as they did before. Nor is a row
+ * past where the close is seen (nearView, as its glide reads it): it moves nothing he sees, and
+ * held it would keep the copy in the flow to the cover, the cards below then laid out in the glide's
+ * first frame (65 to 100 ms in a list of 44 long cards at 4x CPU, density spec), not in the hold.
  */
-import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, cardsIn, hideAround, reinsert, type Removed } from './leave-motion-parts';
+import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, cardsIn, hideAround, nearView, reinsert, type Removed } from './leave-motion-parts';
 import type { Ghost } from './leave-motion-run';
+
+/** Where `top` (a row's, or the row before a row taken away) is past what the close of `g` shows moving. */
+const pastView = (g: Ghost, top: number): boolean => top >= nearView((g.wrap ?? g.el).getBoundingClientRect().height).bottom;
 
 /** His own leave whose copy still holds its room (not yet out of the flow, not a swap over another card). */
 const holdsForHim = (g: Ghost): boolean => g.own && !g.swap && (g.state === 'new' || g.state === 'fade');
@@ -31,8 +37,8 @@ export function drawnByHisLeave(g: Ghost, n: HTMLElement, root: HTMLElement): bo
   if (!holdsForHim(g) || !n.isConnected || !root.contains(n) || n.closest(`[${LEAVING_ATTR}]`)) return false;
   if (g.hid.some((h) => h.el === n || h.el.contains(n))) return false;
   const card = n.closest<HTMLElement>(CARD_ROWS);
-  if (card) return card === cardOf(g);
-  return !!((g.wrap ?? g.el).compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const his = card ? card === cardOf(g) : !!((g.wrap ?? g.el).compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+  return his && !pastView(g, n.getBoundingClientRect().top);
 }
 
 /** The holding leave of his a row React took away belongs to (drawnByHisLeave's rule, read from where it stood). */
@@ -42,14 +48,16 @@ function takenFrom(ghosts: Iterable<Ghost>, r: Removed, root: HTMLElement): Ghos
   const card = parent.closest<HTMLElement>(CARD_ROWS);
   for (const g of ghosts) {
     if (!holdsForHim(g)) continue;
-    if (card) { if (card === cardOf(g)) return g; continue; }
+    // Where it stood: after the row before it, else at its box's top.
+    const prev = r.prev && r.prev.parentNode === parent ? r.prev : null;
+    const at = prev instanceof Element ? prev.getBoundingClientRect().bottom : parent.getBoundingClientRect().top;
+    if (card) { if (card === cardOf(g) && !pastView(g, at)) return g; continue; }
     // After the copy: the row it followed is the copy, holds it or comes after it; else its box comes after it.
     const out = g.wrap ?? g.el;
-    const prev = r.prev && r.prev.parentNode === parent ? r.prev : null;
     const after = prev
       ? prev === out || prev.contains(out) || !!(out.compareDocumentPosition(prev) & Node.DOCUMENT_POSITION_FOLLOWING)
       : !parent.contains(out) && !!(out.compareDocumentPosition(parent) & Node.DOCUMENT_POSITION_FOLLOWING);
-    if (after) return g;
+    if (after && !pastView(g, at)) return g;
   }
   return null;
 }
