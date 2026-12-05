@@ -177,9 +177,9 @@
 .fh-restore {
   flex: 0 0 auto;
   padding: 3px 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-fill);
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--accent-fill);
   font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--on-accent);

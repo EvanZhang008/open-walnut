@@ -39,9 +39,10 @@
 }
 
 /* A surface that is dark in every theme (the camera dock): its choice controls and keys read the dark
-   palette, the keys' tint as strong as on the dark theme's surfaces. */
+   palette, the keys' tint as strong as on the dark theme's surfaces, a danger label as light. */
 .wn-on-dark {
   --btn-strength: 18%;
+  --btn-danger-share: 35%;
   --choice-track: var(--choice-dark-track);
   --choice-thumb: var(--choice-dark-thumb);
   --fg: var(--choice-dark-fg);

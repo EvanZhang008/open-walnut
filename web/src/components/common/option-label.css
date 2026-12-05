@@ -12,12 +12,12 @@
    Locked, it is a locked choice like the others (below). */
 :is(.qp-option, .nfc-answer-opt)[data-recommended]:not(:disabled) {
   border-color: transparent;
-  background: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 :is(.qp-option, .nfc-answer-opt)[data-recommended]:hover:not(:disabled) {
   border-color: transparent;
-  background: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
+  background: var(--accent-fill-hover);
   color: var(--on-accent);
 }
 :is(.qp-option, .nfc-answer-opt)[data-recommended]:not(:disabled) :is(.qp-option-desc, .nfc-answer-opt-desc) { color: inherit; opacity: 0.82; }

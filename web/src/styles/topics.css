@@ -83,7 +83,7 @@
 }
 /* The corner toward the writer stays a little sharper on the block's first bubble. */
 .topic-msg:not(.is-cont):not(.is-human) .topic-msg-bubble { border-top-left-radius: 6px; }
-.topic-msg.is-human .topic-msg-bubble { background: var(--accent); color: var(--on-accent); }
+.topic-msg.is-human .topic-msg-bubble { background: var(--accent-fill); color: var(--on-accent); }
 .topic-msg.is-human:not(.is-cont) .topic-msg-bubble { border-top-right-radius: 6px; }
 .topic-msg.is-human .topic-msg-bubble .markdown-body,
 .topic-msg.is-human .topic-msg-bubble .markdown-body a { color: inherit; }

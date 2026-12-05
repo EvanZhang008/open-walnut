@@ -19,8 +19,8 @@ a.letter-link:hover {
   padding: 8px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--bg);
+  background: var(--accent-fill);
+  color: var(--on-accent);
   font: inherit;
   cursor: pointer;
 }

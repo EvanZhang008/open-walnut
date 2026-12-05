@@ -63,13 +63,13 @@
   cursor: pointer;
 }
 .island-result-send {
-  border: 1px solid var(--accent);
-  background: var(--accent);
+  border: 1px solid var(--accent-fill);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-weight: 600;
 }
 .island-result-send:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 .island-result-send:disabled {
   border-color: transparent;

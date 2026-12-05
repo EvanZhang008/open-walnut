@@ -288,7 +288,7 @@
   color: var(--fg); font: inherit; font-size: var(--font-size-md); cursor: pointer;
 }
 /* The family's solid fill (buttons.css): white reads 4.5:1 on it in a chat's dark grey too. */
-.thread-strip-btn--primary { border-color: transparent; background: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade)); color: var(--on-accent); }
+.thread-strip-btn--primary { border-color: transparent; background: var(--accent-fill); color: var(--on-accent); }
 .thread-strip-btn:focus-visible, .thread-strip-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ── Reduced motion: no movement, no breathing, opacity only (C44, C48). ── */

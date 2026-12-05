@@ -116,9 +116,9 @@
   min-height: 34px; padding: 4px 12px; border: none; border-radius: var(--radius-full);
   background: var(--bg-secondary); color: var(--fg); font-size: var(--font-size-md); font-weight: 500;
 }
-/* Approve is no .btn, so the family's fill (set on .btn) falls back to the accent there. */
-.ask-card .ask-card-answer .approval-actions .approval-btn-approve { background: var(--btn-primary-fill, var(--accent)); color: var(--on-accent); }
-.ask-card .ask-card-answer .approval-actions .approval-btn-approve:hover:not(:disabled) { background: var(--btn-primary-fill-hover, var(--accent-hover)); }
+/* Approve is no .btn: it takes the fill a solid key has from its surface (--accent-fill, buttons.css). */
+.ask-card .ask-card-answer .approval-actions .approval-btn-approve { background: var(--accent-fill); color: var(--on-accent); }
+.ask-card .ask-card-answer .approval-actions .approval-btn-approve:hover:not(:disabled) { background: var(--accent-fill-hover); }
 
 /* Its options: a list, one row each, its line of why beside it in small grey (cut to the row), the
    recommended row blue with its word at the right. The why is the button's data-detail, drawn

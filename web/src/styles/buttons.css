@@ -42,10 +42,22 @@
      grey #8E8E93 read 4.27:1). tests/web/solid-key-contrast-guard.test.ts measures each accent. */
   --btn-primary-share: 86%;
   --btn-primary-share-hover: 74%;
+  /* How much of the error red a danger label keeps (the rest is the text colour): it reads 4.5:1 or
+     more on the plain key's fill over every surface a key sits on. The dark key's fill is lighter
+     against its page (18%), so its label keeps less red (2026-12-05, measured: at 70% it read
+     3.0:1 on a card of --bg-tertiary and 3.7:1 on --bg-secondary; light read 4.4:1 in a chat). */
+  --btn-danger-share: 60%;
+  /* The accent as a fill under white words (--on-accent), for what is not a family key: a picked
+     day or tab, today's number, a count, the person's bubble, a key a screen draws itself. The same
+     colour as the primary key's fill, so white reads 4.5:1 on it. A surface that swaps --accent (a
+     chat's grey, the hue a waiting card takes back, the extension's panel) declares these two again
+     beside it, so the fill follows its accent; the guard fails a surface that does not. */
+  --accent-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
+  --accent-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
 }
-:root[data-theme='dark'] { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); --btn-primary-share: 80%; --btn-primary-share-hover: 68%; }
+:root[data-theme='dark'] { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); --btn-primary-share: 80%; --btn-primary-share-hover: 68%; --btn-danger-share: 35%; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); --btn-primary-share: 80%; --btn-primary-share-hover: 68%; }
+  :root:not([data-theme]) { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); --btn-primary-share: 80%; --btn-primary-share-hover: 68%; --btn-danger-share: 35%; }
 }
 .btn {
   /* Declared on the key itself, so a surface that sets its own --fg (a dark sheet) tints it right. */
@@ -62,7 +74,7 @@
   --btn-primary-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
   --btn-danger-fill: color-mix(in srgb, var(--error) 84%, var(--btn-shade));
   --btn-danger-fill-hover: color-mix(in srgb, var(--error) 72%, var(--btn-shade));
-  --btn-danger-text: color-mix(in srgb, var(--error) 70%, var(--fg));
+  --btn-danger-text: color-mix(in srgb, var(--error) var(--btn-danger-share), var(--fg));
   box-sizing: border-box;
   /* WebKit keeps its native push-button look under a custom background (Mac app). */
   -webkit-appearance: none;

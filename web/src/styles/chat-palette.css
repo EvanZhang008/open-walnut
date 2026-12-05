@@ -73,6 +73,8 @@
 .chat-panel {
   --accent: var(--chat-grey-strong);
   --accent-hover: var(--chat-grey-hover);
+  --accent-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
+  --accent-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
   --accent-subtle: var(--chat-grey-subtle);
   --accent-subtle-hover: var(--chat-grey-subtle-hover);
   --accent-text: var(--chat-grey-text);
@@ -107,6 +109,8 @@
 .top-thread,
 .org-thread-box.is-decision {
   --accent: var(--chat-hue-accent);
+  --accent-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
+  --accent-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
   --accent-subtle: var(--chat-hue-accent-subtle);
   --warning: var(--chat-hue-warning);
   --success: var(--chat-hue-success);

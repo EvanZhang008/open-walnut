@@ -17,9 +17,9 @@ export async function familyLook(card: Locator): Promise<FamilyLook> {
   return card.evaluate((el) => {
     const row = el.querySelector('.ask-card-answer')
     if (!row) return { keys: 0, blue: 0, heights: [], box: null, optionRows: true, keysAboveBox: true, narrow: false, boxOwnLine: true, toolsUnderBox: null }
-    // The main action's blue: the button family's primary fill, set on .btn (styles/buttons.css), or
-    // the accent where that is not set (an approval's key outside the family).
-    const blues = new Set(['var(--btn-primary-fill, var(--accent))', 'var(--accent)'].map((color) => {
+    // The main action's blue: the button family's primary fill, set on .btn (styles/buttons.css), and
+    // the same fill a key outside the family takes from its surface (an approval's Approve): one colour.
+    const blues = new Set(['var(--btn-primary-fill)', 'var(--accent-fill)'].map((color) => {
       const probe = document.createElement('span')
       probe.className = 'btn'
       probe.style.cssText = `position:absolute;visibility:hidden;color:${color}`

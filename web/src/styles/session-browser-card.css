@@ -156,7 +156,7 @@
 .session-browser-replay-film { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .session-browser-replay-play {
   flex: 0 0 auto; width: 28px; height: 28px; border: 0; border-radius: 50%; padding: 8px 7.5px 8px 8.5px;
-  background: var(--accent); color: var(--on-accent); cursor: pointer;
+  background: var(--accent-fill); color: var(--on-accent); cursor: pointer;
 }
 .session-browser-replay-play[aria-pressed="true"] { padding: 8px; }
 .session-browser-replay-play svg { width: 100%; height: 100%; display: block; }

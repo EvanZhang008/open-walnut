@@ -245,8 +245,8 @@ html .trigger-picker-section-title.wn-menu-heading {
 }
 
 .trigger-picker-primary {
-  border: 1px solid var(--accent);
-  background: var(--accent);
+  border: 1px solid var(--accent-fill);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 

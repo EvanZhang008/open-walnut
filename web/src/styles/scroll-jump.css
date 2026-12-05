@@ -79,7 +79,7 @@ html .scroll-to-bottom-btn.wn-glass-frost {
   padding: 0 4px;
   box-sizing: border-box;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--font-size-xs);
   font-weight: 600;

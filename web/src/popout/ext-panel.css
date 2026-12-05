@@ -3,6 +3,9 @@
 .ext-panel {
   --accent: #8a5a2b;
   --accent-hover: #74481f;
+  /* The brand colour as a fill under white words (buttons.css), dark theme included. */
+  --accent-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
+  --accent-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
   --accent-subtle: rgba(138, 90, 43, 0.1);
   --accent-text: #74481f;
   display: flex;

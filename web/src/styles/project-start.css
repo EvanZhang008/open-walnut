@@ -75,9 +75,9 @@
 .pcs-actions { display: flex; gap: 6px; align-items: center; }
 .pcs-save {
   padding: 3px 12px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-fill);
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font: inherit;
   font-size: var(--font-size-sm);

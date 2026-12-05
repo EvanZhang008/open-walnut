@@ -238,7 +238,8 @@ walnut-check[data-read]:hover { opacity: 1; }
 }
 .wn-choice-opt:hover:not([disabled]) { border-color: var(--wn-accent, #007aff); }
 .wn-choice-opt[disabled] { cursor: default; }
-.wn-choice-opt.wn-on { border-color: var(--wn-accent, #007aff); background: var(--wn-accent, #007aff); color: var(--wn-accent-fg, #fff); }
+/* The picked option: the accent a step toward black, as the console's solid keys are, so white reads 4.5:1 on it. */
+.wn-choice-opt.wn-on { border-color: color-mix(in srgb, var(--wn-accent, #007aff) 86%, #000); background: color-mix(in srgb, var(--wn-accent, #007aff) 86%, #000); color: var(--wn-accent-fg, #fff); }
 .wn-choice-opt.wn-sending { opacity: .7; }
 .wn-choice-n { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* The words and the mark share the label: too narrow for both, the mark goes under the words at the right. */

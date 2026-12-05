@@ -11,6 +11,8 @@
    greyed again by its own rule. */
 .draft-session-panel.is-v6 .draft-v6-body {
   --accent: var(--chat-hue-accent);
+  --accent-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
+  --accent-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
   --accent-subtle: var(--chat-hue-accent-subtle);
   --accent-text: var(--chat-hue-accent-text);
   --warning: var(--chat-hue-warning);

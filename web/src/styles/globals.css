@@ -1315,7 +1315,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 
 .sync-synced {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 
@@ -3877,7 +3877,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 }
 .team-agent-user-sent {
   font-size: var(--font-size-md);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   padding: 6px 12px;
   border-radius: var(--radius-md) var(--radius-md) var(--radius-xs) var(--radius-md);
@@ -3957,7 +3957,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   padding: 6px 12px;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--font-size-sm);
   font-weight: 500;
@@ -6683,13 +6683,13 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--on-accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   border: none;
   border-radius: var(--radius-full);
   cursor: pointer;
 }
 .mic-error-retry:hover {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 .mic-error-dismiss {
   flex-shrink: 0;
@@ -7097,7 +7097,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border-radius: 50%;
   cursor: pointer;
@@ -7108,7 +7108,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 .mic-chevron-badge:hover {
   transform: scale(1.15);
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 
 @keyframes mic-chevron-pop {
@@ -8689,7 +8689,7 @@ body.walnut-dragging {
 }
 .vd-cat:hover { border-color: var(--border-strong); }
 .vd-cat.vd-active {
-  background: var(--accent); color: var(--on-accent); border-color: var(--accent);
+  background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill);
   font-weight: 500;
 }
 /* Keyboard cursor in search results. Outline, NOT border-color: the hover and
@@ -11447,8 +11447,8 @@ body.walnut-dragging {
 
 .todo-panel-tab-active {
   color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 
 .todo-panel-tab-overlay {
@@ -12920,7 +12920,7 @@ html .task-kebab-section-label.wn-menu-heading {
 .dp-month-day:hover { background: var(--accent-subtle); color: var(--fg); }
 .dp-month-day.is-past { color: var(--fg-muted); }
 .dp-month-day.is-today { border-color: var(--border); font-weight: 600; color: var(--fg); }
-.dp-month-day.is-selected, .dp-month-day.is-selected:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dp-month-day.is-selected, .dp-month-day.is-selected:hover { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 /* Off last, at the weight of every state above: an off day (today, picked) never reads pressable. */
 .dp-month-day:disabled, .dp-month-day:disabled:is(.is-today, .is-selected, :hover) { color: var(--btn-off-text); cursor: default; background: none; }
 .dp-month-day.is-selected:disabled { border-color: transparent; }
@@ -13422,8 +13422,8 @@ html .task-kebab-section-label.wn-menu-heading {
 
 .cron-filter-tab.active {
   color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 
 /* Cron form */
@@ -13693,7 +13693,7 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 
 .agent-confirm-reset {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   border: none;
   border-radius: var(--radius-full);
@@ -14543,11 +14543,11 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 .qtc-confirm-primary {
   padding: 5px 11px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-fill);
   border-radius: var(--radius-full);
   font-size: var(--font-size-xs);
   cursor: pointer;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-weight: 600;
 }
@@ -14612,7 +14612,7 @@ html .task-kebab-section-label.wn-menu-heading {
 .sps-status-btn:hover:not(:disabled) { filter: brightness(1.08); }
 .sps-status-valid { background: var(--success); color: var(--on-accent); }
 .sps-status-missing { background: var(--warning); color: var(--on-accent); font-size: var(--font-size-xs); }
-.sps-status-unknown { background: var(--accent); color: var(--on-accent); }
+.sps-status-unknown { background: var(--accent-fill); color: var(--on-accent); }
 .sps-status-btn:disabled { background: var(--btn-off-fill); color: var(--btn-off-text); cursor: default; }
 
 .sps-host-filter {
@@ -16061,7 +16061,7 @@ html .model-picker-col-title.wn-menu-heading {
 .usage-daterange-apply {
   padding: 7px 12px;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--font-size-md);
   font-weight: 500;
@@ -17184,8 +17184,8 @@ a.tag-chip:hover .tag-chip-value,
 
 .todo-panel-tab-triage.todo-panel-tab-active {
   color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 
 /* ===== Focus Dock ===== */
@@ -22099,7 +22099,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   font-weight: 600;
   cursor: pointer;
 }
-.session-diff-rendered-toggle.is-active { background: var(--accent); color: var(--on-accent); }
+.session-diff-rendered-toggle.is-active { background: var(--accent-fill); color: var(--on-accent); }
 .session-diff-filepane-head .session-diff-rendered-toggle { flex: 0 0 auto; padding: 2px 8px; font-size: var(--font-size-sm); }
 
 /* Body = [ file tree | resize | single-file diff ] */
@@ -22370,7 +22370,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 }
 .session-diff-rendered-lineno:hover {
   opacity: 1;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 /* Row tint while it's in the live drag range, its composer is open, or it
@@ -22784,7 +22784,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
    gutter also supports drag-select across a line range. */
 .session-diff-commentable .diff-gutter { cursor: pointer; user-select: none; }
 .session-diff-commentable .diff-gutter:hover {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .session-diff-commentable .diff-code { cursor: text; }
@@ -22796,7 +22796,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 /* Highlight the selected line range (react-diff-view sets *-selected). Accent
    tint on the code + a solid accent gutter, so a 15→20 drag reads as one block. */
 .session-diff-commentable .diff-gutter-selected {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .session-diff-commentable .diff-code-selected {
@@ -23050,9 +23050,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 }
 /* "Add comment" is the primary (default) option — filled accent. */
 .session-diff-comment-add {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
-  border-color: var(--accent);
+  border-color: var(--accent-fill);
   font-weight: 600;
 }
 .session-diff-comment-sendnow:disabled,
@@ -23145,9 +23145,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .session-diff-reviewbar-discard { color: var(--fg-muted); }
 .session-diff-reviewbar-discard:hover { color: var(--error); border-color: var(--error); }
 .session-diff-reviewbar-submit {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
-  border-color: var(--accent);
+  border-color: var(--accent-fill);
   font-weight: 600;
 }
 
@@ -24469,7 +24469,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-month-cell-today .cal-month-daynum {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-weight: 700;
 }
@@ -24683,7 +24683,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   height: 24px;
   padding: 0 4px;
   border-radius: var(--radius-md);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 
@@ -24851,7 +24851,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   left: 0;
   padding: 1px 6px;
   border-radius: var(--radius-xs);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--font-size-xs);
   font-weight: 600;
@@ -25269,7 +25269,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-cal-option:hover {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 
@@ -26682,7 +26682,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   width: 22px;
   height: 22px;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--font-size-sm);
   font-weight: 700;

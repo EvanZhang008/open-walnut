@@ -399,9 +399,9 @@
 .draft-workspace-setup.needs-ok .draft-workspace-setup-lead { display: inline-flex; align-items: baseline; gap: 6px; white-space: normal; }
 .draft-workspace-allow {
   padding: 0 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-fill);
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font: inherit;
   font-size: var(--font-size-xs);

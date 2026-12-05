@@ -484,14 +484,16 @@
   padding: 8px 12px;
   border: none;
   border-radius: var(--radius-full);
-  background: var(--walnut-accent);
+  /* The fill a solid key has from its surface (buttons.css): the amber is a text colour, and in
+     the dark theme white read 2.2:1 on it (3.3:1 on the grey it is inside a chat). */
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-family: inherit;
   font-size: var(--font-size-md);
   font-weight: 600;
   cursor: pointer;
 }
-.ask-walnut-drawer-new:hover { background: var(--walnut-accent-strong); }
+.ask-walnut-drawer-new:hover { background: var(--accent-fill-hover); }
 
 /* ── The browser side panel's drawer (AskWalnutDrawer `panel`): New chat in the head, two-line
    rows with a red dot only for what needs the person, Main with its own line, the host's rows
@@ -502,6 +504,9 @@
    start), and New moves under it, still on the right. */
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-head { padding: 12px 10px 10px 12px; gap: 8px; flex-wrap: wrap; row-gap: 6px; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-title { color: var(--fg); font-size: 16px; white-space: nowrap; text-align: left; }
+/* The side panel's key keeps the extension's amber (dark words on it in the dark theme, below). */
+.ask-walnut-drawer.is-panel .ask-walnut-drawer-new { background: var(--walnut-accent); }
+.ask-walnut-drawer.is-panel .ask-walnut-drawer-new:hover { background: var(--walnut-accent-strong); }
 .ask-walnut-drawer-new.is-head { width: auto; padding: 5px 12px; border-radius: var(--radius-sm); font-size: var(--font-size-md); flex: none; margin-left: auto; white-space: nowrap; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-search { height: 34px; margin: 0 10px 10px; }
 .ask-walnut-drawer.is-panel .ask-walnut-drawer-list { padding: 0; }

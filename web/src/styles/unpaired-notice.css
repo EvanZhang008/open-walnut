@@ -405,5 +405,5 @@
 }
 .unpaired-notice .unpaired-notice-step-n {
   color: var(--on-accent);
-  background: var(--accent);
+  background: var(--accent-fill);
 }

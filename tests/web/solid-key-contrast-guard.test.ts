@@ -13,11 +13,14 @@
  *    that waits on the person takes back), in the light and the dark theme, at rest and under
  *    the pointer; a value it cannot resolve to a colour fails, so a new palette is measured;
  *  - the solid red confirm the same way;
- *  - no stylesheet mixes its own share of the accent into the key's shade: a copy of the fill
- *    uses the family's two share tokens, so it changes with them;
- *  - and the rules that write white on the accent as it comes (a day number, a selected tab, a
- *    key drawn outside the family) are counted, so no new one joins them: white reads 4.0:1 on
- *    the light blue, 3.7:1 on the dark one and 3.3:1 on a dark chat's grey.
+ *  - the red label of a danger key on the plain key's grey fill, over each of the page's
+ *    surfaces, at rest and under the pointer (2026-12-05, measured on a card in the dark theme:
+ *    3.0:1; a fix of 12-02 was taken back and kept for one plugin's card only);
+ *  - white words outside the family (a picked day or tab, today's number, a count, the person's
+ *    bubble, a key a screen draws itself) stand on the same fill, `--accent-fill`: every surface
+ *    that swaps the accent declares it again, so it follows; no rule writes white on the accent
+ *    as it comes (4.0:1 on the light blue, 3.7:1 on the dark one, 3.3:1 on a dark chat's grey),
+ *    and none mixes a fill of its own.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -122,6 +125,22 @@ describe('the white words on a solid key read 4.5:1 or more', () => {
     for (const theme of THEMES) expect(colour(rootValue('--on-accent', theme), theme), theme).toEqual([255, 255, 255])
   })
 
+  it('every surface that swaps the accent declares the fill under white words again, made the same way', () => {
+    // A custom property that reads var(--accent) is worked out where it is declared: a chat that
+    // sets --accent and not --accent-fill would keep the page's blue under its white words.
+    const scopes = [...new Set(all.filter((d) => d.name === '--accent').map((d) => d.scope))]
+    for (const scope of scopes) {
+      for (const theme of THEMES) {
+        expect(valueIn(scope, '--accent-fill', theme), `${scope}: --accent-fill`).toBe('color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade))')
+        expect(valueIn(scope, '--accent-fill-hover', theme), `${scope}: --accent-fill-hover`).toBe('color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade))')
+      }
+    }
+    // And nowhere else: a fill declared on a surface that keeps the page's accent says nothing new.
+    for (const token of ['--accent-fill', '--accent-fill-hover']) {
+      expect([...new Set(all.filter((d) => d.name === token).map((d) => d.scope))].sort(), token).toEqual([...scopes].sort())
+    }
+  })
+
   it('on every accent a surface gives the key, in both themes, at rest and under the pointer', () => {
     // Every place that gives --accent a value: the page, a chat (its grey), the cards that take
     // the hue back, a surface with a palette of its own.
@@ -172,24 +191,97 @@ describe('the white words on a solid key read 4.5:1 or more', () => {
     }
   })
 
+  it('a danger key\'s red label reads 4.5:1 or more on the plain key, over every surface, in both themes', () => {
+    // The label: the error red, its share toward the text colour. The key under it: the text
+    // colour at the key's strength over the surface; under the pointer, the red at 10% over it.
+    expect(buttons).toMatch(/--btn-danger-text: color-mix\(in srgb, var\(--error\) var\(--btn-danger-share\), var\(--fg\)\);/)
+    expect(buttons).toMatch(/--btn-fill: color-mix\(in srgb, var\(--fg\) var\(--btn-strength\), var\(--btn-under, transparent\)\);/)
+    expect(buttons).toMatch(/\.btn-danger \{ color: var\(--btn-danger-text\); \}\n\.btn-danger:hover:not\(:disabled\):not\(\[aria-disabled='true'\]\) \{\n  background: color-mix\(in srgb, var\(--error\) 10%, transparent\);\n\}/)
+    for (const theme of THEMES) {
+      const fg = colour(rootValue('--fg', theme), theme)
+      const red = colour(rootValue('--error', theme), theme)
+      const label = mix(red, percent(rootValue('--btn-danger-share', theme)), fg)
+      for (const surface of ['--bg', '--bg-secondary', '--bg-tertiary']) {
+        const under = colour(rootValue(surface, theme), theme)
+        const rest = ratio(label, mix(fg, percent(rootValue('--btn-strength', theme)), under))
+        const pointer = ratio(label, mix(red, 10, under))
+        expect(rest, `${theme}, on ${surface}: the label rgb ${label.map(Math.round)} on the key at rest reads ${rest.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5)
+        expect(pointer, `${theme}, on ${surface}: under the pointer ${pointer.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5)
+      }
+      // Still a red: more red than green or blue by a clear step, so it does not read as the plain label.
+      expect(label[0]! - Math.max(label[1]!, label[2]!), `${theme}: the label keeps its red`).toBeGreaterThanOrEqual(60)
+    }
+    // One label everywhere: only the page sets the key's strength and the label's share, and the
+    // surface that is dark in every theme (.wn-on-dark), which takes the dark theme's two together.
+    for (const token of ['--btn-danger-share', '--btn-strength']) {
+      expect([...new Set(all.filter((d) => d.name === token).map((d) => d.scope))].sort(), token).toEqual(['.wn-on-dark', ':root'])
+      for (const theme of THEMES) expect(valueIn('.wn-on-dark', token, theme), `.wn-on-dark ${token}`).toBe(rootValue(token, 'dark'))
+    }
+    expect(all.filter((d) => d.name === '--btn-danger-text').map((d) => `${d.file}: ${d.scope}`)).toEqual(['styles/buttons.css: .btn'])
+  })
+
   it('no stylesheet mixes a share of its own into a solid accent fill', () => {
     const own = walk(WEB).flatMap((f) => {
       const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
       return [...css.matchAll(/color-mix\(in srgb, var\(--accent\) \d+(?:\.\d+)?%, (?:var\(--btn-shade\)|#000(?:000)?|black)\)/g)].map((m) => `${path.relative(WEB, f)}: ${m[0]}`)
     })
-    expect(own, 'a fill under white words takes the family\'s shares: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade)), and -hover').toEqual([])
+    expect(own, 'a fill under white words is var(--accent-fill), and var(--accent-fill-hover) under the pointer').toEqual([])
+    // The mix itself is written only where a token is declared (the surface's --accent-fill, the key's own fill).
+    const byHand = walk(WEB).flatMap((f) => {
+      const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+      return [...css.matchAll(/([\w-]+)\s*:\s*color-mix\(in srgb, var\(--accent\) var\(--btn-primary-share(?:-hover)?\), var\(--btn-shade\)\)/g)]
+        .filter((m) => !/^--(?:accent-fill|btn-primary-fill)(?:-hover)?$/.test(m[1]!))
+        .map((m) => `${path.relative(WEB, f)}: ${m[0]}`)
+    })
+    expect(byHand, 'write var(--accent-fill) or var(--accent-fill-hover)').toEqual([])
   })
 
-  it('no new rule writes white on the accent as it comes', () => {
-    // A rule with `color: var(--on-accent)` on `background: var(--accent)`. Lower this when one
-    // goes; a new key is a family key (.btn.btn-primary), a new fill takes the family's shares.
-    const KNOWN = 40
-    const raw = walk(WEB).flatMap((f) => {
-      const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-      return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter((m) => /(?:^|[;\s])color:\s*var\(--on-accent\)/.test(m[2]!) && /background(?:-color)?:\s*var\(--accent\)\s*(?:;|$)/.test(m[2]!.trim()))
-        .map((m) => `${path.relative(WEB, f)}: ${m[1]!.trim().replace(/\s+/g, ' ').slice(0, 80)}`)
+  it('no rule writes white on an accent as it comes', () => {
+    // White words (--on-accent, a white written out, a Board's --wn-accent-fg) on a fill that
+    // names an accent: the theme's, its lighter one for the pointer, or another name for one (the
+    // Ask Walnut amber, the hue a chat keeps, a Board's own). The fill is var(--accent-fill); where
+    // that token is out of reach (a Board's frame) the accent 86% or less toward black.
+    // Two exceptions, named: the Apps page's "make" card, a picture (a gradient that passes
+    // through the accent), and the composer's Send, an arrow and no words, which keeps the theme's
+    // own blue even inside a chat (input-box.css).
+    const KEPT = ['styles/apps-page.css: .apps-make', 'styles/input-box.css: .wn-input-send']
+    const sheets = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = path.join(dir, e.name)
+      return e.isDirectory() ? sheets(p) : /\.css(?:\.ts)?$/.test(e.name) ? [p] : []
     })
-    expect(raw.length, `${KNOWN} are known (more: a new one joined; fewer: lower KNOWN to keep it gone):\n${raw.join('\n')}`).toBe(KNOWN)
+    const rules = sheets(WEB).sort().flatMap((f) => {
+      const css = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+      return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ at: `${path.relative(WEB, f)}: ${m[1]!.trim().replace(/\s+/g, ' ').slice(-90)}`, body: m[2]! }))
+    })
+    const white = /(?:^|[;\s])color:\s*(?:var\(--(?:on-accent|wn-accent-fg)\b[^)]*\)|#fff(?:fff)?\b|white\b)/i
+    const ACCENT = /var\(--(?:accent|accent-hover|walnut-accent|walnut-accent-strong|chat-hue-accent|wn-accent)\b(?!-)/
+    /** A rule's fill, without the accents it takes 86% or less toward black. */
+    const fillOf = (body: string): string => (body.match(/(?:^|[;\s])background(?:-color)?:\s*([^;]+)/)?.[1] ?? '')
+      .replace(/color-mix\(in srgb, var\(--[\w-]+(?:, #[0-9a-f]{6})?\) (\d+)%, #000\)/gi, (whole, share) => (Number(share) <= 86 ? 'deepened' : whole))
+    expect(rules.filter((r) => white.test(r.body) && ACCENT.test(fillOf(r.body))).map((r) => r.at)).toEqual(KEPT)
+    // The measure sees what it is for: the two forms found on 2026-12-05.
+    expect(ACCENT.test(fillOf('background: var(--walnut-accent); color: var(--on-accent)'))).toBe(true)
+    expect(ACCENT.test(fillOf('background: var(--btn-primary-fill, var(--accent)); color: var(--on-accent)'))).toBe(true)
+    expect(ACCENT.test(fillOf('background: var(--accent-fill)'))).toBe(false)
+    expect(ACCENT.test(fillOf('background: color-mix(in srgb, var(--wn-accent, #007aff) 86%, #000)'))).toBe(false)
+    expect(ACCENT.test(fillOf('background: color-mix(in srgb, var(--wn-accent, #007aff) 95%, #000)'))).toBe(true)
+    // The lighter accent of a link under the pointer is never a fill: in the dark theme it is
+    // lighter than the accent, and white read 2.8:1 on it.
+    expect(rules.filter((r) => /(?:^|[;\s])background(?:-color)?:[^;]*var\(--accent-hover\)/.test(r.body)).map((r) => r.at)).toEqual([])
+    // The fill is used: a rename that leaves the rules on a token nobody declares fails here.
+    expect(rules.filter((r) => /var\(--accent-fill\)/.test(r.body)).length).toBeGreaterThanOrEqual(40)
+  })
+
+  it('white words on a state colour: no new one (the next class)', () => {
+    // White reads 3.55:1 on the error red, 2.2:1 on the warning amber and on the success green.
+    // The red count (badge.css, the standard's look) and these rules are what exists; lower a
+    // number when one goes, and a new one takes a fill that white reads on.
+    const KNOWN: Record<string, number> = { '--error': 5, '--warning': 4, '--success': 3 }
+    const css = walk(WEB).map((f) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n')
+    const bodies = [...css.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]!).filter((b) => /(?:^|[;\s])color:\s*var\(--on-accent\)/.test(b))
+    for (const [token, known] of Object.entries(KNOWN)) {
+      const n = bodies.filter((b) => new RegExp(`(?:^|[;\\s])background(?:-color)?:\\s*var\\(${token}\\)\\s*(?:;|$)`).test(b.trim())).length
+      expect(n, `white words on var(${token})`).toBe(known)
+    }
   })
 })

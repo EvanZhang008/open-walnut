@@ -110,7 +110,7 @@ describe('a question option row says Recommended once, at its right end', () => 
     // Locked, a recommended option is a locked choice like the others, picked or not: no blue fill
     // (2026-11-29 review: a locked recommended pick stayed solid blue).
     const fill = /:is\(\.qp-option, \.nfc-answer-opt\)\[data-recommended\]:not\(:disabled\) \{([^}]*)\}/.exec(css)
-    expect(fill?.[1]).toMatch(/background: color-mix\(in srgb, var\(--accent\)/)
+    expect(fill?.[1]).toMatch(/background: var\(--accent-fill\);/)
     expect(fill?.[1]).toMatch(/color: var\(--on-accent\)/)
   })
 

@@ -42,7 +42,7 @@
   flex-shrink: 0;
   cursor: pointer;
   color: var(--on-accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   box-shadow: 0 0 0 calc(var(--voice-level) * 5px) var(--accent-subtle);
   transition: box-shadow 0.08s linear, background 0.15s, opacity 0.15s;
 }
@@ -53,7 +53,7 @@
 }
 
 .voice-key:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 
 .voice-key:disabled {

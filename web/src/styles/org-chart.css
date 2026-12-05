@@ -256,7 +256,7 @@
   z-index: 2;
   padding: 3px 8px;
   border-radius: 6px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--font-size-sm);
   /* What the drop would do, whole: it wraps over the card's bottom rather than cut a VP's name. */
