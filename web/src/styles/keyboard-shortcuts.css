@@ -197,8 +197,8 @@ button:has(> .shortcut-hint) { position: relative; overflow: visible; }
   gap: 8px;
 }
 
-/* Reset while its row listens: its room is kept and it is not seen, so Change (now Cancel)
-   stays where the pointer left it (keyboard/ShortcutChangeControl.tsx). */
+/* Reset while its row listens: its room is kept and it is not seen, so the keys beside it
+   stay where they are (keyboard/ShortcutChangeControl.tsx). */
 .shortcuts-settings-control > .shortcuts-settings-held { visibility: hidden; }
 
 .shortcuts-settings-listening {

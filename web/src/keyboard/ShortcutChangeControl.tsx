@@ -1,12 +1,14 @@
 /**
  * The control of a settings row whose key a person can change (Settings > Keyboard shortcuts,
- * the dictation key in Settings > Voice): the key caps, then Change, and Reset once the key is
- * not the default. While the row listens the caps give way to "Press keys…" and Change reads
- * Cancel. One control for both pages, so they look and read the same.
+ * the dictation key in Settings > Voice): the key caps, then Reset once the key is not the
+ * default, then Change at the row's end. While the row listens the caps give way to
+ * "Press keys…" and Change reads Cancel. One control for both pages, so they look and read the same.
  *
- * The keys stay where they are while the row listens: Change keeps its width when it reads
- * Cancel (`.btn-reserve`), and Reset keeps its room, unseen, so the key the person just pressed
- * does not slide out from under the pointer.
+ * Change never moves, and nothing else ever takes its place: it is the last key of the row,
+ * it keeps its width when it reads Cancel (`.btn-reserve`), and Reset comes in before it and
+ * keeps its room, unseen, while the row listens. Reset used to come after Change: once a first
+ * change made it appear, it sat where Change had been, under the pointer that had just pressed
+ * Change, and one more click there put the default back.
  */
 import type { ReactNode } from 'react';
 
@@ -27,15 +29,6 @@ export function ShortcutChangeControl({ keys, listening, what, onToggle, onReset
   return (
     <span className="shortcuts-settings-control">
       {listening ? <span className="shortcuts-settings-listening" aria-live="polite">Press keys…</span> : keys}
-      <button
-        type="button"
-        className="btn btn-sm"
-        data-testid={changeTestId}
-        aria-label={listening ? `Cancel changing ${what}` : `Change ${what}`}
-        onClick={onToggle}
-      >
-        <span className="btn-reserve" data-r1="Change" data-r2="Cancel"><span className="btn-label">{listening ? 'Cancel' : 'Change'}</span></span>
-      </button>
       {onReset && (
         <button
           type="button"
@@ -50,6 +43,15 @@ export function ShortcutChangeControl({ keys, listening, what, onToggle, onReset
           Reset
         </button>
       )}
+      <button
+        type="button"
+        className="btn btn-sm"
+        data-testid={changeTestId}
+        aria-label={listening ? `Cancel changing ${what}` : `Change ${what}`}
+        onClick={onToggle}
+      >
+        <span className="btn-reserve" data-r1="Change" data-r2="Cancel"><span className="btn-label">{listening ? 'Cancel' : 'Change'}</span></span>
+      </button>
     </span>
   );
 }

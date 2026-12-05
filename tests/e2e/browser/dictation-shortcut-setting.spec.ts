@@ -113,20 +113,26 @@ test('the Mac app shows the dictation key, changes it, says why a key is refused
   expect(await sets()).toEqual([])
 
   // A new key: the app gets the chord and the physical key, and the row shows what the app took.
-  await page.getByTestId('dictation-key-change').click()
-  await page.keyboard.press('Control+Alt+J')
-  await expect(caps).toHaveText(['⌃', '⌥', 'J'])
-  expect((await sets()).at(-1)).toEqual({ op: 'set', chord: 'Ctrl+Alt+J', code: 'KeyJ' })
-  await expect(group).toContainText('Default: ⌘⌃⌥D')
-  await expect(page.getByTestId('dictation-key-reset')).toBeVisible()
-  await shot(page, '3-changed')
-
-  // The keys stay put while the row listens: Change reads Cancel in the same place and at the
-  // same width, and Reset keeps its room unseen, so nothing slides out from under the pointer.
   const change = page.getByTestId('dictation-key-change')
   // Across the row only: the page above may still be loading and move the row down.
   const place = async () => { const box = (await change.boundingBox())!; return { x: box.x, width: box.width } }
   const atRest = await place()
+  await change.click()
+  await page.keyboard.press('Control+Alt+J')
+  await expect(caps).toHaveText(['⌃', '⌥', 'J'])
+  expect((await sets()).at(-1)).toEqual({ op: 'set', chord: 'Ctrl+Alt+J', code: 'KeyJ' })
+  await expect(group).toContainText('Default: ⌘⌃⌥D')
+  const reset = page.getByTestId('dictation-key-reset')
+  await expect(reset).toBeVisible()
+  // Reset came in before Change, which did not move: the pointer that pressed Change is still
+  // over Change, never over Reset (one more click there used to put the default back).
+  expect(await place()).toEqual(atRest)
+  const resetBox = (await reset.boundingBox())!
+  expect(resetBox.x + resetBox.width).toBeLessThanOrEqual(atRest.x)
+  await shot(page, '3-changed')
+
+  // The keys stay put while the row listens: Change reads Cancel in the same place and at the
+  // same width, and Reset keeps its room unseen, so nothing slides out from under the pointer.
   await change.click()
   await expect(change).toHaveText('Cancel')
   expect(await place()).toEqual(atRest)

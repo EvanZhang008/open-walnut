@@ -140,11 +140,20 @@ test('Settings gives New task another key, refuses a key that is taken, and Rese
   await expect(alert("⌘Q belongs to the Mac app's menus.")).toBeVisible()
 
   // A free key is saved.
-  await page.getByTestId('shortcut-change-task.new').click()
+  const change = page.getByTestId('shortcut-change-task.new')
+  const place = async () => { const box = (await change.boundingBox())!; return { x: box.x, width: box.width } }
+  const atRest = await place()
+  await change.click()
   await page.keyboard.press('Meta+J')
   await expect(row.locator('kbd')).toHaveText(['⌘', 'J'])
   await expect(row).toContainText('Default: ⌘N')
-  await expect(page.getByTestId('shortcut-reset-task.new')).toBeVisible()
+  const reset = page.getByTestId('shortcut-reset-task.new')
+  await expect(reset).toBeVisible()
+  // Reset came in before Change, which did not move: a second click where Change was pressed
+  // lands on Change again, never on Reset.
+  expect(await place()).toEqual(atRest)
+  const resetBox = (await reset.boundingBox())!
+  expect(resetBox.x + resetBox.width).toBeLessThanOrEqual(atRest.x)
   await row.screenshot({ path: `${SHOTS}/settings-row.png` })
   await expect.poll(async () => {
     const res = await page.request.get('/api/config')
