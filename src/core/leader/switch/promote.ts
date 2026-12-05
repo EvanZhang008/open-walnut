@@ -91,6 +91,8 @@ export interface PromoteResult {
   sessionHosts?: SessionHostsResult
   /** Checks whose host the switch between machines moved (check-hosts.ts). */
   checkHosts?: CheckHostsResult
+  /** The old machine's row the sessions and checks went to (machine-facts.ts: not always its host key), between machines. */
+  oldRow?: string
   /** Between machines: the machines' descriptions moved to their keys (machine-facts.ts). */
   machineFacts?: MachineFactsResult
   alreadyDone: boolean
@@ -252,15 +254,18 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
     keepSwitchService(path.join(o.home, HOST_SERVERS_FILE), o.oldMachineService.rowKey ?? machineFacts.oldHost, o.switchId, o.oldMachineService)
   }
   writePromoted(o.home, { switchId: o.switchId, state: 'promoted', from: o.previousHome, at: new Date().toISOString() })
-  return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(checkHosts ? { checkHosts } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
+  return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(checkHosts ? { checkHosts } : {}), ...(oldRow ? { oldRow } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
 }
 
 /** The switch log's line for a promotion: what moved, and where the old leader's sessions and checks run now. */
-export function describePromotion(r: PromoteResult, oldHost: string | undefined): string {
+export function describePromotion(r: PromoteResult): string {
   const moved = r.rewritten.reduce((n, d) => n + d.values, 0)
   const where = (what: string, h: { toOldMachine: number; toOwnDaemon: number; alreadyDone: boolean } | undefined) => (
-    h && !h.alreadyDone ? `; ${h.toOldMachine} ${what}(s) of the old leader's own daemon now on host ${oldHost}, ${h.toOwnDaemon} of this machine's now on its own daemon` : '')
-  return `copy is the new home${r.movedAside ? ` (what was there is kept at ${r.movedAside})` : ''}; ${r.ledgerRows} ledger rows moved to it; ${moved} old-machine paths rewritten in ${r.rewritten.length} files${where('session', r.sessionHosts)}${where('check', r.checkHosts)}`
+    h && !h.alreadyDone ? `; ${h.toOldMachine} ${what}(s) of the old leader's own daemon now on host ${r.oldRow}, ${h.toOwnDaemon} of this machine's now on its own daemon` : '')
+  const cwd = r.checkHosts && !r.checkHosts.alreadyDone && r.checkHosts.cwdMissing.length
+    ? `; ${r.checkHosts.cwdMissing.length} check(s) run a script from the data home but their folder is on the old machine, not here: ${r.checkHosts.cwdMissing.slice(0, 5).map((c) => `${c.id} (${c.cwd})`).join(', ')}${r.checkHosts.cwdMissing.length > 5 ? ', ...' : ''}`
+    : ''
+  return `copy is the new home${r.movedAside ? ` (what was there is kept at ${r.movedAside})` : ''}; ${r.ledgerRows} ledger rows moved to it; ${moved} old-machine paths rewritten in ${r.rewritten.length} files${where('session', r.sessionHosts)}${where('check', r.checkHosts)}${cwd}`
 }
 
 /**

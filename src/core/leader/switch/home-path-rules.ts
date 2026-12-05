@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
 import Database from '../../../lib/sqlite.js'
-import { objectsKept, writeAtomic, type PathRule, type RewriteContext } from './home-paths.js'
+import { writeAtomic, type PathRule, type RewriteContext } from './home-paths.js'
 import { isLocalCheckHost } from './check-hosts.js'
 
 const HOST_PLACE = 'a place on the machine that ran the work (a repo, a task or session folder, a transcript): the work and its files stay on that machine, so the path is kept as it is'
@@ -194,9 +194,6 @@ export const NO_PATH_STORES: Readonly<Record<string, string>> = {
   'local.quiet-held-push': 'held pushes',
   'ui-prefs-legacy': 'display settings',
 }
-
-// A rule that keeps objects whole needs JSON files (home-paths.ts objectsKept): a wrong table fails when this module loads.
-objectsKept(RULES)
 
 /** The rule table the promotion and the trial use (tests only: the ledger left as the old home wrote it). */
 export function homePathRules(o: { skipLedgerRewrite?: boolean } = {}): readonly PathRule[] {

@@ -423,7 +423,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           const r = s.takeover ? await promoteFenced({ st: s, standbyDir: o.standbyDir, save: () => writeSwitchFile(o.standbyDir, targetStateName(s.id), s) }, promote) : await promote()
           if (s.takeover) await recordTakeover({ home: s.targetHome, st: s, standbyDir: o.standbyDir })
           s.outcomeUnknown = listUnsettledSends(s.targetHome)
-          save('trial', describePromotion(r, s.reverseStandbyHost))
+          save('trial', describePromotion(r))
           diesAt('after-promote')
           break
         }

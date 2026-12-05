@@ -51,6 +51,12 @@ export interface CheckHostsMove {
 export interface CheckHostsResult {
   toOldMachine: number
   toOwnDaemon: number
+  /**
+   * Checks that stay local because their script is in the data home, but whose folder (`cwd`) is outside it and does not
+   * exist on this machine (an old-machine-only place, nothing rewrites it): they would fail every round here. Reported,
+   * never changed or moved: the person fixes the folder, or moves the check to the old machine's row.
+   */
+  cwdMissing: { id: string; cwd: string }[]
   alreadyDone: boolean
 }
 
@@ -67,6 +73,8 @@ interface CheckHostsRecord {
   /** The ids of the checks that moved to the old machine's row, and of those that became `__local__`. */
   toOld: string[]
   toLocal: string[]
+  /** The stay-local checks whose folder is on the old machine only (CheckHostsResult.cwdMissing). */
+  cwdMissing?: { id: string; cwd: string }[]
   at: string
   done?: true
 }
@@ -100,12 +108,12 @@ function worksInHome(check: NonNullable<Job['check']>, spellings: readonly strin
 }
 
 export function moveCheckHosts(home: string, switchId: string, move: CheckHostsMove, hooks: CheckHostsHooks = {}): CheckHostsResult {
-  const none: CheckHostsResult = { toOldMachine: 0, toOwnDaemon: 0, alreadyDone: false }
+  const none: CheckHostsResult = { toOldMachine: 0, toOwnDaemon: 0, cwdMissing: [], alreadyDone: false }
   const { oldMachine, newMachine } = move
   if (!oldMachine || oldMachine === newMachine) return none
   const recordFile = checkHostsFile(home, switchId)
   let record = readRecord(recordFile)
-  if (record?.done) return { ...none, alreadyDone: true }
+  if (record?.done) return { ...none, cwdMissing: record.cwdMissing ?? [], alreadyDone: true }
   const file = path.join(home, CHECK_HOSTS_FILE)
   if (!fs.existsSync(file)) return none
   let store: { jobs?: Job[] }
@@ -119,13 +127,19 @@ export function moveCheckHosts(home: string, switchId: string, move: CheckHostsM
   const jobs = Array.isArray(store.jobs) ? store.jobs : []
   if (!record) {
     // The checks as the copy holds them, read once: the swap below is decided from this, never from the file as a kill left it.
-    const named = (j: Job): j is Job & { id: string; check: { host?: unknown } } => typeof j?.id === 'string' && !!j.check && typeof j.check === 'object'
+    const named = (j: Job): j is Job & { id: string; check: NonNullable<Job['check']> } => typeof j?.id === 'string' && !!j.check && typeof j.check === 'object'
     const spellings = move.homeFrom ? homeSpellings(move.homeFrom) : []
     const roots: PathRoot[] = spellings.map((from) => ({ kind: 'home', from, to: from }))
     record = {
       v: 1, oldMachine, newMachine: newMachine ?? null,
       toOld: jobs.filter(named).filter((j) => isLocalCheckHost(j.check.host) && !(spellings.length && worksInHome(j.check, spellings, roots))).map((j) => j.id),
       toLocal: newMachine ? jobs.filter(named).filter((j) => j.check.host === newMachine).map((j) => j.id) : [],
+      cwdMissing: spellings.length ? jobs.filter(named).flatMap((j) => {
+        const cwd = j.check.cwd
+        // Local, its script in the data home (it follows the leader), its folder an absolute place outside the home that is not here.
+        return isLocalCheckHost(j.check.host) && typeof j.check.run === 'string' && findRoots(j.check.run, roots).length > 0
+          && typeof cwd === 'string' && path.isAbsolute(cwd) && relInHome(cwd, spellings) === null && !fs.existsSync(cwd) ? [{ id: j.id, cwd }] : []
+      }) : [],
       at: new Date().toISOString(),
     }
     fs.mkdirSync(path.dirname(recordFile), { recursive: true })
@@ -143,5 +157,5 @@ export function moveCheckHosts(home: string, switchId: string, move: CheckHostsM
   if (changed) writeAtomic(file, jsonFileText(store))
   hooks.afterWrite?.()
   writeAtomic(recordFile, `${JSON.stringify({ ...record, done: true }, null, 2)}\n`)
-  return { toOldMachine: record.toOld.length, toOwnDaemon: record.toLocal.length, alreadyDone: false }
+  return { toOldMachine: record.toOld.length, toOwnDaemon: record.toLocal.length, cwdMissing: record.cwdMissing ?? [], alreadyDone: false }
 }

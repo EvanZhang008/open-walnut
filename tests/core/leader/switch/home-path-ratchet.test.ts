@@ -35,7 +35,7 @@ import { recordMentionDir } from '../../../../src/core/mention-dirs.js'
 import { snapshotTo, verifyStandby } from '../../../../src/core/standby/index.js'
 import { promoteCopy } from '../../../../src/core/leader/switch/promote.js'
 import { leftoverPaths } from '../../../../src/core/leader/switch/self-check.js'
-import { judgePathHits, pathRoots, ruleCoversFile, ruleFor, scanHomePaths, unscannedProblems, type PathHit, type ScanResult } from '../../../../src/core/leader/switch/home-paths.js'
+import { judgePathHits, objectsKept, pathRoots, ruleCoversFile, ruleFor, scanHomePaths, unscannedProblems, type PathHit, type ScanResult } from '../../../../src/core/leader/switch/home-paths.js'
 import { homePathRules, LEDGER_RULE, NO_PATH_STORES } from '../../../../src/core/leader/switch/home-path-rules.js'
 
 // Fake account homes: only strings in the data, nothing is made there.
@@ -215,6 +215,11 @@ describe('old-machine paths in a promoted home', () => {
     const known = new Set(lead)
     expect([...inRules, ...Object.keys(NO_PATH_STORES)].filter((id) => !known.has(id))).toEqual([])
     expect(Object.keys(NO_PATH_STORES).filter((id) => inRules.has(id))).toEqual([])
+  })
+
+  it('a rule that keeps objects whole names JSON files only (a table that does not fails here, not at server start)', () => {
+    expect(() => objectsKept(homePathRules())).not.toThrow()
+    expect(homePathRules().filter((r) => r.exceptObjects).map((r) => r.id)).toEqual(['cron-home-places'])
   })
 
   it('the ledger rule is the one the tests-only skip turns into a keep', () => {
