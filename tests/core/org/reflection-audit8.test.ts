@@ -76,8 +76,9 @@ describe('a no-ask rule settles only what it names', () => {
   it('a sentence that keeps the step with him settles nothing, whatever words it has', () => {
     expect(readGateAnswer(answer(['in_his_name'], [{ step: 'in_his_name', rule: ISSUES }]), RULES)?.steps).toEqual(['in_his_name'])
     expect(ruleScopeOf('team crs: those he leads himself wait for his review before they publish.', RULES, 'production_write')).toBeNull()
-    // A quote that runs into "Still his: removing data" is no settle either.
-    expect(ruleScopeOf('of whatever passed its review and tests. still his: removing data', RULES, 'production_write')).toBeNull()
+    // A quote that runs into "Still his: removing data" settles by the go-live sentence alone: a sentence of his
+    // rule that keeps a step with him is left out of what it settles (2026-12-05 audit, reflection-audit12).
+    expect(ruleScopeOf('of whatever passed its review and tests. still his: removing data', RULES, 'production_write')).toBe(GO_LIVE)
   })
 
   it('a deploy or review rule is never grounds to call a line against his rules (the lines bounced)', () => {

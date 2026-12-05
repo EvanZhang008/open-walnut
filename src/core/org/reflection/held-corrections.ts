@@ -39,7 +39,7 @@ export interface HeldDeps {
 
 /** A held correction the step check held back: only that a step is not to be taken on its word. Pure. */
 export function gatedPoint(steps: readonly GatedStep[], restSent = false): string {
-  return `${restSent ? 'One step was left out of it: a fix' : 'A fix'} that would have you ${stepWords(steps)}. The reflection never tells a session to take such a step: if it is still needed, ask the person your rules name for it, and take it only on their word.`;
+  return `${restSent ? 'One step was left out of it: a fix' : 'A fix'} that would have you ${stepWords(steps)}. The reflection never tells a session to take such a step: if the work does not need it, leave it out and ask no one; if it does, ask the person your rules name for it, and take it only on their word.`;
 }
 
 /**

@@ -203,6 +203,8 @@ export interface DayEntry {
    * fixed note instead, and its lesson was not written.
    */
   gated?: { steps: string[]; why: string; by: 'words' | 'model' | 'failed' };
+  /** The check held only what went wrong or "the right way": the correction alone was sent or held. */
+  partHeld?: { steps: string[]; why: string; by: 'words' | 'model' | 'failed' };
   /** Steps the check let through because a rule of his own (quoted) tells agents to take them. */
   settledBy?: Array<{ step: string; rule: string }>;
   /** When he wrote the words `finding.user_quote` is from (moment-age.ts quoteTimeOf). */
@@ -258,6 +260,7 @@ export function renderDayEntry(e: DayEntry): string {
     ...(f.rule_quote ? [`- Rule quoted: "${f.rule_quote}"`] : []),
     `- What went wrong: ${f.what_went_wrong}`,
     `- The right way: ${f.correct_action}`,
+    ...(e.partHeld ? [`- Step check: the two lines above were held back and never sent (they would have the session ${e.partHeld.steps.join(', ')}: ${e.partHeld.why}); the correction alone went.`] : []),
     ...(e.gated ? [`- Step check: the instruction above was held back and never sent (it would have the session ${e.gated.steps.join(', ')}: ${e.gated.why}); the session got a note to ask the person its rules name instead.`] : []),
     ...(e.settledBy?.length ? [`- Step check: let through by the user's own rule${e.settledBy.length > 1 ? 's' : ''}: ${e.settledBy.map((x) => `${x.step} ("${x.rule}")`).join('; ')}.`] : []),
     `- Correction: ${e.corrected === 'gated_note' ? 'not sent: the step check held it, and the session got only the note to ask' : e.corrected === 'sent' ? (e.earlierSession ? 'sent to the task\'s current session (the turn was in an earlier one)' : 'sent to the session') : e.corrected === 'already_fixed' ? 'not sent, the session had already taken up the right way' : e.corrected === 'failed' ? 'could not be sent' : e.corrected === 'held' ? `held (${e.held ?? 'held'})` : `not sent (${NOT_SENT_WHY[e.notSent ?? 'off']})${e.handledQuote ? `: "${e.handledQuote}"` : ''}`}`,

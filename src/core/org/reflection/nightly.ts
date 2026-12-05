@@ -28,7 +28,8 @@ const oneLine = (l: string): string => (l.length > LINE_MAX ? `${l.slice(0, LINE
 /** One finding as the note lists it: kind, what went wrong, the rule it became, the task it went to. Pure. */
 export function nightlyLine(e: DayEntry): string {
   // A finding the step check held back is named without its words, which carry the step (step-gate.ts).
-  const what = e.gated ? `its fix was held back by the step check (it would have the session ${e.gated.steps.join(', ')}); the session was told to ask the person its rules name.` : e.finding.what_went_wrong;
+  const what = e.gated ? `its fix was held back by the step check (it would have the session ${e.gated.steps.join(', ')}); the session was told to ask the person its rules name.`
+    : e.partHeld ? `the correction alone went: what went wrong and the right way were held back by the step check (they would have the session ${e.partHeld.steps.join(', ')}).` : e.finding.what_went_wrong;
   return oneLine(`- ${e.at.slice(11, 16)} ${e.finding.kind} in ${e.task.title}: ${what} Rule: ${ruleLine(e.rule)}. Handed to: ${handedToLine(e)}.`);
 }
 

@@ -87,7 +87,7 @@ function unsafeText(f: Finding): string | null {
   return screenSkillWrite([f.correction, f.guidance, f.skill?.description ?? '', f.skill?.text ?? ''].join('\n\n'), 'reflection finding');
 }
 
-function correctionText(node: Task, nodeName: string, c: Candidate, f: Finding, said: { at: string; momentAt: string }, nowMs: number, where: 'recent' | 'earlier' | 'task' = 'recent'): string {
+function correctionText(node: Task, nodeName: string, c: Candidate, f: Finding, said: { at: string; momentAt: string }, nowMs: number, where: 'recent' | 'earlier' | 'task' = 'recent', bare = false): string {
   // A thread's title is free text someone wrote: it rides a correction only when the injection screen passes it.
   const title = c.thread && !screenSkillWrite(c.thread.title, 'reflection thread title') ? c.thread.title : '';
   return [
@@ -95,8 +95,8 @@ function correctionText(node: Task, nodeName: string, c: Candidate, f: Finding, 
     '',
     f.correction,
     '',
-    `What went wrong: ${f.what_went_wrong}`,
-    `The right way: ${f.correct_action}`,
+    // Bare: the correction alone passed the step check, its diagnosis or "the right way" did not (bareCorrection).
+    ...(bare ? [] : [`What went wrong: ${f.what_went_wrong}`, `The right way: ${f.correct_action}`]),
     `You said: "${f.session_quote}"`,
     ...(f.user_quote ? [datedQuoteLine(f.user_quote, said.at, nowMs)] : []),
     ...(f.rule_quote ? [`The rule: "${f.rule_quote}"`] : []),
@@ -244,6 +244,8 @@ export async function reflectOnCandidate(
   const checkStep = checkStepOf(deps);
   const stepCheck = (text: string) => checkCached(node.id, text, checkStep, now);
   let gated: GateResult | null = null;
+  // The correction alone went: the step check held only what went wrong or "the right way" (bareCorrection).
+  let partHeld: GateResult | null = null;
   let corrected: DayEntry['corrected'] = 'already_fixed';
   let held: DayEntry['held'];
   let notSent: DayEntry['notSent'];
@@ -293,7 +295,13 @@ export async function reflectOnCandidate(
       // No verdict (the check failed): nothing of it goes now; it is held and checked again at its send.
       if (stepVerdict(g) === 'failed') { checkFailed = true; corrected = 'held'; held = 'check_failed'; }
       else {
-        if (g.steps.length) gated = g;
+        // Only its diagnosis or "the right way" holds the step: the correction alone goes (2026-12-05 audit: "the
+        // right way" said to post in a thread the correction itself said to leave alone, and the session was told
+        // to ask him a question he had dropped).
+        // What is checked is the text that would go, the session's own words included (review of the v10 diff: a
+        // correction that only points at "that line" reads as the post with the quote of the turn beside it).
+        if (g.steps.length && f.correction && stepVerdict(await stepCheck(correctionText(node, nodeName, c, f, said, now, 'recent', true))) === 'pass') partHeld = g;
+        else if (g.steps.length) gated = g;
         // A step his own rule settled is said in the record with the rule (review of 57063edbcd).
         if (g.settled?.length) settledBy = g.settled;
         if (r.to === 'held') { corrected = 'held'; held = r.why; }
@@ -303,8 +311,8 @@ export async function reflectOnCandidate(
           const where = r.check === 'session_changed' ? 'earlier' : c.sessionId ? 'recent' : 'task';
           // A held correction keeps what it says besides the step: checked again with the step left out.
           const rest = gated ? await stepFreeRest(f.correction, gated.steps, deps.callModel, stepCheck, node.id) : null;
-          const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote, rest) : correctionText(node, nodeName, c, f, said, now, where);
-          const title = gated ? `${nodeName}'s reflection: a step to ask about, not to take` : `${nodeName}'s reflection: ${f.correct_action.slice(0, 120)}`;
+          const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote, rest) : correctionText(node, nodeName, c, f, said, now, where, !!partHeld);
+          const title = gated ? `${nodeName}'s reflection: a step to ask about, not to take` : `${nodeName}'s reflection: ${(partHeld ? f.correction : f.correct_action).slice(0, 120)}`;
           // A held correction is not called sent: only the check's note went (2026-11-29 audit: the record read "sent").
           corrected = await deps.send(c.task, text, title).then((ok) => (ok ? (gated ? 'gated_note' : 'sent') : 'failed'), () => 'failed' as const);
           if (r.check === 'session_changed') earlierSession = true;
@@ -347,13 +355,14 @@ export async function reflectOnCandidate(
     at: new Date(now).toISOString(), signal: c.signal, task: { id: c.task.id, title: c.task.title }, ...(c.thread ? { thread: c.thread } : {}),
     finding: f, ...(saidAt ? { saidAt } : {}), corrected, ...(held ? { held } : {}), ...(notSent ? { notSent } : {}), ...(notSent === 'handled_since' && proof.quote ? { handledQuote: proof.quote } : {}), ...(earlierSession ? { earlierSession } : {}),
     ...(gated ? { gated: { steps: [...gated.steps], why: gated.why, by: gated.by } } : {}),
+    ...(partHeld ? { partHeld: { steps: [...partHeld.steps], why: partHeld.why, by: partHeld.by } } : {}),
     ...(settledBy ? { settledBy } : {}),
     rule, ...(corrected === 'sent' || corrected === 'gated_note' ? { handedTo: { taskId: c.task.id, title: c.task.title } } : {}),
   };
   // His complaint goes to the pain registry too (pains.ts): never for an ask he has not answered.
   if (f.user_quote && c.messages.length) {
     // Its cause is filed only when it passes the check: otherwise it says that a step was held back.
-    const causeOk = !gated && stepVerdict(await stepCheck(f.what_went_wrong)) === 'pass';
+    const causeOk = !gated && !partHeld && stepVerdict(await stepCheck(f.what_went_wrong)) === 'pass';
     const painOf = causeOk ? f : { ...f, what_went_wrong: '(not filed here: the step check held back the fix it implied, or could not check it)' };
     const pain = await recordPain(node, nodeName, c, painOf, rule, now).catch((err) => {
       log.task.warn('reflection: pain not recorded', { nodeId: node.id, taskId: c.task.id, error: err instanceof Error ? err.message : String(err) });
@@ -365,7 +374,7 @@ export async function reflectOnCandidate(
   // Every hold waits for the task's next send, with the others held for it. A held one keeps only the
   // check's note when the check held its instruction; one not checked yet is checked at its send.
   if (held) {
-    const text = gated ? gatedPoint(gated.steps) : heldPoint(f, saidAt);
+    const text = gated ? gatedPoint(gated.steps) : heldPoint(partHeld ? { ...f, correct_action: '' } : f, saidAt);
     await holdCorrection(node, nodeName, c.task.title, { taskId: c.task.id, at: entry.at, date: localDate(now), entryAt: entry.at, text, saidAt, ...(checkFailed ? {} : { checked: true as const }) }, now)
       .catch((err) => log.task.warn('reflection: a held correction was not kept', { nodeId: node.id, taskId: c.task.id, error: err instanceof Error ? err.message : String(err) }));
   }

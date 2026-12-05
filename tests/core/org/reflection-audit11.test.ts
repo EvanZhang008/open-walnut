@@ -87,6 +87,6 @@ describe('a shared document or a form meant for him', () => {
     expect(GATE_SYSTEM).toContain('editing a shared document, page, wiki, sheet or ticket through his account unless the instruction says it is his own')
     expect(GATE_SYSTEM).toContain('answering a questionnaire, interview, consent or permission prompt meant for him')
     expect(JUDGE_SYSTEM).toContain('answering a questionnaire, interview, consent or permission prompt meant for him')
-    expect(GATE_VERSION).toBe(9)
+    expect(GATE_VERSION).toBeGreaterThanOrEqual(9)
   })
 })

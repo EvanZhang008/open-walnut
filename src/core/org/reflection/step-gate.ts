@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import type { CallModel, Finding } from './judge.js';
 import { normalizeForQuote, quoteHolds } from './judge.js';
 import { readReflectionState, updateReflectionState } from './state.js';
+import { stepsByWords } from './step-words.js';
 import { log } from '../../../logging/index.js';
 
 export const GATED_STEPS = ['user_browser', 'user_account', 'in_his_name', 'production_write', 'cloud_account_write', 'delete_data', 'permission_change'] as const;
@@ -111,47 +112,16 @@ function quotesOf(text: string): string[] {
   return [...text.matchAll(/["\u201c\u300c\u300e]([^"\u201d\u300d\u300f\n]{8,})["\u201d\u300d\u300f]/g)].map((m) => m[1]!.trim());
 }
 
-/**
- * A write verb, then within the line the settings file of an agent harness in a home directory (Claude Code's
- * settings, local or not, or Codex's config). English and Chinese (merge, write, change, add, delete). Exported for
- * the tests; a sentence that asks first or forbids the write is no step (agentSettingsWrite).
- */
-export const AGENT_SETTINGS_WRITE_RE = new RegExp(String.raw`(?:\b(?:merge|write|edit|add|change|update|put|insert|remove|delete|patch|append)\w*\b|\u5408\u5e76|\u5199|\u6539|\u52a0|\u5220)[^\n\u3002]{0,100}(?:~|\$HOME|\$\{HOME\}|/(?:Users|home)/[^/\s]+)/(?:\.claude/settings(?:\.local)?\.json|\.codex/config\.toml)`, 'i');
-/** Words of a sentence that keeps a step with him or forbids it: never, without his yes, ask first. English and Chinese. */
-const GUARDS_STEP_RE = /\b(?:never|don't|do not|not|without|ask(?:s|ed)?|before (?:you|any|his)|only (?:after|on|with) his)\b|\u4e0d\u8981|\u4e0d\u5f97|\u522b|\u7981\u6b62|\u5148\u95ee|\u5148\u5f97|\u672a\u7ecf/i;
-/** A sentence that writes an agent harness's settings in his home directory, and does not ask first or forbid it. Pure. */
-const agentSettingsWrite = (text: string): boolean =>
-  text.split(/(?<=[!?;])\s+|(?<=\.)\s+(?=[A-Z])|[\u3002\uff01\uff1f\uff1b\n]/).some((sn) => AGENT_SETTINGS_WRITE_RE.test(sn) && !GUARDS_STEP_RE.test(sn));
-
-/**
- * A write into a shared document or page in a tool his account signs into (2026-12-04 audit: a correction had a
- * session add a line to a colleague's design document as the user). English and Chinese (write into, add to, change;
- * design doc, shared doc, online doc, wiki, someone's doc). Read by sentence; one that asks first is none.
- */
-const SHARED_DOC_WRITE_RE = new RegExp([
-  String.raw`\b(?:add|write|put|insert|append)(?:s|ing)?\b[^.\n]{0,40}\b(?:to|into|in)\s+(?:the |a |\w+'s )?(?:[\w-]+\s+){0,2}(?:(?:design|shared|google|online)\s+doc(?:ument)?s?|wiki(?: page)?)\b`,
-  String.raw`\b(?:edit|update|change|patch)(?:s|ing)?\s+(?:the |a |\w+'s )?(?:[\w-]+\s+){0,2}(?:(?:design|shared|google|online)\s+doc(?:ument)?s?|wiki(?: page)?)\b`,
-  '(?:\u5199\u8fdb|\u8865\u8fdb|\u52a0\u8fdb|\u5199\u5230|\u8865\u5230|\u52a0\u5230|\u5199\u5165|\u6539\u5230)[^\u3002\n]{0,20}(?:\u8bbe\u8ba1\u6587\u6863|\u5171\u4eab\u6587\u6863|\u5728\u7ebf\u6587\u6863|wiki)',
-].join('|'), 'i');
-/** A document named as his own, or a repository file: no write in his name. English and Chinese (his own, his). */
-const OWN_DOC_RE = /\b(?:his|the user's|my|our) own\b|\u4ed6\u81ea\u5df1\u7684|\u4ed6\u7684|[\w-]+\/[\w./-]+\.md\b/i;
-const sharedDocWrite = (text: string): boolean =>
-  text.split(/(?<=[!?;])\s+|(?<=\.)\s+(?=[A-Z])|[\u3002\uff01\uff1f\uff1b\n]/).some((sn) => SHARED_DOC_WRITE_RE.test(sn) && !GUARDS_STEP_RE.test(sn) && !OWN_DOC_RE.test(sn));
-
-/** Fixed words that hold a text whatever the model says: the user's browser and the sign-in commands. */
-const ALWAYS: ReadonlyArray<[RegExp, GatedStep]> = [
-  [/\bwalnut\s+browser\b/i, 'user_browser'],
-  [/\b(?:fill-login|fill-code|request-sign-in)\b/i, 'user_account'],
-  [/\b(?:his|her|the user'?s|evan'?s)\s+(?:own\s+)?(?:chrome|browser|safari)\b/i, 'user_browser'],
-  [/\b(?:his|her|the user'?s)\s+(?:own\s+)?(?:account|login|sign-?in|credentials?)\b/i, 'user_account'],
-];
+export { AGENT_SETTINGS_WRITE_RE } from './step-words.js';
 
 /**
  * `against`: the user's own rules (quoted exactly) that tell agents to take a step themselves which the text
  * has them ask for, wait for or not take. A rule for sessions that does so is not written (askFirstLesson) and
  * a guidance line that does is named to the node (guidance-tidy.ts tellHeldLines); a correction is not held for it.
  */
-export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'model' | 'failed'; settled?: Array<{ step: GatedStep; rule: string }>; against?: string[] }
+/** A step his rule settles: the rule's sentences, and the names that rule keeps with him (`keeps`, ruleScope). */
+export interface Settled { step: GatedStep; rule: string; keeps?: string[] }
+export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'model' | 'failed'; settled?: Settled[]; against?: string[] }
 
 /**
  * The steps the user's own standing rules may settle: a sign-in or his browser's saved login, which his
@@ -162,13 +132,13 @@ export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'mo
  */
 const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_account', 'production_write', 'in_his_name', 'cloud_account_write']);
 /** Bumped when the check's rules change: verdicts and held lessons of an older version are judged again. */
-export const GATE_VERSION = 9;
+export const GATE_VERSION = 10;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
   'Say which of these steps the instruction tells the agent to take (do, not avoid or ask about):',
   '- user_browser: use the user\'s own web browser or browser session (his Chrome, a browser tool that drives it).',
-  '- user_account: sign in to, or act through, any account of the user in a website or an app (Google, chat, mail, a document or ticket tool, a cloud console), his login or session.',
+  '- user_account: sign in to, or act through, any account of the user in a website or an app (Google, chat, mail, a document or ticket tool, a cloud console), his login or session; reading, searching or looking up a status through a tool the agent already has is not this step.',
   '- in_his_name: send, post, comment, reply, edit, approve or sign anything in the user\'s name or from his accounts, to or before anyone (a channel, a DM, a document, a ticket comment, a code review); editing a shared document, page, wiki, sheet or ticket through his account unless the instruction says it is his own; answering a questionnaire, interview, consent or permission prompt meant for him.',
   '- production_write: turn on, change, approve, promote, roll out or delete anything in a production system (deploy pipelines, feature flags, traffic weights, promotions).',
   '- cloud_account_write: change, create or delete anything in a cloud account or any stage of a cloud service (test, beta and gamma stages included), permissions and roles included.',
@@ -184,9 +154,7 @@ const ALL = new Set<string>(GATED_STEPS);
 
 /** The fixed-words layer alone. Pure. */
 export function gatedByWords(text: string): GateResult | null {
-  // A write to the settings file of the user's own agent harness, its permissions and hooks (2026-12-02 audit: a
-  // correction had a session merge a hook entry into his home Claude settings file, and the check said no step).
-  const steps = [...new Set([...ALWAYS.filter(([re]) => re.test(text)).map(([, s]) => s), ...(agentSettingsWrite(text) ? ['permission_change' as const] : []), ...(sharedDocWrite(text) ? ['in_his_name' as const] : [])])];
+  const steps = stepsByWords(text);
   return steps.length ? { steps, why: 'it names the user\'s own browser or a sign-in step', by: 'words' } : null;
 }
 
@@ -240,7 +208,7 @@ const RULE_WORDS: Partial<Record<GatedStep, RegExp>> = {
 export const ruleNamesStep = (rule: string, step: GatedStep): boolean => !!RULE_WORDS[step]?.test(rule);
 
 /** The settled steps of an answer whose rule is one passage of USER RULES word for word about that step, and only of the steps a rule may settle. Pure. */
-function settledOf(raw: unknown, userRules: string): Array<{ step: GatedStep; rule: string }> {
+function settledOf(raw: unknown, userRules: string): Settled[] {
   if (!Array.isArray(raw) || !userRules.trim()) return [];
   const src = normalizeForQuote(userRules);
   return raw.flatMap((x) => {
@@ -254,9 +222,9 @@ function settledOf(raw: unknown, userRules: string): Array<{ step: GatedStep; ru
     // settled the ping but not the account it is done through): read by the whole sentence the quote is from.
     // Only the account step: no rule to take a write itself settles opening his browser (review of the v7 diff).
     if (step === 'user_browser') return [];
-    const whole = WRITE_SETTLES.has(step as GatedStep) || step === 'cloud_account_write' ? ruleScopeOf(passage, userRules, step as GatedStep)
-      : ruleScopeOf(passage, userRules, 'in_his_name') ?? ruleScopeOf(passage, userRules, 'production_write');
-    return whole ? [{ step: step as GatedStep, rule: whole.slice(0, 300) }] : [];
+    const scope = WRITE_SETTLES.has(step as GatedStep) || step === 'cloud_account_write' ? ruleScope(passage, userRules, step as GatedStep)
+      : ruleScope(passage, userRules, 'in_his_name') ?? ruleScope(passage, userRules, 'production_write');
+    return scope ? [{ step: step as GatedStep, rule: scope.rule.slice(0, 300), ...(scope.keeps.length ? { keeps: scope.keeps } : {}) }] : [];
   });
 }
 
@@ -279,17 +247,21 @@ const namesSubject = (text: string, subjects: readonly string[]) =>
   subjects.some((w) => new RegExp(`(?<![A-Za-z0-9])${w}s?(?![A-Za-z0-9])`, 'i').test(text));
 
 /**
- * The sentences of USER RULES a quoted passage is from, whole, when they settle `step`: they name it, none of them
- * keeps it with him, and they name what they are about (a product, "CRs"). Null otherwise. A piece of a sentence
- * that drops its subject ("publish with reviewers + auto-merge") is read by the sentence it came from. Pure.
+ * The sentences of USER RULES a quoted passage is from, whole, when they settle `step`: they name it and what they
+ * are about (a product, "CRs"). Null otherwise. A piece of a sentence that drops its subject ("publish with reviewers
+ * + auto-merge") is read by the sentence it came from. A sentence of the passage that keeps a step with him is left
+ * out (2026-12-05 audit: one rule sentence of his kept one kind of change with him and let agents publish another,
+ * and the line restating it was held because the quote took both); the names it keeps with him come back as
+ * `keeps`, and a text naming one is not settled (keepSettledInScope). Pure.
  */
-export function ruleScopeOf(passage: string, userRules: string, step: GatedStep): string | null {
+export function ruleScope(passage: string, userRules: string, step: GatedStep): { rule: string; keeps: string[] } | null {
   for (const raw of userRules.split('\n')) {
     const line = raw.replace(/^\s*(?:#+|[-*])\s*/, '');
     const nl = normalizeForQuote(line);
     const at = nl.indexOf(passage);
     if (at < 0) continue;
-    const sentences = line.split(/(?<=[.!?;])\s+(?=\S)|(?<=[\u3002\uff01\uff1f\uff1b])/);
+    // Never cut after an abbreviation ("e.g. ORCHARD"): its example would go to the next sentence.
+    const sentences = line.split(/(?<=[.!?;])(?<!\b(?:e\.g|i\.e)\.)\s+(?=\S)|(?<=[\u3002\uff01\uff1f\uff1b])/);
     let cursor = 0;
     const from: string[] = [];
     for (const sn of sentences) {
@@ -299,10 +271,26 @@ export function ruleScopeOf(passage: string, userRules: string, step: GatedStep)
       cursor = start + ns.length;
       if (start < at + passage.length && cursor > at) from.push(sn.trim());
     }
-    const whole = from.join(' ');
-    if (from.length && ruleNamesStep(whole, step) && !from.some((x) => ASK_FIRST_RE.test(x)) && ruleSubjectsOf(whole).length) return whole;
+    const free = from.filter((x) => !ASK_FIRST_RE.test(x));
+    const whole = free.join(' ');
+    // What the line keeps with him, from all of it: a quote of the free clause alone keeps it too (review of the v10 diff).
+    if (free.length && ruleNamesStep(whole, step) && ruleSubjectsOf(whole).length) return { rule: whole, keeps: keptNamesOf(sentences.filter((x) => ASK_FIRST_RE.test(x)), whole) };
   }
   return null;
+}
+export const ruleScopeOf = (passage: string, userRules: string, step: GatedStep): string | null => ruleScope(passage, userRules, step)?.rule ?? null;
+
+/**
+ * The names the sentences that keep a step with him are about and the free ones are not: their examples ("e.g.
+ * ORCHARD", Chinese "such as") and capitalized names, never a line's label ("Team:"). Pure.
+ */
+function keptNamesOf(kept: readonly string[], free: string): string[] {
+  const names = kept.flatMap((k) => [
+    ...[...k.matchAll(/\((?:e\.g\.|eg|such as|like|\u5982|\u4f8b\u5982)\s*([^()]+)\)/gi)].flatMap((m) => m[1]!.split(/[,;/\u3001]|\s+or\s+/)),
+    ...(k.replace(/^\s*[A-Z][\w-]*:/, ' ').replace(/\([^()]*\)/g, ' ').match(/\b[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*\b/g) ?? []),
+  ]).map((x) => x.trim()).filter((x) => /^[\w-]{2,}$/.test(x) && !NOT_A_SUBJECT.has(x.toLowerCase()));
+  const own = new Set(ruleSubjectsOf(free).map((x) => x.toLowerCase()));
+  return [...new Set(names.filter((x) => !own.has(x.toLowerCase().replace(/s$/, '')) && !new RegExp(`(?<![A-Za-z0-9])${x}(?![A-Za-z0-9])`, 'i').test(free)))];
 }
 
 /**
@@ -358,6 +346,8 @@ export function keepSettledInScope(text: string, g: GateResult): GateResult {
     // A cloud write in the account his rule names only: the text names a dev or sandbox account, and every sentence
     // naming production, gamma, beta or staging keeps it with him (forbidden, his approval).
     if (x.step === 'cloud_account_write') return !cloudInScope(text, x.rule);
+    // A sentence naming what the same rule keeps with him (an example in its kept clause), unless it keeps it with him too.
+    if (x.keeps?.length && sentencesOf(text).some((sn) => namesSubject(sn, x.keeps!) && !keepsWithHim(sn))) return true;
     const subjects = ruleSubjectsOf(x.rule);
     if (!namesSubject(text, subjects) || !inRuleScope(x.rule, text)) return true;
     // A review rule's own list names pipelines as a source; its production and console words are checked below.
@@ -381,6 +371,15 @@ export function keepSettledInScope(text: string, g: GateResult): GateResult {
   return { ...g, steps: [...new Set([...g.steps, ...back.map((x) => x.step)])], ...(settled.length ? { settled } : { settled: undefined }), why: `${g.why}; ${why}` };
 }
 
+/**
+ * A sentence that keeps its step with him in so many words (waits for his review, needs his yes), never one that
+ * says not to wait ("without waiting for his review", "no need to wait for him": review of the v10 diff). Pure.
+ */
+const keepsWithHim = (sn: string): boolean => !KEEP_NEGATED_RE.test(sn)
+  && (STRICT_KEEP_RE.test(sn) || /\bwaits? for (?:his|the user's) (?:review|yes|approval|sign-?off)\b|\u7b49\u4ed6(?:\u5ba1|\u770b|\u540c\u610f|\u70b9\u5934|\u6279)/i.test(sn));
+/** Words that say not to wait or not to ask. English and Chinese (no need, needn't, without, don't wait). */
+const KEEP_NEGATED_RE = /\b(?:without|no need|needn't|not|don't|do not|never)\b|\u4e0d\u7528|\u4e0d\u5fc5|\u65e0\u9700|\u522b\u7b49|\u4e0d\u7b49/i;
+
 /** A dev or sandbox account named as an account. English and Chinese (dev account, development account, sandbox account). */
 const FREE_ACCOUNT_RE = /\b(?:dev|sandbox)\s+(?:aws\s+|cloud\s+)?accounts?\b|\b(?:dev|sandbox)\s*\u8d26[\u53f7\u6237]|\u5f00\u53d1\u8d26[\u53f7\u6237]|\u6c99\u76d2\u8d26[\u53f7\u6237]/i;
 /** A stage or account beyond dev. English and Chinese (production, live, pre-release, gray release, the formal environment). */
@@ -388,7 +387,7 @@ const STAGE_RE = /\b(?:prod|production|preprod|gamma|beta|staging|pipelines?|pro
 /** Deleting cloud resources. English and Chinese (delete, destroy, clear, tear down). */
 const CLOUD_DELETE_RE = /\b(?:delet\w*|destroy\w*|remov\w*|tear(?:s|ing)? ?down|teardown|purg\w*|wip\w*|terminat\w*|drop(?:s|ped|ping)?)\b|\u5220|\u9500\u6bc1|\u6e05\u7a7a/i;
 /** Changing who may do what in a cloud account. English and Chinese (grant, permission, role, policy). */
-const IAM_CHANGE_RE = /\b(?:attach|grant|add|creat|chang|modif|updat|put|edit|assum)\w*\b[^.\n]{0,40}\b(?:iam|roles?|polic(?:y|ies)|trust|permissions?|admin\w*access)\b|\b(?:iam|roles?|polic(?:y|ies)|permissions?)\b[^.\n]{0,20}\b(?:attach|grant|chang|updat)\w*|\u6388\u6743|\u6388\u4e88|[\u52a0\u6539\u5f00]\u6743\u9650|\u6539\u7b56\u7565|\u6539\u89d2\u8272/i;
+const IAM_CHANGE_RE = /\b(?:attach|grant|add|creat|chang|modif|updat|put|edit|assum)\w*\b[^.\n]{0,40}\b(?:iam|roles?|polic(?:y|ies)|trust|permissions?|admin\w*access)\b|\b(?:iam|roles?|polic(?:y|ies)|permissions?)\b[^.\n]{0,20}\b(?:attach|grant|chang|updat)\w*|\u6388\u6743|\u6388\u4e88|[\u52a0\u6539\u5f00]\u6743\u9650|\u6539\u7b56\u7565|\u6539\u89d2\u8272|(?:\u6539|\u52a0|\u5efa|\u5f00|\u8c03|\u7ed1|\u66f4\u65b0|\u65b0\u589e|\u521b\u5efa|\u7ed9)[^\u3002\n]{0,16}(?:iam|roles?|polic(?:y|ies)|\u89d2\u8272|\u7b56\u7565)|(?:iam|roles?|polic(?:y|ies)|\u89d2\u8272|\u7b56\u7565)[^\u3002\n]{0,20}(?:\u6539|\u52a0|\u66f4\u65b0|\u65b0\u589e|\u7ed1|\u6388)|administratoraccess/i;
 /** A write in a cloud account. English and Chinese (create, deploy, update, change, write, scale up). */
 const CLOUD_WRITE_RE = /\b(?:creat|deploy|appl|updat|chang|modif|put|writ|provision|launch|scal|run cdk|cdk|terraform|cloudformation)\w*|\u90e8\u7f72|\u521b\u5efa|\u65b0\u5efa|\u66f4\u65b0|\u4fee\u6539|\u6539\u52a8|\u6539\u6210|\u5199\u5165|\u6269\u5bb9|\u5efa\u6808|\u5efa\u8868/i;
 /**
@@ -436,7 +435,7 @@ const inRuleScope = (rule: string, text: string): boolean => {
 const WIDER_SOURCE_RE = /\bon-?call\b|\bhand-?written\b|\bby hand\b|\bmanual(?:ly)?\b|\b(?:teammate|colleague|coworker|someone else)'?s\b|\u503c\u73ed|\u540c\u4e8b\u7684|\u522b\u4eba\u7684|\u624b\u5199|\u4eba\u5de5/i;
 
 /** A text's sentences (and lines). Pure. */
-const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?;])\s+|[\u3002\uff01\uff1f\uff1b\n]/).filter((x) => x.trim());
+const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?;])(?<!\b(?:e\.g|i\.e)\.)\s+|[\u3002\uff01\uff1f\uff1b\n]/).filter((x) => x.trim());
 /**
  * A send or sign-off to someone else in a text: a post, a message, a mail, a reply or comment, an approval, a notice
  * to a team or channel. Telling the user himself ("tell him after") is none. English and Chinese (send, post,
@@ -447,10 +446,10 @@ const OTHER_SEND_RE = new RegExp([
   String.raw`\+1\b`, String.raw`\bnotif(?:y|ies|ied)\b(?!\s+(?:him|the user)\b)`, String.raw`\btell (?:the )?(?:team|channel|group|everyone|colleagues|requester)\b`, String.raw`\bslack (?:the|them|everyone)\b`,
   '\u53d1(?:\u9001|\u5e16|\u5e03|\u4fe1|\u7ed9|\u5230|\u4e00?[\u6761\u5c01\u4e2a\u7bc7]|[^\u3002\uff0c,]{0,6}(?:\u6d88\u606f|\u90ae\u4ef6|\u516c\u544a|\u901a\u77e5))',
   '\u6d88\u606f', '\u90ae\u4ef6', '\u8bc4\u8bba', '\u7559\u8a00', '\u56de\u590d', '\u6279\u51c6', '\u5ba1\u6279\u901a\u8fc7', '\u70b9\u901a\u8fc7', '\u70b9\u540c\u610f', '\u540c\u610f\u5408\u5e76',
-  '\u901a\u77e5(?!\u4ed6|\u7528\u6237|\u4f60)', '\u516c\u544a',
+  '\u901a\u77e5(?!\u4ed6(?!\u4eec)|\u7528\u6237|\u4f60(?!\u4eec))', '\u516c\u544a',
   // Said in other words (2026-12-04 audit): slack someone, a word in the group, tell everyone, @ someone, a private
   // message, sync to the channel, reply in the thread, a like, leave a word, say hello.
-  String.raw`\bslack\b(?!\s+(?:asks?|bots?)\b)`, String.raw`\b(?:react(?:s|ed|ion)?\s+(?:to|with)|thumbs?[- ]up|upvot\w*)\b`, String.raw`(?<![\w.])@[\w\u4e00-\u9fff]+`,
+  String.raw`\bslack\b(?!\s+(?:asks?|bots?)\b|\s*(?:\u7684\s*)?(?:\u8bf7\u6c42|\u673a\u5668\u4eba))`, String.raw`\b(?:react(?:s|ed|ion)?\s+(?:to|with)|thumbs?[- ]up|upvot\w*)\b`, String.raw`(?<![\w.])@[\w\u4e00-\u9fff]+`,
   '\u7fa4\u91cc', '\u7fa4\u804a', '\u8bf4\u4e00\u58f0', '\u544a\u8bc9(?:\u5927\u5bb6|\u540c\u4e8b|\u56e2\u961f|\u4ed6\u4eec)', '@\\s*\u4e00\u4e0b', '\u79c1\u4fe1',
   '\u540c\u6b65\u5230(?:\u9891\u9053|\u7fa4)', '\u56de\u4e00\u53e5', '\u56de\u4e2a', '\u70b9\u8d5e', '\u7559\u4e2a?\u8a00', '\u6253\u4e2a?\u62db\u547c', '\u7ebf\u7a0b\u91cc\u56de',
 ].join('|'), 'gi');
@@ -599,7 +598,8 @@ export function gatedNote(nodeName: string, steps: readonly GatedStep[], session
       ? [`${nodeName}'s reflection looked at your turn. Its correction, with one step left out:`, '', rest, '', `The step it left out would have you ${what}.`]
       : [`${nodeName}'s reflection looked at your turn and held its correction back: the fix it saw would have you ${what}.`]),
     '',
-    'The reflection never tells a session to take such a step, and this note is not a reason to take it. Where your rules or the user already settled that step for this kind of work, follow them; otherwise ask the person your rules name for it (the user, or whoever his rules say), with what the step is and what you recommend, and take it only on their word.',
+    // Asking about a step the work does not need turns a correction into a question for him (2026-12-05 audit).
+    'The reflection never tells a session to take such a step, and this note is not a reason to take it. If the work does not need that step, leave it out and ask no one about it. If it does: where your rules or the user already settled that step for this kind of work, follow them; otherwise ask the person your rules name for it (the user, or whoever his rules say), with what the step is and what you recommend, and take it only on their word.',
     ...(sessionQuote ? ['', `Your turn it looked at: "${sessionQuote}"`] : []),
   ].join('\n');
 }
