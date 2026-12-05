@@ -41,6 +41,8 @@ vi.mock('../../../src/core/org/thread-answers.js', async (orig) => ({
 const { checkTurnVerdict, setAnsweredJudgeOverride, __resetAnsweredCheck, __setCheckDeadline } = await import('../../../src/core/org/thread-answered-check.js')
 const { replyTurnOf, resetHeldCards } = await import('../../../src/core/org/reply-card.js')
 const { quoteSettleDecision } = await import('../../../src/core/org/thread-hand-quote.js')
+const { QUOTE_MARK_MAX_MS } = await import('../../../src/core/org/thread-hand-quote-settle.js')
+const { ownQuestionOf } = await import('../../../src/core/org/thread-question.js')
 
 const SID = 'sid-verdict'
 const QUESTION = 'When does the old mill by the river open on Sundays?'
@@ -248,6 +250,19 @@ describe('his words a quoted hand-off of this turn named are judged, whatever th
     expect(state.file.threads.find((t) => t.id === q.thread)!.state).toBe('working')
   })
 
+  // Round 3, S2: a mark past its life (the settle drops it, but this read can come first, as when the
+  // switch comes back on after more than that) is not read: no model call, nothing written under it.
+  it('a quoted mark older than its life: not read, no model call, nothing written', async () => {
+    const q = quotedOn(REQUEST, { ago: QUOTE_MARK_MAX_MS + 120_000, markAgo: QUOTE_MARK_MAX_MS + 30_000 })
+    let calls = 0
+    setAnsweredJudgeOverride(async () => { calls++; return 'ANSWERED: 1' }, async () => '"opens at ten on Sundays" => YES')
+    const before = JSON.stringify(state.file.threads.find((t) => t.id === q.thread)!.messages)
+    const v = await checkTurn()
+    expect(calls).toBe(0)
+    expect(v.messages).not.toContain(q.message)
+    expect(JSON.stringify(state.file.threads.find((t) => t.id === q.thread)!.messages)).toBe(before)
+  })
+
   // Round 2, R2-S1: his question of the turn and a later quoted message on ONE thread are two
   // candidates, each with its own verdict; before, only the question was asked about, and its
   // verdict was credited to the quoted message too.
@@ -287,6 +302,13 @@ describe('his words a quoted hand-off of this turn named are judged, whatever th
       expect(answerOf(t.thread, t.request)).toMatchObject({ text: DID, judged: true })
       expect(answerOf(t.thread, t.question)?.judged).toBeUndefined()
       expect(quoteSettleDecision(state.file.threads.find((x) => x.id === t.thread), marks(t.thread))).toMatchObject({ move: false, stay: 'answered' })
+      // Round 3, S1: the question nobody answered still waits, so the thread keeps its state and stays his
+      // question's thread; before, it was written answered and lost that protection.
+      const after = state.file.threads.find((x) => x.id === t.thread)!
+      // What isQuestionThread reads with its switch on: his own question, in a state that still waits.
+      expect(after.state).toBe('working')
+      expect(ownQuestionOf(after)?.id).toBe(t.question)
+      expect(answerOf(t.thread, t.question)).toBeUndefined()
     })
 
     it('the reverse: the question answered, the request only handed on: the question answered, the request not', async () => {

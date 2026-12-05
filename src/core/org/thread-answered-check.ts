@@ -65,7 +65,8 @@ import { titledForAll } from './thread-one-reply.js';
 import { answerShareable, mergeThreads, movedAway, setAnswers, ThreadError, updateThread, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { snoozedNow } from './thread-view.js';
 import { readsNothing } from './reads-nothing.js';
-import { heldOpen, mayFillHeld } from './thread-answer-facts.js';
+import { heldOpen, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
+import { QUOTE_MARK_MAX_MS } from './thread-hand-quote-settle.js';
 import { ackHoldsResult } from './thread-known.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { answerOfRow, isReplyRow, ROW_BEFORE_MS, rowMatches, type AnswerRow } from './thread-answers.js';
@@ -221,9 +222,14 @@ export function answerCandidates(file: ThreadsFile, replyAt: string, nowMs: numb
 /** Whose turn's quoted hand-offs the check reads: the sender's session, and the turn's end (the marks it made by then). */
 export interface QuotedBy { sid: string; upTo: string }
 
-/** His messages on `t` the turn's quoted hand-offs named (a mark of `by.sid`, or of no session named, made by the turn's end). Pure. */
-const quotedIds = (t: OrgThread, by: QuotedBy): Set<string> =>
-  new Set((t.handQuoted ?? []).filter((m) => (!m.sid || m.sid === by.sid) && m.at <= by.upTo).flatMap((m) => m.messages));
+/**
+ * His messages on `t` the turn's quoted hand-offs named (a mark of `by.sid`, or of no session named,
+ * made by the turn's end), a mark past its life left out (QUOTE_MARK_MAX_MS: the settle drops it, but
+ * this read can come first, as when the switch is turned on again after more than that; review
+ * 2026-12-05 round 3, S2). Pure.
+ */
+const quotedIds = (t: OrgThread, by: QuotedBy, nowMs: number): Set<string> =>
+  new Set((t.handQuoted ?? []).filter((m) => (!m.sid || m.sid === by.sid) && m.at <= by.upTo && nowMs - Date.parse(m.at) <= QUOTE_MARK_MAX_MS).flatMap((m) => m.messages));
 
 /**
  * The threads a quoted hand-off of the turn marked (OrgThread.handQuoted: a mark of `by.sid`, or of no
@@ -232,11 +238,11 @@ const quotedIds = (t: OrgThread, by: QuotedBy): Set<string> =>
  * decides the settle), and nothing of his newer than the reply: each with the first of his quoted
  * messages still on it that came before the reply. Pure.
  */
-export function quotedCandidates(file: ThreadsFile, replyAt: string, by: QuotedBy, spoken: ReadonlySet<string> = new Set()): AnswerCandidate[] {
+export function quotedCandidates(file: ThreadsFile, replyAt: string, by: QuotedBy, nowMs: number, spoken: ReadonlySet<string> = new Set()): AnswerCandidate[] {
   const out: AnswerCandidate[] = [];
   for (const t of file.threads) {
     if (!t.handQuoted?.length || t.closed || movedAway(t) || spoken.has(t.id) || !OUT_OF_SIGHT.has(t.state) || t.doneAt) continue;
-    const ids = quotedIds(t, by);
+    const ids = quotedIds(t, by, nowMs);
     const question = t.messages.find((m) => ids.has(m.id) && m.at < replyAt);
     if (!question || t.messages.some((m) => m.at > replyAt)) continue;
     out.push({ thread: t, question, rejudge: false, quoted: true });
@@ -254,10 +260,10 @@ export function quotedCandidates(file: ThreadsFile, replyAt: string, by: QuotedB
 export function turnCandidates(file: ThreadsFile, replyAt: string, nowMs: number, spoken: ReadonlySet<string>, turn: ReplyTurn | undefined, by: QuotedBy | undefined): AnswerCandidate[] {
   const asked = answerCandidates(file, replyAt, nowMs, spoken, turn);
   if (!by) return asked;
-  const quoted = quotedCandidates(file, replyAt, by, spoken);
+  const quoted = quotedCandidates(file, replyAt, by, nowMs, spoken);
   // A question of his the turn quoted is read as before, and known read by the node (it quoted it): the
   // chat row's match is not needed (a Walnut notice batched after his words there breaks it).
-  const both = asked.map((a) => (quoted.some((c) => c.thread.id === a.thread.id) && quotedIds(a.thread, by).has(a.question.id) ? { ...a, quoted: true as const } : a));
+  const both = asked.map((a) => (quoted.some((c) => c.thread.id === a.thread.id) && quotedIds(a.thread, by, nowMs).has(a.question.id) ? { ...a, quoted: true as const } : a));
   return [...quoted.filter((c) => !asked.some((a) => a.thread.id === c.thread.id && a.question.id === c.question.id)), ...both];
 }
 
@@ -434,8 +440,10 @@ export function markAnswered(file: ThreadsFile, threadId: string, answer: Thread
  * The reply, marked `judged`, on each message of his from the first of `questions` on whose answer is
  * none or one he has not written after (an interim reply: replaced; a later question of the merge is
  * no word of his after it); an answer he wrote after stays his, the reply going under his later words.
- * The thread reads answered, its summary cleared, so the card's line is the answer's own. Null when
- * nothing would be written or the thread refuses. Pure.
+ * The thread reads answered, its summary cleared, so the card's line is the answer's own; but while a
+ * message of his on it the check judged not answered (`notAnswered`) still waits, only the reply is
+ * written and the thread keeps its state: a question nobody answered is never read as answered
+ * (review 2026-12-05 round 3, S1). Null when nothing would be written or the thread refuses. Pure.
  */
 function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<string>, answer: ThreadAnswer, at: string, upTo?: string, notAnswered: ReadonlySet<string> = new Set()): ThreadsFile | null {
   const t = file.threads.find((x) => x.id === threadId);
@@ -453,6 +461,7 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   // A reply of a turn that handed the thread on is holding words (thread-handed-on.ts): no answer to mark.
   const filed = answered.threads.find((x) => x.id === threadId)?.messages.filter((m) => ids.some((i) => i.id === m.id)) ?? [];
   if (filed.length && filed.every((m) => m.answer?.handedTo !== undefined)) return null;
+  if (t.messages.some((m) => notAnswered.has(m.id) && waitsForAnswer(t, m))) return answered;
   try {
     return updateThread(answered, threadId, { state: 'answered', ...(t.reply ? { reply: '' } : {}) }, 'agent', at).file;
   } catch (err) {
