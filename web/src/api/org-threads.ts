@@ -79,6 +79,8 @@ export interface OrgThread {
   messages: OrgThreadMessage[];
   /** The ids of the threads merged into this one, newest first (core/org/threads-model.ts): a line that still names one means this thread. */
   was?: string[];
+  /** threads_card_stream: how many turn ends of each of the node's sessions had their card lines written (core/org/turn-cards-read.ts). */
+  cards_read?: Record<string, number>;
   follows?: string;
   createdAt: string;
   updatedAt: string;

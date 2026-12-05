@@ -4,7 +4,7 @@
  * running, which the turn's end waits a moment for. Moved out of reply-card.ts to keep it under 500 lines.
  */
 import type { CardTag } from '../../lib/card-tag.js';
-import { WHOLE_CAP_MS } from './card-whole.js';
+import { CHECK_WAIT_MS, STOP_WRITE_WAIT_MS } from './reply-card-wait.js';
 import type { LineRefusal } from './reply-card-told.js';
 
 /**
@@ -28,8 +28,7 @@ const HELD_MAX = 500;
  * written then is not written a second time.
  */
 const checking = new Map<string, { turn: object; run: Promise<unknown>; writing: Set<string> }>();
-const CHECK_WAIT_MS = 800;
-export const STOP_WRITE_WAIT_MS = 2 * WHOLE_CAP_MS;
+export { STOP_WRITE_WAIT_MS };
 
 export function noteStopCheck(sessionId: string, turn: object, run: Promise<unknown>): void {
   checking.set(sessionId, { turn, run, writing: new Set() });

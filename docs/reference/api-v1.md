@@ -1843,7 +1843,11 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   that answer); an answer his card shows (not reacted to yet) stays whole. Each thread carries
   `shown` (additive, 2026-11-06): his view lists it, judged over ALL the node's threads, and
   `counted` (additive, 2026-11-21): it waits on him (Needs you, or Done: a result he has not read;
-  `src/core/org/thread-groups.ts` threadsForHim). `shown_count` counts the `counted` ones
+  `src/core/org/thread-groups.ts` threadsForHim). With experiment `threads_card_stream` in force each also carries
+  `cards_read` (additive, 2026-12-05): `{ <session id>: n }`, how many turn ends of the node's
+  sessions had their card lines written since the server started (`src/core/org/turn-cards-read.ts`):
+  the web's live card keeps a thread's words after a turn until its stored answer changes or this
+  count moves. A client that does not stream ignores it. `shown_count` counts the `counted` ones
   (`user_status.threads.shown` counts the same), so a client that reads part of the list still
   draws the number its header shows. A listed thread that is not counted (pinned or overdue in the
   node's hands, a task's thread below while his reply travels to it) never lights a count up. A client reads the open ones

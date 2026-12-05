@@ -4,11 +4,17 @@
  * under his message on each card). Its threads' words are read by pairs (lib/card-turn.ts); text
  * outside them, and a pair that went wrong, go on no card.
  *
- * The class: every reader that turns a reply's whole text into a thread's answer or part. Its
- * members come from the source: every call of answerOfRow (a transcript row as an answer), every
- * read of transcript rows for threads (rowsSince, buildSessionTranscript under src/core/org), and
- * the turn's own fallback to its last message (reply-card-earlier.ts). A new one fails here until
- * it is listed with how it keeps an opening reply whole off every card; each listed one is run.
+ * The class, found from the source two ways, so a new member fails here until it is listed with how
+ * it keeps an opening reply whole off every card:
+ *  - by what it writes (review round 2, L1: a reader outside src/core/org that filed a transcript
+ *    row through the store passed a guard that looked for readers by name): every caller anywhere
+ *    under src of the doors that file words under his message (threads-store.ts setThreadAnswers,
+ *    thread-answer-write.ts setAnswers and fileAnswer, the store's and the model's exports);
+ *  - by what it reads: every call of answerOfRow (a transcript row as an answer), every read of
+ *    transcript rows for threads (rowsSince, buildSessionTranscript under src/core/org), and the
+ *    turn's own fallback to its last message (reply-card-earlier.ts).
+ * Each reader is run on a turn with his message in the middle of it (round 2, B1: that row cut the
+ * walk back to the opening, and the words after it were filed whole on his other thread).
  * Invented garden data.
  */
 import fs from 'node:fs'
@@ -17,6 +23,12 @@ import { describe, expect, it } from 'vitest'
 import { answerOfRow, answersFromRows, turnOpensCards, type AnswerRow } from '../../../src/core/org/thread-answer-rows.js'
 import { partsFromTurn } from '../../../src/core/org/reply-card-earlier.js'
 import { cardOpenLine, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
+import { splitInternalLines } from '../../../src/lib/internal-lines.js'
+import { afterAll, beforeAll } from 'vitest'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -27,6 +39,10 @@ const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { w
 })
 const codeLines = (f: string) => read(f).split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l))
 const callers = (name: string, files: readonly string[]) => files.filter((f) => codeLines(f).some((l) => new RegExp(`\\b${name}\\(`).test(l) && !new RegExp(`function ${name}\\(`).test(l))).sort()
+
+const streamOn = (on: boolean) => { setReplyIsCard(on); setReplyTag(on); setOneMatter(on); setCardStream(on) }
+beforeAll(() => streamOn(true))
+afterAll(() => streamOn(false))
 
 const A = 'th-aaaaaaaaaaaa'
 const B = 'th-bbbbbbbbbbbb'
@@ -44,6 +60,17 @@ const READERS: Record<string, string> = {
   'partsFromTurn src/core/org/reply-card-earlier.ts': 'withEarlierParts: the turn read as one (readCardTurn), no last-message fallback when any message opens a card',
 }
 
+/** Each caller of a door that files words under his message, and where its words come from. */
+const DOORS = ['setThreadAnswers', 'setAnswers', 'fileAnswer'] as const
+const WRITERS: Record<string, string> = {
+  'setThreadAnswers src/core/org/reply-part-answers.ts': 'filePartAnswers: each line\'s part, read by pairs when the turn opens cards (readCardTurn), never the whole reply',
+  'setThreadAnswers src/core/org/thread-answers.ts': 'the transcript\'s answers: answersFromRows, through answerOfRow, which refuses a turn that opened cards',
+  'setAnswers src/core/org/thread-answered-check.ts': 'the answered check: its answer is answerOfRow\'s, and it writes nothing when that refuses',
+  'setAnswers src/core/org/threads-store.ts': 'setThreadAnswers itself: writes what its callers above give it',
+  'fileAnswer src/core/org/thread-answer-write.ts': 'setAnswers itself: one answer per message as given',
+  'fileAnswer src/core/org/threads-model.ts': 'updateThread: a thread\'s own summary (a line\'s part or thread_update reply) fills his holding words; never a reply\'s text',
+}
+
 describe('every reader that may file a reply whole on a card is known', () => {
   it('found from the source, each listed', () => {
     const found = [
@@ -53,6 +80,11 @@ describe('every reader that may file a reply whole on a card is known', () => {
       ...callers('partsFromTurn', SRC).map((f) => `partsFromTurn ${f}`),
     ].sort()
     expect(found).toEqual(Object.keys(READERS).sort())
+  })
+
+  it('every caller of a door that files words under his message is known, anywhere under src', () => {
+    const found = DOORS.flatMap((d) => callers(d, SRC).map((f) => `${d} ${f}`)).sort()
+    expect(found).toEqual(Object.keys(WRITERS).sort())
   })
 
   it('the transcript is read with the lines Walnut hid, so an opening line is seen there', () => {
@@ -92,5 +124,33 @@ describe('each one keeps a reply with an opening line whole off every card', () 
     expect(partsFromTurn([{ ...card, part: '' }], msgs)[0].part).toBe('')
     // With no opening anywhere, today's fallback: the last message whole.
     expect(partsFromTurn([{ ...card, part: '' }], ['Poles: two metres.', 'Tulips go in during November.'])[0].part).toBe('Tulips go in during November.')
+  })
+
+  // Review round 2, B1: his message arrives while the turn works (after a tool call), filed on
+  // another thread; the words after it are still the turn's, and the turn opened A's words.
+  const hidden = (text: string) => splitInternalLines(text)
+  const said = (role: string, text: string, ts: number, kind?: string): AnswerRow => {
+    const h = role === 'assistant' ? hidden(text) : { text }
+    return { role, text: h.text, timestamp: new Date(Date.UTC(2026, 11, 5, 9, 0, ts)).toISOString(), ...(kind ? { kind } : {}), ...(h.hidden ? { hidden: h.hidden } : {}) }
+  }
+  const mid = { id: 'tm-2', at: new Date(Date.UTC(2026, 11, 5, 9, 0, 3)).toISOString(), text: 'And the tulips?', via: 'chat' as const }
+  const midTurn = (later: string): AnswerRow[] => [
+    said('user', his.text, 0),
+    said('assistant', [cardOpenLine(A), 'Measuring the poles.'].join('\n'), 1),
+    said('assistant', 'Bash', 2, 'tool'),
+    said('user', mid.text, 3),
+    said('assistant', later, 4),
+  ]
+
+  it('each reader, on a turn with his message in its middle: nothing of it is filed whole', () => {
+    const rows = midTurn(['Two metres, tied in threes.', cardTagLine(A)].join('\n'))
+    expect(answerOfRow(rows, 4)).toBeNull()
+    const until = { wholeUntil: new Date(Date.UTC(2026, 11, 5, 10)).toISOString() }
+    expect(answersFromRows([his, mid], rows, until).size).toBe(0)
+    const card = readCardTags(cardTagLine(B), { reply: true }).cards[0]
+    expect(partsFromTurn([{ ...card, part: '' }], [[cardOpenLine(A), 'Measuring the poles.'].join('\n'), 'Two metres, tied in threes.'])[0].part).toBe('')
+    // The turn before his first message ended on words: a reply of a new turn with no opening is filed as today.
+    const next = [...rows, said('user', 'Thanks, and the hose?', 10), said('assistant', 'Fifteen metres.', 11)]
+    expect(answerOfRow(next, 6)).toMatchObject({ text: 'Fifteen metres.' })
   })
 })

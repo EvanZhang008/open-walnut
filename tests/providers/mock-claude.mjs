@@ -2575,10 +2575,6 @@ if (outputFormat === 'stream-json') {
           emitStream({ type: 'assistant', message: { id, role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: words }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 20 } }, session_id: outputSessionId });
           emitStream(wrap({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 20 } }));
           emitStream(wrap({ type: 'message_stop' }));
-          // ` stop-hook-pause`: wait 300 ms before the result, as the real CLI does while its Stop
-          // hooks run, so the answered line's queue row is gone when the result is read. Opt-in: every
-          // other spec keeps the bare timing, where the reply-card queue race shows (card-stream.spec.ts).
-          if (/\sstop-hook-pause\b/.test(mode)) await new Promise((r) => setTimeout(r, 300));
           process.stdout.write(JSON.stringify({
             // The session's running cost grows (nextSnapshotCost): after a snapshot turn on this process a
             // flat cost reads as a replayed turn and Walnut drops its result ("stale result detected").

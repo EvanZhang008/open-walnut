@@ -1512,7 +1512,8 @@ export interface VaultChangedEvent {
 /** An Org node's Threads changed (core/org/threads-store.ts): re-read them. */
 export interface OrgThreadsChangedEvent {
   taskId: string;
-  kind: 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below';
+  /** `cards-read`: a turn end of the node's session wrote its card lines (org/turn-cards-read.ts), whatever they changed. */
+  kind: 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read';
   threadId?: string;
   /** kind `below`: the task below whose thread changed, listed on this node (org/thread-reply.ts). */
   owner?: string;

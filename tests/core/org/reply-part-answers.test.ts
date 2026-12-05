@@ -6,8 +6,8 @@
  * written (the switch off, a reply with no line) every answer is filed as before. Invented garden data.
  */
 import { describe, it, expect } from 'vitest'
-import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
-import { readCardTags } from '../../../src/lib/card-tag.js'
+import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
+import { cardOpenLine, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
 import { answerShareable, emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { markAnswered } from '../../../src/core/org/thread-answered-check.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
@@ -276,5 +276,44 @@ describe('a holding part is not the answer (phase 2c)', () => {
     const r = markAnswered(g, id, { text: RESULT, at: at(16) }, at(17), at(0))
     expect(r.out).toBe(true)
     expect(msgs(r.file, id)[0].answer).toMatchObject({ text: RESULT, judged: true })
+  })
+})
+
+// Review round 2, L4 (threads_card_stream): his message reads as not seen at the turn's end only
+// because the queue row the turn took has not left the queue yet (or he wrote on the thread again
+// meanwhile). The lines are refused for it (he_wrote_since), and before this the pairs' words
+// reached no card. They are their threads' words: filed under his oldest message of the turn there
+// with no answer, so a newer one still waits for its own; no state moves (the words only).
+describe('a pair\'s words are filed even when the turn\'s end reads its thread as still queued', () => {
+  const pair = (id: string, words: string) => [cardOpenLine(id), words, cardTagLine(id, 'answered')].join('\n')
+  const NOT_SEEN = () => false
+
+  it('the queue row of the message it answered still there: the words go under that message', () => {
+    const { f, seeds } = twoThreads()
+    const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
+    expect(partAnswers(f, cards, NOT_SEEN, TURN, TURN.upTo)).toEqual([])
+    const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), TURN, TURN.upTo)
+    expect(held).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0].id], answer: { text: SEEDS, at: TURN.upTo, part: true } }])
+    const filed = setAnswers(f, byMessage(held)).file
+    expect(msgs(filed, seeds)[0].answer?.text).toBe(SEEDS)
+    // The words only: the thread's state is the line's to move, and the line was refused.
+    expect(filed.threads.find((t) => t.id === seeds)!.state).toBe(f.threads.find((t) => t.id === seeds)!.state)
+  })
+
+  it('he wrote on it again while the turn ended: the words answer the earlier message, the newer one still waits', () => {
+    let { f, seeds } = twoThreads()
+    f = fileMessage(f, { text: 'and how deep?', via: 'chat', threadId: seeds, at: at(9) }).file
+    const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
+    const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), TURN, TURN.upTo)
+    expect(held.map((p) => p.messages)).toEqual([[msgs(f, seeds)[0].id]])
+    expect(msgs(f, seeds)[1].text).toBe('and how deep?')
+  })
+
+  it('a thread not queued, or one that got its part, or a merge or close line: nothing more', () => {
+    const { f, fence, seeds } = twoThreads()
+    const cards = readCardTags([pair(seeds, SEEDS), pair(fence, FENCE)].join('\n'), { reply: true }).cards
+    expect(heldBackAnswers(f, cards, new Set(), new Set(), TURN, TURN.upTo)).toEqual([])
+    expect(heldBackAnswers(f, cards, new Set([seeds, fence]), new Set([seeds, fence]), TURN, TURN.upTo)).toEqual([])
+    expect(heldBackAnswers(f, cards, new Set(), new Set([seeds]), undefined, TURN.upTo)).toEqual([])
   })
 })

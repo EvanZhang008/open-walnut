@@ -30,6 +30,7 @@ import { readCardTurn, turnOpensCards } from '../../lib/card-turn.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { replyPartText } from './reply-part.js';
 import { cardsNow } from './reply-card-decision.js';
+import { cardStreamNow } from './card-stream-switch.js';
 import type { ThreadsFile } from './threads-model.js';
 
 /** A card that carries no words of its own: no part, and no summary (an older-rule line keeps its summary as its words). Pure. */
@@ -41,13 +42,14 @@ const wholeText = (text: string): string => replyPartText(withoutWalnutControl(t
 /**
  * The cards with their parts taken from the turn's `messages` (oldest first, each whole with its
  * card lines: see the header). `file`: the threads now, so a line naming an id a merge put under
- * another thread speaks for that thread, as the cards do. Pure.
+ * another thread speaks for that thread, as the cards do. Pure but for the switch.
  */
 export function partsFromTurn(cards: readonly CardTag[], messages: readonly string[], file?: ThreadsFile): CardTag[] {
   const reads = readCardTurn(messages, { reply: true });
   const lines = reads.map((read) => (file ? cardsNow(file, read.cards) : read.cards));
   const at = messages.map((m) => wholeText(m) !== '').lastIndexOf(true);
-  const lastWhole = at >= 0 && !reads[at].tagged && !turnOpensCards(reads) ? wholeText(messages[at]) : '';
+  // threads_card_stream in force (cardStreamNow): a turn with an opening line is never filed whole.
+  const lastWhole = at >= 0 && !reads[at].tagged && !(cardStreamNow() && turnOpensCards(reads)) ? wholeText(messages[at]) : '';
   return cards.map((c) => {
     if (!wordless(c)) return c;
     for (let i = lines.length - 1; i >= 0; i--) {

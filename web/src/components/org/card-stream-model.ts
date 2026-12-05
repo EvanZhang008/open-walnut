@@ -4,8 +4,7 @@
  * being written a list lifts into sight and when they go back. No React, no socket: tests/web reads it.
  */
 import { cardStreamParts } from '../../../../src/lib/card-stream';
-import { replyIsCardIn } from '../../../../src/core/org/thread-reply-view';
-import { experimentalEnabled } from '@open-walnut/core';
+import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
 
@@ -17,11 +16,14 @@ export const NONE: LiveCards = new Map();
 /** How soon a delta is read (the chat's own text flush is 150 ms). */
 export const STREAM_READ_MS = 150;
 /**
- * After the turn ended, how long the words wait for the server's own write of the card (it writes
- * it while it handles the turn's end, about a second): a turn whose lines wrote nothing for a thread
- * (a pair that went wrong, a stop) leaves no words behind past it.
+ * After the turn ended, the words wait for the server's write of the cards at most this long: the
+ * server's own bound (core/org/reply-card-wait.ts TURN_CARDS_WRITTEN_MS: the Stop check's moment, a
+ * decision line's write it waits for, and the lines' writes). They go sooner, in the same commit as
+ * the stored card, once it answers anew or the server says the turn's lines are written
+ * (`cards_read`, storedTookOver); this only ends words the server never spoke for (it restarted, the
+ * page lost its socket). Review round 2, L2: a fixed 3 s took them away before a 16 s write.
  */
-export const END_WAIT_MS = 3_000;
+export const END_WAIT_MS = TURN_CARDS_WRITTEN_MS;
 /** How long a lifted card stays where he watched it being written once its words are done, him away from the list. */
 export const LIFT_READ_MS = 10_000;
 
@@ -94,17 +96,23 @@ export function answerSig(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 
 
 /**
  * Whether the stored card has taken the live words' place: their end line came (they are no longer
- * being written) and the card's stored answers changed since the words began (`sigAtStart`), the
- * turn's own write: keyed by what the card answers, never by comparing the words. Pure.
+ * being written) and either the card's stored answers changed since the words began (`sigAtStart`:
+ * the turn's own write, keyed by what the card answers, never by comparing the words), or the server
+ * said a turn end of the session wrote its card lines since then (`readAtStart`, `readNow`: the
+ * thread's `cards_read` for the session) and this card got nothing from it, so its stored card
+ * stands. Either way the stored card is what the same render draws. Pure.
  */
-export function storedTookOver(live: { writing: boolean }, sigAtStart: string, sigNow: string): boolean {
-  return !live.writing && sigNow !== sigAtStart;
+export function storedTookOver(live: { writing: boolean }, sigAtStart: string, sigNow: string, readAtStart = 0, readNow = 0): boolean {
+  return !live.writing && (sigNow !== sigAtStart || readNow !== readAtStart);
 }
 
-/** Whether the experiment is in force as the server reads it: the reply as the card too. */
-export function cardStreamIn(flags: Parameters<typeof replyIsCardIn>[0]): boolean {
-  return replyIsCardIn(flags) && experimentalEnabled(flags, 'threads_card_stream');
+/** A thread's count of written turn ends for session `sid` (cards_read), 0 when none is known. Pure. */
+export function cardsReadOf(t: Pick<OrgThread, 'cards_read'>, sid: string | undefined): number {
+  return (sid && t.cards_read?.[sid]) || 0;
 }
+
+/** Whether the experiment is in force as the server reads it (the one rule: thread-reply-view.ts cardStreamIn). */
+export { cardStreamIn } from '../../../../src/core/org/thread-reply-view';
 
 /** Which threads a list draws lifted at its top, and since when each one's words are no longer live. */
 export interface LiftState { ids: readonly string[]; doneAt: Readonly<Record<string, number>> }

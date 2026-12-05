@@ -44,6 +44,8 @@ import { lineWordsCurrentNow, newWords, unwrittenOf, type LineOutcome, type Line
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
+import { cardStreamNow } from './card-stream-switch.js';
+import { noteTurnCardsRead } from './turn-cards-read.js';
 import { doneLines, hisInTurn, partWords, replyPartText, REPLY_PART_MAX, turnMessages, type PartWords } from './reply-part.js';
 import { handedThisTurn } from './thread-handed-on.js';
 import { noteLinesSpoken } from './lines-spoken.js';
@@ -278,6 +280,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, turnEnd, written: wrote.applied, ...(input.questionWentOn ? { late: input.questionWentOn } : {}), ...(input.now !== undefined ? { now: input.now } : {}) });
       answered = refusalsAnswered(told);
       // `named`: every thread the lines named, written or not (`applied` holds only those that changed).
+      // threads_card_stream: the pages' live words of this turn wait for this (turn-cards-read.ts).
+      if (cardStreamNow()) noteTurnCardsRead(task.id, sessionId);
       if (cards.length || error) log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied: wrote.applied, refused: answered, opened: wrote.opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))], ...(unwritten.length ? { unwritten } : {}), ...(error ? { error } : {}) });
     }
   }
@@ -400,7 +404,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said) : [];
   applied.push(...changed);
   // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
-  if (replyIsCardNow()) await filePartAnswers(task.id, sessionId, nowFile, cards, x.saw, x.turn, x.blocks, x.again);
+  if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, blocks: x.blocks, ...(x.again ? { again: x.again } : {}) });
   // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
   refuse(...unwrittenRefusals(said.outcomes ?? []));
   x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
@@ -411,18 +415,6 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const after = lines.spoke.length ? (await store.readThreads(task.id)).threads : [];
   const named = (id: string) => { const t = after.find((y) => y.id === id); return !!t && !!t.titled && !staleAskTitle(t); };
   noteCarded(task.id, lines.spoke.filter((s) => !asked.has(s.id) && named(s.id)));
-}
-
-/** The parts of this turn's lines, filed under the messages of his they answered, with the session that wrote them. */
-async function filePartAnswers(taskId: string, sessionId: string, file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw, turn: ReplyTurn, blocks: readonly (readonly CardTag[])[], again: string | undefined): Promise<void> {
-  const { partAnswers, byMessage } = await import('./reply-part-answers.js');
-  // `again`: other words of a turn an earlier end read (a fuller final text after a partial one),
-  // which filed its parts then: these take their place (review round 1, S2).
-  const parts = partAnswers(file, cards, (t, m) => sawMessage(t, m, saw), turn, turn.upTo, blocks, again);
-  if (!parts.length) return;
-  const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
-  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(parts, source), { upTo: turn.upTo, ...(again ? { again } : {}) });
-  log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: parts.map((p) => p.thread), kept });
 }
 
 /**

@@ -100,6 +100,23 @@ describe('a stream redraws only the words being written', () => {
     expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('done')
   })
 
+  it('the server says the turn\'s lines are written and gave this thread nothing: the stored card, in the same render (review round 2, L2)', async () => {
+    const store = new LiveStore()
+    store.turn = 1
+    store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: true }]]))
+    const read = (n: number) => ({ ...thread(A), cards_read: { 'sid-garden': n, 'sid-other': 7 } }) as unknown as Parameters<typeof useLiveFor>[0]
+    const draw = (t: Parameters<typeof useLiveFor>[0]) => createElement(CardStreamContext.Provider, { value: { sid: 'sid-garden', store } }, createElement(Card, { id: A, t }))
+    await act(async () => { root!.render(draw(read(4))) })
+    await act(async () => { store.put(new Map([[A, { thread: A, words: 'Forty cm', writing: false }]])) })
+    expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('done')
+    // Another session's count moved: still the words.
+    await act(async () => { root!.render(draw({ ...read(4), cards_read: { 'sid-garden': 4, 'sid-other': 8 } } as never)) })
+    expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('done')
+    // Its own session's count moved, its answers did not: the stored card stands, in this very render.
+    await act(async () => { root!.render(draw(read(5))) })
+    expect(host.querySelector('[data-live]')?.getAttribute('data-live')).toBe('none')
+  })
+
   it('a card folded to its line keeps its one line while its words are written: the quiet "Writing" mark, and no Show of its own', async () => {
     const shows: string[] = []
     const line = (writing: boolean) => createElement('ul', null, createElement(ThreadFoldedItem, { t: thread(A), badge: { group: 'working', label: 'Working', dot: '' }, onShow: () => shows.push(A), latest: 'Forty cm of soil', writing }))

@@ -33,6 +33,14 @@
  * before (2026-12-03: a turn answered his first question in one message, then a second one, which
  * reached it during the turn in a thread of its own, in another that merged that thread in; the
  * second message's words were filed under both questions).
+ *
+ * threads_card_stream (review round 2, L4): a pair's words are its thread's whatever its line comes
+ * to. When the turn's end reads his message as not seen only because a queue row of its thread is
+ * still there (the row the turn took leaves the queue a moment after its words: heldBackAnswers), a
+ * line that its words belong to is refused (he_wrote_since), and before, the words reached no card
+ * at all. They are filed under his oldest message of the turn there that has no answer (the newest,
+ * when the turn's start is not known), so a later message of his still waits for its own; the
+ * line's state and latest stay refused.
  * Guard: tests/core/org/reply-part-answers-guard.test.ts.
  */
 import type { CardTag } from '../../lib/card-tag.js';
@@ -42,6 +50,8 @@ import { isInterim, mayFillHeld } from './thread-answer-facts.js';
 import { REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { cardsNow, closesNow } from './reply-card-decision.js';
 import { HANDED_TO_MAX, handedThisTurn } from './thread-handed-on.js';
+import { cardStreamNow } from './card-stream-switch.js';
+import { log } from '../../logging/index.js';
 
 /** A line in these states holds the work: its part is a holding answer (ThreadAnswer.interim), not the result. */
 const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
@@ -128,4 +138,49 @@ export function byMessage(parts: readonly PartAnswer[], source?: ThreadTextSourc
     for (const id of p.messages) if (!out.has(id)) out.set(id, answer);
   }
   return out;
+}
+
+/**
+ * The parts no message took because the turn's end read the thread as still queued (see the header):
+ * each card with words whose thread is in `queued` and got no part, filed under his oldest message of
+ * the turn there with no answer (the newest when `turn.after` is not known). Pure.
+ */
+export function heldBackAnswers(file: ThreadsFile, cards: readonly PartLine[], filed: ReadonlySet<string>, queued: ReadonlySet<string>, turn: { after?: string; upTo: string } | undefined, at: string): PartAnswer[] {
+  if (!turn) return [];
+  const out: PartAnswer[] = [];
+  for (const c of cards) {
+    if (c.merge || closesNow(c) || filed.has(c.thread) || !queued.has(c.thread) || out.some((p) => p.thread === c.thread)) continue;
+    const words = replyPartText(c.part);
+    const t = file.threads.find((x) => x.id === c.thread);
+    if (!words || !t || t.closed || t.movedTo) continue;
+    const open = t.messages.filter((m) => m.via !== 'letter' && (!m.answer || isInterim(m)) && m.at <= turn.upTo && (!turn.after || m.at > turn.after));
+    const m = turn.after ? open[0] : open[open.length - 1];
+    if (!m) continue;
+    const kept = words.slice(0, cutEnd(words, REPLY_PART_MAX));
+    out.push({ thread: t.id, messages: [m.id], answer: { text: kept, at, part: true, ...(HOLDING.has(c.state ?? '') ? { interim: true } : {}), ...(kept.length < words.length ? { clipped: true } : {}) } });
+  }
+  return out;
+}
+
+/**
+ * The parts of a turn's lines filed under the messages of his they answered, with the session that
+ * wrote them (reply-card.ts writeCards). `saw`: the reply saw that message (reply-card.ts sawMessage);
+ * `queued`: the threads a queue row was still in at the turn's end. `again`: other words of a turn an
+ * earlier end read (a fuller final text after a partial one), which filed its parts then: these take
+ * their place (review round 1, S2).
+ */
+export async function filePartAnswers(x: {
+  taskId: string; sessionId: string; file: ThreadsFile; cards: readonly CardTag[];
+  saw: (t: OrgThread, m: ThreadMessage) => boolean; queued: ReadonlySet<string>;
+  turn: { after?: string; upTo: string }; blocks: readonly (readonly CardTag[])[]; again?: string;
+}): Promise<void> {
+  const { taskId, sessionId, turn, again } = x;
+  const parts = partAnswers(x.file, x.cards, x.saw, turn, turn.upTo, x.blocks, again);
+  const held = cardStreamNow() ? heldBackAnswers(x.file, x.cards, new Set(parts.map((p) => p.thread)), x.queued, turn, turn.upTo) : [];
+  if (held.length) log.task.info('reply card lines: words of threads read as still queued, filed under his message', { taskId, sessionId, threads: held.map((p) => p.thread) });
+  const all = [...parts, ...held];
+  if (!all.length) return;
+  const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
+  const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, ...(again ? { again } : {}) });
+  log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: all.map((p) => p.thread), kept });
 }

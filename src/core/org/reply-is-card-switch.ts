@@ -21,6 +21,8 @@ export const setReplyIsCard = flag.set;
  * his message): the two it needs keep the value the status sync set, so a read here never rewrites them.
  */
 export const readReplyIsCardOwn = flag.on;
+/** This experiment alone as last read (card-stream-switch.ts asks the one rule with it). */
+export const replyIsCardOwnNow = flag.now;
 /**
  * In force, as last read: the experiment is on, and so are the card lines it is read from
  * (threads_reply_tag) and one matter, one card (threads_one_matter): thread-reply-view.ts

@@ -95,7 +95,11 @@ describe('a reply that opens its threads', () => {
     expect(shown).not.toContain('walnut-card')
     const stream = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
     expect(stream.status).toBe(200)
-    expect(await stream.text()).not.toContain('open=')
+    const body = await stream.text()
+    expect(body).not.toContain('open=')
+    // The server's word that this turn's lines are written (review round 2, L2): the live card waits for it.
+    const sid = (JSON.parse(body) as { threads: Array<{ cards_read?: Record<string, number> }> }).threads[0]?.cards_read
+    expect(sid && Object.values(sid)[0]).toBeGreaterThanOrEqual(1)
   }, 90_000)
 
   it('R1: three threads opened, then every end line at the end: each card holds exactly its own words', async () => {

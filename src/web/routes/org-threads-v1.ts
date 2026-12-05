@@ -84,6 +84,8 @@ import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import { branchViaOf, WALNUT_WRITER } from '../../core/org/thread-layers-view.js'
 import { ACK_ANSWERS_MAX, ackAtValid, parseAckAnswers } from '../../core/org/thread-answer-ack.js'
 import { withoutFullTold } from '../../core/org/card-full-told.js'
+import { cardStreamNow } from '../../core/org/card-stream-switch.js'
+import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -320,6 +322,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const listedSet = groupOf ? new Set<unknown>(listedForHim([...mine, ...below], now)) : null
   const fieldsOf = (t: OrgThread) => (groupOf ? groupOf(t, listedSet!.has(t)) : {})
   const parents = await layerParents(mine)
+  // threads_card_stream: the node's turn ends whose card lines are written, by session (org/turn-cards-read.ts).
+  const cardsRead = cardStreamNow() ? turnCardsRead(task.id) : undefined
   const out = [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
@@ -330,6 +334,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
       shown: shownToHim(t, shared, now) && !(doneKindCounts() && doneKind(t)),
       counted: forHim.has(t),
       ...fieldsOf(t),
+      ...(cardsRead ? { cards_read: cardsRead } : {}),
     })),
     // `lines=1`: a task's own lines, each a thread of its own (org/line-threads.ts), after the
     // stored ones and outside `limit`. Only a client that renders them asks (an older one would

@@ -20,9 +20,11 @@
  *   (useLiftedLive). A delta redraws the live entry only, never a sibling card or the list.
  *
  * Nothing is written to the thread store and no route is polled: every read is of this page's own
- * stream cache. The stored card takes the live words' place the moment it answers anew after their
- * end line came (storedTookOver: keyed by what it answers, never by comparing words); a turn that
- * wrote nothing for a thread drops its words END_WAIT_MS after it ended; an error turn, and a
+ * stream cache. The stored card takes the live words' place, in the same render, the moment it
+ * answers anew after their end line came, or the server says the turn's lines are written and gave
+ * this thread nothing (storedTookOver: keyed by what it answers and by the thread's `cards_read`,
+ * never by comparing words); words the server never spoke for go END_WAIT_MS (the server's own
+ * bound) after the turn ended; an error turn, and a
  * session whose status left running with no result (a stop, a lost process), end them at once; a
  * reload starts from the server's snapshot (still writing: the words come back; ended: none).
  */
@@ -32,7 +34,7 @@ import { wsClient } from '@/api/ws';
 import { sessionStatusStore } from '@/stores/session-status-store';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
 import type { OrgThread } from '@/api/org-threads';
-import { answerSig, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
+import { answerSig, cardsReadOf, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
 export type { LiveCard, LiveCards } from './card-stream-model';
 
@@ -57,9 +59,13 @@ export class LiveStore {
     this.starts.set(thread, sig);
     return sig;
   }
+  /** The server's count of written turn ends (cards_read) when this thread's words of this turn first showed, kept as startSig is. */
+  startRead(thread: string, read: number): number {
+    return Number(this.startSig(`${thread}#read`, String(read)));
+  }
   subscribe = (cb: () => void): (() => void) => { this.subs.add(cb); return () => { this.subs.delete(cb); }; };
   card = (thread: string): LiveCard | undefined => this.cards.get(thread);
-  /** The threads with live words, sorted, as one string: a snapshot that changes only when the set does. */
+  /** The threads whose words are being written now, sorted, as one string: a snapshot that changes only when the set does. */
   idsKey = (): string => this.ids;
   /** Put the turn's cards: each unchanged card keeps its object, so its readers do not redraw. */
   put(next: LiveCards): void {
@@ -73,7 +79,7 @@ export class LiveStore {
     }
     if (!changed) return;
     this.cards = merged.size ? merged : NONE;
-    this.ids = [...merged.keys()].sort().join(' ');
+    this.ids = [...merged.values()].filter((c) => c.writing).map((c) => c.thread).sort().join(' ');
     for (const cb of [...this.subs]) cb();
   }
 }
@@ -101,12 +107,13 @@ export const useCardStreamSession = (): string | undefined => useContext(CardStr
  * Null once the stored card took their place (storedTookOver).
  */
 export function useLiveFor(t: OrgThread): { writing: boolean } | null {
-  const { store } = useContext(CardStreamContext);
+  const { store, sid } = useContext(CardStreamContext);
   const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? `${store!.turn}|${c.writing ? 1 : 0}` : ''; });
   if (!slice || !store) return null;
   const sig = answerSig(t);
+  const read = cardsReadOf(t, sid);
   const live = { writing: slice.endsWith('|1') };
-  return storedTookOver(live, store.startSig(t.id, sig), sig) ? null : live;
+  return storedTookOver(live, store.startSig(t.id, sig), sig, store.startRead(t.id, read), read) ? null : live;
 }
 
 /**
@@ -151,7 +158,7 @@ export function useCardStream(sid: string | undefined): CardStream {
       w = r.w;
       if (r.newTurn) { store.turn++; if (drop) { clearTimeout(drop); drop = null; } }
       if (r.cards) store.put(r.cards);
-      // Ended: the words wait END_WAIT_MS at most for the stored card (useLiveFor swaps it in as it comes).
+      // Ended: the words wait END_WAIT_MS (the server's bound) at most; useLiveFor swaps in the stored card as the server writes or says it wrote nothing.
       if (r.ended) { if (drop) clearTimeout(drop); drop = setTimeout(() => store.put(NONE), END_WAIT_MS); }
     };
     const soon = (data: unknown) => {

@@ -18,6 +18,11 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyThreads, fileMessage, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { AnswerRow } from '../../../src/core/org/thread-answers.js'
+import { cardOpenLine, cardTagLine } from '../../../src/lib/card-tag.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
+import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { setCardStream } from '../../../src/core/org/card-stream-switch.js'
+import { noteLinesSpoken } from '../../../src/core/org/lines-spoken.js'
 
 const NODE = 'mill-verdict-node'
 const state: { file: ThreadsFile; rows: AnswerRow[]; quotedOn: boolean } = { file: emptyThreads(NODE), rows: [], quotedOn: true }
@@ -338,6 +343,54 @@ describe('his words a quoted hand-off of this turn named are judged, whatever th
   })
 })
 
+describe('with the card stream in force too: a turn that opens cards still judges a thread no line names (review round 2, L3)', () => {
+  const REQUEST = 'Please grease the mill wheel axle before the Sunday opening.'
+  const OTHER = 'th-aaaaaaaaaaaa'
+  // The reply opened another thread's words and closed them: its rows hide the two lines.
+  const opened = (text: string) => [{ role: 'assistant', text, timestamp: new Date().toISOString(), hidden: `${cardOpenLine(OTHER)}\n${cardTagLine(OTHER)}` }]
+  const streamOn = (on: boolean) => { setReplyIsCard(on); setOneMatter(on); setCardStream(on) }
+  beforeEach(() => { state.file = emptyThreads(NODE); streamOn(true) })
+  afterEach(() => streamOn(false))
+
+  it('a quoted thread the turn never names: the same reply judged as main judges it, and its no answer is the verdict', async () => {
+    const q = quotedOn(REQUEST)
+    state.rows = opened(REPLY)
+    let read = ''
+    setAnsweredJudgeOverride(async (input) => { read = input; return 'NONE' })
+    const v = await checkTurn()
+    expect(read).toContain(REPLY)
+    expect(v.messages).toEqual([q.message])
+    expect(v.read).toEqual([q.thread])
+  })
+
+  it('confirmed answered: nothing is filed whole under it, and no verdict moves it', async () => {
+    const q = quotedOn(REQUEST)
+    state.rows = opened(REPLY)
+    setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => '"opens at ten on Sundays" => YES')
+    const v = await checkTurn()
+    expect(v.marked).toBe(0)
+    expect(v.messages).toEqual([])
+    expect(state.file.threads.find((t) => t.id === q.thread)!.messages.find((m) => m.id === q.message)!.answer?.text).not.toBe(REPLY)
+  })
+
+  it('a quoted thread answered inside its own pair: its line speaks for it, so the check leaves it to the line, as today', async () => {
+    const q = quotedOn(REQUEST)
+    state.rows = [{ role: 'assistant', text: REPLY, timestamp: new Date().toISOString(), hidden: `${cardOpenLine(q.thread)}\n${cardTagLine(q.thread)}` }]
+    noteLinesSpoken(NODE, [q.thread])
+    setAnsweredJudgeOverride(async () => { throw new Error('never asked') })
+    const v = await checkTurn()
+    expect(v.read).toEqual([])
+    expect(v.marked).toBe(0)
+  })
+
+  it('a turn whose only words are the agent acknowledgement line: unchanged, nothing judged (the known gap)', async () => {
+    quotedOn(REQUEST)
+    state.rows = [{ role: 'assistant', text: '<walnut-turn status="agent-ack"/>', timestamp: new Date().toISOString() }]
+    setAnsweredJudgeOverride(async () => { throw new Error('never asked') })
+    expect((await checkTurn()).read).toEqual([])
+  })
+})
+
 describe('every return of the check is classed (from the source)', () => {
   /** Each `return` line of checkOnce, and whether the check reached a verdict there. */
   const RETURNS: Record<string, 'verdict' | 'no verdict' | 'inner'> = {
@@ -348,8 +401,8 @@ describe('every return of the check is classed (from the source)', () => {
     'if (tagged && !turn) return 0;': 'no verdict',
     'if (!open.length) return 0;': 'no verdict',
     'if (!row) return 0;': 'no verdict',
-    // A turn that opened its threads' words (threads_card_stream): the lines' parts are their answers.
-    'if (!whole) return 0;': 'no verdict',
+    // A turn that opened its threads' words (threads_card_stream): its "no" is a verdict, its "yes" writes nothing.
+    'if (!whole) { judgedOn(v, sure?.no ?? []); return 0; }': 'verdict',
     'if (!prose) { judgedOn(v, open); return 0; }': 'verdict',
     'if (!all.length || judgedBefore(taskId, replyKey(row))) return 0;': 'no verdict',
     'return { file: r.file, out: r.out, ...(r.out.marked ? { changed: { kind, threadId: r.out.marked } } : {}) };': 'inner',

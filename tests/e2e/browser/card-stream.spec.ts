@@ -66,7 +66,7 @@ function sayDirective(gate: string): string {
     '<walnut-card thread="{thread}" state="answered" title="Raised bed soil" latest="Forty centimetres of soil"/>', '',
     'Ask me about the hose next.',
   ].join('\n')
-  return `chunk-delay:60 stream-partial-say:${Buffer.from(words).toString('base64url')} gate:${gate} stop-hook-pause`
+  return `chunk-delay:60 stream-partial-say:${Buffer.from(words).toString('base64url')} gate:${gate}`
 }
 
 test.beforeAll(async ({ request }) => {
@@ -219,11 +219,13 @@ test('a card folded by its state keeps its one line while its words are written,
     fs.writeFileSync(gate, 'open')
     await expect(pane.getByTestId('org-thread-folded-writing')).toHaveCount(0, { timeout: 60_000 })
     await expect(pane.getByTestId('org-thread-live')).toHaveCount(0)
-    // The stored card is written once the turn ended: its latest line then shows, folded or open.
+    // The stored card is written once the turn ended. Its line may be refused (he wrote while the turn
+    // ended: the race the bare timing shows, review round 2, L4), so the card may stay folded; either
+    // way its words are filed. Open it by his Show where it is still one line.
     const own = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
-    await expect(own).toContainText('Forty centimetres of soil', { timeout: 30_000 })
     const show = own.getByTestId('org-thread-show')
-    if (await show.count()) await show.click()
+    await expect.poll(async () => (await own.filter({ hasText: SECOND }).count()) > 0 || (await show.isVisible()), { timeout: 30_000 }).toBe(true)
+    if (await show.isVisible()) await show.click()
     const card = pane.locator('[data-testid="org-thread"]').filter({ hasText: FIRST })
     await expect(card).toContainText(SECOND, { timeout: 30_000 })
     expect(((await card.textContent()) ?? '').split(FIRST).length - 1, 'the words are on the card once').toBe(1)

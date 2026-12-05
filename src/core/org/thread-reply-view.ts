@@ -24,6 +24,20 @@ export function replyIsCardIn(flags: ExperimentalFlags | undefined): boolean {
   return replyIsCardWith((id) => experimentalEnabled(flags, id));
 }
 
+/**
+ * threads_card_stream is in force: it is on and threads_reply_is_card is in force (each thread's
+ * words open with an opening line, read by pairs; a reply that holds one is never filed whole). The
+ * one rule the server's switch (card-stream-switch.ts), the prompt rule and the web ask. Pure.
+ */
+export function cardStreamWith(on: (id: ReplyIsCardId | 'threads_card_stream') => boolean): boolean {
+  return on('threads_card_stream') && replyIsCardWith(on);
+}
+
+/** The same from the config's experiment flags (the web: useExperimentalFlags()). Pure. */
+export function cardStreamIn(flags: ExperimentalFlags | undefined): boolean {
+  return cardStreamWith((id) => experimentalEnabled(flags, id));
+}
+
 /** How one card's description reads with the switch on. */
 export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
   /** The words, whole. */

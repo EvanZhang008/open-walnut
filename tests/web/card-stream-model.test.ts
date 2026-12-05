@@ -8,7 +8,8 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { answerSig, answeredByLive, cardStreamIn, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep } from '../../web/src/components/org/card-stream-model'
+import { answerSig, answeredByLive, cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep } from '../../web/src/components/org/card-stream-model'
+import { CHECK_WAIT_MS, STOP_WRITE_WAIT_MS } from '../../src/core/org/reply-card-wait'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -69,6 +70,42 @@ describe('the stored card takes their place, keyed by what it answers', () => {
     const more = thread(A, { messages: [...thread(A).messages, { id: 'tm-2', at: at(3), text: 'And the width?', via: 'chat' }] })
     expect(answerSig(more)).toBe(sig)
     expect(answerSig(thread(A, { replyAt: at(4) }))).not.toBe(sig)
+  })
+})
+
+describe('the words wait for the server\'s write by the server\'s own bound (review round 2, L2)', () => {
+  // The turn's end holds its lines for the Stop check (0.8 s), and up to 16 s more while a decision
+  // line is written (reply-card-held.ts); the swap is the write itself, never a timer.
+  const before = thread(A)
+  const sig = answerSig(before)
+  const written = answerSig(thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty cm', at: at(2), part: true } }] }))
+
+  it('the bound is the server\'s worst case, read from its constants', () => {
+    expect(END_WAIT_MS).toBeGreaterThan(CHECK_WAIT_MS + STOP_WRITE_WAIT_MS)
+  })
+
+  for (const ms of [CHECK_WAIT_MS, 5_000, STOP_WRITE_WAIT_MS]) {
+    it(`a write ${ms} ms after the turn ended: the words stay until it, and the stored card is the same render`, () => {
+      // Before the write: the end line came, nothing changed, the drop is not due yet.
+      expect(ms).toBeLessThan(END_WAIT_MS)
+      expect(storedTookOver({ writing: false }, sig, sig, 4, 4)).toBe(false)
+      // The write: its answer is in the data the same render reads.
+      expect(storedTookOver({ writing: false }, sig, written, 4, 4)).toBe(true)
+      expect(storedTookOver({ writing: false }, sig, written, 4, 5)).toBe(true)
+    })
+  }
+
+  it('nothing for this thread: the server says the turn\'s lines are written, and the stored card stands', () => {
+    expect(storedTookOver({ writing: false }, sig, sig, 4, 5)).toBe(true)
+    // Never while the words are still being written.
+    expect(storedTookOver({ writing: true }, sig, sig, 4, 5)).toBe(false)
+  })
+
+  it('the count is the session\'s own: another session of the node moves nothing', () => {
+    const t = thread(A, { cards_read: { 'sid-garden': 3, 'sid-other': 9 } }) as Parameters<typeof cardsReadOf>[0]
+    expect(cardsReadOf(t, 'sid-garden')).toBe(3)
+    expect(cardsReadOf(t, 'sid-new')).toBe(0)
+    expect(cardsReadOf(t, undefined)).toBe(0)
   })
 })
 

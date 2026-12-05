@@ -137,7 +137,11 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
   it('only an end line of another thread, and no own line by the turn\'s end: the words go on no card, that line has none', () => {
     const text = reply(cardOpenLine(A), 'Fence: two metres.', end(B))
     expect(parts(text)).toEqual([[B, '']])
-    expect(faultsOf(text)).toEqual([{ thread: A, error: expect.stringMatching(new RegExp(`${A}.*no end line.*turn`)) }])
+    // Both told (review round 2, L6): A's words have no end line, and B, whose line stood in them, no opening.
+    expect(faultsOf(text)).toEqual([
+      { thread: A, error: expect.stringMatching(new RegExp(`${A}.*no end line.*turn`)) },
+      { thread: B, error: expect.stringMatching(new RegExp(`${B} has a line but no opening line.*went on no card`)) },
+    ])
   })
 
   it('the same thread opened twice: the first pair is the card, the second pair is not read', () => {
@@ -234,5 +238,37 @@ describe('a turn read as one (card-turn.ts): a pair may span its messages', () =
   it('a turn with no opening line: each message as readCardTags reads it alone', () => {
     const msgs = [reply('Fence: two metres.', end(A)), reply('Seeds: Friday.', end(B))]
     expect(turn(...msgs).parts).toEqual(msgs.map((m) => parts(m)))
+  })
+})
+
+// Review round 2, L6: a session that forgets one thread's opening is told which thread it is and
+// where its words went, so it can give them again; and the turn reads by pairs from its first
+// opening on, so words after a closed pair are no card's in the next message as in the same one.
+describe('a line of a thread the turn never opened', () => {
+  const faults = (msgs: string[]) => readCardTurn(msgs, { reply: true }).flatMap((r) => (r.faults ?? []).map((f) => [f.thread, f.error]))
+
+  it('its words inside the pair above it (open A, words, words about B, A\'s line, B\'s line): they went on A\'s card', () => {
+    expect(faults([reply(cardOpenLine(A), 'The fence is up.', 'The tulips wait.', end(A), end(B))])).toEqual([
+      [B, `${B} has a line but no opening line <walnut-card open="${B}"/> before its words: the words for it went on ${A}'s card; give its words again between its opening line and its line`],
+    ])
+  })
+
+  it('its words where A\'s ran on, with no line for A (open A, words, words about B, B\'s line): on no card, and A told too', () => {
+    const told = faults([reply(cardOpenLine(A), 'The fence is up.', 'The tulips wait.', end(B))])
+    expect(told.map(([t]) => t)).toEqual([A, B])
+    expect(told[1][1]).toContain(`the words for it went on no card`)
+    expect(told[1][1]).toContain(`<walnut-card open="${B}"/>`)
+  })
+
+  it('words after a closed pair take no card in the next message either, and its line is told the same', () => {
+    const one = faults([reply(cardOpenLine(A), 'The fence is up.', end(A), 'The tulips wait.', end(B))])
+    const two = faults([reply(cardOpenLine(A), 'The fence is up.', end(A)), reply('The tulips wait.', end(B))])
+    expect(two).toEqual(one)
+    expect(readCardTurn([reply(cardOpenLine(A), 'The fence is up.', end(A)), reply('The tulips wait.', end(B))], { reply: true })[1].cards.map((c) => [c.thread, c.part])).toEqual([[B, '']])
+  })
+
+  it('a merge line and a close on his words need no words, so no opening', () => {
+    expect(faults([reply(cardOpenLine(A), 'The fence is up.', end(A), `<walnut-card thread="${B}" merge="${A}" state="answered"/>`)])).toEqual([])
+    expect(faults([reply(cardOpenLine(A), 'The fence is up.', end(A), `<walnut-card thread="${B}" state="done" words="close it"/>`)])).toEqual([])
   })
 })

@@ -53,7 +53,7 @@ const SET_ANSWERS: Record<string, string> = {
 /** Who files answers through the store. */
 const SET_THREAD_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answers.ts resolveOnce': 'the whole reply read from the node\'s chat',
-  'src/core/org/reply-card.ts filePartAnswers': 'a line\'s part, at the turn\'s end (reply-part-answers.ts)',
+  'src/core/org/reply-part-answers.ts filePartAnswers': 'a line\'s part at the turn\'s end (reply-card.ts writeCards), and a pair\'s words its thread read as still queued (heldBackAnswers)',
 }
 /** Who files one answer under one message: the rule itself (fileAnswer). */
 const FILE_ANSWER: Record<string, string> = {

@@ -76,7 +76,8 @@ export function withExtras(face: CardFace, extras: FaceExtras = {}): CardFace {
 const FACE_MAX = 6_000;
 /** The call's budget on a direct API, and its hard cap on every channel: a write waits on it (measured 2026-11-30: median 2.9 s, 9 in 10 under 4.6 s). */
 export const WHOLE_DIRECT_MS = 7_000;
-export const WHOLE_CAP_MS = 8_000;
+import { WHOLE_CAP_MS } from './reply-card-wait.js';
+export { WHOLE_CAP_MS };
 /** Room for the model's own thinking before its one line (as same-ask-meaning.ts measured). */
 const WHOLE_MAX_TOKENS = 1024;
 /** How much of the model's words for what is missing a refusal quotes (a path in them is long). */
