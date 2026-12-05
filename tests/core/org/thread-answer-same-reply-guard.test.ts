@@ -1,0 +1,68 @@
+/**
+ * The same reply filed again under a message of his (the same `at` and `text`) is no change in
+ * fileAnswer (src/core/org/thread-answer-write.ts), so a second writer's mark on it is lost unless
+ * fileAnswer writes that mark. 2026-12-05: once the chat's read matched his row (full peel of what
+ * Walnut puts around his words), it filed the turn's reply first, and the answered check's `judged`
+ * on the same reply was dropped: the quoted hand-off settle and the hand-off hold could no longer
+ * tell his answer from holding words.
+ *
+ * Every field of ThreadAnswer is read from the source and must be named here: a mark a same-reply
+ * write carries (written, with a behaviour check below), or why a same reply never needs it written.
+ * A new field fails until it is placed.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { emptyThreads, fileMessage, setAnswers, type ThreadAnswer } from '../../../src/core/org/threads-model.js'
+
+const ROOT = path.resolve(__dirname, '../../..')
+
+/** Marks a second write of the same reply carries, which fileAnswer writes. */
+const WRITTEN: Record<string, string> = {
+  judged: 'the answered check\'s verdict on the reply the chat\'s read filed first (thread-answered-check.ts answerOne)',
+}
+
+/** Fields a same reply needs no second write of, and why. */
+const SAME_OR_KEPT: Record<string, string> = {
+  text: 'what makes it the same reply',
+  at: 'what makes it the same reply',
+  about: 'read off the same row\'s tasks line (thread-answer-rows.ts answerOfRow)',
+  clipped: 'follows from the text, set by fileAnswer itself',
+  from: 'a letter\'s answer has its own branch in fileAnswer (letterAnswerMissing)',
+  part: 'a part equal to the whole reply reads the same, and a whole reply kept there never blocks a later, other part (fileAnswer `over`)',
+  interim: 'holding words of a reply filed before the hand-off was decided are written by heldAfterHandOff (thread-handed-on.ts)',
+  handedTo: 'beside `interim` only, written with it by heldAfterHandOff',
+  sid: 'the same row\'s session',
+  host: 'the same row\'s session',
+  filedAt: 'when it first reached his card: kept from the first write (ThreadAnswer.filedAt)',
+}
+
+function answerFields(): string[] {
+  const src = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-answer-write.ts'), 'utf8')
+  const start = src.indexOf('export interface ThreadAnswer {')
+  const body = src.slice(start, src.indexOf('\n}', start))
+  return [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]!)
+}
+
+describe('a same reply filed again keeps every mark its second writer carries', () => {
+  it('every ThreadAnswer field is placed: written on a same reply, or why it needs no second write', () => {
+    const fields = answerFields()
+    expect(fields.length).toBeGreaterThan(5)
+    expect(fields.sort(), 'a new ThreadAnswer field: write it in fileAnswer when a same reply carries it, or say why it needs no second write').toEqual(
+      [...Object.keys(WRITTEN), ...Object.keys(SAME_OR_KEPT)].sort(),
+    )
+  })
+
+  it('each written mark lands on the same reply filed first without it, with its first filedAt', () => {
+    const at = '2026-12-01T09:00:00.000Z'
+    const a = fileMessage(emptyThreads('garden-same-reply-node'), { text: 'When do the tulip bulbs go in?', via: 'chat', at })
+    const reply: ThreadAnswer = { text: 'The bulbs go in next week, once the soil cools.', at: '2026-12-01T09:05:00.000Z' }
+    const first = setAnswers(a.file, new Map([[a.message.id, reply]]), { filedAt: '2026-12-01T09:06:00.000Z' }).file
+    for (const field of Object.keys(WRITTEN)) {
+      const marked = { ...reply, [field]: true } as ThreadAnswer
+      const r = setAnswers(first, new Map([[a.message.id, marked]]), { replace: true, filedAt: '2026-12-01T09:09:00.000Z' })
+      expect(r.changed, field).toEqual([a.thread.id])
+      expect(r.file.threads[0]!.messages[0]!.answer, field).toMatchObject({ [field]: true, filedAt: '2026-12-01T09:06:00.000Z' })
+    }
+  })
+})
