@@ -7,21 +7,11 @@
  * alert has only OK, and Cancel never acts: neither is judged. Here in the background, apart from
  * any page: the page is held by its dialog.
  */
-import { judgeOutward, type Outward, type OutwardKind } from './page-agent-outward'
+import { buyOf, type OutwardKind } from './page-agent-outward'
 
 export interface DialogHold { kind: OutwardKind; why: string; what: string; url: string; sig: string; message?: string }
 
 const clip = (t: string, n: number) => { const x = t.replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x }
-
-/** The first sentence of the message that buys, sends or deletes (the judge reads 80 characters at a time). */
-function judgeWords(message: string): Outward | null {
-  const parts = message.split(/(?<=[.!?:;])\s+|\n+/).map((p) => p.trim()).filter(Boolean).slice(0, 30)
-  for (const p of parts.length ? parts : [message]) {
-    const o = judgeOutward({ name: p })
-    if (o) return o
-  }
-  return null
-}
 
 /**
  * The hold an accept of this dialog waits on, or null when it may go ahead. The signature names the
@@ -29,8 +19,9 @@ function judgeWords(message: string): Outward | null {
  */
 export function dialogOutward(d: { type: string; message: string }, accept: boolean, text: string | undefined, pageUrl: string): DialogHold | null {
   if (!accept || (d.type !== 'confirm' && d.type !== 'prompt')) return null
-  const o = judgeWords(d.message)
-  if (!o || o.kind !== 'buy') return null
+  // Judged as a click's words are, buying only: another sentence that deletes or sends never hides it.
+  const o = buyOf(d.message)
+  if (!o) return null
   const what = `accept the ${d.type} "${clip(d.message, 80)}"`
   let at = ''
   try { const u = new URL(pageUrl); at = `${u.origin}${u.pathname}` } catch { at = pageUrl }

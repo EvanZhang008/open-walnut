@@ -7,7 +7,7 @@
  * outward: nothing leaves the person's hands until the order is placed (that step asks).
  */
 import { describe, expect, it } from 'vitest'
-import { judgeOutward, keyActs, trustedOutward, type OutwardFacts } from '../../../packages/browser-extension/src/page-agent-outward'
+import { BUY_VERBS, SEND_VERBS, judgeOutward, keyActs, trustedOutward, type OutwardFacts } from '../../../packages/browser-extension/src/page-agent-outward'
 
 const button = (name: string, extra: Partial<OutwardFacts> = {}): OutwardFacts => ({ name, ...extra })
 
@@ -75,6 +75,78 @@ describe('outward steps wait for the person', () => {
   it('says why in plain words', () => {
     expect(judgeOutward(button('Place order'))?.why).toBe('"Place order" buys or pays')
     expect(judgeOutward(button('Continue', { submits: true, form: { payment: true } }))?.why).toBe('it sends a form with card details')
+  })
+})
+
+/**
+ * A single verb word (pay, buy, purchase, donate; send, post, publish, tweet) asks wherever it
+ * stands, except where the line uses it as a listed noun. 2026-12-05: on a pay page an agent's
+ * clicks on "See pay details" and "Include weekly hours and pay details" each asked the person to
+ * approve a payment, because any "pay" counted. The first two names below are the ones the
+ * extension sent then (its label and text, said twice). The exceptions are a closed list, so any
+ * wording they do not name still asks: a payment is never let through by a phrasing nobody listed
+ * (round 1 review: a rule that counted the verb only in some places let "Securely pay $42" through).
+ */
+const NOUN_USES: string[] = [
+  'See pay details See pay details',
+  'Include weekly hours and pay details Include weekly hours and pay details',
+  'See pay details', 'Pay details', 'Pay stubs', 'View pay statements', 'Pay history', 'Pay period: Nov 16 to Nov 30',
+  'Net pay', 'Take-home pay', 'Gross pay $4,200.00', 'Equal pay', 'Show pay rate', 'Pay & benefits', 'Pay and hours',
+  'Purchase history', 'Your purchase details', 'How to pay', 'Ways to buy',
+  'Blog post', 'New post', 'See post history', 'Publish settings',
+]
+
+/** Every one of these asked before the fix and still must (the old rule's buys and sends, none a listed noun). */
+const STILL_ASKS: Array<[string, 'buy' | 'send']> = [
+  ['Pay', 'buy'], ['Pay now', 'buy'], ['Pay now Pay now', 'buy'], ['Pay $42.00', 'buy'], ['Pay $1,234.56 today', 'buy'], ['Pay bill', 'buy'],
+  ['Pay with Apple Pay', 'buy'], ['Apple Pay', 'buy'], ['Buy with Google Pay', 'buy'], ['Buy it now', 'buy'], ['Purchase', 'buy'],
+  ['Donate $10', 'buy'], ['Confirm and pay', 'buy'], ['Agree & pay', 'buy'], ['Continue to pay', 'buy'], ['Yes, pay $42', 'buy'],
+  ['Proceed to checkout and pay', 'buy'], ['Review order and pay', 'buy'], ['Add to cart and buy', 'buy'], ['Review order then pay $42', 'buy'],
+  ['Securely pay $42', 'buy'], ['Express pay', 'buy'], ['Instant buy', 'buy'], ['Quick buy', 'buy'], ['One-click buy', 'buy'], ['1-Click Buy', 'buy'],
+  ['Securely donate', 'buy'], ['I agree, pay $42', 'buy'], ['Please pay', 'buy'], ['Now pay', 'buy'], ['Amount to pay $42', 'buy'],
+  ['Confirm your purchase', 'buy'], ['Finish your purchase', 'buy'], ['Make purchase', 'buy'], ['Make a payment', 'buy'], ['Submit payment', 'buy'],
+  ['$42.00 Pay', 'buy'], ['Total $42 \u2014 Pay now', 'buy'], ['Total: $42 Pay', 'buy'], ['Checkout\nPay now', 'buy'], ['Total $42.00\nPay', 'buy'],
+  ['\u{1F512} Pay securely', 'buy'], ['\u203a Buy now', 'buy'], ['Buy options', 'buy'], ['Buy equity', 'buy'], ['Pay schedule', 'buy'],
+  ['Purchase options', 'buy'], ['Pay type', 'buy'], ['Pay info', 'buy'], ['Buy box', 'buy'],
+  [`${'Your order is ready and the items will ship to the address on file within two days'}\nPay now`, 'buy'],
+  ['Post comment', 'send'], ['Send message', 'send'], ['Save and publish', 'send'], ['Reply\nSend', 'send'], ['Send details', 'send'],
+  ['Send summary', 'send'], ['Send preview', 'send'], ['Send information', 'send'], ['Schedule post', 'send'], ['Share post', 'send'],
+  ['Quick send', 'send'], ['Securely send', 'send'], ['Cross-post', 'send'], ['Post details', 'send'],
+  // round 2 review: a phrase broken over two lines, a statement balance, records sent to a doctor
+  ['Place\norder', 'buy'], ['Submit\npayment', 'buy'], ['Order\nnow', 'buy'], ['Pay statement balance', 'buy'],
+  ['Pay statement balance $1,234.56', 'buy'], ['Pay day loan', 'buy'], ['Pay and taxes', 'buy'], ['Buy dates', 'buy'], ['Buy records', 'buy'],
+  // round 3 review: a statement paid with its amount; a sign-in line never stops a payment
+  ['Pay statement', 'buy'], ['Pay statement $1,234.56', 'buy'], ['Pay statements total $1,234', 'buy'], ['Pay now\nWe send a code to confirm', 'buy'],
+  ['Send records', 'send'], ['Send records to provider', 'send'], ['Send stats', 'send'], ['Post records', 'send'],
+]
+
+/** Delete phrases broken over two lines still delete (round 2 review). */
+describe('a phrase over two lines', () => {
+  it.each(['Close\naccount', 'Remove\naccount', 'Cancel\nsubscription', 'Cancel my\nsubscription', 'Cancel\nmembership'])('%s deletes', (name) => {
+    expect(judgeOutward(button(name))?.kind).toBe('delete')
+  })
+})
+
+describe('a verb word asks unless the line uses it as a listed noun', () => {
+  it.each(NOUN_USES)('%s does not ask', (name) => {
+    expect(judgeOutward(button(name))).toBeNull()
+  })
+
+  it.each(STILL_ASKS)('%s', (name, kind) => {
+    expect(judgeOutward(button(name))?.kind).toBe(kind)
+  })
+
+  /** Guard: every verb in the lists, a new one included, asks in any wording and reads only as a listed noun. */
+  it.each([...BUY_VERBS.map((v) => [v, 'buy'] as const), ...SEND_VERBS.map((v) => [v, 'send'] as const)])('"%s" asks in any place and reads only as a noun', (verb, kind) => {
+    const cap = verb[0].toUpperCase() + verb.slice(1)
+    for (const name of [cap, `${cap} now`, `Securely ${verb}`, `Review order and ${verb}`, `Total $42.00 ${cap}`, `Continue to ${verb}`])
+      expect(judgeOutward(button(name))?.kind, name).toBe(kind)
+    const nouns = kind === 'buy' ? [`See ${verb} details`, `Include weekly hours and ${verb} details`, `${cap} history`] : [`${cap} history`, `${cap} settings`]
+    for (const name of nouns) expect(judgeOutward(button(name)), name).toBeNull()
+  })
+
+  it('says why without a trailing space when the name is cut', () => {
+    expect(judgeOutward(button(`${'x'.repeat(75)} pay basket today`))?.why).toBe(`"${'x'.repeat(75)} pay" buys or pays`)
   })
 })
 

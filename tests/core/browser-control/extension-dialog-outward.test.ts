@@ -41,4 +41,11 @@ describe('accepting a dialog', () => {
     const b = dialogOutward({ type: 'prompt', message: 'Pay now? Type the amount' }, true, '43', URL_)
     expect(b!.sig).not.toBe(a!.sig)
   })
+
+  it('a question to pay waits; a dialog that only names pay does not (2026-12-05)', () => {
+    for (const message of ['Do you want to pay $42 now?', 'Are you sure you want to purchase this plan?', 'Pay $42 to Acme?', 'Your total is $42. Proceed with checkout and pay?', 'Confirm your purchase of $42?', 'Pay statement balance of $1,234?', 'Place\norder for $42?', 'Pay $42 and we will send a code?', 'Delete the draft cart. Place your order for $42?'])
+      expect(dialogOutward({ type: 'confirm', message }, true, undefined, URL_), message).toMatchObject({ kind: 'buy' })
+    for (const message of ['Include weekly hours and pay details?', 'Show your pay history for 2026?', 'Open the purchase details?'])
+      expect(dialogOutward({ type: 'confirm', message }, true, undefined, URL_), message).toBeNull()
+  })
 })

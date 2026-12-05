@@ -9,7 +9,8 @@
  *
  * Judged from the element and the form it sends, in a few plain rules:
  *  1. its name (text, aria-label, title, value) says buy, pay, place order, send, post, publish,
- *     delete, remove or close an account, cancel a subscription;
+ *     delete, remove or close an account, cancel a subscription; a single verb (pay, buy, post...)
+ *     counts anywhere except as a listed noun ("See pay details" only reads, actsIn);
  *  2. it sends a form holding card details (a checkout's submit);
  *  3. it sends a form holding a message the agent or the page wrote (a textarea or an editable box
  *     with text, or a plain text box with no form), or it is Enter in such a box (chat boxes send on Enter);
@@ -36,18 +37,69 @@ export interface OutwardFacts {
 
 export interface Outward { kind: OutwardKind; why: string }
 
-const BUY = /\b(buy|purchase|pay|place (my |your |the )?order|order now|complete (my |your |the )?(purchase|order|checkout)|confirm (and pay|purchase|order|payment)|submit (order|payment)|donate)\b/i
-const SEND = /\b(send|post|publish|tweet|submit (comment|review|feedback|message|post|application))\b/i
+/**
+ * Single words that buy or pay, or send or post. Each counts wherever it stands in a line of the
+ * element's words, except where the line uses it as a noun: a noun right after it ("See pay
+ * details", "Include weekly hours and pay details", "Purchase history" asked the person to approve
+ * a payment: 2026-12-05, two asks on a pay page) or a modifier right before it ("Net pay", "Blog
+ * post"). Only those listed exceptions read; any other wording still asks, so a new phrasing can
+ * cost one ask too many, never a payment let through.
+ */
+export const BUY_VERBS = ['buy', 'purchase', 'pay', 'donate']
+export const SEND_VERBS = ['send', 'post', 'publish', 'tweet']
+const verbIn = (verbs: string[]) => new RegExp(`\\b(${verbs.join('|')})\\b`, 'gi')
+const BUY_WORD = verbIn(BUY_VERBS)
+const SEND_WORD = verbIn(SEND_VERBS)
+/** Nouns that "pay", "buy" or "purchase" names but never pays for: "pay details", "purchase history". */
+const BUY_NOUN_AFTER = /^(details?|stubs?|slips?|statements(?! *(balance|amount|due|total|in full|now|[$\u20ac\u00a3\u00a5\d]))|history|periods?|rates?|grades?|scales?|ranges?|bands?|raises?|cuts?|gaps?|transparency|increases?|settings|preferences|breakdown|calendar|(and|&) (benefits|hours|deductions|time off))\b/i
+/** Words before "pay" that make it the money a person earns: "Net pay", "Take-home pay". */
+const BUY_NOUN_BEFORE = /\b(net|gross|take-home|base|equal|overtime|holiday|sick|severance|how to|where to|ways to|reasons to)$/i
+const SEND_NOUN_AFTER = /^(office|history|titles?|settings|preferences)\b/i
+const SEND_NOUN_BEFORE = /\b(blog|new|job|guest|forum|recent|popular|how to)$/i
+/** Phrases that buy or send wherever they stand. */
+const BUY_PHRASE = /\b(place (my |your |the )?order|order now|(complete|finish|confirm|make) (my |your |the |a )?(purchase|order|checkout)|confirm and pay|(complete|confirm|submit|make|authori[sz]e|process) (my |your |the |a )?payment|submit (my |your |the )?order|(apple|google|samsung) pay)\b/i
+const SEND_PHRASE = /\bsubmit (comment|review|feedback|message|post|application)\b/i
 const DELETE = /\b(delete|erase|(remove|close|deactivate|terminate) (my |your |this |the )?account|deactivate|cancel (my |your |this |the )?(account|subscription|membership|order|plan))\b/i
 /** Sign-in helpers that "send" to the person themself. */
 const SIGN_IN = /\bsend (me )?(a |an |the )?(new )?(code|link|otp|pin|verification|one-time)/i
 
+/** Whether `line` uses one of the words `word` matches as the step's verb: anywhere, but not as a listed noun. */
+function actsIn(line: string, word: RegExp, nounAfter: RegExp, nounBefore: RegExp): boolean {
+  for (const m of line.matchAll(word)) {
+    const at = m.index ?? 0
+    if (nounAfter.test(line.slice(at + m[0].length).trim())) continue
+    if (nounBefore.test(line.slice(0, at).trim())) continue
+    return true
+  }
+  return false
+}
+
+/**
+ * The element's words as lines, each cut to 80 characters: its label, text and title are each their
+ * own line (words() joins them so), as are sentences, so a long label never hides "Pay now" after it.
+ */
+const linesOf = (name: string): string[] => name.split(/\n+|\s*[|\u00b7\u2022]\s*|[.!?;:](?=\s|$)/)
+  .map((p) => p.replace(/\s+/g, ' ').trim().slice(0, 80).trim()).filter(Boolean)
+
+/** Whether these words buy or pay (also what a page's confirm is judged by: dialog-outward.ts). */
+export function buyOf(words: string): Outward | null {
+  const whole = words.replace(/\s+/g, ' ').trim()
+  if (!BUY_PHRASE.test(whole) && !linesOf(words).some((l) => actsIn(l, BUY_WORD, BUY_NOUN_AFTER, BUY_NOUN_BEFORE))) return null
+  return { kind: 'buy', why: `"${whole.slice(0, 80).trim()}" buys or pays` }
+}
+
 export function judgeOutward(f: OutwardFacts): Outward | null {
-  const name = f.name.replace(/\s+/g, ' ').trim().slice(0, 80)
-  if (DELETE.test(name)) return { kind: 'delete', why: `"${name}" deletes something` }
-  if (!f.navigates && !SIGN_IN.test(name)) {
-    if (BUY.test(name)) return { kind: 'buy', why: `"${name}" buys or pays` }
-    if (SEND.test(name)) return { kind: 'send', why: `"${name}" sends or posts` }
+  // Phrases read the whole name with its lines joined ("Place" over "order" is still Place order);
+  // a single verb reads its own line, so a noun on the next line never makes it a noun.
+  const whole = f.name.replace(/\s+/g, ' ').trim()
+  const lines = linesOf(f.name)
+  const name = whole.slice(0, 80).trim()
+  if (DELETE.test(whole)) return { kind: 'delete', why: `"${name}" deletes something` }
+  if (!f.navigates) {
+    const buy = buyOf(f.name)
+    if (buy) return buy
+    // "Send me a code" sends to the person themself: it never makes a step a send (nor stops a buy).
+    if (!SIGN_IN.test(whole) && (SEND_PHRASE.test(whole) || lines.some((l) => actsIn(l, SEND_WORD, SEND_NOUN_AFTER, SEND_NOUN_BEFORE)))) return { kind: 'send', why: `"${name}" sends or posts` }
   }
   if (f.submits && f.form?.payment) return { kind: 'buy', why: 'it sends a form with card details' }
   if (f.submits && f.form?.message && !f.form.search) return { kind: 'send', why: 'it sends a form with a message' }
@@ -87,7 +139,10 @@ function formFacts(form: HTMLFormElement | null, typing?: { el: Element; text: s
 function words(el: Element): string {
   const parts = [el.getAttribute('aria-label'), (el as HTMLElement).innerText ?? el.textContent, el.getAttribute('title')]
   if (el instanceof HTMLInputElement) parts.push(el.value, el.getAttribute('alt'))
-  return parts.filter(Boolean).join(' ')
+  // One line each, said once: a label that repeats the text is one name ("See pay details" said
+  // twice), and each line is judged on its own (judgeOutward), so a label's noun never covers the text's verb.
+  const lines = parts.filter((p): p is string => !!p?.trim()).map((p) => p.trim())
+  return [...new Set(lines.map((p) => p.replace(/[^\S\n]+/g, ' ')))].join('\n')
 }
 
 /** The control a click on `el` works (a button's icon or text is part of the button). */

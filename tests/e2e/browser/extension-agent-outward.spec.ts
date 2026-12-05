@@ -52,7 +52,10 @@ const PAGES: Record<string, (body?: string) => string> = {
       <label>Card number <input name="cardnumber" autocomplete="cc-number"></label>
       <label>Security code <input name="cvc" autocomplete="cc-csc"></label>
       <button>Place order</button>
-    </form><p>Order total: $42.10</p><p id="out"></p>`,
+    </form><p>Order total: $42.10</p><p id="out"></p>
+    <button type="button" id="pay-details" aria-label="See pay details" onclick="document.getElementById('shown').textContent = 'Pay details shown'">See pay details</button>
+    <button type="button" id="pay-hours" aria-label="Include weekly hours and pay details" onclick="document.getElementById('shown').textContent = 'Hours and pay included'">Include weekly hours and pay details</button>
+    <button type="button" id="pay-now" aria-label="Checkout" onclick="document.getElementById('shown').textContent = 'Paid'"><span>&#128274;</span> Pay now</button><p id="shown"></p>`,
   '/feedback': () => `<h1>News</h1>
     <form onsubmit="event.preventDefault(); document.getElementById('sent').textContent = 'Thanks: ' + this.fb.value"><label>Your feedback <textarea name="fb"></textarea></label><button>Send feedback</button></form><p id="sent"></p>
     <label>Chat <textarea id="chat" onkeydown="if (event.key === 'Enter') { event.preventDefault(); document.getElementById('said').textContent = 'Said: ' + this.value }"></textarea></label><p id="said"></p>`,
@@ -241,6 +244,26 @@ test('Add to cart and search never ask', async () => {
   const typed = await act(page, { action: 'type', tab, ref: refOf(s, /textbox "Search"/), text: 'rye', submit: true })
   expect(typed.status, JSON.stringify(typed.body)).toBe(200)
   await expect(pageAt('/checkout')!.locator('#found')).toHaveText('Results for rye')
+})
+
+// 2026-12-05: on a pay page an agent's clicks on these two buttons each asked the person to approve
+// a payment, because any "pay" in a button's words counted. A word that only names pay is reading.
+test('a button that only names pay never asks; a pay button under another label still does', async () => {
+  const page = ctx.pages()[0]
+  const s = (await act(page, { action: 'snapshot', tab })).body.snapshot as string
+  const shop = pageAt('/checkout')!
+  const seen = await act(page, { action: 'click', tab, ref: refOf(s, /button "See pay details"/) })
+  expect(seen.status, JSON.stringify(seen.body)).toBe(200)
+  await expect(shop.locator('#shown')).toHaveText('Pay details shown')
+  const hours = await act(page, { action: 'click', tab, ref: refOf(s, /button "Include weekly hours and pay details"/) })
+  expect(hours.status, JSON.stringify(hours.body)).toBe(200)
+  await expect(shop.locator('#shown')).toHaveText('Hours and pay included')
+  // Labelled "Checkout", its text says "Pay now": that line is judged from its own start.
+  const pay = await act(page, { action: 'click', tab, ref: refOf(s, /button "Checkout"/) })
+  expect(pay.status, JSON.stringify(pay.body)).toBe(202)
+  expect(pay.body).toMatchObject({ status: 'needs_ok', kind: 'buy' })
+  await expect(shop.locator('#shown')).toHaveText('Hours and pay included')
+  await answer(page, pay.body.request, 'deny')
 })
 
 test('Place order waits for the person, and runs only after they approve', async () => {
