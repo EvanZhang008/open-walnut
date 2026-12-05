@@ -26,4 +26,14 @@ describe('rawTurnsOf', () => {
     expect(tool.resultCut).toBe(true);
     expect(turns[2]).toMatchObject({ input: 'plain', hinted: false, output: [] });
   });
+
+  it('shows a reply as the session wrote it: its raw text, with the lines the chat hides', () => {
+    const written = 'The beds are watered.\n<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>';
+    const turns = rawTurnsOf([
+      { role: 'user', text: 'water', timestamp: at(1), msgId: 'u1' },
+      { role: 'assistant', text: 'The beds are watered.', rawText: written, timestamp: at(2) },
+      { role: 'assistant', text: 'Plain.', timestamp: at(3) },
+    ]);
+    expect(turns[0]!.output.map((p) => p.text)).toEqual([written, 'Plain.']);
+  });
 });

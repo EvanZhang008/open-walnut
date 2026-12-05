@@ -43,7 +43,7 @@ import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions
  * view, a daemon's ready view) written under another number is dropped, never served. The bump
  * log lives beside HISTORY_CACHE_SCHEMA's re-export in history-disk-cache.ts.
  */
-export const HISTORY_CACHE_SCHEMA = 18;
+export const HISTORY_CACHE_SCHEMA = 19;
 
 /** One block of a transcript line's content array. */
 type ContentBlock = Extract<NonNullable<NonNullable<RawJsonlLine['message']>['content']>, unknown[]>[number];
@@ -273,8 +273,11 @@ export interface SessionHistoryMessage {
   agentOrigin?: boolean;
   /** User rows: the message hints Walnut sent with it (hints/hint-format.ts). */
   hints?: CarriedHint[];
-  /** User rows whose display differs from what the model received: the text as
-   *  received, hints and every other machine wrapper included (the raw view). */
+  /** Rows whose display differs from what was stored: a user row's text as the model received it,
+   *  hints and every other machine wrapper included; an assistant row's text as the session wrote
+   *  it, with the lines Walnut hides from a reply (internal-lines.ts, the thread card line, the
+   *  `<walnut-about>` line) and the words of a card-only message after it. Only the raw view reads
+   *  it (the history route leaves it out of an assistant row unless `raw=1`: raw-text-json.ts). */
   rawText?: string;
   /** Assistant rows: the tasks this message is about (core/org/message-about.ts), drawn under it
    *  in Main's, a VP's and a lead's chat: the `<walnut-about>` line it ended with (taken off
@@ -1826,6 +1829,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // surface can say which ones the message carried.
     let hints: CarriedHint[] = [];
     if (msg.role === 'user') ({ text, hints } = projectUserText(text, msg.timestamp));
+    // A reply as the session wrote it, kept when the display differs (the raw view).
+    const writtenText = msg.role === 'assistant' ? text : '';
 
     // Skip assistant messages with no visible text and no tools.
     // These are typically abandoned API calls where Claude thought but never
@@ -1852,8 +1857,11 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       if (reply.hidden) {
         const turn = turnReplyOf(result, (i) => !!resultParentIds[i]);
         const row = turn.at >= 0 ? result[turn.at]! : undefined;
-        if (row) row.hidden = withHiddenLines(row, reply.hidden).hidden;
-        else if (turn.open) headHidden = joinLines(headHidden, reply.hidden);
+        if (row) {
+          row.hidden = withHiddenLines(row, reply.hidden).hidden;
+          // The raw view shows the message too, after the reply's own words.
+          row.rawText = joinLines(row.rawText ?? row.text, redactAiOnly(text));
+        } else if (turn.open) headHidden = joinLines(headHidden, reply.hidden);
       }
       continue;
     }
@@ -1890,6 +1898,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       ...(hints.length ? { hints } : {}),
       // The raw view is a person's view too: an AI-only brief shows its fold (lib/ai-only-envelope.ts).
       ...(receivedText && receivedText !== text ? { rawText: redactAiOnly(receivedText) } : {}),
+      ...(writtenText && writtenText !== (reply ? reply.text : text) ? { rawText: redactAiOnly(writtenText) } : {}),
     });
     resultParentIds.push(msg.parentToolUseId);
   }
@@ -1956,6 +1965,8 @@ export function markMessageAbout(rows: SessionHistoryMessage[], parentIds: reado
     // The line leaves the text even when it named no task.
     if (row.role === 'assistant' && row.text.includes('<walnut-about')) {
       const tag = readAboutTag(row.text);
+      // The raw view keeps the line (a row with other lines hidden already holds its whole text).
+      if (row.rawText === undefined) row.rawText = row.text;
       row.text = tag.text;
       // A tag naming no task still settles it: no fallback on a later pass.
       if (tag.tagged) row.aboutTagged = true;

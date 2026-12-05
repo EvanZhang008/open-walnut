@@ -323,6 +323,9 @@ export async function fetchSessionHistory(
     /** The person is waiting on this read (the first screen of the chat they opened): it takes
      *  the connection kept for such a read (api/client.ts INTERACTIVE_RESERVED). */
     interactive?: boolean;
+    /** The raw view's read: assistant rows also carry `rawText`, the reply as the session wrote it
+     *  (the server leaves it off every other read). */
+    raw?: boolean;
     /** False: hand back a still-loading answer (`loading`) as it is; the caller joins it itself
      *  (useSessionHistory's fetchJoiningLoad, which shows the loading line meanwhile). */
     joinLoading?: boolean;
@@ -373,6 +376,7 @@ async function fetchSessionHistoryOnce(
     params.anchorMsgId = opts.anchorMsgId;
     params.anchorTail = String(opts.anchorTail ?? 0);
   }
+  if (opts?.raw) params.raw = '1';
   if (opts?.reviseIds && opts.reviseIds.length > 0) params.revise = opts.reviseIds.join(',');
   // This client takes a read still arriving as `loading` (a full read joins it, a delta's 503
   // `loading` rebuilds in full): the server answers it by its request ceiling instead of holding it.

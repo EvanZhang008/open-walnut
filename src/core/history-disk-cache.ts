@@ -87,6 +87,10 @@ import { HISTORY_CACHE_SCHEMA } from './history-parse.js';
  * 18 (2026-12-02): `sentBack` on an assistant row, the reply before it that the turn-end
  * reply-language check sent back, no row of its own any more. A version-17 parse still drew it.
  *
+ * 19 (2026-12-04): `rawText` on an assistant row, the reply as the session wrote it when the chat
+ * text differs (the card line, the tasks line, the status report; the raw view). A version-18 parse
+ * lacks it, so the raw view showed a reply without them.
+ *
  * The number itself lives in history-parse.ts, beside the parser it versions: the session
  * daemon's ready views (src/providers/history-ready-core.ts) carry it too.
  */

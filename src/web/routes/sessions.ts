@@ -918,6 +918,7 @@ import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundH
 import { requestReadWait } from '../../core/hosts/polled-read-wait.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
+import { assistantRawTextOnJson } from './raw-text-json.js'
 
 /** A full history read this slow logs its steps ('history read slow'). */
 const SLOW_HISTORY_READ_MS = 2_000
@@ -1512,6 +1513,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
   // A first paint is a preview whatever it waits for, so every bundle's is bounded by what is left.
   const firstPaintWait = (ms: number): number => Math.min(ms, requestReadWait(requestAt).answerByMs)
   try {
+    // An assistant row's `rawText` goes only to the raw view (raw=1: raw-text-json.ts).
+    assistantRawTextOnJson(res, req.query.raw === '1')
     const sessionId = req.params.sessionId as string
     const source = req.query.source as string | undefined
     const tail = req.query.tail ? parseInt(req.query.tail as string, 10) : undefined
@@ -2305,6 +2308,7 @@ sessionsRouter.get('/:sessionId/find', async (req: Request, res: Response, next:
 // workflow subagents); otherwise the flat Task/Team layout.
 sessionsRouter.get('/:sessionId/subagent/:agentId/history', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    assistantRawTextOnJson(res, false)
     const isWorkflow = req.query.workflow === '1' || req.query.workflow === 'true'
     res.json(await getSubagentHistoryPayload(String(req.params.sessionId), String(req.params.agentId), isWorkflow))
   } catch (err) {

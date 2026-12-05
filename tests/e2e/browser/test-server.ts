@@ -1406,6 +1406,26 @@ await fs.writeFile(
         subtasks: [],
       },
       {
+        // Raw view fixture (session-raw-view-lines.spec.ts): replies that end with Walnut's own lines.
+        id: 'pw-task-rawview',
+        title: 'Raw view fixture task',
+        status: 'in_progress',
+        phase: 'IN_PROGRESS',
+        priority: 'none',
+        project: 'Walnut',
+        source: 'local',
+        session_ids: ['pw-rawview-session'],
+        active_session_ids: [],
+        session_id: 'pw-rawview-session',
+        session_status: { process_status: 'stopped', mode: 'bypass' },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        description: '',
+        summary: '',
+        note: '',
+        subtasks: [],
+      },
+      {
         id: 'pw-task-workflow',
         title: 'Workflow fixture task',
         status: 'in_progress',
@@ -3938,6 +3958,41 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
     )
   }
 
+  // Raw view fixture (session-raw-view-lines.spec.ts): replies that end with the lines Walnut hides
+  // from the chat (the thread card line, the tasks line, a status report), one turn each.
+  {
+    const sid = 'pw-rawview-session'
+    const replies = [
+      'RAWVIEW_ANSWER_1 the beds are watered.\n<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>',
+      'RAWVIEW_ANSWER_2 the shelf is painted.\n<walnut-about tasks="task-garden-1"/>\n<walnut-card thread="th-0f9e8d7c6b5a" state="done" title="Shelf paint"/>',
+      'RAWVIEW_ANSWER_3 the seeds are sorted.\n\nFOR_USER_STATE: answered\nFOR_USER_NOW: seeds sorted',
+    ]
+    await fs.writeFile(
+      path.join(jsonlDir, `${sid}.jsonl`),
+      [
+        ...replies.flatMap((text, i) => [
+          JSON.stringify({
+            type: 'user', userType: 'external',
+            uuid: `0199ce21-0000-4aaa-8bbb-${String(i).padStart(12, '0')}`,
+            parentUuid: i === 0 ? null : `0199ce22-0000-4aaa-8bbb-${String(i - 1).padStart(12, '0')}`,
+            sessionId: sid,
+            timestamp: new Date(sessionFixtureNow - 120_000 + i * 2_000).toISOString(),
+            message: { role: 'user', content: `RAWVIEW_ASK_${i + 1} how is it going?` },
+          }),
+          JSON.stringify({
+            type: 'assistant',
+            uuid: `0199ce22-0000-4aaa-8bbb-${String(i).padStart(12, '0')}`,
+            parentUuid: `0199ce21-0000-4aaa-8bbb-${String(i).padStart(12, '0')}`,
+            sessionId: sid,
+            timestamp: new Date(sessionFixtureNow - 119_000 + i * 2_000).toISOString(),
+            message: { id: `msg_rawview_${i + 1}`, role: 'assistant', content: [{ type: 'text', text }] },
+          }),
+        ]),
+        '',
+      ].join('\n'),
+    )
+  }
+
   // Turn-fold fixture (session-turn-folds.spec.ts): finished turns whose steps
   // fold into one process row, and answers that end with the no-action line.
   // One turn per rule the timeline must keep: narration stays, a failure
@@ -5021,6 +5076,19 @@ await fs.writeFile(
         messageCount: 5,
         cwd: vscodeFixtureRoot,
         title: 'Turn folds: process steps and no-action answers',
+      },
+      {
+        claudeSessionId: 'pw-rawview-session',
+        taskId: 'pw-task-rawview',
+        project: 'Walnut',
+        process_status: 'stopped',
+        mode: 'bypass',
+        last_status_change: new Date(sessionFixtureNow - 100_000).toISOString(),
+        startedAt: new Date(sessionFixtureNow - 130_000).toISOString(),
+        lastActiveAt: new Date(sessionFixtureNow - 100_000).toISOString(),
+        messageCount: 6,
+        cwd: vscodeFixtureRoot,
+        title: 'Raw view: replies that end with Walnut lines',
       },
       {
         claudeSessionId: 'pw-hints-session',

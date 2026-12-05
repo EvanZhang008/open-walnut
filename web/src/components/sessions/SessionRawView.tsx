@@ -81,7 +81,7 @@ function RawViewDialog({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     const ac = new AbortController();
     setState((s) => ({ ...s, loading: true, error: undefined }));
-    fetchSessionHistory(sessionId, { tail: turns * 40, turns, signal: ac.signal })
+    fetchSessionHistory(sessionId, { tail: turns * 40, turns, raw: true, signal: ac.signal })
       .then((res) => setState({ loading: false, messages: res.messages }))
       .catch((err: Error) => {
         if (ac.signal.aborted) return;

@@ -11,7 +11,7 @@ import path from 'node:path'
 import { HISTORY_CACHE_SCHEMA } from '../../src/core/history-parse.js'
 
 const RECORDED = {
-  schema: 18,
+  schema: 19,
   fields: [
     'role', 'text', 'timestamp', 'systemVariant', 'systemDetail', 'cliError', 'tools', 'thinking', 'hidden',
     'model', 'effort', 'usage', 'msgId', 'walnutMessageId', 'sourceUuid', 'mergedUuids', 'lineUuid', 'unsettled',

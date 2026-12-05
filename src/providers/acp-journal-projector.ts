@@ -705,7 +705,8 @@ export function shownAcpMessages(messages: SessionHistoryMessage[]): SessionHist
   return messages.map((m) => {
     if (m.role !== 'assistant' || !m.text) return m
     const reply = splitInternalLines(m.text)
-    return reply.text === m.text ? m : { ...m, text: reply.text, ...(reply.hidden ? { hidden: reply.hidden } : {}) }
+    // The raw view keeps the reply as the session wrote it (rawText), as the transcript parse does.
+    return reply.text === m.text ? m : { ...m, text: reply.text, ...(reply.hidden ? { hidden: reply.hidden } : {}), rawText: redactAiOnly(m.text) }
   })
 }
 

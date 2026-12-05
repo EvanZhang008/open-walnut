@@ -2,7 +2,7 @@
  * The raw view's turns (SessionRawView): for every turn, the input exactly as the
  * model received it (the user's text plus every Walnut hint, `rawText` from the
  * history projection) and the output exactly as it came back (each assistant
- * text, thinking and tool call in order). Pure: unit tested in
+ * text as written, its `rawText`, thinking and tool call in order). Pure: unit tested in
  * tests/web/raw-turns.test.ts.
  */
 import type { SessionHistoryMessage } from '@/types/session';
@@ -59,7 +59,9 @@ export function rawTurnsOf(messages: readonly SessionHistoryMessage[]): RawTurn[
     }
     const turn: RawTurn = cur;
     if (m.thinking) turn.output.push({ kind: 'thinking', text: m.thinking });
-    if (m.text) turn.output.push({ kind: 'text', text: m.text });
+    // `rawText`: the reply as the session wrote it, every line Walnut hides from the chat included.
+    const written = m.rawText ?? m.text;
+    if (written) turn.output.push({ kind: 'text', text: written });
     for (const t of m.tools ?? []) {
       const r = typeof t.result === 'string' ? cut(t.result, RESULT_MAX) : null;
       turn.output.push({
