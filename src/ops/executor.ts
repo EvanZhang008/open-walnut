@@ -189,7 +189,8 @@ interface CallerProvenance {
 
 /** The op id of the next write of this call to `method path` (src/lib/op-call-id.ts writeOpId). */
 function nextWriteOpId(prov: CallerProvenance, method: string, path: string): string | undefined {
-  if (!prov.callId || method === 'GET' || method === 'HEAD') return undefined
+  // A write under its caller's own run id goes with no op id (ownRunId): none is recorded for it either.
+  if (!prov.callId || prov.ownRunId || method === 'GET' || method === 'HEAD') return undefined
   const route = `${method} ${path.split('?')[0]}`
   prov.writes ??= new Map()
   const seq = prov.writes.get(route) ?? 0
@@ -308,7 +309,7 @@ async function rawRequest(
         // A call to this server itself made for a client off this machine proves it is ours (lib/forward-proof.ts).
         ...(selfRoot && prov.origin === REMOTE_HTTP_ORIGIN ? forwardProofHeader() : {}),
         // A retry of the same call meets this write's first answer instead of applying it twice.
-        ...(opId && !prov.ownRunId ? { [OP_ID_HEADER]: opId } : {}),
+        ...(opId ? { [OP_ID_HEADER]: opId } : {}),
         ...testRunHeader(),
         ...demoApiHeaders(url),
         // When this call's caller stops waiting (src/lib/answer-by.ts): the earlier of a relayed call's

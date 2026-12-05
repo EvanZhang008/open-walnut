@@ -1,14 +1,18 @@
 /**
- * The job ids this server sent to a host whose daemon forgets a finished job when it restarts, kept
- * on disk across this server's own restarts.
+ * The job ids this server sent to a host (exec.run), kept on disk across this server's own restarts.
  *
- * A daemon older than 2026-11-16 (before host-exec-recall-v1, host-exec-recall.ts) keeps its jobs in
- * memory only: after a daemon restart it takes a repeated job_id for a new run. A call resent after a
- * lost answer (the daemon relay's next server run, a client's own resend) reaches a server run that
- * remembers nothing, so it would run the command a second time there. This record, written before
- * exec.run goes, makes that resend find "Walnut already ran this id": the host is asked, and answers
- * the run or `unknown_job`, which says so (job_gone) and runs nothing again. A host whose daemon recalls
- * its jobs on its own never needs it, and gets no row.
+ * A call resent after a lost answer (the daemon relay's next server run, a client's own resend) reaches a
+ * server run that remembers nothing of the first one. Every client picks a job_id for every call, so
+ * this record is what tells a resend from a first call: an id on record was sent to a host, so the host
+ * may hold its run (a refusal before the send asks the host first, host-exec-resend.ts); an id not on
+ * record never left, and "nothing ran" is the truth. It also covers a daemon older than 2026-11-16
+ * (before host-exec-recall.ts), which takes a repeated id for a new run after its own
+ * restart: the resend finds "Walnut already ran this id", reads the host and is told the run is gone
+ * (job_gone), never a second run.
+ *
+ * Written before exec.run goes (a crash right after it still leaves the id on record) and taken back
+ * when the host refused the run (nothing ran). Rows older than a day are dropped when the file is read,
+ * and the file is then rewritten compactly.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,18 +31,40 @@ async function load(): Promise<Map<string, SentId>> {
   loaded ??= (async () => {
     const rows = new Map<string, SentId>()
     const cutoff = Date.now() - MAX_AGE_MS
+    let lines = 0
     try {
       for (const line of (await fs.promises.readFile(file(), 'utf8')).split('\n')) {
         if (!line) continue
+        lines += 1
         try {
-          const r = JSON.parse(line) as SentId
-          if (typeof r.jobId === 'string' && typeof r.taskId === 'string' && typeof r.host === 'string' && typeof r.startedAt === 'number' && r.startedAt >= cutoff) rows.set(r.jobId, r)
+          const r = JSON.parse(line) as SentId & { removed?: boolean }
+          if (typeof r.jobId !== 'string') continue
+          if (r.removed === true) { rows.delete(r.jobId); continue }
+          if (typeof r.taskId === 'string' && typeof r.host === 'string' && typeof r.startedAt === 'number' && r.startedAt >= cutoff) rows.set(r.jobId, r)
         } catch { /* a cut line */ }
       }
     } catch { /* none yet */ }
+    // Rows that aged out or were taken back are dropped from the file too, so it never grows without end.
+    if (lines > rows.size) await rewrite(rows)
     return rows
   })()
   return loaded
+}
+
+async function rewrite(rows: Map<string, SentId>): Promise<void> {
+  try {
+    const tmp = `${file()}.${process.pid}.tmp`
+    await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
+    await fs.promises.writeFile(tmp, [...rows.values()].map((r) => JSON.stringify(r) + '\n').join(''), { mode: 0o600 })
+    await fs.promises.rename(tmp, file())
+  } catch { /* the old file stands */ }
+}
+
+async function append(line: Record<string, unknown>): Promise<void> {
+  try {
+    await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
+    await fs.promises.appendFile(file(), JSON.stringify(line) + '\n', { mode: 0o600 })
+  } catch { /* a record that cannot be written leaves the run as it was */ }
 }
 
 /** The send of `jobId` this server (or an earlier run of it) made in the last day, or undefined. */
@@ -47,15 +73,18 @@ export async function sentIdOf(jobId: string): Promise<SentId | undefined> {
   return r && r.startedAt >= Date.now() - MAX_AGE_MS ? r : undefined
 }
 
-/** Written before exec.run goes: a crash right after it still leaves the id on record. */
+/** Written before exec.run goes. */
 export async function noteSentId(run: SentId): Promise<void> {
   const rows = await load()
   const row = { ...run, command: run.command.slice(0, 200) }
   rows.set(run.jobId, row)
-  try {
-    await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
-    await fs.promises.appendFile(file(), JSON.stringify(row) + '\n', { mode: 0o600 })
-  } catch { /* a record that cannot be written leaves the run as it was */ }
+  await append(row)
+}
+
+/** The host refused the run (busy, could not start it, nothing reached it): nothing ran, so the id was never sent. */
+export async function forgetSentId(jobId: string): Promise<void> {
+  const rows = await load()
+  if (rows.delete(jobId)) await append({ jobId, removed: true })
 }
 
 /** Tests: forget what was read, so the next look reads the file again. */

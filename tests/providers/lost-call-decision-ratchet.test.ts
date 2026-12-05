@@ -189,13 +189,16 @@ describe('a write its caller made idempotent by its own run id', () => {
     const relay = { run: 'r1', readable: false }
     for (const name of Object.keys(RESENT_BY_OWN_ID)) {
       const idempotent = idempotentByRunId(name, { job_id: 'hx-1' })
-      expect(relayMayResendTo({ ...relay, idempotent }, 'r2'), name).toBe(true)
-      expect(relayMayResendTo({ ...relay, idempotent }, undefined), name).toBe(true)
+      // to a server that says in its hello it keeps run ids; an older one gets it only in its own run
+      expect(relayMayResendTo({ ...relay, idempotent }, 'r2', false, true), name).toBe(true)
+      expect(relayMayResendTo({ ...relay, idempotent }, undefined, false, true), name).toBe(true)
+      expect(relayMayResendTo({ ...relay, idempotent }, 'r2'), name).toBe(false)
+      expect(relayMayResendTo({ ...relay, idempotent }, 'r1'), name).toBe(true)
       expect(relayWaitsOutServerStop({ apiCode: 'server_restarting', readable: false, readOnly: false, idempotent, leftMs: 10_000, minMs: 2_000 }), name).toBe(true)
     }
     for (const name of Object.keys(NEVER_RESENT_BY_OWN_ID)) {
       const idempotent = idempotentByRunId(name, { job_id: 'hx-1', copy_id: 'hc-1' })
-      expect(relayMayResendTo({ ...relay, idempotent }, 'r2'), name).toBe(false)
+      expect(relayMayResendTo({ ...relay, idempotent }, 'r2', false, true), name).toBe(false)
       expect(relayWaitsOutServerStop({ apiCode: 'server_restarting', readable: false, readOnly: false, idempotent, leftMs: 10_000, minMs: 2_000 }), name).toBe(false)
     }
   })
@@ -221,7 +224,7 @@ describe('a write its caller made idempotent by its own run id', () => {
       expect((await mcpSends('host_copy', lost, OP_RESULT[scenario])).sends, scenario).toBe(1)
       expect(await cliResends(lost, OP_RESULT[scenario], idempotentByRunId('host_copy', { copy_id: 'hc-1' })), scenario).toBe(0)
     }
-    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: idempotentByRunId('host_copy', { copy_id: 'hc-1' }) }, 'r2')).toBe(false)
+    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: idempotentByRunId('host_copy', { copy_id: 'hc-1' }) }, 'r2', false, true)).toBe(false)
   })
 })
 

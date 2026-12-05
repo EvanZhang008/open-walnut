@@ -715,11 +715,6 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // Asked for by the server only with the experiment `work_survives_restart` on; an older daemon
   // ignores the field and runs with pipes.
   'host-exec-detach-v1',
-  // 'host-exec-recall-v1': a run an earlier daemon on this host ran is answered after a restart, from the
-  // audit and the log on disk (host-exec-recall.ts, kept an hour after it ends): exec.read, exec.list, exec.kill,
-  // and `job_exists` for a resent job id, so a host_exec call sent again under its job_id never starts a second run.
-  // Without it the server keeps the ids it sent (core/hosts/host-exec-sent-ids.ts).
-  'host-exec-recall-v1',
   // 'host-script-detach-v1': `exec.script {scriptId: 'hs-...', detach: true}` runs the plugin
   // script so it outlives this daemon (host-script-detached.ts); the same scriptId asked again
   // (its answer was lost in a restart) answers that run's result, kept 10 minutes, never a second

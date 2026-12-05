@@ -224,7 +224,10 @@ export function serverHello(bindsNone: boolean): Record<string, unknown> {
   const readOps = opNames({ readonly: true }).filter((name) => getOpOwner(name) === 'core')
   // `binds`: this server names its Walnut on this host (leader.configure) after the hello, so
   // until it does the daemon gives none of another Walnut's calls to it (gateway-identity-core.ts).
-  return readOps.length > 0 ? { run: SERVER_RUN_ID, readOps, binds: true } : { run: SERVER_RUN_ID, binds: true }
+  // `resendIds`: this server keeps the job ids it sent (core/hosts/host-exec-sent-ids.ts) and answers a
+  // host_exec under its own job_id that an earlier run saw with that run, so a daemon may send such a relay
+  // to this run whatever run it first went to (gateway-core.ts relayMayResendTo). An older server says none.
+  return readOps.length > 0 ? { run: SERVER_RUN_ID, readOps, binds: true, resendIds: true } : { run: SERVER_RUN_ID, binds: true, resendIds: true }
 }
 /**
  * How the kept daemon is written in the update records (daemon-update-store.ts): the shape an older

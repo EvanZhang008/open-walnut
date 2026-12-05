@@ -82,8 +82,8 @@ export const LOST_READ_WAIT_MS = 90_000
  * under its id, by the one rule every client follows (providers/lost-call-follow.ts recoverLostCall):
  * the Mac's own CLI and MCP server run ops in their process, so a lost call comes back here, not as a
  * gateway `hub_timeout`. A core read, or a write its caller made idempotent by its own run id (followed
- * through op_result first). Its answer, or null when it is not sent again (or, for a write, did not
- * return its run: the loss stands, with the lines that name the run).
+ * through op_result first). Its answer (op_result's when the call had ended, else its copy's), or null when it
+ * is not sent again (or, for a write, did not return its run: the loss stands, with the lines that name the run).
  */
 async function resendLostCall(name: string, args: Record<string, unknown>, options: ExecuteOpOptions, deps: RestartRideDeps, startedAt: AwakeMark, execute: typeof executeOp): Promise<OpOutcome | null> {
   const op = getOp(name)
@@ -94,7 +94,7 @@ async function resendLostCall(name: string, args: Record<string, unknown>, optio
   let again: OpOutcome | null = null
   const defaultMs = defaultWaitMs(op, args)
   const callId = options.callId ?? 'oc-in-process'
-  await recoverLostCall({
+  const end = await recoverLostCall({
     callId, startedAt, rerun: false, readOnly, idempotent, waitMs: deps.lostWaitMs ?? LOST_READ_WAIT_MS,
     // A read is never followed; a write's op_result is read as an op, by the server that holds the call.
     read: async () => {
@@ -109,6 +109,8 @@ async function resendLostCall(name: string, args: Record<string, unknown>, optio
       return again.ok ? { ok: true, result: {} } : { ok: false, error: { code: 'internal', message: again.message } }
     },
   })
+  // op_result says the call ended: its own answer, a success or the op's failure (a re-run is not needed).
+  if (end?.kind === 'answered') return end.resp.ok ? { ok: true, result: end.resp.result } : { ok: false, message: end.resp.error.message }
   const copy = again as OpOutcome | null
   return readOnly || copy?.ok ? copy : null
 }

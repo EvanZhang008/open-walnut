@@ -2082,6 +2082,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
       if (typeof cmd.run === 'string' && cmd.run && ws.data) {
         ws.data.serverRun = cmd.run.slice(0, 80)
         ws.data.readOps = helloReadOps(cmd.readOps)
+        ws.data.resendsRunIds = cmd.resendIds === true
         // A server that says it binds (gateway-binds-v1) is nobody's target until it does, for a moment.
         ws.data.helloAt = cmd.binds === true ? Date.now() : undefined
         // Its grace ends: a call held back from it (gatewayCandidates) looks again.
@@ -4784,7 +4785,7 @@ function wakeWaitingCalls(): void {
 function relayResendTarget(call: GatewayRelayCall): ServerWebSocket<WsData> | null {
   const target = gatewayTargetFor(call.home)
   if (target && call.stoppedRun !== undefined && target.data?.serverRun === call.stoppedRun) return null
-  return target && relayMayResendTo(call, target.data?.serverRun, serverReadsOp(target, call)) ? target : null
+  return target && relayMayResendTo(call, target.data?.serverRun, serverReadsOp(target, call), target.data?.resendsRunIds === true) ? target : null
 }
 
 /** The server behind `ws` names this call's op read-only in its hello: it may run it whatever ran before. */
@@ -4834,9 +4835,9 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
   clearTimeout(entry.timer)
   if (call.attempts === 0) {
     call.run = target.data?.serverRun
-    // A server that names no run (an older one) is never sent a relay twice, except a call its caller
-    // made idempotent: its call ends when it always did, not at the end of the time the CLI gave it.
-    if (!call.run && !call.readable && !call.idempotent) call.deadline = Math.min(call.deadline, Date.now() + gatewayHubTimeoutMs())
+    // A server that names no run (an older one) is never sent a relay twice: its call ends
+    // when it always did, not at the end of the time the CLI gave it.
+    if (!call.run && !call.readable) call.deadline = Math.min(call.deadline, Date.now() + gatewayHubTimeoutMs())
     if (call.armedAt !== undefined) call.budgetMs = Math.max(0, call.deadline - call.armedAt.wall)
   }
   call.sentOn = target
@@ -4989,7 +4990,7 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   // server (wakeGatewayCalls sends it on its hello, gatewayRelaysSocketGone when the stopping one
   // closes) instead of answering "restarting", and never goes back to the stopping run.
   const stopped = pending.call
-  if (error && stopped && relayWaitsOutServerStop({ apiCode: api?.code, errorCode, readable: stopped.readable, readOnly: !!stopped.readOnly, idempotent: !!stopped.idempotent, leftMs: stopped.deadline - Date.now(), minMs: GATEWAY_STOP_WAIT_MIN_MS })) {
+  if (error && stopped && relayWaitsOutServerStop({ apiCode: api?.code, errorCode, readable: stopped.readable, readOnly: !!stopped.readOnly, idempotent: stopped.idempotent && ws.data?.resendsRunIds === true, leftMs: stopped.deadline - Date.now(), minMs: GATEWAY_STOP_WAIT_MIN_MS })) {
     stopped.sentOn = null
     stopped.stoppedRun = ws.data?.serverRun ?? ''
     stopped.stoppedAnswer = { ok: false, error: { code: (errorCode as GatewayErrorCode) || 'internal', message: error, ...(api ? { api } : {}), ...(detail !== undefined ? { detail } : {}) } }

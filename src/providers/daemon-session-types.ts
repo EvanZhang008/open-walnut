@@ -225,6 +225,8 @@ export interface WsData {
   connectedAt?: number
   /** The ops that server names read-only (its hello's `readOps`): a relay of one may go to it from another run. */
   readOps?: Set<string>
+  /** Its hello's `resendIds`: it keeps run ids, so a relay of a write made idempotent by its own run id may go to it from another run. */
+  resendsRunIds?: boolean
   /** When its server said it stops (`leader.stopping`, leader-restart-hold.ts): no new call goes to it. */
   stoppingAt?: number
 }

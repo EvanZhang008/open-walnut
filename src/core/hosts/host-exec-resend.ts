@@ -1,22 +1,26 @@
 /**
- * A host_exec that names its own job_id and is refused before it sent anything: the host may hold
- * that run already.
+ * A host_exec that names its own job_id and is refused before it got its run's answer, when that id is
+ * one this server already sent to a host: the host may hold that run.
  *
  * A resend of a lost call (src/providers/lost-call-follow.ts, the daemon relay's next server run)
- * reaches a server run that remembers nothing of the first one, so its in-memory run table says
- * nothing. The first run may still go on the host, and every refusal on the way to the send (the
- * grant, a slot, too little time left, a dial, a wait_for the host cannot do) says "nothing ran":
- * an agent that reads that calls again without job_id and the command runs twice. So such a
- * refusal first asks the host for the id (the same read a repeated id gets after the send): its
- * run is the answer. A host that says it holds no such job leaves the refusal as it was; a host
- * that cannot be asked gets the refusal with a line that names the id.
+ * reaches a server run that remembers nothing of the first one. Every client picks a job_id for every
+ * call, so the id alone says nothing: an id on record (host-exec-sent-ids.ts, written before exec.run
+ * goes) was sent. execOnHost checks that record right after the grant, before the slot, the time check,
+ * the dial and the wait support: such a call asks the host for the run (sameJob) and answers it, and
+ * never starts a second one. This is for what still refuses it, before that check (the grant) or in it
+ * (the host cannot be reached or asked): the refusal stands with a line naming the id, so an agent never
+ * reads a bare "nothing ran" for a run the host may still hold and calls again without job_id.
+ *
+ * A first call (an id not on record) is refused exactly as before, with no word of a job (2026-12-05
+ * review: a first call to a host with no grant would have been told about a job that never existed, and
+ * never of the letter waiting for the user), and no second dial or read.
  */
 import { HostExecError } from './host-exec-target.js'
 
-/** Refusals that are not a pre-send refusal of a call that may have been a resend. */
+/** Refusals that are not a pre-run refusal of a call that may have been a resend. */
 const NOT_ASKED_CODES = new Set(['bad_request', 'job_gone', 'job_id_taken'])
 
-/** Whether `err` is a refusal the host's own answer for the job id could replace. */
+/** Whether `err` is a refusal that says nothing of a run the host may hold. */
 export function refusedBeforeSend(err: HostExecError): boolean {
   return err.data.mayHaveStarted !== true && !NOT_ASKED_CODES.has(err.code)
 }
@@ -24,26 +28,12 @@ export function refusedBeforeSend(err: HostExecError): boolean {
 /** The refusal, said so a reader never takes it for "this job did not start". */
 export function withHeldJobLine(err: HostExecError, jobId: string, host: string): HostExecError {
   if (err.data.heldJobAsked === true) return err
-  err.message += ` If this call repeats an earlier one with job_id ${jobId}, that run may still go on ${host || 'that host'}: read it with host_exec_read before running the command again (a call without job_id would run it twice).`
+  err.message += ` This call repeats an earlier one with job_id ${jobId}, and that run may still go on ${host || 'that host'}: read it with host_exec_read before running the command again (a call without job_id would run it twice).`
   err.data = { ...err.data, jobId, heldJobAsked: true }
   return err
 }
 
-/**
- * `err` stands in for a call with job `jobId`; `probe` answers the run the host holds under that id
- * (the same-job read), and throws job_id_taken when the host holds none.
- */
-export async function heldRunOrRefusal(err: HostExecError, jobId: string, host: string, probe: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
-  if (!refusedBeforeSend(err)) throw err
-  try {
-    return await probe()
-  } catch (probeErr) {
-    // The host holds no such job: the refusal is the truth.
-    if (probeErr instanceof HostExecError && probeErr.code === 'job_id_taken') throw err
-    // A refusal that names this job (its run ended and the host forgot it, or a revoked grant stops the read
-    // while the run goes on): it already says what holds, and that nothing ran again.
-    if (probeErr instanceof HostExecError && probeErr.data.jobId === jobId) throw probeErr
-    // The host could not be asked.
-    throw withHeldJobLine(err, jobId, host)
-  }
+/** `err` as the caller should read it: with the job line when `isResend` says this server sent that id before. */
+export async function refusalOfResend(err: HostExecError, jobId: string, host: string, isResend: () => Promise<boolean>): Promise<HostExecError> {
+  return refusedBeforeSend(err) && await isResend() ? withHeldJobLine(err, jobId, host) : err
 }

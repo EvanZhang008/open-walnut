@@ -96,8 +96,6 @@ const LOCAL = '__local__'
  * help is true for it, and a daemon that updates under an older server keeps what that one says.
  */
 export const GROUP_CAPABILITY = 'host-exec-group-v1'
-/** The host's daemon answers a repeated job id from its audit after its own restart (host-exec-recall.ts, 2026-11-16). */
-export const RECALL_CAPABILITY = 'host-exec-recall-v1'
 
 export interface ExecParams {
   host: string
@@ -532,17 +530,13 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   try {
     return await execOnHostOnce(params, callerSid, t0)
   } catch (err) {
-    // A call that names its own job_id may repeat an earlier one (a resend after a lost answer, a server
-    // restart between): its host may hold that run, so no refusal says "nothing ran" before it is asked.
+    // A call whose job_id this server already sent to a host is a resend (a lost answer, a restart between):
+    // that host may hold its run, so a refusal that could not ask it never says "nothing ran" (host-exec-resend.ts).
     const asked = typeof params.job_id === 'string' ? params.job_id : ''
     if (!(err instanceof HostExecError) || !JOB_ID_RE.test(asked)) throw err
     const resend = await import('./host-exec-resend.js')
-    return resend.heldRunOrRefusal(err, asked, String(params.host ?? ''), async () => {
-      const caller = await callerOf(callerSid)
-      const host = await targetHost(String(params.host ?? ''), caller)
-      const waitFor = (await import('./host-exec-wait.js')).checkWaitFor(params.wait_for)
-      return sameJob(caller, host, asked, t0, { background: params.background === true, waitFor, asked: params.timeout_ms, waitMs: params.wait_ms })
-    })
+    const isResend = async () => !!((await import('./host-exec-jobs.js')).startedRun(asked) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(asked))
+    throw await resend.refusalOfResend(err, asked, String(params.host ?? ''), isResend)
   }
 }
 
@@ -667,6 +661,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     // Nothing reached the host (ask's nothingSent): its slot is free, and no job is named.
     if (err instanceof HostExecError && err.data.nothingSent === true) {
       release(jobId)
+      if (asked) void import('./host-exec-sent-ids.js').then((m) => m.forgetSentId(jobId))
       return err
     }
     if (err instanceof HostExecError) {
@@ -679,11 +674,9 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   let reply: Record<string, unknown>
   // The kept directory, when the host no longer has it: the run started in the fresh cwd.
   let gone: string | undefined
-  // A daemon that forgets its jobs when it restarts would run a resent id twice: the id is on record first,
-  // so a resend after this server's own restart reads the host and says "gone" instead (host-exec-sent-ids.ts).
-  if (asked && !conn.hasCapability(RECALL_CAPABILITY)) {
-    await (await import('./host-exec-sent-ids.js')).noteSentId({ jobId, taskId: caller.taskId, host, command: preview, startedAt: Date.now() })
-  }
+  // Every client picks a job_id: the id on record is what tells a resend (after a lost answer, a restart) from
+  // a first call, and a daemon that forgets its jobs when it restarts is told apart by it (host-exec-sent-ids.ts).
+  if (asked) await (await import('./host-exec-sent-ids.js')).noteSentId({ jobId, taskId: caller.taskId, host, command: preview, startedAt: Date.now() })
   try {
     before?.() // an older daemon's task directory marker, then the run
     reply = await runIn(keptDir ? keepMod.daemonCwd(keptDir) : params.cwd)
@@ -713,6 +706,8 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
       return sameJob(caller, host, jobId, t0, again)
     }
     release(jobId)
+    // The host started nothing: the id was never sent, as far as a resend is concerned.
+    if (asked) await (await import('./host-exec-sent-ids.js')).forgetSentId(jobId)
     const refused = daemonError(reply, 'the host refused the command')
     throw keep ? keepMod.keepRefusal(refused, await hostName(host), gone ? null : keptDir) : refused
   }
@@ -799,8 +794,7 @@ function jobTaken(jobId: string): HostExecError {
  */
 async function sameJob(caller: Caller, host: string, jobId: string, t0: number, o: Parameters<typeof import('./host-exec-wait.js').readAgain>[5] & { ranAt?: number; other?: string }): Promise<Record<string, unknown>> {
   const { ranAt, other } = o
-  // At least a short dial even with little time left: a resend after a restart asks for its run here before any refusal.
-  const conn = await dial(host, Math.max(1_500, budgetLeft(caller, t0) - 2_000))
+  const conn = await dial(host, budgetLeft(caller, t0) - 2_000)
   const waits = await import('./host-exec-wait.js')
   const { reply, waitedFor } = await waits.readAgain(conn, host, caller, jobId, t0, o)
   // A loop that calls host_exec again with the same job_id reads it too (host-exec-stale-reads.ts).

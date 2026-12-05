@@ -304,9 +304,12 @@ describe('a call\'s time budget and resends', () => {
     expect(relayIsIdempotent('tools.list', { name: 'host_exec', args: { job_id: 'hx-abcd' } })).toBe(false);
     expect(relayIsIdempotent('tools.call', { args: { job_id: 'hx-abcd' } })).toBe(false);
     // a write its caller made idempotent by its own run id may go to any run, or one that names none
-    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: true }, 'r2')).toBe(true);
-    expect(relayMayResendTo({ run: undefined, readable: false, idempotent: true }, undefined)).toBe(true);
-    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: false }, 'r2')).toBe(false);
+    // ...but only to a server that says in its hello it keeps run ids; an older one gets it in its own run only
+    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: true }, 'r2', false, true)).toBe(true);
+    expect(relayMayResendTo({ run: undefined, readable: false, idempotent: true }, undefined, false, true)).toBe(true);
+    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: true }, 'r2')).toBe(false);
+    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: true }, 'r1')).toBe(true);
+    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: false }, 'r2', false, true)).toBe(false);
   });
 
   it('a hello\'s read-only list: names only, bounded, and anything else is no list', () => {

@@ -104,6 +104,15 @@ describe('a lost write its caller made idempotent by its own run id, in the Mac\
     }
   })
 
+  it('op_result saying the call ended with its answer is the call\'s answer: nothing is sent again', async () => {
+    const f = script({ call_id: 'x', state: 'done', ok: true, result: { jobId: 'hx-abcd', exitCode: 0 } }, [LOST, RUN])
+    expect(await executeOpRidingRestart('host_exec', HOST_EXEC, OPTIONS, { execute: f.execute, sleep: noPause, env: {} })).toEqual({ ok: true, result: { jobId: 'hx-abcd', exitCode: 0 } })
+    expect(f.ran()).toHaveLength(1)
+    const failed = script({ call_id: 'x', state: 'done', ok: false, message: 'host_exec: nothing to run there' }, [LOST, RUN])
+    expect(await executeOpRidingRestart('host_exec', HOST_EXEC, OPTIONS, { execute: failed.execute, sleep: noPause, env: {} })).toMatchObject({ ok: false, message: 'host_exec: nothing to run there' })
+    expect(failed.ran()).toHaveLength(1)
+  })
+
   it('stays lost when op_result says it is running, gets no answer, or the copy fails: the loss and its run lines stand', async () => {
     for (const [read, answers] of [
       [{ call_id: 'x', state: 'running' }, [LOST, RUN]],

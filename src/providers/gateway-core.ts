@@ -240,14 +240,15 @@ export function gatewayIdentifyPlan<P extends GatewayCallPlan>(plan: P, hubTimeo
  * copy (a read) may go anywhere, and so may one the target server itself names
  * read-only in its hello (`targetReadsIt`, helloReadOps): running a read again
  * changes nothing. So may a write its caller made idempotent by its own run id
- * (`idempotent`, host-exec-run-id.ts idempotentByRunId: a host_exec under its `job_id`): the next
- * run answers a repeated id with the run it has or reads it from the target daemon's disk, never
- * starts a second one (2026-12-05: three host_exec calls came back hub_timeout because their
+ * (`idempotent`, host-exec-run-id.ts idempotentByRunId: a host_exec under its `job_id`) to a server
+ * that says in its hello it keeps run ids (`resendIds`, `targetKeepsRunIds`, serverHello): the next
+ * run answers a repeated id with the run it has or reads it from the target daemon, never
+ * starts a second one; an older server, which keeps no sent ids, is sent it only in its own run (2026-12-05: three host_exec calls came back hub_timeout because their
  * server run stopped under them and nothing was sent to the next). An older server names no run
  * and no reads: nothing else is sent to it twice.
  */
-export function relayMayResendTo(relay: { run?: string; readable: boolean; idempotent?: boolean }, targetRun: string | undefined, targetReadsIt = false): boolean {
-  if (relay.readable || targetReadsIt || relay.idempotent) return true;
+export function relayMayResendTo(relay: { run?: string; readable: boolean; idempotent?: boolean }, targetRun: string | undefined, targetReadsIt = false, targetKeepsRunIds = false): boolean {
+  if (relay.readable || targetReadsIt || (relay.idempotent === true && targetKeepsRunIds)) return true;
   return typeof relay.run === 'string' && relay.run.length > 0 && relay.run === targetRun;
 }
 

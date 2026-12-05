@@ -103,6 +103,9 @@ describe('a server hello names its read-only ops', () => {
     // A server that binds says so; a read-only test server never binds (gateway-identity-core.ts).
     expect(serverHello(false).binds).toBe(true)
     expect(serverHello(true).binds).toBeUndefined()
+    // Only a server that binds keeps run ids for a relay to send again (gateway-core.ts relayMayResendTo).
+    expect(serverHello(false).resendIds).toBe(true)
+    expect(serverHello(true).resendIds).toBeUndefined()
   })
 
   it('the real server has its registry before its first hello: it loads the ops at import', () => {

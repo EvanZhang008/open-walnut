@@ -70,7 +70,7 @@ async function boot(): Promise<number> {
 }
 
 /** A server's socket: open it and say hello, naming the server run when there is one (an older server names none) and its read-only ops. */
-async function connect(port: number, run?: string, readOps?: string[]): Promise<{ ws: WebSocket; requests: Array<Record<string, unknown>>; hello: Record<string, unknown> }> {
+async function connect(port: number, run?: string, readOps?: string[], resendIds = false): Promise<{ ws: WebSocket; requests: Array<Record<string, unknown>>; hello: Record<string, unknown> }> {
   const ws = await new Promise<WebSocket>((resolve, reject) => {
     const w = new WebSocket(`ws://127.0.0.1:${port}`)
     w.on('open', () => resolve(w))
@@ -81,7 +81,7 @@ async function connect(port: number, run?: string, readOps?: string[]): Promise<
   ws.on('message', (data: Buffer) => {
     try { const m = JSON.parse(data.toString()) as Record<string, unknown>; if (m.ev === 'gateway-request') requests.push(m) } catch { /* not a frame */ }
   })
-  const reply = await rpc(ws, { cmd: 'hello', ...(run ? { run } : {}), ...(readOps ? { readOps } : {}) })
+  const reply = await rpc(ws, { cmd: 'hello', ...(run ? { run } : {}), ...(readOps ? { readOps } : {}), ...(resendIds ? { resendIds: true } : {}) })
   expect(reply.ok).toBe(true)
   return { ws, requests, hello: reply }
 }
@@ -243,18 +243,29 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
   // the job it holds (or reads it from the target daemon), never starting a second one.
   it('a write its caller made idempotent by its own job_id goes to the next run under the same relay id', async () => {
     const port = await boot()
-    const first = await connect(port, 'run-a')
+    const first = await connect(port, 'run-a', undefined, true)
     const call = externalCall(20_000, 1_500, 'host_exec', { host: 'devbox', command: 'true', job_id: 'hx-test-1' })
     expect(await waitFor(() => first.requests.length === 1)).toBe(true)
     const relayId = first.requests[0].relayId
     first.ws.terminate()
-    const restarted = await connect(port, 'run-b')
+    const restarted = await connect(port, 'run-b', undefined, true)
     expect(await waitFor(() => restarted.requests.length === 1)).toBe(true)
     expect(restarted.requests[0].relayId).toBe(relayId)
     expect((await answer(restarted.ws, relayId, { job_id: 'hx-test-1' })).ok).toBe(true)
     const { resp, lines } = await call
     expect(resp).toEqual({ ok: true, result: { job_id: 'hx-test-1' } })
     expect(lines).toBe(1)
+  }, 90_000)
+
+  it('a server that does not say it keeps run ids (an older one) never gets such a call from another run', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a', undefined, true)
+    const call = externalCall(6_000, 0, 'host_exec', { host: 'devbox', command: 'true', job_id: 'hx-test-2' })
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    first.ws.terminate()
+    const older = await connect(port, 'run-b')
+    expect((await call).resp).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+    expect(older.requests).toEqual([])
   }, 90_000)
 
   it('the same host_exec without a job_id, and a host_copy, never go to the next run', async () => {
