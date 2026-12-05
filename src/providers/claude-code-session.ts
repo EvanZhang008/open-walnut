@@ -68,6 +68,8 @@ import { callThrough, sessionPort, type SessionQueuePort } from '../core/session
 const lineScope = new AsyncLocalStorage<{ session: object; v: number }>()
 /** The experiment that lets a session the leader runs read on from its last judged turn end at attach. */
 const readOnSwitch = experimentCache('sessions_attach_read_on')
+/** A person's line moves the foreground call that holds it (person-line-wait.ts). */
+const personLineSwitch = experimentCache('person_line_backgrounds_tool')
 /** How many sessions have a catch-up window now (ClaudeCodeSession.openCatchUp): the stamp below is free at 0. */
 let openCatchUps = 0
 /**
@@ -192,6 +194,7 @@ import { launchNamingPlainText } from '../core/sessions/launch-naming.js'
 import { noteSessionProgress } from '../core/sessions/session-progress.js'
 import { classifyInjectedLine, interruptingLine, noteInjectedLine, strongerLine, type InjectedLineClass } from '../core/task-wait-resume.js'
 import { LiveActivityTracker, toolTarget, type LiveActivity } from '../core/live-activity.js'
+import { PersonLineWait } from './person-line-wait.js'
 import { reportLiveActivity } from '../core/sessions/live-activity-registry.js'
 import { noteRateLimitEvent } from '../core/sessions/subscription-limits.js'
 import { parseRateLimitInfo } from '../core/sessions/subscription-limits-model.js'
@@ -1207,6 +1210,21 @@ export class ClaudeCodeSession {
   private _turnSeq = 0
   /** What the running turn does now, for the Board and the Org page (core/live-activity.ts). */
   private _live = new LiveActivityTracker()
+  /** A person's line held behind a foreground call: that call may be moved to the background (person-line-wait.ts). */
+  private _personLineWait = new PersonLineWait({
+    now: () => Date.now(),
+    setTimer: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t },
+    clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+    enabled: () => personLineSwitch.on(),
+    turnRunning: () => this._processStatus === 'running' && !this._turnResultEmitted && !this._processEnded,
+    background: async (toolUseId) => {
+      const answer = await this.readControlPayloadWithRequest(
+        `bgt-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+        { subtype: 'background_tasks', tool_use_id: toolUseId }, 10_000, true)
+      return answer?.backgrounded !== false
+    },
+    log: (level, msg, fields) => log.session[level](msg, { sessionId: this.claudeSessionId, taskId: this.taskId, ...fields }),
+  })
   /** `origin.kind` of the last result the CLI emitted (see lastResultOrigin). */
   private _lastResultOrigin: string | undefined
   /** Did any MAIN-lane assistant text reach the UI stream during this turn?
@@ -2120,6 +2138,7 @@ export class ClaudeCodeSession {
     if (source !== 'state-running' || this._turnResultEmitted || this._turnEdgeAt === undefined) {
       this._turnEdgeAt = Date.now()
       this._live.turnStart(this._turnEdgeAt)
+      this._personLineWait.turnReset()
       this._turnTexts.clear()
       this._turnOpenLine = this._pendingOpenLine
       this._pendingOpenLine = undefined
@@ -5335,9 +5354,14 @@ export class ClaudeCodeSession {
         return true
       }
     }
+    // A person's line behind the turn, in a CLI that names the lines it takes: a foreground call
+    // that holds it may be moved to the background (person-line-wait.ts).
+    const personLine = queuedBehindTurn && !!lineSid && this._sawCommandLifecycle && rows.some((r) => r.sentBy === 'person')
+    if (personLine) this._personLineWait.lineWritten(uuid!)
     const forget = (mayHaveLanded = false) => {
       // An unanswered line may still be in the CLI: keep listening for the CLI to take it.
       if (!mayHaveLanded) {
+        if (personLine) this._personLineWait.lineSettled(uuid!)
         if (queuedBehindTurn) this._queuedLines.delete(uuid!)
         if (lineSid) dropLine(lineSid, uuid!)
       }
@@ -5424,7 +5448,11 @@ export class ClaudeCodeSession {
     if (known) {
       // The daemon wrote nothing: it told us what became of the line.
       log.session.info('line not written again: the daemon knows its fate', { sessionId: this.claudeSessionId, uuid, ...known, messageIds: rows.map((r) => r.id) })
-      if (known.fate !== 'waiting') { undoDispatch?.(); if (queuedBehindTurn && known.fate !== 'cancelled') this._queuedLines.delete(uuid!) }
+      if (known.fate !== 'waiting') {
+        undoDispatch?.()
+        if (queuedBehindTurn && known.fate !== 'cancelled') this._queuedLines.delete(uuid!)
+        if (personLine) this._personLineWait.lineSettled(uuid!)
+      }
       // A line that waits in a process holding a cut copy waits behind that copy (r5 gate N2).
       if (known.fate === 'waiting' && behindCut && !cut.held()) cut.hold('behind')
       if (known.fate === 'waiting' && waited && !cut.held()) cut.awaitWord()
@@ -6379,6 +6407,7 @@ export class ClaudeCodeSession {
     this._processEnds++
     this._processEnded = true
     this._provisionalLines.clear()
+    this._personLineWait.dispose()
     this.parkUnreadResumeLine(RESUME_LINE_SETTLE_MS)
     const sid = this.claudeSessionId
     if (!sid) return
@@ -9129,6 +9158,7 @@ export class ClaudeCodeSession {
             }
             this._activity = `Using ${block.name}`
             if (this._live.toolUse(block.id, block.name ?? '', block.input, Date.now(), !!parentToolUseId)) this._publishLive()
+            if (!parentToolUseId && !this._isHistoryLine()) this._personLineWait.toolOpened(block.id, block.name, block.input)
             // A Bash call a remembered rule covers runs without a prompt: its row says which rule.
             if (block.name === 'Bash' && block.id && typeof (block.input as { command?: unknown } | undefined)?.command === 'string'
               && this._isReplayedByOffset() !== true) {
@@ -9417,6 +9447,7 @@ export class ClaudeCodeSession {
         for (const block of msg.message.content) {
           if (block.type === 'tool_result') {
             if (!userParentToolUseId && this._live.toolResult(block.tool_use_id, Date.now())) this._publishLive()
+            if (!userParentToolUseId) this._personLineWait.toolClosed(block.tool_use_id)
             if (block.tool_use_id) {
               const command = this._openBashCalls.get(block.tool_use_id)
               if (command !== undefined) {
@@ -10466,6 +10497,7 @@ export class ClaudeCodeSession {
         this.clearLineAck(lc.command_uuid)
         this._lineQuiet.delete(lc.command_uuid)
         this._unreadParked.delete(lc.command_uuid)
+        if (lc.state !== 'queued') this._personLineWait.lineSettled(lc.command_uuid)
         if (lc.state === 'queued') {
           if (this.pid != null) this.noteLineQueued(lc.command_uuid, this.pid)
           break

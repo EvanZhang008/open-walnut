@@ -714,6 +714,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
     ownSwitchOnly: true,
   },
+  {
+    id: 'person_line_backgrounds_tool',
+    name: 'Your message is read while a long step runs',
+    summary: 'A command or helper agent a session waits on goes on in the background, so your message is read in seconds.',
+    description: 'When you write to a session while it waits on one long command or helper agent, Walnut asks the session after a few seconds to let that step run on in the background. The session reads your message at once instead of after the step, and hears when the step ends. Messages from other tasks wait as before.',
+    default: false,
+  },
 ] as const;
 
 /**
