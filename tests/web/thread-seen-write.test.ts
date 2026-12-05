@@ -10,7 +10,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { passiveWritesAllowed } from '../../web/src/api/test-run'
-import { SEEN_AUTOMATION_OPT_IN, SEEN_CLOCK, SEEN_TRIES, _resetSeenWrites, seenMayTry, seenStep, sendSeen, type SeenClock } from '../../web/src/components/org/thread-seen-write'
+import { SEEN_AUTOMATION_OPT_IN, SEEN_CLOCK, SEEN_TRIES, _resetSeenWrites, seenMayTry, seenStep, writeSeen, type SeenClock } from '../../web/src/components/org/thread-seen-write'
 
 afterEach(() => { vi.unstubAllGlobals(); _resetSeenWrites() })
 
@@ -77,24 +77,24 @@ describe('a failed write shows him nothing, and is tried at most once more', () 
     const key = 'th-barn\ntm-0000c1\n2026-11-10T11:51:00.000Z'
     const write = vi.fn(async () => false)
     const ids = { threadId: 'th-barn', messageId: 'tm-0000c1' }
-    await sendSeen(key, write, ids)
+    await writeSeen(key, write, ids)
     expect(seenMayTry(key)).toBe(true)
-    await sendSeen(key, write, ids)
+    await writeSeen(key, write, ids)
     expect(write).toHaveBeenCalledTimes(SEEN_TRIES)
     expect(seenMayTry(key)).toBe(false)
-    await sendSeen(key, write, ids)
+    await writeSeen(key, write, ids)
     expect(write).toHaveBeenCalledTimes(SEEN_TRIES)
   })
 
   it('a write that saved is never sent again (two surfaces of one card write once)', async () => {
     const key = 'th-barn\ntm-0000c2\n2026-11-10T11:51:00.000Z'
     const write = vi.fn(async () => true)
-    await sendSeen(key, write, { threadId: 'th-barn', messageId: 'tm-0000c2' })
-    await sendSeen(key, write, { threadId: 'th-barn', messageId: 'tm-0000c2' })
+    await writeSeen(key, write, { threadId: 'th-barn', messageId: 'tm-0000c2' })
+    await writeSeen(key, write, { threadId: 'th-barn', messageId: 'tm-0000c2' })
     expect(write).toHaveBeenCalledTimes(1)
     // A write that threw counts as a failed try, never an error for him.
     const k2 = `${key}-b`
-    await sendSeen(k2, async () => { throw new Error('offline') }, { threadId: 'th-barn', messageId: 'tm-0000c2' })
+    await writeSeen(k2, async () => { throw new Error('offline') }, { threadId: 'th-barn', messageId: 'tm-0000c2' })
     expect(seenMayTry(k2)).toBe(true)
   })
 })

@@ -38,7 +38,7 @@ import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { CardBoxMenu } from './thread-card-box-menu';
 import { showInChat } from './thread-chat-jump';
-import { sendSeen, useSeenOnScreen } from './thread-seen-write';
+import { writeSeen, useSeenOnScreen } from './thread-seen-write';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { boxesOfCard, liveBoxOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -99,7 +99,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   const seen = !earlier && !live ? b.seen : undefined;
   const mark = seen ? { key: `${t.id}\n${seen.id}\n${seen.at}`, value: seen } : null;
   useSeenOnScreen(ref, mark, readMsFor(seen?.text), (v) => {
-    void sendSeen(`${t.id}\n${v.id}\n${v.at}`, () => state.update(t.id, { ack_answers: [{ id: v.id, at: v.at }] }, undefined, { quiet: true }), { threadId: t.id, messageId: v.id });
+    void writeSeen(`${t.id}\n${v.id}\n${v.at}`, () => state.update(t.id, { ack_answers: [{ id: v.id, at: v.at }] }, undefined, { quiet: true }), { threadId: t.id, messageId: v.id });
   });
   const show = (m: OrgThreadMessage | undefined) => {
     // The session that answered his messages here, else the card's own.

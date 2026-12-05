@@ -50,7 +50,7 @@ export function seenMayTry(key: string, map: ReadonlyMap<string, number | 'done'
 }
 
 /** Write the mark once, quietly: `write` resolves to whether it saved. */
-export async function sendSeen(key: string, write: () => Promise<boolean>, ids: { taskId?: string; threadId: string; messageId: string }): Promise<void> {
+export async function writeSeen(key: string, write: () => Promise<boolean>, ids: { taskId?: string; threadId: string; messageId: string }): Promise<void> {
   if (!seenMayTry(key)) return;
   const n = tries.get(key);
   tries.set(key, typeof n === 'number' ? n + 1 : 1);
