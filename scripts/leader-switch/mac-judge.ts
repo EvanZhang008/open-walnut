@@ -42,6 +42,8 @@ export interface GateFacts {
   launchctl: string; launchAgents: string; pwLease: string[]; simLock: string; ssh: Record<string, string>
   /** Lines of the `ps` part the parser could not read: a row the snapshots would silently miss. */
   psUnread: string[]
+  /** The gate's own shell pid (`$$`), or null in an output from before it was printed. */
+  selfPid: number | null
 }
 
 const num = (s: string | undefined, d = NaN) => { const n = Number((s ?? '').trim()); return Number.isFinite(n) ? n : d }
@@ -69,6 +71,7 @@ export function parseGate(raw: string): GateFacts {
     launchctl: g('launchctl'), launchAgents: g('launchagents'),
     pwLease: g('pwlease').split('\n').map((l) => l.trim()).filter(Boolean), simLock: g('simlock').trim(), ssh,
     psUnread: g('ps').split('\n').filter((l) => l.trim() && parsePsRows(l).length === 0),
+    selfPid: Number.isInteger(num(g('self'))) && num(g('self')) > 1 ? num(g('self')) : null,
   }
 }
 
@@ -105,11 +108,28 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[] } = {}): Gate
   if (f.pressure >= 2) wait.push(`memory pressure level ${f.pressure} (warn or worse)`)
   if (f.pwLease.length) wait.push(`a Playwright lease is held (${f.pwLease.slice(0, 2).join(', ')})`)
   if (f.simLock) wait.push(`the iOS simulator lock is held (${f.simLock.split('\n')[0]!.slice(0, 80)})`)
-  const own = new Set(o.ownPids ?? [])
+  const own = new Set([...(o.ownPids ?? []), ...gateOwnPids(f)])
   const busy = f.rows.filter((r) => !own.has(r.pid) && BUSY_RE.test(r.cmd)).slice(0, 4)
   for (const r of busy) wait.push(`another run is going: pid ${r.pid} ${r.cmd.slice(0, 80)}`)
   if (f.sshAgentKeys === 0) notes.push('no key in the ssh agent: the master relies on the config\'s own identity or a sign-in certificate of its own; BatchMode fails if neither works')
   return { verdict: refuse.length ? 'refuse' : wait.length ? 'wait' : 'go', refuse, wait, notes }
+}
+
+/**
+ * The gate's own processes: its shell, every parent of it (the host_exec job that ran it, whose command line is the gate's
+ * whole text and so names what BUSY_RE looks for) and every child (its ps). The first real gates waited on themselves.
+ */
+export function gateOwnPids(f: Pick<GateFacts, 'rows' | 'selfPid'>): number[] {
+  const self = f.selfPid
+  if (self === null) return []
+  const parentOf = new Map(f.rows.map((r) => [r.pid, r.ppid]))
+  const out = new Set<number>([self])
+  // Its parents, up to launchd (not included).
+  for (let p = parentOf.get(self); p !== undefined && p > 1 && !out.has(p); p = parentOf.get(p)) out.add(p)
+  // Its children and theirs: a row whose parent chain reaches the gate's shell (never a sibling under one of its parents).
+  const under = (pid: number): boolean => { for (let p = parentOf.get(pid), n = 0; p !== undefined && p > 1 && n < 64; p = parentOf.get(p), n++) if (p === self) return true; return false }
+  for (const r of f.rows) if (under(r.pid)) out.add(r.pid)
+  return [...out]
 }
 
 /** The made-up ports that a listener of the Mac already holds (the run picks others), or any of the never ports. */

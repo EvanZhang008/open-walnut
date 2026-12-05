@@ -40,6 +40,23 @@ describe('judgeMacGate', () => {
     expect(v.verdict).toBe('refuse')
     expect(v.refuse.join('\n')).toMatch(/1 ps line\(s\) could not be read, e\.g\. garbage line/)
   })
+  it('leaves the gate\'s own processes out of "another run" (its host_exec job names walnut-pw in its text), not a sibling', () => {
+    const t = (pid: number, ppid: number, cmd: string) => `${pid} ${ppid} Thu Dec  4 13:33:50 2026 501 ?? ${cmd}`
+    const ps = [
+      t(300, 1, '/Applications/Walnut.app/Contents/MacOS/daemon'),
+      t(310, 300, "/bin/sh -c x=$1; shift sec pwlease; [ -d \"${d}walnut-pw-lease\" ]"),
+      t(311, 310, "/bin/bash -c sec pwlease; [ -d \"${d}walnut-pw-lease\" ]"),
+      t(312, 311, 'ps -ax -o pid= -o ppid= -o lstart= -o uid= -o tty= -o command= walnut-pw'),
+      t(320, 300, 'bun run test:quick'),
+    ].join('\n')
+    const raw = (self: string) => gateText({ ps }).replace('@@ now_ms', `@@ self\n${self}\n@@ now_ms`)
+    const v = judgeMacGate(parseGate(raw('311')))
+    // The sibling under the same daemon (pid 320) is somebody's run: it still waits; the gate's own 310, 311, 312 do not.
+    expect(v.wait).toEqual(['another run is going: pid 320 bun run test:quick'])
+    expect(judgeMacGate(parseGate(raw('311').replace(/\n.*bun run test:quick/, ''))).verdict).toBe('go')
+    // Without the self part (an older gate output) nothing is left out: the control.
+    expect(judgeMacGate(parseGate(gateText({ ps }))).wait.map((w) => w.split(' ')[5])).toEqual(['310', '311', '312', '320'])
+  })
   it('says go for a quiet Mac', () => { expect(judgeMacGate(gate())).toMatchObject({ verdict: 'go', refuse: [], wait: [] }) })
   const refuses: Array<[string, Record<string, unknown>, RegExp]> = [
     ['not macOS', { os: 'Linux' }, /not macOS/],

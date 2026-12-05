@@ -43,6 +43,8 @@ sec home; (cd "$HOME" && pwd -P)
 sec user; id -un
 sec uid; id -u
 sec root_exists; if [ -e "$ROOT" ]; then echo yes; else echo no; fi
+# The gate's own shell: the judge leaves it, its parents (the host_exec job) and its children (this ps) out of "another run".
+sec self; echo $$
 sec now_ms; perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'
 sec listeners; lsof -nP -iTCP -sTCP:LISTEN -Fpn 2>/dev/null
 sec launchctl; launchctl list 2>/dev/null | sort
