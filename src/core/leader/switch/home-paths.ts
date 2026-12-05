@@ -58,8 +58,8 @@ export interface ScanOptions {
    * kept does not have to be read). The ratchet reads everything.
    */
   skip?: (file: string, at?: string) => boolean
-  /** An object of a JSON or YAML file a rule keeps whole (PathRule.exceptObjects): nothing in it is a hit. */
-  keptObject?: (file: string, at: string, obj: Record<string, unknown>) => boolean
+  /** The objects of a JSON file a rule keeps whole (objectsKept, PathRule.exceptObjects): nothing in them is a hit. */
+  keptObjects?: (file: string) => ObjectKept | undefined
 }
 
 export interface ScanResult {
@@ -397,7 +397,7 @@ export function scanHomePaths(home: string, roots: readonly PathRoot[], opts: Sc
   const fromMatch = (file: string, at: string, s: string, m: Match, extra: Partial<PathHit> = {}) =>
     add({ file, at, ...extra, path: s.slice(m.index, m.end), root: m.root.kind })
   const needles = sqlNeedles(roots)
-  const keptIn = (file: string): ObjectKept | undefined => (opts.keptObject ? (at, obj) => opts.keptObject!(file, at, obj) : undefined)
+  const keptIn = (file: string): ObjectKept | undefined => opts.keptObjects?.(file)
   for (const { rel, size } of listFiles(home)) {
     if (SQLITE_SIBLING.test(rel)) continue // read through its database
     if (opts.skip?.(rel)) continue
@@ -593,11 +593,29 @@ export function keptPlace(rules: readonly PathRule[]): (file: string, at?: strin
   }
 }
 
-/** The objects the rules keep whole (PathRule.exceptObjects), for the rewrite and the trial's scan. */
-export function objectsKept(rules: readonly PathRule[]): ((file: string, at: string, obj: Record<string, unknown>) => boolean) | undefined {
+/** `exceptObjects` is read by the JSON walks only: a rule that names it must cover JSON files (`.json`, `.jsonl`) alone. */
+function assertObjectExceptionsJson(rules: readonly PathRule[]): void {
+  for (const r of rules) {
+    if (!r.exceptObjects) continue
+    const bad = list(r.file).filter((g) => !/\.jsonl?$/.test(g))
+    if (bad.length) throw new Error(`path rule ${r.id}: exceptObjects needs JSON files (.json, .jsonl), but the rule covers ${bad.join(', ')}: the YAML and text rewrites cannot keep an object whole`)
+  }
+}
+
+/**
+ * The objects the rules keep whole (PathRule.exceptObjects), for the rewrite and the trial's scan: `(file)` gives the test
+ * for a file a rule with such objects covers (undefined for any other file, which then pays nothing for it); undefined
+ * when no rule has any. Throws for a rule whose files are not JSON.
+ */
+export function objectsKept(rules: readonly PathRule[]): ((file: string) => ObjectKept | undefined) | undefined {
+  assertObjectExceptionsJson(rules)
   const mine = rules.filter((r) => r.rule === 'rewrite' && r.exceptObjects)
   if (!mine.length) return undefined
-  return (file, at, obj) => mine.some((r) => r.exceptObjects!.at === at && ruleCoversFile(r, file) && r.exceptObjects!.test(obj))
+  return (file) => {
+    const here = mine.filter((r) => ruleCoversFile(r, file))
+    if (!here.length) return undefined
+    return (at, obj) => here.some((r) => r.exceptObjects!.at === at && r.exceptObjects!.test(obj))
+  }
 }
 
 /**
@@ -735,12 +753,12 @@ function rewriteDb(abs: string, rootsAt: RootsAt): number {
  * roots (or a rule's own value set). Safe to run again: a moved path is not found twice.
  */
 export function rewriteHomePaths(home: string, rules: readonly PathRule[], ctx: RewriteContext): RewriteDone[] {
+  const kept = objectsKept(rules)
   const done: RewriteDone[] = []
   for (const r of rules) {
     if (r.rule === 'rewrite' && r.apply) done.push({ file: list(r.file).join(', '), rules: [r.id], values: r.apply(home, ctx) })
   }
   const moves = (r: PathRule | undefined) => r?.rule === 'rewrite' && !r.apply
-  const kept = objectsKept(rules)
   if (!ctx.roots.length || !rules.some(moves)) return done
   for (const { rel } of listFiles(home)) {
     if (SQLITE_SIBLING.test(rel) || rel.endsWith('.switch.tmp') || homePathClass(rel) !== 'leader-data') continue
@@ -749,11 +767,12 @@ export function rewriteHomePaths(home: string, rules: readonly PathRule[], ctx: 
     const abs = path.join(home, rel)
     const kind = kindOf(rel, readHead(abs))
     if (kind === 'binary') continue
+    const keptHere = kept?.(rel)
     // A root moves at a place when the first rule that decides it there is a generic rewrite.
     const rootsAt: RootsAt = Object.assign((at: string, under?: boolean) => ctx.roots.filter((root) => {
       if (moves(ruleFor(mine, { file: rel, at, root: root.kind }))) return true
       return under === true && mine.some((r) => moves(r) && (!r.root || r.root === root.kind) && ruleUnderColumn(r, at))
-    }), { all: ctx.roots, ...(kept ? { keptObject: (at: string, obj: Record<string, unknown>) => kept(rel, at, obj) } : {}) })
+    }), { all: ctx.roots, ...(keptHere ? { keptObject: keptHere } : {}) })
     const values = rewriteFile(abs, kind, rootsAt)
     if (values) done.push({ file: rel, rules: mine.filter(moves).map((r) => r.id), values })
   }

@@ -21,7 +21,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
 import Database from '../../../lib/sqlite.js'
-import { writeAtomic, type PathRule, type RewriteContext } from './home-paths.js'
+import { objectsKept, writeAtomic, type PathRule, type RewriteContext } from './home-paths.js'
+import { isLocalCheckHost } from './check-hosts.js'
 
 const HOST_PLACE = 'a place on the machine that ran the work (a repo, a task or session folder, a transcript): the work and its files stay on that machine, so the path is kept as it is'
 const RECORD = 'text a person or an agent wrote, or a log of what happened: nothing follows it as a setting'
@@ -107,7 +108,7 @@ const RULES: readonly PathRule[] = [
   {
     id: 'cron-home-places', stores: ['cron-jobs'], file: 'cron-jobs.json', root: 'home', rule: 'rewrite',
     why: `a trigger's check script or a routine's folder in the home: ${IN_HOME}; but a check that runs on another machine (a host's row) names that machine's own places, its old paths stay (check-hosts.ts)`,
-    exceptObjects: { at: 'jobs[].check', test: (check) => typeof check.host === 'string' && check.host !== '' && check.host !== '__local__' },
+    exceptObjects: { at: 'jobs[].check', test: (check) => !isLocalCheckHost(check.host) },
   },
   {
     id: 'runnable-home-places', stores: ['triggers', 'hooks', 'actions', 'commands', 'skills', 'claude-md', 'ask-walnut-launch', 'plugins', 'plugin-data', 'plugin-files', 'plugin-registry'],
@@ -193,6 +194,9 @@ export const NO_PATH_STORES: Readonly<Record<string, string>> = {
   'local.quiet-held-push': 'held pushes',
   'ui-prefs-legacy': 'display settings',
 }
+
+// A rule that keeps objects whole needs JSON files (home-paths.ts objectsKept): a wrong table fails when this module loads.
+objectsKept(RULES)
 
 /** The rule table the promotion and the trial use (tests only: the ledger left as the old home wrote it). */
 export function homePathRules(o: { skipLedgerRewrite?: boolean } = {}): readonly PathRule[] {

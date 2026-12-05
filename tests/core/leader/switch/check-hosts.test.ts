@@ -11,9 +11,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import YAML from 'yaml'
-import { checkHostsFile, checkHostsMarked, moveCheckHosts } from '../../../../src/core/leader/switch/check-hosts.js'
+import { checkHostsFile, checkHostsMarked, isLocalCheckHost, moveCheckHosts } from '../../../../src/core/leader/switch/check-hosts.js'
+import { objectsKept, rewriteHomePaths, type PathRule } from '../../../../src/core/leader/switch/home-paths.js'
+import Database from '../../../../src/lib/sqlite.js'
 import { homePathRules } from '../../../../src/core/leader/switch/home-path-rules.js'
-import { moveRoots, promoteCopy } from '../../../../src/core/leader/switch/promote.js'
+import { describePromotion, moveRoots, promoteCopy } from '../../../../src/core/leader/switch/promote.js'
 import { leftoverPaths } from '../../../../src/core/leader/switch/self-check.js'
 
 let root = ''
@@ -123,6 +125,119 @@ describe('moveCheckHosts', () => {
   })
 })
 
+describe('moveCheckHosts: a check that works in the data home follows the leader', () => {
+  const OLD = '/srv/a/home'
+  const fleet = () => [
+    job('home-run', { run: `sh ${OLD}/triggers/x.sh`, host: '__local__' }),
+    job('home-cwd', { run: 'make', cwd: `${OLD}/work`, host: '' }),
+    job('home-itself', { run: 'ls', cwd: OLD }),
+    job('home-in-text', { run: `cd '${OLD}' && ./check.sh --flag`, host: '__local__' }),
+    job('sibling-name', { run: `sh ${OLD}-other/x.sh`, host: '__local__' }),
+    job('account', { run: 'sh /home/u/tasks/t1/check.sh', cwd: '/home/u/tasks/t1', host: '__local__' }),
+    job('elsewhere', { run: 'sh /opt/tools/check.sh', host: '__local__' }),
+    job('home-on-b', { run: `sh ${OLD}/y.sh`, host: 'machine-b' }),
+  ]
+
+  it('a check whose script or folder is in the old data home stays local; every other local check moves to the old machine', () => {
+    const home = path.join(root, 'home')
+    writeJobs(home, fleet())
+    const r = moveCheckHosts(home, 's1', { oldMachine: 'machine-a', newMachine: 'machine-b', homeFrom: OLD })
+    expect(r).toEqual({ toOldMachine: 3, toOwnDaemon: 1, alreadyDone: false })
+    expect(hostsOf(home)).toEqual({
+      'home-run': '__local__', 'home-cwd': '', 'home-itself': undefined, 'home-in-text': '__local__',
+      'sibling-name': 'machine-a', account: 'machine-a', elsewhere: 'machine-a', 'home-on-b': '__local__',
+    })
+  })
+
+  it('without the old home\'s path every local check moves (a switch that does not know it keeps the earlier rule)', () => {
+    const home = path.join(root, 'home')
+    writeJobs(home, fleet())
+    expect(moveCheckHosts(home, 's1', { oldMachine: 'machine-a' })).toMatchObject({ toOldMachine: 7 })
+  })
+
+  it('the kept checks are in the record: a rerun after a kill leaves them local too', () => {
+    const home = path.join(root, 'home')
+    writeJobs(home, fleet())
+    expect(() => moveCheckHosts(home, 's1', { oldMachine: 'machine-a', homeFrom: OLD }, { afterRecord: () => { throw new Error('killed') } })).toThrow('killed')
+    const r = moveCheckHosts(home, 's1', { oldMachine: 'machine-a', homeFrom: OLD })
+    expect(r.toOldMachine).toBe(3)
+    expect(hostsOf(home)['home-run']).toBe('__local__')
+  })
+})
+
+describe('moveCheckHosts: a store it cannot read', () => {
+  it('names the file when the jobs file is cut short, or is not an object, and changes nothing', () => {
+    const home = path.join(root, 'home')
+    fs.mkdirSync(home, { recursive: true })
+    for (const text of ['{ "version": 2, "jobs": [', 'null', '[]', '"x"']) {
+      fs.writeFileSync(path.join(home, 'cron-jobs.json'), text)
+      expect(() => moveCheckHosts(home, 's1', { oldMachine: 'machine-a' })).toThrow(/cron-jobs\.json/)
+      expect(fs.readFileSync(path.join(home, 'cron-jobs.json'), 'utf8')).toBe(text)
+      expect(fs.existsSync(checkHostsFile(home, 's1'))).toBe(false)
+    }
+  })
+
+  it('a store with no jobs list has nothing to move', () => {
+    const home = path.join(root, 'home')
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(path.join(home, 'cron-jobs.json'), '{"version":2}')
+    expect(moveCheckHosts(home, 's1', { oldMachine: 'machine-a' })).toEqual({ toOldMachine: 0, toOwnDaemon: 0, alreadyDone: false })
+  })
+})
+
+describe('one rule for a check that runs here', () => {
+  it('isLocalCheckHost is the one reading of an unset, empty or __local__ host, and the rewrite rule uses it', () => {
+    expect([undefined, '', '__local__', 7].map(isLocalCheckHost)).toEqual([true, true, true, true])
+    expect(['machine-a', 'box'].map(isLocalCheckHost)).toEqual([false, false])
+    const rule = homePathRules().find((r) => r.id === 'cron-home-places')!
+    for (const host of [undefined, '', '__local__', 'machine-a', 'box']) {
+      expect(rule.exceptObjects!.test({ host })).toBe(!isLocalCheckHost(host))
+    }
+  })
+})
+
+describe('objects a rule keeps whole (PathRule.exceptObjects)', () => {
+  const rule = (file: string): PathRule => ({ id: 't', stores: [], file, rule: 'rewrite', why: 'test', exceptObjects: { at: 'a', test: () => true } })
+
+  it('is attached to a file only when a rule with such objects covers it', () => {
+    const rules = [rule('cron-jobs.json'), { id: 'o', stores: [], file: 'other/**', rule: 'rewrite', why: 'x' } as PathRule]
+    const kept = objectsKept(rules)!
+    expect(kept('cron-jobs.json')).toBeTypeOf('function')
+    expect(kept('other/x.json')).toBeUndefined()
+    expect(kept('notes/a.json')).toBeUndefined()
+    expect(objectsKept([rules[1]!])).toBeUndefined()
+  })
+
+  it('is a load-time error on a YAML file, where the rewrite cannot honour it', () => {
+    for (const file of ['config.yaml', 'x/*.yml', ['cron-jobs.json', 'config.yaml']]) {
+      expect(() => objectsKept([rule(file as string)])).toThrow(/exceptObjects.*(JSON|yaml|yml)/i)
+    }
+    expect(() => objectsKept([rule('cron-jobs.json'), rule('queue/*.jsonl')])).not.toThrow()
+    expect(() => objectsKept(homePathRules())).not.toThrow()
+  })
+
+  it('the rewrite refuses such a rule table before it changes a file', () => {
+    const home = path.join(root, 'home')
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'a: /srv/a/home/x\n')
+    expect(() => rewriteHomePaths(home, [rule('config.yaml')], { roots: moveRoots({ previousHome: '/srv/a/home', home }), reverseStandbyDir: '/s' })).toThrow(/exceptObjects/)
+    expect(fs.readFileSync(path.join(home, 'config.yaml'), 'utf8')).toBe('a: /srv/a/home/x\n')
+  })
+})
+
+describe('describePromotion (the switch log line)', () => {
+  it('counts the checks beside the sessions', () => {
+    const line = describePromotion({
+      ledgerRows: 2, rewritten: [{ file: 'a', rules: [], values: 3 }], alreadyDone: false,
+      sessionHosts: { toOldMachine: 2, toOwnDaemon: 1, homeMoved: 0, homeEnded: 0, alreadyDone: false },
+      checkHosts: { toOldMachine: 3, toOwnDaemon: 1, alreadyDone: false },
+    }, 'machine-a')
+    expect(line).toMatch(/2 session\(s\) of the old leader's own daemon now on host machine-a, 1 of this machine's now on its own daemon/)
+    expect(line).toMatch(/3 check\(s\) of the old leader's own daemon now on host machine-a, 1 of this machine's now on its own daemon/)
+    expect(describePromotion({ ledgerRows: 0, rewritten: [], alreadyDone: false }, undefined)).not.toMatch(/check\(s\)/)
+  })
+})
+
 describe('promoteCopy between machines', () => {
   const OLD_HOME = '/srv/a/home'
   function copyWithChecks(standby: string, home: string = OLD_HOME): void {
@@ -130,9 +245,10 @@ describe('promoteCopy between machines', () => {
     fs.mkdirSync(copy, { recursive: true })
     fs.writeFileSync(path.join(copy, 'config.yaml'), YAML.stringify({ experimental: { switchable_leader: true }, standby: { dir: '/old/target' } }))
     writeJobs(copy, [
-      job('own-local', { run: `${home}/scripts/watch.sh`, cwd: home, host: '__local__' }, { description: `reads ${home}/notes/x.md` }),
+      job('own-local', { run: '/home/a/tasks/t1/watch.sh', cwd: '/home/a/tasks/t1', host: '__local__' }, { description: `reads ${home}/notes/x.md` }),
       job('on-b', { run: '/srv/b/tools/watch.sh', cwd: '/srv/b', host: 'machine-b' }),
       job('on-h', { run: `${home}/odd.sh`, host: 'machine-h' }),
+      job('in-home', { run: `sh ${home}/triggers/x.sh`, cwd: `${home}/triggers`, host: '__local__' }),
     ])
   }
   const input = (standby: string, extra: Record<string, unknown> = {}) => ({
@@ -146,8 +262,10 @@ describe('promoteCopy between machines', () => {
     const r = await promoteCopy(input('b', { reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b' }))
     expect(r.checkHosts).toEqual({ toOldMachine: 1, toOwnDaemon: 1, alreadyDone: false })
     const jobs = readJobs(home)
-    // On A's row now: its script is A's file at A's path, in the home A keeps byte for byte.
-    expect(jobs[0]!.check).toEqual({ run: `${OLD_HOME}/scripts/watch.sh`, cwd: OLD_HOME, host: 'machine-a' })
+    // On A's row now: its script is A's file at A's path.
+    expect(jobs[0]!.check).toEqual({ run: '/home/a/tasks/t1/watch.sh', cwd: '/home/a/tasks/t1', host: 'machine-a' })
+    // A check that works in A's data home follows the leader: local, and its paths are the new home's.
+    expect(jobs[3]!.check).toEqual({ run: `sh ${home}/triggers/x.sh`, cwd: `${home}/triggers`, host: '__local__' })
     // B's own now: nothing to move (its paths were B's).
     expect(jobs[1]!.check).toEqual({ run: '/srv/b/tools/watch.sh', cwd: '/srv/b', host: '__local__' })
     // Another host's check keeps its path, whatever it looks like.
@@ -160,7 +278,7 @@ describe('promoteCopy between machines', () => {
     // A promotion run again changes nothing.
     const again = await promoteCopy(input('b', { reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b' }))
     expect(again.checkHosts?.alreadyDone).toBe(true)
-    expect(hostsOf(home)).toEqual({ 'own-local': 'machine-a', 'on-b': '__local__', 'on-h': 'machine-h' })
+    expect(hostsOf(home)).toEqual({ 'own-local': 'machine-a', 'on-b': '__local__', 'on-h': 'machine-h', 'in-home': '__local__' })
   })
 
   it('a kill between the swap and the rewrite: the rerun rewrites the rest and keeps the swap', async () => {
@@ -170,11 +288,11 @@ describe('promoteCopy between machines', () => {
     await expect(promoteCopy(input('b', { reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b', ...crash }))).rejects.toThrow('killed')
     // The swap is in, the paths are not rewritten yet.
     expect(hostsOf(home)['own-local']).toBe('machine-a')
-    expect(readJobs(home)[2]!.check!.run).toBe(`${OLD_HOME}/odd.sh`)
+    expect(readJobs(home)[3]!.check!.run).toBe(`sh ${OLD_HOME}/triggers/x.sh`)
     expect((readJobs(home)[0] as unknown as { description: string }).description).toBe(`reads ${OLD_HOME}/notes/x.md`)
     await promoteCopy(input('b', { reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b' }))
-    expect(hostsOf(home)).toEqual({ 'own-local': 'machine-a', 'on-b': '__local__', 'on-h': 'machine-h' })
-    expect(readJobs(home)[0]!.check!.run).toBe(`${OLD_HOME}/scripts/watch.sh`)
+    expect(hostsOf(home)).toEqual({ 'own-local': 'machine-a', 'on-b': '__local__', 'on-h': 'machine-h', 'in-home': '__local__' })
+    expect(readJobs(home)[3]!.check!.run).toBe(`sh ${home}/triggers/x.sh`)
   })
 
   it('without a link back (one machine, or the flag off) no host moves, and the checks of the local daemon are rewritten as before', async () => {
@@ -183,11 +301,63 @@ describe('promoteCopy between machines', () => {
     const r = await promoteCopy(input('c'))
     expect(r.checkHosts).toBeUndefined()
     expect(fs.existsSync(checkHostsFile(home, 's1'))).toBe(false)
-    expect(hostsOf(home)).toEqual({ 'own-local': '__local__', 'on-b': 'machine-b', 'on-h': 'machine-h' })
+    expect(hostsOf(home)).toEqual({ 'own-local': '__local__', 'on-b': 'machine-b', 'on-h': 'machine-h', 'in-home': '__local__' })
     const jobs = readJobs(home)
-    expect(jobs[0]!.check).toEqual({ run: `${home}/scripts/watch.sh`, cwd: home, host: '__local__' })
+    expect(jobs[3]!.check).toEqual({ run: `sh ${home}/triggers/x.sh`, cwd: `${home}/triggers`, host: '__local__' })
     // A host's check is left alone here too: its path is that host's own.
     expect(jobs[2]!.check).toEqual({ run: `${OLD_HOME}/odd.sh`, host: 'machine-h' })
+  })
+})
+
+describe('promoteCopy between machines: the data home and the old machine\'s row', () => {
+  const OLD_HOME = '/srv/a/home'
+  function copyOf(standby: string, jobs: unknown[], cfg: Record<string, unknown> = {}): void {
+    const copy = path.join(standby, 'copy')
+    fs.mkdirSync(copy, { recursive: true })
+    fs.writeFileSync(path.join(copy, 'config.yaml'), YAML.stringify({ experimental: { switchable_leader: true }, standby: { dir: '/old/target' }, ...cfg }))
+    writeJobs(copy, jobs)
+    const db = new Database(path.join(copy, 'sessions.sqlite'))
+    db.exec('CREATE TABLE sessions (claude_session_id TEXT PRIMARY KEY, host TEXT, payload TEXT)')
+    db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run('s-own', null, null)
+    db.close()
+  }
+  const run = (name: string, extra: Record<string, unknown>) => promoteCopy({
+    switchId: 's1', standbyDir: path.join(root, name, 'standby'), home: path.join(root, name, 'home'), previousHome: OLD_HOME,
+    reverseStandbyDir: '/old/standby', reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b', ...extra,
+  })
+
+  it('a check that works in the old data home stays local and is rewritten to the new home; one elsewhere goes to the old machine', async () => {
+    copyOf(path.join(root, 'b', 'standby'), [
+      job('in-home', { run: `sh ${OLD_HOME}/triggers/x.sh`, cwd: `${OLD_HOME}/triggers`, host: '__local__' }),
+      job('elsewhere', { run: 'sh /opt/tools/y.sh', host: '__local__' }),
+    ])
+    const home = path.join(root, 'b', 'home')
+    const r = await run('b', {})
+    expect(r.checkHosts).toMatchObject({ toOldMachine: 1 })
+    const jobs = readJobs(home)
+    expect(jobs[0]!.check).toEqual({ run: `sh ${home}/triggers/x.sh`, cwd: `${home}/triggers`, host: '__local__' })
+    expect(jobs[1]!.check).toEqual({ run: 'sh /opt/tools/y.sh', host: 'machine-a' })
+    expect(leftoverPaths(home, moveRoots({ previousHome: OLD_HOME, home }), homePathRules()).problems).toEqual([])
+  })
+
+  it('the old machine\'s row is the one machine-facts keeps for it (a row found by its network id under another name): checks, sessions and facts agree', async () => {
+    copyOf(path.join(root, 'c', 'standby'), [job('elsewhere', { run: 'sh /opt/tools/y.sh', host: '__local__' })], {
+      hosts: { 'a-by-net': { hostname: 'a.walnut-net.invalid', transport: 'net', endpoint: 'aaa', enabled: true } },
+    })
+    const home = path.join(root, 'c', 'home')
+    const r = await run('c', { oldNetEndpoint: 'AAA' })
+    expect(r.machineFacts?.oldHost).toBe('a-by-net')
+    expect(hostsOf(home)).toEqual({ elsewhere: 'a-by-net' })
+    const db = new Database(path.join(home, 'sessions.sqlite'), { readonly: true })
+    try { expect(db.prepare('SELECT host FROM sessions').all()).toEqual([{ host: 'a-by-net' }]) } finally { db.close() }
+  })
+
+  it('without such a row the old machine\'s own key is the row, as before', async () => {
+    copyOf(path.join(root, 'd', 'standby'), [job('elsewhere', { run: 'sh /opt/tools/y.sh', host: '__local__' })])
+    const home = path.join(root, 'd', 'home')
+    const r = await run('d', {})
+    expect(r.machineFacts?.oldHost).toBe('machine-a')
+    expect(hostsOf(home)).toEqual({ elsewhere: 'machine-a' })
   })
 })
 

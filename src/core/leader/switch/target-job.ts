@@ -14,7 +14,7 @@ import { getVersion } from '../../version.js'
 import { APPLY_MAX_MS, batchUnderWay, verifyStandby, StandbyTarget, standbyStatus, type BatchUnderWay } from '../../standby/index.js'
 import { majorityOf, type PermitRecord } from '../permit/types.js'
 import { actedSince, appendHistory, lockHolder, promotedFile, readMarker, readPromoted, summarize, takeJobLock, writePromoted } from './records.js'
-import { demoteTrialHome, moveRoots, promoteCopy } from './promote.js'
+import { demoteTrialHome, describePromotion, moveRoots, promoteCopy } from './promote.js'
 import { dropFence } from '../../standby/fence.js'
 import { SESSION_HOSTS_FILE, SESSION_HOSTS_MARK_TABLE, sessionHostsMarked } from './session-hosts.js'
 import { machineFactsFiles } from './machine-facts.js'
@@ -423,8 +423,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           const r = s.takeover ? await promoteFenced({ st: s, standbyDir: o.standbyDir, save: () => writeSwitchFile(o.standbyDir, targetStateName(s.id), s) }, promote) : await promote()
           if (s.takeover) await recordTakeover({ home: s.targetHome, st: s, standbyDir: o.standbyDir })
           s.outcomeUnknown = listUnsettledSends(s.targetHome)
-          const moved = r.rewritten.reduce((n, d) => n + d.values, 0)
-          save('trial', `copy is the new home${r.movedAside ? ` (what was there is kept at ${r.movedAside})` : ''}; ${r.ledgerRows} ledger rows moved to it; ${moved} old-machine paths rewritten in ${r.rewritten.length} files${r.sessionHosts && !r.sessionHosts.alreadyDone ? `; ${r.sessionHosts.toOldMachine} session(s) of the old leader's own daemon now on host ${s.reverseStandbyHost}, ${r.sessionHosts.toOwnDaemon} of this machine's now on its own daemon` : ''}`)
+          save('trial', describePromotion(r, s.reverseStandbyHost))
           diesAt('after-promote')
           break
         }

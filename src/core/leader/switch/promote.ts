@@ -42,7 +42,7 @@ import { pathRoots, rewriteHomePaths, type PathRoot, type RewriteDone } from './
 import { homePathRules, LEDGER_RULE } from './home-path-rules.js'
 import { moveCheckHosts, type CheckHostsResult } from './check-hosts.js'
 import { moveSessionHosts, type SessionHostsResult } from './session-hosts.js'
-import { moveMachineFacts, type MachineFactsResult } from './machine-facts.js'
+import { moveMachineFacts, oldMachineRowKey, type MachineFactsResult } from './machine-facts.js'
 import { keepSwitchService, validSwitchServiceRun } from '../../host-server/switch-held.js'
 import { HOST_SERVERS_FILE } from '../../host-server/own-follower-dirs.js'
 
@@ -221,8 +221,10 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   await o.beforeRewrite?.(o.home)
   // Between machines the checks follow the machines first (check-hosts.ts): a check of the old leader's own daemon is the
   // old machine's now and keeps the paths it has there, so this goes before the rewrite, which leaves a host's checks alone.
-  const checkHosts = o.reverseStandbyHost
-    ? moveCheckHosts(o.home, o.switchId, { oldMachine: o.reverseStandbyHost, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}) })
+  // The old machine is the row this config keeps for it, which may be under another name than its host key (machine-facts.ts).
+  const oldRow = o.reverseStandbyHost ? oldMachineRowKey(o.home, { oldMachine: o.reverseStandbyHost, ...(o.oldNetEndpoint ? { oldEndpoint: o.oldNetEndpoint } : {}) }) : undefined
+  const checkHosts = oldRow
+    ? moveCheckHosts(o.home, o.switchId, { oldMachine: oldRow, homeFrom: o.previousHome, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}) })
     : undefined
   o.afterCheckHosts?.()
   const rewritten = rewriteHomePaths(o.home, homePathRules({ skipLedgerRewrite: o.skipLedgerRewrite }), {
@@ -235,7 +237,7 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   // the data home follow the leader instead (or end), between machines or on one.
   const sessionHosts = o.reverseStandbyHost || o.homeSessions
     ? moveSessionHosts(o.home, o.switchId, {
-      ...(o.reverseStandbyHost ? { oldMachine: o.reverseStandbyHost } : {}), ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}),
+      ...(oldRow ? { oldMachine: oldRow } : {}), ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}),
       ...(o.homeSessions ? { homes: { from: o.previousHome, to: o.home, fromMachine: o.homeSessions.fromMachine, toMachine: o.homeSessions.toMachine, carry: { standbyDir: o.standbyDir, homeFolder: o.homeSessions.homeFolder, ...(o.homeSessions.batch !== undefined ? { batch: o.homeSessions.batch } : {}) } } } : {}),
     })
     : undefined
@@ -251,6 +253,14 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   }
   writePromoted(o.home, { switchId: o.switchId, state: 'promoted', from: o.previousHome, at: new Date().toISOString() })
   return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(checkHosts ? { checkHosts } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
+}
+
+/** The switch log's line for a promotion: what moved, and where the old leader's sessions and checks run now. */
+export function describePromotion(r: PromoteResult, oldHost: string | undefined): string {
+  const moved = r.rewritten.reduce((n, d) => n + d.values, 0)
+  const where = (what: string, h: { toOldMachine: number; toOwnDaemon: number; alreadyDone: boolean } | undefined) => (
+    h && !h.alreadyDone ? `; ${h.toOldMachine} ${what}(s) of the old leader's own daemon now on host ${oldHost}, ${h.toOwnDaemon} of this machine's now on its own daemon` : '')
+  return `copy is the new home${r.movedAside ? ` (what was there is kept at ${r.movedAside})` : ''}; ${r.ledgerRows} ledger rows moved to it; ${moved} old-machine paths rewritten in ${r.rewritten.length} files${where('session', r.sessionHosts)}${where('check', r.checkHosts)}`
 }
 
 /**

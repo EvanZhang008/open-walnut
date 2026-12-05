@@ -35,8 +35,8 @@ const TASK_QUERY = 'SELECT id, title FROM tasks ORDER BY updated_at DESC LIMIT 1
 
 /** Old-machine paths the promotion left in the home that no rule keeps, as problems. */
 export function leftoverPaths(home: string, roots: readonly PathRoot[], rules: readonly PathRule[], opts: Pick<ScanOptions, 'maxFileBytes' | 'maxDbBytes'> = {}): { problems: string[]; detail: Record<string, unknown> } {
-  const keptObject = objectsKept(rules)
-  const scan = scanHomePaths(home, roots, { ...opts, skip: keptPlace(rules), ...(keptObject ? { keptObject } : {}) })
+  const keptObjects = objectsKept(rules)
+  const scan = scanHomePaths(home, roots, { ...opts, skip: keptPlace(rules), ...(keptObjects ? { keptObjects } : {}) })
   const j = judgePathHits(scan.hits, rules)
   const problems: string[] = []
   const list = (hits: PathHit[]) => `${hits.slice(0, 8).map(describeHit).join('; ')}${hits.length > 8 ? `; ... ${hits.length - 8} more` : ''}`

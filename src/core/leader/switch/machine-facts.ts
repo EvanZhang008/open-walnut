@@ -154,6 +154,17 @@ function deleteKeepingComment(doc: YAML.Document, key: string): void {
   doc.delete(key)
 }
 
+/**
+ * The key of the old machine's row in `home`'s config as the promotion's machine-facts step will hold it: a row already
+ * there for its network id (under any name) or under its host key, else its host key (the step writes the row). The
+ * checks and the sessions that move to the old machine name this row (promote.ts), the same one its description is under.
+ */
+export function oldMachineRowKey(home: string, o: { oldMachine: string; oldEndpoint?: string }): string {
+  const hosts = (YAML.parse(readText(path.join(home, 'config.yaml')) ?? '') as { hosts?: unknown } | null)?.hosts
+  const rows = hosts && typeof hosts === 'object' && !Array.isArray(hosts) ? hosts as Record<string, unknown> : {}
+  return oldMachineRow(rows, o.oldMachine, o.oldEndpoint?.toLowerCase())?.key ?? o.oldMachine
+}
+
 /** config.yaml: the declared capabilities follow their machine, and the old machine gets its row. */
 function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: string[]; newCaps: string[] | null }): ConfigMove {
   const file = path.join(home, 'config.yaml')
