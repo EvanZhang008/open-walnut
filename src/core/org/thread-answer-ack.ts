@@ -146,11 +146,6 @@ export function ackLeavesOwed(t: { state?: string; closed?: unknown }, acked: An
   return acked.ok && !!acked.owed && !acked.skipped.some((s) => s.code === 'thread_changed') && t.state === 'answered' && !t.closed;
 }
 
-/** `seen` read now would close `t` (ackClosesCard). Pure. */
-export function ackAnswersLeave<M extends ViewMessage>(t: ViewThread<M> & { id?: string; state?: string; closed?: unknown }, seen: readonly AckSeen[], at: string = new Date().toISOString()): boolean {
-  return ackClosesCard(t, ackAnswersOn(t, seen, at) as AnswersAck<ViewMessage>);
-}
-
 /**
  * His Acknowledge of the whole card (`close: "acked"`) when a question of his there still holds only
  * holding words (threads_reply_is_card, review round 3, M3): the answers the card draws, as it draws

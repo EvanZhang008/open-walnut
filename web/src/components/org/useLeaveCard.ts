@@ -60,7 +60,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       return ok;
     },
     patch: (patch) => {
-      if (patchLeaves(patch, state.threads?.find((t) => t.id === threadId))) noteOwnLeave(threadId, motion);
+      if (patchLeaves(patch, state.threads?.find((t) => t.id === threadId), state.threads ?? undefined)) noteOwnLeave(threadId, motion);
       // One answer read alone, the card staying: that answer leaves the card with the close motion.
       else if (patch.ack_answers) noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
       return state.update(threadId, patch, card);

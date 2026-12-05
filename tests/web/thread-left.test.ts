@@ -10,6 +10,7 @@ import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { listedForHim } from '../../src/core/org/thread-view'
+import { threadGroupOf } from '../../src/core/org/thread-groups'
 
 const api = vi.hoisted(() => ({ pending: [] as Array<{ resolve: (v: unknown) => void }>, patches: [] as Array<{ resolve: (v: unknown) => void; reject: (e: unknown) => void }> }))
 vi.mock('@/api/org-threads', () => ({
@@ -22,7 +23,7 @@ vi.mock('@/contexts/TasksContext', () => ({ useTaskStoreActions: () => null }))
 const logged = vi.hoisted(() => [] as Array<[string, string]>)
 vi.mock('@/utils/log', () => ({ log: { info: (s: string, m: string) => { logged.push([s, m]) }, warn: () => {}, error: () => {}, debug: () => {} } }))
 const flags = vi.hoisted(() => new Set<string>(['threads_leave_at_once']))
-vi.mock('@/hooks/useExperimental', () => ({ useExperimental: (id: string) => flags.has(id) }))
+vi.mock('@/hooks/useExperimental', () => ({ useExperimental: (id: string) => flags.has(id), experimentalOn: (id: string) => flags.has(id) }))
 
 const { useOrgThreads, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
 const { LEFT_HOLD_MS, drawLeft, leftMark, overtaken, patchLeaves } = await import('../../web/src/components/org/thread-left')
@@ -43,6 +44,19 @@ function Surface() { s = useOrgThreads(NODE, true); return null }
 const answer = async (list: OrgThread[]) => { await act(async () => { api.pending.shift()!.resolve(list); await vi.advanceTimersByTimeAsync(0) }) }
 const row = () => s.threads?.find((t) => t.id === ID)
 const shown = () => listedForHim(s.threads ?? [], Date.parse('2026-12-01T08:01:00.000Z')).some((t) => t.id === ID)
+
+/** A card at work whose one answer (a reply's part: words for him) he has not read: drawn in To review, that answer with its own Acknowledge. */
+const atWork = (over: Partial<OrgThread> = {}): OrgThread => ({
+  id: 'th-hose', title: 'Hose reel', state: 'working', createdAt: '2026-12-01T07:50:00.000Z', updatedAt: T0,
+  messages: [{ id: 'tm-hose', at: '2026-12-01T07:50:00.000Z', text: 'Is the hose reel fixed?', via: 'chat', answer: { at: T0, text: 'The reel is fixed: a new washer is in.', part: true } }], ...over,
+} as unknown as OrgThread)
+const READS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']
+/** The group a thread is drawn in among `rows`, as the lists group them. */
+const groupIn = (rows: readonly OrgThread[], id: string) => {
+  const now = Date.parse('2026-12-01T08:01:00.000Z')
+  const t = rows.find((x) => x.id === id)!
+  return threadGroupOf(t, listedForHim(rows, now).some((x) => x.id === id), now)
+}
 
 beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>')
@@ -138,6 +152,33 @@ describe('his own action on a card', () => {
     expect(s.isLeft!(ID, 'card-1')).toBe(false)
   })
 
+  // 2026-12-05, a live recording: the answer grey, the whole card grey about 340 ms later (the
+  // server's answer moved it), gone after about 4.1 s, two report rows.
+  it('the one answer that kept a card at work in To review, read alone, takes the card through the same mark at once; a refused one puts it back', async () => {
+    for (const f of READS) flags.add(f)
+    let t2: ReturnType<typeof useOrgThreads> | undefined
+    function Other() { t2 = useOrgThreads('lead-node-2', true); return null }
+    const r2 = createRoot(document.createElement('div'))
+    try {
+      await act(async () => { r2.render(createElement(Other)) })
+      await answer([atWork()])
+      expect(groupIn(t2!.threads ?? [], 'th-hose'), 'in To review for its unread answer').toBe('read')
+      let done: Promise<boolean> = Promise.resolve(true)
+      await act(async () => { done = t2!.update('th-hose', { ack_answers: [{ id: 'tm-hose', at: T0 }] }, 'card-h') })
+      expect(t2!.isLeft!('th-hose', 'card-h'), 'the card goes in the frame of his click').toBe(true)
+      await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+      expect(t2!.threads?.find((t) => t.id === 'th-hose')?.left?.how).toBe('ack')
+      expect(groupIn(t2!.threads ?? [], 'th-hose'), 'drawn where the server files it').toBe('working')
+      await act(async () => { api.patches.shift()!.reject(new Error('refused')); await done })
+      expect(groupIn(t2!.threads ?? [], 'th-hose'), 'refused: back in To review').toBe('read')
+      expect(t2!.threads?.find((t) => t.id === 'th-hose')?.left).toBeUndefined()
+      expect(t2!.isLeft!('th-hose', 'card-h')).toBe(false)
+    } finally {
+      await act(async () => { r2.unmount() })
+      for (const f of READS) flags.delete(f)
+    }
+  })
+
   it('an earlier action whose write fails after a newer one began leaves the newer one\'s mark (Follow up, then Acknowledge)', async () => {
     let settle: ReturnType<NonNullable<typeof s.leave>> = () => {}
     await act(async () => { settle = s.leave!(ID, 'follow-up', 'Check it again', 'card-1') })
@@ -180,6 +221,24 @@ describe('thread-left, pure', () => {
     expect(patchLeaves({ ack_answers: both }, two)).toBe('ack')
     expect(patchLeaves({ ack_answers: both.slice(0, 1) }, two)).toBeNull()
     expect(patchLeaves({ ack_answers: both })).toBeNull()
+  })
+  it('one answer read alone takes its card only when that takes the card from where it is drawn', () => {
+    for (const f of READS) flags.add(f)
+    try {
+      const one = [{ id: 'tm-hose', at: T0 }]
+      // The one unread answer that kept a card at work in To review: it moves to Working.
+      expect(patchLeaves({ ack_answers: one }, atWork(), [atWork()])).toBe('ack')
+      // Another unread answer on it keeps it there: only that answer goes.
+      const two = atWork({ messages: [...atWork().messages, { id: 'tm-hose2', at: '2026-12-01T07:55:00.000Z', text: 'And the tap?', via: 'chat', answer: { at: T0, text: 'The tap is new as well.', part: true } }] } as Partial<OrgThread>)
+      expect(patchLeaves({ ack_answers: one }, two, [two])).toBeNull()
+      // A card waiting on his decision stays in Needs you.
+      const needs = atWork({ state: 'needs' } as Partial<OrgThread>)
+      expect(patchLeaves({ ack_answers: one }, needs, [needs])).toBeNull()
+      // One his Acknowledge cannot read (an id the card does not answer): nothing leaves.
+      expect(patchLeaves({ ack_answers: [{ id: 'tm-none', at: T0 }] }, atWork(), [atWork()])).toBeNull()
+    } finally {
+      for (const f of READS) flags.delete(f)
+    }
   })
   it('a row still as he saw it keeps its mark; a changed or missing one is overtaken', () => {
     const m = leftMark(answered(), 'follow-up', (t) => ({ ...t, state: 'working' }), Date.parse('2026-12-01T08:01:00.000Z'))

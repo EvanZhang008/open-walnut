@@ -45,14 +45,14 @@
  * card (his own change of the view: a fold, a filter, the top's arrows). Motion off (automation)
  * or a hidden page: nothing plays here.
  */
-import { closeFrames, closePlan } from './close-motion';
+import { closePlan } from './close-motion';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import {
-  CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf, hideAround,
+  CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
-import { armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, hide, keepBefore, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, type Ghost } from './leave-motion-run';
+import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { drawnByHisLeave, keepTaken } from './leave-own-rows';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
@@ -190,32 +190,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     return g;
   }
 
-  /**
-   * React removed what holds a card on its way out a commit after the card (its group, empty now: its
-   * head and list; the list of a view with no card left): that goes back too, out of every query,
-   * fades with the card and leaves the flow with it, so the card is never cut off in the middle.
-   */
-  function adopt(r: Removed, inside: Ghost[]): boolean {
-    if (!reinsert(r, root)) return false;
-    hideAround(r.node);
-    const plan = closePlan(1, motionMode());
-    for (const g of inside) {
-      g.wrap = r.node;
-      if (!plan) continue;
-      for (const child of Array.from(r.node.children)) {
-        if (child.contains(g.el)) continue;
-        const a = child.animate(closeFrames(plan).box, { duration: plan.fadeMs, easing: 'linear', fill: 'forwards' });
-        a.startTime = g.at;
-        // On the card's own clock, a wait for the page's work included (one not begun yet: fade() times it).
-        if (g.boxFade) { a.currentTime = g.boxFade.currentTime; waitsWith(g, a); }
-        g.fades.push(a);
-      }
-      // What leaves the flow is the group now: its keeper goes before it.
-      keepBefore(g);
-    }
-    return true;
-  }
-
   function process(records: MutationRecord[], late: boolean): void {
     if (!records.length) return;
     if (surface) {
@@ -249,12 +223,14 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     }
     // Every row put back, told to the box's keeper once all of this commit is in place.
     const back: Ghost[] = [];
+    // His answer still holding when its card goes: the card's close is timed from his click (heldFrom).
+    const since = new Map<Node, number>();
     for (const r of removed) {
       if (r.node.isConnected) continue;
       // An answer on its way out goes with what React removed around it (its card): one close, the card's.
-      for (const g of [...ghosts]) if (g.entry && r.node.contains(g.el)) finish(g, true);
+      for (const g of [...ghosts]) if (g.entry && r.node.contains(g.el)) { if (heldFrom(g) !== null) since.set(r.node, g.at); finish(g, true); }
       const inside = [...ghosts].filter((g) => g.state !== 'done' && g.state !== 'out' && r.node !== g.el && r.node.contains(g.el));
-      if (inside.length && adopt(r, inside)) back.push(...inside);
+      if (inside.length && adopt(r, inside, root)) back.push(...inside);
     }
     const closes = removed.map((r) => ({ r, cards: r.node.isConnected ? [] : cardsIn(r.node) })).filter((x) => x.cards.length === 1);
     const entries = removed.filter((r) => !r.node.isConnected && !cardsIn(r.node).length).map((r) => ({ r, entry: ownEntry(r) })).filter((x) => x.entry);
@@ -266,7 +242,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       putBackTold(back);
       return;
     }
-    for (const x of closes) { const g = putBack(x.r, x.cards[0]!, arrivals); if (g) back.push(g); }
+    for (const x of closes) { const g = putBack(x.r, x.cards[0]!, arrivals); if (g) { takeClock(g, since.get(x.r.node)); back.push(g); } }
     for (const x of entries) { const g = putBack(x.r, x.r.node, arrivals, x.entry); if (g) back.push(g); }
     back.push(...keepTaken(ghosts, removed, root));
     holdBeside(others);
@@ -394,7 +370,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.state = 'done';
     g.timer?.cancel();
     for (const s of g.stops.splice(0)) s();
-    reportClose(g, surface);
+    // An answer that goes with its card says nothing: the card's close is the one row.
+    if (keep) stopCount(g); else reportClose(g, surface);
     showAgain(g.hid);
     if (!keep) {
       leftFlow(g);
@@ -487,7 +464,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
         // Its clock goes on as it played: what its fade waited for the page's work counts.
         h = { card: g.card, ids: g.ids, at: g.at + waitedMs(g), focus: g.focus ?? keeper.lost(), copy: g.wrap ?? g.el };
       } else if (!going.length && live.length === 1) {
-        h = { card: live[0]!, ids: [live[0]!.dataset.threadId!], at: null, focus: keeper.lost(), copy: null };
+        // His answer of it still holding (and no close of the card of his since): the card's close goes on from his click.
+        const held = leftByHimAt([live[0]!.dataset.threadId!]) === null ? [...ghosts].find((g) => g.entry?.threadId === live[0]!.dataset.threadId && heldFrom(g) !== null) : undefined;
+        h = { card: live[0]!, ids: [live[0]!.dataset.threadId!], at: held ? held.at : null, focus: keeper.lost(), copy: null };
       }
       stop(true);
       return h;

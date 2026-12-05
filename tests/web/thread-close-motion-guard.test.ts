@@ -220,17 +220,19 @@ describe('every surface that draws thread cards runs the shared close motion', (
   // removed it, pulled the box 21px; the keeper read that as his scroll and every card moved.
   it('every row it puts back in its place is told to the box\'s scroll keeper, which puts back what that pulled', () => {
     const files = walk('web/src').filter((f) => /\breinsert\(/.test(codeOf(f)))
-    expect(files).toEqual(['web/src/components/org/leave-motion-parts.ts', 'web/src/components/org/leave-motion.ts', 'web/src/components/org/leave-own-rows.ts'])
+    expect(files).toEqual(['web/src/components/org/leave-motion-parts.ts', 'web/src/components/org/leave-motion-run.ts', 'web/src/components/org/leave-motion.ts', 'web/src/components/org/leave-own-rows.ts'])
     // A row his leave took out of its card, put back as it stood: one way, its leave told to the keeper with the commit.
     const own = codeOf('web/src/components/org/leave-own-rows.ts')
     expect(own.match(/\breinsert\(/g)).toHaveLength(1)
-    expect(own).toMatch(/if \(!reinsert\(r, root\)\) continue;\s*hideAround\(node\);\s*g\.hid\.push\(\{ el: node, display: null \}\);\s*kept\.add\(g\);/)
+    expect(own).toMatch(/if \(!reinsert\(r, root\)\) continue;\s*hideAround\(node\);\s*g\.hid\.push\(\{ el: node, display: null \}\);\s*onCopyClock\(g, node\);\s*kept\.add\(g\);/)
+    // What held a card (its group), put back with it: one way (adopt), told to the keeper with the card.
+    expect(codeOf('web/src/components/org/leave-motion-run.ts').match(/\breinsert\(/g)).toHaveLength(1)
     const code = codeOf('web/src/components/org/leave-motion.ts')
-    // The three ways a row goes back: a card (putBack), what held it (adopt), a surface's handed close (take).
-    expect(code.match(/\breinsert\(/g)).toHaveLength(3)
+    // The other ways a row goes back: a card (putBack), a surface's handed close (take).
+    expect(code.match(/\breinsert\(/g)).toHaveLength(2)
     expect(code).toMatch(/if \(!reinsert\(r, root\)\) return null;\s*return track\(/)
-    expect(code).toMatch(/if \(inside\.length && adopt\(r, inside\)\) back\.push\(\.\.\.inside\);/)
-    expect(code).toMatch(/const g = putBack\(x\.r, x\.cards\[0\]!, arrivals\); if \(g\) back\.push\(g\);/)
+    expect(code).toMatch(/if \(inside\.length && adopt\(r, inside, root\)\) back\.push\(\.\.\.inside\);/)
+    expect(code).toMatch(/const g = putBack\(x\.r, x\.cards\[0\]!, arrivals\); if \(g\) \{ takeClock\(g, since\.get\(x\.r\.node\)\); back\.push\(g\); \}/)
     // Told after all of the commit is in place (what React drew beside it hidden), on every way out.
     expect(code.match(/holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
     expect(code).toMatch(/reinsert\(r, root\)\) \{[\s\S]{0,700}hide\(g, n\);\s*putBackTold\(\[g\]\);/)
@@ -254,8 +256,9 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(code).toMatch(/const motion = useExperimental\('threads_close_motion'\)/)
     expect(code.match(/noteOwnLeave\(threadId, motion\)/g)?.length).toBe(3)
     expect(code.match(/noteOwnLeave\(/g)?.length).toBe(3)
-    // The card's row goes with the patch: "Acknowledge all" leaves only when it reads every entry left (thread-left.ts patchLeaves).
-    expect(code).toMatch(/if \(patchLeaves\(patch, state\.threads\?\.find\(\(t\) => t\.id === threadId\)\)\) noteOwnLeave\(threadId, motion\)/)
+    // The card's row and the node's rows go with the patch: answers read leave only when they take the
+    // card from where it is drawn (thread-left.ts patchLeaves, answersTakeCard).
+    expect(code).toMatch(/if \(patchLeaves\(patch, state\.threads\?\.find\(\(t\) => t\.id === threadId\), state\.threads \?\? undefined\)\) noteOwnLeave\(threadId, motion\)/)
   })
 
   // 2026-12-04, the user: one answer acknowledged inside a card turns grey for a while too, like a card.
@@ -375,8 +378,13 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
     // Past where the close is seen (its glide's own window) nothing he sees moves: it changes as before.
     expect(rows).toMatch(/return his && !pastView\(g, n\.getBoundingClientRect\(\)\.top\);/)
     expect(rows).toMatch(/top >= nearView\(\(g\.wrap \?\? g\.el\)\.getBoundingClientRect\(\)\.height\)\.bottom/)
-    // Shown (or taken away) as the copy leaves the flow, and on every other ending.
-    expect(codeOf('web/src/components/org/leave-motion-run.ts')).toMatch(/place\(g, -1, surface\);\s*showAgain\(g\.hid\);/)
-    expect(code).toMatch(/reportClose\(g, surface\);\s*showAgain\(g\.hid\);/)
+    // Shown (or taken away) as the copy leaves the flow, one of the rows that glide or waiting for
+    // their end (shownGlides), and on every other ending.
+    const run = codeOf('web/src/components/org/leave-motion-run.ts')
+    expect(run).toMatch(/place\(g, -1, surface\);\s*const shown = showAgain\(g\.hid\);/)
+    expect(run).toMatch(/const rows = shownGlides\(shown, moves\);/)
+    expect(code).toMatch(/if \(keep\) stopCount\(g\); else reportClose\(g, surface\);\s*showAgain\(g\.hid\);/)
+    // A row taken away fades on the copy's clock: never drawn under a row that glides over it.
+    expect(rows).toMatch(/g\.hid\.push\(\{ el: node, display: null \}\);[^]*?onCopyClock\(g, node\);/)
   })
 })

@@ -355,8 +355,8 @@ describe('one answer he acknowledged alone', () => {
     expect(copies(ul), 'one copy: the card\'s').toHaveLength(1)
     const entryCopy = copies(ul)[0]!.querySelector('ol > [data-leaving]')!
     expect(entryCopy, 'the answer stays as it stood, inside the card\'s copy').toBeTruthy()
-    // The answer's motion said it was cut short; nothing of it plays on (one clock to close up: the card's).
-    expect(rows()).toEqual([expect.objectContaining({ part: 'entry', ended: 'cut short' })])
+    // The answer says nothing: the card's close is the one row; nothing of it plays on (one clock to close up: the card's).
+    expect(rows(), 'no row of the answer').toEqual([])
     expect(page.played.filter((a) => !a.frames.length && a.duration === COVER && !a.cancelled)).toHaveLength(1)
     // Its own fades stopped: only ramps of GREY_MS to the card's look are left on it (its grey layer to
     // none, its words to the card's), so its opacity never moves on its own clock after them.
@@ -372,7 +372,98 @@ describe('one answer he acknowledged alone', () => {
     expect(copies(ul)[0]!.querySelectorAll('.thread-leaving-fill').length).toBeLessThanOrEqual(1)
     await endAll()
     expect(ul.querySelector('[data-leaving]')).toBeNull()
+    expect(rows(), 'one row, the card\'s').toEqual([expect.objectContaining({ threadId: 'both-0', played: true, kind: 'his', ended: 'done' })])
+    expect(rows()[0]!.part).toBeUndefined()
     run.stop()
+  })
+
+  // 2026-12-05, a live recording: the answer grey, the whole card grey about 340 ms later (the
+  // server's answer took the card), gone after about 4.1 s, two report rows.
+  it('its card taken a moment later by the server\'s answer (no click on the card): one close, timed from his click, one row', async () => {
+    const { ul, card, ol } = cardWithEntries('late-')
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnEntryAcks('late-0', ['m1'], true)
+    ol.children[1]!.remove()
+    await flush()
+    const entryCopy = ol.querySelector('[data-testid="thread-entry-leaving"]') as HTMLElement
+    const clicked = fadesOf(entryCopy).find((a) => a.el === entryCopy)!.anim.startTime
+    expect(clicked, 'the answer\'s close runs from his click').not.toBeNull()
+    const real = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + 340)
+    try {
+      card.remove()
+      await flush()
+      const copy = copies(ul)[0] as HTMLElement
+      expect(copies(ul), 'one copy: the card\'s').toHaveLength(1)
+      const box = fadesOf(copy).find((a) => a.el === copy && !a.cancelled)!
+      expect(box.anim.startTime, 'the card\'s fade runs from his click, not from when the card went').toBe(clicked)
+      expect(rows(), 'no row of the answer').toEqual([])
+      await endAll()
+      expect(rows(), 'one row: his close of the card').toEqual([expect.objectContaining({ threadId: 'late-0', played: true, kind: 'his', ended: 'done' })])
+      expect(rows()[0]!.part).toBeUndefined()
+    } finally {
+      vi.restoreAllMocks()
+      run.stop()
+    }
+  })
+
+  it('his own Acknowledge of the card inside the answer\'s hold: the card\'s close runs from that newer click', async () => {
+    const { ul, card, ol } = cardWithEntries('again-')
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnEntryAcks('again-0', ['m1'], true)
+    ol.children[1]!.remove()
+    await flush()
+    const entryCopy = ol.querySelector('[data-testid="thread-entry-leaving"]') as HTMLElement
+    const clicked = Number(fadesOf(entryCopy).find((a) => a.el === entryCopy)!.anim.startTime)
+    const real = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + 500)
+    try {
+      parts.noteOwnLeave('again-0', true)
+      card.remove()
+      await flush()
+      const copy = copies(ul)[0] as HTMLElement
+      const box = fadesOf(copy).find((a) => a.el === copy && !a.cancelled)!
+      expect(Number(box.anim.startTime) - clicked, 'from his click on the card, about 500 ms after the answer\'s').toBeGreaterThanOrEqual(400) // wall-clock-ok: a clock the test moves (performance.now skewed by 500 ms)
+    } finally {
+      vi.restoreAllMocks()
+      run.stop()
+    }
+  })
+
+  it('handed over while his answer holds (a task row\'s card, the chat\'s top: its root goes whole), the card\'s close goes on from his click', async () => {
+    const { ul, ol } = cardWithEntries('hand-')
+    // A root with its one card, as a task row's or the chat's top is.
+    while (ul.children.length > 1) ul.lastElementChild!.remove()
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnEntryAcks('hand-0', ['m1'], true)
+    ol.children[1]!.remove()
+    await flush()
+    const entryCopy = ol.querySelector('[data-testid="thread-entry-leaving"]') as HTMLElement
+    const clicked = fadesOf(entryCopy).find((a) => a.el === entryCopy)!.anim.startTime
+    const h = run.handoff()
+    expect(h?.ids).toEqual(['hand-0'])
+    expect(h?.at, 'from his click, as the answer\'s close ran').toBe(clicked)
+  })
+
+  it('a card taken after his answer\'s copy left the flow closes on its own clock', async () => {
+    const { ul, card, ol } = cardWithEntries('after-')
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnEntryAcks('after-0', ['m1'], true)
+    ol.children[1]!.remove()
+    await flush()
+    await runTimers((ms) => ms === COVER)
+    const real = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + 3_400)
+    try {
+      card.remove()
+      await flush()
+      const copy = copies(ul)[0] as HTMLElement
+      const box = fadesOf(copy).find((a) => a.el === copy && !a.cancelled)!
+      expect(box.anim.startTime, 'an agent\'s close of its own, from now').toBeGreaterThanOrEqual(real() + 3_000)
+    } finally {
+      vi.restoreAllMocks()
+      run.stop()
+    }
   })
 })
 

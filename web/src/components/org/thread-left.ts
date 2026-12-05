@@ -14,9 +14,10 @@
  *
  * Pure: the store holds the marks and its own timers.
  */
-import { changedForHimAt, listedForHim } from '@open-walnut/thread-view';
+import { changedForHimAt, listedForHim, sharedAnswers } from '@open-walnut/thread-view';
+import { doneGroupShown, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
-import { ackAnswersLeave } from '../../../../src/core/org/thread-answer-ack';
+import { ackAnswersOn, ackClosesCard, ackLeavesOwed } from '../../../../src/core/org/thread-answer-ack';
 
 /** What he did on the card: words of his (a Follow up, a reply on a card waiting on him, a choice
  *  clicked, an answer to the ask the card holds), an Acknowledge, a Snooze. */
@@ -43,14 +44,55 @@ export const LEFT_HOLD_MS = 20_000;
 
 /**
  * A patch of his that takes a card out of his sight: an Acknowledge, a Snooze to a time (an unsnooze,
- * a watch or a reopen does not), or "Acknowledge all" (`ack_answers`) that reads every entry left on
- * `row` (the server's own rule, core/org/thread-answer-ack.ts ackAnswersLeave). Pure.
+ * a watch or a reopen does not), or answers read (`ack_answers`: "Acknowledge all", or one answer's
+ * own Acknowledge) that take the card from where it is drawn (answersTakeCard). `rows`: the node's
+ * threads, `row` among them. Pure.
  */
-export function patchLeaves(patch: OrgThreadPatch, row?: OrgThread): LeaveHow | null {
+export function patchLeaves(patch: OrgThreadPatch, row?: OrgThread, rows?: readonly OrgThread[]): LeaveHow | null {
   if (patch.close) return 'ack';
-  if (patch.ack_answers && row && ackAnswersLeave(row, patch.ack_answers)) return 'ack';
+  if (patch.ack_answers && row && answersTakeCard(row, patch.ack_answers, rows)) return 'ack';
   if (patch.snooze) return 'snooze';
   return null;
+}
+
+type AckSeen = NonNullable<OrgThreadPatch['ack_answers']>[number];
+
+/**
+ * `t` as the server files it once `seen` is read (core/org/thread-answer-ack.ts, threads-store.ts
+ * ackLastIsClose): closed as his Acknowledge when no entry is left on an answered card, worked on
+ * again when only a question of his on holding words is left, else only read; null when none of it
+ * can be read. `shared`: the answers one reply gave to this and another thread (sharedAnswers of the
+ * node's threads, as the server reads them). The one prediction: the list draws it so at once, and
+ * the motion reads it. Pure.
+ */
+export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string, shared?: ReadonlySet<string>): OrgThread | null {
+  const acked = ackAnswersOn(t, seen, at, shared);
+  if (!acked.ok) return null;
+  if (ackClosesCard(t, acked)) return { ...t, messages: acked.messages, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
+  return ackLeavesOwed(t, acked) ? { ...t, messages: acked.messages, state: 'working', updatedAt: at } : { ...t, messages: acked.messages };
+}
+
+/** The group `t` is drawn in among `rows` (Done holds the finished kind unless its own group is shown: drawnGroups). Pure but for the switches. */
+function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): ThreadGroup {
+  const listed = listedForHim(rows, now).some((x) => x.id === t.id);
+  const g = threadGroupOf(t, listed, now);
+  return g === 'finished' && !doneGroupShown() ? 'read' : g;
+}
+
+/**
+ * Reading `seen` takes the card from where it is drawn, by the card's own facts: it closes (his
+ * Acknowledge, the last entry read), or what kept it in its group goes (the one unread answer that
+ * kept a card at work in To review: it moves to Working). His click is then the card's leave, one
+ * close of the whole card from the click, never the answer's first and the card's a moment later
+ * when the server's answer moves it (2026-12-05, a live recording: the answer grey, the whole card
+ * grey about 340 ms later, gone after about 4.1 s, two report rows). Another unread answer on the
+ * card keeps it where it is: only that answer goes. Pure but for the switches.
+ */
+export function answersTakeCard(row: OrgThread, seen: readonly AckSeen[], rows: readonly OrgThread[] = [row], now: number = Date.now()): boolean {
+  const after = answersReadOn(row, seen, new Date(now).toISOString(), sharedAnswers(rows));
+  if (!after) return false;
+  if (after.closed) return true;
+  return drawnGroupOf(row, rows, now) !== drawnGroupOf(after, rows.map((t) => (t.id === row.id ? after : t)), now);
 }
 
 /** The mark for his action on `row` (the server's row as last read). Pure. */

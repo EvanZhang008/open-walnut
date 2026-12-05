@@ -4,7 +4,9 @@
  * nothing below it moves: a row his action adds waits unseen, a row it takes away stays as it stood
  * (inert, out of every query), and both change in the commit in which the copy leaves the flow,
  * where the glide of the rows below already covers the change (leave-motion-run.ts closeUp), or at
- * once when the close ends any other way (a cancel, an undo, a cut-short: finish).
+ * once when the close ends any other way (a cancel, an undo, a cut-short: finish). From that frame
+ * to the glide's end no row is drawn over another: one that shows is one of the rows that glide, or
+ * waits for their end (shownGlides); one taken away faded with the copy (keepTaken).
  *
  * Which rows, by where they are, not by what they are (tests/web/thread-ack-rows.ts lists every
  * row the cards and the list draw on a condition, and the guard fails on a new one):
@@ -22,6 +24,8 @@
  */
 import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, cardsIn, hideAround, nearView, reinsert, type Removed } from './leave-motion-parts';
 import type { Ghost } from './leave-motion-run';
+import type { Glide } from './leave-glide';
+import { onCopyClock } from './leave-motion-settle';
 
 /** Where `top` (a row's, or the row before a row taken away) is past what the close of `g` shows moving. */
 const pastView = (g: Ghost, top: number): boolean => top >= nearView((g.wrap ?? g.el).getBoundingClientRect().height).bottom;
@@ -65,7 +69,8 @@ function takenFrom(ghosts: Iterable<Ghost>, r: Removed, root: HTMLElement): Ghos
 /**
  * Rows React took away where his leave holds them (in the card of an answer he read alone, or after
  * his copy in no other card) stay as they stood until the copy leaves the flow: put back inert, out
- * of every query (hideAround), taken out then (showAgain).
+ * of every query (hideAround), fading on the copy's clock (they go with it: as faint as it is when it
+ * leaves the flow), taken out then (showAgain), so the rows that glide never pass over one drawn.
  * Never a card, an answer (its own close, or no leave of his) or what holds one, nor a node still in
  * the page (a move). The leaves it kept rows for, so the box's keeper hears of the put-back.
  */
@@ -82,8 +87,53 @@ export function keepTaken(ghosts: Iterable<Ghost>, removed: readonly Removed[], 
     if (!reinsert(r, root)) continue;
     hideAround(node);
     g.hid.push({ el: node, display: null });
+    // It leaves with the copy: faded as the copy is by the frame it leaves the flow, never drawn under a row gliding over it.
+    onCopyClock(g, node);
     kept.add(g);
   }
   // Put back in place: told to the box's scroll keeper with the rest of the commit (putBackTold).
   return [...kept];
+}
+
+/** A row that moves as the copy leaves the flow, and its glide (leave-glide.ts); null: it stays at its place. */
+export interface Move { el: HTMLElement; glide: Glide | null }
+
+/** How far down its glide starts it (px; the translate of its first frame). */
+const shiftOf = (glide: Glide | null): number => (glide ? parseFloat(String(glide.frames[0]?.translate ?? '').split(' ')[1] ?? '') || 0 : 0);
+const sameGlide = (a: Glide | null, b: Glide | null): boolean => (!a && !b) || (!!a && !!b && a.ms === b.ms && Math.abs(shiftOf(a) - shiftOf(b)) < 0.5);
+/** Every place it is drawn in on its way: from where its glide starts it to its place. */
+function wayOf(el: HTMLElement, glide: Glide | null): { top: number; bottom: number; left: number; right: number } {
+  const r = el.getBoundingClientRect();
+  const shift = shiftOf(glide);
+  return { top: r.top + Math.min(0, shift), bottom: r.bottom + Math.max(0, shift), left: r.left, right: r.right };
+}
+const crosses = (a: ReturnType<typeof wayOf>, b: ReturnType<typeof wayOf>): boolean =>
+  Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1;
+
+/**
+ * The rows that waited unseen and showed as the copy left the flow (showAgain) are rows that glide:
+ * each takes the glide of the row before it that moves (`moves`, in the order of the page), so it
+ * starts where the layout before the leave would have put it beside that row and arrives with it; with
+ * no row before it moving (it is above the copy) it stands at its place. One whose way crosses a row
+ * moving otherwise (the row after it starts where it stood, so there is no room for it there) is
+ * drawn only once every glide ended: never at rest over a row still moving (2026-12-05, a live
+ * recording: a card's "Earlier" line at its place over the answer's text still gliding up from 115
+ * px lower). A row inside one that moves goes with it. Returns the rows to glide and the ones that wait.
+ */
+export function shownGlides(shown: readonly HTMLElement[], moves: readonly Move[]): { glides: Move[]; waits: HTMLElement[] } {
+  const all = [...moves];
+  const glides: Move[] = [];
+  const waits: HTMLElement[] = [];
+  const precedes = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && !a.contains(b);
+  for (const el of shown) {
+    if (all.some((m) => m.el.contains(el))) continue;
+    const prev = all.filter((m) => precedes(m.el, el)).reduce<Move | null>((a, m) => (!a || precedes(a.el, m.el) ? m : a), null);
+    const glide = prev?.glide ?? null;
+    const way = wayOf(el, glide);
+    if (all.some((m) => !sameGlide(m.glide, glide) && !el.contains(m.el) && crosses(way, wayOf(m.el, m.glide)))) { waits.push(el); continue; }
+    const move = { el, glide };
+    all.push(move);
+    if (glide) glides.push(move);
+  }
+  return { glides, waits };
 }

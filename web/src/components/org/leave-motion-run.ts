@@ -5,13 +5,14 @@
  */
 import { FADE_MS, FLIP_AHEAD_MS, GREY_MS, SETTLE_MAX_MS, closeFrames, glideMs, type ClosePlan } from './close-motion';
 import { glideOf, playGlide, spotsOf } from './leave-glide';
+import { shownGlides } from './leave-own-rows';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
-import { waitedMs } from './leave-motion-settle';
-import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, followersOf, gapOf, holdBox, holdStill, letGo, liftParent, nearView, releaseBox, showAgain, slides, stopSlide } from './leave-motion-parts';
+import { onCopyClock, waitedMs } from './leave-motion-settle';
+import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -119,6 +120,23 @@ export function armFlip(g: Ghost, flip: (left: number) => void): void {
     g.timer?.cancel();
     flip(left);
   }, () => {});
+}
+
+/**
+ * React removed what holds a card on its way out a commit after the card (its group, empty now: its
+ * head and list; the list of a view with no card left): that goes back too, out of every query,
+ * fades with the card and leaves the flow with it, so the card is never cut off in the middle.
+ */
+export function adopt(r: Removed, inside: readonly Ghost[], root: HTMLElement): boolean {
+  if (!reinsert(r, root)) return false;
+  hideAround(r.node);
+  for (const g of inside) {
+    g.wrap = r.node;
+    for (const child of Array.from(r.node.children)) if (!child.contains(g.el)) onCopyClock(g, child);
+    // What leaves the flow is the group now: its keeper goes before it.
+    keepBefore(g);
+  }
+  return true;
 }
 
 /** What its leaving kept in the page goes: its keeper of a part of a pixel. */
@@ -253,7 +271,7 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
   // stands in stays (nothing above moves), and his own scroll takes that back (trimRoom).
   if (b) { holdBox(b); g.box = b; room.set(root, was + pad); }
   place(g, -1, surface);
-  showAgain(g.hid);
+  const shown = showAgain(g.hid);
   if (b) {
     room.set(root, Math.max(was, roomBelow(st0, b.scrollHeight - b.clientHeight - room.px)));
     if (Math.abs(b.scrollTop - st0) >= 0.5) { markProgrammaticScroll(); b.scrollTop = st0; }
@@ -267,10 +285,15 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
     g.slides.push(a);
     a.finished.then(() => { if (slides.get(f) === a) slides.delete(f); }, () => {});
   };
-  followers.forEach((f, i) => {
-    const glide = glideOf(f, before[i]!);
-    if (!glide) return;
-    if (delayMs <= 0) { on(f, playGlide(f, glide)); return; }
+  const moves = followers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!) }));
+  // What showed now glides with the rows beside it, or waits unseen until every glide ended (leave-own-rows.ts).
+  const rows = shownGlides(shown, moves);
+  const all = [...moves, ...rows.glides];
+  const end = delayMs + Math.max(0, ...all.map((m) => m.glide?.ms ?? 0));
+  for (const el of rows.waits) g.slides.push(el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: end }));
+  for (const { el: f, glide } of all) {
+    if (!glide) continue;
+    if (delayMs <= 0) { on(f, playGlide(f, glide)); continue; }
     // Held where it stood until its glide's time (holdStill), then it glides from there.
     const wait = f.animate([], { duration: delayMs });
     holdStill(f, glide.frames[0]!, wait);
@@ -281,7 +304,7 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
     }, () => letGo(f, wait));
     // Its end lets go at once, whatever the wait's `finished` does (one paused for good never settles).
     g.stops.push(() => letGo(f, wait));
-  });
+  }
 }
 
 /**
@@ -339,7 +362,7 @@ export function reportClose(g: Ghost, surface: boolean): void {
 }
 
 /** Its frames are counted no longer, nothing said (the run that takes it over counts its own). */
-function stopCount(g: Ghost): void {
+export function stopCount(g: Ghost): void {
   g.count?.({ greyEnd: 0, fadeAt: 0, coverAt: null });
   g.count = null;
 }
@@ -359,4 +382,21 @@ export function goWithRoot(g: Ghost): void {
   (g.wrap ?? g.el).removeAttribute(COVERS_ATTR);
   if (g.lifted) dropParent(g.lifted);
   if (g.box) releaseBox(g.box);
+}
+
+/**
+ * His answer's copy still holding (before it leaves the flow): when he acted, else null. Its card
+ * leaving meanwhile (the server's answer took it, a fact the card did not show: thread-left.ts
+ * answersTakeCard reads the ones it shows at his click) is one close, timed from that click
+ * (takeClock): one grey hold of about 3 s from his click, one report row, the card's.
+ */
+export const heldFrom = (g: Ghost): number | null => (g.entry && g.own && (g.state === 'new' || g.state === 'fade') ? g.at : null);
+/**
+ * The card's close, put back as its answer of his held (`at`: heldFrom), runs from that click and is
+ * his; a close of the card he made himself since (its own Acknowledge) runs from that newer click.
+ */
+export function takeClock(g: Ghost, at: number | undefined): void {
+  if (at === undefined || leftByHimAt(g.ids) !== null) return;
+  g.at = Math.min(g.at, at);
+  g.own = g.acted = true;
 }

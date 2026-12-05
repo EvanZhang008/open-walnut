@@ -11,7 +11,8 @@
  * work is out and two frames were drawn after it, at most SETTLE_MAX_MS past the hold in all. Then the
  * fade, and its clock to closing up, play on from where they were.
  */
-import { SETTLE_GUARD_MS, SETTLE_MAX_MS } from './close-motion';
+import { SETTLE_GUARD_MS, SETTLE_MAX_MS, closeFrames, closePlan } from './close-motion';
+import { motionMode } from '@/utils/motion';
 import { onThreadsWorkStart, threadsWorkOut, whenThreadsIdle } from './threads-work';
 import type { Ghost } from './leave-motion-run';
 
@@ -78,4 +79,18 @@ export const waitedMs = (g: Ghost): number => g.extra + (g.pausedAt === null ? 0
 /** A clock started while it waits (the close-up after a held card was let go) waits with it. */
 export function waitsWith(g: Ghost, a: Animation): void {
   if (g.pausedAt !== null) a.pause();
+}
+
+/**
+ * `el` (what leaves with the copy: the group React removed around it, a row of his leave kept as it
+ * stood) fades as the copy does, on its own clock (a wait for the page's work holds it too); before
+ * the copy's fade began, fade() times it with the rest.
+ */
+export function onCopyClock(g: Ghost, el: Element): void {
+  const plan = g.plan ?? closePlan(1, motionMode());
+  if (!plan) return;
+  const a = el.animate(closeFrames(plan).box, { duration: plan.fadeMs, easing: 'linear', fill: 'forwards' });
+  a.startTime = g.at;
+  if (g.boxFade) { a.currentTime = g.boxFade.currentTime; waitsWith(g, a); }
+  g.fades.push(a);
 }

@@ -23,10 +23,12 @@ const CALLERS: Record<string, string> = {
   'web/src/components/org/OrgThreads.tsx': 'the list and its cards: backingNode(owner)',
   'web/src/components/org/MergedThreadRow.tsx': 'a closed record: `backing`, the list\'s backingNode(owner)',
   'web/src/components/org/PoppedThreadCard.tsx': 'a thread of a task below: `backing`, the list\'s backingNode(owner)',
+  'web/src/components/org/thread-left.ts': 'answersTakeCard: the group before and after his answers are read, compared with each other only',
 }
 // A call that rightly has no node, by its exact text, with its reason.
 const NO_NODE: Record<string, string> = {
   'src/core/org/thread-groups.ts: threadGroupOf(t, listed.has(t), now)': 'threadsForHim: every count of what waits on him reads the groups without the lookup, and no number may move with it',
+  'web/src/components/org/thread-left.ts: threadGroupOf(t, listed, now)': 'answersTakeCard compares the group before and after his answers are read, both read the same way: only what reading them changes (an unread answer that kept the card in To review) can differ, and the node and its tasks change neither side',
 }
 // A same-named function of another module, not the rule.
 const NOT_THE_RULE = new Set(['src/lib/internal-lines.ts'])
