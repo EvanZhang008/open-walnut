@@ -183,6 +183,8 @@ describe('a real turn end on an isolated server: the line is written before the 
       expect(((await res.json()) as { threads: OrgThread[] }).threads.find((t) => t.id === shed)?.messages[0].answer?.text).toBe('Green, like the gate.')
     }, { timeout: 20_000, interval: 500 })
     expect(of((await readThreads(taskId)).threads, shed)?.known).toBeUndefined()
+    // The answers were attached by that read (ThreadAnswer.filedAt, now): he reads them before he writes again (thread-view.ts READ_MIN_MS).
+    await new Promise((r) => setTimeout(r, 2_500))
 
     // He reacts in his next chat message, which is about something else and is filed on its own.
     await say('Green is good, thanks. Next: where does the water butt go?')

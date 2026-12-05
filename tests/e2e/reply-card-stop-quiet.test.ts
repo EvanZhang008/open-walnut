@@ -86,6 +86,8 @@ describe('his message on a new subject after answered threads: no turn is sent b
       for (const id of [fence, seeds, gate]) expect(of(threads, id)?.messages[0].answer?.text, id).toBeTruthy()
     }, { timeout: 20_000, interval: 500 })
     for (const id of [fence, seeds, gate]) expect(of((await readThreads(taskId)).threads, id)).toMatchObject({ state: 'answered', titled: true })
+    // The answers were attached by that read (ThreadAnswer.filedAt, now): he reads them before he writes again (thread-view.ts READ_MIN_MS).
+    await new Promise((r) => setTimeout(r, 2_500))
   }, 90_000)
 
   it('reminder on: the hook holds nothing, and the question of that turn asks whether he reacted; its answer marks the one he did known', async () => {
