@@ -36,7 +36,7 @@
  * DoorDaemonRefusal with nothing sent, at the dial or at the send. The door never lets a leader it
  * knows is stale act, though such a machine had no door before and got today's daemon link answer.
  */
-import { isOwnHostRow } from '../leader/switch/own-host-row.js'
+import { isOwnHostRow } from './own-host-row.js'
 import type { DaemonCommandResult, DaemonConnection } from '../../providers/daemon-connection.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
 import { HostRequestNotSent, requestNotSent } from '../session-channel/leader-links.js'

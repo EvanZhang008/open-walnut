@@ -1,5 +1,5 @@
 /**
- * A session recorded on the leading machine's own host row (leader/switch/own-host-row.ts) has its terminal on this machine:
+ * A session recorded on the leading machine's own host row (hosts/own-host-row.ts) has its terminal on this machine:
  * the reap on task completion (session-tracker.ts conditionalReap), its terminal keys, its slots and its stop are
  * run here, never over ssh to the row. Another machine's row, and the row with the experiment off, keep their ssh.
  */

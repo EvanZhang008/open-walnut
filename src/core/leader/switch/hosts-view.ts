@@ -12,7 +12,7 @@ import { withDeadline } from '../../../lib/with-deadline.js'
 import type { CopyState } from '../../standby/copy-state.js'
 import type { ReadinessCheckState } from './readiness.js'
 import type { LeaderSwitchSettings, WitnessPlace } from './settings.js'
-import { machineOfHost } from './own-host-row.js'
+import { machineOfHost } from '../../hosts/own-host-row.js'
 import { hostOfMachine } from './switch-facts.js'
 
 /** How often the witnesses are read for the page at most, and how long one read may take. */

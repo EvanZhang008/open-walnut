@@ -263,7 +263,7 @@ const READ_BACK_DEADLINE_MS = 12_000
 /** The stop as this server runs it: its config.yaml, its witnesses (ways a and b), its standby runner. */
 export async function productionStandbyStopDeps(home: string, env: NodeJS.ProcessEnv): Promise<StandbyStopDeps> {
   const [{ readHomeSwitchConfig, readHomeConfigRaw }, { machineOfHost }, notes, { WATCH_NOTE_ID }, view, { modifyConfigDoc }, { toldWindows }, { withDeadline }] = await Promise.all([
-    import('./settings.js'), import('./own-host-row.js'), import('./switch-notes.js'), import('./witness-wire.js'), import('./watch-view.js'),
+    import('./settings.js'), import('../../hosts/own-host-row.js'), import('./switch-notes.js'), import('./witness-wire.js'), import('./watch-view.js'),
     import('../../config-store.js'), import('./setup-facts.js'), import('../../../lib/with-deadline.js'),
   ])
   const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)

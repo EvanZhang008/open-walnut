@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { behindSeconds, hostRoles, resetWitnessCacheForTests, takenOverOf, TAKEN_OVER_SHOWN_MS, rowOfMachine, witnessFacts, witnessPlaceFacts, WITNESS_READ_MS } from '../../../../src/core/leader/switch/hosts-view.js'
-import { machineOfHost, ownHostRow } from '../../../../src/core/leader/switch/own-host-row.js'
+import { machineOfHost, ownHostRow } from '../../../../src/core/hosts/own-host-row.js'
 import type { LeaderSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
 
 const settings = {

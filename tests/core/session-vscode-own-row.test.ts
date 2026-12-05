@@ -1,5 +1,5 @@
 /**
- * "Open in VS Code" for a session recorded on the leading machine's own row (leader/switch/own-host-row.ts): this machine's
+ * "Open in VS Code" for a session recorded on the leading machine's own row (hosts/own-host-row.ts): this machine's
  * folder, as for a `__local__` session: no `vscode-remote` ssh address, no link to the row. With the experiment off the row
  * is an ordinary host and the address is the ssh one, as before.
  */

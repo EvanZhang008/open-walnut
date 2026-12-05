@@ -448,7 +448,7 @@ export function hostHasSshRoute(def: Pick<HostDef, 'cloud_box' | 'transport'> | 
  * (`GET /api/sessions/working-dirs`), so the two never disagree about which
  * hosts exist. `enabled` defaults to true when unset; `__local__` is never a
  * configured host (it is the Mac itself and has no ssh/daemon-install story). Nor is the leading
- * machine's own row (leader/switch/own-host-row.ts): the row a switch left for the switch back is
+ * machine's own row (hosts/own-host-row.ts): the row a switch left for the switch back is
  * this machine, so it is no host that could be unreachable (the host.down gauge, the diagnostics
  * probes, the fix record and the fleet all read this list).
  */

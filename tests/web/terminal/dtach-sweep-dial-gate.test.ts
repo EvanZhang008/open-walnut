@@ -46,7 +46,7 @@ describe('terminal orphan sweep: no ssh to a host Walnut does not reach', () => 
   })
 
   it('never sweeps the leading machine\'s own row over ssh, whatever session still names it: this machine is swept as local', async () => {
-    // leader/switch/own-host-row.ts: after a switch the new leader's config keeps a row for its own machine.
+    // hosts/own-host-row.ts: after a switch the new leader's config keeps a row for its own machine.
     state.hosts = { 'on-box': { hostname: 'on-box.invalid' }, 'cloud-box': { hostname: 'cloud-box.invalid' } }
     state.extra = OWN_ROW_ON
     state.sessions = [{ claudeSessionId: 's-own', host: 'cloud-box', process_status: 'idle' }]

@@ -4,7 +4,7 @@
  *
  * After a leader switch the leader's config holds a host row for its own machine (the machine's `host_key` in
  * `leader_switch.machines`). The leader sends its replicas a copy-only config row `leader_name` (that row's label,
- * else its key; replication/config-allowlist.ts withHostsRunSessions, leader/switch/own-host-row.ts ownMachineLabelOf),
+ * else its key; replication/config-allowlist.ts withHostsRunSessions, hosts/own-host-row.ts ownMachineLabelOf),
  * and a replica answering by itself gives it as GET /api/config `serverMachine` (web/server-machine.ts).
  *
  *   baseline  a Mac leading as always has no own row: the replica's config has no serverMachine

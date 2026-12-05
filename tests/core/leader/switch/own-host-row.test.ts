@@ -1,12 +1,12 @@
 /**
- * Which host rows are this machine (src/core/leader/switch/own-host-row.ts), the one rule every part asks: the leader's
+ * Which host rows are this machine (src/core/hosts/own-host-row.ts), the one rule every part asks: the leader's
  * own row a switch left in its config (hosts.<its host_key>, else hosts.<its id>) is this machine, never a remote host.
  * Remote Hosts folds it and the hosts-write guard keeps it (tests/web/leader-own-host-fold.test.ts,
  * tests/web/routes/switch-host-guard.test.ts); a part that dials hosts asks isOwnHostRow. Machine and host names are
  * neutral stand-ins.
  */
 import { describe, expect, it } from 'vitest'
-import { isOwnHostRow, machineOfHost, ownHostRow, ownHostRows, ownHostRowsOf, ownMachineLabelOf, OWN_MACHINE_NAME_MAX } from '../../../../src/core/leader/switch/own-host-row.js'
+import { isOwnHostRow, machineOfHost, ownHostRow, ownHostRows, ownHostRowsOf, ownMachineLabelOf, OWN_MACHINE_NAME_MAX } from '../../../../src/core/hosts/own-host-row.js'
 import { parseSwitchSettings } from '../../../../src/core/leader/switch/settings.js'
 
 const LEADER_SWITCH = {

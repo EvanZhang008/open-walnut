@@ -8,7 +8,7 @@
  *   leader_capabilities  what the leader's build speaks (old-leader-watch.ts LEADER_CHANNEL_CAP)
  *   host_engines         each host's own `hosts.<name>.engines` (providers/codex-engine-source.ts)
  *   leader_machine       the leader's platform where it is not a Mac (replication/leader-words.ts)
- *   leader_name          the leader machine's name after a leader switch (leader/switch/own-host-row.ts)
+ *   leader_name          the leader machine's name after a leader switch (hosts/own-host-row.ts)
  */
 export const COPY_ONLY_CONFIG_KEYS: readonly string[] = ['hosts_run_sessions', 'leader_capabilities', 'host_engines', 'leader_machine', 'leader_name']
 

@@ -1,5 +1,5 @@
 /**
- * What is pinned for a session on the leading machine's own row (leader/switch/own-host-row.ts), as of this commit.
+ * What is pinned for a session on the leading machine's own row (hosts/own-host-row.ts), as of this commit.
  *
  * A session never keeps the row's name. A start addressed to the row (task-launch-plan.ts, handleStart), a resume, a
  * reinitialize and an attach of a record on it all run on this machine's own daemon: they pass no host, so their manager is

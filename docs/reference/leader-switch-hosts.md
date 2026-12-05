@@ -51,7 +51,7 @@ nothing there; a retry waiting for the link is no copying). An older server (no 
 
 The machine that leads keeps a `hosts.<key>` row naming itself (key: its `host_key`, else its id), because a switch away
 needs it: the next main Walnut reaches this machine by it. Which rows are this machine is one rule for every part
-(`core/leader/switch/own-host-row.ts`: `ownHostRow` for the page and the guard, `isOwnHostRow` for a part that dials
+(`core/hosts/own-host-row.ts`: `ownHostRow` for the page and the guard, `isOwnHostRow` for a part that dials
 hosts). config.yaml keeps that row as it is, and Remote Hosts folds it
 at read time (`own-host-fold.ts`, `useOwnHostRow`, from `here.host` of the last GET /api/leader-hosts answer): it is not
 drawn as a row, an Overview card or a map node, and its sessions are not counted apart (the sessions of that key moved

@@ -1,5 +1,5 @@
 /**
- * A session whose recorded host is the leading machine's own row (leader/switch/own-host-row.ts: after a switch the new
+ * A session whose recorded host is the leading machine's own row (hosts/own-host-row.ts: after a switch the new
  * leader's config keeps `hosts.<its host_key>` for the switch back) opens its terminal on this machine, as a `__local__`
  * session does: no ssh target is built for the row (terminal-route.ts), no remote dtach is looked for, and the dtach socket
  * is the local one, so the terminal lifecycle (probe, reattach, end) reads the same place the spawn made it. With the

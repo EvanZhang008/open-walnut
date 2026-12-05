@@ -100,7 +100,7 @@ describe('HostWarmup', () => {
   });
 
   it('never dials the leading machine\'s own row, whoever asks (startup, resweep, a failed connect, a person\'s kick)', async () => {
-    // leader/switch/own-host-row.ts: after a switch the new leader's config keeps a row for its own machine.
+    // hosts/own-host-row.ts: after a switch the new leader's config keeps a row for its own machine.
     const connect = trackingConnect(10);
     warmup = new HostWarmup({
       startupDelayMs: 1, paceMs: 1, resweepIntervalMs: 60_000, log: silent,

@@ -6,7 +6,7 @@
  * menu says why (GET /api/leader-hosts `switchNeeds`). With the experiment off, or no switch under way, nothing is
  * needed and nothing is refused.
  */
-import { machineOfHost } from './own-host-row.js'
+import { machineOfHost } from '../../hosts/own-host-row.js'
 import { isRemoteWitness, type LeaderSwitchSettings } from './settings.js'
 
 /** What a switch needs of one host row: it goes there, and/or the host keeps these witnesses (their ids). */

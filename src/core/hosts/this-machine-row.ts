@@ -7,7 +7,7 @@
  * host service is set up on it, and it is never "unreachable". Work addressed to it (a project's default host, a host
  * picked in a menu, a session's, a trigger's) is not refused: the link layer reads it as `__local__` (link.ts).
  *
- * Which rows are this machine is decided in ONE place, leader/switch/own-host-row.ts (`isOwnHostRow`, `ownHostRowsOf`);
+ * Which rows are this machine is decided in ONE place, hosts/own-host-row.ts (`isOwnHostRow`, `ownHostRowsOf`);
  * nothing here is a second rule, these are the shapes the callers need around it. With the experiment
  * `switchable_leader` off no row is this machine, so every caller behaves as it did before (the experiment's flag is
  * part of that rule; never pass `withFlagOff` here).
@@ -15,7 +15,7 @@
  * The ratchet tests/core/hosts/link-ratchet.test.ts ("the leading machine's own host row") fails for a file that walks
  * `config.hosts` and neither asks the rule nor says why it need not.
  */
-import { ownHostRowsOf, type OwnRowConfig } from '../leader/switch/own-host-row.js'
+import { ownHostRowsOf, type OwnRowConfig } from './own-host-row.js'
 
 /** The pooled link every call to the own row goes to: this machine's own daemon (link.ts). */
 export const OWN_ROW_LINK = '__local__'

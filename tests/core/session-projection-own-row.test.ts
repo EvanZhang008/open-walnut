@@ -1,5 +1,5 @@
 /**
- * What the phone is told of a session recorded on the leading machine's own host row (leader/switch/own-host-row.ts), a
+ * What the phone is told of a session recorded on the leading machine's own host row (hosts/own-host-row.ts), a
  * session a switch left or another writer put there: it is on this machine, so its host reads as this machine's (empty, as
  * for any local session), never the row's raw name. Another row keeps its name and its label. The projection reads the own rows
  * from the config, as the routes that project one session do.

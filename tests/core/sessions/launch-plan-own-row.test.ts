@@ -1,5 +1,5 @@
 /**
- * A launch plan for a start addressed to the leading machine's own host row (leader/switch/own-host-row.ts) names no host:
+ * A launch plan for a start addressed to the leading machine's own host row (hosts/own-host-row.ts) names no host:
  * it runs on this machine, as a plan for `__local__` does. The plan's host is what the session record gets, and the daemon
  * pool answers by that name (this machine's daemon is pooled as `__local__` only). With the experiment off the row is an
  * ordinary host and the plan keeps it.

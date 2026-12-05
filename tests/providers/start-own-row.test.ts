@@ -1,5 +1,5 @@
 /**
- * A start addressed to the leading machine's own host row (leader/switch/own-host-row.ts) runs on this machine as a start with
+ * A start addressed to the leading machine's own host row (hosts/own-host-row.ts) runs on this machine as a start with
  * no host: the same as `__local__`. Nothing keeps the row's name on the new session, because every reader that finds the
  * session's daemon by name (the pool is keyed `__local__` for this machine) would find none. Tested against the REAL
  * handleStart with send() stubbed (nothing spawns), and against the manager a start with no host makes.

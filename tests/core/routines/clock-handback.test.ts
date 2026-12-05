@@ -384,7 +384,7 @@ describe('a clock on a host that is not connected', () => {
   })
 
   it('a clock held by the leading machine\'s own row (a host before the switch, never connected now) comes back at once, whatever its session reads', async () => {
-    // leader/switch/own-host-row.ts: the row is this machine, which the server runs; nothing there will answer.
+    // hosts/own-host-row.ts: the row is this machine, which the server runs; nothing there will answer.
     const state = makeState()
     const job = await stranded(state)
     expect(await takeBackStrandedClocks(serviceOf(state), await jobs(state), away('error'))).toEqual([])

@@ -34,7 +34,7 @@
  * says in DOOR_STOP how a door row stops there, and the stop it names is read in its source. A new
  * one fails until it says so. The behaviour itself: tests/core/hosts/door-row-never-dialed.test.ts.
  *
- * And the leading machine's own row is never dialled or managed (leader/switch/own-host-row.ts,
+ * And the leading machine's own row is never dialled or managed (hosts/own-host-row.ts,
  * hosts/this-machine-row.ts): a leader switch leaves `hosts.<its own host_key>` in the new leader's config for the
  * switch back, and a part that walks `config.hosts` to dial, warm, install, probe or count its rows must leave that row
  * out. Every file that walks `config.hosts` is in OWN_ROW_AWARE (and uses the one rule, read in its source) or in
@@ -427,7 +427,7 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
   it('every walk over config.hosts says what it does with the own row', () => {
     const unsaid = walks.filter((f) => !(f in OWN_ROW_AWARE) && !(f in WALKS_NO_DIAL))
     expect(unsaid, 'A file walks config.hosts. After a leader switch the new leader\'s config holds a row for its OWN machine '
-      + '(leader/switch/own-host-row.ts): a part that dials, warms, installs on, probes or counts its rows must leave that row out '
+      + '(hosts/own-host-row.ts): a part that dials, warms, installs on, probes or counts its rows must leave that row out '
       + '(withoutOwnRows / ownRowsOf in core/hosts/this-machine-row.ts, which ask the one rule). List the file in OWN_ROW_AWARE when it does, '
       + 'or in WALKS_NO_DIAL with why it dials and manages nothing.').toEqual([])
     expect(Object.keys(OWN_ROW_AWARE).filter((f) => !walks.includes(f)), 'Remove these from OWN_ROW_AWARE: they no longer walk config.hosts.').toEqual([])
@@ -446,7 +446,9 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
     const readers = sourceFiles(path.join(repoRoot, 'src/core/hosts')).concat(sourceFiles(path.join(repoRoot, 'src/core/host-server')))
       .filter((f) => /\bhostKey\b[^\n]*\bleader_switch\b|\bleader_switch\b[^\n]*\bhost_key\b|machines\.find\(/.test(fs.readFileSync(f, 'utf8')))
       .map((f) => path.relative(repoRoot, f).split(path.sep).join('/'))
-    expect(readers, 'Ask isOwnHostRow / ownHostRowsOf (leader/switch/own-host-row.ts) instead of reading leader_switch.machines here.').toEqual([])
+      // The rule itself and its machine list leaf live here (they are the one predicate, not a second reader).
+      .filter((f) => f !== 'src/core/hosts/own-host-row.ts' && f !== 'src/core/hosts/machine-rows.ts')
+    expect(readers, 'Ask isOwnHostRow / ownHostRowsOf (hosts/own-host-row.ts) instead of reading leader_switch.machines here.').toEqual([])
   })
 
   it('every pickableHosts call names the config its rows came from, so the own row is left out', () => {

@@ -62,7 +62,7 @@ export interface HostWarmupCandidate {
   discovered?: boolean
   enabled?: boolean
   /**
-   * The row is the machine this server runs on (leader/switch/own-host-row.ts, via this-machine-row.ts): the leader's
+   * The row is the machine this server runs on (hosts/own-host-row.ts, via this-machine-row.ts): the leader's
    * own row a switch left in its config. Never dialled, never warmed, never retried; it reads skipped.
    */
   own?: boolean

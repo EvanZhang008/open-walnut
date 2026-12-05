@@ -1,5 +1,5 @@
 /**
- * Test stand-ins for "this machine is the leader whose own host row a switch left in its config" (leader/switch/own-host-row.ts):
+ * Test stand-ins for "this machine is the leader whose own host row a switch left in its config" (hosts/own-host-row.ts):
  * a leader_switch section naming two machines (machine-b with host_key `cloud-box`), and this process's machine id from a file
  * (WALNUT_MACHINE_ID_FILE, as a rehearsal gives it). Machine and host names are neutral stand-ins.
  */

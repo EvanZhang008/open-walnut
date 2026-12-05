@@ -1,5 +1,5 @@
 /**
- * A check routine whose `check.host` is the leading machine's own host row (leader/switch/own-host-row.ts) is armed on this
+ * A check routine whose `check.host` is the leading machine's own host row (hosts/own-host-row.ts) is armed on this
  * machine's own daemon: it is in the push for `__local__`, never for the row (the row never connects, so no push for it ever
  * happens, and before the own row was left undialled it was armed through the ssh link to itself). A clock is not
  * moved onto the row: its holder stays this server, or the stranded-clock sweep would take it back every round.

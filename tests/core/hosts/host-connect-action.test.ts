@@ -139,7 +139,7 @@ describe('redialAfterWake', () => {
 
 
 describe('connectHostNow on the leading machine\'s own row', () => {
-  // After a leader switch the new leader's config keeps a row for its own machine (leader/switch/own-host-row.ts).
+  // After a leader switch the new leader's config keeps a row for its own machine (hosts/own-host-row.ts).
   it('is refused as "this computer": nothing dials, nothing is cleared, no connect waits', async () => {
     dc.extra = OWN_ROW_ON
     await asMachine('machine-b', async () => {

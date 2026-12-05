@@ -1,5 +1,5 @@
 /**
- * A check on the leading machine's own host row (leader/switch/own-host-row.ts) belongs to this machine's own daemon:
+ * A check on the leading machine's own host row (hosts/own-host-row.ts) belongs to this machine's own daemon:
  * the daemon lookup for the row answers with it (the pool holds it as `__local__` only), and a check call that
  * daemon relays is vouched for as the row's. Another machine's row, and the row with the experiment off, stay as they were.
  */

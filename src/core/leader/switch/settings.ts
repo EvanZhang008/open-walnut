@@ -45,7 +45,7 @@ import { checkTiming } from '../permit/rules.js'
 import { experimentalEnabled, type ExperimentalFlags } from '../../experimental.js'
 import { log } from '../../../logging/index.js'
 import { relayUrlOf } from './witness-wire.js'
-import { isHostKey } from './machine-rows.js'
+import { isHostKey } from '../../hosts/machine-rows.js'
 
 /** A witness whose record is a directory on this computer (one-computer rehearsals and tests). */
 export interface LocalWitnessPlace { id: string; dir: string }

@@ -30,7 +30,7 @@ import { whereOf } from '../net/net-where.js'
 import { foundHostWaits } from './found-hosts.js'
 import { notOfferedStands, type OfferRow } from './found-host-offer.js'
 import { daemonTwins, type NetSwitch, type TwinRows } from './daemon-twins.js'
-import { ownHostRowsOf, type OwnRowConfig } from '../leader/switch/own-host-row.js'
+import { ownHostRowsOf, type OwnRowConfig } from './own-host-row.js'
 
 type HostRows = Record<string, { hostname?: unknown; discovered?: unknown; transport?: unknown; endpoint?: unknown; label?: unknown; enabled?: unknown } | undefined>
 
@@ -118,7 +118,7 @@ function foundJoinedTwins(hosts: HostRows, net: unknown): Array<{ alias: string;
  */
 export function pickableHosts<T extends { enabled?: unknown }>(hosts: Record<string, T | undefined>, net: unknown, config: OwnRowConfig): Array<[string, T]> {
   const twins = new Set(joinedTwins(hosts as HostRows, net).map((t) => t.alias))
-  // Not the leading machine's own row (leader/switch/own-host-row.ts): it is this machine, already offered as This Mac,
+  // Not the leading machine's own row (hosts/own-host-row.ts): it is this machine, already offered as This Mac,
   // and a part that goes through the list to reach each host (usage, loads, plugin jobs) would count this machine twice.
   //
   const own = ownHostRowsOf(config)

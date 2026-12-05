@@ -12,8 +12,8 @@
  * key as its host_key or its id. With the experiment switchable_leader off no row is, unless the caller asks
  * `withFlagOff` (a leader_switch section left in a config whose flag was turned off still names this machine).
  */
-import { experimentalEnabled, type ExperimentalFlags } from '../../experimental.js'
-import { permitHolderId } from '../../machine-id.js'
+import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
+import { permitHolderId } from '../machine-id.js'
 import { machineRowsOf, type MachineRow } from './machine-rows.js'
 
 /** What the rule reads of the switch's settings: the machines' ids and host_keys (a full LeaderSwitchSettings is one). */

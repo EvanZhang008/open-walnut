@@ -39,7 +39,7 @@ async function gather(req: Request): Promise<import('../../core/leader/switch/ho
   const [view, { readHomeSwitchConfig, readHomeConfigRaw }, { currentLeaderPermit }, { standbyRunner }, { readinessCheck }, { getConfig }, { isFollower }, { permitHolderId }, { ownHostRow, ownMachineLabelOf }] = await Promise.all([
     import('../../core/leader/switch/hosts-view.js'), import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/boot.js'),
     import('../../core/standby/runner.js'), import('../../core/leader/switch/readiness.js'), import('../../core/config-manager.js'),
-    import('../../core/server-role.js'), import('../../core/machine-id.js'), import('../../core/leader/switch/own-host-row.js'),
+    import('../../core/server-role.js'), import('../../core/machine-id.js'), import('../../core/hosts/own-host-row.js'),
   ])
   const now = Date.now()
   const cfg = readHomeSwitchConfig(WALNUT_HOME)
@@ -195,7 +195,7 @@ leaderHostsRouter.post('/check', async (req, res, next) => {
     if (!await isOnLeaderMachine(req)) { res.status(403).json({ error: 'A readiness check starts from a Walnut window or a session on this machine; this one reads only.', code: 'not_on_this_machine' }); return }
     const host = typeof req.body?.host === 'string' ? req.body.host : ''
     const [{ readHomeSwitchConfig }, { machineOfHost }, { startReadinessCheck }, { productionReadinessDeps }] = await Promise.all([
-      import('../../core/leader/switch/settings.js'), import('../../core/leader/switch/own-host-row.js'), import('../../core/leader/switch/readiness.js'),
+      import('../../core/leader/switch/settings.js'), import('../../core/hosts/own-host-row.js'), import('../../core/leader/switch/readiness.js'),
       import('../../core/leader/switch/readiness-deps.js'),
     ])
     const cfg = readHomeSwitchConfig(WALNUT_HOME)

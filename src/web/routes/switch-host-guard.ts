@@ -43,11 +43,11 @@ function ownRowRefusal(alias: string, row?: Rows[string]): HostCutRefusal {
 }
 
 /**
- * The key of this machine's own host row among `hosts` (core/leader/switch/own-host-row.ts, the one rule: its host_key's
+ * The key of this machine's own host row among `hosts` (core/hosts/own-host-row.ts, the one rule: its host_key's
  * row, else its id's), or null. Read from the config already in memory: no file read on a hosts write.
  */
 async function ownHostRowKey(section: unknown, hosts: Rows): Promise<string | null> {
-  const { ownHostRowsOf } = await import('../../core/leader/switch/own-host-row.js')
+  const { ownHostRowsOf } = await import('../../core/hosts/own-host-row.js')
   // guardsNow already found the experiment on.
   return ownHostRowsOf({ leader_switch: section, hosts }, { withFlagOff: true })[0] ?? null
 }

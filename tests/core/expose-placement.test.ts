@@ -305,7 +305,7 @@ describe('hostRunsServer', () => {
 })
 
 
-// The leading machine's own row (leader/switch/own-host-row.ts): after a switch it is this machine, so a tunnel placed on it
+// The leading machine's own row (hosts/own-host-row.ts): after a switch it is this machine, so a tunnel placed on it
 // stays here (no host server of this Walnut on the machine that leads it, nothing to wait for).
 describe('the leading machine\'s own row never carries the tunnel', () => {
   const lookup = (id: string) => (id === def.id ? def : null)

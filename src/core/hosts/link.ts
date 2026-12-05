@@ -26,7 +26,7 @@
  * triggers and replica there. The person's own Connect (host-connect-action.ts) asks the same
  * `dialRefusal` first.
  *
- * The leading machine's own row (leader/switch/own-host-row.ts) is the one row this machine never dials: after a leader
+ * The leading machine's own row (hosts/own-host-row.ts) is the one row this machine never dials: after a leader
  * switch the new leader's config keeps `hosts.<its own host_key>` for the switch back, and `link()` answers it with this
  * machine's own daemon (`__local__`), as for any work addressed to it (a project's default host, a session's host, a
  * trigger's): no ssh, no pooled link under the row's name, no refusal. `dialRefusal` stays the row's own wish (off, or
@@ -42,7 +42,7 @@ import type { Config } from '../types.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
 import { foundHostWaits, type FoundFlags } from './found-hosts.js'
 import { DoorOnlyHostError, doorHostname, reachedOnlyThroughDoor } from './host-transports.js'
-import { isOwnHostRow } from '../leader/switch/own-host-row.js'
+import { isOwnHostRow } from './own-host-row.js'
 
 // A row reached only through its door (`transport: door`, host-transports.ts): link() refuses it before
 // any dial, and its target (linkTarget) names its door and nothing to dial. dialRefusal lets it through:
@@ -125,7 +125,7 @@ const TARGET_TTL_MS = 5_000
 const targets = new Map<string, { target: SshTarget; refusal: HostRefusal | null; door: boolean; own: boolean; label: string; at: number }>()
 
 /**
- * The target `link(host)` dials, or `'own'` when the row is this machine itself (leader/switch/own-host-row.ts isOwnHostRow):
+ * The target `link(host)` dials, or `'own'` when the row is this machine itself (hosts/own-host-row.ts isOwnHostRow):
  * the leader's own row a switch left in its config is no remote host. Decided first: a row that is this machine is never
  * "waiting for a yes" or "off" for the daemon over ssh, there is none.
  */

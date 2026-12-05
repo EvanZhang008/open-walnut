@@ -55,13 +55,13 @@ export async function readLeaderConfig(): Promise<Record<string, unknown>> {
 let lastWarned = ''
 
 /**
- * The leader machine's name for the copy-only row `leader_name`: its own host row's (leader/switch/own-host-row.ts
+ * The leader machine's name for the copy-only row `leader_name`: its own host row's (hosts/own-host-row.ts
  * ownMachineLabelOf, the one source), null while none is. The switch's code is reached only with its experiment on
  * (tests/core/leader/switch/flag-off-imports.test.ts).
  */
 export async function leaderNameOf(config: Record<string, unknown>): Promise<string | null> {
   if (!experimentalEnabled(config.experimental as ExperimentalFlags | undefined, 'switchable_leader')) return null
-  const { ownMachineLabelOf } = await import('../../leader/switch/own-host-row.js')
+  const { ownMachineLabelOf } = await import('../../hosts/own-host-row.js')
   return ownMachineLabelOf(config)
 }
 

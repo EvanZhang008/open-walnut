@@ -79,7 +79,7 @@ const ALLOW: Record<string, AllowSpec> = {
   // Copy-only too: the leader's machine when it is not a Mac (replication/leader-words.ts), so a
   // replica and its console say "Walnut's leader" where they said "your Mac".
   leader_machine: { platform: true },
-  // Copy-only too: the leader machine's name after a leader switch (leader/switch/own-host-row.ts), a row of its own so
+  // Copy-only too: the leader machine's name after a leader switch (hosts/own-host-row.ts), a row of its own so
   // an older replica refuses only it, never leader_machine; absent while no switch left the leader a row of its own.
   leader_name: true,
   // Copy-only (derived from hosts.*.engines): each host's own engine provider, so a host's service
@@ -420,7 +420,7 @@ function hostEnginesOf(hosts: unknown, aliasesOf?: (hostKey: string) => readonly
  * (`hosts.<name>.runs_sessions: true`), none when no host is; `host_engines`, each host's own
  * engine settings (`hosts.<name>.engines`); `leader_capabilities`; `leader_machine`, the leader's
  * platform where it is not a Mac (so a Mac that leads, and an older replica, see no new row); `leader_name`, the
- * leader machine's name (`name`, kinds/config.ts leaderNameOf: leader/switch/own-host-row.ts ownMachineLabelOf), only
+ * leader machine's name (`name`, kinds/config.ts leaderNameOf: hosts/own-host-row.ts ownMachineLabelOf), only
  * while a row of the leader's config is its own machine.
  * Whatever config.yaml says under those keys is never copied: only the hosts map and this process
  * decide them.
