@@ -95,6 +95,7 @@ export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifie
 // A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
 export { answerShareable, personsReply } from './thread-answer-facts.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
+import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
@@ -837,7 +838,8 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.reportAsk && !(typeof next.reportAsk === 'object' && isStr(next.reportAsk.id) && next.reportAsk.id && isStr(next.reportAsk.at))) delete next.reportAsk;
   if (next.askThread !== undefined && !(next.askThread && typeof next.askThread === 'object' && isStr(next.askThread.id) && next.askThread.id && isStr(next.askThread.at))) delete next.askThread;
   if (next.options !== undefined) { const o = next.state === 'needs' && !next.closed ? storedOptions(next.options) : undefined; if (o) next.options = o; else delete next.options; }
-  return next;
+  // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts).
+  return withoutOpeningTagsIn(next);
 }
 
 function validAckPlaced(p: unknown): p is AckPlaced {

@@ -18,6 +18,7 @@ import path from 'node:path'
 import Database, { type Database as DatabaseType } from '../../lib/sqlite.js'
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js'
 import { WALNUT_HOME } from '../../constants.js'
+import { withoutOpeningTagsIn } from './thread-open-tags.js'
 import { CLOSED_KEEP_MS, holdsHisWords, liftLegacyWatch, ThreadError, withoutErrorAnswer, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js'
 import { expandAnswerRefs, storedMessages } from './thread-answer-refs.js'
 
@@ -219,6 +220,8 @@ export function loadNode(node: string, opts: { all?: boolean } = {}): NodeSnapsh
     // A reply stored once reads back under every message it answers (thread-answer-refs.ts).
     // An answer stored as an engine's error line reads as none (threads-model.ts withoutErrorAnswer).
     thread.messages = expandAnswerRefs(texts.map((t) => JSON.parse(t) as ThreadMessage)).map(withoutErrorAnswer)
+    // A raw opening tag stored before the readers took inline ones reads as none (thread-open-tags.ts).
+    withoutOpeningTagsIn(thread)
     rows.set(r.id, { thread, pos: r.pos, body: r.body, msgs: texts })
     threads.push(thread)
   }
