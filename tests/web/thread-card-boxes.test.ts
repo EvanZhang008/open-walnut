@@ -12,7 +12,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { boxesOfCard, cardBoxesOf, liveSlotOf } from '../../web/src/components/org/thread-card-boxes-model'
-import { answeredByLive } from '../../web/src/components/org/card-stream-model'
+import { answeredByLive, liveCardsOf } from '../../web/src/components/org/card-stream-model'
+import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -173,6 +174,21 @@ describe('the boxes of a card', () => {
 })
 
 describe('the live words meet the boxes (threads_card_boxes with threads_card_stream)', () => {
+  // 2026-12-05, real use: an interim message before the tool calls and the final reply each opened the thread.
+  it('a later message of the turn that opens the thread again: the box of his message shows the final reply, never the interim pair', () => {
+    const t: T = { state: 'working', messages: [msg('tm-0000000000l6', 4, 'Is the greenhouse warm enough?')] }
+    const { open } = boxes(t)
+    const his = answeredByLive(t as never)!.m as M
+    expect(liveSlotOf(open, open, his).box?.key).toBe('tm-0000000000l6')
+    const id = (t as { id?: string }).id ?? 'th-0a1b2c3d4e5f'
+    const interim = [cardOpenLine(id), 'Checking the thermometer now.', cardTagLine(id, 'working')].join('\n')
+    const live = (msgs: string[]) => [...liveCardsOf(msgs, false).values()].map((c) => c.words)
+    expect(live([interim])).toEqual(['Checking the thermometer now.'])
+    // The final message opens it again: the box keeps the interim words until the new ones come, then only those.
+    expect(live([interim, cardOpenLine(id)])).toEqual(['Checking the thermometer now.'])
+    expect(live([interim, [cardOpenLine(id), 'It holds 14 degrees at night.', cardTagLine(id)].join('\n')])).toEqual(['It holds 14 degrees at night.'])
+  })
+
   it('holding words: the words being written take the answer slot of that box', () => {
     const t: T = { state: 'working', messages: [msg('tm-0000000000l1', 10, 'Do we have a saw for the old trees?', { text: HOLD, minAgo: 9, interim: true })] }
     const { open } = boxes(t)
