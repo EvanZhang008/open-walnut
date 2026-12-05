@@ -1240,7 +1240,8 @@ describe('host server manager: a server that runs already reads as running befor
     const next = fakeHost()
     next.daemonState = 'running' // its report would read running
     const second = m.connected(next)
-    await new Promise((r) => setTimeout(r, 20))
+    // The fake host answers in microtasks: a look started by the connect would have asked by the next macrotask.
+    await new Promise((r) => setImmediate(r))
     // The configure owns the view: no look over the new link reads it running in the middle of it.
     expect(next.calls).not.toContain('send server.status')
     releaseConfigure()
@@ -1268,17 +1269,24 @@ describe('host server manager: a server that runs already reads as running befor
     let statusAsks = 0
     const send = host.send.bind(host)
     host.send = async (cmd, params, timeoutMs) => {
-      if (cmd === 'server.status' && statusAsks++ === 0) await statusGate // the early look's ask is slow
+      if (cmd === 'server.status' && statusAsks++ === 0) { // the early look's ask is slow
+        await statusGate
+        const r = await send(cmd, params, timeoutMs)
+        earlyAnswered = true
+        return r
+      }
       if (cmd === 'server.configure') { configuring = true; await configureGate }
       return send(cmd, params, timeoutMs)
     }
     let configuring = false
+    let earlyAnswered = false
     const run = m.connected(host)
     await vi.waitFor(() => expect(statusAsks).toBe(1))
     releaseSettings() // the older pass ends; the connect's pass runs its own look and goes on
     await vi.waitFor(() => expect(configuring).toBe(true))
     releaseStatus() // the early look answers now, its pass long gone
-    await new Promise((r) => setTimeout(r, 20))
+    await vi.waitFor(() => expect(earlyAnswered).toBe(true))
+    await new Promise((r) => setImmediate(r)) // and its last steps ran
     const retry = m.reconcile('devbox', { retry: true })
     phases.length = 0
     releaseConfigure()
