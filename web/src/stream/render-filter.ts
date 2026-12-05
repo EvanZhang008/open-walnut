@@ -138,23 +138,55 @@ export function computeRenderFilter(input: RenderFilterInput): RenderFilterResul
   // persisted copy can be partial: the ACP journal appends per chunk), so the
   // failure stays a brief double, never a vanish.
   if (liveTail >= 0 && tailHasPersistedTwin(blocks[liveTail], messages, fullEv)) absorbed.add(liveTail);
-  // An explicit retry notice keeps the failed response in its collapsed detail.
-  // Hide only its exact main-lane text/thinking twins; never delete or similarity-match.
-  const interruptedIds = new Set<string>();
+  // A retry notice is not an accumulating model tail: its persisted system twin is final.
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
-    if (block.type !== 'system' || block.variant !== 'error' || !block.replacesMsgId || !block.detail) continue;
-    interruptedIds.add(block.replacesMsgId);
-    // A notice is not an accumulating model tail: its persisted system twin is final.
-    if (block.uuid && fullEv.systemMsgIds.has(block.uuid)) absorbed.add(i);
+    if (isRetryNotice(block) && block.uuid && fullEv.systemMsgIds.has(block.uuid)) absorbed.add(i);
   }
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i];
-    if ((block.type === 'text' || block.type === 'thinking') && !block.parentToolUseId
-      && block.msgId && interruptedIds.has(block.msgId)) absorbed.add(i);
-  }
-  if (input.sentBackMsgIds?.size) for (const i of sentBackBlockIndices(blocks, input.sentBackMsgIds)) absorbed.add(i);
+  // What he never reads, whatever history holds (the failed response a retry replaced, a sent-back reply).
+  for (const i of neverReadBlocks(blocks, { sentBackMsgIds: input.sentBackMsgIds })) absorbed.add(i);
   return { hidden: absorbed, unmatched: unmatched.filter(row => !absorbed.has(row.index)) };
+}
+
+/** An explicit retry notice: it keeps the failed response it replaced in its collapsed detail. */
+function isRetryNotice(block: StreamingBlock): block is Extract<StreamingBlock, { type: 'system' }> & { replacesMsgId: string } {
+  return block.type === 'system' && block.variant === 'error' && !!block.replacesMsgId && !!block.detail;
+}
+
+/**
+ * The main-lane blocks of the stream he never reads, whatever history holds: THE rule the chat hides
+ * them by (computeRenderFilter, and its last step under a selection: withNeverRead) and a thread
+ * card's live words leave them out by (components/org/card-stream-model.ts). Guard:
+ * tests/web/never-read-blocks-guard.test.ts.
+ *   - the text and thinking of a response an explicit retry notice replaced (kept only in the
+ *     notice's fold; its exact message id, never a similarity match);
+ *   - the text of a reply the turn-end reply-language check sent back (`sentBackMsgIds`,
+ *     stream/sent-back.ts);
+ *   - a reply held while its words may not read in his language (`held`, stream/sent-back.ts
+ *     heldReplies).
+ * Pure.
+ */
+export function neverReadBlocks(blocks: readonly StreamingBlock[], opts: { sentBackMsgIds?: ReadonlySet<string>; held?: ReadonlyArray<{ index: number }> } = {}): Set<number> {
+  const out = new Set<number>();
+  const retried = new Set<string>();
+  for (const b of blocks) if (isRetryNotice(b)) retried.add(b.replacesMsgId);
+  if (retried.size) {
+    blocks.forEach((b, i) => {
+      if ((b.type === 'text' || b.type === 'thinking') && !b.parentToolUseId && b.msgId && retried.has(b.msgId)) out.add(i);
+    });
+  }
+  if (opts.sentBackMsgIds?.size) for (const i of sentBackBlockIndices(blocks, opts.sentBackMsgIds)) out.add(i);
+  for (const h of opts.held ?? []) out.add(h.index);
+  return out;
+}
+
+/** `hidden` with neverReadBlocks added; the same Set when none is new (a selection's frozen set stays). */
+export function withNeverRead(hidden: Set<number>, blocks: readonly StreamingBlock[], opts: Parameters<typeof neverReadBlocks>[1]): Set<number> {
+  const add = [...neverReadBlocks(blocks, opts)].filter((i) => !hidden.has(i));
+  if (add.length === 0) return hidden;
+  const out = new Set(hidden);
+  for (const i of add) out.add(i);
+  return out;
 }
 
 const squash = (t: string) => t.replace(/\s+/g, ' ').trim();

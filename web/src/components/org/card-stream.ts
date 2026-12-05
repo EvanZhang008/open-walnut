@@ -10,7 +10,7 @@
  *         |  seeded from the server's snapshot (a reload) shows without a new delta
  *         v
  *   getStreamState(sid): the live turn's main-lane text blocks, oldest first, without the ones
- *         |  the chat leaves out (a reply sent back, one held for its language: unshownBlocks)
+ *         |  he never reads (stream/render-filter.ts neverReadBlocks, the chat's own rule)
  *         v
  *   cardStreamParts (src/lib/card-stream.ts, the server's own pair rule)
  *         v
@@ -33,11 +33,12 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import { getStreamState, trackSession } from '@/cache/session-cache';
 import { wsClient } from '@/api/ws';
 import { sessionStatusStore } from '@/stores/session-status-store';
-import { sentBackMsgIdsOf } from '@/stream/sent-back';
+import { heldReplies, sentBackMsgIdsOf } from '@/stream/sent-back';
+import { neverReadBlocks } from '@/stream/render-filter';
 import { replyHoldScript } from '@/api/reply-language';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
 import type { OrgThread } from '@/api/org-threads';
-import { answerSig, cardsReadOf, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, unshownBlocks, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
+import { answerSig, cardsReadOf, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
 export type { LiveCard, LiveCards } from './card-stream-model';
 
@@ -158,8 +159,9 @@ export function useCardStream(sid: string | undefined): CardStream {
     const read = () => {
       timer = null;
       const st = getStreamState(sid);
-      // Words the chat leaves out (a reply sent back, one held for its language) are on no card either.
-      const unshown = st ? unshownBlocks(st, sentBackMsgIdsOf(sid), replyHoldScript()) : undefined;
+      // What he never reads in the chat (a reply sent back or held for its language, a retried
+      // response) is on no card either: the chat's own rule (render-filter.ts neverReadBlocks).
+      const unshown = st ? neverReadBlocks(st.blocks, { sentBackMsgIds: sentBackMsgIdsOf(sid), held: heldReplies(st.blocks, st.isStreaming, replyHoldScript()) }) : undefined;
       const r = watchStep(w, st, sessionStatusStore.getStatus(sid)?.process_status, Date.now(), unshown);
       w = r.w;
       if (r.newTurn) { store.turn++; if (drop) { clearTimeout(drop); drop = null; } }

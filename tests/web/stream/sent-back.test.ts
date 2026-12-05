@@ -5,8 +5,8 @@
  * included, as absorbed. Nothing else changes: other blocks, lanes and sessions stay as they are.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { computeRenderFilter, allBlocksAbsorbed } from '@/stream/render-filter';
-import { noteSentBack, sentBackMsgIdsOf, resetSentBack, withSentBackHidden, sentBackBlockIndices, withoutSentBackRows, heldReplies, withHeldTailHidden, withHeldTailId } from '@/stream/sent-back';
+import { computeRenderFilter, allBlocksAbsorbed, withNeverRead } from '@/stream/render-filter';
+import { noteSentBack, sentBackMsgIdsOf, resetSentBack, sentBackBlockIndices, withoutSentBackRows, heldReplies, withHeldTailId } from '@/stream/sent-back';
 import type { StreamingBlock } from '@/stream/stream-reducer';
 import { resetStepTranslationsForTest, stepLinesToAsk, withTranslatedSteps } from '@/stream/step-translate';
 import type { SessionHistoryMessage } from '@/types/session';
@@ -66,12 +66,12 @@ describe('the render filter hides a sent-back reply', () => {
     expect(allBlocksAbsorbed(turn, hidden, false)).toBe(true);
   });
 
-  it('withSentBackHidden adds them to a hidden set frozen under a selection', () => {
+  it('withNeverRead adds them to a hidden set frozen under a selection', () => {
     const frozen = new Set<number>([0]);
-    const out = withSentBackHidden(frozen, blocks, new Set(['msg_held']));
+    const out = withNeverRead(frozen, blocks, { sentBackMsgIds: new Set(['msg_held']) });
     expect([...out].sort()).toEqual([0, 2]);
-    expect(withSentBackHidden(out, blocks, new Set(['msg_held']))).toBe(out);
-    expect(withSentBackHidden(frozen, blocks, new Set())).toBe(frozen);
+    expect(withNeverRead(out, blocks, { sentBackMsgIds: new Set(['msg_held']) })).toBe(out);
+    expect(withNeverRead(frozen, blocks, { sentBackMsgIds: new Set() })).toBe(frozen);
     expect([...sentBackBlockIndices(blocks, new Set(['msg_1']))]).toEqual([0]);
   });
 });
@@ -164,8 +164,8 @@ describe('the streaming reply held for its language', () => {
 
   it('hides its block and its history row while held', () => {
     const held = heldReplies([text(EN, 'm14')], true, 'han');
-    expect(withHeldTailHidden(new Set(), held)).toEqual(new Set([0]));
-    expect(withHeldTailHidden(new Set([3]), [])).toEqual(new Set([3]));
+    expect(withNeverRead(new Set(), [text(EN, 'm14')], { held })).toEqual(new Set([0]));
+    expect(withNeverRead(new Set([3]), [text(EN, 'm14')], { held: [] })).toEqual(new Set([3]));
     const ids = withHeldTailId(new Set(['old']), held);
     expect([...ids].sort()).toEqual(['m14', 'old']);
     const rows = [user('How did it go?'), { role: 'assistant', text: EN, msgId: 'm14', timestamp: '' } as SessionHistoryMessage];

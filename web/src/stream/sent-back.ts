@@ -68,15 +68,6 @@ export function sentBackBlockIndices(blocks: readonly StreamingBlock[], msgIds: 
   return out;
 }
 
-/** `hidden` with every sent-back text block added; the same Set when none is missing. */
-export function withSentBackHidden(hidden: Set<number>, blocks: readonly StreamingBlock[], msgIds: ReadonlySet<string>): Set<number> {
-  const add = [...sentBackBlockIndices(blocks, msgIds)].filter((i) => !hidden.has(i));
-  if (add.length === 0) return hidden;
-  const out = new Set(hidden);
-  for (const i of add) out.add(i);
-  return out;
-}
-
 /** Test seam: forget every held reply. */
 export function resetSentBack(): void {
   bySession.clear();
@@ -185,13 +176,4 @@ export function withHeldTailId(ids: ReadonlySet<string>, held: ReadonlyArray<{ m
   const add = held.map((h) => h.msgId).filter((id): id is string => !!id && !ids.has(id));
   if (add.length === 0) return ids;
   return new Set([...ids, ...add]);
-}
-
-/** `hidden` with the held replies' blocks added; the same Set when none is new. */
-export function withHeldTailHidden(hidden: Set<number>, held: ReadonlyArray<{ index: number }>): Set<number> {
-  const add = held.filter((h) => !hidden.has(h.index));
-  if (add.length === 0) return hidden;
-  const out = new Set(hidden);
-  for (const h of add) out.add(h.index);
-  return out;
 }

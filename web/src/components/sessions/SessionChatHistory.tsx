@@ -59,8 +59,8 @@ import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
-import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirstCheckHold, turnQuestionShown, firstCheckHeldBelow } from '@/stream/render-filter';
-import { heldReplies, useSentBackMsgIds, withHeldTailHidden, withHeldTailId, withSentBackHidden, withoutSentBackRows } from '@/stream/sent-back';
+import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirstCheckHold, turnQuestionShown, firstCheckHeldBelow, withNeverRead } from '@/stream/render-filter';
+import { heldReplies, useSentBackMsgIds, withHeldTailId, withoutSentBackRows } from '@/stream/sent-back';
 import { useReplyHoldScript } from '@/api/reply-language';
 import { askStepTranslations, stepLinesToAsk, useStepTranslations, withTranslatedSteps } from '@/stream/step-translate';
 import { isPendingPermissionBlock, type StreamingUserLineBlock } from '@/stream/stream-reducer';
@@ -1197,9 +1197,10 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // the swap until the selection clears is safe by design: the failure mode of
   // a stale filter is a brief DOUBLE-render next to the twin, never a vanish.
   const frozenHiddenBlocks = useSelectionFrozenWith(containerRef, liveHiddenBlocks);
-  // A sent-back reply leaves even under a selection: the user never reads it.
+  // What he never reads (render-filter.ts neverReadBlocks: a sent-back or held reply, a retried
+  // response) leaves even under a selection.
   const hiddenBlocks = useMemo(
-    () => withHeldTailHidden(withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds), held),
+    () => withNeverRead(frozenHiddenBlocks, blocks, { sentBackMsgIds, held }),
     [frozenHiddenBlocks, blocks, sentBackMsgIds, held],
   );
   // Until this session's history has had a server answer, the rows shown (a

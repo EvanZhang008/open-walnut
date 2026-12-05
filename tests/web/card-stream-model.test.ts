@@ -8,7 +8,9 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { answerSig, answeredByLive, cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, unshownBlocks, watchStep } from '../../web/src/components/org/card-stream-model'
+import { answerSig, answeredByLive, cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep } from '../../web/src/components/org/card-stream-model'
+import { neverReadBlocks } from '../../web/src/stream/render-filter'
+import { heldReplies } from '../../web/src/stream/sent-back'
 import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
 import { CHECK_WAIT_MS, STOP_WRITE_WAIT_MS } from '../../src/core/org/reply-card-wait'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
@@ -194,13 +196,15 @@ describe('the switch', () => {
   })
 })
 
-describe('a card never shows words the chat leaves out (a reply sent back, one held for its language)', () => {
+describe('a card never shows words he never reads in the chat (a reply sent back or held for its language, a retried response)', () => {
   const block = (content: string, msgId: string): StreamingBlock => ({ type: 'text', content, msgId })
   const first = block([cardOpenLine(A), 'The bed is forty centimetres deep.'].join('\n'), 'm1')
   const rewrite = block([cardOpenLine(A), '\u82b1\u575b\u6df1\u56db\u5341\u5398\u7c73\u3002'].join('\n'), 'm2')
   const words = (blocks: StreamingBlock[], sentBack: ReadonlySet<string>, script: 'han' | null, isStreaming = true) => {
     const s = { blocks, completedLen: 0, isStreaming }
-    return [...watchStep(NEW_WATCH, s, 'running', 0, unshownBlocks(s, sentBack, script)).cards!.values()].map((c) => c.words)
+    // As the card reads them (card-stream.ts): the chat's own rule.
+    const unshown = neverReadBlocks(blocks, { sentBackMsgIds: sentBack, held: heldReplies(blocks, isStreaming, script) })
+    return [...watchStep(NEW_WATCH, s, 'running', 0, unshown).cards!.values()].map((c) => c.words)
   }
 
   it('a reply the turn-end check sent back leaves the card, and its rewrite streams there', () => {
@@ -208,6 +212,17 @@ describe('a card never shows words the chat leaves out (a reply sent back, one h
     expect(words([first], new Set(['m1']), null)).toEqual([])
     // Test data: the rewrite in his language ("The bed is forty centimetres deep.").
     expect(words([first, rewrite], new Set(['m1']), null)).toEqual(['\u82b1\u575b\u6df1\u56db\u5341\u5398\u7c73\u3002'])
+  })
+
+  it('a response a retry replaced: its failed half that opened A is off the card, and the retry\'s words and end line are A\'s', () => {
+    const failed = block([cardOpenLine(A), 'The bed is forty'].join('\n'), 'm1')
+    const notice: StreamingBlock = { type: 'system', variant: 'error', message: 'The response stopped; retrying.', detail: 'The bed is forty', replacesMsgId: 'm1' }
+    const retry = block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')
+    const s = { blocks: [failed, notice, retry], completedLen: 0, isStreaming: true }
+    const cards = watchStep(NEW_WATCH, s, 'running', 0, neverReadBlocks(s.blocks)).cards!
+    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false }])
+    // Read with the failed half, A reads as opened twice and its real words are lost.
+    expect([...watchStep(NEW_WATCH, s, 'running', 0).cards!.values()]).not.toEqual([...cards.values()])
   })
 
   it('a streaming reply not yet read in his language is held off the card as the chat holds it', () => {

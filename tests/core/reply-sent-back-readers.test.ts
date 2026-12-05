@@ -20,7 +20,7 @@ const READERS: Record<string, string> = {
   'src/web/server.ts': 'live chat (web, Mac app): deltas go into the stream buffer, which drops a sent-back reply (dropSentBackReply); a late delta of it is neither kept nor sent to a browser',
   'web/src/hooks/useSessionStream.ts': 'live chat: its blocks are drawn through computeRenderFilter with sentBackMsgIds (SessionChatHistory)',
   'web/src/cache/session-cache.ts': 'live chat of a column not open yet: the same blocks and filter; it feeds the sent-back store (noteSentBack)',
-  'web/src/components/org/card-stream.ts': 'a thread card\'s live words: reads the stream cache without the blocks the chat leaves out (card-stream-model.ts unshownBlocks: sentBackBlockIndices and heldReplies), and reads again on session:reply-sent-back',
+  'web/src/components/org/card-stream.ts': 'a thread card\'s live words: reads the stream cache without what he never reads (stream/render-filter.ts neverReadBlocks, the chat\'s own rule: a sent-back or held reply among them), and reads again on session:reply-sent-back',
   'src/web/routes/quick-main-follow.ts': 'quick box: holds the reply (LiveReplyHold) and drops it on session:reply-sent-back; the words before it in the turn stay',
   // No chat.
   'src/core/event-bus.ts': 'no reader: the event name',
@@ -134,7 +134,7 @@ describe('every reader of a live reply is placed for a sent-back reply (guard)',
     expect(read('web/src/stream/sent-back.ts')).toContain("stepTranslation(r.text!) ?? ''")
     expect(read('web/src/hooks/useVoiceConversation.ts')).toContain("useEvent('session:reply-sent-back', (data) => answer().onSentBack(data))")
     // The live chat draws no held tail either, nor its history row (stream/sent-back.ts heldTail).
-    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withHeldTailHidden(withSentBackHidden(frozenHiddenBlocks, blocks, sentBackMsgIds), held)')
+    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withNeverRead(frozenHiddenBlocks, blocks, { sentBackMsgIds, held })')
     expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toContain('withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript)')
     // An older page's window that ends on a sent-back reply reads through its note (history-window-sent-back.ts).
     expect(read('src/core/session-history.ts')).toContain('ahead.sentBackLookahead(next)')

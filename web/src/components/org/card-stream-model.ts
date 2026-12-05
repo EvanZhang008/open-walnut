@@ -6,8 +6,6 @@
 import { cardStreamParts } from '../../../../src/lib/card-stream';
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
-import { heldReplies, sentBackBlockIndices, withHeldTailHidden } from '@/stream/sent-back';
-import type { Script } from '../../../../src/lib/reply-language';
 import type { OrgThread } from '@/api/org-threads';
 
 /** One thread's words of the session's reply: `writing` while its end line has not come. */
@@ -31,7 +29,7 @@ export const LIFT_READ_MS = 10_000;
 
 /**
  * Main-lane text blocks from `from` on, each one message of the turn, oldest first, without the
- * blocks the chat does not draw (`unshown`, unshownBlocks). Pure.
+ * blocks he never reads (`unshown`: stream/render-filter.ts neverReadBlocks, the chat's own rule). Pure.
  */
 export function turnTexts(state: Pick<StreamState, 'blocks'>, from: number, unshown: ReadonlySet<number> = NO_BLOCKS): string[] {
   const out: string[] = [];
@@ -43,16 +41,6 @@ export function turnTexts(state: Pick<StreamState, 'blocks'>, from: number, unsh
 }
 
 const NO_BLOCKS: ReadonlySet<number> = new Set();
-
-/**
- * The blocks of the stream the chat leaves out, so a card never shows words the chat does not: a
- * reply the turn-end language check sent back (`sentBack`, its message ids), and one held while its
- * words may not read in his language (`script`). The chat's own two reads (stream/sent-back.ts,
- * SessionChatHistory.tsx). Pure.
- */
-export function unshownBlocks(s: Pick<StreamState, 'blocks'> & { isStreaming: boolean }, sentBack: ReadonlySet<string>, script: Script | null): ReadonlySet<number> {
-  return withHeldTailHidden(sentBackBlockIndices(s.blocks, sentBack), heldReplies(s.blocks, s.isStreaming, script));
-}
 
 /** What the live store follows of a session's turn (card-stream.ts useCardStream). */
 export interface TurnWatch {
@@ -73,7 +61,7 @@ export const NEW_WATCH: TurnWatch = { from: 0, endedAt: null, seen: false, ran: 
  * unchanged), whether a new turn began, and whether it just ended (then the words wait END_WAIT_MS
  * for the stored card at most). A turn ends at its result or error (the cache stops streaming), and
  * also when the status leaves running with the stream still open, so no "Writing" is ever left on
- * a card. `unshown`: the blocks the chat leaves out (unshownBlocks). Pure.
+ * a card. `unshown`: the blocks he never reads (render-filter.ts neverReadBlocks). Pure.
  */
 export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'completedLen'> & { isStreaming: boolean }) | undefined, status: string | undefined, now: number, unshown: ReadonlySet<number> = NO_BLOCKS): { w: TurnWatch; cards: LiveCards | null; newTurn: boolean; ended: boolean } {
   let { ran, halted } = w;
