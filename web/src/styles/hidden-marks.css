@@ -1,0 +1,28 @@
+/* What Walnut hides in a session chat, drawn where it was written (experiment chat_hidden_parts,
+   components/sessions/hidden-card-lines.tsx HiddenMarks). One colour that means "hidden by Walnut"
+   and nothing else in a chat (--hidden-mark, globals.css): a tinted line per hidden line, as wide
+   as its words, 4 px from the next and 8 px from the reply's own words. */
+.chat-hidden-marks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 8px 0;
+}
+.session-msg-content > .chat-hidden-marks:first-child { margin-top: 0; }
+.chat-hidden-mark {
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--hidden-mark-subtle);
+  color: var(--hidden-mark);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A tag's name stays whole: a break at its hyphen made the raw tag hard to read. */
+.chat-hidden-mark-name { white-space: nowrap; }
+/* A thread id in a mark is a link in the mark's own colour. */
+.chat-hidden-mark .msg-reply-thread-link[data-bare] { color: inherit; font: inherit; }

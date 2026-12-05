@@ -98,6 +98,40 @@ function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: n
 /** A hint as a row carries it (hints/hint-format.ts CarriedHint). */
 interface HintLike { kind: string; text: string }
 
+/**
+ * A hidden run as the items drawn where they were written (experiment chat_hidden_parts,
+ * hidden-card-lines.tsx HiddenMarks): each card tag whole (one over several lines is one item, by
+ * the shared parser's cardSpans), every other line an item of its own; a blank line is none. Pure.
+ */
+export function hiddenItems(text: string): string[] {
+  const lines = text.split('\n');
+  const ends = new Map(cardSpans(lines).filter((s) => s.closed).map((s) => [s.start, s.end] as const));
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const end = ends.get(i);
+    const item = end === undefined ? lines[i] : lines.slice(i, end + 1).join('\n');
+    if (end !== undefined) i = end;
+    if (item.trim()) out.push(item);
+  }
+  return out;
+}
+
+/** A tag name of Walnut's in raw text (`<walnut-turn`, `</walnut-message`): it never breaks at its hyphen. */
+const TAG_NAME = /<\/?walnut-[a-z0-9-]+/gu;
+
+/** Raw text cut at Walnut's tag names, so a drawer can keep each name on one line. Pure. */
+export function tagNameRuns(text: string): { text: string; name: boolean }[] {
+  const out: { text: string; name: boolean }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(TAG_NAME)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index), name: false });
+    out.push({ text: m[0], name: true });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), name: false });
+  return out;
+}
+
 export type FiledHow = 'new' | 'under';
 
 /** The words before the thread on his message: what Walnut did with it. */

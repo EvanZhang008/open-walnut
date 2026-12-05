@@ -61,8 +61,9 @@ import { isIdleCompactLine } from '../../../../src/core/sessions/prompt-cache';
 import { QUESTION_BANNER_RE, stripQuestionTag } from '@/utils/question-tag';
 import { useShowWalnutAdditions } from '@/hooks/useShowWalnutAdditions';
 import { showHintTagsAsTyped } from '@/utils/hint-display';
-import { hiddenLinesOf, stripTurnMarker } from '@/utils/turn-end-marker';
-import { FiledThreadLine, HiddenCardLines } from './hidden-card-lines';
+import { hiddenLinesOf, replyPartsOf, stripTurnMarker } from '@/utils/turn-end-marker';
+import { FiledThreadLine, HiddenCardLines, HiddenMarks } from './hidden-card-lines';
+import { useWrittenReply } from './written-replies';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { MessageAboutContext, rowAbout } from './message-about';
 import { AboutLine, ReplyThreadContext, ReplyThreadLine, useReplyThreadLineOn } from './reply-thread-line';
@@ -1384,11 +1385,18 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // What Walnut hid from the reply, folded under it for a developer (ui.show_hidden_lines): the
   // lines the server's parse took out (message.hidden), then those this view takes out of the text.
   const showHidden = useShowHiddenLines();
+  // With hidden parts drawn in place (experiment chat_hidden_parts) the same lines stand where
+  // they were written, so the fold is not drawn (replyParts, below).
+  const inPlace = useWrittenReply(message.msgId);
+  const hiddenInPlace = inPlace.on && !noHiddenLines && role === 'assistant';
+  // The reply as written: a reply still arriving carries it on its row, a saved one has it from
+  // the chat's raw read (written-replies.tsx). Held with the words while he selects in the row.
+  const written = useSelectionFrozenWith(contentRef, message.rawText ?? inPlace.written);
   const hiddenText = useMemo(() => {
-    if (!showHidden || noHiddenLines || role !== 'assistant') return '';
+    if (!showHidden || noHiddenLines || hiddenInPlace || role !== 'assistant') return '';
     const here = hiddenLinesOf(rawText ?? '', text ?? '');
     return [message.hidden ?? '', here].filter((t) => t.trim()).join('\n');
-  }, [showHidden, noHiddenLines, role, rawText, text, message.hidden]);
+  }, [showHidden, noHiddenLines, hiddenInPlace, role, rawText, text, message.hidden]);
   // In Main's or a lead's chat, the tasks a reply is about show under it (message-about.tsx).
   const showAbout = useContext(MessageAboutContext);
   const aboutIds = useMemo(() => (showAbout && role === 'assistant' ? rowAbout(message.about, rawText) : []), [showAbout, role, message.about, rawText]);
@@ -1456,6 +1464,24 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     const body = framing ? framing.words : bannerSplit ? bannerSplit.body : ownText;
     return isUser && body ? shortenFileAboutLine(body, sessionCwd) : body;
   }, [framing, bannerSplit, ownText, isUser, sessionCwd]);
+  // Hidden parts in place (experiment chat_hidden_parts): the reply cut where Walnut hides
+  // something, each run where it was written. Null with the experiment off (the reply is drawn
+  // whole, as ever). Blank shown runs are not drawn; the first shown run keeps the reply's scope.
+  const replyParts = useMemo(() => {
+    if (!hiddenInPlace || !bodyText) return null;
+    let words = 0;
+    return replyPartsOf(written ?? rawText ?? bodyText, bodyText).filter((p) => p.hidden || p.text.trim()).map((p, i) => (p.hidden
+      ? { ...p, key: `h${i}`, scope: undefined }
+      : { ...p, key: `w${words}`, scope: words++ === 0 ? message.msgId : `${message.msgId ?? ''}:w${words - 1}` }));
+  }, [hiddenInPlace, bodyText, written, rawText, message.msgId]);
+  // The lines the server's parse took out that the written reply at hand does not hold (no raw
+  // read covers this row, or a later message's card lines joined it since): after the words.
+  const hiddenAfter = useMemo(() => {
+    // Not before the chat's raw read answered: a line shown here first would jump into place after.
+    if (!hiddenInPlace || !message.hidden || !inPlace.ready) return '';
+    const has = written ?? '';
+    return message.hidden.split('\n').filter((l) => l.trim() && !has.includes(l.trim())).join('\n');
+  }, [hiddenInPlace, message.hidden, written, inPlace.ready]);
   // The attachments a person sent ride in front of their words as headers
   // naming the saved paths (`[Images attached …]`, `[Files attached …]`): drawn
   // as pictures and file cards above the words instead of as path lists.
@@ -1644,9 +1670,17 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
             )}
             {shownUserText && <StableMarkdownBody text={showHintTagsAsTyped(shownUserText)} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} />}
           </>
+        ) : replyParts ? (
+          // Hidden parts in place: the words between them are drawn as the reply's words always
+          // are, the first under the reply's own scope, so nothing of it is built again when a
+          // hidden line arrives after it.
+          replyParts.map((part) => (part.hidden
+            ? <HiddenMarks key={part.key} text={part.text} />
+            : <RichMarkdown key={part.key} text={part.text} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={part.scope} />))
         ) : (
           <RichMarkdown text={bodyText} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={message.msgId} />
         ))}
+        {hiddenAfter && <HiddenMarks text={hiddenAfter} />}
         {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} />}
         {bodyText && (lineThread && !isUser
           ? <ReplyThreadLine thread={lineThread} side="answer" {...(lineTasks?.length ? { tasks: lineTasks } : {})} />

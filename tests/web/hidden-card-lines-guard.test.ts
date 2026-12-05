@@ -52,6 +52,18 @@ describe('a reply\'s hidden text keeps its card lines raw, with their thread ids
     expect(msg).toMatch(/<FiledThreadLine hints=\{message\.hints\} sentAt=\{message\.timestamp\} \/>/)
   })
 
+  it('hidden parts drawn in place (experiment chat_hidden_parts) come from the same file, ids linked the same way', () => {
+    const drawers = files.filter((f) => /className=["{`][^>]*\bchat-hidden-mark\b/.test(f.text)).map((f) => f.file)
+    expect(drawers).toEqual([ROWS])
+    const readers = files.filter((f) => /\breplyPartsOf\(/.test(f.text) && !f.file.startsWith('web/src/utils/'))
+    expect(readers.length).toBeGreaterThan(0)
+    for (const r of readers) expect(r.text, `${r.file} renders HiddenMarks`).toMatch(/<HiddenMarks\b/)
+    const lines = files.find((f) => f.file === ROWS)!.text
+    const marks = lines.slice(lines.indexOf('export function HiddenMarks('), lines.indexOf('export function FiledThreadLine'))
+    expect(marks).toMatch(/<HiddenPieces text=\{item\} unbroken \/>/)
+    expect(marks).not.toMatch(/>\{item\}</)
+  })
+
   it('the ids use the shared parser and the thread line\'s own way of opening a thread', () => {
     const model = files.find((f) => f.file === 'web/src/components/sessions/hidden-card-lines-model.ts')!.text
     expect(model).toMatch(/from '@open-walnut\/card-tag'/)

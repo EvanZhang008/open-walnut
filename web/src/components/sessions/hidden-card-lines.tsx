@@ -11,16 +11,44 @@ import { useContext, useMemo } from 'react';
 import { ThreadIdMark } from '@/components/org/ThreadIdMark';
 import { ReplyThreadContext, ReplyThreadsContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
-import { FILED_WORDS, filedRow, hiddenPieces, threadNow } from './hidden-card-lines-model';
+import { FILED_WORDS, filedRow, hiddenItems, hiddenPieces, tagNameRuns, threadNow } from './hidden-card-lines-model';
+import '@/styles/hidden-marks.css';
 
 export function HiddenCardLines({ text }: { text: string }) {
+  return (
+    <div className="chat-hidden-lines" data-testid="hidden-lines-text" data-find-skip="">
+      <HiddenPieces text={text} />
+    </div>
+  );
+}
+
+/** Hidden text as the session wrote it; only a card line's thread id is a link. `unbroken`: a tag's name stays on one line. */
+function HiddenPieces({ text, unbroken }: { text: string; unbroken?: boolean }) {
   const threads = useContext(ReplyThreadsContext);
   const pieces = useMemo(() => hiddenPieces(text), [text]);
   return (
-    <div className="chat-hidden-lines" data-testid="hidden-lines-text" data-find-skip="">
+    <>
       {pieces.map((p, i) => (p.kind === 'text'
-        ? p.text
+        ? (unbroken ? tagNameRuns(p.text).map((r, j) => (r.name ? <span key={`${i}-${j}`} className="chat-hidden-mark-name">{r.text}</span> : r.text)) : p.text)
         : <ThreadOpenLink key={i} bare thread={threadNow(p.id, threads).thread} title={p.id} attr={p.attr} testId="hidden-card-id" />))}
+    </>
+  );
+}
+
+/**
+ * The lines Walnut hid from a reply, drawn where they were written (experiment chat_hidden_parts;
+ * 2026-12-05, the user, translated: the hidden things show in the right place, in a special colour,
+ * so he can test): one tinted line per item (hiddenItems), in the hidden-mark colour, each as wide
+ * as its words. The text is the session's own, a card line's thread id a link, as in the fold.
+ */
+export function HiddenMarks({ text }: { text: string }) {
+  const items = useMemo(() => hiddenItems(text), [text]);
+  if (!items.length) return null;
+  return (
+    <div className="chat-hidden-marks" data-testid="hidden-marks" data-find-skip="">
+      {items.map((item, i) => (
+        <div key={i} className="chat-hidden-mark" data-testid="hidden-mark"><HiddenPieces text={item} unbroken /></div>
+      ))}
     </div>
   );
 }

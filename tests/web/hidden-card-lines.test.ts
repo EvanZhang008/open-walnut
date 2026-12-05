@@ -11,7 +11,7 @@
  * The browser flow is tests/e2e/browser/hidden-card-lines.spec.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { FILED_WORDS, FOR_NOW_MAX_MS, filedRow, hiddenPieces, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { FILED_WORDS, FOR_NOW_MAX_MS, filedRow, hiddenItems, hiddenPieces, tagNameRuns, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const A = 'th-a1b2c3d4e5f6'
 const B = 'th-0f9e8d7c6b5a'
@@ -25,6 +25,24 @@ const LIVE: LiveThread[] = [
 
 const joined = (pieces: readonly HiddenPiece[]) => pieces.map((p) => (p.kind === 'text' ? p.text : p.id)).join('')
 const ids = (pieces: readonly HiddenPiece[]) => pieces.filter((p) => p.kind === 'id').map((p) => (p as { id: string; attr: string }))
+
+describe('a hidden run as the items drawn in place (experiment chat_hidden_parts)', () => {
+  it('each line is an item; a blank line is none', () => {
+    expect(hiddenItems(`${line(`thread="${A}" state="answered"`)}\n\nFOR_USER_STATE: working\n`)).toEqual([line(`thread="${A}" state="answered"`), 'FOR_USER_STATE: working'])
+    expect(hiddenItems('')).toEqual([])
+  })
+  it('a card tag over several lines is one item, whole', () => {
+    const tag = `<walnut-card thread="${A}" state="answered"\n  summary="two\nlines"/>`
+    expect(hiddenItems(`${tag}\n<walnut-turn status="agent-ack"/>`)).toEqual([tag, '<walnut-turn status="agent-ack"/>'])
+  })
+  it('a tag\'s name is a run of its own, so it never breaks at its hyphen; the runs joined are the text', () => {
+    const text = '<walnut-message kind="peer-note">hi there</walnut-message> and a-b'
+    const runs = tagNameRuns(text)
+    expect(runs.filter((r) => r.name).map((r) => r.text)).toEqual(['<walnut-message', '</walnut-message'])
+    expect(runs.map((r) => r.text).join('')).toBe(text)
+    expect(tagNameRuns('no tag here')).toEqual([{ text: 'no tag here', name: false }])
+  })
+})
 
 describe('which ids of the hidden text are links', () => {
   it('the ids of a card line the parser reads are links; every character of the text stays, in order', () => {

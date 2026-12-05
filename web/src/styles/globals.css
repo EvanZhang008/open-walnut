@@ -99,6 +99,10 @@
   --session-ref: #5856D6;
   --session-ref-subtle: rgba(88, 86, 214, 0.08);
   --session-ref-subtle-hover: rgba(88, 86, 214, 0.16);
+  /* What Walnut hides in a chat, shown in place (experiment chat_hidden_parts, hidden-marks.css):
+     one colour with that one meaning. 6.2:1 on --bg, 5.6:1 on its own tint. */
+  --hidden-mark: #A62B91;
+  --hidden-mark-subtle: rgba(214, 58, 184, 0.08);
 
   /* Focus-tier colors (crosshair / satellite / hourglass icons) */
   --tier-focus: var(--accent);
@@ -187,6 +191,8 @@
   --session-ref: #5E5CE6;
   --session-ref-subtle: rgba(94, 92, 230, 0.12);
   --session-ref-subtle-hover: rgba(94, 92, 230, 0.24);
+  --hidden-mark: #F08CDC;
+  --hidden-mark-subtle: rgba(240, 110, 215, 0.14);
   --tier-satellite: #5E5CE6;
   --tier-backlog: #40C8E0;
   --tier-wait: #FFB340;
@@ -229,6 +235,8 @@
     --session-ref: #5E5CE6;
     --session-ref-subtle: rgba(94, 92, 230, 0.12);
     --session-ref-subtle-hover: rgba(94, 92, 230, 0.24);
+    --hidden-mark: #F08CDC;
+    --hidden-mark-subtle: rgba(240, 110, 215, 0.14);
     --tier-satellite: #5E5CE6;
     --tier-backlog: #40C8E0;
     --tier-wait: #FFB340;

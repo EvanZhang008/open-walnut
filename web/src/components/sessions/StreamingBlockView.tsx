@@ -99,7 +99,9 @@ export function useStreamReplyRows(): (block: Extract<StreamingBlock, { type: 't
         seenAt.current.set(msgId, seen);
         if (seenAt.current.size > 200) seenAt.current.delete(seenAt.current.keys().next().value!);
       }
-      row = { role: 'assistant', text: streamReplyText(block.content), msgId, timestamp: seen };
+      const text = streamReplyText(block.content);
+      // What the view takes out stays beside the words, for a chat that draws it in place (written-replies.tsx).
+      row = { role: 'assistant', text, msgId, timestamp: seen, ...(text === block.content ? {} : { rawText: block.content }) };
       rows.current.set(block, row);
     }
     return row;

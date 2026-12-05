@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { hiddenLinesOf, splitInternalLines } from '../../src/lib/internal-lines.js'
+import { hiddenLinesOf, replyPartsOf, splitInternalLines } from '../../src/lib/internal-lines.js'
 import { stripTurnMarker, NO_ACTION_TAG } from '../../src/lib/turn-end-marker.js'
 import { getHeadHiddenLines, joinParsedRows, parseSessionMessages, type SessionHistoryMessage } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
@@ -53,6 +53,58 @@ describe('hiddenLinesOf', () => {
   it('reads the turn-end marker the web view takes out', () => {
     const raw = `Nothing to do.\n${NO_ACTION_TAG}`
     expect(hiddenLinesOf(raw, stripTurnMarker(raw))).toBe(NO_ACTION_TAG)
+  })
+})
+
+describe('replyPartsOf: a reply cut where Walnut hides something, each run in its place', () => {
+  const OPEN = '<walnut-card open="th-5eb5fa81b1fd"/>'
+  const END = '<walnut-card thread="th-5eb5fa81b1fd" state="answered"/>'
+  const shownAgain = (raw: string, shown: string) => replyPartsOf(raw, shown).filter((p) => !p.hidden).map((p) => p.text).join('\n')
+
+  it('a reply with nothing hidden is one shown run; an empty one is none', () => {
+    expect(replyPartsOf('a\nb', 'a\nb')).toEqual([{ hidden: false, text: 'a\nb' }])
+    expect(replyPartsOf('', '')).toEqual([])
+  })
+  it('an opening line, the words, then the lines after them, in the order written', () => {
+    const raw = [OPEN, 'The fix is live.', '', '- one', '- two', END, NO_ACTION_TAG].join('\n')
+    const shown = ['The fix is live.', '', '- one', '- two'].join('\n')
+    expect(replyPartsOf(raw, shown)).toEqual([
+      { hidden: true, text: OPEN },
+      { hidden: false, text: shown },
+      { hidden: true, text: `${END}\n${NO_ACTION_TAG}` },
+    ])
+  })
+  it('two threads in one reply: each line stays between the words it was written between', () => {
+    const raw = [OPEN, 'First part.', END, '', '<walnut-card open="th-9c41d07ab2e3"/>', 'Second part.', '<walnut-card thread="th-9c41d07ab2e3" state="working"/>'].join('\n')
+    const shown = ['First part.', '', 'Second part.'].join('\n')
+    const parts = replyPartsOf(raw, shown)
+    // The blank line between the two parts is a shown run of its own: it is what `shown` keeps there.
+    expect(parts.map((p) => p.hidden)).toEqual([true, false, true, false, true, false, true])
+    expect(parts.map((p) => p.text)).toEqual([OPEN, 'First part.', END, '', '<walnut-card open="th-9c41d07ab2e3"/>', 'Second part.', '<walnut-card thread="th-9c41d07ab2e3" state="working"/>'])
+    expect(shownAgain(raw, shown)).toBe(shown)
+  })
+  it('a start cut off a line is a hidden run right before that line', () => {
+    expect(replyPartsOf('[Q4] The answer.\nMore.', 'The answer.\nMore.')).toEqual([
+      { hidden: true, text: '[Q4]' },
+      { hidden: false, text: 'The answer.\nMore.' },
+    ])
+  })
+  it('blank lines the hiding dropped are no run, and the words around them stay one run', () => {
+    const raw = ['One.', '', '', 'Two.'].join('\n')
+    const shown = ['One.', '', 'Two.'].join('\n')
+    expect(replyPartsOf(raw, shown)).toEqual([{ hidden: false, text: shown }])
+  })
+  it('the shown runs joined are the shown text again, whatever was hidden (the server\'s strip and the view\'s)', () => {
+    for (const raw of [REPORT, [OPEN, REPORT, END].join('\n'), `Done.\n${NO_ACTION_TAG}`, `[v16908844] Tagged line.\nPlain.\n${END}`]) {
+      const shown = stripTurnMarker(raw)
+      expect(shownAgain(raw, shown)).toBe(shown)
+      // The same hidden lines the fold shows, in the same order (a blank line between two runs aside).
+      const lines = (t: string) => t.split('\n').filter((l) => l.trim())
+      expect(replyPartsOf(raw, shown).filter((p) => p.hidden).flatMap((p) => lines(p.text))).toEqual(lines(hiddenLinesOf(raw, shown)))
+    }
+  })
+  it('everything hidden, when nothing is shown', () => {
+    expect(replyPartsOf(`${OPEN}\n${END}`, '')).toEqual([{ hidden: true, text: `${OPEN}\n${END}` }])
   })
 })
 

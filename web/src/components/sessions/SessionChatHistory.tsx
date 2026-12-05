@@ -103,6 +103,7 @@ import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
 import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds } from './row-disclosure';
+import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
 import { shapeTurns, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, readTurnMarker, stripTurnMarker } from '@/utils/turn-end-marker';
@@ -923,6 +924,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // A reader shows the publisher's history; until the publisher's first commit it
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;
+  // Hidden parts in place (experiment chat_hidden_parts): each shown reply as it was written.
+  const writtenReplies = useWrittenReplies(sessionId, history.messages.length);
   const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, loadingFrom, forkBoundaryIndex: loadedForkBoundary, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
   // Rows still in Claude Code's queue have no place yet (stream/chat-order.ts):
   // the bubbles show them, after the live output, until the CLI takes them.
@@ -6768,6 +6771,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
 
   return (
     <RowDisclosureScope.Provider value={sessionId}>
+    <WrittenRepliesProvider value={writtenReplies}>
     <ReaderOpenedFolds.Provider value={readerOpened}>
     <WaitingToolsContext.Provider value={waitingTools}>
     <ToolDecisionsContext.Provider value={toolDecisions}>
@@ -7181,6 +7185,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     </ToolDecisionsContext.Provider>
     </WaitingToolsContext.Provider>
     </ReaderOpenedFolds.Provider>
+    </WrittenRepliesProvider>
     </RowDisclosureScope.Provider>
   );
 });

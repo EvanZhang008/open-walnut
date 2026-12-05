@@ -369,7 +369,8 @@ export interface SessionHistoryMessage {
   /** User rows: the message hints Walnut sent with it (src/core/hints/hint-format.ts). */
   hints?: import('@open-walnut/hint-format').CarriedHint[];
   /** User rows whose display differs from what the model received: the text as
-   *  received, every hint included (the raw view). */
+   *  received, every hint included (the raw view). Assistant rows: the reply as written, on the
+   *  raw read (src/web/routes/raw-text-json.ts) and on a reply still streaming in (useStreamReplyRows). */
   rawText?: string;
   /** Assistant rows: the tasks this message is about (src/core/org/message-about.ts), drawn under it
    *  in an Org node's chat. */
