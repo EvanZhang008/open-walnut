@@ -11,7 +11,7 @@ import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { waitedMs } from './leave-motion-settle';
-import { LEFT_FLOW_EVENT, dropParent, followersOf, gapOf, holdBox, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
+import { LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -99,7 +99,7 @@ export function place(g: Ghost, z: number, surface: boolean): void {
   let at = out.parentElement!;
   const op = surface ? out.offsetParent : null;
   if (op instanceof HTMLElement && op !== document.body) at = op;
-  else if (g.lifted !== at) lift(g, at);
+  else { liftParent(at); g.lifted = at; }
   const pr = at.getBoundingClientRect();
   Object.assign(out.style, {
     position: 'absolute', top: `${r.top - pr.top - at.clientTop + at.scrollTop}px`, left: `${r.left - pr.left - at.clientLeft + at.scrollLeft}px`,
@@ -110,16 +110,6 @@ export function place(g: Ghost, z: number, surface: boolean): void {
   // under its top) read the rows as they will stand.
   else out.parentElement!.appendChild(out);
   leftFlow(g);
-}
-
-/**
- * The list the copy is placed out of the flow in gets its own layer (liftParent): done in the still
- * hold (begin), so the repaint of the whole list that it costs never falls in the glide's first frame.
- */
-export function lift(g: Ghost, at: HTMLElement): void {
-  if (g.lifted) dropParent(g.lifted);
-  liftParent(at);
-  g.lifted = at;
 }
 
 /** The page learns the copy no longer holds its room (a surface's own keeper of it lets the room go: SessionActionStrip). */

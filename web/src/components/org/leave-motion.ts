@@ -51,7 +51,7 @@ import {
   CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf, hideAround,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
-import { closeUp, fade, leftFlow, lift, place, reportClose, stopCount, type Ghost } from './leave-motion-run';
+import { closeUp, fade, leftFlow, place, reportClose, stopCount, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -309,7 +309,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (g.swap) { (g.wrap ?? g.el).setAttribute(COVERS_ATTR, ''); place(g, 1, surface); showAgain(g.hid); }
     fade(g, g.plan);
     guardFade(g);
-    if (!surface && !g.swap && (g.wrap ?? g.el).parentElement) lift(g, (g.wrap ?? g.el).parentElement!);
     if (g.swap) { g.state = 'out'; settle(g); return; }
     if (held) { hold(g); return; }
     g.state = 'fade';

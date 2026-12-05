@@ -41,7 +41,8 @@ export function threadsOf(ids: { task: string; sid: string }) {
 }
 
 /** `paint`: the fill's colour as the browser wrote it; `color`: its sRGB channels, read from it when the frames come back (stopFrames). */
-export interface Ghost { id: string | null; top: number; bottom: number; opacity: number; fill: number | null; paint?: string | null; color: number[] | null; under?: boolean | null }
+/** A copy as a frame drew it; `clock`: where its own fade stood (ms from the close), the plan's clock. */
+export interface Ghost { id: string | null; top: number; bottom: number; opacity: number; fill: number | null; paint?: string | null; color: number[] | null; under?: boolean | null; clock?: number | null }
 export interface Frame {
   at: number
   /** Where each tracked thing is drawn (its top), null when it is not drawn. */
@@ -128,6 +129,7 @@ export async function watchFrames(page: Page, tracks: Record<string, string>, op
           id: el.dataset.leavingId ?? el.querySelector('[data-leaving-id]')?.getAttribute('data-leaving-id') ?? null,
           top: r.top, bottom: r.bottom, opacity: Number(getComputedStyle(el).opacity),
           fill: fill ? Number(getComputedStyle(fill).opacity) : null, paint, color: null, under,
+          clock: (() => { const a = el.getAnimations().find((x) => x.effect instanceof KeyframeEffect && x.effect.getKeyframes().length > 0); return a && a.currentTime !== null ? Number(a.currentTime) : null })(),
         }
       })
       let active: unknown
@@ -232,7 +234,9 @@ export const movingWindows = (r: Rec, end: number): Array<[Timed, number, number
 
 /**
  * The grey box holds: from its first grey frame on, the copy's frames up to `until` (about 2.5 s after
- * the close) keep that frame's place and size and stay whole and grey. Returns what was read.
+ * the close) keep that frame's place and size and stay whole and grey. Returns what was read. The
+ * hold is read on the copy's own clock where a frame has it: Linux WebKit on a busy host may draw its
+ * first grey frame 600 ms late, and a window timed from that frame ran into the fade.
  */
 export function expectHeld(r: Rec, until = 2_500): { frames: number; movedPx: number; resizedPx: number; minOpacity: number; minFill: number } {
   const first = r.frames.find((f) => since(r, f) >= GREY_MS && f.ghosts.some((g) => (g.fill ?? 0) >= 0.95))
@@ -240,9 +244,11 @@ export function expectHeld(r: Rec, until = 2_500): { frames: number; movedPx: nu
   const g0 = first!.ghosts.find((g) => (g.fill ?? 0) >= 0.95)!
   // Timed from the close: his press, or a close the page learnt of later (a read), at its first grey frame.
   const from = Math.max(since(r, first!) - GREY_MS, 0)
-  const held = r.frames.filter((f) => since(r, f) >= from + 300 && since(r, f) <= from + until)
+  const clockOf = (f: Frame) => f.ghosts.find((x) => x.id === g0.id)?.clock
+  const at = (f: Frame) => clockOf(f) ?? since(r, f) - from
+  const held = r.frames.filter((f) => since(r, f) >= since(r, first!) && at(f) >= 300 && at(f) <= until)
   expect(held.length, `frames of the hold up to ${until} ms`).toBeGreaterThan(0)
-  expect(since(r, held.at(-1)!) - from, 'the hold seen at its end').toBeGreaterThan(until - 400)
+  expect(at(held.at(-1)!), 'the hold seen at its end').toBeGreaterThan(until - 400)
   let moved = 0, resized = 0, minOpacity = 1, minFill = 1
   for (const f of held) {
     const g = f.ghosts.find((x) => x.id === g0.id) ?? null
