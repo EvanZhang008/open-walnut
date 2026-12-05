@@ -267,7 +267,7 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(ENTRY_ROWS).toBe('[data-entry][data-ack-id]')
     // Found from the source: a control that reads one answer alone sends an ack_answers list written out.
     const files = FILES.filter((f) => /ack_answers:\s*\[/.test(codeOf(f)))
-    expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/thread-reply-entries.tsx'])
+    expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/thread-card-boxes.tsx', 'web/src/components/org/thread-reply-entries.tsx'])
     for (const f of files) {
       const rows = threadElements(codeOf(f)).filter((e) => /^org-thread-entry(-holding)?$/.test(e.testid))
       expect(rows.length, f).toBeGreaterThan(0)
