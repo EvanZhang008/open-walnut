@@ -552,6 +552,7 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   await checkOwnRowQuiet(c, w, A, 'main B -> A', Date.parse(String(back.state?.startedAt)) || Date.now() - 600_000)
   await checkOwnRowTriggerAfterBack(c, w, A, B, keptTrigger)
   await checkRunsOn(c, w, A, A, B, swapCheck, { label: 'main B -> A', go: swapCheck?.goBack ?? '', host: '__local__' })
+  await removeHostSwapCheck(c, w, A, swapCheck)
   const leaderAgain = (await w.api(A, 'GET', '/api/leader/status').catch(() => null))?.json as { daemonInProcess?: boolean } | null
   const againAlive = await pidAlive(A, ownPid)
   const againNamed = await cliPidOf(w.daemons.a.dir, own.sid)
@@ -2330,7 +2331,7 @@ const NAMED_ONLY = new Set(['tour'])
  * its own daemon again after the switch back. Its script and log are beside A's daemon, not in the data home the switches move.
  * Before the switch the check is quiet; each phase's `go` file makes it fire for one new item.
  */
-interface HostSwapCheck { id: string; goSwitched: string; goBack: string; log: string }
+interface HostSwapCheck { id: string; taskId: string; homeId?: string; homeScript?: string; script: string; goSwitched: string; goBack: string; log: string }
 
 async function localCheckBeforeSwitch(c: Checks, w: RemoteWorld, A: Machine): Promise<HostSwapCheck | null> {
   const what = `main: before the switch, ${A.id} (the leader) sets a check on its own daemon (stored local)`
@@ -2358,7 +2359,15 @@ async function localCheckBeforeSwitch(c: Checks, w: RemoteWorld, A: Machine): Pr
     const job = made.json?.job as { id?: string; check?: { host?: string } } | undefined
     const stored = job?.check?.host
     c.add(what, made.status < 300 && !!job?.id && (!stored || stored === '__local__'), made.status < 300 ? `job ${job?.id}; stored on ${stored ?? '(local)'}` : `${made.status} ${JSON.stringify(made.json).slice(0, 200)}`)
-    return job?.id ? { id: job.id, goSwitched, goBack, log } : null
+    // A second check, its script in A's data home: it follows the leader (stays local, its path is the new home's), never the old machine.
+    const homeScript = path.join(A.home, 'check-in-data-home.sh')
+    await write(homeScript, '#!/bin/sh\nprintf \'%s\\n\' \'{"fire":false}\'\n')
+    const inHome = await w.api(A, 'POST', '/api/v1/routines/trigger', {
+      name: 'Check in data home', session: taskId, every: '10s', prompt: 'Read the item.', description: 'Rehearsal: a check whose script is in the data home follows the leader.', run: `sh '${homeScript}'`,
+    })
+    const homeJob = inHome.json?.job as { id?: string } | undefined
+    c.add(`main: before the switch, ${A.id} sets a check whose script is in its data home`, inHome.status < 300 && !!homeJob?.id, inHome.status < 300 ? `job ${homeJob?.id}` : `${inHome.status} ${JSON.stringify(inHome.json).slice(0, 200)}`)
+    return job?.id ? { id: job.id, taskId, script, goSwitched, goBack, log, ...(homeJob?.id ? { homeId: homeJob.id, homeScript } : {}) } : null
   } catch (err) {
     c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
     return null
@@ -2380,9 +2389,39 @@ async function checkRunsOn(c: Checks, w: RemoteWorld, leader: Machine, A: Machin
     const byA = runs.filter((d) => d === w.daemons.a.dir).length
     const byB = runs.filter((d) => d === w.daemons.b.dir).length
     const stored = (await job())?.check?.host ?? '__local__'
+    if (kept.homeId && phase.host !== '__local__') await checkHomeCheckFollowed(c, w, leader, kept, phase.label)
     const hostOk = phase.host === '__local__' ? (stored === '__local__' || stored === '') : stored === phase.host
     // The script runs on A's daemon in both phases: on the old leader's row after the switch, on its own daemon after the switch back.
     c.add(what, fired && hostOk && byA > 0 && byB === 0, `${fired ? 'fired' : 'never fired in 150 s'}; stored on ${stored}; ${runs.length} run(s) since: ${byA} by A's daemon, ${byB} by B's`)
+  } catch (err) {
+    c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
+  }
+}
+
+/** The check, its task and its files go at the end of the scenario, as the legacy trigger does, and nothing of it is left to fire. */
+async function removeHostSwapCheck(c: Checks, w: RemoteWorld, leader: Machine, kept: HostSwapCheck | null): Promise<void> {
+  if (!kept) return
+  const what = 'main: the check that followed the switch, its task and its go and script files are removed at the end'
+  try {
+    const gone = await w.api(leader, 'DELETE', `/api/routines/${kept.id}`).catch(() => null)
+    if (kept.homeId) await w.api(leader, 'DELETE', `/api/routines/${kept.homeId}`).catch(() => null)
+    const task = await w.api(leader, 'DELETE', `/api/tasks/${kept.taskId}`).catch(() => null)
+    for (const f of [kept.goSwitched, kept.goBack, kept.script, kept.log]) await fs.promises.rm(f, { force: true })
+    const still = (await w.api(leader, 'GET', `/api/routines/${kept.id}`).catch(() => null))?.status
+    c.add(what, (gone?.status ?? 500) < 300 && still === 404 && !fs.existsSync(kept.goSwitched) && !fs.existsSync(kept.script), `routine delete ${gone?.status}, task delete ${task?.status}, routine read after: ${still}`)
+  } catch (err) {
+    c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
+  }
+}
+
+/** The check whose script is in the data home stays local on the new leader and runs the script at the new home's path. */
+async function checkHomeCheckFollowed(c: Checks, w: RemoteWorld, leader: Machine, kept: HostSwapCheck, label: string): Promise<void> {
+  const what = `${label}: the check whose script was in the data home is local on ${leader.id} and runs the script at the new home's path`
+  try {
+    const job = ((await w.api(leader, 'GET', `/api/routines/${kept.homeId}`).catch(() => null))?.json as { job?: { check?: { host?: string; run?: string } } } | null)?.job
+    const host = job?.check?.host ?? '__local__'
+    const run = job?.check?.run ?? ''
+    c.add(what, host === '__local__' && run.includes(path.join(leader.home, 'check-in-data-home.sh')) && !run.includes(kept.homeScript ?? '?'), `stored on ${host}; run ${run.slice(0, 200)}`)
   } catch (err) {
     c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
   }
