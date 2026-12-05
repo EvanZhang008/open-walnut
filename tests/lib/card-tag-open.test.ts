@@ -51,11 +51,11 @@ describe('the opening line is a card tag every reader hides', () => {
     expect(readCardTags(reply(cardOpenLine(A), 'One.', 'Two.', 'Three.', 'Four.', 'Five.', end(A))).errors).toEqual([])
   })
 
-  it('in a code fence or inside a sentence it stays text', () => {
+  it('in a code fence or in inline code it stays text (bare mid-sentence it is an opening there: card-open-inline.test.ts)', () => {
     const fenced = reply('The opening looks like this:', '```', cardOpenLine(A), '```', 'Done.', end(A))
     expect(readCardTags(fenced, { reply: true }).opens ?? []).toEqual([])
     expect(stripCardTags(fenced)).toContain(cardOpenLine(A))
-    const quoted = `Write ${cardOpenLine(A)} before the words.\n${end(A)}`
+    const quoted = `Write \`${cardOpenLine(A)}\` before the words.\n${end(A)}`
     expect(readCardTags(quoted, { reply: true }).opens ?? []).toEqual([])
     expect(stripCardTags(quoted)).toContain(cardOpenLine(A))
   })
@@ -152,6 +152,18 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     expect(read.errors).toEqual([])
     expect(read.faults ?? []).toEqual([{ thread: A, error: expect.stringMatching(/opened twice/) }])
     expect(read.text).not.toContain('walnut-card')
+  })
+
+  // Real use, 2026-12-05: an interim message before the tool calls and the final reply each opened the
+  // thread. Pinned as the rule reads it today (tests/e2e/reply-card-stream.test.ts shows the card).
+  it('the same thread opened in two messages of one turn: the earlier pair is the card, the final reply\'s words are not read', () => {
+    const turn = readCardTurn([reply(cardOpenLine(A), 'Checking now.', end(A, 'working')), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true })
+    expect(turn.map((r) => r.cards.map((c) => [c.thread, c.state, c.part]))).toEqual([[[A, 'working', 'Checking now.']], []])
+    expect(turn.flatMap((r) => r.faults ?? []).map((f) => f.error)).toEqual([expect.stringMatching(/opened twice/)])
+    // With no end line in the interim message, no pair is read at all: both faults are told.
+    const open = readCardTurn([reply(cardOpenLine(A), 'Checking now.'), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true })
+    expect(open.flatMap((r) => r.cards)).toEqual([])
+    expect(open.flatMap((r) => r.faults ?? []).map((f) => f.error)).toEqual([expect.stringMatching(/opened twice/), expect.stringMatching(/no end line/)])
   })
 
   it('an opening that names no thread id: ignored as an opening, told, its words on no card', () => {

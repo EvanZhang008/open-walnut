@@ -34,7 +34,7 @@ import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js
 import { defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { getTask } from '../../src/core/task-manager.js'
 import { cardOpenLine, cardTagLine, CARD_OPEN_FORM } from '../../src/lib/card-tag.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, streamPieces, toolCall } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamPieces, toolCall } from '../helpers/reply-card-flow.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000c57e4'
@@ -224,12 +224,54 @@ describe('a reply that opens its threads', () => {
       const body = await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)).text()
       expect(body).not.toContain('open=')
       const applied = info.mock.calls.filter((c) => c[0] === 'reply card lines applied').map((c) => c[1] as Record<string, unknown>)
-      expect(applied.at(-1)).toMatchObject({ inline: 1, inlineIds: [compost], errors: [] })
+      expect(applied.at(-1)).toMatchObject({ pairs: [compost, onion], inline: 1, errors: [] })
+      expect(applied.at(-1)).not.toHaveProperty('unclosed')
       expect(ridingKeys(SID).filter((k) => k.includes(':opening'))).toEqual([])
     } finally {
       info.mockRestore()
     }
   }, 90_000)
+
+  // Real use, 2026-12-05: one turn opened the same thread in an interim message before its tool calls
+  // and again in its final reply, and was told "opened twice in one reply". Pinned as it is today (the
+  // first pair is the card); the report recommends the later message's pair win, as a later message's
+  // line already does for a thread two messages name.
+  it('one thread opened in an interim message and again in the final reply: today the interim pair is the card, the final words go nowhere, the session is told once, the Stop check holds nothing', async () => {
+    const { log } = await import('../../src/logging/index.js')
+    const info = vi.spyOn(log.task, 'info')
+    try {
+      await say('Is the greenhouse warm enough for the tomatoes?')
+      const rows = await cliTakes()
+      const glass = filedUnder(rows[0])
+      const INTERIM = 'Checking the greenhouse thermometer now.'
+      const FINAL = 'It holds 14 degrees at night: warm enough for the tomatoes from next week.'
+      flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
+      await streamPieces(piecesOf([cardOpenLine(glass), INTERIM, cardTagLine(glass, 'working')].join('\n')), rows)
+      await toolCall('cat thermometer.txt')
+      const last = [cardOpenLine(glass), FINAL, cardTagLine(glass, 'answered')].join('\n')
+      // The Stop check sees the final message's lines only: one pair, so it sends nothing back for the
+      // double opening (it may still ask for the new thread's placement, as for any reply).
+      expect((await stopHook(last)).reason ?? '').not.toMatch(/opened twice|open="/)
+      await streamPieces(piecesOf(last))
+      await questionAfter(await resultEnds(rows, last))
+      await vi.waitFor(() => {
+        const key = ridingKeys(SID).find((k) => k.startsWith(`card-line:${glass}:opening`))
+        expect(key).toBeDefined()
+        expect(ridingLine(SID, key!)).toContain('opened twice')
+      }, { timeout: 10_000, interval: 200 })
+      const t = of((await readThreads(flow.taskId)).threads, glass)!
+      const all = JSON.stringify(t)
+      expect(all).toContain(INTERIM)
+      expect(all).not.toContain(FINAL)
+      expect(t.messages[0]!.answer).toMatchObject({ text: INTERIM, interim: true })
+      expect(t.state).toBe('working')
+      expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${glass}:opening`))).toHaveLength(1)
+      const applied = info.mock.calls.filter((c) => c[0] === 'reply card lines applied').map((c) => c[1] as Record<string, unknown>)
+      expect(applied.at(-1)).toMatchObject({ pairs: [glass] })
+    } finally {
+      info.mockRestore()
+    }
+  }, 60_000)
 
   it('the switch decides the rule only: on, the prompt names the opening line; off, today\'s prompt', async () => {
     const task = (await getTask(flow.taskId))!

@@ -15,7 +15,7 @@
 import { describe, it, expect } from 'vitest'
 import { cardOpenLine, cardTagLine, readCardTags } from '../../src/lib/card-tag.js'
 import { openingsAlone, withoutOpeningTags } from '../../src/lib/card-open-inline.js'
-import { readCardTurn } from '../../src/lib/card-turn.js'
+import { readCardTurn, turnPairsRow } from '../../src/lib/card-turn.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { splitInternalLines } from '../../src/lib/internal-lines.js'
@@ -155,6 +155,14 @@ describe('mixed turns: each pair holds its own words', () => {
     expect(reads[1].cards.map((c) => [c.thread, c.part])).toEqual([[BED, `${CJK}\n\n${MORE}`]])
     expect(reads.flatMap((r) => r.faults ?? [])).toEqual([])
     expect(cardStreamParts([`${cardOpenLine(BED)}${CJK}`, lines(MORE, cardTagLine(BED))])).toEqual([{ thread: BED, words: `${CJK}\n\n${MORE}`, closed: true }])
+  })
+})
+
+describe('the turn\'s log row counts its openings, ids and counts only', () => {
+  it('pairs read, openings read inline, openings with no end line', () => {
+    const reads = readCardTurn([lines(`${cardOpenLine(BED)} ${LATIN}`, cardTagLine(BED)), lines(cardOpenLine(HOSE), HOSE_WORDS)], { reply: true })
+    expect(turnPairsRow(reads)).toEqual({ pairs: [BED], inline: 1, unclosed: [HOSE] })
+    expect(turnPairsRow(readCardTurn([lines(LATIN, cardTagLine(BED))], { reply: true }))).toEqual({})
   })
 })
 

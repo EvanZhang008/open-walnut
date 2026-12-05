@@ -27,6 +27,20 @@ export function turnOpensCards(reads: readonly CardRead[]): boolean {
 }
 
 /**
+ * What the turn's row in the log says of its openings, ids and counts only (reply-card.ts `reply card
+ * lines applied`): `pairs`, the threads whose words were read between an opening and its end line;
+ * `inline`, how many openings were read off a line that also held words (card-open-inline.ts);
+ * `unclosed`, the threads opened with no end line by the turn's end. Each absent when none. Pure.
+ */
+export function turnPairsRow(reads: readonly CardRead[]): { pairs?: string[]; inline?: number; unclosed?: string[] } {
+  const segs = reads[reads.length - 1]?.carry?.segs ?? [];
+  const pairs = segs.filter((s) => s.taken).map((s) => s.thread);
+  const unclosed = segs.filter((s) => !s.taken).map((s) => s.thread);
+  const inline = reads.reduce((n, r) => n + (r.inline?.length ?? 0), 0);
+  return { ...(pairs.length ? { pairs } : {}), ...(inline ? { inline } : {}), ...(unclosed.length ? { unclosed } : {}) };
+}
+
+/**
  * The turn's text outside every thread's words (threads_card_stream; review round 3): a message read
  * by pairs gives what no pair holds, one read before the turn's first opening its whole text, card
  * lines left out; in order, a blank line between messages, '' for none. Words of a pair that is not

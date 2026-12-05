@@ -114,6 +114,7 @@ const NOT_A_READER: Record<string, string> = {
   'card-turn.ts readCardTurn': 'reads each message of a turn through readCardTags: cards and parts, no text for a screen',
   'card-turn.ts turnOpensCards': 'answers yes or no',
   'card-turn.ts turnReplyTexts': 'picks which whole messages are read',
+  'card-turn.ts turnPairsRow': 'counts the turn\'s openings for the log row, ids and counts only',
   'card-turn.ts turnTextOutsidePairs': 'gives the text outside every pair for the answered check, never a screen; card lines off (tests/lib/card-tag-open.test.ts)',
   'card-tag.ts hasCardLine': 'answers yes or no',
   'card-tag.ts cardLinesOf': 'says which lines are card lines, shows none',
