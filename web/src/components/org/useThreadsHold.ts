@@ -82,6 +82,27 @@ export function readCard(root: HTMLElement | null, pointer: { x: number; y: numb
   return above ?? root;
 }
 
+/**
+ * Something of the list is where he is: the focus he reads by, or a part of a row under the pointer
+ * (a card, a group's head or list, a line, a gap with a row below it), never the list's bare box
+ * past the top of its last row nor what lies outside it. Only then may the keeper make room at the
+ * top to hold the row he reads (useScrollAnchor `onRow`); else its place is held by the scroll alone
+ * (2026-12-05, Threads only: the pointer rested where Pending triage's head had been, over the bare
+ * list beside its last line, and 243 to 318 px of room held the card above it after the card being
+ * written above that left: a blank band above a list shorter than its box).
+ */
+export function somethingUnder(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document): boolean {
+  if (!root) return false;
+  const active = doc.activeElement;
+  if (active && active !== doc.body && root.contains(active) && focusReads(active)) return true;
+  if (!pointer) return false;
+  const hit = doc.elementFromPoint(pointer.x, pointer.y);
+  if (!hit || !root.contains(hit)) return false;
+  if (hit !== root) return true;
+  // The list's own box: a gap between its rows (a row starts below the pointer), never past them.
+  return Array.from(root.children).some((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().top > pointer.y);
+}
+
 /** What the list's root spreads: the order's hold and where he is reading. */
 export interface ThreadsHoldHandlers {
   onPointerEnter: (e: PointerEvent<HTMLElement>) => void;
@@ -121,7 +142,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const over = useRef<Element | null>(null);
   const repick = () => boxRef.current?.dispatchEvent(new Event(SCROLL_REPICK_EVENT));
   // A card folded by its × (or opened by Show) is drawn again in its own group: still his row.
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey);
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current));
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {
     const active = document.activeElement;

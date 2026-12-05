@@ -224,7 +224,7 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // A row his leave took out of its card, put back as it stood: one way, its leave told to the keeper with the commit.
     const own = codeOf('web/src/components/org/leave-own-rows.ts')
     expect(own.match(/\breinsert\(/g)).toHaveLength(1)
-    expect(own).toMatch(/if \(!reinsert\(r, root\)\) continue;\s*hideAround\(node\);\s*g\.hid\.push\(\{ el: node, display: null \}\);\s*onCopyClock\(g, node\);\s*kept\.add\(g\);/)
+    expect(own).toMatch(/if \(!g \|\| !reinsert\(r, root\)\) continue;\s*hideAround\(node\);\s*g\.hid\.push\(\{ el: node, display: null \}\);\s*onCopyClock\(g, node\);\s*kept\.add\(g\);/)
     // What held a card (its group), put back with it: one way (adopt), told to the keeper with the card.
     expect(codeOf('web/src/components/org/leave-motion-run.ts').match(/\breinsert\(/g)).toHaveLength(1)
     const code = codeOf('web/src/components/org/leave-motion.ts')
@@ -376,6 +376,10 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
     expect(code).toMatch(/\?\? \(begun \|\| surface \? undefined : \[\.\.\.ghosts\]\.find\(\(x\) => drawnByHisLeave\(x, n, root\)\)\)/)
     // What it took away in that card stays as it stood: in a commit with a close and in one without.
     expect(code.match(/back\.push\(\.\.\.keepTaken\(ghosts, removed, root\)\);\s*holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
+    // What a copy held unseen and React then took away goes with no copy of its own (2026-12-05: a
+    // second grey box), before any close, entry or kept row is read from what went.
+    expect(code).toMatch(/const removed = takeUnseen\(ghosts, taken\);[\s\S]*const closes = removed\.map/)
+    expect(code.match(/\btaken\b/g)).toHaveLength(3)
     const rows = codeOf('web/src/components/org/leave-own-rows.ts')
     expect(rows).toMatch(/const his = card \? card === cardOf\(g\) : !!\(\(g\.wrap \?\? g\.el\)\.compareDocumentPosition\(n\) & Node\.DOCUMENT_POSITION_FOLLOWING\);/)
     // Past where the close is seen (its glide's own window) nothing he sees moves: it changes as before.

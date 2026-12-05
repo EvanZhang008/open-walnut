@@ -54,7 +54,7 @@ import {
 } from './leave-motion-parts';
 import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
-import { drawnByHisLeave, keepTaken } from './leave-own-rows';
+import { drawnByHisLeave, keepTaken, takeUnseen } from './leave-own-rows';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
 import { isProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -200,7 +200,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       holdBeside(added);
       return;
     }
-    const removed: Removed[] = [];
+    const taken: Removed[] = [];
     const arrivals = new Set<Node>();
     const others: HTMLElement[] = [];
     for (const rec of records) {
@@ -209,8 +209,10 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
         if (!(n instanceof HTMLElement) || n.hasAttribute(LEAVING_ATTR) || !n.isConnected) return;
         if (cardsIn(n).length) arrivals.add(n); else others.push(n);
       });
-      rec.removedNodes.forEach((n) => { if (n instanceof HTMLElement && !n.hasAttribute(LEAVING_ATTR)) removed.push({ node: n, parent: rec.target, prev: rec.previousSibling, next: rec.nextSibling }); });
+      rec.removedNodes.forEach((n) => { if (n instanceof HTMLElement && !n.hasAttribute(LEAVING_ATTR)) taken.push({ node: n, parent: rec.target, prev: rec.previousSibling, next: rec.nextSibling }); });
     }
+    // What a copy held unseen goes as it is: no copy of its own (leave-own-rows.ts takeUnseen).
+    const removed = takeUnseen(ghosts, taken);
     // A card drawn again (a write that failed brings it back, or news on it), or its thread in another look, takes its copy away at once.
     if (arrivals.size || others.length) for (const g of [...ghosts]) if (g.state !== 'new' && drawnAgain(g) && !ownLines(g)) cancel(g);
     // A card drawn beside one already holding (the next thread above a chat, a frame after his action) waits unseen too.

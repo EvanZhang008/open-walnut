@@ -8,7 +8,9 @@
  *     count drawn by the server's answer, about a second into the hold);
  *  3. his Acknowledge of the one answer that kept a card at work in To review: the card leaves with
  *     it, one close of the whole card timed from his click (2026-12-05, a live recording: the answer
- *     grey, the whole card grey about 340 ms later, gone after about 4.1 s, two report rows).
+ *     grey, the whole card grey about 340 ms later, gone after about 4.1 s, two report rows);
+ *  4. his Acknowledge pressed inside a frame that began before it: the grey box grows from nothing
+ *     in that frame and only grows (2026-12-05, a live recording in dark: whole, 83 %, whole).
  * From his click until the copy leaves the flow, nothing below it moves (0 px, read every frame), and
  * what his acknowledge drew shows in the frame the copy left the flow, then stays (2026-12-05, a live
  * recording: 21 to 51 px at the click, 30 px about 0.8 s in). From then until the page is at rest no
@@ -24,6 +26,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { noCrossing, pressAndRecord, stillUntilOut } from './thread-own-rows-helpers'
+import { untilGone } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -207,5 +210,44 @@ test('his Acknowledge of the one answer that kept a card at work in To review: o
   expect(said[0], 'the report row: his own close of the card').toMatchObject({ kind: 'his', ended: 'done' })
   expect(said[0]!.part, 'a card\'s row, not an answer\'s').toBeUndefined()
   noCrossing(boxes)
+  expect(errors).toEqual([])
+})
+
+// 2026-12-05, a live recording in dark: the commit of his Acknowledge ended after the frame had
+// begun, so that frame's clock read before his action's stamp; the grey layer had no keyframe there
+// and was drawn whole (its own style), then 83 % in the next frame, then whole again.
+test('his Acknowledge inside a frame begun before it: the grey box grows from nothing, never drawn whole first', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await openLead(page)
+  const card = page.locator(cardSel(T.below))
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  const ack = card.getByTestId('org-thread-ack')
+  await ack.scrollIntoViewIfNeeded()
+  await ack.hover()
+  // One frame: its first callback works 40 ms, then he presses (the commit lands inside the frame);
+  // its second reads the grey layer in that same frame; then twelve frames more.
+  const seen = await page.evaluate((sel) => new Promise<number[]>((done) => {
+    const out: number[] = []
+    const read = () => { const f = document.querySelector('.thread-leaving-fill'); out.push(f ? Number(getComputedStyle(f).opacity) : -1) }
+    requestAnimationFrame(() => {
+      const end = performance.now() + 40 // wall-clock-ok: a busy frame made on purpose; nothing is judged by time
+      while (performance.now() < end) { /* the frame's clock stays where it began */ }
+      ;(document.querySelector(sel) as HTMLElement).click()
+    })
+    requestAnimationFrame(() => {
+      read()
+      let n = 0
+      const next = () => { read(); if (++n < 12) requestAnimationFrame(next); else done(out) }
+      requestAnimationFrame(next)
+    })
+  }), `${cardSel(T.below)} [data-testid="org-thread-ack"]`)
+  console.log('close motion, the grey layer frame by frame from a press inside a begun frame', JSON.stringify(seen))
+  expect(seen[0], 'a grey layer in the frame of his press').toBeGreaterThanOrEqual(0)
+  expect(seen[0], 'drawn from nothing in that frame, never whole').toBeLessThan(0.5)
+  for (let i = 1; i < seen.length; i++) expect(seen[i], `frame ${i}: it only grows`).toBeGreaterThanOrEqual(seen[i - 1]! - 0.01)
+  expect(seen.at(-1), 'whole once grown').toBeGreaterThan(0.99)
+  await untilGone(page)
   expect(errors).toEqual([])
 })

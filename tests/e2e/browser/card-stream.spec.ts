@@ -17,74 +17,51 @@
  * ends it opens by its word's rule or his Show, and holds the whole words once.
  * Invented garden data.
  */
+import { expect, test, type Locator } from '@playwright/test'
 import fs from 'node:fs'
-import { expect, test, type Locator, type Page } from '@playwright/test'
-import { discoverBrowserFixture } from './codex-test-audit'
-import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
-import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
+import { REAL_PANEL } from './draft-helpers'
 import { mainComposer } from './threads-helpers'
 import { setServerFlags, type RestoreServerFlags } from './server-flags'
+import { gates as gateFiles, helperWithThreads as openHelper, sayDirective as say } from './card-stream-helpers'
 
-const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
-const API = `http://localhost:${TEST_PORT}`
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/cardstream/shots`
 const FIRST = `The raised bed ${STAMP} takes forty centimetres of soil:`
 const SECOND = 'two parts topsoil to one part compost, over a layer of cardboard.'
 const made: string[] = []
 let restoreFlags: RestoreServerFlags | null = null
-let fixture = ''
-const gates: string[] = []
+const gates = gateFiles(STAMP)
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
 test.use({ viewport: { width: 1280, height: 860 } })
-
-async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${API}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${await res.text()}`)
-  return (res.status === 204 ? undefined : await res.json()) as T
-}
 
 async function shot(target: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
   await target.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-async function openHome(page: Page): Promise<void> {
-  await page.setContent(`<a href="${API}/">Open Walnut</a>`)
-  await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
-  await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
-}
-
 /** The words the session says, as the mock CLI reads them: `{thread}` is the thread his message went to. */
 function sayDirective(gate: string): string {
-  const words = [
+  return say([
     'Here is where the bed stands.', '',
     '<walnut-card open="{thread}"/>',
     `${FIRST} [[gate]]${SECOND}`,
     '<walnut-card thread="{thread}" state="answered" title="Raised bed soil" latest="Forty centimetres of soil"/>', '',
     'Ask me about the hose next.',
-  ].join('\n')
-  return `chunk-delay:60 stream-partial-say:${Buffer.from(words).toString('base64url')} gate:${gate}`
+  ], gate)
 }
 
 test.beforeAll(async ({ request }) => {
-  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  if (Number(process.env.PW_TEST_PORT ?? 3457) === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   restoreFlags = await setServerFlags(request, { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true })
-  fixture = (await discoverBrowserFixture(TEST_PORT)).fixtureRoot
 })
 
 /** A gate file of its own for one test's stream: it pauses at [[gate]] until the file is written. */
-function newGate(name: string): string {
-  const gate = `${fixture}/card-stream-gate-${STAMP}-${name}`
-  fs.rmSync(gate, { force: true })
-  gates.push(gate)
-  return gate
-}
+const newGate = (name: string) => gates.make(name)
 
 test.afterAll(async ({ request }) => {
-  for (const gate of gates) fs.rmSync(gate, { force: true })
+  gates.clear()
   await restoreFlags?.(request)
   for (const id of [...made].reverse()) {
     const t = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
@@ -94,36 +71,13 @@ test.afterAll(async ({ request }) => {
 })
 
 /** A mock session's task with Threads on, its Threads view open beside the chat. */
-async function helperWithThreads(page: Page): Promise<{ panel: Locator; pane: Locator; sessionId: string }> {
-  await isolateUiPrefs(page)
-  await presetPanelView(page, { section: 'all', project: '' })
-  await openHome(page)
-  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
-  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
-  const started = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
-  await draftComposer(page).fill('snapshot-clean-turn:Garden helper ready')
-  await draftComposer(page).press('Enter')
-  const { taskId, sessionId } = (await (await started).json()) as { taskId: string; sessionId: string }
-  made.push(taskId)
-  await api('PATCH', `/api/tasks/${taskId}`, { title: `Garden helper ${STAMP}` })
-  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
-  await expect(panel.getByText('Garden helper ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
-
-  // Threads on for the task (his switch), then its chip opens the view beside the chat.
-  await api('PATCH', `/api/tasks/${taskId}`, { threads_on: true })
-  const chip = panel.getByTestId('session-threads-chip')
-  await expect(chip).toBeVisible({ timeout: 30_000 })
-  await chip.click()
-  const pane = page.getByTestId('session-threads-pane')
-  await expect(pane).toBeVisible({ timeout: 15_000 })
-  return { panel, pane, sessionId }
-}
+const helperWithThreads = (page: Parameters<typeof openHelper>[0]) => openHelper(page, made, `Garden helper ${STAMP}`)
 
 test('the card beside the chat shows the reply as it is written, survives a reload, and swaps to the stored card once', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (e) => pageErrors.push(e.message))
   const { panel, pane, sessionId } = await helperWithThreads(page)
-  const gate = newGate('open')
+  const gate = await newGate('open')
 
   // He asks; the reply opens its thread's words and the stream stops half way.
   const composer = mainComposer(panel)
@@ -168,7 +122,7 @@ test('the card beside the chat shows the reply as it is written, survives a relo
     const frame = () => { w.__seen.push(count()); requestAnimationFrame(frame) }
     requestAnimationFrame(frame)
   }, FIRST)
-  fs.writeFileSync(gate, 'open')
+  gates.open(gate)
   const card = paneAgain.locator('[data-testid="org-thread"]').filter({ hasText: FIRST })
   await expect(card.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
   await expect(card).toContainText(SECOND, { timeout: 30_000 })
@@ -192,7 +146,7 @@ test('a card folded by its state keeps its one line while its words are written,
   const restoreFold = await setServerFlags(request, { threads_fold_by_state: true })
   try {
     const { panel, pane } = await helperWithThreads(page)
-    const gate = newGate('folded')
+    const gate = await newGate('folded')
     const composer = mainComposer(panel)
     await composer.fill(sayDirective(gate))
     await composer.press('Enter')
@@ -216,7 +170,7 @@ test('a card folded by its state keeps its one line while its words are written,
     const id = (await line.getAttribute('data-thread-id'))!
     // The turn ends: the mark goes. The card opens by its new word's rule (an answer to read starts
     // open, thread-fold-default.ts) or on his Show, never by its words, and then holds them once.
-    fs.writeFileSync(gate, 'open')
+    gates.open(gate)
     await expect(pane.getByTestId('org-thread-folded-writing')).toHaveCount(0, { timeout: 60_000 })
     await expect(pane.getByTestId('org-thread-live')).toHaveCount(0)
     // The stored card is written once the turn ended. Its line may be refused (he wrote while the turn

@@ -20,9 +20,10 @@
  * happens when something above really moved.
  */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import { atRest, endGlides, glideRows, rowsTop } from './room-glide';
 
 export interface Anchor extends AnchorMark {
   el: Element;
@@ -183,7 +184,7 @@ interface Attached {
  * goes to another group), the row drawn right before it, else right after it, holds the place
  * (heldPlace) until they move or scroll. A box with no `reading` is held exactly as before.
  */
-export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey): void {
+export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean): void {
   const anchor = useRef<Anchor | null>(null);
   const attached = useRef<Attached | null>(null);
   const rowsRef = useRef(rows);
@@ -194,6 +195,10 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   readingRef.current = reading;
   const rowKeyRef = useRef(rowKey);
   rowKeyRef.current = rowKey;
+  // Whether something of the rows is where he is (a part of a row under the pointer, his focus): room
+  // at the top is made only then. Without it, as before: the row being read is where he is.
+  const onRowRef = useRef(onRow);
+  onRowRef.current = onRow;
   const standsDown = (box: HTMLElement) => pausedRef.current || box.hasAttribute(SCROLL_HELD_ATTR);
   // The room kept at the top and at the bottom for the row being read (edgeRoom). Only a box with
   // `reading` ever makes any: every other box keeps its layout.
@@ -222,16 +227,24 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   const trimBelow = (box: HTMLElement) => {
     if (room.bottom.px > 0) room.bottom.set(box, Math.min(room.bottom.px, roomBelow(box.scrollTop, endOf(box))));
   };
+  // The rows gliding to their place after the room at the top went (room-glide.ts), and the glide a
+  // keep found due: started once its row is picked, so every place is read with the rows at rest.
+  const glides = useRef<Animation[]>([]);
+  const glideDue = useRef(0);
   // At the box or not, read at every pick: leaving lets the room at the top go and may go back to
-  // the top; the room at the bottom stays while the view still stands in it (trimBelow).
+  // the top, the rows gliding from where they stood (never a jump); the room at the bottom stays
+  // while the view still stands in it (trimBelow).
   const presence = (box: HTMLElement, at: boolean) => {
     if (at && !session.current) session.current = { fromTop: box.scrollTop <= 0 && room.top.px === 0, scrolled: false };
     if (at || !session.current) return;
     const to = releaseScrollTop(session.current, room.top.px, box.scrollTop);
     session.current = null;
+    const was = rowsTop(box);
     room.top.set(box, 0);
     write(box, to);
     trimBelow(box);
+    const now = rowsTop(box);
+    if (was !== null && now !== null) glideDue.current += was - now;
   };
   // Whether the box sat at the end of its range as `a` was picked, and when (enginePull).
   const stampEnd = (box: HTMLElement, a: Anchor | null) => {
@@ -256,7 +269,14 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // owner's commit, a child's resize (`mark`: a commit of the list alone) or the owner's repick, where
   // a box with `reading` puts back the engine's own pull (enginePull), or a row put back in its place,
   // where any box does (putBackPull, `his`: his own press closed it); never a scroll.
+  // Rows still gliding are read at their place (room-glide.ts atRest), and a glide due starts last.
   const keep = useRef((box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null = null, his = false) => {
+    atRest(glides.current, () => keepAt(box, from, his));
+    const shift = glideDue.current;
+    glideDue.current = 0;
+    if (Math.abs(shift) >= 0.5) { endGlides(glides.current); glides.current = glideRows(box, shift); }
+  }).current;
+  function keepAt(box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null, his: boolean): void {
     if (from === 'putback' && standsDown(box)) { putBackHeld(box, his); return; }
     const held = standsDown(box) ? null : anchor.current;
     if (held) followRedrawn(held, box, rowsRef.current, rowKeyRef.current);
@@ -283,11 +303,17 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         // A box with `reading`: what no scroll can do, room does, at the top for the row being read
         // and at the bottom for any held row (the top of the view too, while he is away).
         const end = endOf(box);
+        // Room at the top only with something of the rows where he is (`onRow`): a row read with
+        // nothing of the list under the pointer holds its place by the scroll alone, and what the
+        // scroll cannot hold glides up, no hole above (2026-12-05, Threads only: 318 px of room above
+        // a list shorter than its box, the pointer resting past its last row).
+        const own = held.read && (onRowRef.current?.() ?? true);
         const raw = anchoredScrollTop(mark, top, box.scrollTop, max, held.read ? -Infinity : 0, Infinity);
-        const step = held.read ? slackStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };
+        const step = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };
         room.top.set(box, step.slack);
         room.bottom.set(box, roomBelow(step.scrollTop, end));
         write(box, step.scrollTop);
+        if (!own && held.read) glideDue.current += place.top - (place.el.getBoundingClientRect().top - box.getBoundingClientRect().top);
       } else {
         write(box, anchoredScrollTop(mark, top, box.scrollTop, max));
       }
@@ -304,7 +330,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? (readingRef.current?.() ?? null) !== null : stand);
     anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);
     seen.current = { scrollTop: box.scrollTop, at: performance.now() };
-  }).current;
+  }
   // A row put back while another keeper holds the box (a close moving the rows below another card):
   // no row is held, so the pull is measured from the scroll read last, and put back with room below
   // when the end moved up (2026-12-02, Linux WebKit: a card answered while a close near the end held
@@ -418,6 +444,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         box.removeEventListener(SCROLL_PUTBACK_EVENT, onPutBack);
         for (const t of SCROLL_INPUT_EVENTS) window.removeEventListener(t, onInput, true);
         ro?.disconnect();
+        endGlides(glides.current);
         room.top.set(box, 0);
         room.bottom.set(box, 0);
         session.current = null;

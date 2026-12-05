@@ -74,7 +74,10 @@ type Room = ReturnType<typeof edgeRoom>;
 
 export function fade(g: Ghost, plan: ClosePlan): void {
   const frames = closeFrames(plan);
-  const opts: KeyframeAnimationOptions = { duration: plan.fadeMs, easing: 'linear', fill: 'forwards' };
+  // Both ways: a frame whose clock reads before his action's stamp (the engine began it before the
+  // commit's task ended) draws the first keyframe, never the grey layer's own full grey (2026-12-05, a
+  // live recording in dark: the grey box drawn whole in its first frame, then 83 %, then whole again).
+  const opts: KeyframeAnimationOptions = { duration: plan.fadeMs, easing: 'linear', fill: 'both' };
   // A close taken over from the root that went (handoff): its grey box and words fade on as they were.
   if (plan.grey && !g.card.querySelector(':scope > .thread-leaving-fill')) {
     // The grey box under its words: its own layer in the card, under every child (close-motion.css).

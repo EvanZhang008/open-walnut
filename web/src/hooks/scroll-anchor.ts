@@ -49,10 +49,12 @@ export function anchoredScrollTop(mark: AnchorMark, top: number, scrollTop: numb
  * down by 380px). `scrollTop` is the scroll that holds the row, `end` the box's true end (its range
  * without the room): the room is what the end lacks. The hook makes it while he reads there, and
  * otherwise only lets it shrink to this, so giving it back never moves what is on screen: the room
- * goes as he scrolls up out of it or the list grows below. Pure.
+ * goes as he scrolls up out of it or the list grows below. At the very top no room is ever needed: a
+ * scroll of 0 stands in any list (2026-12-05: a box at 0 whose rows were shorter than it kept 30 px,
+ * the room holding itself up, its end below 0 by just that much). Pure.
  */
 export function roomBelow(scrollTop: number, end: number): number {
-  return Math.max(0, scrollTop - end);
+  return scrollTop <= 0 ? 0 : Math.max(0, scrollTop - end);
 }
 
 /**
@@ -66,6 +68,16 @@ export function roomBelow(scrollTop: number, end: number): number {
 export function slackStep(slack: number, raw: number): { slack: number; scrollTop: number } {
   const next = Math.max(0, slack - raw);
   return { slack: next, scrollTop: raw + next - slack };
+}
+
+/**
+ * A row held with no room at the top (read with nothing of the list where he is: useScrollAnchor):
+ * its place is held by the scroll alone, the room at the top let go (`slack`, counted in `raw` as
+ * slackStep's is), never below the very top. What no scroll can hold is no hole above the list: the
+ * rows glide up (2026-12-05: 318 px of room above a list shorter than its box). Pure.
+ */
+export function standInStep(slack: number, raw: number): { slack: number; scrollTop: number } {
+  return { slack: 0, scrollTop: Math.max(0, raw - slack) };
 }
 
 /** What a hold that began at the very top saw, so its end can go back there (releaseScrollTop). */

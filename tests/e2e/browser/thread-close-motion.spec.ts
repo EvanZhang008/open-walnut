@@ -36,6 +36,8 @@ import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
 import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectHeld, frameControl, framesDrawn, freezeMidFade, untilClock, untilRecorded, framesJudged, goneAt, greyAt, greyAt80, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { FADE_AT_MS, FADE_MS, FLIP_AHEAD_MS, GREY_MS } from '../../../web/src/components/org/close-motion'
+import { crossingsAfterOut, stopBoxes, watchBoxes } from './thread-close-motion-boxes'
+import { copiesHeld, flipNow, holdCopyClocks, releaseCopyClocks, seekCopy } from './thread-close-motion-clocks'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -275,7 +277,7 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
   await openPane(page, ON, 'full')
   await video.caption('Acknowledge on two cards a second apart: each turns grey and holds its place, then each goes')
   let clickedAt = 0
-  const { r, first, second, third, gap } = await denseSample('two leaves a second apart', async (n) => {
+  const { r, first, second, third, gap, boxes } = await denseSample('two leaves a second apart', async (n) => {
     if (n) await fresh(request, `Three${n}`, 4)
     const [first, second, third] = await cardIds(page, 4)
     await startFrames(page, [first!, second!, third!])
@@ -284,6 +286,8 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
     seen.rows.length = 0
     seen.requests.length = 0
     clickedAt = Date.now()
+    // The words of the list from the first card down, every frame (thread-close-motion-boxes.ts).
+    await watchBoxes(page, PANE, (await page.locator(CARD(first!)).boundingBox())!.y, 'thread-leaving')
     await ack1.click()
     await untilClock(page.locator(`${PANE} [data-testid="thread-leaving"]`), 1_000)
     // Nothing moved in the first one's hold: the second card's button is where it was.
@@ -293,7 +297,7 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
     await ack2.click()
     await expect(page.locator(`${PANE} [data-testid="thread-leaving"]`)).toHaveCount(2)
     const r = await untilClosed(page)
-    return { r, first: first!, second: second!, third: third!, gap: at2 - r.t0 }
+    return { r, first: first!, second: second!, third: third!, gap: at2 - r.t0, boxes: await stopBoxes(page) }
   }, (x) => {
     const end = closeEnd(x.r, [x.third])
     return [[x.r, 0, GREY_MS + 120], [x.r, x.gap, x.gap + GREY_MS + 120], [x.r, FADE_AT_MS - 40, end], [x.r, x.gap + FADE_AT_MS - 40, x.gap + end]]
@@ -305,6 +309,12 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
   expect(end.cards[second]).toBeNull()
   expect(end.ghosts.length).toBe(0)
   expect(scrollJump(r)).toBeLessThanOrEqual(1)
+  // 2026-12-05, a live recording: a probe counted up to 227 pairs of boxes "over each other" while the
+  // second card's copy, faded out, was glided over. Counted as drawn (words seen, copies aside), no
+  // row is drawn over another from the frame the first copy left the flow to the end.
+  const crossed = crossingsAfterOut(boxes)
+  expect(crossed.judged, 'frames read').toBeGreaterThan(10)
+  expect(crossed.frames, `words drawn over others: ${JSON.stringify(crossed.first)}`).toBe(0)
   expect(errors).toEqual([])
   const rel = (t: number | null) => (t === null ? null : t - clickedAt)
   console.log('close motion, two a second apart: what the page said', JSON.stringify({ rows: seen.rows.map((x) => ({ ...x, at: rel(x.at as number) })), requests: seen.requests.map((x) => ({ ...x, sent: rel(x.sent), answered: rel(x.answered) })) }))
@@ -729,41 +739,34 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   await framesDrawn(page, 2)
   // Before his click, and inside the hold (1 s on): nothing of the cards below changed.
   const beforeClick = await page.screenshot({ clip: below })
+  // The copy's clocks move only when the test moves them (thread-close-motion-clocks.ts): no frame
+  // of a loaded host carries it past a moment the test reads (2026-12-05, Linux WebKit at load 20).
+  await holdCopyClocks(page, PANE)
   await ack.click()
   const copy = page.locator(`${PANE} [data-testid="thread-leaving"]`)
   await expect(copy).toHaveCount(1)
+  expect(await copiesHeld(page), 'its clocks held from the start').toBe(1)
   expect((await copy.boundingBox())!.height, 'its exact height').toBeCloseTo(h, 2)
-  await untilClock(copy, 1_000)
+  await seekCopy(copy, 1_000)
+  await framesDrawn(page, 2)
   const inHold = await page.screenshot({ clip: below })
   await drawnSame('click-to-hold', beforeClick, inHold, below)
   const flipAt = FADE_AT_MS - FLIP_AHEAD_MS
-  await untilClock(copy, flipAt - 400)
-  // Held still just before it leaves the flow: every clock of the copy stopped there.
-  await copy.evaluate((el, t) => { for (const a of el.getAnimations({ subtree: true })) { a.pause(); a.currentTime = t } }, flipAt - 30)
+  // Held still just before it leaves the flow.
+  await seekCopy(copy, flipAt - 30)
   expect(await copy.evaluate((el) => getComputedStyle(el).position)).not.toBe('absolute')
   await framesDrawn(page, 2)
   const before = await page.screenshot({ clip: below })
   // Its clock to leave the flow ends (the others stay where they are): out of the flow, the cards
-  // below held by their transform; in the frame it left, every animation of the page stops for the picture.
-  await copy.evaluate((el, [flipAt, t]) => new Promise<void>((done) => {
-    for (const a of el.getAnimations({ subtree: true })) {
-      a.currentTime = t
-      if (a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length === 0 && Number(a.effect.getTiming().duration) === flipAt) a.play()
-    }
-    const tick = () => {
-      if (getComputedStyle(el).position !== 'absolute') { requestAnimationFrame(tick); return }
-      for (const a of document.getAnimations()) if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.pause()
-      done()
-    }
-    requestAnimationFrame(tick)
-  }), [flipAt, flipAt + 10] as const)
+  // below held by their transform; in the task it left, every animation of the page stops for the picture.
+  await flipNow(copy, flipAt, flipAt + 10)
   await framesDrawn(page, 2)
   // Out of the flow, its part of a pixel kept in it: the cards below moved by whole pixels.
   const keeper = page.locator(`${PANE} [data-testid="thread-leaving-keeper"]`)
   await expect(keeper).toHaveCount(1)
   const after = await page.screenshot({ clip: below })
   await drawnSame('flip', before, after, below)
-  await page.evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused') a.play() })
+  await releaseCopyClocks(page)
   await untilGone(page)
   await expect(keeper).toHaveCount(0)
 })

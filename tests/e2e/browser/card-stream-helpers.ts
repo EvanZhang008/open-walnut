@@ -1,0 +1,76 @@
+/**
+ * What the specs of a reply streamed onto its thread's card share (card-stream.spec.ts,
+ * thread-room-lets-go.spec.ts): a mock session's task with Threads on, its Threads view open beside
+ * the chat, the words its session says (the mock CLI's directive) and a gate file that pauses them.
+ */
+import fs from 'node:fs'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { REAL_PANEL, draftComposer, openDraftOnCwd } from './draft-helpers'
+import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+export const API = `http://localhost:${TEST_PORT}`
+
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${API}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${await res.text()}`)
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+export async function openHome(page: Page): Promise<void> {
+  await page.setContent(`<a href="${API}/">Open Walnut</a>`)
+  await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+  await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
+}
+
+/**
+ * The words the session says, as the mock CLI reads them (`{thread}` is the thread his message went
+ * to): 60 ms a chunk, paused at `[[gate]]` until `gate` is written.
+ */
+export function sayDirective(lines: readonly string[], gate: string): string {
+  return `chunk-delay:60 stream-partial-say:${Buffer.from(lines.join('\n')).toString('base64url')} gate:${gate}`
+}
+
+/** Gate files of a spec: one per stream, removed with `clear`. */
+export function gates(stamp: string) {
+  const made: string[] = []
+  let root = ''
+  return {
+    async make(name: string): Promise<string> {
+      root ||= (await discoverBrowserFixture(TEST_PORT)).fixtureRoot
+      const gate = `${root}/card-stream-gate-${stamp}-${name}`
+      fs.rmSync(gate, { force: true })
+      made.push(gate)
+      return gate
+    },
+    open: (gate: string) => fs.writeFileSync(gate, 'open'),
+    clear: () => { for (const gate of made) fs.rmSync(gate, { force: true }) },
+  }
+}
+
+/** A mock session's task with Threads on, its Threads view open beside the chat (`made` takes the task to clean up). */
+export async function helperWithThreads(page: Page, made: string[], title: string): Promise<{ panel: Locator; pane: Locator; sessionId: string; taskId: string }> {
+  await isolateUiPrefs(page)
+  await presetPanelView(page, { section: 'all', project: '' })
+  await openHome(page)
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
+  const started = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/sessions/quick-start')
+  await draftComposer(page).fill('snapshot-clean-turn:Garden helper ready')
+  await draftComposer(page).press('Enter')
+  const { taskId, sessionId } = (await (await started).json()) as { taskId: string; sessionId: string }
+  made.push(taskId)
+  await api('PATCH', `/api/tasks/${taskId}`, { title })
+  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
+  await expect(panel.getByText('Garden helper ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
+
+  // Threads on for the task (his switch), then its chip opens the view beside the chat.
+  await api('PATCH', `/api/tasks/${taskId}`, { threads_on: true })
+  const chip = panel.getByTestId('session-threads-chip')
+  await expect(chip).toBeVisible({ timeout: 30_000 })
+  await chip.click()
+  const pane = page.getByTestId('session-threads-pane')
+  await expect(pane).toBeVisible({ timeout: 15_000 })
+  return { panel, pane, sessionId, taskId }
+}

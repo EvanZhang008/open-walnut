@@ -7,9 +7,9 @@
  */
 import fs from 'node:fs'
 import { describe, it, expect } from 'vitest'
-import { inHeldOrder, readCard, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
+import { inHeldOrder, readCard, somethingUnder, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
 import { stepHold } from '../../web/src/components/org/hold-order'
-import { anchoredScrollTop, endClamp, enginePull, putBackPull, heldPlace, holdsRows, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
+import { anchoredScrollTop, endClamp, enginePull, putBackPull, heldPlace, holdsRows, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
 import { THREAD_GROUPS } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -64,7 +64,7 @@ function fakeDom(cards: Array<{ id: string; top: number; bottom: number; box?: b
   // A card's button Chromium focused on a click.
   const clicked = { id: 'clicked-in-a', tagName: 'BUTTON', matches: () => false, closest: (s: string) => (s === THREAD_CARD_ROWS ? els[0] : null) }
   const body = { id: 'body' }
-  const root = { contains: (x: unknown) => x === inner || x === head || x === clicked || els.includes(x as El), querySelectorAll: () => els } as unknown as HTMLElement
+  const root = { contains: (x: unknown) => x === inner || x === head || x === clicked || els.includes(x as El) || x === root, querySelectorAll: () => els, children: els } as unknown as HTMLElement
   const doc = (active: unknown, at: (y: number) => unknown) => ({ activeElement: active, body, elementFromPoint: (_x: number, y: number) => at(y) }) as unknown as Document
   return { els, inner, head, clicked, body, root, doc }
 }
@@ -107,6 +107,26 @@ describe('the card he reads', () => {
   it('is nothing when he is at neither: the list holds the top of the view, and nothing at the very top', () => {
     expect(readCard(d.root, null, d.doc(d.body, under))).toBeNull()
     expect(readCard(null, { x: 5, y: 5 }, d.doc(d.body, under))).toBeNull()
+  })
+})
+
+// 2026-12-05, Threads only: the pointer rested where Pending triage's head had been, below the cards,
+// over the list's bare box; the card above it was held with 243 to 318 px of room above the list.
+describe('something of the list where he is (the keeper may make room at the top only then)', () => {
+  const d = fakeDom([{ id: 'a', top: 0, bottom: 100 }, { id: 'b', top: 110, bottom: 200 }])
+  const at = (hit: unknown) => () => hit
+  it('is a part of a row under the pointer, a gap with a row below it, or his focus in a card', () => {
+    expect(somethingUnder(d.root, { x: 5, y: 50 }, d.doc(d.body, at(d.els[0])))).toBe(true)
+    expect(somethingUnder(d.root, { x: 5, y: 105 }, d.doc(d.body, at(d.root)))).toBe(true)
+    expect(somethingUnder(d.root, { x: 5, y: 105 }, d.doc(d.body, at(d.head)))).toBe(true)
+    expect(somethingUnder(d.root, null, d.doc(d.inner, at(null)))).toBe(true)
+  })
+  it('is not the list\'s bare box past the top of its last row (beside it too), what lies outside it, or no pointer', () => {
+    expect(somethingUnder(d.root, { x: 500, y: 150 }, d.doc(d.body, at(d.root)))).toBe(false)
+    expect(somethingUnder(d.root, { x: 5, y: 900 }, d.doc(d.body, at(d.root)))).toBe(false)
+    expect(somethingUnder(d.root, { x: 5, y: 900 }, d.doc(d.body, at(d.body)))).toBe(false)
+    expect(somethingUnder(d.root, null, d.doc(d.clicked, at(d.els[0])))).toBe(false)
+    expect(somethingUnder(null, { x: 5, y: 50 }, d.doc(d.body, at(d.els[0])))).toBe(false)
   })
 })
 
@@ -315,7 +335,7 @@ describe('the hold-still matrix covers everything that can stand above a card', 
 
   it('the Threads list tells the anchor which card he reads, and that a card drawn again under its thread id is the same card', () => {
     const src = fs.readFileSync(`${root}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey)")
+    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current))")
     // Both forms of a card (open, and folded to its line by its ×) carry the key.
     const fold = fs.readFileSync(`${root}/web/src/components/org/thread-fold.tsx`, 'utf8')
     expect(fold).toContain('data-thread-id={t.id}')
@@ -367,6 +387,24 @@ describe('room at the bottom for the card he reads', () => {
   it('is none while the scroll stays inside the true end', () => {
     expect(roomBelow(4000, 4749)).toBe(0)
     expect(roomBelow(4749, 4749)).toBe(0)
+  })
+  // 2026-12-05: a box at 0 whose rows were 30 px shorter than it kept 30 px of room: its end, read
+  // with the room taken out, stood at -30, and the room held itself up at every keep.
+  // 2026-12-05, Threads only: 243 px of room kept a card where it was, above a list shorter than its
+  // box, with nothing of the list under the pointer.
+  it('a row held with no room at the top (nothing of the list where he is) is held by the scroll alone: the room goes, never below the top', () => {
+    // No scroll to hold it (raw below 0): no room, the box at its top, the rows glide up.
+    expect(standInStep(0, -243)).toEqual({ slack: 0, scrollTop: 0 })
+    // Room kept for his own row before (120 px), counted in raw: it goes, the scroll takes what it can.
+    expect(standInStep(120, 300)).toEqual({ slack: 0, scrollTop: 180 })
+    expect(standInStep(120, 60)).toEqual({ slack: 0, scrollTop: 0 })
+    // His own row keeps its room (slackStep), as before.
+    expect(slackStep(0, -243)).toEqual({ slack: 243, scrollTop: 0 })
+  })
+  it('is none at the very top, however short the rows are; a scroll below the top of a short list still gets what it lacks', () => {
+    expect(roomBelow(0, -30)).toBe(0)
+    expect(roomBelow(0, -400)).toBe(0)
+    expect(roomBelow(20, -30)).toBe(50)
   })
   it('shrinks to what the view still stands in, so giving it back moves nothing on screen', () => {
     // A line of 38px drawn below: the true end grows, the room shrinks by as much.

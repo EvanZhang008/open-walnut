@@ -80,11 +80,7 @@ export function keepTaken(ghosts: Iterable<Ghost>, removed: readonly Removed[], 
     const { node } = r;
     if (node.isConnected || cardsIn(node).length || node.matches(ENTRY_ROWS) || node.querySelector(ENTRY_ROWS)) continue;
     const g = takenFrom(ghosts, r, root);
-    if (!g) continue;
-    // A row of his it held unseen, taken away again: nothing to show.
-    const held = g.hid.findIndex((h) => h.el === node);
-    if (held >= 0) { g.hid.splice(held, 1); continue; }
-    if (!reinsert(r, root)) continue;
+    if (!g || !reinsert(r, root)) continue;
     hideAround(node);
     g.hid.push({ el: node, display: null });
     // It leaves with the copy: faded as the copy is by the frame it leaves the flow, never drawn under a row gliding over it.
@@ -93,6 +89,26 @@ export function keepTaken(ghosts: Iterable<Ghost>, removed: readonly Removed[], 
   }
   // Put back in place: told to the box's scroll keeper with the rest of the commit (putBackTold).
   return [...kept];
+}
+
+/**
+ * What React took away that a copy held unseen (a row or card his leave drew: holdBeside, keepsOwnLines)
+ * leaves the copy's list and is gone with no copy of its own: nothing of it was ever seen (2026-12-05,
+ * a live recording: the folded line his whole-card Acknowledge drew in Waiting, taken away by the
+ * server's answer 680 ms later, was put back as a second grey box and shown when the first copy left
+ * the flow). Every other row taken away (or moved), in the order it came.
+ */
+export function takeUnseen(ghosts: Iterable<Ghost>, removed: readonly Removed[]): Removed[] {
+  const all = [...ghosts];
+  return removed.filter((r) => {
+    // A row moved (still in the page) is still held, wherever it went.
+    if (r.node.isConnected) return true;
+    for (const g of all) {
+      const i = g.hid.findIndex((h) => h.el === r.node);
+      if (i >= 0) { g.hid.splice(i, 1); return false; }
+    }
+    return true;
+  });
 }
 
 /** A row that moves as the copy leaves the flow, and its glide (leave-glide.ts); null: it stays at its place. */

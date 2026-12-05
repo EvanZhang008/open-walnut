@@ -246,6 +246,57 @@ describe('his own leave redrawn as a line of its thread', () => {
     run.stop()
   })
 
+  // 2026-12-05, a live recording: his whole-card Acknowledge drew its thread's folded line in Waiting
+  // (waiting unseen), the server's answer took that line away 680 ms later, and it came back as a
+  // second grey box of its own, shown when the first copy left the flow.
+  it('the line his leave drew, taken away while it waits unseen, goes with no copy of its own', async () => {
+    const ul = list(4, 'unseen-')
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnEntryAcks('unseen-1', ['m1'], true)
+    const card = ul.children[1]!
+    // The card goes, and its thread's folded line is drawn further down, in one commit.
+    const line = document.createElement('li')
+    line.setAttribute('data-testid', 'org-thread')
+    line.setAttribute('data-thread-id', 'unseen-1')
+    line.setAttribute('data-user-folded', '')
+    ul.appendChild(line)
+    card.remove()
+    await flush()
+    await frames(2)
+    const copy = copyOf(ul, 'unseen-1')
+    expect(copy, 'his leave plays its close').toBeTruthy()
+    expect(line.style.display, 'the line waits unseen').toBe('none')
+    // The server's answer takes the line away while it still waits.
+    line.remove()
+    await flush()
+    await frames(2)
+    expect(ul.querySelectorAll('[data-leaving]').length, 'one copy: the card\'s').toBe(1)
+    expect(line.isConnected, 'the line is not put back').toBe(false)
+    await endOne(copy)
+    expect(ul.querySelectorAll('[data-leaving]').length, 'nothing left once the copy went').toBe(0)
+    expect(rows()).toEqual([expect.objectContaining({ played: true, kind: 'his', ended: 'done' })])
+    run.stop()
+  })
+
+  // 2026-12-05, a live recording in dark: the commit ended after the frame had begun, so that frame's
+  // clock read before his action's stamp, the grey layer had no keyframe yet and was drawn whole
+  // (its own style), then 83 % in the next frame, then whole again.
+  it('every animation on the close\'s clock that starts away from its resting look draws its first keyframe before that clock', async () => {
+    const ul = list(4, 'clock-')
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnEntryAcks('clock-1', ['m1'], true)
+    const from = page.played.length
+    ul.children[1]!.remove()
+    await flush()
+    await frames(2)
+    const timed = page.played.slice(from).filter((a) => a.anim.startTime !== null && a.frames.length > 0)
+    expect(timed.some((a) => (a.el as HTMLElement).classList?.contains('thread-leaving-fill')), 'the grey layer is among them').toBe(true)
+    const away = timed.filter((a) => 'opacity' in a.frames[0]! && Number(a.frames[0]!.opacity) !== 1)
+    expect(away.length).toBeGreaterThan(0)
+    for (const a of away) expect(a.opts.fill, `${(a.el as HTMLElement).className || a.el.tagName}: fills its first keyframe backwards`).toMatch(/^(both|backwards)$/)
+    run.stop()
+  })
+
   it('a line that is not his own leave\'s (an agent move) still takes the copy away', async () => {
     const ul = list(4, 'agentmove-')
     const run = motion.attachLeaveMotion(ul)
