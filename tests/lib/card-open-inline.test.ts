@@ -13,12 +13,14 @@
  * Invented garden data; the Chinese words are written as escapes.
  */
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { cardOpenLine, cardTagLine, readCardTags } from '../../src/lib/card-tag.js'
 import { openingsAlone, withoutOpeningTags } from '../../src/lib/card-open-inline.js'
 import { readCardTurn, turnPairsRow } from '../../src/lib/card-turn.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker.js'
-import { splitInternalLines } from '../../src/lib/internal-lines.js'
+import { splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 
 const BED = 'th-0a1b2c3d4e5f'
 const HOSE = 'th-1b2c3d4e5f60'
@@ -198,5 +200,27 @@ describe('text stored with a raw opening tag reads back with none', () => {
 
   it('text with none, or one only shown in code, is the same string', () => {
     for (const t of [LATIN, `Start with \`${cardOpenLine(BED)}\`.`, lines('```', cardOpenLine(BED), '```')]) expect(withoutOpeningTags(t)).toBe(t)
+  })
+})
+
+/**
+ * The inline shapes as cases a twin can run (tests/fixtures/internal-lines/inline-opening-cases.json,
+ * the shape of cases.json): the phone's strip (ios-native CardTagLines.swift) still reads card lines
+ * whole, so these join its shared cases when its twin of card-open-inline.ts lands.
+ */
+describe('the inline cases a twin of the rule runs (inline-opening-cases.json)', () => {
+  const cases: Array<{ label: string; text: string; streaming?: boolean; shown: string; mustShow?: boolean }> =
+    JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/internal-lines/inline-opening-cases.json'), 'utf8'))
+  it('has the shapes: the real one, mid-line, code, streaming', () => {
+    expect(cases.length).toBeGreaterThanOrEqual(15)
+    expect(cases.filter((c) => c.streaming).length).toBeGreaterThanOrEqual(5)
+    expect(cases.filter((c) => c.mustShow).length).toBeGreaterThanOrEqual(3)
+    expect(fs.readFileSync(path.join(__dirname, '../fixtures/internal-lines/inline-opening-cases.json'), 'utf8')).toMatch(/^[\x00-\x7f]*$/)
+  })
+  it.each(cases.map((c) => [c.label, c] as const))('%s', (_label, c) => {
+    expect(stripInternalLines(c.text, c.streaming ?? false)).toBe(c.shown)
+    expect(stripTurnMarker(c.text, c.streaming ?? false)).toBe(c.shown)
+    if (c.mustShow) expect(c.shown).toBe(c.text)
+    else expect(c.shown).not.toContain('<w')
   })
 })

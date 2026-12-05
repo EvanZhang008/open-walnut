@@ -66,7 +66,8 @@ export function openingsAlone(text: string): OpeningsAlone {
       const tag = line.slice(o.start, o.end);
       // A tag at the start of a line indented as code stays code.
       if (at === 0 && !before.trim() && !LEAD.test(before)) return [line];
-      const words = (carried + before).trimEnd();
+      // Between two tags, the words start the line: no space carried in from the tag before.
+      const words = (carried + (at > 0 ? before.trimStart() : before)).trimEnd();
       const moved = at > 0 || !LEAD.test(before) || bare(line.slice(o.end)).trim() !== '';
       if (!moved) return [line];
       inline.push(o.id);
