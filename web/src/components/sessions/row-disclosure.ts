@@ -108,6 +108,8 @@ export const disclosureIds = {
   tool: (toolUseId: string | undefined): string | undefined => (toolUseId ? `tool-${toolUseId}` : undefined),
   diff: (toolUseId: string | undefined): string | undefined => (toolUseId ? `diff-${toolUseId}` : undefined),
   diffFull: (toolUseId: string | undefined): string | undefined => (toolUseId ? `difffull-${toolUseId}` : undefined),
+  /** A person's message: the hints Walnut sent with it (HiddenHintsFold, experiment chat_hidden_parts). */
+  hints: (messageId: string | undefined): string | undefined => (messageId ? `hints-${messageId}` : undefined),
   /** A person's message: what Walnut added to it. */
   added: (messageId: string | undefined): string | undefined => (messageId ? `added-${messageId}` : undefined),
   /** A row known by its words alone (a system notice, injected context). */

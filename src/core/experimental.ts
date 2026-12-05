@@ -42,7 +42,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'chat_hidden_parts',
     name: 'Hidden parts shown in session chats',
     summary: 'What Walnut hides in a session chat shows where it was written, in its own colour.',
-    description: 'What Walnut hides in a session chat shows where it was written, in its own colour: the lines an agent writes for Walnut (a thread\'s card lines, the tasks line, the turn-end marker, the status report) stay at their place in its reply, while it is written and after. A way to check what an agent wrote. Copying a reply still copies only its words. With it on, the "Hidden by Walnut" fold under a reply is not drawn: its lines are in place. "Every experiment on" does not turn this on: it fills every chat with lines meant for Walnut, so it keeps its own switch. Off: the chat shows only the words, as before.',
+    description: 'What Walnut hides in a session chat shows where it was written, in its own colour: the lines an agent writes for Walnut (a thread\'s card lines, the tasks line, the turn-end marker, the status report) stay at their place in its reply, while it is written and after, and the hints Walnut sent with a message of yours are one line under it that opens to them. A way to check what an agent wrote and what Walnut added. Copying a reply still copies only its words. With it on, the "Hidden by Walnut" fold under a reply is not drawn: its lines are in place. "Every experiment on" does not turn this on: it fills every chat with lines meant for Walnut, so it keeps its own switch. Off: the chat shows only the words, as before.',
     default: false,
     ownSwitchOnly: true,
   },

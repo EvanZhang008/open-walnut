@@ -26,3 +26,25 @@
 .chat-hidden-mark-name { white-space: nowrap; }
 /* A thread id in a mark is a link in the mark's own colour. */
 .chat-hidden-mark .msg-reply-thread-link[data-bare] { color: inherit; font: inherit; }
+
+/* A fold of hidden parts is the chat's own fold line (FoldLine) in the hidden-mark colour: its
+   label never cuts, the words after it do first in a narrow column (their whole text on hover). */
+:root .process-fold--hidden > .tool-run-toggle .tool-run-label,
+:root .process-fold--hidden > .tool-run-toggle .process-fold-chevron,
+:root .process-fold--hidden > .tool-run-toggle .process-fold-after { color: var(--hidden-mark); }
+:root .process-fold--hidden > .tool-run-toggle .tool-run-label { flex: none; overflow: visible; }
+.process-fold-after { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.process-fold-after--ids { font-family: var(--font-mono); font-size: var(--font-size-sm); }
+:root .process-fold--hidden > .process-fold-body { margin-top: 4px; }
+.process-fold--hidden > .process-fold-body > .chat-hidden-marks { margin: 0; }
+
+/* The hints Walnut sent with his message: under his bubble, ending at its edge, 16 px above the reply. */
+.chat-hidden-hints {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: max(85%, min(100%, 280px));
+  margin: 4px 0 16px auto;
+}
+.chat-hidden-hints > .process-fold { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
+.chat-hidden-hints .chat-hidden-marks { align-items: flex-end; }

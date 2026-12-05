@@ -345,14 +345,20 @@ export function SessionThinking({ text, live, disclosureId }: { text: string; li
 }
 
 /** The one fold line of the timeline at rest: the chevron, then the words; its body once opened. */
-function FoldLine({ label, open, onToggle, testId, live, children }: {
-  label: string; open: boolean; onToggle: () => void; testId: string; live?: boolean; children: ReactNode;
+function FoldLine({ label, open, onToggle, testId, live, after, afterIds, hiddenTone, children }: {
+  label: string; open: boolean; onToggle: () => void; testId: string; live?: boolean;
+  /** Words after the label that say what the fold holds: they cut first in a narrow column (their whole text on hover); `afterIds`: they are ids, in mono. */
+  after?: string; afterIds?: boolean;
+  /** The line folds something Walnut hides (experiment chat_hidden_parts): the same line in the hidden-mark colour. */
+  hiddenTone?: boolean;
+  children: ReactNode;
 }) {
   return (
-    <div className="tool-run-row process-fold" data-testid={testId} data-open={open ? 'true' : 'false'} {...(live ? { 'data-running': 'true' } : {})}>
+    <div className={`tool-run-row process-fold${hiddenTone ? ' process-fold--hidden' : ''}`} data-testid={testId} data-open={open ? 'true' : 'false'} {...(live ? { 'data-running': 'true' } : {})}>
       <button type="button" data-choice-exempt="transcript fold row: the whole row is the button, drawn by the one step-row rule (step-rows.css)" className="tool-run-toggle" aria-expanded={open} onClick={onToggle}>
         <DisclosureChevron open={open} className="tool-run-chevron process-fold-chevron" />
         <span className="tool-run-label">{label}</span>
+        {after && <span className={`process-fold-after${afterIds ? ' process-fold-after--ids' : ''}`} title={after}>{after}</span>}
         {live && <span className="tool-run-live-dot" />}
       </button>
       {open && <div className="process-fold-body">{children}</div>}
@@ -373,6 +379,26 @@ export function HiddenLinesFold({ text, disclosureId }: { text: string; disclosu
     <FoldLine label="Hidden by Walnut" open={open} onToggle={() => setOpen((p) => !p)} testId="hidden-lines-fold">
       <HiddenCardLines text={text} />
     </FoldLine>
+  );
+}
+
+/**
+ * The hints Walnut sent with his message (src/core/hints/), which no chat draws, under his bubble
+ * (experiment chat_hidden_parts): the chat's own fold line in the hidden-mark colour, naming how
+ * many and which kinds, closed at first; opened, each hint as the model received it. A message
+ * carries a few thousand characters of them, so they are one line until asked for.
+ */
+export function HiddenHintsFold({ hints, disclosureId }: { hints: readonly { kind: string; arg?: string; text: string }[]; disclosureId?: string }) {
+  const [open, setOpen] = useRowDisclosure(disclosureId, false);
+  const sent = useMemo(() => hints.map((h) => `Walnut (${h.arg ? `${h.kind} ${h.arg}` : h.kind}): ${h.text}`), [hints]);
+  if (!hints.length) return null;
+  return (
+    <div className="chat-hidden-hints" data-testid="hidden-hints" data-find-skip="">
+      <FoldLine label={`Walnut added ${hints.length} ${hints.length === 1 ? 'hint' : 'hints'}`} after={hints.map((h) => h.kind).join(', ')} afterIds hiddenTone
+        open={open} onToggle={() => setOpen((p) => !p)} testId="hidden-hints-fold">
+        <HiddenMarks whole={sent} />
+      </FoldLine>
+    </div>
   );
 }
 
@@ -1762,7 +1788,11 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   );
   // His message's line sits under the bubble, outside it (the bubble is the row itself).
   // Words he only typed, with the developer switch on: where Walnut filed them (hidden-card-lines.tsx).
-  const userLine = !isUser || !personWords ? null : lineThread ? <ReplyThreadLine thread={lineThread} side="user" /> : <FiledThreadLine hints={message.hints} sentAt={message.timestamp} />;
+  const threadLine = !isUser || !personWords ? null : lineThread ? <ReplyThreadLine thread={lineThread} side="user" /> : <FiledThreadLine hints={message.hints} sentAt={message.timestamp} />;
+  // Hidden parts in place (experiment chat_hidden_parts): the hints Walnut sent with his words, under them.
+  const hintsLine = isUser && inPlace.on && !noHiddenLines && message.hints?.length
+    ? <HiddenHintsFold hints={message.hints} disclosureId={disclosureIds.hints(message.walnutMessageId ?? message.msgId ?? message.timestamp)} /> : null;
+  const userLine = threadLine || hintsLine ? <>{threadLine}{hintsLine}</> : null;
   const leadShown = !!riderSegments && !(personWords && (!showAdded || ridersFolded));
   // The notes after the words: the history places them in the fold of the turn they start
   // (SessionChatHistory `trailingFolded`); drawn here only when it did not.

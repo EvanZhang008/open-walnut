@@ -35,7 +35,10 @@ const WORDS_3 = 'HP_THREE no raw copy of this one.';
 
 /** The rows as the chat's own read gets them, and each reply as written. */
 const ROWS = [
-  { role: 'user', text: 'HP_ASK where is the line?', timestamp: at(0) },
+  { role: 'user', text: 'HP_ASK where is the line?', timestamp: at(0), msgId: 'hp-u1', hints: [
+    { kind: 'threads', text: 'HP_HINT_THREADS this message is in thread th-5eb5fa81b1fd.' },
+    { kind: 'rich-output', text: 'HP_HINT_RICH rich output mode is on:\nmarkdown first, then the rest.' },
+  ] },
   { role: 'assistant', timestamp: at(1), msgId: 'hp-1', text: WORDS_1, hidden: `${OPEN_A}\n${END_A}`, about: ['mvm0n3bu-6910'], aboutTagged: true },
   { role: 'user', text: 'HP_ASK2 and two threads?', timestamp: at(2) },
   { role: 'assistant', timestamp: at(3), msgId: 'hp-2', text: `${WORDS_2A}\n\n${WORDS_2B}`, hidden: `${OPEN_A}\n${END_A}\n${OPEN_B}\n${END_B}` },
@@ -138,14 +141,53 @@ test('on: a reply the raw read holds no written copy of shows its hidden lines a
   expect(await sequence(three)).toEqual(['words:HP_THREE no ', 'mark:FOR_USER_STATE: answered']);
 });
 
+test('on: the hints Walnut sent with his message are one line under his bubble that opens to them', async ({ page }) => {
+  await pinExperiment(page, true);
+  const { hist, errors } = await openChat(page);
+  const fold = hist.getByTestId('hidden-hints-fold');
+  await expect(fold).toHaveCount(1, { timeout: 30_000 });
+  await expect(fold).toHaveAttribute('data-open', 'false');
+  // The chat's own fold line, in the hidden-mark colour: how many, and which kinds.
+  await expect(fold.locator('.tool-run-label')).toHaveText('Walnut added 2 hints');
+  await expect(fold.locator('.process-fold-after')).toHaveText('threads, rich-output');
+  expect(await fold.locator('.tool-run-label').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
+  await expect(hist).not.toContainText('HP_HINT_THREADS');
+  // It ends at his bubble's right edge and sits under it.
+  const bubble = hist.locator('.session-msg-user', { hasText: 'HP_ASK where' });
+  const edges = async () => ({ b: (await bubble.boundingBox())!, f: (await hist.getByTestId('hidden-hints').boundingBox())! });
+  let e = await edges();
+  expect(Math.abs((e.b.x + e.b.width) - (e.f.x + e.f.width))).toBeLessThanOrEqual(2);
+  expect(e.f.y).toBeGreaterThanOrEqual(e.b.y + e.b.height);
+  await page.screenshot({ path: `${SHOTS}/hidden-hints-closed.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+
+  await fold.getByRole('button', { name: /Walnut added 2 hints/ }).click();
+  await expect(fold).toHaveAttribute('data-open', 'true');
+  // Each hint whole, as the model received it: one item per hint, its line break kept.
+  const marks = fold.getByTestId('hidden-mark');
+  await expect(marks).toHaveCount(2);
+  await expect(marks.nth(0)).toHaveText('Walnut (threads): HP_HINT_THREADS this message is in thread th-5eb5fa81b1fd.');
+  await expect(marks.nth(1)).toHaveText('Walnut (rich-output): HP_HINT_RICH rich output mode is on:\nmarkdown first, then the rest.');
+  e = await edges();
+  expect(Math.abs((e.b.x + e.b.width) - (e.f.x + e.f.width))).toBeLessThanOrEqual(2);
+  const lastMark = (await marks.nth(1).boundingBox())!;
+  expect(Math.abs((e.b.x + e.b.width) - (lastMark.x + lastMark.width))).toBeLessThanOrEqual(2);
+  await page.screenshot({ path: `${SHOTS}/hidden-hints-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  await fold.getByRole('button', { name: /Walnut added 2 hints/ }).click();
+  await expect(fold.getByTestId('hidden-mark')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('on: copying a reply takes its words, never a hidden line', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await pinExperiment(page, true);
   const { hist } = await openChat(page);
   const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
   await expect(one.getByTestId('hidden-mark')).toHaveCount(3, { timeout: 30_000 });
-  await one.hover();
-  await one.locator('.msg-copy-btn', { hasText: 'MD' }).click();
+  // The copy row takes clicks only while the pointer is over its reply: scroll first, then hover.
+  const md = one.locator('.msg-copy-btn', { hasText: 'MD' });
+  await md.scrollIntoViewIfNeeded();
+  await one.locator('.markdown-body').first().hover();
+  await md.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(WORDS_1);
 });
 
@@ -189,6 +231,7 @@ test('off: the chat reads as before, the fold is the developer switch\'s own, an
   await expect(one).toContainText('the line is the last line of the reply.');
   await expect(one.getByTestId('hidden-lines-fold')).toHaveCount(1);
   await expect(hist.getByTestId('hidden-mark')).toHaveCount(0);
+  await expect(hist.getByTestId('hidden-hints')).toHaveCount(0);
   await expect(one).not.toContainText('walnut-card');
   expect(rawReads).toEqual([]);
   expect(errors).toEqual([]);
