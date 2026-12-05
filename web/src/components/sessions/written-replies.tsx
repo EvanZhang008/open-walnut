@@ -27,9 +27,9 @@ import { rowsToRead, type WrittenRow } from './written-replies-model';
 
 /** New rows of one turn arrive in a burst: one read for them. */
 const SETTLE_MS = 250;
-/** A read that came back empty (the history still loading) is asked again this many times, then its rows fall back. */
-const EMPTY_RETRIES = 3;
-const EMPTY_RETRY_MS = 3000;
+/** A read that failed or came back empty (the history still loading) is asked again this many times, then its rows fall back. */
+const RETRIES = 3;
+const RETRY_MS = 3000;
 /** Replies that streamed here, kept for their saved rows. */
 const REMEMBERED_MAX = 200;
 const NONE: ReadonlyMap<string, string> = new Map();
@@ -78,58 +78,74 @@ const EMPTY: Held = { sid: '', byId: NONE, read: NO_IDS, ready: false };
 export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[]): WrittenReplies | null {
   const on = useExperimental('chat_hidden_parts');
   const [state, setState] = useState<Held>(EMPTY);
-  // Each reply as last read (its mark), and the empty answers in a row, per session.
-  const read = useRef({ sid: '', marks: new Map<string, string>(), empty: 0 });
+  // Each reply as last read (its mark), per session.
+  const read = useRef({ sid: '', marks: new Map<string, string>() });
+  // The one read at a time: waiting out a burst of rows (`timer`), on its way (`ac`), and the
+  // reads that failed in a row. Rows that arrive meanwhile are looked at when it ends: a read is
+  // never cut short for them, or a busy turn would never see one finish.
+  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; fails: number }>({ fails: 0 });
   const [again, setAgain] = useState(0);
   const live = useRef(new Map<string, string>());
-  // What to read, as a key: a new array of the same rows (a delta that brought nothing) starts no
-  // second read and leaves one on its way alone. `state` and `again` re-run it after an answer.
+  // What to read: a new array of the same rows (a delta that brought nothing) asks nothing new.
   const need = useMemo(() => {
     if (!on || !sessionId || rows.length === 0) return null;
-    if (read.current.sid !== sessionId) read.current = { sid: sessionId, marks: new Map(), empty: 0 };
+    if (read.current.sid !== sessionId) read.current = { sid: sessionId, marks: new Map() };
     return rowsToRead(rows, read.current.marks);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- state: the marks ref changed with it
-  }, [on, sessionId, rows, state, again]);
-  const needKey = need ? `${need.tail}|${[...need.marks].map(([id, mark]) => `${id}=${mark}`).join(',')}` : '';
+  }, [on, sessionId, rows, state]);
   const needRef = useRef(need);
   needRef.current = need;
+  const needKey = need?.key ?? '';
   useEffect(() => {
-    const need = needRef.current;
-    if (!sessionId || !need) return;
-    const ac = new AbortController();
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const settle = (written: ReadonlyMap<string, string>) => {
-      read.current.marks = need.marks;
-      read.current.empty = 0;
+    const w = work.current;
+    if (!sessionId || !needKey || w.timer !== undefined || w.ac) return;
+    const settle = (marks: Map<string, string>, written: ReadonlyMap<string, string>) => {
+      read.current.marks = marks;
+      w.fails = 0;
       setState((prev) => {
         const byId = new Map(prev.sid === sessionId ? prev.byId : NONE);
         for (const [id, text] of written) byId.set(id, text);
-        return { sid: sessionId, byId, read: new Set(need.marks.keys()), ready: true };
+        return { sid: sessionId, byId, read: new Set(marks.keys()), ready: true };
       });
     };
-    const timer = setTimeout(() => {
-      fetchSessionHistory(sessionId, { tail: need.tail, turns: 0, raw: true, signal: ac.signal })
+    w.timer = setTimeout(() => {
+      w.timer = undefined;
+      const want = needRef.current;
+      if (!want) return;
+      // Only replies above the read's reach are unread: they fall back, no request.
+      if (want.tail === 0) { settle(want.marks, NONE); return; }
+      const ac = new AbortController();
+      w.ac = ac;
+      // Failed, or still loading (no row yet): asked again a few times, then the rows fall back
+      // to what they hold (their hidden lines after their words).
+      const failed = () => {
+        if (++w.fails > RETRIES) { settle(want.marks, NONE); return; }
+        w.timer = setTimeout(() => { w.timer = undefined; setAgain((n) => n + 1); }, RETRY_MS);
+      };
+      fetchSessionHistory(sessionId, { tail: want.tail, turns: 0, raw: true, signal: ac.signal })
         .then((res) => {
           if (ac.signal.aborted) return;
-          // Still loading (no row yet): not an answer for these rows. Asked again a few times.
-          if (res.messages.length === 0 && read.current.empty < EMPTY_RETRIES) {
-            read.current.empty++;
-            retry = setTimeout(() => setAgain((n) => n + 1), EMPTY_RETRY_MS);
-            return;
-          }
+          w.ac = undefined;
+          if (res.messages.length === 0) { failed(); return; }
           const written = new Map<string, string>();
           for (const m of res.messages) if (m.role === 'assistant' && m.msgId && m.rawText !== undefined) written.set(m.msgId, m.rawText);
-          settle(written);
+          settle(want.marks, written);
         })
         .catch((err: unknown) => {
           if (ac.signal.aborted) return;
+          w.ac = undefined;
           log.warn('session', 'written replies read failed', { sessionId, error: String(err) });
-          // The rows still show what they hold: their hidden lines after their words.
-          settle(NONE);
+          failed();
         });
     }, SETTLE_MS);
-    return () => { clearTimeout(timer); clearTimeout(retry); ac.abort(); };
-  }, [sessionId, needKey, again]);
+  }, [sessionId, needKey, again, state]);
+  // Another session, the experiment off, or the chat gone: its read ends there.
+  useEffect(() => () => {
+    const w = work.current;
+    clearTimeout(w.timer);
+    w.ac?.abort();
+    work.current = { fails: 0 };
+  }, [sessionId, on]);
   const held = state.sid === sessionId ? state : EMPTY;
   return useMemo(() => (on ? {
     byId: held.byId,

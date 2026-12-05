@@ -101,7 +101,7 @@ export function useStreamReplyRows(): (block: Extract<StreamingBlock, { type: 't
       }
       const text = streamReplyText(block.content);
       // What the view takes out stays beside the words, for a chat that draws it in place (written-replies.tsx).
-      row = { role: 'assistant', text, msgId, timestamp: seen, ...(text === block.content ? {} : { rawText: block.content }) };
+      row = { role: 'assistant', text, msgId, timestamp: seen, rawText: block.content };
       rows.current.set(block, row);
     }
     return row;

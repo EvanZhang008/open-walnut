@@ -248,6 +248,39 @@ test('on: a reply still being written shows a hidden line where it stands, and k
   expect(errors).toEqual([]);
 });
 
+test('on: a line still being written is never drawn as hidden; a hidden line shows once it is whole', async ({ page }) => {
+  await pinExperiment(page, true);
+  const { hist, errors } = await openChat(page, [...ROWS]);
+  await waitForStream(page);
+  const send = (delta: string) => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta, msgId: 'hp-part' });
+  const live = hist.locator('.session-msg', { hasText: 'HP_PART' });
+  const marks = live.getByTestId('hidden-mark');
+  // Each step: the words on screen, then no mark at all (a mark that flashed would still be there).
+  const step = async (delta: string, words: string) => {
+    await send(delta);
+    await expect(live.locator('.markdown-body').last()).toContainText(words);
+    await page.waitForTimeout(150);
+    await expect(marks).toHaveCount(0);
+  };
+  await step('HP_PART one thing. Another thing.\n', 'Another thing.');
+  // The start of a tag, of an html line, a rule, a list's first item: held back or words, never a mark.
+  await step('<', 'Another thing.');
+  await step('b>HP_BOLD</b> goes on.\n', 'HP_BOLD');
+  await step('\n---\n', 'HP_BOLD');
+  await step('\nThreads:\n- HP_ITEM first point of a list\n', 'HP_BOLD');
+  await step('- second point\n\nHP_AFTER the list.\n', 'HP_AFTER');
+  await expect(live).toContainText('HP_ITEM first point of a list');
+  await step('<walnut-ca', 'HP_AFTER');
+  // Once it reads as a card line it is one, shown as far as it is written (never among the words)...
+  await send('rd thread="th-9c41d07ab2e3" sta');
+  await expect(marks).toHaveText(['<walnut-card thread="th-9c41d07ab2e3" sta']);
+  // ...and whole at its place when it ends.
+  await send('te="working"/>');
+  await expect(marks).toHaveText([END_B]);
+  await expect(live.locator('.markdown-body', { hasText: 'walnut-card' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('on: a line the server rewrote (a picture path on a remote host) is never drawn as a hidden line', async ({ page }) => {
   await pinExperiment(page, true);
   const shown = 'HP_PATHS saved the notes:\n\n```\n/mirror/s1/a.txt\n/mirror/s1/b.txt\n```\n\nAll good.';
@@ -298,6 +331,15 @@ test('on: a reply sent back for its language is one line above its rewrite that 
   expect(errors).toEqual([]);
 });
 
+/** Open a turn's fold: the timeline follows its own bottom, so a click may land while it scrolls. */
+async function openTurn(turn: ReturnType<Page['locator']>) {
+  const toggle = turn.locator(':scope > .tool-run-toggle');
+  await expect(async () => {
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click({ timeout: 3000 });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1500 });
+  }).toPass({ timeout: 30_000 });
+}
+
 /** A turn a peer's note started that needed nothing: the note, then a reply that is the marker alone. */
 const NOTE = '<walnut-message kind="peer-note" from="Team lead [1a2b3c4d]" from-session="1a2b3c4d-0000-4000-8000-000000000001" from-task="t-lead" title="Landed on main">\nHP_NOTE_BODY nothing for you to do.\n</walnut-message>';
 const QUIET_ROWS = [
@@ -317,7 +359,7 @@ test('on: a turn that only acknowledged a note stays its one line, and opened it
   await expect(turn).toHaveCount(1);
   await expect(hist).not.toContainText('HP_NOTE_BODY');
   await expect(turn.getByTestId('hidden-mark')).toHaveCount(0);
-  await turn.locator(':scope > .tool-run-toggle').click();
+  await openTurn(turn);
   await expect(turn).toContainText('HP_NOTE_BODY');
   // Where the chat reads "Acknowledged" with the experiment off, the line the session wrote.
   await expect(turn.getByTestId('hidden-mark')).toHaveText([ACK]);
@@ -333,7 +375,7 @@ test('off: a turn that only acknowledged a note opens to "Acknowledged", never t
   const { hist } = await openChat(page, QUIET_ROWS);
   const turn = hist.getByTestId('turn-fold').filter({ hasText: 'Received 1 message' });
   await expect(turn).toHaveCount(1, { timeout: 30_000 });
-  await turn.locator(':scope > .tool-run-toggle').click();
+  await openTurn(turn);
   await expect(turn.getByTestId('no-action-mark')).toHaveCount(1);
   await expect(hist.getByTestId('hidden-mark')).toHaveCount(0);
   await expect(hist).not.toContainText('walnut-turn');

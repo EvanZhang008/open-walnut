@@ -127,6 +127,15 @@ describe('replyPartsOf with the lines Walnut hid named', () => {
     expect(replyPartsOf(raw, 'Main answer.', hid)).toEqual([{ hidden: false, text: 'Main answer.' }, { hidden: true, text: END }])
   })
 
+  it('a hidden line written right before a rewritten line stays before it', () => {
+    const ABOUT = '<walnut-about tasks="a-1"/>'
+    const raw = ['Intro.', ABOUT, 'See /home/me/shot.png', 'Outro.'].join('\n')
+    const shown = ['Intro.', 'See /mirror/s1/shot.png', 'Outro.'].join('\n')
+    expect(replyPartsOf(raw, shown, (l) => l.trim() === ABOUT)).toEqual([
+      { hidden: false, text: 'Intro.' }, { hidden: true, text: ABOUT }, { hidden: false, text: 'See /mirror/s1/shot.png\nOutro.' },
+    ])
+  })
+
   it('nothing shown: only the hidden lines', () => {
     expect(replyPartsOf(`words of another part\n${END}`, '', hid)).toEqual([{ hidden: true, text: END }])
   })

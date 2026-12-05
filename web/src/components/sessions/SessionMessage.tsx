@@ -1583,27 +1583,19 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     const taken = message.sentBack && message.hidden?.startsWith(message.sentBack) ? message.hidden.slice(message.sentBack.length) : message.hidden ?? '';
     return `${taken}\n${hiddenLinesOf(rawText ?? '', text ?? '')}`.split('\n').map((l) => l.trim()).filter(Boolean);
   }, [hiddenInPlace, message.hidden, message.sentBack, rawText, text]);
-  // The reply cut where Walnut hides something, each run where it was written. A reply still
-  // arriving is its own text with Walnut's lines taken out, so every line left out is one, but its
-  // last line while that is still being written (a held-back "<" is no hidden line yet). A saved
-  // row's words can differ from the written reply in other ways (a path rewritten for a remote
-  // host, one part of a reply cut per question): there only a line known hidden, or one Walnut's
-  // own stripping takes out when it stands alone, is drawn as hidden.
+  // The reply cut where Walnut hides something, each run where it was written. A row's words are
+  // not always the written reply less its hidden lines: a saved row's path is rewritten for a
+  // remote host, a reply cut per question shows one part, and a reply still arriving holds back a
+  // last line that may yet turn out to be Walnut's (a lone "<", a list's first item). So a line
+  // left out is drawn as hidden only when it is one: known hidden above, or taken out when
+  // Walnut's own stripping reads the written reply as it stands. Any other is no run at all.
   const hiddenParts = useMemo(() => {
     if (!knownHidden || laterPart) return null;
-    const soloHidden = (line: string) => !stripTurnMarker(stripQuestionTag(line)).trim();
-    if (message.rawText !== undefined) {
-      let raw = written ?? message.rawText;
-      const shown = bodyText ?? '';
-      // Its last line, when the words do not end with it and it is no whole hidden line: still being written.
-      const cut = raw.lastIndexOf('\n');
-      const last = raw.slice(cut + 1);
-      if (last.trim() && !shown.trimEnd().endsWith(last.trimEnd()) && !soloHidden(last)) raw = raw.slice(0, Math.max(0, cut));
-      return replyPartsOf(raw, shown);
-    }
-    const known = new Set(knownHidden);
-    return replyPartsOf(written ?? rawText ?? bodyText ?? '', bodyText ?? '', (line) => known.has(line.trim()) || soloHidden(line));
-  }, [knownHidden, laterPart, message.rawText, written, rawText, bodyText]);
+    const raw = written ?? rawText ?? bodyText ?? '';
+    const taken = hiddenLinesOf(raw, stripTurnMarker(stripQuestionTag(raw))).split('\n').map((l) => l.trim()).filter(Boolean);
+    const hidden = new Set([...knownHidden, ...taken]);
+    return replyPartsOf(raw, bodyText ?? '', (line) => hidden.has(line.trim()));
+  }, [knownHidden, laterPart, written, rawText, bodyText]);
   // Drawn in place only where the reply is plain words (the branch below that draws RichMarkdown):
   // blank shown runs are not drawn; the first shown run keeps the reply's scope.
   const plainReply = !isUser && !!bodyText && !searchAnswer && !useSegments;

@@ -525,7 +525,9 @@ function replySteps(raw: string, shown: string): ReplyStep[] {
         if (cut) steps.push(left(cut));
         steps.push(kept(head + j));
         i++; j++;
-      } else if (j < m && len[i * w + j + 1] >= len[(i + 1) * w + j]) steps.push(kept(head + j++));
+      // Where neither stands for the other, the raw line goes first: a hidden line written right
+      // before a line the row shows changed (a rewritten path) stays before it.
+      } else if (j < m && len[i * w + j + 1] > len[(i + 1) * w + j]) steps.push(kept(head + j++));
       else steps.push(left(midA[i++]));
     }
     while (j < m) steps.push(kept(head + j++));
