@@ -27,7 +27,7 @@ import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardView, exchangesOf, hasUnreadReply, unreadReplies } from '../../../src/core/org/thread-view.js'
 import { THREAD_GROUPS, WAIT_REASONS, WORK_REASONS, threadGroupWhy } from '../../../src/core/org/thread-groups.js'
-import { WHY_WORDS, groupWhyWords, threadWhy } from '../../../src/core/org/thread-group-why.js'
+import { UNREAD_IDS_MAX, WHY_WORDS, capUnread, groupWhyWords, threadWhy } from '../../../src/core/org/thread-group-why.js'
 
 const T0 = Date.UTC(2026, 11, 4, 9, 0)
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString()
@@ -216,16 +216,16 @@ describe('why a card is in its group, in words', () => {
     const now = T0 + 3_600_000
     const g = threadGroupWhy(t, true, now)
     expect(g).toMatchObject({ group: 'read', why: 'unread_reply', stands: 'working' })
-    expect(threadWhy(g, t, now)).toEqual({ why: '1 answer not acknowledged (its work: working)', unread: ['tm-0000000b0012'] })
+    expect(threadWhy(g, t, now)).toEqual({ why: '1 answer not acknowledged', unread: ['tm-0000000b0012'] })
     const chat = storedIncident({ via: 'chat' })
-    expect(threadWhy(threadGroupWhy(chat, true, now), chat, now)).toEqual({ why: '2 answers not acknowledged (its work: working)', unread: ['tm-0000000b0011', 'tm-0000000b0012'] })
+    expect(threadWhy(threadGroupWhy(chat, true, now), chat, now)).toEqual({ why: '2 answers not acknowledged', unread: ['tm-0000000b0011', 'tm-0000000b0012'] })
   })
 
   it('with nothing unread it says the reason its group has, and no ids', () => {
     inForce(true)
     const t = storedIncident()
     const read = { ...t, ackedAt: at(900) }
-    expect(threadWhy(threadGroupWhy(read, true, T0 + 3_600_000), read, T0 + 3_600_000)).toEqual({ why: 'the node says it is working on it' })
+    expect(threadWhy(threadGroupWhy(read, true, T0 + 3_600_000), read, T0 + 3_600_000)).toEqual({ why: 'the node says working' })
   })
 
   it('every group and every Waiting or Working reason has its words (a new one fails here)', () => {
@@ -236,5 +236,14 @@ describe('why a card is in its group, in words', () => {
       expect(w.length).toBeLessThanOrEqual(60)
     }
     expect(groupWhyWords({ group: 'read', why: 'unread_reply' }, 2)).toBe('2 answers not acknowledged')
+  })
+
+  it('names at most five unread ids, the newest, and how many when there are more', () => {
+    const ids = Array.from({ length: 8 }, (_, i) => `tm-00000000b0${i}0`)
+    expect(capUnread([])).toEqual({})
+    expect(capUnread(ids.slice(0, UNREAD_IDS_MAX))).toEqual({ unread: ids.slice(0, UNREAD_IDS_MAX) })
+    expect(capUnread(ids)).toEqual({ unread: ids.slice(-UNREAD_IDS_MAX), unreadTotal: 8 })
+    // Short words: each list row carries one (S3, review 2026-12-05).
+    for (const w of [...Object.values(WHY_WORDS.groups), ...Object.values(WHY_WORDS.reasons)]) expect(w.length).toBeLessThanOrEqual(32)
   })
 })

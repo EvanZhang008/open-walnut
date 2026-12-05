@@ -73,7 +73,7 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     await vi.waitFor(async () => { expect((await listed(rye)).messages[0]?.answer?.text).toBe(FLOUR) }, { timeout: 15_000, interval: 200 })
     const t = await listed(rye)
     q1 = t.messages[0]!.id
-    expect(t).toMatchObject({ shown: true, counted: true, group: 'read', unread: [q1], why: 'a result waits on the card for him' })
+    expect(t).toMatchObject({ shown: true, counted: true, group: 'read', unread: [q1], why: 'a result waits for him' })
     expect(t.messages[0]!.readAt).toBeUndefined()
   }, 60_000)
 
@@ -96,7 +96,7 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     // One answer to acknowledge: the one under his Follow up; the one he replied under stays read.
     expect(back.messages.map((m) => !!m.readAt)).toEqual([true, false])
     // The read says why the card is with the ones for him, and which answer waits (thread-group-why.ts).
-    expect(back).toMatchObject({ unread: [q2], why: '1 answer not acknowledged (its work: working)' })
+    expect(back).toMatchObject({ unread: [q2], why: '1 answer not acknowledged' })
   }, 60_000)
 
   it('a message typed in the chat and merged into the thread reads nothing there: the reply to the Follow up still waits', async () => {

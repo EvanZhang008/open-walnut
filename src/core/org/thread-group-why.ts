@@ -11,55 +11,69 @@ import { unreadReplies, type ViewMessage, type ViewThread } from './thread-view.
 
 /** The words of each group no reason names (thread-groups.ts `only`). */
 const GROUP_WORDS: Record<ThreadGroup, string> = {
-  needs: 'a question or decision waits on him',
-  read: 'a result waits on the card for him',
+  needs: 'waits on his decision',
+  read: 'a result waits for him',
   working: 'being worked on',
   waiting: 'waiting',
-  known: 'he acknowledged it; being placed',
+  known: 'acknowledged, being placed',
   finished: 'finished, nothing to review',
   done: 'closed',
   archived: 'closed over a day ago',
 };
 
-/** The words of each reason for Waiting or Working (thread-groups.ts WAIT_REASONS, WORK_REASONS), short. */
+/**
+ * The words of each reason for Waiting or Working (thread-groups.ts WAIT_REASONS, WORK_REASONS), short:
+ * every row of a thread_list page carries one, and the page holds what fits (ops fitPage), so each
+ * byte here is paid 20 times (review 2026-12-05, S3).
+ */
 const REASON_WORDS: Record<WaitReason | WorkReason, string> = {
-  below_not_listed: 'a task below has it, nothing at work',
+  below_not_listed: 'a task below has it, idle',
   snoozed: 'he snoozed it',
-  asked_in_task: 'its decision is asked in a task',
-  below_needs: 'his reply is on its way to a task below',
-  result_read: 'result already read, nothing at work',
-  placed_waiting: 'placed in Waiting after his Acknowledge',
-  placed_closed: 'acknowledged, to be closed, nothing at work',
-  pending: 'handed on, no task of it working',
-  no_one_working: 'says working, but nothing of it is working',
+  asked_in_task: 'asked in a task',
+  below_needs: 'his reply goes to a task below',
+  result_read: 'result read, nothing at work',
+  placed_waiting: 'he placed it in Waiting',
+  placed_closed: 'acknowledged, to close',
+  pending: 'handed on, no task working',
+  no_one_working: 'says working, nothing works',
   task_working: 'a task of it is working',
-  node_working: 'its node is working on it',
-  placed_working: 'placed in Working after his Acknowledge',
-  own_word: 'the node says it is working on it',
+  node_working: 'its node works on it',
+  placed_working: 'he placed it in Working',
+  own_word: 'the node says working',
 };
 
-/** "2 answers not acknowledged", with where the work stands when the card reads that word. */
-function unreadWords(n: number, stands?: string): string {
-  const head = `${n} ${n === 1 ? 'answer' : 'answers'} not acknowledged`;
-  return stands ? `${head} (its work: ${stands})` : head;
-}
+/** "2 answers not acknowledged" (where the work stands is the `stands` beside it, never said twice). */
+const unreadWords = (n: number): string => `${n} ${n === 1 ? 'answer' : 'answers'} not acknowledged`;
 
 /** The reason in a few words: an unread reply's count (`unread`: its answers), else its Waiting or Working reason, else its group's words. */
 export function groupWhyWords(g: GroupWhy, unread: number): string {
-  if (g.why === 'unread_reply') return unreadWords(Math.max(1, unread), g.stands);
+  if (g.why === 'unread_reply') return unreadWords(Math.max(1, unread));
   return g.why ? REASON_WORDS[g.why] : GROUP_WORDS[g.group];
+}
+
+/** At most this many ids in `unread`: a card with more says how many (`unreadTotal`). */
+export const UNREAD_IDS_MAX = 5;
+
+/**
+ * The ids a read names (the newest UNREAD_IDS_MAX, oldest first), and `unreadTotal` only when it
+ * names fewer than there are (review 2026-12-05, S3: an unbounded list cost a thread_list page its
+ * rows). Pure.
+ */
+export function capUnread(ids: readonly string[]): { unread?: string[]; unreadTotal?: number } {
+  if (!ids.length) return {};
+  return ids.length > UNREAD_IDS_MAX ? { unread: ids.slice(-UNREAD_IDS_MAX), unreadTotal: ids.length } : { unread: [...ids] };
 }
 
 /**
  * What a read says of why `t` is in the group `g` put it in: `why` in words, and `unread`, the ids of
  * his messages whose answer he has not acknowledged (each unread exchange's messages that carry it,
- * oldest first; absent when none), whatever its group (a snoozed card keeps them too). Pure but for
+ * oldest first, at most UNREAD_IDS_MAX: capUnread; absent when none), whatever its group (a snoozed
+ * card keeps them too). Pure but for
  * the switch unreadReplies reads.
  */
-export function threadWhy<M extends ViewMessage>(g: GroupWhy, t: ViewThread<M> & { closed?: unknown }, now: number = Date.now()): { why: string; unread?: string[] } {
+export function threadWhy<M extends ViewMessage>(g: GroupWhy, t: ViewThread<M> & { closed?: unknown }, now: number = Date.now()): { why: string; unread?: string[]; unreadTotal?: number } {
   const xs = unreadReplies(t, {}, now);
-  const unread = xs.flatMap((x) => x.messages.filter((m) => m.answer).map((m) => m.id));
-  return { why: groupWhyWords(g, xs.length), ...(unread.length ? { unread } : {}) };
+  return { why: groupWhyWords(g, xs.length), ...capUnread(xs.flatMap((x) => x.messages.filter((m) => m.answer).map((m) => m.id))) };
 }
 
 /** Every reason has its words (the guard test reads these). */

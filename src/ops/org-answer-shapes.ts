@@ -115,7 +115,7 @@ export const pageWords = (page: Page, noun: string): string =>
 export type ThreadLike = Partial<OrgThread> & {
   id: string; owner?: unknown; shown?: boolean; askedIn?: { task?: string; title?: string }
   /** The group his view draws it in, and why, while the read carries them (core/org/thread-group-fields.ts). */
-  group?: string; stands?: string; why?: string; unread?: string[]
+  group?: string; stands?: string; why?: string; unread?: string[]; unreadTotal?: number
 }
 
 /** Thread_list's page when the call names no limit (fewer when its rows run long: fitPage). */
@@ -148,9 +148,12 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
     ...(t.closed && t.mergedInto?.id ? { merged_into: t.mergedInto.id } : {}),
     // Where his view draws it and why, and the messages whose answers he has not acknowledged (core/org/thread-group-why.ts).
     ...(t.group ? { group: t.group } : {}),
-    ...(t.stands ? { stands: t.stands } : {}),
+    // Where its work stands, only when its state does not say it already (a working thread's stands is working).
+    ...(t.stands && t.stands !== t.state ? { stands: t.stands } : {}),
     ...(t.why ? { why: line(t.why, 120) } : {}),
     ...(t.unread?.length ? { unread: t.unread } : {}),
+    // The read names at most five (capUnread): how many there are when it names fewer.
+    ...(t.unread?.length && (t.unreadTotal ?? 0) > t.unread.length ? { unread_total: t.unreadTotal } : {}),
   }
 }
 
