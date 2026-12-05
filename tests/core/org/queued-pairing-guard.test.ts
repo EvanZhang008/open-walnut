@@ -75,7 +75,7 @@ const PAIRING: Record<string, Record<string, string>> = {
     'src/core/org/reply-part.ts > hisInTurn': 'whether the turn answered any message of the thread, with its caller\'s saw predicate',
   },
   hisInTurn: { 'src/core/org/reply-card.ts > cardLines': 'whether a line\'s words are a reply to him, read with sawMessage' },
-  partAnswers: { 'src/core/org/reply-card.ts > filePartAnswers': 'the parts filed as answers, read with sawMessage' },
+  partAnswers: { 'src/core/org/reply-part-answers.ts > filePartAnswers': 'the parts filed as answers, with the saw predicate reply-card.ts hands it (sawMessage)' },
   noteRead: {
     'src/core/org/reply-card.ts > applyReplyCards': 'the read mark the next turn starts after, moved only by messages sawMessage says the turn read',
     // Another function of the same name (a replica's note of a read), not this one.
@@ -124,6 +124,10 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/reply-queued.ts > fenceTurn': 'the turn\'s fence names the messages it says, inside the turn\'s window',
     'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message the session read, per message',
   },
+  // Whether the CLI took his message's row: the fence's own placement, never a second reading of the queue.
+  queueFateOf: {
+    'src/core/org/reply-part-answers.ts > heldBackAnswers': 'where the words of a thread read as still queued go: under a message the CLI took, as holding words when unsure, never under one still waiting',
+  },
 }
 
 /**
@@ -163,9 +167,9 @@ describe('every pairing of a turn\'s words with his messages reads the queue per
 
   it('the card lines\' pairings all read the one predicate, sawMessage', () => {
     const lines = code('src/core/org/reply-card.ts').split('\n')
-    const calls = lines.filter((l) => /\b(turnMessages|hisInTurn|partAnswers|noteRead)\(/.test(l))
+    const calls = lines.filter((l) => /\b(turnMessages|hisInTurn|filePartAnswers|noteRead)\(/.test(l))
     expect(calls.length).toBeGreaterThanOrEqual(4)
-    for (const l of calls) expect(l, l.trim()).toMatch(/sawMessage\(t, m, saw\)/)
+    for (const l of calls) expect(l, l.trim()).toMatch(/sawMessage\(t, m, (?:x\.)?saw\)/)
     expect(code('src/core/org/reply-card.ts')).toMatch(/const sawMessage = \(t: OrgThread, m: ThreadMessage, saw: ReplySaw\): boolean => !!m\.answer \|\| \(!queuedUnread\(t, saw\.queued, m\)/)
   })
 

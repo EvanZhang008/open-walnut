@@ -86,10 +86,10 @@ export async function queuedLines(sessionId: string, opts: { trace?: string } = 
 
 /**
  * Where a thread's lines are: the messages placed on a line still waiting, those placed only on lines
- * the CLI took, and whether a waiting line is placed on none of them (`lost`: then every message of
- * the thread with no answer may be it).
+ * the CLI took, and the waiting lines placed on none of them (`lost`: any message of the thread with
+ * no answer may be one of them).
  */
-interface Placement { waiting: ReadonlySet<string>; taken: ReadonlySet<string>; lost: boolean }
+interface Placement { waiting: ReadonlySet<string>; taken: ReadonlySet<string>; lost: readonly QueuedLine[] }
 
 /** Every line of `lines` by its row id, whatever thread its hint names. */
 function linesById(lines: QueuedLines): ReadonlyMap<string, QueuedLine> {
@@ -135,13 +135,13 @@ function placeOf(t: Pick<OrgThread, 'messages'>, own: readonly QueuedLine[] | un
     const id = m.key && ids.has(m.key) ? m.key : m.delivery?.queued && ids.has(m.delivery.queued) ? m.delivery.queued : undefined;
     if (id) put(m, ids.get(id)!);
   }
-  let lost = false;
+  const lost: QueuedLine[] = [];
   for (const line of own ?? []) {
     if (placed.has(line.id)) continue;
     const m = byWords(t, line, claimed);
     if (m) put(m, line);
     // A taken line placed on none says nothing: the turn saw it, whichever message it is.
-    else if (!line.taken) lost = true;
+    else if (!line.taken) lost.push(line);
   }
   for (const id of waiting) taken.delete(id);
   return { waiting, taken, lost };
@@ -169,30 +169,42 @@ function placementIn(t: Pick<OrgThread, 'id' | 'messages'>, queued: QueuedLines)
   return place;
 }
 
+/** Is `m` one of the waiting lines no message could be placed on: one that reads as it, or any when it was only taken. */
+function lostMayBe(place: Placement, m: ThreadMessage): boolean {
+  if (!place.lost.length) return false;
+  if (!place.taken.has(m.id)) return true;
+  // Placed on a line the CLI took: a lost line is it only when its words read as it too.
+  return place.lost.some((l) => (!m.sid || m.sid === l.sid) && rowMatches({ role: 'user', text: l.text, timestamp: l.at, ...(l.sentBy ? { sentBy: l.sentBy } : {}) }, m));
+}
+
 /**
  * Is `m`, a message of `t`, one the session has not read: one of its queued lines still waiting
- * (`queued`, from queuedLines), or any message of `t` with no answer and no line the CLI took when a
- * waiting line of its thread is none of them. Pure but for the pass's own answer per thread (above).
+ * (`queued`, from queuedLines), or one a waiting line of its thread placed on no message may be (any
+ * message with no answer, unless the CLI took its own line and that line's words are not it).
+ * Pure but for the pass's own answer per thread (above).
  */
 export function queuedUnread(t: Pick<OrgThread, 'id' | 'messages'>, queued: QueuedLines, m: ThreadMessage): boolean {
   if (!queued.size) return false;
   const place = placementIn(t, queued);
   // A message with an answer was read, whichever line names it (a card-reply row answered meanwhile).
-  return !m.answer && (place.waiting.has(m.id) || (place.lost && !place.taken.has(m.id)));
+  return !m.answer && (place.waiting.has(m.id) || lostMayBe(place, m));
 }
 
 export type QueueFate = 'taken' | 'waiting' | 'unsure';
 
 /**
  * Whether the CLI took the queue row of his message `m` on thread `t`, by the same placement as
- * queuedUnread: `waiting` when a line still waiting is it, `taken` when only lines the CLI took are
- * it, `unsure` when no line is it (its row left the queue, or a waiting line placed on none of the
- * thread's messages may be it). Pure but for the pass's own answer per thread.
+ * queuedUnread, so the two never disagree: `waiting` when a line still waiting is it (placed on it, or
+ * placed on none and its words read as it), `taken` when only lines the CLI took are it, `unsure`
+ * when no line is it (its row left the queue, or a waiting line placed on none may be it). A message
+ * queuedUnread reads as unread is never `taken`. Pure but for the pass's own answer per thread.
  */
-export function queueFateOf(t: Pick<OrgThread, 'id' | 'messages'>, m: Pick<ThreadMessage, 'id'>, queued: QueuedLines): QueueFate {
+export function queueFateOf(t: Pick<OrgThread, 'id' | 'messages'>, m: ThreadMessage, queued: QueuedLines): QueueFate {
   if (!queued.size) return 'unsure';
   const place = placementIn(t, queued);
-  return place.waiting.has(m.id) ? 'waiting' : place.taken.has(m.id) ? 'taken' : 'unsure';
+  if (place.waiting.has(m.id)) return 'waiting';
+  if (place.taken.has(m.id)) return lostMayBe(place, m) ? 'waiting' : 'taken';
+  return 'unsure';
 }
 
 /** The threads with a line of his in the queue, waiting or taken (ALL_THREADS: every thread). */
