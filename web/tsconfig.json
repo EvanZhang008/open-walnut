@@ -46,6 +46,7 @@
       "@open-walnut/reply-thread": ["../src/core/org/reply-thread"],
       "@open-walnut/card-tag": ["../src/lib/card-tag"],
       "@open-walnut/thread-view": ["../src/core/org/thread-view"],
+      "@open-walnut/thread-row-words": ["../src/core/org/thread-row-words"],
       "@open-walnut/thread-groups": ["../src/core/org/thread-groups"],
       "@open-walnut/thread-dup-words": ["../src/core/org/thread-dup-words"],
       "@open-walnut/live-activity": ["../src/core/live-activity"],

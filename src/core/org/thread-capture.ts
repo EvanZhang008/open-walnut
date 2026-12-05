@@ -13,8 +13,6 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { walnutLetterLanguage } from '../human-inbox/walnut-letters/languages.js';
-import { stripReferenceCards } from '../sessions/reference-cards.js';
-import { splitAttachmentHeaders } from '../../lib/attachment-headers.js';
 import {
   fileMessage, FOLLOW_UP_REOPENS_MS, isOpen, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
   type FileMessageInput, type ThreadCloseHow, type ThreadsFile, type ThreadState, type ThreadVia, type ThreadWriter,
@@ -32,54 +30,15 @@ import { cardAnswerThread } from './card-answer-thread.js';
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { lookupsSettled, relatedForNewThread, relatedThreadsText, threadsRelatedOn, type RelatedThread } from './thread-related.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
+import { userWordsOf } from './thread-row-words.js';
+
+// His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
+export { userWordsOf, type UserWords } from './thread-row-words.js';
 
 /** Open threads named to the node with each message (the newest). */
 export const HINT_OPEN_MAX = 12;
 /** A close older than this is not news to the node. */
 const CLOSE_NEWS_MS = 3 * 24 * 3600_000;
-
-export interface UserWords {
-  text: string;
-  images: string[];
-  via: ThreadVia;
-  /** A letter answer: the letter's subject. */
-  about?: string;
-  /** A letter answer: the letter's id. */
-  letter?: string;
-}
-
-const IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp|heic)$/i;
-const LETTER_BY_USER_RE = /^\[Letter reply\] Your user answered a letter you sent them/;
-
-/** The person's own words in a message as the session receives it, or null when there are none to file. */
-export function userWordsOf(message: string, opts: { inChat: boolean }): UserWords | null {
-  const raw = message.replace(/\r\n/g, '\n');
-  if (!raw.trim() || raw.startsWith('/')) return null;
-  // Pictures lead the line under their header, a letter answer's too (letter-ops.ts).
-  // One parser for every header (lib/attachment-headers.ts): a recorded video's stills and words come off too.
-  const split = splitAttachmentHeaders(raw);
-  let text = split.text;
-  const images = [...split.images, ...split.files].filter((p) => IMAGE_EXT_RE.test(p));
-  if (LETTER_BY_USER_RE.test(text)) return letterWords(text, images);
-  // A message from another task or Walnut, sent under a person's source.
-  if (/^\s*<walnut-message[\s>]/.test(text) || text.startsWith('[Letter reply]')) return null;
-  if (!opts.inChat) return null;
-  text = stripReferenceCards(text).trim();
-  if (!text && !images.length) return null;
-  return { text, images, via: 'chat' };
-}
-
-/** A letter answer's note (letter-ops.ts buildLetterDeliveryText puts it last inside the fence). */
-function letterWords(raw: string, images: string[]): UserWords | null {
-  const fence = /(---letter-answer-[a-f0-9]{6,40}---)\n([\s\S]*?)\n\1 \(end of letter answer\)/.exec(raw);
-  if (!fence) return null;
-  const body = fence[2];
-  const note = /(?:^|\n)note: ([\s\S]*)$/.exec(body)?.[1]?.replace(/\nuser's words: [\s\S]*$/, '').trim() ?? '';
-  if (!note && !images.length) return null;
-  const about = /(?:^|\n)subject: ([^\n]*)/.exec(body)?.[1]?.trim();
-  const letter = /(?:^|\n)letter: (lt-[A-Za-z0-9-]+)/.exec(body)?.[1];
-  return { text: note, images, via: 'letter', ...(about ? { about } : {}), ...(letter ? { letter } : {}) };
-}
 
 export interface ThreadHintState {
   /** The thread this message went to. */

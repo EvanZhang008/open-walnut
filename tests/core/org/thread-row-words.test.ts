@@ -215,14 +215,14 @@ describe('the person fact wins', () => {
 })
 
 describe('every match of a thread message against a chat row goes through the one function', () => {
-  /** `file fn` for each match of `re` in src (comments blanked). */
-  function sites(re: RegExp): string[] {
+  /** `file fn` for each match of `re` in src (`root`: another tree, the web's), comments blanked. */
+  function sites(re: RegExp, root = 'src'): string[] {
     const out = new Set<string>()
     const walk = (dir: string): void => {
       for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
         const rel = `${dir}/${e.name}`
         if (e.isDirectory()) { walk(rel); continue }
-        if (!e.name.endsWith('.ts')) continue
+        if (!/\.tsx?$/.test(e.name)) continue
         const src = read(rel).replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/^\s*\/\/.*$/gm, '')
         for (const m of src.matchAll(re)) {
           // The definition itself is no call.
@@ -232,12 +232,12 @@ describe('every match of a thread message against a chat row goes through the on
         }
       }
     }
-    walk('src')
+    walk(root)
     return [...out].sort()
   }
 
   it('the one function reads the row; rowMatches and the resend read go through it', () => {
-    expect(sites(/\bhisWordsInRow\(/g)).toEqual(['src/core/org/thread-answer-rows.ts rowMatches'])
+    expect(sites(/\bhisWordsInRow\(/g)).toEqual(['src/core/org/thread-row-words.ts rowMatches'])
     const src = read('src/core/org/thread-answer-rows.ts')
     const resend = src.slice(src.indexOf('export function resendsMessage('), src.indexOf('function resentAfter('))
     expect(resend).toMatch(/rowMatches\(\{ role: 'user', text: [^}]*\}, m, \{ whole: true \}\)/)
@@ -256,10 +256,15 @@ describe('every match of a thread message against a chat row goes through the on
     expect(sites(/\browMatches\(/g)).toEqual(Object.keys(ROW_MATCHERS).sort())
   })
 
+  // The web takes the same match (thread-row-words.ts is pure, aliased as @open-walnut/thread-row-words): no match of its own.
+  it('in the web, only Show in chat matches his message to a chat row, through rowMatches', () => {
+    expect(sites(/\browMatches\(/g, 'web/src')).toEqual(['web/src/components/org/thread-chat-jump.ts chatIndexOf'])
+  })
+
   /** Who in the threads code reads a row's person fields or its text without context, and why. */
   const PERSON_READERS: Record<string, string> = {
-    'src/core/org/thread-answer-rows.ts hisWordsInRow': 'the one reading of his words in a row',
-    'src/core/org/thread-answer-rows.ts peeled': 'the peel both sides of the match take',
+    'src/core/org/thread-row-words.ts hisWordsInRow': 'the one reading of his words in a row',
+    'src/core/org/thread-row-words.ts peeled': 'the peel both sides of the match take',
     'src/core/org/reflection/context.ts toTurns': 'the reflection\'s turns: his words for its judge, never matched to a thread message',
   }
   it('no other code of the threads reads a row\'s person fields or its text without context', () => {
@@ -304,7 +309,8 @@ describe('every match of a thread message against a chat row goes through the on
 
   /** The files of the threads code that get transcript rows: the one matcher's file, and the four that read rows for something else. */
   const ROW_FILES: Record<string, string> = {
-    'src/core/org/thread-answer-rows.ts': 'the one place a row is matched to his message (rowMatches)',
+    'src/core/org/thread-row-words.ts': 'the one place a row is matched to his message (rowMatches), pure, shared with the web',
+    'src/core/org/thread-answer-rows.ts': 'the answers job over the rows, through that match (it re-exports it)',
     'src/core/org/thread-answers.ts': 'reads the rows (rowsSince) and hands them to answersFromRows',
     'src/core/org/thread-answered-check.ts': 'reads the turn\'s rows: the node\'s reply, and readByNode through rowMatches',
     'src/core/org/reply-thread-index.ts': 'the history index: a served row\'s thread, his rows through rowMatches',
@@ -340,7 +346,7 @@ describe('every match of a thread message against a chat row goes through the on
 
   it('in those files, every function that reads a text is listed, with its count: none but the matcher compares his row with his message', () => {
     const got: Record<string, number> = {}
-    for (const f of rowFiles()) if (f !== 'src/core/org/thread-answer-rows.ts') Object.assign(got, textReads(f))
+    for (const f of rowFiles()) if (f !== 'src/core/org/thread-answer-rows.ts' && f !== 'src/core/org/thread-row-words.ts') Object.assign(got, textReads(f))
     expect(got).toEqual(Object.fromEntries(Object.entries(TEXT_READS).map(([k, [n]]) => [k, n])))
   })
 })

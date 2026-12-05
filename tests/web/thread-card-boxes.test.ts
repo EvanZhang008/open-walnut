@@ -190,4 +190,27 @@ describe('Show in chat finds his message in the session history', () => {
     expect(chatIndexOf(rows, { text: 'Paint the gate', at: at(60) })).toBeNull()
     expect(chatIndexOf(rows, { text: '  ', at: at(3) })).toBeNull()
   })
+
+  // Review round 2, R2-2: the one match the server takes (thread-row-words.ts rowMatches), so what
+  // Walnut put around his words on either side never hides his row.
+  it('a filed message with the composer\'s framing, one with a picture, one with a hint after his words: each finds its row', async () => {
+    const { chatIndexOf } = await import('../../web/src/components/org/thread-chat-jump')
+    const { backToThreadLine } = await import('../../src/lib/composed-framing')
+    const { attachmentHeaderBlock } = await import('../../src/lib/attachment-headers')
+    const { renderHintBlock } = await import('../../src/core/hints/hint-format')
+    const words = 'Is the barn roof dry after the rain?'
+    const row = (text: string, raw?: string) => ({ role: 'user' as const, text, timestamp: at(2), ...(raw ? { rawText: raw } : {}) })
+    // Framed: the filed message keeps the framing line, the chat row does not.
+    const framed = `${backToThreadLine('Barn repairs')}\n\n${words}`
+    expect(chatIndexOf([row(words)], { text: framed, at: at(2) })).toBe(0)
+    // A picture: its header leads the row as the model got it.
+    const pic = '/tmp/barn/roof.png'
+    expect(chatIndexOf([row(words, `${attachmentHeaderBlock('images', [pic])}${words}`)], { text: words, images: [pic], at: at(2) })).toBe(0)
+    // A picture alone: matched by the picture.
+    expect(chatIndexOf([row('', attachmentHeaderBlock('images', [pic]))], { text: '', images: [pic], at: at(2) })).toBe(0)
+    // A hint after his words, in the raw row only.
+    expect(chatIndexOf([row(words, `${words}\n\n${renderHintBlock('threads', 'Walnut text of the threads hint.')}`)], { text: words, at: at(2) })).toBe(0)
+    // And still never another message.
+    expect(chatIndexOf([row(words)], { text: 'Is the barn door shut?', at: at(2) })).toBeNull()
+  })
 })

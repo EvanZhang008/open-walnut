@@ -52,6 +52,7 @@
  * Pure: every function takes the file and returns the next one, or throws ThreadError. The
  * store (threads-store.ts) runs them under the file lock.
  */
+import type { ThreadVia } from './thread-row-words.js';
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
@@ -110,8 +111,8 @@ export type ThreadState = typeof THREAD_STATES[number];
 export const HIDDEN_STATES: ReadonlySet<ThreadState> = new Set(['new', 'working', 'pending']);
 export const THREAD_CLOSE_HOWS = ['acked', 'dropped'] as const;
 export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
-/** Where a thread message came from. */
-export type ThreadVia = 'chat' | 'follow-up' | 'letter' | 'import' | 'split';
+/** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
+export type { ThreadVia };
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
 
