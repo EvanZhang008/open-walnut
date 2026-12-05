@@ -151,8 +151,13 @@ async function layerChurn(page: Page, label: string, action: () => Promise<void>
   console.log(`[layer-churn] ${label}: made ${entry.made} layers (${entry.madeMB} MB at their largest), ${entry.gone} gone again (${entry.goneMB} MB)\n  ${top.join('\n  ')}`);
 }
 
-/** Registers the report in the spec that calls it (a WebKit spec, at a Retina scale). */
+/**
+ * Registers the report in the spec that calls it (a WebKit spec, at a Retina scale), on macOS only:
+ * Linux WebKit composites a chat differently, so its numbers say nothing, and the report's six
+ * runs took about 1,100 s of a Linux CI browser leg (2026-12-05) that the leg's timing never budgeted.
+ */
 export function chatLayerMemoryReport(): void {
+  if (process.platform !== 'darwin') return;
   test.describe('chat layer memory report', () => {
     test.use({ deviceScaleFactor: 2 });
     test('a long session chat: its composited layers and their memory', async ({ page, browserName }) => {
