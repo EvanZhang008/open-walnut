@@ -250,7 +250,7 @@ describe('every match of a thread message against a chat row goes through the on
     'src/core/org/thread-answer-rows.ts resendsMessage': 'a resend note\'s item, as a row of its own',
     'src/core/org/thread-answered-check.ts readByNode': 'the answered check: the node had read his question',
     'src/core/org/reply-thread-index.ts holds': 'a served row carries the thread of the message it is',
-    'src/core/org/reply-queued.ts byWords': 'a queued line no id links: the one unanswered message of his with its words (a queue row, never a chat row); the fence and whether the CLI took his message (queueFateOf) both read this placement',
+    'src/core/org/reply-queued.ts readsAs': 'a queued line no id links: the one unanswered message of his with its words (a queue row, never a chat row); the fence and whether the CLI took his message (queueFateOf) both read this placement',
   }
   it('rowMatches is called only by the listed readers', () => {
     expect(sites(/\browMatches\(/g)).toEqual(Object.keys(ROW_MATCHERS).sort())

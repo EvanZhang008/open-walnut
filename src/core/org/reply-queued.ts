@@ -108,12 +108,17 @@ function linesById(lines: QueuedLines): ReadonlyMap<string, QueuedLine> {
 function byWords(t: Pick<OrgThread, 'messages'>, line: QueuedLine, claimed: ReadonlySet<string>): ThreadMessage | null {
   let one: ThreadMessage | null = null;
   for (const m of t.messages) {
-    if (claimed.has(m.id) || m.answer || m.via === 'letter' || (m.sid && m.sid !== line.sid)) continue;
-    if (!rowMatches({ role: 'user', text: line.text, timestamp: line.at, ...(line.sentBy ? { sentBy: line.sentBy } : {}) }, m)) continue;
+    if (claimed.has(m.id) || m.answer || !readsAs(line, m)) continue;
     if (one) return null;
     one = m;
   }
   return one && Math.abs(Date.parse(one.at) - Date.parse(line.at)) <= ROW_BEFORE_MS ? one : null;
+}
+
+/** Do the words of `line` read as his message `m` (of its session, never a letter's, never an agent's row)? */
+function readsAs(line: QueuedLine, m: ThreadMessage): boolean {
+  if (m.via === 'letter' || (m.sid && m.sid !== line.sid)) return false;
+  return rowMatches({ role: 'user', text: line.text, timestamp: line.at, ...(line.sentBy ? { sentBy: line.sentBy } : {}) }, m);
 }
 
 let computed = 0;
@@ -174,7 +179,7 @@ function lostMayBe(place: Placement, m: ThreadMessage): boolean {
   if (!place.lost.length) return false;
   if (!place.taken.has(m.id)) return true;
   // Placed on a line the CLI took: a lost line is it only when its words read as it too.
-  return place.lost.some((l) => (!m.sid || m.sid === l.sid) && rowMatches({ role: 'user', text: l.text, timestamp: l.at, ...(l.sentBy ? { sentBy: l.sentBy } : {}) }, m));
+  return place.lost.some((l) => readsAs(l, m));
 }
 
 /**
