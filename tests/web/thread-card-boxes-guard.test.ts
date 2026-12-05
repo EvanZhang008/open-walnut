@@ -23,7 +23,10 @@ import { describe, expect, it } from 'vitest'
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const ORG = 'web/src/components/org'
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8')
+// Sorted by name: a directory's own order differs from one file system to the next, and the lists
+// below are compared in order (a land that added a file to the folder turned the order on CI's runners).
 const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+  .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   .flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.tsx$/.test(e.name) ? [`${dir}/${e.name}`] : []))
 /** The source with comments left out, so a mention in a comment is no mount. */
 const code = (f: string) => read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').split('\n').map((l) => l.replace(/^\s*\/\/.*$/, '')).join('\n')
