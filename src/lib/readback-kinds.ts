@@ -176,8 +176,11 @@ export const WALNUT_SOURCE_READS = ['host_exec_read', 'host_http', 'browser'] as
  * (a subagent's answer, a task's). A cause told in a turn of only these read nothing.
  */
 export const NOT_A_SOURCE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'ToolSearch', 'TodoWrite', 'Skill', 'Agent', 'Task', 'SendMessage', 'AskUserQuestion', 'ExitPlanMode', 'TaskStop', 'ScheduleWakeup'] as const
-/** Walnut ops that read a source (its search over sessions, notes, memory, the API, a host's state); every other op coordinates or hands on someone else's word. */
-export const WALNUT_SOURCE_OPS = ['search', 'note_read', 'note_search', 'memory_read', 'api', 'walnut_status', 'host_list', 'host_get', 'host_mcp_list', 'host_mcp_tools', 'host_mcp_result'] as const
+/**
+ * Walnut ops that read a source (its search over sessions, notes, memory, the API, a host's state, the
+ * approvals and their state); every other op coordinates or hands on someone else's word.
+ */
+export const WALNUT_SOURCE_OPS = ['search', 'note_read', 'note_search', 'memory_read', 'api', 'walnut_status', 'host_list', 'host_get', 'host_mcp_list', 'host_mcp_tools', 'host_mcp_result', 'approval_list'] as const
 
 // The claim words, lowercased. Chinese is written as \u escapes (repo rule: no Chinese in code).
 const ZH_DONE_VERBS = ['\u4e0a\u4f20', '\u53d1\u5e03', '\u66f4\u65b0', '\u63a8\u9001', '\u5408\u5e76', '\u90e8\u7f72', '\u4e0a\u7ebf', '\u751f\u6548']

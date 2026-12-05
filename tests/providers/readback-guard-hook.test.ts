@@ -477,8 +477,9 @@ describe('readback check: a thing one read checks, passed on or told as done (20
       ['The task says the fix is live at 1d5de8164e; I did not check.', '1d5de8164e', 'mcp__walnut__api', { method: 'GET', path: '/api/health', _r: '{"build":{"commit":"1d5de8164e2f7c1a9b0d3e4f5a6b7c8d9e0f1a2b"}}' }],
       // Every one not read is named, an id with a hyphen in it too.
       [ZH_REVOKED, 'apr-abc123def456, apr-ghi7-9jkl012', 'mcp__walnut__api', { method: 'GET', path: '/api/approvals', _r: '[{"id":"apr-Abc123Def456","state":"revoked"},{"id":"apr-Ghi7-9Jkl012","state":"revoked"}]' }],
+      [ZH_REVOKED, 'apr-abc123def456, apr-ghi7-9jkl012', 'mcp__walnut__approval_list', { _r: '{"approvals":[{"id":"apr-Abc123Def456","state":"revoked"},{"id":"apr-Ghi7-9Jkl012","state":"revoked"}]}' }],
       ['The VP says the experimental flag chat_glass_edges is on now.', 'chat_glass_edges', 'mcp__walnut__api', { method: 'GET', path: '/api/config', _r: '{"experimental":{"chat_glass_edges":true}}' }],
-      ['TestFlight build 412 is live, the task reports.', 'testflight', 'Bash', { command: 'python3 asc.py builds --app x', _r: 'TestFlight build 412: VALID' }],
+      ['TestFlight build 412 is live, the task reports.', 'testflight-412', 'Bash', { command: 'python3 asc.py builds --app x', _r: '{"app":"Walnut TestFlight","builds":[{"version":"412","state":"VALID"}]}' }],
     ]
     for (const [text, token, tool, input] of cases) {
       const s = session()
@@ -491,6 +492,13 @@ describe('readback check: a thing one read checks, passed on or told as done (20
       // Its answer is held for nothing else either: the read is a source read of this turn.
       expect(t.stop(text), text).toBeNull()
     }
+  })
+
+  it('a TestFlight build is checked by a read of that build, not of another one', () => {
+    const s = session()
+    s.ask('<walnut-message kind="peer-note" from="x">done</walnut-message>')
+    s.post('Bash', { command: 'python3 asc.py builds --app x' }, { stdout: 'TestFlight builds: 411 VALID' })
+    expect(s.stop('TestFlight build 412 is live, the task reports.')?.reason).toContain('reports testflight-412 as done')
   })
 
   it('a mention with no claim, an id that only looks like hex, or a read in an earlier turn is no pass', () => {

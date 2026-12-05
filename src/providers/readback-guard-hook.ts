@@ -196,13 +196,13 @@ function load(   line, f) {
 function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1 }
 # The things in t one read checks, lowercased, space-separated: commits (7 to 40 hex digits, no part
 # of a longer id; not 8, the length of a task id's short form), approvals (apr-...), Walnut's switches
-# (walnut_...), TestFlight, and with fl a flag's snake_case id. At most n.
+# (walnut_...), and with fl a flag's snake_case id. At most n. (A TestFlight build is testflight-<number>.)
 function rtoks(t, fl, n,   ws, nw, i, w, out, c) {
   t = tolower(substr(t, 1, 60000)); gsub(/[^0-9a-z_.-]+/, " ", t)
   out = " "; c = 0; nw = split(t, ws, " ")
   for (i = 1; i <= nw && c < n; i++) {
     w = ws[i]; sub(/[.]+$/, "", w); sub(/^[.]+/, "", w)
-    if (!((length(w) >= 7 && length(w) <= 40 && length(w) != 8 && w ~ /^[0-9a-f]+$/ && w ~ /[0-9]/ && w ~ /[a-f]/) || w ~ /^apr-[0-9a-z_-]+$/ || w ~ /^walnut_[a-z_]+[a-z]$/ || w == "testflight" || (fl && w ~ /^[a-z]+(_[a-z0-9]+)+$/))) continue
+    if (!((length(w) >= 7 && length(w) <= 40 && length(w) != 8 && w ~ /^[0-9a-f]+$/ && w ~ /[0-9]/ && w ~ /[a-f]/) || w ~ /^apr-[0-9a-z_-]+$/ || w ~ /^walnut_[a-z_]+[a-z]$/ || (fl && w ~ /^[a-z]+(_[a-z0-9]+)+$/))) continue
     if (!index(out, " " w " ")) { out = out w " "; c++ }
   }
   return substr(out, 2, length(out) - 2)
@@ -226,10 +226,12 @@ function known(t,   ws, nw, i) {
   return 0
 }
 # A read: it counts for this turn, with the checkable things it named, asked or answered.
-function readt(s, ti,   p, r) {
+# A read that speaks of TestFlight read each build number in it (testflight-236).
+function readt(s, ti,   p, r, x, t) {
   print "t\t" NOW >> F
   p = index(s, "\"tool_response\":"); r = dec(ti) " " (p ? dec(substr(s, p, LIM)) : "")
-  r = substr(rtoks(r, r ~ /experiment|flag/, 100), 1, 3500); if (r != "") print "r\t" NOW "\t" r >> F
+  x = ""; if (tolower(r) ~ /testflight/) { t = r; while (length(x) < 1000 && match(t, /[0-9][0-9]+/)) { x = x " testflight-" substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
+  r = substr(rtoks(r, r ~ /experiment|flag/, 100) x, 1, 3500); if (r != "") print "r\t" NOW "\t" r >> F
 }
 function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
 function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
@@ -318,7 +320,7 @@ function nums(t,   out, n, r, k, a, b) {
 }
 # A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
 function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn) {
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x) {
   low = tolower(text); gsub(${re(NEGATED_CLAIM)}, " ", low)
   w = ""; un = low ~ ${re(UNREAD_MARK)}
   if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
@@ -340,9 +342,10 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # (2026-12-05: "fixed and live" and "both approvals revoked" relayed with the commit and the ids in them).
   if (!(("k" site) in CT) && (un || dn || low ~ RELAYRE || low ~ DONEXRE)) {
     # (A message's own keys, "in_reply_to", are no flag.)
-    # TestFlight counts with a build number next to it ("TestFlight 236"); the word alone tells no build.
-    r = low; gsub(/"[a-z_]+"[ \t]*:/, " ", r); if (r !~ /testflight( build)?[ #(]*[0-9]/) gsub(/testflight/, " ", r)
-    n = split(rtoks(r, 0, 12) flagtoks(r), kl, " ")
+    # A TestFlight build is its number next to the word ("TestFlight 236"): the word alone tells no build.
+    r = low; gsub(/"[a-z_]+"[ \t]*:/, " ", r); x = ""
+    while (match(r, /testflight( build)?[ #(]*[0-9]+/)) { m = substr(r, RSTART, RLENGTH); r = substr(r, 1, RSTART - 1) " " substr(r, RSTART + RLENGTH); gsub(/[^0-9]/, "", m); x = x " testflight-" m }
+    n = split(rtoks(r, 0, 12) flagtoks(r) x, kl, " ")
     # Each one not read, named together: asked once, the hold names all of them.
     h = ""; for (i = 1; i <= n; i++) if (!known(kl[i]) && !index(", " h ", ", ", " kl[i] ", ")) h = h (h == "" ? "" : ", ") kl[i]
     if (h != "") {
