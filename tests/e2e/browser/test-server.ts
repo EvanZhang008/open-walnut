@@ -3988,6 +3988,17 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
             message: { id: `msg_rawview_${i + 1}`, role: 'assistant', content: [{ type: 'text', text }] },
           }),
         ]),
+        // A fourth turn: its reply was sent back for its language and the next message rewrote it.
+        ...await (async () => {
+          const { replyLanguageStopReason } = await import('../../../src/core/sessions/reply-language-stop.js')
+          const at = (n: number) => new Date(sessionFixtureNow - 110_000 + n * 1_000).toISOString()
+          return [
+            JSON.stringify({ type: 'user', userType: 'external', uuid: '0199ce21-0000-4aaa-8bbb-000000000003', parentUuid: '0199ce22-0000-4aaa-8bbb-000000000002', sessionId: sid, timestamp: at(0), message: { role: 'user', content: 'RAWVIEW_ASK_4 anything else?' } }),
+            JSON.stringify({ type: 'assistant', uuid: '0199ce22-0000-4aaa-8bbb-000000000003', parentUuid: '0199ce21-0000-4aaa-8bbb-000000000003', sessionId: sid, timestamp: at(1), message: { id: 'msg_rawview_4a', role: 'assistant', content: [{ type: 'text', text: 'RAWVIEW_ANSWER_4A the plan is ready.\n<walnut-card thread="th-1b2c3d4e5f60" state="answered"/>' }] } }),
+            JSON.stringify({ type: 'user', userType: 'external', isMeta: true, uuid: '0199ce21-0000-4aaa-8bbb-000000000004', parentUuid: '0199ce22-0000-4aaa-8bbb-000000000003', sessionId: sid, timestamp: at(2), message: { role: 'user', content: `Stop hook feedback:\n${replyLanguageStopReason('Talk to the user in Chinese.')}` } }),
+            JSON.stringify({ type: 'assistant', uuid: '0199ce22-0000-4aaa-8bbb-000000000004', parentUuid: '0199ce21-0000-4aaa-8bbb-000000000004', sessionId: sid, timestamp: at(3), message: { id: 'msg_rawview_4b', role: 'assistant', content: [{ type: 'text', text: 'RAWVIEW_ANSWER_4B the plan is ready, rewritten.' }] } }),
+          ]
+        })(),
         '',
       ].join('\n'),
     )
@@ -5086,7 +5097,7 @@ await fs.writeFile(
         last_status_change: new Date(sessionFixtureNow - 100_000).toISOString(),
         startedAt: new Date(sessionFixtureNow - 130_000).toISOString(),
         lastActiveAt: new Date(sessionFixtureNow - 100_000).toISOString(),
-        messageCount: 6,
+        messageCount: 8,
         cwd: vscodeFixtureRoot,
         title: 'Raw view: replies that end with Walnut lines',
       },

@@ -65,6 +65,7 @@ function Turn({ turn, index }: { turn: RawTurn; index: number }) {
           ) : (
             <>
               {p.kind === 'thinking' && <div className="raw-part-tag">thinking</div>}
+              {p.kind === 'sent-back' && <div className="raw-part-tag">sent back for its language (the next reply replaced it)</div>}
               <pre className="raw-turn-pre">{p.text}</pre>
             </>
           )}

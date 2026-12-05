@@ -1,0 +1,35 @@
+/**
+ * An assistant row's reply as the session wrote it, for the raw view, kept small. A row holds the
+ * reply the chat shows (`text`); what Walnut hides from it sits at its end in nearly every case (a
+ * card line, a status report, a marker), so the row stores only what follows `text` (`rawTail`)
+ * and the whole written reply (`rawText`) only when the display text is not its start (a version
+ * tag cut off the front, a line taken from the middle). Measured on a session whose every reply
+ * ends with a status report: the whole text per row added 76% to the parse's JSON, the tail adds
+ * about 4% (tests/lib/raw-reply.test.ts holds the shape). The history route gives the raw view
+ * the whole text (`rawTextOf`) and every other reader neither field (web/routes/raw-text-json.ts).
+ */
+
+export interface RawFields { rawText?: string; rawTail?: string }
+
+/** A copy that owns its characters: a slice of a long reply would keep the whole reply alive. */
+const own = (s: string): string => (s.length < 13 ? s : Buffer.from(s, 'utf8').toString('utf8'));
+
+/** The fields that keep `raw` for a row showing `shown`: none when they read the same. */
+export function rawFields(shown: string, raw: string): RawFields {
+  if (raw === shown) return {};
+  if (raw.startsWith(shown)) return { rawTail: own(raw.slice(shown.length)) };
+  return { rawText: raw };
+}
+
+/** The reply as written, or undefined when it is what the row shows. */
+export function rawTextOf(row: { text?: string } & RawFields): string | undefined {
+  if (row.rawText !== undefined) return row.rawText;
+  return row.rawTail !== undefined ? (row.text ?? '') + row.rawTail : undefined;
+}
+
+/** The row with its raw fields set to keep `raw` against its current `text` (a copy-free update of a row being built). */
+export function keepRaw<T extends { text: string } & RawFields>(row: T, raw: string): T {
+  delete row.rawText;
+  delete row.rawTail;
+  return Object.assign(row, rawFields(row.text, raw));
+}

@@ -1,6 +1,7 @@
 import { CONTROL_PROMPT_GUARD, isOpRefusalRecord, type JournalRecord } from './acp-worker/protocol.js'
 import { projectUserText } from '../core/sessions/reference-cards.js'
 import { redactAiOnly } from '../lib/ai-only-envelope.js'
+import { rawFields } from '../lib/raw-reply.js'
 import { splitInternalLines } from '../lib/internal-lines.js'
 import type {
   SessionHistoryMessage,
@@ -706,7 +707,7 @@ export function shownAcpMessages(messages: SessionHistoryMessage[]): SessionHist
     if (m.role !== 'assistant' || !m.text) return m
     const reply = splitInternalLines(m.text)
     // The raw view keeps the reply as the session wrote it (rawText), as the transcript parse does.
-    return reply.text === m.text ? m : { ...m, text: reply.text, ...(reply.hidden ? { hidden: reply.hidden } : {}), rawText: redactAiOnly(m.text) }
+    return reply.text === m.text ? m : { ...m, text: reply.text, ...(reply.hidden ? { hidden: reply.hidden } : {}), ...rawFields(reply.text, redactAiOnly(m.text)) }
   })
 }
 

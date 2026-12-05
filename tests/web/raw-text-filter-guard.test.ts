@@ -1,0 +1,99 @@
+/**
+ * An assistant row's `rawText` (the reply as the session wrote it, every line Walnut hides from a
+ * chat included) is served to one reader only: the session menu's raw view, through
+ * `GET /api/sessions/:id/history?raw=1`. Every other answer that carries parsed rows loses it, in
+ * one place: `assistantRawTextFilter`, mounted on `/api` ahead of every router and of the host
+ * replica's own answers (src/web/server.ts), so a route cannot serve it by omission.
+ *
+ * The class guarded here: every route that answers with a session's history rows. They are read from
+ * the source; a new one fails this test until it is listed with how its answer reaches the filter or
+ * why it carries no session rows. The projections (the phone's transcript, task_history) build rows
+ * field by field and never copy it: proved by running one.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { assistantRawTextFilter, isRawHistoryRead } from '../../src/web/routes/raw-text-json.js'
+import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
+import { rawTextOf } from '../../src/lib/raw-reply.js'
+import { parseSessionMessages } from '../../src/core/history-parse.js'
+
+const ROOT = path.resolve(__dirname, '../..')
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+
+/** Every GET route of src/web/routes whose path names a history or a transcript, and where its rows go. */
+const ROUTES: Record<string, string> = {
+  'sessions.ts GET /:sessionId/history': 'the rows as parsed; the filter keeps assistant rawText for raw=1 only (the one raw read)',
+  'sessions.ts GET /:sessionId/subagent/:agentId/history': 'the rows as parsed; the filter strips it (never a raw read)',
+  'session-lifecycle-v1.ts GET /sessions/:id/history': 'the rows as parsed (readSessionRichHistory); the filter strips it',
+  'session-extras-v1.ts GET /sessions/:id/subagent/:agentId/history': 'the rows as parsed; the filter strips it',
+  'api-v1.ts GET /sessions/:id/transcript': 'a projection built field by field (session-projection.ts), never copies it; the filter is behind it anyway',
+  'chat-history.ts GET /history': 'Walnut\'s own chat messages, not a session\'s rows',
+}
+
+describe('only the raw view\'s read serves an assistant row\'s raw text', () => {
+  it('lists every route that answers with a session\'s history, a new one included', () => {
+    const found: string[] = []
+    for (const f of fs.readdirSync(path.join(ROOT, 'src/web/routes')).filter((n) => n.endsWith('.ts'))) {
+      const src = read(`src/web/routes/${f}`)
+      for (const m of src.matchAll(/\b\w+\.get\(\s*['"`]([^'"`]*(?:history|transcript)[^'"`]*)['"`]/g)) found.push(`${f} GET ${m[1]}`)
+    }
+    expect(found.sort(), 'a new route with session rows: it passes the filter (nothing to add), then list it here').toEqual(Object.keys(ROUTES).sort())
+  })
+
+  it('the filter is mounted on /api ahead of every router and of the replica\'s answers', () => {
+    const src = read('src/web/server.ts')
+    const at = src.indexOf("app.use('/api', (await import('./routes/raw-text-json.js')).assistantRawTextFilter)")
+    expect(at, 'the filter is mounted on /api').toBeGreaterThan(0)
+    for (const later of ["app.use('/api', awaySessionReads(", "app.use('/api/sessions', sessionsRouter)", "app.use('/api', apiV1Router", "app.use('/api/v1'"]) {
+      const i = src.indexOf(later)
+      if (i >= 0) expect(at, `the filter comes before ${later}`).toBeLessThan(i)
+    }
+  })
+
+  it('only a GET of a session\'s history with raw=1 is a raw read', () => {
+    const req = (method: string, p: string, query: Record<string, string>) => ({ method, path: p, query }) as never
+    expect(isRawHistoryRead(req('GET', '/sessions/s-1/history', { raw: '1' }))).toBe(true)
+    for (const [m, p, q] of [
+      ['GET', '/sessions/s-1/history', {}],
+      ['GET', '/sessions/s-1/history', { raw: '0' }],
+      ['POST', '/sessions/s-1/history', { raw: '1' }],
+      ['GET', '/v1/sessions/s-1/history', { raw: '1' }],
+      ['GET', '/sessions/s-1/subagent/a-1/history', { raw: '1' }],
+      ['GET', '/sessions/s-1/transcript', { raw: '1' }],
+    ] as Array<[string, string, Record<string, string>]>) expect(isRawHistoryRead(req(m, p, q)), `${m} ${p} ${JSON.stringify(q)}`).toBe(false)
+  })
+
+  it('the filter strips an assistant row\'s raw text from every answer but the raw read\'s', () => {
+    const rows = [{ role: 'user', text: 'hi', rawText: 'hi + hint' }, { role: 'assistant', text: 'Done.', rawText: 'Done.\n<walnut-card thread="th-a1b2c3d4e5f6"/>' }]
+    const answer = (method: string, p: string, query: Record<string, string>) => {
+      const sent: Array<{ messages: Array<Record<string, unknown>> }> = []
+      const res = { json: (b: never) => { sent.push(b); return res } }
+      assistantRawTextFilter({ method, path: p, query } as never, res as never, () => {})
+      res.json({ messages: rows } as never)
+      return sent[0]!.messages
+    }
+    for (const [m, p, q] of [
+      ['GET', '/sessions/s-1/history', {}],
+      ['GET', '/v1/sessions/s-1/history', { raw: '1' }],
+      ['GET', '/sessions/s-1/subagent/a-1/history', {}],
+    ] as Array<[string, string, Record<string, string>]>) {
+      const out = answer(m, p, q)
+      expect(out[1], `${p}`).not.toHaveProperty('rawText')
+      expect(out[0], 'a user row keeps its raw text').toHaveProperty('rawText', 'hi + hint')
+    }
+    expect(answer('GET', '/sessions/s-1/history', { raw: '1' })[1]).toHaveProperty('rawText')
+  })
+
+  it('a projection (the phone\'s transcript, task_history, the replica\'s v1-transcript) carries no raw text', () => {
+    const base = { sessionId: 's-p', cwd: '/w', version: '2.1.0' }
+    const lines = [
+      { type: 'user', uuid: 'u-1', parentUuid: null, timestamp: '2026-12-04T03:00:00.000Z', ...base, message: { role: 'user', content: 'water the beds' } },
+      { type: 'assistant', uuid: 'a-1', parentUuid: 'u-1', timestamp: '2026-12-04T03:00:01.000Z', ...base, message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'Watered.\n<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>' }] } },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n'
+    expect(rawTextOf(parseSessionMessages(lines).find((m) => m.role === 'assistant')!), 'the fixture holds a raw text').toContain('walnut-card')
+    const out = JSON.stringify(transcriptFromJsonl('s-p', lines))
+    expect(out).not.toContain('rawText')
+    expect(out).not.toContain('rawTail')
+  })
+})

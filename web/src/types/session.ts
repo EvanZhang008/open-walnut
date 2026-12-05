@@ -327,6 +327,9 @@ export interface SessionHistoryMessage {
   /** For role='assistant': the lines Walnut left out of `text` (its status lines), shown folded
    *  under the reply only where `ui.show_hidden_lines` is on (useShowHiddenLines). */
   hidden?: string;
+  /** For role='assistant': the words of the reply before this one, which the turn-end reply-language
+   *  check sent back; this row is its rewrite. Only the raw view draws them (src/core/history-parse.ts). */
+  sentBack?: string;
   model?: string;
   /** Reasoning effort recorded by the CLI on this assistant message. */
   effort?: string;

@@ -35,6 +35,7 @@ import { commandTagLine, isWalnutCommandNotice, settingChangeNotice, walnutComma
 import { messageAbout, readAboutTag } from './org/message-about.js';
 import { splitInternalLines } from '../lib/internal-lines.js';
 import { hasCardLine } from '../lib/card-tag.js';
+import { keepRaw, rawFields, rawTextOf } from '../lib/raw-reply.js';
 import { CLI_ERROR_PREFIX, isCliErrorReply } from './sessions/cli-error-reply.js';
 import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions/side-thread-digest.js';
 
@@ -279,6 +280,9 @@ export interface SessionHistoryMessage {
    *  `<walnut-about>` line) and the words of a card-only message after it. Only the raw view reads
    *  it (the history route leaves it out of an assistant row unless `raw=1`: raw-text-json.ts). */
   rawText?: string;
+  /** Assistant rows: the reply as the session wrote it when `text` is its start: only what follows
+   *  `text` (lib/raw-reply.ts). Never served: the raw view's read gets `rawText` whole. */
+  rawTail?: string;
   /** Assistant rows: the tasks this message is about (core/org/message-about.ts), drawn under it
    *  in Main's, a VP's and a lead's chat: the `<walnut-about>` line it ended with (taken off
    *  `text`), else its turn's asker and the tasks the turn sent to. */
@@ -547,14 +551,25 @@ function turnReplyOf(rows: readonly SessionHistoryMessage[], isChild: (i: number
 const joinLines = (a: string | undefined, b: string): string => (a ? `${a}\n\n${b}` : b);
 
 /**
- * The row with a dropped message's hidden lines added after its own (a blank line between, the
- * earlier lines first), as a new object. A row that already ends with them is returned as it is:
- * the disk cache keeps a joined read's rows, and a prefix resumed from it already holds them.
+ * What a dropped message of only card lines gives the reply of its turn: its hidden lines (the
+ * developer's fold) and the message as the session wrote it (the raw view). One rule for both
+ * places that hand it over: the parse's own row loop and joinParsedRows (the incremental read's
+ * prefix and tail), so a whole parse and a joined one read the same.
  */
-function withHiddenLines(row: SessionHistoryMessage, lines: string): SessionHistoryMessage {
+interface CardOnlyGift { hidden: string; raw: string }
+const joinGift = (a: CardOnlyGift | undefined, b: CardOnlyGift): CardOnlyGift => (a ? { hidden: joinLines(a.hidden, b.hidden), raw: joinLines(a.raw, b.raw) } : b);
+
+/**
+ * The row with a dropped message added after its own (a blank line between, the earlier lines
+ * first), as a new object. A row that already ends with them is returned as it is: the disk cache
+ * keeps a joined read's rows, and a prefix resumed from it already holds them.
+ */
+function withCardOnlyMessage(row: SessionHistoryMessage, gift: CardOnlyGift): SessionHistoryMessage {
   const had = row.hidden;
-  if (had === lines || had?.endsWith(`\n\n${lines}`)) return row;
-  return { ...row, hidden: joinLines(had, lines) };
+  const raw = rawTextOf(row);
+  if ((had === gift.hidden || had?.endsWith(`\n\n${gift.hidden}`)) && raw?.endsWith(`\n\n${gift.raw}`)) return row;
+  const { rawText: _text, rawTail: _tail, ...rest } = row;
+  return keepRaw({ ...rest, hidden: joinLines(had, gift.hidden) }, joinLines(raw ?? row.text, gift.raw));
 }
 
 /**
@@ -562,10 +577,10 @@ function withHiddenLines(row: SessionHistoryMessage, lines: string): SessionHist
  * parse's first row (the incremental read's tail, its reply in the frozen prefix). Kept beside the
  * array, as the orphan ids above are; joinParsedRows gives them to the reply in the earlier part.
  */
-const headHiddenParses = new WeakMap<object, string>();
+const headHiddenParses = new WeakMap<object, CardOnlyGift>();
 /** The card lines `rows` could not hand to a reply of its own (see headHiddenParses). */
 export function getHeadHiddenLines(rows: object): string | undefined {
-  return headHiddenParses.get(rows);
+  return headHiddenParses.get(rows)?.hidden;
 }
 
 /**
@@ -618,8 +633,8 @@ export function joinParsedRows(earlier: readonly SessionHistoryMessage[], later:
   const laterHead = headHiddenParses.get(later);
   if (laterHead) {
     const turn = turnReplyOf(earlier, isChild);
-    if (turn.at >= 0) rows[turn.at] = withHiddenLines(rows[turn.at]!, laterHead);
-    else if (turn.open) head = joinLines(head, laterHead);
+    if (turn.at >= 0) rows[turn.at] = withCardOnlyMessage(rows[turn.at]!, laterHead);
+    else if (turn.open) head = joinGift(head, laterHead);
     // A turn of `earlier` with no reply: nothing carries them, as in one parse.
   }
   if (head) headHiddenParses.set(rows, head);
@@ -1658,7 +1673,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // row says the turn opens there (`opensTurn`, lib/turn-end-marker.ts turnStartsOf).
   let hiddenTurnStart = false;
   // Card lines of a turn begun before this parse's first row (headHiddenParses).
-  let headHidden: string | undefined;
+  let headHidden: CardOnlyGift | undefined;
 
   // Parallel array tracking which parentToolUseId each result entry belongs to
   const resultParentIds: (string | undefined)[] = [];
@@ -1830,7 +1845,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     let hints: CarriedHint[] = [];
     if (msg.role === 'user') ({ text, hints } = projectUserText(text, msg.timestamp));
     // A reply as the session wrote it, kept when the display differs (the raw view).
-    const writtenText = msg.role === 'assistant' ? text : '';
+    let writtenText = msg.role === 'assistant' ? text : '';
 
     // Skip assistant messages with no visible text and no tools.
     // These are typically abandoned API calls where Claude thought but never
@@ -1843,6 +1858,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       sentBackText = joinLines(sentBackText, text);
       if (tools.length === 0 && !thinking) continue;
       text = '';
+      // Its words ride the next reply's `sentBack`, which the raw view draws before that reply.
+      writtenText = '';
     }
 
     // A reply as a person reads it: Walnut's own lines (a status report, an old version tag) left
@@ -1856,12 +1873,10 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     if (reply && !reply.text && tools.length === 0 && !thinking && hasCardLine(text)) {
       if (reply.hidden) {
         const turn = turnReplyOf(result, (i) => !!resultParentIds[i]);
-        const row = turn.at >= 0 ? result[turn.at]! : undefined;
-        if (row) {
-          row.hidden = withHiddenLines(row, reply.hidden).hidden;
-          // The raw view shows the message too, after the reply's own words.
-          row.rawText = joinLines(row.rawText ?? row.text, redactAiOnly(text));
-        } else if (turn.open) headHidden = joinLines(headHidden, reply.hidden);
+        // The gift carries the message as written beside its lines (the raw view shows both).
+        const gift = { hidden: reply.hidden, raw: redactAiOnly(text) };
+        if (turn.at >= 0) result[turn.at] = withCardOnlyMessage(result[turn.at]!, gift);
+        else if (turn.open) headHidden = joinGift(headHidden, gift);
       }
       continue;
     }
@@ -1898,7 +1913,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       ...(hints.length ? { hints } : {}),
       // The raw view is a person's view too: an AI-only brief shows its fold (lib/ai-only-envelope.ts).
       ...(receivedText && receivedText !== text ? { rawText: redactAiOnly(receivedText) } : {}),
-      ...(writtenText && writtenText !== (reply ? reply.text : text) ? { rawText: redactAiOnly(writtenText) } : {}),
+      ...(writtenText ? rawFields(reply ? reply.text : text, redactAiOnly(writtenText)) : {}),
     });
     resultParentIds.push(msg.parentToolUseId);
   }
@@ -1966,8 +1981,9 @@ export function markMessageAbout(rows: SessionHistoryMessage[], parentIds: reado
     if (row.role === 'assistant' && row.text.includes('<walnut-about')) {
       const tag = readAboutTag(row.text);
       // The raw view keeps the line (a row with other lines hidden already holds its whole text).
-      if (row.rawText === undefined) row.rawText = row.text;
+      const written = rawTextOf(row) ?? row.text;
       row.text = tag.text;
+      keepRaw(row, written);
       // A tag naming no task still settles it: no fallback on a later pass.
       if (tag.tagged) row.aboutTagged = true;
     }

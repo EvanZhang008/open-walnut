@@ -15,12 +15,15 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { HELD_ELSEWHERE, stripInternalLines } from '../../src/lib/internal-lines.js'
-import { parseSessionMessages, type SessionHistoryMessage } from '../../src/core/history-parse.js'
+import { joinParsedRows, parseSessionMessages, type SessionHistoryMessage } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
+import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
 import { rawTurnsOf } from '../../web/src/utils/raw-turns'
-import { assistantRawTextOnJson, withoutAssistantRawText } from '../../src/web/routes/raw-text-json.js'
+import { assistantRawTextOnJson, withoutAssistantRawText, withWholeAssistantRawText } from '../../src/web/routes/raw-text-json.js'
+import { rawTextOf } from '../../src/lib/raw-reply.js'
 
 const CARD = '<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>'
+const CARD2 = '<walnut-card thread="th-0f9e8d7c6b5a" state="done"/>'
 const ABOUT = '<walnut-about tasks="task-garden-1"/>'
 
 /** One reply per kind of internal line: the kind's name, and the text the session wrote. */
@@ -46,7 +49,7 @@ const viaAcp = (text: string) => shownAcpMessages([{ role: 'assistant', text, ti
 
 /** What the raw view draws for a reply: the history row as the route sends it for `raw=1`, through the view's own turns. */
 const rawViewShows = (row: SessionHistoryMessage): string[] =>
-  rawTurnsOf([{ role: 'user', text: 'water the beds', timestamp: row.timestamp, msgId: 'u-1' }, row as never])[0]!.output.filter((p) => p.kind === 'text').map((p) => p.text)
+  rawTurnsOf([{ role: 'user', text: 'water the beds', timestamp: row.timestamp, msgId: 'u-1' }, ...withWholeAssistantRawText([row]) as never[]])[0]!.output.filter((p) => p.kind === 'text').map((p) => p.text)
 
 describe('the raw view keeps every internal line of a reply, the chat keeps hiding them', () => {
   // The parse hides some kinds itself (the card line, the tasks line, the status report, the version
@@ -66,7 +69,7 @@ describe('the raw view keeps every internal line of a reply, the chat keeps hidi
         expect(row.text).not.toContain('walnut-card')
         expect(row.text).not.toContain('walnut-about')
         expect(row.text).not.toContain('FOR_USER_')
-        expect(row.rawText).toBe(text)
+        expect(rawTextOf(row)).toBe(text)
       } else {
         expect(row.text).toBe(text)
       }
@@ -80,8 +83,10 @@ describe('the raw view keeps every internal line of a reply, the chat keeps hidi
   })
 
   it('a reply with nothing hidden carries no raw text', () => {
-    expect(viaHistory('Just words.\nMore words.')).not.toHaveProperty('rawText')
-    expect(viaAcp('Just words.\nMore words.')).not.toHaveProperty('rawText')
+    for (const row of [viaHistory('Just words.\nMore words.'), viaAcp('Just words.\nMore words.')]) {
+      expect(row).not.toHaveProperty('rawText')
+      expect(row).not.toHaveProperty('rawTail')
+    }
   })
 
   it('a message of only a card line after a reply joins that reply\'s raw text, and stays out of its chat text', () => {
@@ -94,12 +99,72 @@ describe('the raw view keeps every internal line of a reply, the chat keeps hidi
     const rows = parseSessionMessages(jsonl).filter((m) => m.role === 'assistant')
     expect(rows).toHaveLength(1)
     expect(rows[0]!.text).toBe('The beds are watered.')
-    expect(rows[0]!.rawText).toBe(`The beds are watered.\n\n${CARD}`)
+    expect(rawTextOf(rows[0]!)).toBe(`The beds are watered.\n\n${CARD}`)
   })
 
   it('the parse\'s shape version moved with this field (a parse cached before it lacks the raw text)', async () => {
     const { HISTORY_CACHE_SCHEMA } = await import('../../src/core/history-parse.js')
     expect(HISTORY_CACHE_SCHEMA).toBeGreaterThanOrEqual(19)
+  })
+})
+
+const line = (o: object) => JSON.stringify({ ...base, ...o })
+const asJsonl = (ls: object[]) => ls.map((l) => line(l)).join('\n') + '\n'
+const userLine = (uuid: string, at: number, parent: string | null, content: string, extra: object = {}) =>
+  ({ type: 'user', uuid, parentUuid: parent, timestamp: `2026-12-04T02:00:0${at}.000Z`, message: { role: 'user', content }, ...extra })
+const replyLine = (uuid: string, at: number, parent: string, id: string, text: string) =>
+  ({ type: 'assistant', uuid, parentUuid: parent, timestamp: `2026-12-04T02:00:0${at}.000Z`, message: { id, role: 'assistant', content: [{ type: 'text', text }] } })
+
+// A session told to add a card line writes a card-only message after its reply. For a session opened
+// while it runs, the reply is already in the incremental read's frozen prefix: the whole parse and the
+// prefix joined with its tail must read the same (text, hidden and raw text), for every kind of reply.
+describe('a card-only message after a reply reaches the raw text the same on a whole parse and on a joined one', () => {
+  const GIFTS: Array<[string, string]> = [
+    ['a card line', CARD2],
+    ['two card lines', `${CARD2}\n<walnut-card thread="th-1b2c3d4e5f60" state="waiting"/>`],
+  ]
+  for (const [kind, text] of KINDS) {
+    for (const [gift, giftText] of GIFTS) {
+      it(`${kind}, then ${gift}`, () => {
+        const head = [userLine('u-1', 0, null, 'water the beds'), replyLine('a-1', 1, 'u-1', 'msg_1', text)]
+        const tail = [
+          userLine('u-2', 2, 'a-1', 'Stop hook feedback:\nWalnut: end your reply with the card line.', { isMeta: true }),
+          replyLine('a-2', 3, 'u-2', 'msg_2', giftText),
+        ]
+        const whole = parseSessionMessages(asJsonl([...head, ...tail])).find((m) => m.msgId === 'msg_1')!
+        const earlier = parseSessionMessages(asJsonl(head))
+        const later = parseSessionMessages(asJsonl(tail))
+        const joined = joinParsedRows(earlier, later).find((m) => m.msgId === 'msg_1')!
+        expect(rawTextOf(whole), 'the whole parse ends with the message as written').toMatch(new RegExp(`\\n\\n${giftText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`))
+        expect({ text: joined.text, hidden: joined.hidden, raw: rawTextOf(joined) }).toEqual({ text: whole.text, hidden: whole.hidden, raw: rawTextOf(whole) })
+        // Joined again from a prefix that already holds it (the disk cache kept a joined read): once.
+        const again = joinParsedRows(joinParsedRows(earlier, later), later).find((m) => m.msgId === 'msg_1')!
+        expect(rawTextOf(again)).toBe(rawTextOf(whole))
+        expect(again.hidden).toBe(whole.hidden)
+      })
+    }
+  }
+})
+
+// A reply the reply-language check sent back is no row of its own: its words ride the next reply's
+// `sentBack`, which the raw view draws as its own block before the reply that replaced it.
+describe('a reply sent back for its language shows in the raw view, in order, before its rewrite', () => {
+  const ASK = 'water the beds'
+  const SENT_BACK = `The beds are watered.\n${CARD}`
+  const REWRITE = 'The beds are watered, in the right language.'
+  it('the next row names it, and the raw view lists it first', () => {
+    const rows = parseSessionMessages(asJsonl([
+      userLine('u-1', 0, null, ASK),
+      replyLine('a-1', 1, 'u-1', 'msg_1', SENT_BACK),
+      userLine('u-2', 2, 'a-1', `Stop hook feedback:\n${replyLanguageStopReason('Talk to the user in Chinese.')}`, { isMeta: true }),
+      replyLine('a-2', 3, 'u-2', 'msg_2', REWRITE),
+    ]))
+    const assistant = rows.filter((m) => m.role === 'assistant')
+    if (assistant.length !== 1) throw new Error(`the sent-back reply must be no row of its own, got ${assistant.length}`)
+    expect(assistant[0]!.text).toBe(REWRITE)
+    expect(assistant[0]!.sentBack, 'the sent-back words, as written').toBe(SENT_BACK)
+    const out = rawTurnsOf(rows as never)[0]!.output
+    expect(out.map((p) => [p.kind, p.text])).toEqual([['sent-back', SENT_BACK], ['text', REWRITE]])
   })
 })
 
@@ -116,9 +181,10 @@ describe('the history route sends an assistant row\'s raw text only when the raw
   }
 
   it('leaves it off assistant rows by default and keeps a user row\'s', () => {
-    const out = withoutAssistantRawText(rows)
+    const out = withoutAssistantRawText([...rows, { role: 'assistant', text: 'Tail.', rawTail: '\nx' }])
     expect(out[0]).toHaveProperty('rawText', 'hi + hint')
     expect(out[1]).not.toHaveProperty('rawText')
+    expect(out[3]).not.toHaveProperty('rawTail')
     expect(out[2]).toBe(rows[2])
   })
 
@@ -139,25 +205,14 @@ describe('the history route sends an assistant row\'s raw text only when the raw
     expect(sent[1]).toEqual({ error: 'x' })
   })
 
-  it('raw=1 leaves the body as it is', () => {
+  it('raw=1 gives an assistant row its written reply whole, from a tail or a whole text', () => {
     const { res, sent } = fake()
     assistantRawTextOnJson(res as never, true)
-    const body = { messages: rows }
-    res.json(body)
-    expect(sent[0]).toBe(body)
-  })
-
-  // The class: every history read of sessions.ts (the main one and the subagent's) installs the wrap,
-  // so a new history route cannot ship a reply twice to a reader that never draws the raw text.
-  it('every history route of sessions.ts installs the wrap', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '../../src/web/routes/sessions.ts'), 'utf8')
-    const handlers = [...src.matchAll(/sessionsRouter\.get\('([^']*history[^']*)'[\s\S]*?\n\}\)/g)]
-    expect(handlers.map((m) => m[1])).toEqual(['/:sessionId/history', '/:sessionId/subagent/:agentId/history'])
-    for (const h of handlers) expect(h[0], h[1]).toContain('assistantRawTextOnJson(res')
-  })
-
-  it('the host replica\'s stream-file answer installs it too', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '../../src/replica/away-session-reads.ts'), 'utf8')
-    expect(src).toContain("assistantRawTextOnJson(res, req.query.raw === '1')")
+    res.json({ messages: [...rows, { role: 'assistant', text: 'Done.', rawTail: `\n${CARD}` }] })
+    const out = (sent[0] as { messages: Array<Record<string, unknown>> }).messages
+    expect(out[1]).toHaveProperty('rawText', `Done.\n${CARD}`)
+    expect(out[3]).toHaveProperty('rawText', `Done.\n${CARD}`)
+    expect(out[3]).not.toHaveProperty('rawTail')
+    expect(out[2]).not.toHaveProperty('rawText')
   })
 })

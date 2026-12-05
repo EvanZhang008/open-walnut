@@ -28,7 +28,6 @@
  */
 import type { NextFunction, Request, Response } from 'express'
 import type { SessionHistoryMessage } from '../core/session-history.js'
-import { assistantRawTextOnJson } from '../web/routes/raw-text-json.js'
 
 type HostAnswer = 'history' | 'v1-history' | 'v1-transcript'
 
@@ -181,8 +180,6 @@ export function awaySessionReads(deps: AwaySessionReadsDeps) {
     // Unread anchors cost only the count: every user row is then a turn.
     const anchors = turns ? await deps.questionAnchorsOf?.(sid)?.catch(() => undefined) : undefined
     if (res.headersSent || res.destroyed) return
-    // An assistant row's `rawText` goes only to the raw view, here as on the Mac's own route.
-    if (answer === 'history') assistantRawTextOnJson(res, req.query.raw === '1')
     res.json(hh.hostHistoryAnswer(r.messages, { ...(tail ? { tail } : {}), ...(turns ? { turns } : {}), ...(anchors ? { anchors } : {}) }))
   }
 

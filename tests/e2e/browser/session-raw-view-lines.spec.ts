@@ -5,7 +5,8 @@
  * although the transcript holds it). Against the fixture's REAL server and transcript
  * (test-server.ts, session `pw-rawview-session`):
  *  1. the chat draws the words of each reply and none of the lines;
- *  2. the history route leaves an assistant row's raw text off by default and serves it for `raw=1`;
+ *  2. the history route leaves an assistant row's raw text off by default and serves it for `raw=1`, and
+ *     no other read (the v1 history, the transcript) serves it;
  *  3. the raw view, opened by real clicks (kebab > Debug > Raw input & output), holds each reply
  *     word for word in a monospace block that keeps its line breaks; screenshot of the dialog.
  */
@@ -23,6 +24,7 @@ const STORED = [
   'RAWVIEW_ANSWER_2 the shelf is painted.\n<walnut-about tasks="task-garden-1"/>\n<walnut-card thread="th-0f9e8d7c6b5a" state="done" title="Shelf paint"/>',
   'RAWVIEW_ANSWER_3 the seeds are sorted.\n\nFOR_USER_STATE: answered\nFOR_USER_NOW: seeds sorted',
 ]
+const SENT_BACK = 'RAWVIEW_ANSWER_4A the plan is ready.\n<walnut-card thread="th-1b2c3d4e5f60" state="answered"/>'
 const HIDDEN = ['walnut-card', 'walnut-about', 'FOR_USER_STATE', 'FOR_USER_NOW']
 
 test('the raw view holds every reply word for word, the chat keeps hiding its internal lines', async ({ page, request }) => {
@@ -34,17 +36,25 @@ test('the raw view holds every reply word for word, the chat keeps hiding its in
   await expect(panel).toBeVisible({ timeout: 30_000 })
 
   // 1. The chat: the words, none of Walnut's lines.
-  for (let i = 1; i <= 3; i++) await expect(panel).toContainText(`RAWVIEW_ANSWER_${i}`, { timeout: 30_000 })
+  for (const i of ['1', '2', '3', '4B']) await expect(panel).toContainText(`RAWVIEW_ANSWER_${i}`, { timeout: 30_000 })
   const chat = (await panel.locator('.session-history').innerText())
+  expect(chat, 'the chat shows the reply that was sent back').not.toContain('RAWVIEW_ANSWER_4A')
   for (const hidden of HIDDEN) expect(chat, `the chat shows ${hidden}`).not.toContain(hidden)
 
   // 2. The route: assistant raw text only for the raw view; a user row's is untouched.
   const read = async (query: string) => (await (await request.get(`/api/sessions/${SID}/history?${query}`)).json()) as { messages: Array<{ role: string; text: string; rawText?: string }> }
   const plain = (await read('tail=40')).messages.filter((m) => m.role === 'assistant')
-  expect(plain).toHaveLength(3)
+  expect(plain).toHaveLength(4)
   for (const m of plain) expect(m, 'an ordinary read carries the raw text').not.toHaveProperty('rawText')
   const raw = (await read('tail=40&raw=1')).messages.filter((m) => m.role === 'assistant')
-  expect(raw.map((m) => m.rawText)).toEqual(STORED)
+  expect(raw.slice(0, 3).map((m) => m.rawText)).toEqual(STORED)
+
+  // No other read serves it, even one that asks (raw=1 means the console's history read only).
+  for (const url of [`/api/v1/sessions/${SID}/history?raw=1`, `/api/v1/sessions/${SID}/transcript?raw=1`, `/api/sessions/${SID}/history?tail=40&since=0`]) {
+    const res = await request.get(url)
+    expect(res.ok(), `${url}: ${res.status()}`).toBe(true)
+    expect(await res.text(), `${url} carries the raw text`).not.toContain('"rawText"')
+  }
 
   // 3. The raw view.
   await panel.locator('.session-panel-header .task-kebab-btn').click()
@@ -61,6 +71,13 @@ test('the raw view holds every reply word for word, the chat keeps hiding its in
     expect(style.ws).toMatch(/^pre/)
     expect(style.ff.toLowerCase()).toMatch(/mono|courier|menlo|consolas/)
   }
+  // The reply sent back for its language is drawn first, then its rewrite; the chat shows only the rewrite.
+  const turn4 = view.getByTestId('raw-turn').filter({ hasText: 'RAWVIEW_ASK_4' })
+  const parts = turn4.getByTestId('raw-turn-output')
+  await expect(parts).toHaveCount(2)
+  await expect(parts.nth(0)).toContainText('sent back for its language')
+  expect(await parts.nth(0).locator('pre').textContent()).toBe(SENT_BACK)
+  expect(await parts.nth(1).locator('pre').textContent()).toBe('RAWVIEW_ANSWER_4B the plan is ready, rewritten.')
   fs.mkdirSync(SHOTS, { recursive: true })
   await view.screenshot({ path: `${SHOTS}/raw-view-dialog.png` })
   await page.keyboard.press('Escape')

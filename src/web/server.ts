@@ -2397,6 +2397,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   })
   // Auth middleware: this machine passes, every other caller needs a Bearer credential
   app.use('/api', authMiddleware)
+  // An assistant row's `rawText` goes only to the raw view's read, whichever route answers
+  // (web/routes/raw-text-json.ts): ahead of every router and of the host replica's own answers.
+  app.use('/api', (await import('./routes/raw-text-json.js')).assistantRawTextFilter)
   // Every server names its own machine's platform (a follower's is its leader's) on every answer to
   // a caller it accepted, a Mac too, so an op its caller runs on another machine words the machine
   // as it is (core/own-machine.ts, ops/answer-platform.ts), and a companion that carries the answer

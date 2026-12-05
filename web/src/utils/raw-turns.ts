@@ -8,7 +8,9 @@
 import type { SessionHistoryMessage } from '@/types/session';
 
 export interface RawOutputPart {
-  kind: 'text' | 'thinking' | 'tool';
+  /** `sent-back`: a reply the reply-language check sent back, which the chat never shows; it comes
+   *  before the reply that replaced it. */
+  kind: 'text' | 'thinking' | 'tool' | 'sent-back';
   /** Text or thinking verbatim; a tool's name. */
   text: string;
   /** A tool call's input, as JSON. */
@@ -58,6 +60,7 @@ export function rawTurnsOf(messages: readonly SessionHistoryMessage[]): RawTurn[
       turns.push(cur);
     }
     const turn: RawTurn = cur;
+    if (m.sentBack) turn.output.push({ kind: 'sent-back', text: m.sentBack });
     if (m.thinking) turn.output.push({ kind: 'thinking', text: m.thinking });
     // `rawText`: the reply as the session wrote it, every line Walnut hides from the chat included.
     const written = m.rawText ?? m.text;
