@@ -186,10 +186,12 @@ const EXACT: Record<string, Exact> = {
 };
 
 /** A mic the scan cannot link to its box: markers in the file show the owner writes the words in. */
-const DELEGATED: Record<string, { markers: string[]; why: string }> = {
+const DELEGATED: Record<string, { markers: string[]; elsewhere?: Record<string, string[]>; why: string }> = {
   'components/quickbar/QuickBar.tsx|textarea placeholder=placeholder': {
-    markers: ['useBoxDictation(boxRef, text, setText)', 'onTranscribe: dictation.onTranscribe', 'ref={boxRef}'],
-    why: "the quick bar listens as it opens: its own speech hook writes the words into boxRef through useBoxDictation",
+    markers: ['const take = useQuickTake({', 'boxRef,', 'ref={boxRef}'],
+    // The bar's take is its own hook file: the speech hook and the dictation into the box live there.
+    elsewhere: { 'components/quickbar/useQuickTake.ts': ['useBoxDictation(bar.boxRef, bar.text, bar.setText)', 'onTranscribe: dictation.onTranscribe'] },
+    why: "the quick bar listens as it opens: its own speech hook (useQuickTake.ts) writes the words into boxRef through useBoxDictation",
   },
   'components/common/BoxMic.tsx|input ref=setRefs': {
     markers: ['box.current = el;', 'return away.current ? null : box.current;', 'boxRef={dictationBox}', 'handleRef={mic}', 'onTranscribe={dictation.onTranscribe}'],
@@ -251,6 +253,7 @@ describe('every box where a person writes words has the mic', () => {
     for (const [key, d] of Object.entries(DELEGATED)) {
       const src = read(key.split('|')[0]);
       for (const m of d.markers) expect(src, `${key}: marker ${m}`).toContain(m);
+      for (const [file, markers] of Object.entries(d.elsewhere ?? {})) for (const m of markers) expect(read(file), `${key}: marker ${m} in ${file}`).toContain(m);
     }
   });
 
