@@ -289,6 +289,15 @@ agent-ack line goes back at the Stop hook, once, and one that still ends so gets
 Walnut message asking it to answer him (`src/core/sessions/ack-on-person.ts`).
 Ratchet: `tests/core/sessions/person-words-first-ratchet.test.ts`.
 
+Every reader that matches one of his thread messages to its chat row reads his words through one
+function (`src/core/org/thread-answer-rows.ts` `hisWordsInRow`, by `rowMatches`): the record's
+person fact first (a row whose `sentBy` is not `person` is never his message; a person's row is
+read by its `personText`), then every addition off (hints, notes and envelopes on either side,
+context blocks, framing, attachment headers, reference cards). Until 2026-12-05 a notice after his
+words, the order above, made the row match nothing: the answers job filed no reply under his
+message and the answered check dropped his question. Guard: `tests/core/org/thread-row-words.test.ts`
+(every kind of addition, read from the source).
+
 ## The repo rules for hints
 
 
