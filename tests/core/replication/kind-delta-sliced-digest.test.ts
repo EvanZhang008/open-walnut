@@ -77,4 +77,13 @@ describe('a manifest digest worked out in slices', () => {
       expect(entryHash48(k, v)).toBe(entryHash48Fresh(k, v))
     }
   })
+
+  it('a key named twice with byKey filled goes through the map: the later one counts, as the follower counts it', async () => {
+    const entries = [{ k: 'dup-a', h: '1' }, { k: 'dup-b', h: '2' }, { k: 'dup-a', h: '3' }]
+    const byKey = new Map<string, unknown>(entries.map((e) => [e.k, {}]))
+    const follower = rowSetDigest(['dup-a', 'dup-b', 'dup-a'], { 'dup-a': '3', 'dup-b': '2' })
+    expect(manifestDigest({ entries, hash: 'dup1', byKey })).toBe(follower)
+    expect(await manifestDigestSliced({ entries, hash: 'dup2', byKey }, false, async () => {})).toBe(follower)
+    expect(follower.startsWith('2.')).toBe(true)
+  })
 })
