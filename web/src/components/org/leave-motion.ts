@@ -35,7 +35,8 @@
  *    view both now and once the cards are at rest (never when he was typing: his next key would
  *    press it; the list's own keeper of the focus then runs as before);
  *  - what React draws beside it meanwhile (the ask's line in its place, the next thread above a chat
- *    a frame after his action) waits unseen until it leaves the flow;
+ *    a frame after his action) waits unseen until it leaves the flow, and so does what his own leave
+ *    draws or takes away below it (leave-own-rows.ts);
  *  - a root that goes whole with its card (the chat's top, a task row) hands the close to a run on
  *    the box that stays (leave-handover.ts: `surface`), which plays it the same way.
  *
@@ -51,8 +52,9 @@ import {
   CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf, hideAround,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
-import { armFlip, closeUp, dropHolds, fade, giveWayToCard, hide, keepBefore, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, type Ghost } from './leave-motion-run';
+import { armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, hide, keepBefore, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
+import { drawnByHisLeave, keepTaken } from './leave-own-rows';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
 import { isProgrammaticScroll } from '@/utils/programmatic-scroll';
@@ -259,12 +261,14 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const count = closes.length + entries.length;
     if (!count || count > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS) {
       skipped(removed, count > MAX_AT_ONCE ? 'several cards at once' : count ? 'his click changed the view' : 'no one card in what went');
+      back.push(...keepTaken(ghosts, removed, root));
       holdBeside(others);
       putBackTold(back);
       return;
     }
     for (const x of closes) { const g = putBack(x.r, x.cards[0]!, arrivals); if (g) back.push(g); }
     for (const x of entries) { const g = putBack(x.r, x.r.node, arrivals, x.entry); if (g) back.push(g); }
+    back.push(...keepTaken(ghosts, removed, root));
     holdBeside(others);
     putBackTold(back);
     if (late) decide(); else queueMicrotask(decide);
@@ -279,11 +283,13 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   /**
    * What React draws right beside a card on its way out while the card still holds its room (the ask's
    * one line in place of its card, until the server has his answer) waits unseen until the card leaves
-   * the flow: the rows below never take its room twice, and it shows as they glide.
+   * the flow: the rows below never take its room twice, and it shows as they glide. So does a row (no
+   * card) his own leave drew below it (`begun` false: leave-own-rows.ts drawnByHisLeave).
    */
   function holdBeside(added: readonly HTMLElement[], begun = false): void {
     for (const n of added) {
-      const g = [...ghosts].find((x) => ((!begun && x.state === 'new') || x.state === 'fade' || x.state === 'held') && besideOf(x.wrap ?? x.el, n));
+      const g = [...ghosts].find((x) => ((!begun && x.state === 'new') || x.state === 'fade' || x.state === 'held') && besideOf(x.wrap ?? x.el, n))
+        ?? (begun || surface ? undefined : [...ghosts].find((x) => drawnByHisLeave(x, n, root)));
       if (g) hide(g, n);
     }
   }
@@ -321,6 +327,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     if (g.swap) { g.state = 'out'; settle(g); return; }
     if (held) { hold(g); return; }
     g.state = 'fade';
+    boundHold(g, (d) => cancel(d));
     g.timer = g.el.animate([], { duration: g.plan.coverMs });
     g.timer.startTime = g.at;
     g.timer.finished.then(() => collapse(g), () => {});
@@ -460,16 +467,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     box?.removeEventListener('scroll', onScroll);
     for (const g of [...ghosts]) {
       if (!keep) { cancel(g); continue; }
-      // It goes with the root: left where it stands, its grey box and words fading on (the run that
-      // takes it over fades the root as a whole instead), its run's holds let go.
-      g.state = 'done';
-      for (const a of [g.timer, g.boxFade, ...g.slides]) a?.cancel();
-      for (const s of g.stops.splice(0)) s();
-      stopCount(g);
-      dropHolds(g);
-      (g.wrap ?? g.el).removeAttribute(COVERS_ATTR);
-      if (g.lifted) dropParent(g.lifted);
-      if (g.box) releaseBox(g.box);
+      goWithRoot(g);
       ghosts.delete(g);
     }
     room.set(root, 0);

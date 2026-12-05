@@ -1,0 +1,124 @@
+/**
+ * Every row the Threads list and its cards draw on a condition (read from the source by
+ * thread-ack-rows-scan.ts), by file, with what happens to it when his own acknowledge draws or takes
+ * it away while the copy of what he acknowledged still holds its room (experiment threads_close_motion;
+ * web/src/components/org/leave-own-rows.ts). The guard (thread-close-motion-guard.test.ts) fails on a
+ * row drawn on a condition that is not here; leave-motion-own-rows.test.ts plays each one.
+ *
+ *  'card'   inside a card: drawn or taken away in the card of an answer he acknowledged alone, it
+ *           waits (unseen, or as it stood) until the answer's copy leaves the flow
+ *  'row'    a row of the list in no card: drawn after the copy of his card or answer, it waits unseen
+ *           until the copy leaves the flow; with a card in it, it arrives as a card does
+ *  'cards'  a card, or a list that holds cards: a card drawn is news or a look of the thread
+ *           (drawnAs), never held; a card React takes out is a close of its own
+ *  'view'   the view around the lists: drawn by his own click on the view (a fold, a filter) or by
+ *           the page's loading, never by an acknowledge
+ */
+export type AckRowKind = 'card' | 'row' | 'cards' | 'view'
+
+const card = (why: string) => ({ kind: 'card' as const, why })
+const row = (why: string) => ({ kind: 'row' as const, why })
+const cards = (why: string) => ({ kind: 'cards' as const, why })
+const view = (why: string) => ({ kind: 'view' as const, why })
+
+export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: string }>> = {
+  'web/src/components/org/OrgThreadsByState.tsx': {
+    ThreadsEmpty: row('the empty line once his acknowledge took the last card: drawn beside the list\'s copy (adopt), it waits'),
+    MoveNote: row('a move\'s line: his own leave draws none (thread-moves.ts), one drawn for it waits (keepsOwnLines); another card\'s line after his copy waits as a row'),
+    'org-thread-group': row('a group that did not exist before (his acknowledge put the card in Acknowledged or Closed): folded, its head alone, it waits; open with a card in it, it arrives as cards do'),
+    'org-thread-group-head': row('drawn with its group, folded or open'),
+    'org-thread-list': cards('a group\'s cards: drawn with an open group, or when he opens its fold'),
+    'org-thread-groups': view('the list\'s root: drawn unless every group is empty'),
+  },
+  'web/src/components/org/OrgThreads.tsx': {
+    'org-thread-exchange': card('a row of the open conversation: the answer he read alone goes into Earlier, drawn here when it is open'),
+    ThreadMessageRow: card('his messages in a row of the conversation'),
+    Exchange: card('a row of the open conversation, one per exchange: the answer he read alone joins it'),
+    AnswerIsDescription: card('inside a row of the conversation'),
+    Answer: card('inside a row of the conversation, or of the folded unread answers'),
+    'org-thread-unanswered': card('inside a row of the conversation'),
+    'org-thread': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
+    'org-thread-watch-grip': card('a Watching copy\'s grip'),
+    'org-thread-close': card('the card\'s x that folds it'),
+    'org-thread-back-from-known': card('in the head: news since he acknowledged'),
+    'org-thread-time': card('in the head: when, or when he acknowledged'),
+    ThreadLatest: card('in the head: the latest line'),
+    SnoozedUntil: card('when it comes back from a snooze'),
+    'p.org-thread-follows': card('"Asks again about"'),
+    'org-thread-moved-from': card('it came here from another node'),
+    'org-thread-moved-to': card('it left for another node'),
+    'org-thread-ack-line': card('what his acknowledge left it waiting on: drawn once the reply after it is read'),
+    'org-thread-overdue': card('it sat too long with nothing from the node'),
+    AskedIn: card('its decision is asked in a task'),
+    'org-thread-held-ask': card('the task\'s own ask it holds'),
+    AskCard: card('inside the held ask'),
+    'org-thread-held-question': card('inside the held ask'),
+    'org-thread-reply': card('the held ask\'s reply'),
+    KnownBlock: card('acknowledged at work: where it went'),
+    ThreadYouAsked: card('"You asked": his first message, drawn once the answer that held it is read alone'),
+    ThreadReplyBody: card('the card\'s answers, or its description once none is left'),
+    'org-thread-summary-stale': card('the summary is older than his message'),
+    p: card('"has not answered yet"'),
+    AgentText: card('Walnut\'s own line in place of a summary'),
+    'org-thread-stand-in': card('the note under Walnut\'s own line'),
+    TaskChips: card('the tasks no answer names: a row read alone can change them'),
+    ThreadApprovals: card('an approval its work waits on'),
+    'org-thread-unread-toggle': card('the new answers\' fold line'),
+    'org-thread-unread': card('the new answers, unfolded'),
+    'org-thread-opener': card('the node\'s first post among the new answers'),
+    'org-thread-history': card('"Earlier · N messages": drawn when the first answer he read alone goes into Earlier (2026-12-05, 21 to 51 px)'),
+    'org-thread-count-acked': card('", N acknowledged" in that line'),
+    'org-thread-messages': card('the conversation, opened'),
+    ThreadLetterAnswer: card('a letter\'s answer'),
+    'org-thread-letter-card': card('a letter\'s ask card'),
+    'org-thread-choice-card': card('a Board choice\'s ask card'),
+    NeedsAnswer: card('the answer row of a card waiting on him'),
+    'div.ask-card-answer': card('the actions row'),
+    'org-thread-ack': card('the card\'s Acknowledge, "Acknowledge all · N"'),
+    FollowUp: card('the Follow up box'),
+    MergedThreadRow: cards('a merged record, a kind of card (ThreadItem)'),
+    'ThreadCardId.Provider': cards('a kind of card (ThreadItem)'),
+    PoppedThreadCard: cards('a thread of a task below, a kind of card (ThreadItem)'),
+    ThreadCard: cards('the node\'s own card (ThreadItem)'),
+    OrgThreadsWatching: cards('Watching, the copies of watched cards, above every group'),
+    ThreadTriageGroup: row('Pending triage: his acknowledge the AI has not placed yet goes there, folded (2026-12-05, 30 px about 0.8 s into the hold)'),
+    'org-threads-error': view('the page could not read the threads'),
+    LoadingState: view('loading'),
+    ThreadOriginFilter: view('the filter by where a thread came from'),
+    OrgThreadsByState: view('the list by state'),
+    'org-threads-empty': row('the empty line of the flat list, drawn as the last open card goes'),
+    ThreadsEmpty: row('the same, with nothing snoozed or at work'),
+    'org-thread-list-snoozed': view('the snoozed cards, opened by his click'),
+    'org-thread-list-hidden': view('the cards at work, opened by his click'),
+    'org-thread-list-closed': view('the closed cards, opened by his click'),
+    'org-thread-list': cards('the open cards of the flat list'),
+    'org-threads-snoozed': row('the snoozed fold line of the flat list'),
+    'org-threads-hidden': row('the at-work fold line of the flat list'),
+    'org-threads-closed': row('"N closed this week": drawn once his acknowledge closed the first card of the week'),
+  },
+  'web/src/components/org/thread-reply-entries.tsx': {
+    'div.org-thread-via': card('a message\'s Follow up mark'),
+    'org-thread-split': card('Split out on a message'),
+    'org-thread-earlier-answers': card('"N earlier answers" above a chat: taken away as the answers drop to one'),
+    HandedTo: card('who has a question handed on'),
+    TaskChip: card('a task that has a question handed on'),
+    ThreadMessageRow: card('his messages in an answer or a holding row'),
+    'div.org-thread-entry-ackline': card('a holding row\'s Acknowledge line'),
+    'org-thread-entry-ack': card('an answer\'s own Acknowledge: taken away from the other answers when one is left, the card\'s own reading it then (2026-12-05: 4 px)'),
+    'org-thread-entry': card('an answer: his own one leaves with its close; one drawn meanwhile waits'),
+    'org-thread-entry-head': card('a node entry\'s head'),
+    'span.org-thread-entry-by': card('an answer\'s time'),
+  },
+  'web/src/components/org/thread-fold.tsx': {
+    'org-thread-folded-words': card('a folded line\'s subject and latest'),
+    'org-thread-title': card('a folded line\'s subject'),
+    'org-thread-folded-unread': card('a folded line\'s unread dot'),
+  },
+  'web/src/components/org/thread-reply-body.tsx': {
+    'org-thread-summary-stale': card('the description is older than his message'),
+  },
+  'web/src/components/org/ThreadTriageGroup.tsx': {
+    'org-thread-list': row('his messages not filed yet, or the group\'s cards once he opened it: with a card in it, it arrives as cards do'),
+    'org-thread-group-head': row('Pending triage\'s head and count, drawn with its first thread'),
+  },
+}

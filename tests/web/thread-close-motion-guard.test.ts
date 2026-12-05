@@ -27,12 +27,17 @@
  *  - every row with an Acknowledge of one answer alone carries the answer's ENTRY_ROWS attributes,
  *    so that answer leaves its card with the same close (a new such row fails with its file);
  *  - every caller of the motion (useLeaveMotion, attachLeaveMotion) names when its cards leave the
- *    flow (LeaveOrder) and is in EARLY or AT_COVER with why; a new caller fails until it is placed.
+ *    flow (LeaveOrder) and is in EARLY or AT_COVER with why; a new caller fails until it is placed;
+ *  - every row the list and its cards draw on a condition (thread-ack-rows-scan.ts) is in ACK_ROWS
+ *    (thread-ack-rows.ts) with what his own acknowledge drawing it does, and the motion holds those
+ *    rows by where they stand (leave-own-rows.ts); a new row drawn on a condition fails with its file.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental'
+import { ACK_ROWS } from './thread-ack-rows'
+import { conditionalRows, conditionalRowsOf } from './thread-ack-rows-scan'
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -215,7 +220,11 @@ describe('every surface that draws thread cards runs the shared close motion', (
   // removed it, pulled the box 21px; the keeper read that as his scroll and every card moved.
   it('every row it puts back in its place is told to the box\'s scroll keeper, which puts back what that pulled', () => {
     const files = walk('web/src').filter((f) => /\breinsert\(/.test(codeOf(f)))
-    expect(files).toEqual(['web/src/components/org/leave-motion-parts.ts', 'web/src/components/org/leave-motion.ts'])
+    expect(files).toEqual(['web/src/components/org/leave-motion-parts.ts', 'web/src/components/org/leave-motion.ts', 'web/src/components/org/leave-own-rows.ts'])
+    // A row his leave took out of its card, put back as it stood: one way, its leave told to the keeper with the commit.
+    const own = codeOf('web/src/components/org/leave-own-rows.ts')
+    expect(own.match(/\breinsert\(/g)).toHaveLength(1)
+    expect(own).toMatch(/if \(!reinsert\(r, root\)\) continue;\s*hideAround\(node\);\s*g\.hid\.push\(\{ el: node, display: null \}\);\s*kept\.add\(g\);/)
     const code = codeOf('web/src/components/org/leave-motion.ts')
     // The three ways a row goes back: a card (putBack), what held it (adopt), a surface's handed close (take).
     expect(code.match(/\breinsert\(/g)).toHaveLength(3)
@@ -323,5 +332,49 @@ describe('every caller of the close motion names when its cards leave the flow',
     expect(motion).toMatch(/const early = !surface && \(opts\.order \?\? 'early'\) === 'early';/)
     expect(motion.match(/armFlip\(/g)?.length).toBe(1)
     expect(motion).toMatch(/if \(early && mode === 'full'\) armFlip\(/)
+  })
+})
+
+// 2026-12-05, a live recording: his own acknowledge drew rows below the copy while it held its room
+// (a card's "Earlier" line, a new group's head), and the cards below jumped 21 to 51 px.
+describe('what his own acknowledge draws below its copy waits until the copy leaves the flow', () => {
+  it('finds every row drawn on a condition from the source, each listed with what it does', () => {
+    // The files that draw the list and its cards: a new file drawing a row of them goes in ACK_ROWS too.
+    expect(Object.keys(ACK_ROWS).sort()).toEqual([
+      'web/src/components/org/OrgThreads.tsx',
+      'web/src/components/org/OrgThreadsByState.tsx',
+      'web/src/components/org/ThreadTriageGroup.tsx',
+      'web/src/components/org/thread-fold.tsx',
+      'web/src/components/org/thread-reply-body.tsx',
+      'web/src/components/org/thread-reply-entries.tsx',
+    ])
+    for (const [file, rows] of Object.entries(ACK_ROWS)) {
+      const found = [...new Set(conditionalRows(file).map((r) => r.name))].sort()
+      expect(found, `${file}: a row drawn on a condition goes in tests/web/thread-ack-rows.ts with what his acknowledge drawing it does`).toEqual(Object.keys(rows).sort())
+      for (const [name, r] of Object.entries(rows)) expect(r.why.length, `${file} ${name}`).toBeGreaterThan(5)
+    }
+  })
+
+  it('reads a row drawn on a condition, and no other', () => {
+    const names = (code: string) => conditionalRowsOf(code).map((r) => r.name)
+    expect(names('const A = () => <div>{x && <span data-testid="a" />}<p className="b c" /></div>')).toEqual(['a'])
+    expect(names('const A = () => <ul>{xs.map((x) => <li key={x} className="row" />)}</ul>')).toEqual(['li.row'])
+    expect(names('const A = () => <div>{x ? <Foo /> : <Bar testId="bar" />}</div>')).toEqual(['Foo', 'bar'])
+    expect(names('function A() { if (!x) return null; return <section data-testid="s"><h3 /></section> }')).toEqual(['s'])
+    expect(names('function A() { return <section data-testid="s" /> }')).toEqual([])
+  })
+
+  it('the motion holds them by where they stand, on every way a commit comes in', () => {
+    const code = codeOf('web/src/components/org/leave-motion.ts')
+    // A row (no card) his leave drew: in its answer's card, or after its copy in no other card.
+    expect(code).toMatch(/\?\? \(begun \|\| surface \? undefined : \[\.\.\.ghosts\]\.find\(\(x\) => drawnByHisLeave\(x, n, root\)\)\)/)
+    // What it took away in that card stays as it stood: in a commit with a close and in one without.
+    expect(code.match(/back\.push\(\.\.\.keepTaken\(ghosts, removed, root\)\);\s*holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
+    const rows = codeOf('web/src/components/org/leave-own-rows.ts')
+    expect(rows).toMatch(/if \(card\) return card === cardOf\(g\);/)
+    expect(rows).toMatch(/compareDocumentPosition\(n\) & Node\.DOCUMENT_POSITION_FOLLOWING/)
+    // Shown (or taken away) as the copy leaves the flow, and on every other ending.
+    expect(codeOf('web/src/components/org/leave-motion-run.ts')).toMatch(/place\(g, -1, surface\);\s*showAgain\(g\.hid\);/)
+    expect(code).toMatch(/reportClose\(g, surface\);\s*showAgain\(g\.hid\);/)
   })
 })

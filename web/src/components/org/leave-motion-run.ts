@@ -11,7 +11,7 @@ import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { waitedMs } from './leave-motion-settle';
-import { LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, followersOf, gapOf, holdBox, holdStill, letGo, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
+import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, followersOf, gapOf, holdBox, holdStill, letGo, liftParent, nearView, releaseBox, showAgain, slides, stopSlide } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -50,8 +50,8 @@ export interface Ghost {
   box: HTMLElement | null;
   /** It told the page it left the flow (LEFT_FLOW_EVENT): once. */
   left: boolean;
-  /** What React drew beside it while it held its room, unseen until it leaves the flow (holdBeside). */
-  hid: Array<{ el: HTMLElement; display: string }>;
+  /** What React drew beside it, or his leave drew or took away, while it held its room: unseen, or kept as it stood (`display` null), until it leaves the flow (holdBeside, leave-own-rows.ts). */
+  hid: Array<{ el: HTMLElement; display: string | null }>;
   /** How long its fade waited past the hold for the page's work to land (leave-motion-settle.ts), and since when it waits now. */
   extra: number;
   pausedAt: number | null;
@@ -101,8 +101,8 @@ export function fade(g: Ghost, plan: ClosePlan): void {
  * as it leaves the flow (place: its keeper) and are held by a translate in their own style, painted
  * as before (holdStill); nothing of the page changes at his click or in the hold (the copy keeps its
  * exact height, no row gets a layer). `flip(left)`: it leaves the flow, its glide due `left` ms on.
- * Not while a card it holds beside it waits unseen: that one shows as it leaves the flow, so it
- * leaves at its fade's end as before.
+ * Not while a row waits unseen beside it or a row of his leave waits (leave-own-rows.ts): that one
+ * shows (or goes) as it leaves the flow, so it leaves at its fade's end as before.
  */
 export function armFlip(g: Ghost, flip: (left: number) => void): void {
   if (!g.plan) return;
@@ -309,6 +309,17 @@ export function settle(g: Ghost, done: (g: Ghost) => void, cut: (g: Ghost) => vo
   };
   check();
 }
+/**
+ * Its hold never outlasts its plan (the close-up's time, a wait for the page's work and a second
+ * more): a clock that never runs out (one paused for good) cuts it short through `cut`, so neither
+ * its grey box nor a row of his waiting unseen beside it (leave-own-rows.ts) is left standing.
+ */
+export function boundHold(g: Ghost, cut: (g: Ghost) => void): void {
+  if (!g.plan) return;
+  const by = g.at + g.plan.coverMs + SETTLE_MAX_MS + 1_000;
+  const bound = setTimeout(() => { if (g.state === 'fade' || g.state === 'new') cut(g); }, Math.max(0, by - performance.now()));
+  g.stops.push(() => clearTimeout(bound));
+}
 const lengthOf = (a: Animation): number => {
   const t = (a.effect as AnimationEffect | null)?.getTiming?.();
   return Number(t?.delay ?? 0) + (typeof t?.duration === 'number' ? t.duration : 0);
@@ -328,7 +339,24 @@ export function reportClose(g: Ghost, surface: boolean): void {
 }
 
 /** Its frames are counted no longer, nothing said (the run that takes it over counts its own). */
-export function stopCount(g: Ghost): void {
+function stopCount(g: Ghost): void {
   g.count?.({ greyEnd: 0, fadeAt: 0, coverAt: null });
   g.count = null;
+}
+
+/**
+ * It goes with the root (leave-motion.ts handoff): left where it stands, its grey box and words fading
+ * on (the run that takes it over fades the root as a whole instead), its run's holds let go, what its
+ * leave held unseen shown again.
+ */
+export function goWithRoot(g: Ghost): void {
+  g.state = 'done';
+  for (const a of [g.timer, g.boxFade, ...g.slides]) a?.cancel();
+  for (const s of g.stops.splice(0)) s();
+  stopCount(g);
+  showAgain(g.hid);
+  dropHolds(g);
+  (g.wrap ?? g.el).removeAttribute(COVERS_ATTR);
+  if (g.lifted) dropParent(g.lifted);
+  if (g.box) releaseBox(g.box);
 }

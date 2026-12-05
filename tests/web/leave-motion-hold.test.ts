@@ -12,6 +12,7 @@
  *  - a run that stops in the hold (his tab, the chat closed) or hands its close over leaves no copy,
  *    no clock and no frame counter running;
  *  - a card held for his pointer that he lets go during the hold closes up only at its plan's time;
+ *    his own leave is never held for it;
  *  - one answer he acknowledged alone leaves its card the same way, and when the card leaves meanwhile
  *    only the card's close plays;
  *  - a card another one takes the place of covers it during the hold, which takes no click there; one
@@ -180,6 +181,10 @@ describe('the hold', () => {
     const copy = (id: string) => ul.querySelector(`[data-leaving-id="${id}"]`) as HTMLElement
     expect(copy('two-1').style.position).toBe('absolute')
     expect(copy('two-3').style.position).not.toBe('absolute')
+    // By design: the second keeps its own room and clock, and the room the first gave up closes over
+    // it as over every row below, so its grey box glides up with them (its own fade untouched).
+    expect(glides().map((a) => a.el)).toContain(copy('two-3'))
+    expect(clocks[1]!.cancelled || clocks[1]!.ended, 'its own clock runs on').toBe(false)
     await endAll()
     expect(copies(ul)).toHaveLength(0)
     run.stop()
@@ -220,6 +225,28 @@ describe('a run that ends in the hold', () => {
 })
 
 describe('a card held for his pointer', () => {
+  // Only a close he did not cause is held for his pointer (leave-motion.ts begin: `held` needs
+  // !g.acted): his own Acknowledge, the pointer resting on the card below, closes up at its plan.
+  it('his own leave with the pointer resting on a card below is his, never held: it closes up at its plan\'s time', async () => {
+    const ul = list(6, 'own-')
+    const run = motion.attachLeaveMotion(ul)
+    page.pointAt = ul.children[3]!
+    page.hoverOn = page.pointAt
+    document.dispatchEvent(Object.assign(new window.Event('pointermove'), { clientX: 10, clientY: 200, pointerType: 'mouse' }))
+    parts.noteOwnLeave('own-1', true)
+    ul.children[1]!.remove()
+    await flush()
+    expect(copies(ul)).toHaveLength(1)
+    await runTimers((ms) => ms === FADE_AT_MS - FLIP_AHEAD_MS)
+    await runTimers((ms) => ms === COVER)
+    expect(glides().length, 'the rows below close up, the pointer still on the card below').toBeGreaterThan(0)
+    await endAll()
+    expect(rows()).toEqual([expect.objectContaining({ threadId: 'own-1', played: true, kind: 'his', ended: 'done' })])
+    page.pointAt = null
+    page.hoverOn = null
+    run.stop()
+  })
+
   it('let go during the hold, it closes up only at its plan\'s time', async () => {
     const ul = list(6, 'grip-')
     const run = motion.attachLeaveMotion(ul)

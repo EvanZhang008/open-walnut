@@ -191,6 +191,19 @@ export function installPage(): void {
       page.played.push(rec)
       return anim
     }
+    // Tree order as a browser reads it (linkedom answers wrongly across depths).
+    proto.compareDocumentPosition = function (this: Node, other: Node) {
+      if (this === other) return 0
+      const chain = (n: Node) => { const out: Node[] = []; for (let x: Node | null = n; x; x = x.parentNode) out.unshift(x); return out }
+      const a = chain(this), b = chain(other)
+      if (a[0] !== b[0]) return 1
+      let i = 0
+      while (i < a.length && i < b.length && a[i] === b[i]) i++
+      if (i === a.length) return 16 | 4
+      if (i === b.length) return 8 | 2
+      const kids = Array.from(a[i - 1]!.childNodes)
+      return kids.indexOf(a[i] as ChildNode) < kids.indexOf(b[i] as ChildNode) ? 4 : 2
+    }
     document.elementFromPoint = () => page.pointAt
     const matches = proto.matches as (this: Element, sel: string) => boolean
     proto.matches = function (this: Element, sel: string) { return sel === ':hover' ? !!page.hoverOn && this.contains(page.hoverOn) : matches.call(this, sel) }

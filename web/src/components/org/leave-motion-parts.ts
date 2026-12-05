@@ -277,9 +277,17 @@ export function gapOf(el: Element | null): number {
 export function besideOf(el: Element, n: Element): boolean {
   return el.parentNode === n.parentNode && (el.previousElementSibling === n || el.nextElementSibling === n);
 }
-/** What was held unseen beside a card on its way out shows again, as it was. */
-export function showAgain(hid: Array<{ el: HTMLElement; display: string }>): void {
-  for (const h of hid.splice(0)) h.el.style.display = h.display;
+/**
+ * What was held unseen beside a card on its way out shows again, as it was; a row kept as it stood
+ * (`display` null: leave-own-rows.ts keepTaken) goes. One that is part of a copy now, or out of the
+ * page with what React took away (its card leaving meanwhile, about to be its copy), stays as it
+ * stands: the copy draws it as it was on screen.
+ */
+export function showAgain(hid: Array<{ el: HTMLElement; display: string | null }>): void {
+  for (const h of hid.splice(0)) {
+    if (!h.el.isConnected || h.el.parentElement?.closest(`[${LEAVING_ATTR}]`)) continue;
+    if (h.display === null) h.el.remove(); else h.el.style.display = h.display;
+  }
 }
 
 /**
