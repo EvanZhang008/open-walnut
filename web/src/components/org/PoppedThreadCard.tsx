@@ -50,7 +50,7 @@ import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { ThreadReplyBody } from './thread-reply-body';
-import { ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
+import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept } from './thread-card-boxes-model';
 import { cardView, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
@@ -167,8 +167,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         answer={answersLetter(t) ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task.
-              Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one. */}
-          {cardAckKept(boxed, boxes) && t.carries && group === 'read' && !badge.stands && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
+              Boxed, it stays while no box carries an Acknowledge of its own (review round 1, M2): never beside one,
+              and it is the box's Acknowledge after the box (CardBoxFootAck). */}
+          {!boxed && t.carries && group === 'read' && !badge.stands && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
           <ReplyComposer
             placeholder={group === 'needs' ? `Answer ${owner.title}` : `Follow up with ${owner.title}`}
             draftKey={draftKey('thread-follow', t.id)}
@@ -178,6 +179,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             sendTestId="org-thread-popped-send"
             onSend={reply('reply')}
           />
+          {boxed && cardAckKept(boxed, boxes) && t.carries && group === 'read' && !badge.stands && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
         </>)}
         tools={<OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} />}
       />

@@ -153,6 +153,19 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
 const NO_BOXES: CardBoxes<OrgThreadMessage> = { decision: null, open: [], earlier: [] };
 
 /**
+ * A boxed card's own Acknowledge, kept while no box carries one (cardAckKept): the box's Acknowledge
+ * (its class), placed in the card's answer row after the box and before Snooze, never a row of its own
+ * (review round 2, state K). Both card kinds draw it; the patch is theirs.
+ */
+export function CardBoxFootAck({ onAck }: { onAck: () => void }) {
+  return (
+    <span className="org-thread-foot-ack">
+      <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-ack" onClick={onAck}>Acknowledge</button>
+    </span>
+  );
+}
+
+/**
  * The card's boxes, worked out once for every caller of one card (its footer asks cardAckKept of
  * them); none without a card view. `cardReads`: the card's own Acknowledge reads them all (readByCard).
  */

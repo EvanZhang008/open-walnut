@@ -40,7 +40,7 @@ const STILLS = process.env.CARDBOX_STILLS ?? 'test-results/cardbox-stills'
 const BASE_ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'threads_layers', 'brief_off']
 const ON = [...BASE_ON, 'threads_card_boxes']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
-const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009', n: 'th-00000000b00a' }
+const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009', n: 'th-00000000b00a', p: 'th-00000000b00b' }
 const made: string[] = []
 const lead = { task: '', sid: '', chip: '' }
 let releaseServer: RestoreServerFlags | undefined
@@ -63,6 +63,8 @@ const OPTIONS = [
   { id: 'o-next', label: 'Next weekend', detail: 'The paint waits a week' },
 ]
 const JUMP_WORDS = 'Is the barn roof dry after the rain?'
+/** A plain reaction of his: it asks nothing, so it is history behind Earlier (review round 2, R2-1). */
+const THANKS = 'ok, thanks'
 const START = 'snapshot-clean-turn:Started.'
 /** thread-seen-write.ts SEEN_AUTOMATION_OPT_IN: a spec about the seen write opts this browser in. */
 const SEEN_OPT_IN = 'walnut.threads.seen.allowAutomation'
@@ -116,9 +118,11 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.h, 'New handle for the spade', 'working', 6), tasks: [lead.chip], messages: [
       m('tm-00000000b081', 7, 'Can the spade get a new handle this week?', { text: HANDED, minAgo: 6, interim: true, handedTo: [lead.chip] }),
     ] },
-    // K: an answered card whose answers he has all read: no box has an Acknowledge, the footer keeps the one plain Acknowledge.
+    // K: an answered card whose answers he has all read: no box has an Acknowledge, the footer keeps the
+    // card's own, the box's key in the answer row. His plain reaction after it asks nothing: behind Earlier.
     { ...base(T.n, 'Oil for the hinges', 'answered', 85), messages: [
       m('tm-00000000b0a8', 92, 'Which oil for the gate hinges?', { text: 'The light machine oil on the shelf by the door.', minAgo: 90 }, { readAt: at(88), readsNothing: undefined }),
+      m('tm-00000000b0a9', 87, THANKS),
     ] },
     // The no-write test's own card: its Acknowledge is the write that comes after.
     { ...base(T.m, 'Rake for the leaves', 'answered', 95), messages: [
@@ -169,6 +173,33 @@ async function expectMenuPlaced(page: Page, menu: Locator, button: Locator): Pro
   expect(box.y + box.height, 'menu bottom edge').toBeLessThanOrEqual(win.height)
   const apart = box.x + box.width <= btn.x + 1 || btn.x + btn.width <= box.x + 1 || box.y + box.height <= btn.y + 1 || btn.y + btn.height <= box.y + 1
   expect(apart, 'the menu leaves its button uncovered').toBe(true)
+}
+
+/**
+ * A boxed card's own Acknowledge (review round 2, state K): the box's key (`boxAck`, the same class and
+ * look), in the answer row after the box and before Snooze, the row on one line, nothing cut.
+ */
+async function expectFootAck(card: Locator, boxAck: Locator, where: string): Promise<void> {
+  const ack = card.getByTestId('org-thread-ack')
+  await expect(ack, where).toHaveText('Acknowledge')
+  await expect(ack, where).toHaveClass(/\borg-thread-entry-ack\b/)
+  await expect(ack, where).not.toHaveClass(/btn-primary/)
+  const look = (el: Locator) => el.evaluate((n) => { const s = getComputedStyle(n); return [s.backgroundColor, s.color, s.height, s.borderRadius, s.fontSize, s.fontWeight, s.paddingLeft, s.borderTopWidth].join(' ') })
+  expect(await look(ack), `${where}: the box's Acknowledge look`).toBe(await look(boxAck))
+  const row = card.locator('.org-thread-actions, .ask-card-answer').last()
+  const words = (await row.locator('.org-answer-words').boundingBox())!
+  const a = (await ack.boundingBox())!
+  const tools = row.locator('.ask-card-tools button')
+  const snooze = (await tools.first().boundingBox())!
+  const last = (await tools.last().boundingBox())!
+  const mid = (r: { y: number; height: number }) => r.y + r.height / 2
+  expect(Math.abs(mid(a) - mid(words)), `${where}: on the box's line`).toBeLessThanOrEqual(3)
+  expect(Math.abs(mid(snooze) - mid(a)), `${where}: on Snooze's line`).toBeLessThanOrEqual(3)
+  expect(words.x + words.width, `${where}: after the box`).toBeLessThanOrEqual(a.x + 1)
+  expect(a.x + a.width, `${where}: before Snooze`).toBeLessThanOrEqual(snooze.x + 1)
+  const c = (await card.boundingBox())!
+  expect(last.x + last.width, `${where}: the last tool inside the card`).toBeLessThanOrEqual(c.x + c.width + 1)
+  expect(await ack.evaluate((n) => n.scrollWidth <= n.clientWidth + 1), `${where}: its word whole`).toBe(true)
 }
 
 /** What inside the card hides words below its end (a cut or a scroll of its own). */
@@ -273,9 +304,20 @@ for (const width of [1440, 800]) {
       // A result he already read is in the folded Waiting group (thread-groups.ts), opened as he would.
       await view.getByRole('button', { name: /^Waiting \d+$/ }).click()
       const kCard = cardIn(view, T.n)
-      await expect(kCard.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
       await expect(kCard.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+      await kCard.scrollIntoViewIfNeeded()
+      await expectFootAck(kCard, boxesOf(cardIn(view, T.c)).nth(1).getByTestId('org-thread-entry-ack'), `K at ${width}`)
       await still(kCard, 'K')
+      // K with Earlier open: the answer he read, and his plain reaction after it, behind it.
+      await kCard.getByTestId('org-thread-history').click()
+      const kEarlier = kCard.getByTestId('org-thread-earlier-boxes')
+      await expect(kEarlier.getByTestId('org-thread-entry')).toHaveCount(2)
+      await expect(kEarlier.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+      await expect(kEarlier).toContainText('The light machine oil on the shelf by the door.')
+      await expect(kEarlier.getByTestId('org-thread-bubble').filter({ hasText: THANKS })).toBeVisible()
+      await expect(kCard.getByText('No answer yet')).toHaveCount(0)
+      await still(kCard, 'K-earlier')
+      await kCard.getByTestId('org-thread-history').click()
       // H: the pointer on his first bubble of C. Threads only shows no chat beside it (review round 2,
       // R2-3): his words are not a button, no tip; the tip above a bubble is the chat jump test's (beside the chat).
       const c = cardIn(view, T.c)
@@ -497,6 +539,10 @@ test('a click on his bubble shows that message in the chat beside the Threads', 
   fs.writeFileSync(`${walnutHome}/org/threads/${task}.json`, JSON.stringify({ version: 1, taskId: task, threads: [{
     id: T.j, title: `The barn roof ${STAMP}`, titled: true, state: 'answered', createdAt: at, updatedAt: answerAt,
     messages: [{ id: 'tm-00000000b091', at, text: JUMP_WORDS, via: 'chat', readsNothing: true, answer: { text: 'Dry by noon; the gutters ran clear.', at: answerAt, part: true } }],
+  }, {
+    // An answer he read: no box has an Acknowledge, so the card keeps its own (state K) beside the chat too.
+    id: T.p, title: `Gutters of the barn ${STAMP}`, titled: true, state: 'answered', createdAt: at, updatedAt: at,
+    messages: [{ id: 'tm-00000000b092', at, text: 'Are the barn gutters clear?', via: 'chat', readAt: at, answer: { text: 'Clear since Tuesday.', at, part: true } }],
   }] }))
   // MOCK_PERSIST_TURNS: the mock CLI files each later turn as its transcript, so his words come back as a chat row.
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `${START} MOCK_PERSIST_TURNS`, taskId: task })
@@ -542,7 +588,23 @@ test('a click on his bubble shows that message in the chat beside the Threads', 
     await j.screenshot({ path: `${STILLS}/H-beside-chat-${width}-light.png`, animations: 'disabled' })
     await page.mouse.move(2, 2)
   }
+  // K beside the chat (its Threads pane), at 1440 and 800: the box's Acknowledge, on the box's line.
+  // Nothing in it for him: behind the pane's last line, and in its folded group there, opened as he would.
+  const p = cardIn(pane, T.p)
+  await pane.getByRole('button', { name: /nothing for you$/ }).click()
+  for (let i = 0; i < 3 && !(await p.count()); i++) {
+    const fold = pane.getByRole('button', { name: /^(Waiting|Working|Done) \d+$/ }).filter({ hasNot: page.locator('[aria-expanded="true"]') })
+    if (await fold.count()) await fold.first().click()
+  }
+  await expect(p).toBeVisible()
+  for (const width of [1440, 800]) {
+    await page.setViewportSize({ width, height: 900 })
+    await p.scrollIntoViewIfNeeded()
+    await expectFootAck(p, j.getByTestId('org-thread-entry-ack').first(), `beside the chat at ${width}`)
+    await p.screenshot({ path: `${STILLS}/K-beside-chat-${width}-light.png`, animations: 'disabled' })
+  }
   await page.setViewportSize({ width: 1440, height: 900 })
+  await bubble.scrollIntoViewIfNeeded()
   await bubble.click()
   const lit = chat.locator('.user-messages-highlight')
   await expect(lit).toHaveCount(1)

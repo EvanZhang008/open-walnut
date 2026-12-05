@@ -73,7 +73,7 @@
    1280 x 800 window: with the id shown, an open conversation fell to lean and was hidden). */
 .session-top[data-room="snug"] .top-thread-list > .org-thread > .org-thread-id,
 /* A thread card's answer row (ask-card.css) keeps only its box there: not its Acknowledge or Reopen. */
-.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-actions > :is(.btn, .org-thread-closed),
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-actions > :is(.btn, .org-thread-closed, .org-thread-foot-ack),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card-answer::before,
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-head > :not(.org-thread-title),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card > :not(.ask-card-answer),

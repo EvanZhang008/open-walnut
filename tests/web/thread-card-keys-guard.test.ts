@@ -70,7 +70,14 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // enumerated (tests/web/thread-card-box-acks.test.ts runs ackAnswersOn on the id each box sends;
         // a new kind fails there). The button is this one line, sending exactly the box's `ack`.
         if (file.endsWith('thread-card-boxes.tsx') && /\{ack && <button[^>]*onClick=\{\(\) => void leave\.patch\(\{ ack_answers: \[ack\] \}\)\}/.test(line)) return
+        // A boxed card's own key (CardBoxFootAck): it sends its caller's patch, so every mount of it is gated (below).
+        if (file.endsWith('thread-card-boxes.tsx') && /data-testid="org-thread-ack" onClick=\{onAck\}>Acknowledge<\/button>/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1}`)
+      })
+      lines.forEach((line, i) => {
+        if (!/<CardBoxFootAck\b/.test(line)) return
+        if (/showsAcknowledge\(t\)/.test(line) || /group === 'read'/.test(line)) return
+        loose.push(`${path.relative(process.cwd(), file)}:${i + 1} <CardBoxFootAck>`)
       })
     }
     expect(loose, 'gate the button with showsAcknowledge (thread-card-actions.ts)').toEqual([])

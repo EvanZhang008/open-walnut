@@ -76,13 +76,14 @@
 .ask-card-answer .org-answer-words { order: 3; flex: 1 1 240px; min-width: 0; margin-block: 4px; }
 /* The line break between buttons that share a line (Acknowledge, Close) and the box under them.
    Options are rows of their own already and need none. */
-.ask-card-answer:has(:is(.btn, .approval-actions):not(:is(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools) *)):has(.org-answer-words)::before { content: ''; order: 2; flex: 0 0 100%; height: 0; }
+.ask-card-answer:has(:is(.btn, .approval-actions):not(:is(.org-answer-words, .org-answer-options, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *)):has(.org-answer-words)::before { content: ''; order: 2; flex: 0 0 100%; height: 0; }
 /* A thread's follow-up box (org/OrgThreads.tsx FollowUp) takes the words box's place in the row. */
 .ask-card-answer :is(.org-thread-follow, .org-thread-letter) { display: contents; }
 .ask-card-answer .org-thread-follow > .org-thread-error { order: 5; flex: 1 1 100%; margin-block: 4px; }
 .ask-card-answer :is(.kanban-prompt, .permission-request-card) { order: 0; flex: 1 1 100%; min-width: 0; margin-block: 4px; }
-/* Only the card's own buttons: never those inside the composer or a prompt's card, which keep their own order. */
-.ask-card-answer :is(.btn, .org-answer-check, .approval-actions):not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *) { order: 1; flex: none; margin-block: 4px; }
+/* Only the card's own buttons: never those inside the composer or a prompt's card, which keep their own order,
+   nor a boxed thread card's Acknowledge, which is the box's own key (org/thread-card-boxes.tsx CardBoxFootAck). */
+.ask-card-answer :is(.btn, .org-answer-check, .approval-actions):not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *) { order: 1; flex: none; margin-block: 4px; }
 .ask-card-answer .approval-actions { display: flex; gap: 8px; }
 .ask-card-answer .ask-card-tools { order: 4; flex: none; margin-left: auto; margin-block: 4px; display: inline-flex; align-items: center; gap: 4px; }
 .ask-card-answer :is(.org-answer-note, .org-answer-error, .ask-card-answered) { order: 5; flex: 1 1 100%; margin-block: 4px; }
@@ -98,17 +99,17 @@
    34 px, corner 8. The card's one main action is solid blue, the button family's primary fill
    (styles/buttons.css --btn-primary-fill, darker than the accent so white text reads at 4.5:1): Acknowledge, or the recommended option
    ("Ack button shoudl be blue, or recommended optiion shoudl be blue also"); the rest are quiet. */
-.ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *) {
+.ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *) {
   min-height: 34px; padding: 4px 12px; border: none; border-radius: var(--radius-full);
   background: var(--bg-secondary); color: var(--fg); font-size: var(--font-size-md); font-weight: 500; box-shadow: none;
 }
-.ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, var(--bg-secondary)); }
-.ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *) { background: var(--btn-primary-fill); color: var(--on-accent); }
-.ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):hover:not(:disabled) { background: var(--btn-primary-fill-hover); }
+.ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *):hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, var(--bg-secondary)); }
+.ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *) { background: var(--btn-primary-fill); color: var(--on-accent); }
+.ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *):hover:not(:disabled) { background: var(--btn-primary-fill-hover); }
 /* Off: the family's off key (styles/buttons.css), at full strength: the off words, and the blue key
    takes the card's grey. A main action at work (aria-busy) keeps its blue. */
-.ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):is(:disabled, [aria-disabled='true']) { color: var(--btn-off-text); }
-.ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { background: var(--bg-secondary); color: var(--btn-off-text); }
+.ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *):is(:disabled, [aria-disabled='true']) { color: var(--btn-off-text); }
+.ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *):is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { background: var(--bg-secondary); color: var(--btn-off-text); }
 
 /* An approval's Deny and Approve are the same keys; Approve is the card's one blue. */
 .ask-card .ask-card-answer .approval-actions .approval-btn {
@@ -187,7 +188,7 @@
   }
   .app-shell-navigation .ask-card :is(.ask-card-status, .org-answer-note, .org-answer-error) { font-size: var(--font-size-sm); }
   /* Its keys and box share one height there too: a finger's 44 px (the box's from input-box.css). */
-  .app-shell-navigation .ask-card .ask-card-answer :is(.btn, .approval-btn, .org-answer-check):not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *) { min-height: 44px; }
+  .app-shell-navigation .ask-card .ask-card-answer :is(.btn, .approval-btn, .org-answer-check):not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *) { min-height: 44px; }
 }
 
 /* The card's × (NoticeClose) at its top right, over the end of its first line, which leaves it room.

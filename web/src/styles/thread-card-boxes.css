@@ -34,6 +34,12 @@
 .org-thread-box-end .org-thread-entry-ack { margin-left: 0; }
 .org-thread-box-menu { position: relative; display: inline-flex; }
 
+/* The card's own Acknowledge while no box has one (CardBoxFootAck): the box's key, in the answer row
+   after the box and before Snooze, never a row of its own. The box gives up the room (at 800 too), so
+   the row does not wrap; a failure line still takes a row of its own under it. */
+.ask-card-answer .org-thread-foot-ack { order: 4; flex: none; display: inline-flex; align-items: center; }
+.ask-card-answer:has(> .org-thread-foot-ack) .org-answer-words { flex-basis: 0; }
+
 /* The task an answer handed his request to: its chip under that answer. */
 .org-thread-box-handed { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .org-thread-box-handed .org-thread-entry-handed .org-thread-task { margin-left: 6px; }
