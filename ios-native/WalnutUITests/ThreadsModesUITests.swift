@@ -366,7 +366,13 @@ final class ThreadsModesUITests: XCTestCase {
         // The page's own box (the cards' Follow up boxes are text views too).
         let field = element(app, "chat.composer")
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no message box")
-        field.tap()
+        // The keys go only once the box holds the keyboard. An element tap on the composer can find no
+        // hit point ("Computed hit point {-1, -1} after scrolling to visible": the composer reports
+        // isHittable false on this build while a tap on it works, MidTurnQueueUITests.type) and focus
+        // nothing, and typeText then fails on "Neither element nor any descendant has keyboard focus"
+        // (CI run 47479103309). A tap at its middle does not ask for a hit point.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitToMatch(field, "hasKeyboardFocus == true", timeout: 10), "the message box did not take the keyboard")
         field.typeText(text)
         let send = element(app, "chat.send")
         XCTAssertTrue(send.waitForExistence(timeout: 5), "no Send key")
@@ -390,7 +396,7 @@ final class ThreadsModesUITests: XCTestCase {
         XCTAssertEqual(state.patches.last, ["threads_on": "1", "threads_only": "1"], "Threads only was not stored")
         let hotel = element(app, "org.thread.\(Self.hotelID)")
         XCTAssertTrue(hotel.waitForExistence(timeout: 20), "the hotel thread has no card")
-        XCTAssertTrue(element(app, "org.thread.\(Self.lightID)").exists, "the seedling thread has no card")
+        XCTAssertTrue(element(app, "org.thread.\(Self.lightID)").waitForExistence(timeout: 20), "the seedling thread has no card")
         shot(app, "1-threads-only-cards")
 
         // Filed by subject: the hotel question goes to the session for Walnut to file.

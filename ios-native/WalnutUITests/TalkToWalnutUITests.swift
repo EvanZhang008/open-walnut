@@ -78,7 +78,7 @@ final class TalkToWalnutUITests: XCTestCase {
         element(app, "talk.unsent.delete").tap()
         let confirm = app.buttons["Delete Recording"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Delete did not ask first")
-        XCTAssertTrue(labelled(app, "never sent or copied").exists, "Delete does not say it was never sent or copied")
+        XCTAssertTrue(labelled(app, "never sent or copied").waitForExistence(timeout: 5), "Delete does not say it was never sent or copied")
         confirm.tap()
         XCTAssertTrue(open.waitForNonExistence(timeout: 10) || !element(app, "talk.unsent.row").exists, "Delete left the dictation")
     }

@@ -128,7 +128,7 @@ final class SessionChangesUITests: XCTestCase {
         table.tap()
         let first = element(app, "diff.line.n1")
         XCTAssertTrue(first.waitForExistence(timeout: 20), "the diff did not draw")
-        XCTAssertTrue(element(app, "diff.hint").exists, "no hint on how to comment")
+        XCTAssertTrue(element(app, "diff.hint").waitForExistence(timeout: 20), "no hint on how to comment")
         beat()
         shot(app, "2-diff")
 

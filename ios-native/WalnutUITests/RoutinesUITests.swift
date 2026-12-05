@@ -157,7 +157,7 @@ final class RoutinesUITests: XCTestCase {
         failing.tap()
         let run = app.buttons["routines.run.r-router"]
         XCTAssertTrue(run.waitForExistence(timeout: 5), "the row did not open")
-        XCTAssertTrue(app.staticTexts["Home Ops watcher"].exists, "the opened row does not name its task")
+        XCTAssertTrue(app.staticTexts["Home Ops watcher"].waitForExistence(timeout: 5), "the opened row does not name its task")
         // The error names the task by its title, and says what to do about a done task.
         let error = element(app, "routines.error.r-router")
         XCTAssertTrue(error.exists, "the opened row does not show the error")
@@ -760,7 +760,7 @@ final class RoutinesUITests: XCTestCase {
         grab.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         let discard = app.buttons["Discard Changes"].firstMatch
         XCTAssertTrue(discard.waitForExistence(timeout: 5), "a swipe down dropped the edits without asking")
-        XCTAssertTrue(name.exists)
+        XCTAssertTrue(name.exists, "the editor closed while it asked")
         settle()
         shot("35-discard-prompt")
         // Keep Editing is a button of its own, beside Discard Changes.

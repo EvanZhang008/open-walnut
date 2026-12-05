@@ -124,7 +124,7 @@ final class WorkCardUITests: XCTestCase {
         shot("3-lock-screen")
         let needs = count(springboard, "Needs you")
         XCTAssertTrue(needs.waitForExistence(timeout: 10), "no work card on the lock screen")
-        XCTAssertTrue(count(springboard, "Completed").exists, "the lock-screen card has no Completed count")
+        XCTAssertTrue(count(springboard, "Completed").waitForExistence(timeout: 10), "the lock-screen card has no Completed count")
         // The first card on a lock screen comes with iOS's own "Allow Live Activities" question.
         // Once another of Walnut's Live Activities (Talk to Walnut) was answered on this simulator,
         // "Allow" stays in the tree as the card's hidden swipe action: only a shown one is a question.

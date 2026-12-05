@@ -115,7 +115,7 @@ final class TalkShortcutUITests: XCTestCase {
         row.tap()
         let open = element(app, "talk.unsentOpen")
         XCTAssertTrue(open.waitForExistence(timeout: 10), "Settings does not offer the waiting take")
-        XCTAssertTrue(labelled(app, "Waiting to Send").exists, "the waiting take is not called Waiting to Send")
+        XCTAssertTrue(labelled(app, "Waiting to Send").waitForExistence(timeout: 10), "the waiting take is not called Waiting to Send")
         XCTAssertTrue(element(app, "talk.try").exists)
         XCTAssertFalse(element(app, "talk.unsent.row").exists, "Settings lists the takes inline")
         shot("5-settings-top")
@@ -155,7 +155,7 @@ final class TalkShortcutUITests: XCTestCase {
         let stamp = element(app, "talk.unsent.when")
         let delete = element(app, "talk.unsent.delete")
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
-        XCTAssertTrue(stamp.exists)
+        XCTAssertTrue(stamp.waitForExistence(timeout: 5))
         let first = stamp.label
         let same = app.staticTexts.matching(NSPredicate(format: "label == %@", first))
         let before = same.count

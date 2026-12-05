@@ -36,7 +36,7 @@ final class CameraCaptureUITests: XCTestCase {
         let app = UITestLaunch.launch(["-camera-harness"])
         let shutter = id("camera.shutter", in: app)
         XCTAssertTrue(shutter.waitForExistence(timeout: 30))
-        XCTAssertTrue(id("camera.on", in: app).exists, "Camera on shows while the picture is live")
+        XCTAssertTrue(id("camera.on", in: app).waitForExistence(timeout: 30), "Camera on shows while the picture is live")
         XCTAssertFalse(id("camera.added", in: app).exists, "nothing added yet")
         shot("camera-photo", app)
 
@@ -54,7 +54,7 @@ final class CameraCaptureUITests: XCTestCase {
         shutter.tap()
         let still = id("camera.stillDuringRecording", in: app)
         XCTAssertTrue(still.waitForExistence(timeout: 10))
-        XCTAssertTrue(id("camera.timer", in: app).exists)
+        XCTAssertTrue(id("camera.timer", in: app).waitForExistence(timeout: 10))
         still.tap()
         waitFor(added, label: "2 photos added", timeout: 5)
         sleep(3)

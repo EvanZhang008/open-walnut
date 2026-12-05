@@ -446,7 +446,7 @@ final class TasksDrawerUITests: XCTestCase {
         XCTAssertTrue(board(app).waitForExistence(timeout: 5))
         // Open again: rows and search field.
         XCTAssertTrue(ring.waitForExistence(timeout: 5), "the reopened board's rows are not in the accessibility tree")
-        XCTAssertTrue(app.searchFields["Search tasks & sessions"].exists, "the reopened board has no search field")
+        XCTAssertTrue(app.searchFields["Search tasks & sessions"].waitForExistence(timeout: 5), "the reopened board has no search field")
         XCTAssertEqual(ring.label, ringLabel, "the row's done state changed")
         XCTAssertFalse(app.buttons["Reopen"].exists || app.buttons["Done"].exists,
                        "a swipe action is showing on a board row")

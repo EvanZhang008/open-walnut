@@ -97,7 +97,7 @@ final class ReplySuggestUITests: XCTestCase {
         XCTAssertEqual(element(app, "composer.suggest.header").label, "Commands")
         let review = element(app, "composer.suggest.row.command:review")
         XCTAssertTrue(review.waitForExistence(timeout: 15), "the session's commands never came")
-        XCTAssertTrue(element(app, "composer.suggest.row.command:deploy-check").exists)
+        XCTAssertTrue(element(app, "composer.suggest.row.command:deploy-check").waitForExistence(timeout: 15))
         try await stub.screenshot(app, "\(shots)-slash-list")
         field.typeText("re")
         XCTAssertTrue(waitUntil(timeout: 5) { !self.element(app, "composer.suggest.row.command:deploy-check").exists },

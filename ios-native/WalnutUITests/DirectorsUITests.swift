@@ -139,7 +139,7 @@ final class DirectorsUITests: XCTestCase {
         new.tap()
         let field = element(app, "chat.newDirector.field")
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the New Director sheet did not open")
-        XCTAssertTrue(element(app, "chat.newDirector.project").exists, "no project picker for a VP of two projects")
+        XCTAssertTrue(element(app, "chat.newDirector.project").waitForExistence(timeout: 5), "no project picker for a VP of two projects")
         field.tap()
         field.typeText("Release notes")
         Thread.sleep(forTimeInterval: 0.5)

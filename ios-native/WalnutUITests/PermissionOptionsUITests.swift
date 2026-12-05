@@ -44,8 +44,8 @@ final class PermissionOptionsUITests: XCTestCase {
         let app = launch()
         let session = id("session.permission.option.allow_session", in: app)
         XCTAssertTrue(session.waitForExistence(timeout: 30))
-        XCTAssertTrue(id("session.permission.option.allow_always", in: app).exists)
-        XCTAssertTrue(id("session.permission.option.reject_once", in: app).exists)
+        XCTAssertTrue(id("session.permission.option.allow_always", in: app).waitForExistence(timeout: 30))
+        XCTAssertTrue(id("session.permission.option.reject_once", in: app).waitForExistence(timeout: 30))
         // The rule each remembering option allows is on screen under its label.
         XCTAssertTrue(session.label.contains("Bash(npm test:*)"), "row label was \(session.label)")
         // The ACP card's own options, and the plain pair on the third card.

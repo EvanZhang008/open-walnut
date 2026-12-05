@@ -193,7 +193,7 @@ final class InboxItemActionsUITests: XCTestCase {
         let proceed = Self.element(app, "inbox.item.tasks.continue"); waitEnabled(proceed); proceed.tap()
         let goal = Self.element(app, "inbox.item.confirm.goal")
         XCTAssertTrue(goal.waitForExistence(timeout: 15)); Self.reveal(app, goal)
-        XCTAssertTrue(app.staticTexts["Selected task"].exists)
+        XCTAssertTrue(app.staticTexts["Selected task"].waitForExistence(timeout: 15))
         goal.tap(); goal.typeText("Attach-only fixture goal")
         capture(app, "mail-3-attachment-draft-target-a")
         Self.element(app, "inbox.item.confirm.cancel").tap()

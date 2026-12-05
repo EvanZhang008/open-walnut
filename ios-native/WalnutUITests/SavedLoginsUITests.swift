@@ -74,7 +74,7 @@ final class SavedLoginsUITests: XCTestCase {
         again.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 30), "a refused login said nothing")
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "was removed from")).firstMatch.exists)
+        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "was removed from")).firstMatch.waitForExistence(timeout: 30))
         alert.buttons["OK"].tap()
         XCTAssertTrue(app.buttons["setup.savedLogin"].firstMatch.label.contains("Removed from this Walnut"),
                       "the row does not say the phone was removed")

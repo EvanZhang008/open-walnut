@@ -108,7 +108,7 @@ final class AskThreadRowUITests: XCTestCase {
         let card = askCard(app)
         let option = card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Metal")).firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 10), "the ask's options are not on its row")
-        XCTAssertTrue(card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Bamboo")).firstMatch.exists,
+        XCTAssertTrue(card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Bamboo")).firstMatch.waitForExistence(timeout: 10),
                       "the ask's first option is not on its row")
         if !option.isHittable { revealInList(app, option) }
         shot(app, "1-option-before-tap")

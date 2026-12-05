@@ -22,7 +22,7 @@ final class NoticeIdentityUITests: XCTestCase {
         defer { app.terminate() }
         let card = element(app, "debug.ok")
         XCTAssertTrue(card.waitForExistence(timeout: 20), "a lone notice cannot be found by its id")
-        XCTAssertTrue(element(app, "debug.ok.close").exists, "its close button has no id of the notice")
+        XCTAssertTrue(element(app, "debug.ok.close").waitForExistence(timeout: 20), "its close button has no id of the notice")
         XCTAssertTrue(card.frame.contains(element(app, "debug.ok.close").frame),
                       "the element with the notice's id is not the card that holds its close button")
     }

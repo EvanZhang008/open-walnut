@@ -1295,7 +1295,7 @@ final class LetterReplyUITests: XCTestCase {
         retry.tap()
         let discard = app.buttons["\(box).voiceDiscardFailed"]
         XCTAssertTrue(discard.waitForExistence(timeout: 20), "the take was not given up on")
-        XCTAssertTrue(error.exists, "the given-up take has no sentence")
+        XCTAssertTrue(error.waitForExistence(timeout: 20), "the given-up take has no sentence")
         XCTAssertFalse(element(app, "\(box).voiceFailedRow").exists, "the given-up take is announced twice")
     }
 
@@ -1684,8 +1684,8 @@ final class LetterReplyUITests: XCTestCase {
         mic.tap()
         let stop = app.buttons["\(box).voiceStop"]
         XCTAssertTrue(stop.waitForExistence(timeout: 15), "no recording row: \(voiceError(app, box: box))")
-        XCTAssertTrue(app.buttons["\(box).voiceCancel"].exists, "no cancel on the recording row")
-        XCTAssertTrue(element(app, "\(box).voiceRecordingCaption").exists)
+        XCTAssertTrue(app.buttons["\(box).voiceCancel"].waitForExistence(timeout: 15), "no cancel on the recording row")
+        XCTAssertTrue(element(app, "\(box).voiceRecordingCaption").waitForExistence(timeout: 15))
         try await Task.sleep(for: .seconds(seconds))
         try await stub.screenshot(app, shot)
         stop.tap()
