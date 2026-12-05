@@ -128,6 +128,16 @@ final class ChatPlaceUITests: XCTestCase {
 
     /// Every way back to the Chat tab, each followed by `check`: the user is where
     /// they were.
+    ///
+    /// Each check waits for the title to read what it read before, within its 20 s, never reads it
+    /// once: the title is on screen before the place it names is back. After a launch the chat bar
+    /// shows the agent's name until the store puts the remembered conversation back, which it does
+    /// only after the launch's status probe (`WalnutApp.hydrateStores`: `connection.refreshStatus()`
+    /// before `chat.refreshAfterLaunch()` selects it), and a session's title reads its row's title
+    /// and status until its task and its store have loaded (`SessionConversationView.navTitle`).
+    /// CI run 47458113533 (2026-12-05) read the chat title the moment it existed after the relaunch:
+    /// "Walnut" for "Reading list", and the failure's own snapshot of the same process, 3 s later,
+    /// read "Reading list".
     private func everyReturn(_ start: XCUIApplication, step: String, check: (XCUIApplication, String) -> Void) {
         var app = start
         for tab in ["Inbox", "Notes", "Settings", "Tasks"] {
@@ -168,8 +178,10 @@ final class ChatPlaceUITests: XCTestCase {
         attach(app, "main-opened")
         everyReturn(app, step: "main") { app, why in
             let now = self.sessionTitle(app)
-            XCTAssertTrue(now.waitForExistence(timeout: 20), "\(why): Main's chat is gone")
-            XCTAssertEqual(now.label, expected, "\(why): another chat is on screen")
+            var shown: String?
+            _ = pollUntil(timeout: 20) { shown = readOnce(now)?.label; return shown == expected }
+            XCTAssertNotNil(shown, "\(why): Main's chat is gone")
+            XCTAssertEqual(shown, expected, "\(why): another chat is on screen")
         }
     }
 
@@ -189,8 +201,10 @@ final class ChatPlaceUITests: XCTestCase {
         attach(app, "conversation-opened")
         everyReturn(app, step: "conversation") { app, why in
             let now = self.chatTitle(app)
-            XCTAssertTrue(now.waitForExistence(timeout: 20), "\(why): the chat is gone")
-            XCTAssertEqual(now.label, expected, "\(why): another conversation is on screen")
+            var shown: String?
+            _ = pollUntil(timeout: 20) { shown = readOnce(now)?.label; return shown == expected }
+            XCTAssertNotNil(shown, "\(why): the chat is gone")
+            XCTAssertEqual(shown, expected, "\(why): another conversation is on screen")
             XCTAssertFalse(self.sessionTitle(app).exists, "\(why): a session is over the chat")
         }
     }
@@ -209,8 +223,10 @@ final class ChatPlaceUITests: XCTestCase {
         let expected = title.label
         everyReturn(app, step: "ask") { app, why in
             let now = self.sessionTitle(app)
-            XCTAssertTrue(now.waitForExistence(timeout: 20), "\(why): the ask's chat is gone")
-            XCTAssertEqual(now.label, expected, "\(why): another chat is on screen")
+            var shown: String?
+            _ = pollUntil(timeout: 20) { shown = readOnce(now)?.label; return shown == expected }
+            XCTAssertNotNil(shown, "\(why): the ask's chat is gone")
+            XCTAssertEqual(shown, expected, "\(why): another chat is on screen")
         }
     }
 

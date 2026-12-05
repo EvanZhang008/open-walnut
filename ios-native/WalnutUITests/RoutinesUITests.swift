@@ -226,20 +226,26 @@ final class RoutinesUITests: XCTestCase {
         backupRun.tap()
         let backupOutcome = element(app, "routines.runOutcome.r-backup")
         XCTAssertTrue(backupOutcome.waitForExistence(timeout: 5))
-        // Said for four seconds once the run lands: read as fast as the looks come, since a
-        // predicate wait on a slow CI simulator looked once a few seconds and missed it whole.
+        // Said for a few seconds once the run lands (`NoticeTiming`: 8 s in a UI-test launch), and
+        // the list brings it above the tab bar by itself a moment after (150 ms, then an animated
+        // scroll). Each look is ONE snapshot (`readOnce`): its words and its frame together, until it
+        // holds still while it says "Ran just now". Reading `exists`, then `label`, then the frame
+        // after a `waitStill` was four queries of 1 to 3 s each on a loaded runner, and the last
+        // came after the line had gone: XCTest failed the test on the frame read ("Failed to get
+        // matching snapshot", CI run 47458113533). A line that goes ends the looks, as before.
         var said = ""
-        let until = Date().addingTimeInterval(12)
-        while Date() < until {
-            guard backupOutcome.exists else { break }
-            said = backupOutcome.label
-            if said.contains("Ran just now") { break }
+        var shown: CGRect?
+        _ = pollUntil(timeout: 12) {
+            guard let now = readOnce(backupOutcome) else { return true }
+            said = now.label
+            guard said.contains("Ran just now"), !now.frame.isEmpty else { shown = nil; return false }
+            let still = now.frame == shown
+            shown = now.frame
+            return still
         }
         XCTAssertTrue(said.contains("Ran just now"), "Run now never said how the run ended: \"\(said)\"")
-        // The list brings it above the tab bar by itself, a moment after it is said (150 ms, then
-        // an animated scroll): read once it holds still, as `settle` does for Run now above.
-        waitStill(backupOutcome, timeout: 3)
-        XCTAssertLessThanOrEqual(backupOutcome.frame.maxY, tabTop(app), "\"Ran just now\" is under the tab bar")
+        let ranAt = try XCTUnwrap(shown, "\"Ran just now\" was never read with its frame")
+        XCTAssertLessThanOrEqual(ranAt.maxY, tabTop(app), "\"Ran just now\" is under the tab bar")
         shot("26-ran-just-now")
         XCTAssertTrue(waitToMatch(backupOutcome, "exists == false", timeout: 10), "the Ran just now line never cleared")
 

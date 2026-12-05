@@ -195,7 +195,9 @@ final class ApprovalSheetUITests: XCTestCase {
         // The summary leads, whole; the request's own line and the Repo line sit under it.
         let lead = app.staticTexts["approval.summary"]
         XCTAssertTrue(lead.waitForExistence(timeout: 10))
-        XCTAssertEqual(lead.label, Self.summary)
+        var leadSaid: String?
+        _ = pollUntil(timeout: 10) { leadSaid = readOnce(lead)?.label; return leadSaid == Self.summary }
+        XCTAssertEqual(leadSaid, Self.summary)
         XCTAssertTrue(app.staticTexts["approval.what"].exists)
         let repo = app.staticTexts["approval.repo"]
         XCTAssertTrue(repo.exists)
@@ -240,7 +242,9 @@ final class ApprovalSheetUITests: XCTestCase {
         let app = try openSheet(serving: Self.leakGate())
         let what = app.staticTexts["approval.what"]
         XCTAssertTrue(what.waitForExistence(timeout: 10))
-        XCTAssertEqual(what.label, Self.leakWhat)
+        var whatSaid: String?
+        _ = pollUntil(timeout: 10) { whatSaid = readOnce(what)?.label; return whatSaid == Self.leakWhat }
+        XCTAssertEqual(whatSaid, Self.leakWhat)
         XCTAssertEqual(app.staticTexts["approval.why"].label, Self.leakWhy)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "on the computer Walnut runs on")).firstMatch.exists,
                       "the asker's computer was named by its hash")

@@ -338,7 +338,9 @@ final class TaskAnchorTapUITests: XCTestCase {
         tapMiddle(link)
         let sheetTitle = app.buttons["task.title"]
         XCTAssertTrue(sheetTitle.waitForExistence(timeout: 20), "\(shot): the task sheet never opened", file: file, line: line)
-        XCTAssertEqual(sheetTitle.label, title, "\(shot): another task opened", file: file, line: line)
+        var sheetTitleSaid: String?
+        _ = pollUntil(timeout: 20) { sheetTitleSaid = readOnce(sheetTitle)?.label; return sheetTitleSaid == title }
+        XCTAssertEqual(sheetTitleSaid, title, "\(shot): another task opened", file: file, line: line)
         attach(app, "\(shot)-sheet")
         let done = app.navigationBars.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10), "\(shot): no Done on the task sheet", file: file, line: line)

@@ -983,7 +983,9 @@ final class LetterReplyUITests: XCTestCase {
                       "the draft did not survive: \(fieldText(replyField(relaunched)))")
         let pending = element(relaunched, "inbox.letter.pendingReply")
         XCTAssertTrue(pending.waitForExistence(timeout: 10), "the refused reply did not survive")
-        XCTAssertEqual(pending.label, refused)
+        var pendingSaid: String?
+        _ = pollUntil(timeout: 10) { pendingSaid = readOnce(pending)?.label; return pendingSaid == refused }
+        XCTAssertEqual(pendingSaid, refused)
         XCTAssertTrue(statusLine(relaunched, prefix: "Not sent. ").exists, "\(statusLabels(relaunched))")
         try await stub.screenshot(relaunched, "relaunch-2-after")
 

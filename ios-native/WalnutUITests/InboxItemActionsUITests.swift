@@ -249,7 +249,9 @@ final class InboxItemActionsUITests: XCTestCase {
         let retry = card.buttons["Retry start"]
         XCTAssertTrue(retry.waitForExistence(timeout: 15)); Self.reveal(app, retry); waitEnabled(retry); retry.tap()
         XCTAssertTrue(goal.waitForExistence(timeout: 15))
-        XCTAssertEqual(goal.label, approvedGoal)
+        var goalSaid: String?
+        _ = pollUntil(timeout: 15) { goalSaid = readOnce(goal)?.label; return goalSaid == approvedGoal }
+        XCTAssertEqual(goalSaid, approvedGoal)
         waitEnabled(confirm)
         let expand = app.buttons["inbox.item.operationDetails"]
         XCTAssertTrue(expand.waitForExistence(timeout: 15)); Self.reveal(app, expand); expand.tap()
