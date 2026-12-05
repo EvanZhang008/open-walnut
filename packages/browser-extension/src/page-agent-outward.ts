@@ -8,9 +8,10 @@
  * are not (docs/reference/browser-control.md says so to the person).
  *
  * Judged from the element and the form it sends, in a few plain rules:
- *  1. its name (text, aria-label, title, value) says buy, pay, place order, send, post, publish,
- *     delete, remove or close an account, cancel a subscription; a single verb (pay, buy, post...)
- *     counts anywhere except as a listed noun ("See pay details" only reads, actsIn);
+ *  1. its name (text, aria-label, title, value) says buy, pay, subscribe, checkout, place order or
+ *     a bid, a wallet (PayPal), a charge or a transfer of money, send, post, publish, delete,
+ *     remove or close an account, cancel a subscription; a single verb (pay, buy, post...) counts
+ *     anywhere except as a listed noun ("See pay details" only reads, actsIn);
  *  2. it sends a form holding card details (a checkout's submit);
  *  3. it sends a form holding a message the agent or the page wrote (a textarea or an editable box
  *     with text, or a plain text box with no form), or it is Enter in such a box (chat boxes send on Enter);
@@ -45,7 +46,7 @@ export interface Outward { kind: OutwardKind; why: string }
  * post"). Only those listed exceptions read; any other wording still asks, so a new phrasing can
  * cost one ask too many, never a payment let through.
  */
-export const BUY_VERBS = ['buy', 'purchase', 'pay', 'donate']
+export const BUY_VERBS = ['buy', 'sell', 'purchase', 'pay', 'donate', 'subscribe', 'checkout']
 export const SEND_VERBS = ['send', 'post', 'publish', 'tweet']
 const verbIn = (verbs: string[]) => new RegExp(`\\b(${verbs.join('|')})\\b`, 'gi')
 const BUY_WORD = verbIn(BUY_VERBS)
@@ -56,8 +57,17 @@ const BUY_NOUN_AFTER = /^(details?|stubs?|slips?|statements(?! *(balance|amount|
 const BUY_NOUN_BEFORE = /\b(net|gross|take-home|base|equal|overtime|holiday|sick|severance|how to|where to|ways to|reasons to)$/i
 const SEND_NOUN_AFTER = /^(office|history|titles?|settings|preferences)\b/i
 const SEND_NOUN_BEFORE = /\b(blog|new|job|guest|forum|recent|popular|how to)$/i
+const MONEY = '(?:[$€£¥]\\s?\\d[\\d,]*(?:\\.\\d{1,2})?|\\d[\\d,]*(?:\\.\\d{1,2})?\\s?(?:(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|CNY|INR|MXN|BTC|ETH|USDC|USDT|SOL|DAI|XRP|DOGE|LTC|BNB|dollars?|euros?|pounds?|bucks)\\b|[$€£¥]))'
 /** Phrases that buy or send wherever they stand. */
-const BUY_PHRASE = /\b(place (my |your |the )?order|order now|(complete|finish|confirm|make) (my |your |the |a )?(purchase|order|checkout)|confirm and pay|(complete|confirm|submit|make|authori[sz]e|process) (my |your |the |a )?payment|submit (my |your |the )?order|(apple|google|samsung) pay)\b/i
+const BUY_PHRASE = /\b(place (my |your |the )?order|order now|pre-?order|(complete|finish|confirm|make) (my |your |the |a )?(purchase|order|checkout|booking|reservation)|confirm and pay|(complete|confirm|submit|make|authori[sz]e|process|send|schedule) (my |your |the |a )?payment|submit (my |your |the )?order|(apple|google|samsung) pay|paypal|venmo|klarna|afterpay|cash app|(place|confirm|submit) (my |your |a |the )?bid|bid now|(make|submit|send) (an |my |your |the )?offer|book now|reserve now|rent now|start (my |your |a |the )?(free )?trial|start (my |your |a |the )?(subscription|membership)|renew (now|(my |your |the )?(subscription|membership|plan))|upgrade (now|(my |your |the )?(plan|account|subscription|membership)|to (pro|premium|plus|business|teams?|enterprise|annual|yearly|monthly|paid))|(will|to) be (charged|billed)|(send|transfer|wire) (my |your |the )?(money|funds|payment)|(confirm|submit|make|schedule) (a |the |my |your )?transfer|charge (my |your |the |this )?(card|account)|(place|confirm|submit|review) (a |the |my |your )?(trade|swap|conversion|sell order|buy order)|(swap|convert|sell|withdraw|deposit) now|confirm (swap|conversion|sale|withdrawal|deposit)|add (money|funds|cash|credit)|top[ -]?up|cash out|recharge|give now|auto-?pay|back this project|get (premium|pro|plus)|go (premium|pro|plus)|(book|reserve) (this |a |the |my |your )?(flight|room|hotel|stay|ticket|tickets|seat|seats|trip|rental|car))\b/i
+/**
+ * A step that moves money it names, in one line: "Charge $42", "Send 0.1 ETH" (a payment or crypto
+ * app), "Transfer $1,200", "Top up $20", "Book 2 rooms for $129", "Get for $0.99" (an in-app purchase).
+ */
+const MONEY_STEP = new RegExp(`\\b(charge|send|transfer|wire|tip|give|pledge|contribute|deposit|withdraw|top up|bid|book|(get|unlock|install|join|download|order|rent|start) [^\\n$€£¥]{0,24}?for)\\b[^\\n$€£¥]{0,24}?${MONEY}`, 'i')
+/** A line that is only Check out, Order, Bid, Swap, Convert or Trade (with now or an amount): the one step that pays. */
+const ONLY_STEP = new RegExp(`^(check out|order|bid|swap|convert|trade)( now| securely)?( ${MONEY})?$`, 'i')
+/** The listed noun uses, for the test that keeps them from growing unnoticed: each one read is a step not asked about. */
 const SEND_PHRASE = /\bsubmit (comment|review|feedback|message|post|application)\b/i
 const DELETE = /\b(delete|erase|(remove|close|deactivate|terminate) (my |your |this |the )?account|deactivate|cancel (my |your |this |the )?(account|subscription|membership|order|plan))\b/i
 /** Sign-in helpers that "send" to the person themself. */
@@ -81,10 +91,28 @@ function actsIn(line: string, word: RegExp, nounAfter: RegExp, nounBefore: RegEx
 const linesOf = (name: string): string[] => name.split(/\n+|\s*[|\u00b7\u2022]\s*|[.!?;:](?=\s|$)/)
   .map((p) => p.replace(/\s+/g, ' ').trim().slice(0, 80).trim()).filter(Boolean)
 
+/**
+ * "Proceed to checkout" and "Go to checkout" open the checkout page, where the step that pays asks
+ * (Place order, Pay now): only a line whose every buy word is that "checkout" is going there.
+ */
+const GOES_TO_CHECKOUT = /\b(proceed|continue|go|move|head|back|return) to (the )?(secure )?checkout\b/gi
+const goesToCheckout = (line: string): boolean => {
+  const left = line.replace(GOES_TO_CHECKOUT, ' ')
+  return left !== line && !actsIn(left, BUY_WORD, BUY_NOUN_AFTER, BUY_NOUN_BEFORE)
+}
+
+/** Every name that reads instead of asking, for the test that keeps them from growing unnoticed: each one read is a step not asked about. */
+export const NOUN_EXCEPTIONS = {
+  BUY_NOUN_AFTER: BUY_NOUN_AFTER.source, BUY_NOUN_BEFORE: BUY_NOUN_BEFORE.source, SEND_NOUN_AFTER: SEND_NOUN_AFTER.source,
+  SEND_NOUN_BEFORE: SEND_NOUN_BEFORE.source, GOES_TO_CHECKOUT: GOES_TO_CHECKOUT.source,
+}
+
 /** Whether these words buy or pay (also what a page's confirm is judged by: dialog-outward.ts). */
 export function buyOf(words: string): Outward | null {
   const whole = words.replace(/\s+/g, ' ').trim()
-  if (!BUY_PHRASE.test(whole) && !linesOf(words).some((l) => actsIn(l, BUY_WORD, BUY_NOUN_AFTER, BUY_NOUN_BEFORE))) return null
+  const lines = linesOf(words)
+  const pays = (l: string) => MONEY_STEP.test(l) || ONLY_STEP.test(l) || (actsIn(l, BUY_WORD, BUY_NOUN_AFTER, BUY_NOUN_BEFORE) && !goesToCheckout(l))
+  if (!BUY_PHRASE.test(whole) && !lines.some(pays)) return null
   return { kind: 'buy', why: `"${whole.slice(0, 80).trim()}" buys or pays` }
 }
 
@@ -233,7 +261,6 @@ export function messageOf(el: Element, typing?: string): string | undefined {
   return parts.length ? clip(parts.join(' / '), 300) : undefined
 }
 
-const MONEY = '(?:[$€£¥]\\s?\\d[\\d,]*(?:\\.\\d{1,2})?|\\d[\\d,]*(?:\\.\\d{1,2})?\\s?(?:USD|EUR|GBP|CAD|AUD|JPY|[$€£¥]))'
 const TOTAL = new RegExp(`\\b(order total|grand total|total due|amount due|total to pay|total)\\b[^\\n\\d$€£¥]{0,24}(${MONEY})`, 'gi')
 
 /** The order total the page shows, if it shows one ("Order total: $42.10"; a grand total wins over a plain "Total"). */

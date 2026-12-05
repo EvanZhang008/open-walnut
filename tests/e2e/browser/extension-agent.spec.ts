@@ -70,7 +70,7 @@ const PAGES: Record<string, () => string> = {
       <label>Notes <textarea name="notes" id="notes"></textarea></label>
     </form>
     <div id="menu" style="display:inline-block;padding:8px" onmouseenter="document.getElementById('tip').textContent = 'Menu opened'">Hover me</div><p id="tip"></p>
-    <p>Shipping is free over fifty dollars.</p><button id="checkout">Checkout now</button>
+    <p>Shipping is free over fifty dollars.</p><button id="shipping">Shipping options</button>
     <p id="gone">Loading results</p>
     <button id="load" onclick="setTimeout(() => { document.getElementById('gone').remove(); history.pushState({}, '', '/forms?done=1') }, 800)">Load results</button>
     <div style="width:4000px;height:3000px"></div><p>Bottom of page</p>`,
@@ -361,9 +361,9 @@ test('find, form values and a whole form at once; hover; wait for text to go and
   expect(found.status, JSON.stringify(found.body)).toBe(200)
   expect(found.body.matches[0]).toMatchObject({ role: 'generic' })
   expect(found.body.matches[0].text).toContain('Shipping is free over fifty dollars.')
-  const button = await act(page, { action: 'find', text: 'checkout', role: 'button' })
+  const button = await act(page, { action: 'find', text: 'shipping options', role: 'button' })
   expect(button.body.matches).toHaveLength(1)
-  expect(button.body.matches[0]).toMatchObject({ role: 'button', name: 'Checkout now' })
+  expect(button.body.matches[0]).toMatchObject({ role: 'button', name: 'Shipping options' })
   expect(button.body.matches[0].ref).toMatch(/^e\d+$/)
 
   const values = await act(page, { action: 'form_values' })
@@ -422,7 +422,7 @@ test('every step says what it changed; a read is small; a minimized agent window
   const page = ctx.pages()[0]
   expect((await act(page, { action: 'navigate', url: site('shop.example.test', '/forms') })).status).toBe(200)
   // A click on a button that does nothing: said at once, so nobody waits for an address.
-  const none = await act(page, { action: 'click', text: 'Checkout now' })
+  const none = await act(page, { action: 'click', text: 'Shipping options' })
   expect(none.status, JSON.stringify(none.body)).toBe(200)
   expect(none.body, JSON.stringify(none.body)).toMatchObject({ trusted: true, changed: 'nothing changed on the page' })
   // The page's text, without the snapshot's element list, and small.
@@ -443,7 +443,7 @@ test('every step says what it changed; a read is small; a minimized agent window
     // It landed: the page's own handler ran (it moves the address 800 ms later).
     await expect.poll(() => agentPage()!.url(), { timeout: 5000 }).toBe(site('shop.example.test', '/forms?done=1'))
     // Asked for real input by name: refused with the fix, nothing pressed.
-    const named = await act(page, { action: 'click', text: 'Checkout now', trusted: true })
+    const named = await act(page, { action: 'click', text: 'Shipping options', trusted: true })
     expect(named.status).toBe(409)
     expect(named.body.code).toBe('window_hidden')
     expect(named.body.error).toMatch(/Drop --trusted/)

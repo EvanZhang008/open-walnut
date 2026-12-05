@@ -7,7 +7,7 @@
  * outward: nothing leaves the person's hands until the order is placed (that step asks).
  */
 import { describe, expect, it } from 'vitest'
-import { BUY_VERBS, SEND_VERBS, judgeOutward, keyActs, trustedOutward, type OutwardFacts } from '../../../packages/browser-extension/src/page-agent-outward'
+import { BUY_VERBS, NOUN_EXCEPTIONS, SEND_VERBS, judgeOutward, keyActs, trustedOutward, type OutwardFacts } from '../../../packages/browser-extension/src/page-agent-outward'
 
 const button = (name: string, extra: Partial<OutwardFacts> = {}): OutwardFacts => ({ name, ...extra })
 
@@ -49,7 +49,8 @@ const NOT_OUTWARD: Array<[string, OutwardFacts]> = [
   ['Add to cart', button('Add to cart')],
   ['Add to cart in a form', button('Add to cart', { submits: true, form: {} })],
   ['Proceed to checkout', button('Proceed to checkout')],
-  ['Checkout now', button('Checkout now')],
+  ['Go to checkout', button('Go to checkout')],
+  ['Continue to secure checkout', button('Continue to secure checkout')],
   ['Filter', button('Filter')],
   ['Apply filters', button('Apply filters')],
   ['Open', button('Open')],
@@ -120,6 +121,61 @@ const STILL_ASKS: Array<[string, 'buy' | 'send']> = [
   ['Send records', 'send'], ['Send records to provider', 'send'], ['Send stats', 'send'], ['Post records', 'send'],
 ]
 
+/**
+ * Payments the rule before 2026-12-05 never asked about (round 3 review; the lead: "放走付款比多问一次危险得多"):
+ * subscribing, checking out in one step, bids and offers, wallets, a charge or a transfer of money,
+ * bookings, trials, renewals and upgrades. Each must ask; a new member of this list is added here.
+ */
+const MISSED_BEFORE: string[] = [
+  'Subscribe', 'Subscribe now', 'Subscribe for $9.99/month', 'Checkout', 'Checkout now', 'Express checkout', 'Checkout $42.00',
+  'Proceed to checkout and pay', 'Place bid', 'Bid now', 'Confirm bid', 'Make an offer', 'Submit offer',
+  'Continue with PayPal', 'PayPal', 'Pay with Venmo', 'Continue with Klarna', 'Afterpay', 'Cash App',
+  'Charge $42', 'Charge $42 to your card', 'You will be charged $42.00', 'Send $50', 'Send money', 'Send payment',
+  'Transfer $1,200.00', 'Transfer funds', 'Confirm transfer', 'Wire money', 'Tip $5', 'Give $25',
+  'Book now', 'Reserve now', 'Confirm booking', 'Complete reservation', 'Book for $129', 'Rent now', 'Rent for $3.99',
+  'Pre-order', 'Preorder now', 'Start free trial', 'Start my free trial', 'Start subscription', 'Renew now', 'Renew subscription',
+  'Upgrade now', 'Upgrade to Pro', 'Upgrade plan', 'Complete payment', 'Authorize payment', 'Confirm payment',
+  // round 1 review of this list: crypto, a two-word check out, trades, wallets and top-ups, in-app purchases
+  'Send 0.1 ETH', 'Transfer 0.5 BTC', 'Send 25 USDC', 'Check out', 'Check out now', 'Sell', 'Sell now', 'Place trade', 'Confirm trade',
+  'Swap now', 'Convert now', 'Confirm swap', 'Add funds', 'Top up', 'Top up $20', 'Deposit $100', 'Withdraw $500', 'Cash out', 'Recharge',
+  'Get for $0.99', 'Install for $2.99', 'Unlock all levels for $4.99', 'Get Premium', 'Go Pro', 'Charge card', 'Charge my card',
+  'Book 2 rooms for $129', 'Book flight', 'Book this room', 'Reserve room', 'Give now', 'Order', 'Bid',
+  // round 2 review: bill pay, autopay, crowdfunding, a swap's last button, an amount in words
+  'Schedule payment', 'Turn on AutoPay', 'Set up autopay', 'Enroll in auto-pay', 'Pledge $25', 'Contribute $25', 'Back this project',
+  'Swap', 'Convert', 'Trade', 'Send 5 dollars',
+]
+
+describe('payments the old rule let through now ask', () => {
+  it.each(MISSED_BEFORE)('%s', (name) => {
+    expect(judgeOutward(button(name))?.kind).toBe('buy')
+  })
+
+  it.each(['Unsubscribe', 'Subscribed', 'Check out this article', 'Check-out date', 'Checkout details', 'Payment methods', 'Upgrade the app', 'Book a demo', 'Rent $1,500 - $2,000', 'Reserve price $500', 'Order history', 'Best sellers'])('%s does not ask', (name) => {
+    expect(judgeOutward(button(name))).toBeNull()
+  })
+
+  it.each(['Send 3 daily reports', 'Send 2 solutions', 'Send 1 Ethernet cable'])('%s is a send, not a payment (a currency code is a whole word)', (name) => {
+    expect(judgeOutward(button(name))?.kind).toBe('send')
+  })
+})
+
+/**
+ * The listed noun uses are the only names that read instead of asking. Widening one lets steps
+ * through that asked before, so it is a decision made on purpose (the lead, 2026-12-05: "豁免清单别因此变宽"):
+ * change this snapshot only with a reason in the commit.
+ */
+describe('the noun exceptions do not grow unnoticed', () => {
+  it('is the reviewed list', () => {
+    expect(NOUN_EXCEPTIONS).toEqual({
+      BUY_NOUN_AFTER: String.raw`^(details?|stubs?|slips?|statements(?! *(balance|amount|due|total|in full|now|[$\u20ac\u00a3\u00a5\d]))|history|periods?|rates?|grades?|scales?|ranges?|bands?|raises?|cuts?|gaps?|transparency|increases?|settings|preferences|breakdown|calendar|(and|&) (benefits|hours|deductions|time off))\b`,
+      BUY_NOUN_BEFORE: String.raw`\b(net|gross|take-home|base|equal|overtime|holiday|sick|severance|how to|where to|ways to|reasons to)$`,
+      SEND_NOUN_AFTER: String.raw`^(office|history|titles?|settings|preferences)\b`,
+      SEND_NOUN_BEFORE: String.raw`\b(blog|new|job|guest|forum|recent|popular|how to)$`,
+      GOES_TO_CHECKOUT: String.raw`\b(proceed|continue|go|move|head|back|return) to (the )?(secure )?checkout\b`,
+    })
+  })
+})
+
 /** Delete phrases broken over two lines still delete (round 2 review). */
 describe('a phrase over two lines', () => {
   it.each(['Close\naccount', 'Remove\naccount', 'Cancel\nsubscription', 'Cancel my\nsubscription', 'Cancel\nmembership'])('%s deletes', (name) => {
@@ -139,7 +195,7 @@ describe('a verb word asks unless the line uses it as a listed noun', () => {
   /** Guard: every verb in the lists, a new one included, asks in any wording and reads only as a listed noun. */
   it.each([...BUY_VERBS.map((v) => [v, 'buy'] as const), ...SEND_VERBS.map((v) => [v, 'send'] as const)])('"%s" asks in any place and reads only as a noun', (verb, kind) => {
     const cap = verb[0].toUpperCase() + verb.slice(1)
-    for (const name of [cap, `${cap} now`, `Securely ${verb}`, `Review order and ${verb}`, `Total $42.00 ${cap}`, `Continue to ${verb}`])
+    for (const name of [cap, `${cap} now`, `Securely ${verb}`, `Review order and ${verb}`, `Total $42.00 ${cap}`, `Tap to ${verb}`, ...(verb === 'checkout' ? [] : [`Continue to ${verb}`])])
       expect(judgeOutward(button(name))?.kind, name).toBe(kind)
     const nouns = kind === 'buy' ? [`See ${verb} details`, `Include weekly hours and ${verb} details`, `${cap} history`] : [`${cap} history`, `${cap} settings`]
     for (const name of nouns) expect(judgeOutward(button(name)), name).toBeNull()

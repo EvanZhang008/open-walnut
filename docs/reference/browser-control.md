@@ -42,7 +42,9 @@ extension's Settings, reached from the key's popover in the side panel or the to
   your tabs on a new site. A tab you hand over from the
   side panel may go on in its own site with no ask. Each password they use is yours to approve.
 - **A step that buys, sends or deletes waits for your yes**, also on a site agents may use
-  freely: an agent's click, Enter or other key on Buy, Pay, Place order, Send, Post, Publish,
+  freely: an agent's click, Enter or other key on Buy, Sell, Pay, Subscribe, Checkout or Check
+  out, Place order, a bid or an offer, a wallet (PayPal, Venmo, Klarna), a charge, transfer, top-up
+  or withdrawal of money (crypto too), a booking, trial, renewal or upgrade, Send, Post, Publish,
   Delete, Remove or close an account, Cancel a subscription, on the submit of a form with card
   details, on the submit of a form holding a message (a textarea or an editable box with text), or
   Enter in a box holding a message (also Control+Enter or Meta+Enter, and a chat box with no form).
@@ -53,8 +55,11 @@ extension's Settings, reached from the key's popover in the side panel or the to
   that step on that page with that message or total. An agent cannot answer for you: only a
   person's tap on a device they are signed in on approves it (the web console, the Mac app, the
   side panel, the iPhone app), never a session's call (`docs/reference/approvals.md`). Opening, reading, typing, searching, filtering, Next, signing in and Add to cart
-  never ask (Add to cart: nothing leaves your hands until the order is placed, and that step asks).
-  The rules are in `packages/browser-extension/src/page-agent-outward.ts`.
+  never ask (Add to cart: nothing leaves your hands until the order is placed, and that step asks;
+  Proceed to checkout only opens the checkout page). One of those words used as a noun reads
+  without asking, from a short fixed list only ("See pay details", "Purchase history", "Net pay",
+  "Blog post"); any other wording asks. The rules are in
+  `packages/browser-extension/src/page-agent-outward.ts`.
   **What this does not cover:** the ask judges only an agent's own click, key or typed text. It
   does not see `evaluate` (a page script an agent runs), the page's own scripts, a request the
   page sends by itself (`fetch`), or a link that acts on a plain visit (a GET that deletes or
