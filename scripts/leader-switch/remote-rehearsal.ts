@@ -2405,10 +2405,11 @@ async function removeHostSwapCheck(c: Checks, w: RemoteWorld, leader: Machine, k
   try {
     const gone = await w.api(leader, 'DELETE', `/api/routines/${kept.id}`).catch(() => null)
     if (kept.homeId) await w.api(leader, 'DELETE', `/api/routines/${kept.homeId}`).catch(() => null)
-    const task = await w.api(leader, 'DELETE', `/api/tasks/${kept.taskId}`).catch(() => null)
+    // force: the check fired, so the task holds the session it started.
+    const task = await w.api(leader, 'DELETE', `/api/tasks/${kept.taskId}?force=true`).catch(() => null)
     for (const f of [kept.goSwitched, kept.goBack, kept.script, kept.log]) await fs.promises.rm(f, { force: true })
     const still = (await w.api(leader, 'GET', `/api/routines/${kept.id}`).catch(() => null))?.status
-    c.add(what, (gone?.status ?? 500) < 300 && still === 404 && !fs.existsSync(kept.goSwitched) && !fs.existsSync(kept.script), `routine delete ${gone?.status}, task delete ${task?.status}, routine read after: ${still}`)
+    c.add(what, (gone?.status ?? 500) < 300 && (task?.status ?? 500) < 300 && still === 404 && !fs.existsSync(kept.goSwitched) && !fs.existsSync(kept.script), `routine delete ${gone?.status}, task delete ${task?.status}, routine read after: ${still}`)
   } catch (err) {
     c.add(what, false, err instanceof Error ? err.message.slice(0, 200) : String(err))
   }
