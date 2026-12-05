@@ -48,14 +48,38 @@ export const reverseSocket = (p: DialPlan, port: number) => path.join(p.sd, `r-$
 export const forwardSocket = (p: DialPlan, port: number) => path.join(p.sd, `f-${port}.sock`)
 export const masterSocket = (p: DialPlan) => path.join(p.root, 'run', 'c')
 
+/**
+ * Whether a run may use `port` on the Mac at all: inside the plan's range, not the production's, not the control port. The one rule
+ * of the agent's `tunnel` operation (validateTunnelSpec) and of every port the driver makes the Mac listen on (DialTransport.macListens).
+ */
+export const portAllowed = (p: DialPlan, port: number): boolean => Number.isInteger(port) && port >= p.range[0] && port <= p.range[1] && !p.never.includes(port) && port !== p.control
+
+/** Why `port` is not one a run may use on the Mac (the words of the agent's refusal), or null. */
+export const portProblem = (p: DialPlan, port: number): string | null => (portAllowed(p, port) ? null : `port ${port} is outside the plan's range ${p.range.join(' to ')} or is the production's`)
+
 /** Why a plan is not usable (a socket path too long, a port outside the range, a never port), or null. */
 export function judgePlan(p: DialPlan): string | null {
-  for (const f of [agentSocket(p), reverseSocket(p, p.range[1]), forwardSocket(p, p.range[1]), masterSocket(p)]) {
+  return judgePlanSockets(p, true) ?? judgePlanPorts(p) ?? judgePlanPlace(p)
+}
+
+/** The unix socket paths a run makes are at most 103 bytes (`master` too: a real Mac's; the fake has no master socket). */
+export function judgePlanSockets(p: DialPlan, master: boolean): string | null {
+  for (const f of [agentSocket(p), reverseSocket(p, p.range[1]), forwardSocket(p, p.range[1]), ...(master ? [masterSocket(p)] : [])]) {
     if (Buffer.byteLength(f) > MAX_SOCKET_PATH) return `the socket path ${f} is ${Buffer.byteLength(f)} bytes (at most ${MAX_SOCKET_PATH}): use a shorter folder`
   }
+  return null
+}
+
+/** The port rules of a plan (the fake Mac enforces them too: its plan is the real Mac's in everything but the folders). */
+export function judgePlanPorts(p: DialPlan): string | null {
   if (!Number.isInteger(p.control) || p.control < 1024 || p.control > 65535 || p.never.includes(p.control)) return `the control port ${p.control} is not a plain port outside the production's`
   if (!(p.range[0] >= 1024 && p.range[1] <= 65535 && p.range[0] < p.range[1]) || p.never.some((n) => n >= p.range[0] && n <= p.range[1])) return `the range ${p.range.join(' to ')} must be inside 1024 to 65535 and hold none of the production's ports`
   if (p.control >= p.range[0] && p.control <= p.range[1]) return `the control port ${p.control} is inside the tunnel range`
+  return null
+}
+
+/** The folder and alias rules of a plan: a real Mac's root is under /private/tmp. */
+function judgePlanPlace(p: DialPlan): string | null {
   if (!p.root.startsWith('/private/tmp/') || p.root.split('/').filter(Boolean).length < 3) return `the root ${p.root} must be a folder under /private/tmp`
   if (!/^[A-Za-z0-9._-]+$/.test(p.cd)) return `the ssh alias ${p.cd} must be plain`
   return null
@@ -75,7 +99,7 @@ export function validateTunnelSpec(p: DialPlan, op: string, spec: string[]): str
   if (op !== 'forward' && op !== 'cancel') return `the operation ${op} is not forward or cancel`
   if (spec.length !== 2) return 'a tunnel spec is exactly one -L or -R and its value'
   const [flag, val] = spec as [string, string]
-  const inRange = (n: number) => Number.isInteger(n) && n >= p.range[0] && n <= p.range[1] && !p.never.includes(n) && n !== p.control
+  const inRange = (n: number) => portAllowed(p, n)
   if (flag === '-L') {
     const m = /^127\.0\.0\.1:(\d+):(.+)$/.exec(val)
     if (!m) return `-L ${val}: not 127.0.0.1:<port>:<socket>`
@@ -166,8 +190,9 @@ export class DialTransport implements Transport {
     this.inner = o.inner ?? null
     this.sharedLoopback = !!o.inner
     this.label = o.inner ? 'the Mac (fake: dialed in, one loopback)' : 'the Mac (dialed in)'
-    const bad = judgePlan(o.plan)
-    if (bad && !o.inner) throw new Error(bad)
+    // The fake's plan is checked for its ports too (a real Mac's folders are not the fake's).
+    const bad = o.inner ? judgePlanSockets(o.plan, false) ?? judgePlanPorts(o.plan) : judgePlan(o.plan)
+    if (bad) throw new Error(bad)
   }
 
   /** Where the agent dials. Listens on the unix socket (0600 in the 0700 shared folder); the fake also opens the stand-in `-L`. */
@@ -177,7 +202,7 @@ export class DialTransport implements Transport {
     if (Buffer.byteLength(sock) > MAX_SOCKET_PATH) throw new Error(`the socket path ${sock} is longer than ${MAX_SOCKET_PATH} bytes`)
     fs.mkdirSync(path.dirname(sock), { recursive: true, mode: 0o700 })
     const st = fs.statSync(path.dirname(sock))
-    if (!this.inner && (st.mode & 0o077) !== 0) throw new Error(`${path.dirname(sock)} is open to other users (mode ${(st.mode & 0o777).toString(8)}): it must be 0700`)
+    if ((st.mode & 0o077) !== 0) throw new Error(`${path.dirname(sock)} is open to other users (mode ${(st.mode & 0o777).toString(8)}): it must be 0700`)
     fs.rmSync(sock, { force: true })
     this.server = net.createServer((c) => this.onConnection(c))
     await new Promise<void>((resolve, reject) => { this.server!.once('error', reject); this.server!.listen({ path: sock }, () => resolve()) })
@@ -234,6 +259,15 @@ export class DialTransport implements Transport {
     return { code: 2, out: '', err: `the dialed-in Mac runs no shell script of its own from here (${script.slice(0, 40)}): the operator runs it through host_exec` }
   }
 
+  /**
+   * A port the run makes a process on the Mac listen on without any tunnel (B's server): the sandbox allows every loopback port
+   * but the production's, so the plan's rule is the driver's to keep. Real and fake alike.
+   */
+  macListens(port: number, what: string): void {
+    const bad = portProblem(this.o.plan, port)
+    if (bad) throw new Error(`${what}: ${bad}`)
+  }
+
   private async tunnel(op: TunnelOp, spec: string[]): Promise<void> {
     if (!this.io) throw new Error('tunnel: no agent yet')
     const r = await this.io.op('tunnel', op, spec)
@@ -242,9 +276,10 @@ export class DialTransport implements Transport {
 
   /** A runs a relay to B: this computer's 127.0.0.1:P reaches B's 127.0.0.1:P (the master's `-R` and a relay here). */
   async forward(port: number): Promise<void> {
-    if (this.inner) return
     const p = this.o.plan
     const sock = forwardSocket(p, port)
+    // The fake Mac is one loopback and opens no tunnel, but it refuses what the real agent refuses (the same function).
+    if (this.inner) { tunnelCommand(p, 'forward', ['-R', `${sock}:127.0.0.1:${port}`]); return }
     fs.rmSync(sock, { force: true })
     await this.tunnel('forward', ['-R', `${sock}:127.0.0.1:${port}`])
     this.activeR.add(port)
@@ -252,8 +287,8 @@ export class DialTransport implements Transport {
   }
 
   async unforward(port: number): Promise<void> {
-    if (this.inner) return
     const sock = forwardSocket(this.o.plan, port)
+    if (this.inner) { tunnelCommand(this.o.plan, 'cancel', ['-R', `${sock}:127.0.0.1:${port}`]); return }
     if (this.activeR.delete(port)) await this.tunnel('cancel', ['-R', `${sock}:127.0.0.1:${port}`])
     await this.relays.get(`f${port}`)?.close(); this.relays.delete(`f${port}`)
     fs.rmSync(sock, { force: true })
@@ -261,18 +296,18 @@ export class DialTransport implements Transport {
 
   /** B reaches this computer's 127.0.0.1:P: a relay here from the shared socket, and the master's `-L` added with the tunnel operation. */
   async reverse(port: number): Promise<void> {
-    if (this.inner) return
     const p = this.o.plan
     const sock = reverseSocket(p, port)
+    if (this.inner) { tunnelCommand(p, 'forward', ['-L', `127.0.0.1:${port}:${sock}`]); return }
     if (!this.relays.has(`r${port}`)) this.relays.set(`r${port}`, await startEndpointRelay({ path: sock }, { host: '127.0.0.1', port }))
     if (!this.activeL.has(port)) { await this.tunnel('forward', ['-L', `127.0.0.1:${port}:${sock}`]); this.activeL.add(port) }
   }
 
   /** The real tunnel red control: B's way to the port is cut (the master's `-L` cancelled, the relay closed). */
   async unreverse(port: number): Promise<void> {
-    if (this.inner) return
     const p = this.o.plan
     const sock = reverseSocket(p, port)
+    if (this.inner) { tunnelCommand(p, 'cancel', ['-L', `127.0.0.1:${port}:${sock}`]); return }
     if (this.activeL.has(port)) { await this.tunnel('cancel', ['-L', `127.0.0.1:${port}:${sock}`]); this.activeL.delete(port) }
     await this.relays.get(`r${port}`)?.close(); this.relays.delete(`r${port}`)
     fs.rmSync(sock, { force: true })

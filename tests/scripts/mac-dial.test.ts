@@ -11,7 +11,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { AgentIO } from '../../scripts/leader-switch/machine-io.js'
-import { agentEnvFor, agentSocket, DialTransport, dialDriver, forwardSocket, judgePlan, masterArgs, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
+import { FakeTransport } from '../../scripts/leader-switch/transport.js'
+import { agentEnvFor, agentSocket, DialTransport, dialDriver, forwardSocket, judgePlan, judgePlanPorts, masterArgs, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const cleanups: Array<() => Promise<void> | void> = []
@@ -185,10 +186,45 @@ describe('the dial-in transport with a real agent over a real unix socket', () =
     expect(err).toMatch(/is not the plan's control port/)
   }, 30_000)
 
-  it('a world path shorter than 103 bytes is required: a longer shared folder fails at listen, not at the first tunnel', async () => {
+  it('a world path shorter than 103 bytes is required: a longer shared folder is refused when the transport is made (the fake too), not at the first tunnel', () => {
     const w = agentWorld()
     const long = path.join(w.sd, 'x'.repeat(90))
-    const t = new DialTransport({ plan: { ...w.pl, sd: long }, token: w.token, inner: { sh: async () => ({ code: 0, out: '', err: '' }), close: async () => {} } as never })
-    await expect(t.listen()).rejects.toThrow(/longer than 103/)
+    expect(() => new DialTransport({ plan: { ...w.pl, sd: long }, token: w.token, inner: { sh: async () => ({ code: 0, out: '', err: '' }), close: async () => {} } as never })).toThrow(/at most 103/)
+  })
+})
+
+describe('the fake Mac refuses what the real agent refuses (the first real run died at a port the fake let through, 2026-12-05)', () => {
+  const fakeOf = (over: Partial<DialPlan> = {}) => new DialTransport({ plan: plan({ root: '/tmp/fake-root-here', sd: tmp('fk'), ...over }), token: 't', inner: new FakeTransport() })
+  it.each([
+    ['A\'s fixed port 4822, below the range (the real run\'s refusal)', 4822],
+    ['the production\'s port', 3456],
+    ['the control port', 24680],
+    ['a port above the range', 61000],
+  ])('reverse and forward of %s are refused with the real agent\'s words', async (_n, port) => {
+    const t = fakeOf()
+    await expect(t.reverse(port)).rejects.toThrow(/tunnel refused: -L 127\.0\.0\.1:\d+:.*outside the plan's range 32768 to 60999 or is the production's/)
+    await expect(t.forward(port)).rejects.toThrow(/tunnel refused: -R .*outside the plan's range/)
+  })
+  it('a port in the range goes through, and so do the closes of it', async () => {
+    const t = fakeOf()
+    await t.reverse(40001); await t.forward(40002); await t.unreverse(40001); await t.unforward(40002)
+  })
+  it('the same refusal as the agent\'s own: the fake and validateTunnelSpec say one thing', async () => {
+    const t = fakeOf()
+    const p = t.o.plan
+    const real = validateTunnelSpec(p, 'forward', ['-L', `127.0.0.1:4822:${reverseSocket(p, 4822)}`])
+    await expect(t.reverse(4822)).rejects.toThrow(real!)
+  })
+  it('a port the Mac is made to listen on without a tunnel (B\'s server) follows the same rule, real and fake alike', () => {
+    for (const t of [fakeOf(), new DialTransport({ plan: plan(), token: 't' })]) {
+      expect(() => t.macListens(4823, 'B\'s server')).toThrow(/B's server: port 4823 is outside the plan's range/)
+      expect(() => t.macListens(3456, 'B\'s server')).toThrow(/production's/)
+      expect(() => t.macListens(45000, 'B\'s server')).not.toThrow()
+    }
+  })
+  it('the fake checks the plan\'s ports like a real one (its folders are the only difference)', () => {
+    expect(() => fakeOf({ control: 40000 })).toThrow(/inside the tunnel range/)
+    expect(() => fakeOf({ range: [3000, 4000] })).toThrow(/range/)
+    expect(judgePlanPorts(plan())).toBeNull()
   })
 })

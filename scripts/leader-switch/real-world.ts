@@ -420,7 +420,8 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
     // The fake dial world starts its agent through the inner transport, with the dial arguments; on a Mac the operator starts it.
     let dialArgs = ''
     if (dialT?.inner) {
-      await must(dialT.inner.sh(`mkdir -p ${shq(`${R}/run`)} && printf %s ${shq(dialT.o.token)} > ${shq(`${R}/run/token`)}`), 'the fake agent\'s token')
+      // The plan too, where the real Mac's stage puts it: the agent then holds the same two rules there (it dials only the control port, its `tunnel` operation checks the plan).
+      await must(dialT.inner.sh(`mkdir -p ${shq(`${R}/run`)} && printf %s ${shq(dialT.o.token)} > ${shq(`${R}/run/token`)} && printf %s ${shq(JSON.stringify(dialT.o.plan))} > ${shq(`${R}/run/plan.json`)}`), 'the fake agent\'s token and plan')
       dialArgs = ` --dial 127.0.0.1:${dialT.o.plan.control} --token-file ${shq(`${R}/run/token`)}`
     }
     if (dialT) await dialT.listen()
