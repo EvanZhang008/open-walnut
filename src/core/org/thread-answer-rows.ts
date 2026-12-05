@@ -61,8 +61,8 @@ export function isReplyRow(row: AnswerRow): boolean {
  * Whether the non-node row at `k` starts a new turn: the turn before it ended on the node's words
  * (an assistant row that is no tool call). A message that arrives after a tool call came in while
  * the turn was still working (Walnut delivers it into the running turn), so the turn goes on. The
- * one turn rule of these rows, as the history's own turn splitter reads it (lib/turn-end-marker.ts
- * noActionRows: "A delivery that came in while the session was still working (the rows before it
+ * one turn rule of these rows, as the history's own turn splitter reads it (lib/turn-end-marker.ts,
+ * the fold of rows that took no action: "A delivery that came in while the session was still working (the rows before it
  * end in a tool call, not an answer) belongs to that turn"). A Stop hook's sent-back note is no row
  * here at all: the projection hands a CLI-injected line to the row before it (transcript-injected.ts),
  * and the history parse counts it in the turn (history-parse.ts turnReplyOf). Pure.

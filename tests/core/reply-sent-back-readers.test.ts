@@ -20,6 +20,7 @@ const READERS: Record<string, string> = {
   'src/web/server.ts': 'live chat (web, Mac app): deltas go into the stream buffer, which drops a sent-back reply (dropSentBackReply); a late delta of it is neither kept nor sent to a browser',
   'web/src/hooks/useSessionStream.ts': 'live chat: its blocks are drawn through computeRenderFilter with sentBackMsgIds (SessionChatHistory)',
   'web/src/cache/session-cache.ts': 'live chat of a column not open yet: the same blocks and filter; it feeds the sent-back store (noteSentBack)',
+  'web/src/components/org/card-stream.ts': 'a thread card\'s live words: reads the stream cache without the blocks the chat leaves out (card-stream-model.ts unshownBlocks: sentBackBlockIndices and heldReplies), and reads again on session:reply-sent-back',
   'src/web/routes/quick-main-follow.ts': 'quick box: holds the reply (LiveReplyHold) and drops it on session:reply-sent-back; the words before it in the turn stay',
   // No chat.
   'src/core/event-bus.ts': 'no reader: the event name',

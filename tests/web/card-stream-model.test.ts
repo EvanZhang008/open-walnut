@@ -8,7 +8,8 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { answerSig, answeredByLive, cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep } from '../../web/src/components/org/card-stream-model'
+import { answerSig, answeredByLive, cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, unshownBlocks, watchStep } from '../../web/src/components/org/card-stream-model'
+import type { StreamingBlock } from '../../web/src/stream/stream-reducer'
 import { CHECK_WAIT_MS, STOP_WRITE_WAIT_MS } from '../../src/core/org/reply-card-wait'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
 
@@ -190,5 +191,30 @@ describe('the switch', () => {
     expect(cardStreamIn({ ...on, threads_card_stream: true })).toBe(true)
     expect(cardStreamIn({ ...on })).toBe(false)
     expect(cardStreamIn({ threads_card_stream: true })).toBe(false)
+  })
+})
+
+describe('a card never shows words the chat leaves out (a reply sent back, one held for its language)', () => {
+  const block = (content: string, msgId: string): StreamingBlock => ({ type: 'text', content, msgId })
+  const first = block([cardOpenLine(A), 'The bed is forty centimetres deep.'].join('\n'), 'm1')
+  const rewrite = block([cardOpenLine(A), '\u82b1\u575b\u6df1\u56db\u5341\u5398\u7c73\u3002'].join('\n'), 'm2')
+  const words = (blocks: StreamingBlock[], sentBack: ReadonlySet<string>, script: 'han' | null, isStreaming = true) => {
+    const s = { blocks, completedLen: 0, isStreaming }
+    return [...watchStep(NEW_WATCH, s, 'running', 0, unshownBlocks(s, sentBack, script)).cards!.values()].map((c) => c.words)
+  }
+
+  it('a reply the turn-end check sent back leaves the card, and its rewrite streams there', () => {
+    expect(words([first], new Set(), null)).toEqual(['The bed is forty centimetres deep.'])
+    expect(words([first], new Set(['m1']), null)).toEqual([])
+    // Test data: the rewrite in his language ("The bed is forty centimetres deep.").
+    expect(words([first, rewrite], new Set(['m1']), null)).toEqual(['\u82b1\u575b\u6df1\u56db\u5341\u5398\u7c73\u3002'])
+  })
+
+  it('a streaming reply not yet read in his language is held off the card as the chat holds it', () => {
+    expect(words([first], new Set(), 'han')).toEqual([])
+    // Test data: "The bed is forty centimetres deep; water it every morning, and add compost in spring."
+    const zh = '\u82b1\u575b\u6df1\u56db\u5341\u5398\u7c73\uff0c\u6bcf\u5929\u65e9\u4e0a\u6d47\u6c34\uff0c\u6625\u5929\u518d\u52a0\u4e00\u5c42\u5806\u80a5\u3002'
+    // Long enough for the check to read it as his language (reply-language-live.ts SHOW_MIN_WORDS).
+    expect(words([block([cardOpenLine(A), zh + zh].join('\n'), 'm3')], new Set(), 'han')).toEqual([zh + zh])
   })
 })

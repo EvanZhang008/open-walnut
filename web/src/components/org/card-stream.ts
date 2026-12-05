@@ -9,7 +9,8 @@
  *         |  a delta schedules one read (STREAM_READ_MS); a second's tick reads too, so a stream
  *         |  seeded from the server's snapshot (a reload) shows without a new delta
  *         v
- *   getStreamState(sid): the live turn's main-lane text blocks, oldest first
+ *   getStreamState(sid): the live turn's main-lane text blocks, oldest first, without the ones
+ *         |  the chat leaves out (a reply sent back, one held for its language: unshownBlocks)
  *         v
  *   cardStreamParts (src/lib/card-stream.ts, the server's own pair rule)
  *         v
@@ -32,9 +33,11 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import { getStreamState, trackSession } from '@/cache/session-cache';
 import { wsClient } from '@/api/ws';
 import { sessionStatusStore } from '@/stores/session-status-store';
+import { sentBackMsgIdsOf } from '@/stream/sent-back';
+import { replyHoldScript } from '@/api/reply-language';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
 import type { OrgThread } from '@/api/org-threads';
-import { answerSig, cardsReadOf, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
+import { answerSig, cardsReadOf, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, unshownBlocks, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
 export type { LiveCard, LiveCards } from './card-stream-model';
 
@@ -154,7 +157,10 @@ export function useCardStream(sid: string | undefined): CardStream {
     let drop: ReturnType<typeof setTimeout> | null = null;
     const read = () => {
       timer = null;
-      const r = watchStep(w, getStreamState(sid), sessionStatusStore.getStatus(sid)?.process_status, Date.now());
+      const st = getStreamState(sid);
+      // Words the chat leaves out (a reply sent back, one held for its language) are on no card either.
+      const unshown = st ? unshownBlocks(st, sentBackMsgIdsOf(sid), replyHoldScript()) : undefined;
+      const r = watchStep(w, st, sessionStatusStore.getStatus(sid)?.process_status, Date.now(), unshown);
       w = r.w;
       if (r.newTurn) { store.turn++; if (drop) { clearTimeout(drop); drop = null; } }
       if (r.cards) store.put(r.cards);
@@ -171,7 +177,8 @@ export function useCardStream(sid: string | undefined): CardStream {
       const d = data as { sessionId?: string; retryAt?: string };
       if (d?.sessionId === sid && !d.retryAt) { w = { ...w, endedAt: Date.now() }; store.put(NONE); }
     };
-    const listeners: Array<[string, (data: unknown) => void]> = [['session:text-delta', soon], ['session:result', ended], ['session:error', failed]];
+    // A reply sent back (the turn-end language check) leaves the card as it leaves the chat.
+    const listeners: Array<[string, (data: unknown) => void]> = [['session:text-delta', soon], ['session:reply-sent-back', soon], ['session:result', ended], ['session:error', failed]];
     for (const [name, cb] of listeners) wsClient.onEvent(name, cb);
     const offStatus = sessionStatusStore.subscribe(() => { if (!timer) timer = setTimeout(read, 0); });
     read();
