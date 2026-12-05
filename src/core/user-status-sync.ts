@@ -31,7 +31,7 @@ import { createLateGather } from './session-channel/late-gather.js';
 import { deriveUserStatus, fallbackUserState, reportIsCurrent, rollUpAsks, TURN_TO_READ, type UserStatus, type UserStatusInput } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { isSignInAsk, readSignInState, signInStateStamp, signInWaitWords, type SignInState } from './sign-in-ask.js';
-import { relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
+import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, LayeredTasks, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
@@ -1076,12 +1076,8 @@ function answeredAtOf(t: Task | undefined, ask: string, nowMs = Date.now()): str
   return (t && answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report))?.at) ?? null;
 }
 
-/** Its open subtasks by parent id, for statusOf. */
-export function childrenByParent(everything: readonly Task[]): Map<string, Task[]> {
-  const childrenOf = new Map<string, Task[]>();
-  for (const t of everything) if (t.parent_task_id) (childrenOf.get(t.parent_task_id) ?? childrenOf.set(t.parent_task_id, []).get(t.parent_task_id)!).push(t);
-  return childrenOf;
-}
+/** Its subtasks by parent id, for statusOf (same-ask-tree.ts groupByParent). */
+export const childrenByParent = groupByParent;
 
 /** One list per facts' task map, so the tree of every org node in a pass is read off one index
  *  (same-ask-tree.ts treeIndexOf) instead of a fresh copy of the board per node. */

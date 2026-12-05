@@ -28,10 +28,10 @@
 
 import { createEnvelopeKit } from '../peers/envelope-kit.js';
 import { isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
-import { WALNUT_PROMPT_MARK, type InstructionTask } from './session-context.js';
+import { INSTRUCTION_TASK_FIELDS, WALNUT_PROMPT_MARK, type InstructionTask } from './session-context.js';
 import { currentUserProfile } from './user-profile-context.js';
 import { promptInputsKey, refreshPromptInputs } from './prompt-inputs.js';
-import { currentInstructionsOf } from './current-instructions.js';
+import { currentInstructionsOf, sameStamp, stampOf, type Stamp } from './current-instructions.js';
 import { hash, parseInstructions, renderDue, sameRule, viewsAfter, type Due } from './instruction-diff.js';
 import {
   NOTICE_OPENING, bumpNoticeTold, clearNoticeDelivering, noticeDelivering, noticeInFlight, noticeSpan,
@@ -45,7 +45,7 @@ import { statementBoundary } from './hook-statement.js';
 import { parseHinted } from '../hints/hint-format.js';
 import { isEnvelopeOnly, parseSessionEnvelopes } from '../../lib/history-session-envelope.js';
 import type { SessionInstructionsNoted, SessionRecord } from '../types.js';
-import { NOTICE_GAP_MS, gapClock, heldAndDue, heldNoted, sameBase, type Found, type NoticeRecord, type Noted } from './instruction-held.js';
+import { NOTICE_GAP_MS, NOTICE_RECORD_FIELDS, gapClock, heldAndDue, heldNoted, sameBase, type Found, type NoticeRecord, type Noted } from './instruction-held.js';
 export { NOTICE_GAP_MS, _dueComputedForTesting } from './instruction-held.js';
 
 const kit = createEnvelopeKit();
@@ -190,20 +190,32 @@ type Told = { noted: Noted; changed: string[]; replaced?: string[] };
 const replacedOf = (found: Found) => textsAfter(found.texts, found.due).dropped;
 const changedIds = (due: Due) => [...due.blocks.map((c) => c.block.id), ...due.gone.map((g) => g.id)];
 
-/** What counts as told once `due` reached the session: added to what this prompt and boundary were told. */
-/** `at`: when it was told (the moment it was attached, for a host slice's notice: a delivery replayed hours later still records the time it was built). */
-function notedOf(record: NoticeRecord, found: Found, extra?: Partial<Noted>, at = new Date().toISOString()): Noted {
-  const base = !extra?.byHookAt ? heldNoted(record)?.lines ?? [] : [];
+/**
+ * What counts as told once `due` reached the session: added to what this prompt and boundary were told.
+ * Worked out in two steps: everything that reads the record and the instructions (NotedParts), and the
+ * record itself at a time (`at`: when it was told).
+ */
+interface NotedParts { lines: string[]; texts: string[]; promptHash: string; compactUuid?: string; views: Found['views']; due: Due }
+
+function notedPartsOf(record: NoticeRecord, found: Found, byHook: boolean): NotedParts {
+  const base = !byHook ? heldNoted(record)?.lines ?? [] : [];
   const { texts, dropped } = textsAfter(found.texts, found.due);
   // A wording a newer one replaced is no longer what the session holds: told no more, so it is told
   // again should it come back (a deploy rolled back), and it never reads as a line the record cannot name.
   const gone = new Set(dropped.map(hash));
-  const told = [...new Set([...base, ...found.due.plain.map((c) => hash(c.line))])].filter((h) => !gone.has(h));
-  const blocks = viewsAfter(found.views, found.due, at);
-  return { version: hash(JSON.stringify([told, blocks])), promptHash: hash(record.appliedAppendSystemPrompt ?? ''),
-    ...(record.lastCompactUuid ? { compactUuid: record.lastCompactUuid } : {}), lines: told, blocks,
-    ...(texts.length ? { texts } : {}), toldAt: at, ...extra };
+  const lines = [...new Set([...base, ...found.due.plain.map((c) => hash(c.line))])].filter((h) => !gone.has(h));
+  return { lines, texts, promptHash: hash(record.appliedAppendSystemPrompt ?? ''), ...(record.lastCompactUuid ? { compactUuid: record.lastCompactUuid } : {}), views: found.views, due: found.due };
 }
+
+function notedFrom(parts: NotedParts, at: string, extra?: Partial<Noted>): Noted {
+  const blocks = viewsAfter(parts.views, parts.due, at);
+  return { version: hash(JSON.stringify([parts.lines, blocks])), promptHash: parts.promptHash,
+    ...(parts.compactUuid ? { compactUuid: parts.compactUuid } : {}), lines: parts.lines, blocks,
+    ...(parts.texts.length ? { texts: parts.texts } : {}), toldAt: at, ...extra };
+}
+
+const notedOf = (record: NoticeRecord, found: Found, extra?: Partial<Noted>, at = new Date().toISOString()): Noted =>
+  notedFrom(notedPartsOf(record, found, !!extra?.byHookAt), at, extra);
 
 /** The notice a session should get, or null. `ignoreTold`: the caller restates it whatever was said before. */
 export function instructionNoticeFor(record: NoticeRecord, task: InstructionTask, opts?: { ignoreTold?: boolean }): string | null {
@@ -283,27 +295,37 @@ export interface PendingInstructionNotice {
  * same text. A server restart loses it; a delivery then reads the instructions
  * again and records only a notice that still matches them.
  */
-const attached = new Map<string, { told: Told | (() => Told); at: number }>();
+/** A notice's told record as attached: whole, or (the host slice's) worked out when a delivery asks, from the little it needs, never the session row. */
+type Attached = { told: Told } | { told: (at: string) => Told; promptHash: string };
+const attached = new Map<string, Attached & { at: number }>();
 const attachedKey = (sessionId: string, key: string) => `${sessionId}:${key}`;
 const ATTACHED_MAX = 2_000;
 const ATTACHED_MS = 24 * 60 * 60_000;
 
-/** `told`: as it was attached, or a function that works it out when a delivery asks (the host slice's, once per build for every session due). */
-function remember(key: string, sessionId: string, told: Told | (() => Told)): void {
+/**
+ * Remember what `key` told, as of now. Remembered again under the same key (the host slice does at every
+ * build) it is as of that build: a delivery's record carries the time of the build that last attached
+ * the notice, as it did before the host slice's record was worked out lazily (not the first build: a
+ * notice held for hours would start the gap before the next one hours early).
+ */
+function remember(key: string, sessionId: string, what: Attached): void {
   for (const [k, v] of attached) {
     if (attached.size < ATTACHED_MAX && Date.now() - v.at < ATTACHED_MS) break;
     attached.delete(k);
   }
-  attached.set(attachedKey(sessionId, key), { told, at: Date.now() });
+  attached.set(attachedKey(sessionId, key), { ...what, at: Date.now() });
 }
+
+/** The told record of an attached notice, and the prompt it was looked up against (without working the record out). */
+const toldOf = (a: Attached & { at: number }): Told => (typeof a.told === 'function' ? a.told(new Date(a.at).toISOString()) : a.told);
+const promptHashOf = (a: Attached): string => ('promptHash' in a ? a.promptHash : a.told.noted.promptHash);
 
 function takeAttached(sessionId: string, key: string): Told | undefined {
   const k = attachedKey(sessionId, key);
   const kept = attached.get(k);
   attached.delete(k);
-  return kept && toldOf(kept.told);
+  return kept && toldOf(kept);
 }
-const toldOf = (told: Told | (() => Told)): Told => (typeof told === 'function' ? told() : told);
 
 /**
  * What a delivered notice told, as the record should hold it now. The notice
@@ -391,7 +413,7 @@ export async function instructionNoticeForSession(sessionId: string): Promise<Pe
         // It waits for a message from a person, a task or a trigger; Walnut's own notes never carry it alone.
         if (line.every(isWalnutNotesOnly)) return input;
         const out = withInstructionNotice(input, text, after);
-        if (out !== input) remember(hash(text), sessionId, told);
+        if (out !== input) remember(hash(text), sessionId, { told });
         return out;
       },
     };
@@ -411,8 +433,8 @@ export async function instructionNoticeForSession(sessionId: string): Promise<Pe
 export async function noticeStillDue(sessionId: string, notice: string, prompt: string | undefined): Promise<boolean> {
   if (prompt === undefined) return true;
   try {
-    const kept = attached.get(attachedKey(sessionId, hash(notice)))?.told;
-    if (kept) return toldOf(kept).noted.promptHash === hash(prompt);
+    const kept = attached.get(attachedKey(sessionId, hash(notice)));
+    if (kept) return promptHashOf(kept) === hash(prompt);
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const record = await getSessionByClaudeId(sessionId);
     if (!record?.taskId) return true;
@@ -499,10 +521,13 @@ export function instructionNoticeForHost(
   if (!hostNoticeActive(record, now)) return null;
   const kept = opts?.rowsAreReadOnly === true;
   const key = kept ? `${promptInputsKey()}|${goneKnownKey()}` : '';
+  // Trusted only so far as the rows still read as they did (a row edited in place is worked out again).
+  const taskStamp = kept ? stampOf(task, INSTRUCTION_TASK_FIELDS) : [];
+  const recordStamp = kept ? stampOf(record, NOTICE_RECORD_FIELDS) : [];
   let entry = kept ? hostPlans.get(record) : undefined;
-  if (!entry || entry.task !== task || entry.key !== key) {
+  if (!entry || entry.task !== task || entry.key !== key || !sameStamp(entry.taskStamp, taskStamp) || !sameStamp(entry.recordStamp, recordStamp)) {
     hostPlansComputed += 1;
-    entry = { task, key, plan: planFor(record, task, false, kept) };
+    entry = { task, key, taskStamp, recordStamp, plan: planFor(record, task, false, kept) };
     if (kept) hostPlans.set(record, entry);
   }
   // The gap is the one part that moves with the clock: asked at every build.
@@ -511,24 +536,30 @@ export function instructionNoticeForHost(
   if (!entry.notice) {
     const policy = render(found.due);
     const due = hash(JSON.stringify([hash(record.appliedAppendSystemPrompt ?? ''), record.lastCompactUuid ?? '', policy]));
-    entry.notice = { policy, due, told: (at) => ({ noted: notedOf(record, found, undefined, at), changed: changedIds(found.due), replaced: replacedOf(found) }) };
+    // Only what the told record needs, never the session row (its spawn prompt) or the whole diff.
+    const parts = notedPartsOf(record, found, false);
+    const changed = changedIds(found.due);
+    const replaced = replacedOf(found);
+    entry.notice = { policy, due, told: (at) => ({ noted: notedFrom(parts, at), changed, replaced }), promptHash: parts.promptHash };
   }
-  // What a delivery records is worked out when it asks, from this very notice and the time of this build (as attached).
-  const { told } = entry.notice;
-  const at = new Date().toISOString();
-  remember(entry.notice.due, record.claudeSessionId, () => told(at));
-  return { policy: entry.notice.policy, due: entry.notice.due };
+  const { policy, due, told, promptHash } = entry.notice;
+  remember(due, record.claudeSessionId, { told, promptHash });
+  return { policy, due };
 }
 
+/** Plans worked out by the host slice (memo misses), for tests: a build of an unchanged slice works out none. */
+let hostPlansComputed = 0;
+export function _hostPlansComputedForTesting(): number { return hostPlansComputed; }
 /**
  * What a host slice build found due per session row (instructionNoticeForHost): the plan and its
  * rendered notice, good while the row, its task row, the prompt inputs and what is known here stand.
  * Only the clock (the gap, and whether the session is active) is asked again at every build.
  */
-/** Plans worked out by the host slice (memo misses), for tests: a build of an unchanged slice works out none. */
-let hostPlansComputed = 0;
-export function _hostPlansComputedForTesting(): number { return hostPlansComputed; }
-const hostPlans = new WeakMap<object, { task: InstructionTask; key: string; plan: Plan | null; notice?: { policy: string; due: string; told: (at: string) => Told } }>();
+const hostPlans = new WeakMap<object, HostEntry>();
+interface HostEntry {
+  task: InstructionTask; key: string; taskStamp: Stamp; recordStamp: Stamp; plan: Plan | null;
+  notice?: { policy: string; due: string; told: (at: string) => Told; promptHash: string };
+}
 
 /** A host journaled a delivery led by the notice under `due`: told, as that notice said. Never throws. */
 export async function noteInstructionNoticeToldByHost(sessionId: string, due: string): Promise<void> {

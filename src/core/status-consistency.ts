@@ -120,13 +120,14 @@ async function hasOutsideWait(t: Task): Promise<boolean> {
 /** The live check: every open task, with the server's own facts. Read-only. */
 export async function checkStatuses(nowMs = Date.now(), opts: { settleMs?: number } = {}): Promise<StatusMismatch[]> {
   const { listTasks } = await import('./task-manager.js');
-  const { readStatusFacts, readFoldEvidence, statusOf, childrenByParent, completeStatusFacts } = await import('./user-status-sync.js');
+  const { readStatusFacts, readFoldEvidence, statusOf, completeStatusFacts } = await import('./user-status-sync.js');
+  const { groupByParent } = await import('./same-ask-tree.js');
   const all = await listTasks();
   const facts = await readStatusFacts(all.filter(open), all.map((t) => t.id), undefined, all);
   completeStatusFacts(facts, all);
   await readFoldEvidence(facts, all.filter(open));
   // The status the sync stores (its subtasks' asks carried up, a same ask folded: same-ask.ts).
-  const childrenOf = childrenByParent(all);
+  const childrenOf = groupByParent(all);
   return findStatusMismatches(all, { derive: (t) => statusOf(t, facts, childrenOf, nowMs).status, outside: hasOutsideWait }, nowMs, opts.settleMs);
 }
 

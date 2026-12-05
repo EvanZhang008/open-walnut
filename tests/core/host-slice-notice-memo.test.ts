@@ -21,7 +21,7 @@ import { updateConfig } from '../../src/core/config-manager.js';
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { buildHostSlice } from '../../src/core/host-slice.js';
 import { _currentInstructionsBuiltForTesting } from '../../src/core/sessions/current-instructions.js';
-import { NOTICE_GAP_MS, _hostPlansComputedForTesting, noteInstructionNoticeToldByHost } from '../../src/core/sessions/instruction-notice.js';
+import { NOTICE_GAP_MS, _hostPlansComputedForTesting, instructionNoticeForHost, noteInstructionNoticeToldByHost } from '../../src/core/sessions/instruction-notice.js';
 import { notePlaceCompaction } from '../../src/core/sessions/place-notice.js';
 import { buildSessionContext } from '../../src/core/sessions/session-context.js';
 import { refreshUserProfile } from '../../src/core/sessions/user-profile-context.js';
@@ -169,5 +169,29 @@ describe('a changed input gives the new notice at the next build', () => {
     await updateSessionRecord(s!.sid, { appliedAppendSystemPrompt: await current(s!.taskId) });
     expect(await rowOf(s!.sid)).not.toHaveProperty('taskRoutingPolicy');
     expect(built()).toBe(warm);
+  });
+});
+
+describe('rows trusted as read only are checked', () => {
+  const live = (prompt: string) => ({
+    claudeSessionId: 's-edit', appliedAppendSystemPrompt: prompt, process_status: 'running' as const, lastActiveAt: new Date().toISOString(),
+    engine: undefined, lastCompactUuid: undefined, lastCompactAt: undefined, taskRoutingNoted: undefined,
+  });
+  it('a task edited in place gets the new notice, never the remembered one', async () => {
+    const { task } = await addTask({ title: 'Edited in place', project: 'Mobile' });
+    const row = { ...task };
+    const record = live(await current(task.id));
+    const ask = () => instructionNoticeForHost(record, row, Date.now(), { rowsAreReadOnly: true });
+    expect(ask()).toBeNull();
+    row.threads_on = true;
+    expect(ask()?.policy, 'the task keeps Threads now').toBeTruthy();
+  });
+  it('a session row edited in place gets the new notice, never the remembered one', async () => {
+    const { task } = await addTask({ title: 'Row edited in place', project: 'Mobile' });
+    const record = live(await withoutRelay(task.id));
+    const ask = () => instructionNoticeForHost(record, task, Date.now(), { rowsAreReadOnly: true });
+    expect(ask()?.policy).toContain(RELAY);
+    record.appliedAppendSystemPrompt = await current(task.id);
+    expect(ask()).toBeNull();
   });
 });

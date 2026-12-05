@@ -121,15 +121,17 @@ export function tasksByIdOf(everything: readonly Task[]): ReadonlyMap<string, Ta
   return treeIndexOf(everything).byId;
 }
 
+/** The list's tasks by parent id, in list order, built fresh. Callers that read one list again use tasksByParentOf. */
+export function groupByParent(everything: readonly Task[]): Map<string, Task[]> {
+  const byParent = new Map<string, Task[]>();
+  for (const t of everything) if (t.parent_task_id) (byParent.get(t.parent_task_id) ?? byParent.set(t.parent_task_id, []).get(t.parent_task_id)!).push(t);
+  return byParent;
+}
+
 /** The list's tasks by parent id (list order), shared with the tree reads of the same list. Never edit it. */
 export function tasksByParentOf(everything: readonly Task[]): ReadonlyMap<string, readonly Task[]> {
   const index = treeIndexOf(everything);
-  if (!index.childrenOf) {
-    const built = new Map<string, Task[]>();
-    for (const t of everything) if (t.parent_task_id) (built.get(t.parent_task_id) ?? built.set(t.parent_task_id, []).get(t.parent_task_id)!).push(t);
-    index.childrenOf = built;
-  }
-  return index.childrenOf;
+  return index.childrenOf ??= groupByParent(everything);
 }
 
 /** Its leader chain, by id. */
