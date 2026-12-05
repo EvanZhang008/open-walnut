@@ -78,7 +78,12 @@ export function answerOfRow(row: AnswerRow): ThreadAnswer {
  */
 export function hisWordsInRow(row: Pick<AnswerRow, 'text' | 'textWithoutContext' | 'sentBy' | 'personText'>, inChat: boolean): ReturnType<typeof userWordsOf> {
   if (inChat && row.sentBy !== undefined && row.sentBy !== 'person') return null;
-  let text = row.sentBy === 'person' && row.personText !== undefined ? row.personText : row.textWithoutContext ?? row.text;
+  const text = row.sentBy === 'person' && row.personText !== undefined ? row.personText : row.textWithoutContext ?? row.text;
+  return userWordsOf(peeled(text), { inChat });
+}
+
+/** `text` with everything that reads as Walnut's peeled off, until nothing more comes off. Pure. */
+function peeled(text: string): string {
   for (let i = 0; i < 6; i++) {
     const hinted = projectUserText(text).text;
     const own = personTextOf(hinted) ?? hinted;
@@ -86,12 +91,25 @@ export function hisWordsInRow(row: Pick<AnswerRow, 'text' | 'textWithoutContext'
     if (next === text) break;
     text = next;
   }
-  return userWordsOf(text, { inChat });
+  return text;
+}
+
+/**
+ * His filed message read as his row is (hisWordsInRow): what reads as Walnut's comes off both sides
+ * alike, so words of his that hold a paste of it (an envelope, a hint, a card block) still match
+ * their own row. A letter's note is compared as the letter fence gives it. Pure.
+ */
+function filedWords(m: Pick<ThreadMessage, 'text' | 'via'>): string {
+  const text = peeled(withoutFraming(m.text));
+  return m.via === 'letter' ? text : userWordsOf(text, { inChat: true })?.text ?? '';
 }
 
 function withoutFraming(text: string): string {
   return splitComposedFraming(text)?.words || text;
 }
+
+/** Spaces folded, for a containment test. */
+const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /**
  * Is this chat row the message he filed (his words, as both sides keep them)? Their openings are
@@ -105,10 +123,15 @@ export function rowMatches(row: AnswerRow, m: Pick<ThreadMessage, 'text' | 'imag
   // The composer's framing (a Tree Mode page's line) is on the filed message and off the row's
   // `textWithoutContext`: both sides are compared without it.
   const a = norm(withoutFraming(words.text), opts.whole);
-  const b = norm(withoutFraming(m.text), opts.whole);
+  const filed = filedWords(m);
+  const b = norm(withoutFraming(filed), opts.whole);
   // Exactly his words: "this" is not the start of "this has subagent ...".
   if (!a && !b) return !!m.images?.length && words.images[0] === m.images[0];
-  return a === b || (!!opts.whole && a.length >= COMPARE_CHARS && b.startsWith(a));
+  if (a !== b) return !!opts.whole && a.length >= COMPARE_CHARS && b.startsWith(a);
+  // His message held a paste of Walnut's text: his row holds that paste too, so a message that
+  // differs from another only in what it pasted never takes the other's row.
+  const own = withoutFraming(m.text);
+  return squash(own) === squash(filed) || squash(row.text).includes(squash(projectUserText(own).text));
 }
 
 /**

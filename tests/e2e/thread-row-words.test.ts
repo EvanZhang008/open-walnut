@@ -12,7 +12,7 @@
  *   1. a Walnut notice after his words in the row: the question reads answered;
  *   2. a hint and a note in front of his words: the same;
  *   3. his very words inside another session's mail (the row is the agent's): not his message, so
- *      nothing marks his question answered.
+ *      the turn's answered check (waited for until it finishes) marks nothing answered.
  *
  * What's real: server, routes, task and threads stores, the send path, the turn end, the status
  * question and its answer, the transcript projection (sentBy, personText), the answered check.
@@ -25,6 +25,12 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-row-words'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+/** Each answered check the turn end starts, as it runs (the real one, watched). */
+const checks = vi.hoisted(() => [] as Array<Promise<number>>)
+vi.mock('../../src/core/org/thread-answered-check.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/org/thread-answered-check.js')>()
+  return { ...real, checkTurnAnswers: (...args: Parameters<typeof real.checkTurnAnswers>) => { const run = real.checkTurnAnswers(...args); checks.push(run); return run } }
+})
 
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
@@ -39,7 +45,9 @@ const STATUS = 'FOR_USER_STATE: working\nFOR_USER_NOW: Keeping the mill running.
 
 /** The model's stand-ins: a reply holding `words` answers the one question listed. */
 let answerWords = ''
-const judge = async (input: string): Promise<string> => (answerWords && input.includes(answerWords) ? 'ANSWERED: 1' : 'NONE')
+/** The replies the list call was shown. */
+const judged: string[] = []
+const judge = async (input: string): Promise<string> => { judged.push(input); return answerWords && input.includes(answerWords) ? 'ANSWERED: 1' : 'NONE' }
 const confirm = async (input: string): Promise<string> => (answerWords && input.includes(answerWords) ? `"${answerWords}" => YES` : '"-" => NO')
 
 const notice = (outcome: string, body: string) => buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome }, body })
@@ -94,9 +102,13 @@ describe('his question in a chat row with Walnut\'s additions around it', () => 
 
   it('his very words inside another session\'s mail: not his message, so nothing marks his question answered', async () => {
     const Q = 'Which flour sacks go to the bakery this week?'
+    const started = checks.length
     const id = await askAndAnswer(Q, 'The rye sacks go to the bakery this week; the wheat ones wait.', () => buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Bakery task' }, body: Q }))
-    // The check ran for the turn (its status answer is stored) and found no row of his for the question.
-    await vi.waitFor(async () => { expect((await thread(id)).messages[0]!.answer?.judged).toBeUndefined() }, { timeout: 5_000, interval: 100 })
+    // The turn end started the answered check for this turn: wait for it to finish, then read what it did.
+    await vi.waitFor(() => { expect(checks.length).toBeGreaterThan(started) }, { timeout: 15_000, interval: 50 })
+    expect(await checks[checks.length - 1]).toBe(0)
+    // It found no row of his for the question, so the reply was never put to the model beside it.
+    expect(judged.some((input) => input.includes(answerWords))).toBe(false)
     expect((await thread(id)).state).not.toBe('answered')
   }, 60_000)
 })

@@ -295,8 +295,11 @@ person fact first (a row whose `sentBy` is not `person` is never his message; a 
 read by its `personText`), then every addition off (hints, notes and envelopes on either side,
 context blocks, framing, attachment headers, reference cards). Until 2026-12-05 a notice after his
 words, the order above, made the row match nothing: the answers job filed no reply under his
-message and the answered check dropped his question. Guard: `tests/core/org/thread-row-words.test.ts`
-(every kind of addition, read from the source).
+message and the answered check dropped his question. His filed message is read through the same
+peel, so words of his that hold a paste of Walnut's text still match their own row; a message that
+held one matches only a row that holds the same paste. Guard: `tests/core/org/thread-row-words.test.ts`
+(every kind of addition, read from the source; every file of the threads code that gets transcript
+rows, and every function there that reads a text, listed with why it compares no row with his message).
 
 ## The repo rules for hints
 

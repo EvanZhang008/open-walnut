@@ -12,7 +12,9 @@
  *  2. the person fact wins: a row the record says is not a person's (another session's mail,
  *     Walnut's own line, the CLI's) is never his message, whatever words it holds; a person's row
  *     is read by its `personText`, so words inside an envelope beside his are not his;
- *  3. every match of a thread message against a chat row goes through the one function (callers
+ *  3. his own words that hold a paste of any of those additions match their own row (both sides
+ *     are read alike), and never the row of a message that differs only in what it pasted;
+ *  4. every match of a thread message against a chat row goes through the one function (callers
  *     enumerated from the source).
  */
 import fs from 'node:fs'
@@ -24,7 +26,7 @@ import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.j
 import { RIDER_NOTICE_OUTCOMES } from '../../../src/lib/history-walnut-riders.js'
 import { attachmentHeaderBlock, videoClipBlocks } from '../../../src/lib/attachment-headers.js'
 import { BACK_TO_MAIN_LINE, backToQuestionLine, backToThreadLine, fileAboutLine } from '../../../src/lib/composed-framing.js'
-import { REFERENCE_CARDS_CLOSE, REFERENCE_CARDS_OPEN } from '../../../src/core/sessions/user-text-projection.js'
+import { projectUserText, REFERENCE_CARDS_CLOSE, REFERENCE_CARDS_OPEN } from '../../../src/core/sessions/user-text-projection.js'
 import { personTextOf, transcriptSentBy } from '../../../src/core/sessions/transcript-sent-by.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -152,6 +154,39 @@ describe('every addition Walnut puts around his words is taken off by the one re
   })
 })
 
+describe('his own words that hold a paste of Walnut text match their own row, never another\'s', () => {
+  /** The row the transcript serves for `raw`: projected as history-parse projects every user row. */
+  const row = (raw: string): AnswerRow => served(projectUserText(raw).text)
+  const rowBare = (raw: string): AnswerRow => bare(projectUserText(raw).text)
+  const notice = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'status' }, body: 'The status note.' })
+  const OTHER = 'The gate latch sticks too.'
+
+  for (const a of additions()) {
+    const paste = (a.before ?? a.after ?? '').trim()
+    it(a.name, () => {
+      for (const his of [`${WORDS}\n\n${paste}`, `Look at what came in:\n\n${paste}\n\n${WORDS}`]) {
+        const m = { text: his, via: 'chat' as const }
+        // His row: his words as he sent them, a Walnut note after them.
+        const sent = `${his}\n\n${notice}`
+        expect(rowMatches(row(sent), m), `served: ${his}`).toBe(true)
+        expect(rowMatches(rowBare(sent), m), `bare: ${his}`).toBe(true)
+        // Another message of his with the same paste: never this one's row.
+        expect(rowMatches(row(`${his.replace(WORDS, OTHER).replace('Look at what came in:', 'See the gate:')}\n\n${notice}`), m)).toBe(false)
+        // The same words with another paste, where the transcript keeps the paste: never this one's row.
+        const otherPaste = paste.replace(/Walnut|rode|note|block|garden|wheel|Mill|mill/, 'Fence')
+        if (otherPaste !== paste && projectUserText(sent).text.includes(paste)) {
+          expect(rowMatches(row(`${his.replace(paste, otherPaste)}\n\n${notice}`), m), `other paste: ${his}`).toBe(false)
+        }
+      }
+    })
+  }
+
+  it('his message that is only a paste matches nothing', () => {
+    const env = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Fence task' }, body: WORDS })
+    expect(rowMatches(row(`${env}\n\n${notice}`), { text: env, via: 'chat' })).toBe(false)
+  })
+})
+
 describe('the person fact wins', () => {
   it('another session\'s mail holding his very words is not his message', () => {
     const mail = buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Fence task' }, body: WORDS })
@@ -223,9 +258,88 @@ describe('every match of a thread message against a chat row goes through the on
   /** Who in the threads code reads a row's person fields or its text without context, and why. */
   const PERSON_READERS: Record<string, string> = {
     'src/core/org/thread-answer-rows.ts hisWordsInRow': 'the one reading of his words in a row',
+    'src/core/org/thread-answer-rows.ts peeled': 'the peel both sides of the match take',
     'src/core/org/reflection/context.ts toTurns': 'the reflection\'s turns: his words for its judge, never matched to a thread message',
   }
   it('no other code of the threads reads a row\'s person fields or its text without context', () => {
     expect(sites(/\.(?:personText|textWithoutContext)\b/g).filter((s) => s.startsWith('src/core/org/'))).toEqual(Object.keys(PERSON_READERS).sort())
+  })
+
+  // A caller that compares a row's text with his message's text itself (a norm of its own, a
+  // userWordsOf of the row, a plain ===) would bring back the bug this file guards. No grep for a
+  // helper's name finds every way to write one, so the guard goes by what such a caller needs:
+  // the rows. Every file of the threads code (src/core/org, the history index reply-thread-index.ts
+  // with it) that gets transcript rows is listed, and in each, every function that reads a text
+  // (`.text`, `.personText`, `.textWithoutContext`) is listed with how many lines read one and why
+  // none of them compares a row with his message. A new file that gets rows, a new function that
+  // reads a text, or one more line reading one in a listed function fails until it is read again.
+  const ROW_SOURCE_RE = /\b(?:AnswerRow|ReplyRow|ProjectedTranscriptMessage|rowsSince|answersIn|buildSessionTranscript|transcriptSentBy|personTextOf)\b|['"][^'"]*\/(?:session-projection|history-parse|chat-history|user-text-projection|transcript-sent-by)\.js['"]/
+  const FN_RE = /\n\s*(?:export )?(?:async )?function (\w+)[(<]|\n\s*(?:export )?const (\w+)\s*(?::[^=\n]+)?=\s*(?:async\s*)?(?:\([^)\n]*\)|\w+)\s*(?::[^=\n]+)?=>/g
+  const code = (f: string): string => read(f).replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/^\s*\/\/.*$/gm, '')
+  function rowFiles(): string[] {
+    const out: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`
+        if (e.isDirectory()) walk(rel)
+        else if (e.name.endsWith('.ts') && ROW_SOURCE_RE.test(code(rel))) out.push(rel)
+      }
+    }
+    walk('src/core/org')
+    return out.sort()
+  }
+  /** `file fn` -> how many of its lines read a text. */
+  function textReads(file: string): Record<string, number> {
+    const src = code(file)
+    const starts = [...src.matchAll(FN_RE)].map((m) => ({ line: src.slice(0, m.index! + 1).split('\n').length, name: m[1] ?? m[2]! }))
+    const out: Record<string, number> = {}
+    src.split('\n').forEach((l, i) => {
+      if (!/\.(?:text|personText|textWithoutContext)\b/.test(l)) return
+      const fn = `${file} ${[...starts].reverse().find((s) => s.line <= i + 1)?.name ?? '<top>'}`
+      out[fn] = (out[fn] ?? 0) + 1
+    })
+    return out
+  }
+
+  /** The files of the threads code that get transcript rows: the one matcher's file, and the four that read rows for something else. */
+  const ROW_FILES: Record<string, string> = {
+    'src/core/org/thread-answer-rows.ts': 'the one place a row is matched to his message (rowMatches)',
+    'src/core/org/thread-answers.ts': 'reads the rows (rowsSince) and hands them to answersFromRows',
+    'src/core/org/thread-answered-check.ts': 'reads the turn\'s rows: the node\'s reply, and readByNode through rowMatches',
+    'src/core/org/reply-thread-index.ts': 'the history index: a served row\'s thread, his rows through rowMatches',
+    'src/core/org/reflection/context.ts': 'the reflection\'s turns, for its judge: never matched to a thread message',
+  }
+  /** Every function of those files (but the matcher's) that reads a text: its lines that read one, and why none compares his row with his message. */
+  const TEXT_READS: Record<string, [number, string]> = {
+    'src/core/org/thread-answers.ts letterAnswerOf': [2, 'the reply in a letter\'s own turns, not a chat row'],
+    'src/core/org/thread-answers.ts letterAnswers': [2, 'his letter message against the letter\'s own turns (the inbox store), not a chat row'],
+    'src/core/org/thread-answered-check.ts replyProse': [1, 'the node\'s reply row read as prose'],
+    'src/core/org/thread-answered-check.ts replyKey': [1, 'a hash of the reply row, a key'],
+    'src/core/org/thread-answered-check.ts answeredJudgeInput': [3, 'thread messages written into the judge\'s input'],
+    'src/core/org/thread-answered-check.ts confirmJudgeInput': [3, 'thread messages written into the second read\'s input'],
+    'src/core/org/thread-answered-check.ts markAnsweredGroup': [1, 'an answer against an answer kept on another thread'],
+    'src/core/org/thread-answered-check.ts judge': [1, 'the model\'s text'],
+    'src/core/org/thread-answered-check.ts confirmNamed': [1, 'the model\'s text'],
+    'src/core/org/thread-answered-check.ts checkOnce': [1, 'the reply row\'s prose'],
+    'src/core/org/reply-thread-index.ts readIndex': [1, 'the head of an answer kept on a message'],
+    'src/core/org/reply-thread-index.ts resolveReplyThreads': [1, 'the node\'s reply row against the answer kept from it, never his words'],
+    'src/core/org/reflection/context.ts toTurns': [2, 'a row\'s words into a turn for the judge'],
+    'src/core/org/reflection/context.ts turnsAround': [2, 'turns clipped and counted'],
+    'src/core/org/reflection/context.ts clipped': [2, 'turns clipped'],
+    'src/core/org/reflection/context.ts lastAssistantBefore': [1, 'a turn\'s text returned'],
+    'src/core/org/reflection/context.ts renderTurns': [1, 'turns written out'],
+    'src/core/org/reflection/context.ts threadTurns': [2, 'thread messages into turns'],
+    'src/core/org/reflection/context.ts threadLater': [4, 'answers kept once each, answer against answer'],
+    'src/core/org/reflection/context.ts splitCardAnswers': [1, 'a card answer split into its ask and his words'],
+  }
+
+  it('every file of the threads code that gets transcript rows is listed', () => {
+    expect(rowFiles()).toEqual(Object.keys(ROW_FILES).sort())
+  })
+
+  it('in those files, every function that reads a text is listed, with its count: none but the matcher compares his row with his message', () => {
+    const got: Record<string, number> = {}
+    for (const f of rowFiles()) if (f !== 'src/core/org/thread-answer-rows.ts') Object.assign(got, textReads(f))
+    expect(got).toEqual(Object.fromEntries(Object.entries(TEXT_READS).map(([k, [n]]) => [k, n])))
   })
 })
