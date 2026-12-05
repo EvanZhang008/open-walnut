@@ -4,7 +4,7 @@
  * the numbers read from it.
  */
 import os from 'node:os'
-import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
 import { FADE_AT_MS, FADE_MS, GLIDE_EASE, GREY_MS, bezierOf, coverMs, cubicBezier, glideMs } from '../../../web/src/components/org/close-motion'
 
@@ -103,7 +103,10 @@ export async function watchFrames(page: Page, tracks: Record<string, string>, op
       const gr = g?.getBoundingClientRect()
       const ghosts = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="thread-leaving"]')).map((el) => {
         const fill = el.querySelector('.thread-leaving-fill')
-        const r = el.getBoundingClientRect()
+        // The grey box as he sees it: the grey layer, where it has one. A surface's copy (the chat's top,
+        // taken over a frame after its card went) holds the card's grey box and the surface's own head
+        // around it, which looks as it did; its outer box is no grey box of its own.
+        const r = (fill ?? el).getBoundingClientRect()
         const paint = fill ? getComputedStyle(fill).backgroundColor : null
         let under: boolean | null = null
         if (g && gr && r.bottom > gr.top + 1 && r.top < gr.bottom - 1) {
@@ -263,6 +266,30 @@ export function greyAt(r: Rec): number {
 }
 
 /** Until the page draws no card on its way out (or `ms` runs out): what a close waits for in place of a fixed sleep. */
+/**
+ * Holds a leaving copy still mid fade for a picture, then `play()` lets it go on. Done in the page, in
+ * the first frame its fade runs past FADE_AT_MS with none of its clocks waiting: a fade that waits for
+ * the page's work (leave-motion-settle.ts) plays its clocks on when that work landed, and a bound clock
+ * pushed past its end lets it go at once, so stopping it while it waits gives no still picture
+ * (2026-12-05: the answer's copy closed up under the paused picture in a run of the whole spec).
+ */
+export async function freezeMidFade(copy: Locator, at = FADE_AT_MS + 115): Promise<{ play: () => Promise<void> }> {
+  await copy.evaluate((el, [fadeAt, t]) => new Promise<void>((done, fail) => {
+    const until = performance.now() + 8_000
+    const tick = () => {
+      const all = el.getAnimations({ subtree: true })
+      const box = all.find((a) => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length > 0)
+      if (box && Number(box.currentTime ?? 0) > fadeAt && all.every((a) => a.playState === 'running')) {
+        for (const a of all) { a.pause(); a.currentTime = t }
+        done()
+      } else if (performance.now() > until) fail(new Error('the copy never faded with its clocks running'))
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }), [FADE_AT_MS, at] as const)
+  return { play: () => copy.evaluate((el) => { for (const a of el.getAnimations({ subtree: true })) a.play() }) }
+}
+
 export async function untilGone(page: Page, ms = 8_000, testid = 'thread-leaving'): Promise<void> {
   await expect(page.locator(`[data-testid="${testid}"]`)).toHaveCount(0, { timeout: ms })
 }

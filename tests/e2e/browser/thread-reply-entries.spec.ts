@@ -53,6 +53,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
 import { fadedOverFirstLine, topFades } from './top-word-fade'
+import { freezeMidFade } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -731,10 +732,9 @@ test('with the close motion: the answer he acknowledged alone holds as a grey bo
   await page.waitForTimeout(1_000)
   await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s.png` })
   const copy = page.getByTestId('thread-entry-leaving')
-  await expect.poll(() => copy.evaluate((el) => Number(el.getAnimations({ subtree: true })[0]?.currentTime ?? 0)), { timeout: 5_000 }).toBeGreaterThan(2_600)
-  await copy.evaluate((el) => { for (const a of el.getAnimations({ subtree: true })) { a.pause(); a.currentTime = 3_195 } })
+  const frozen = await freezeMidFade(copy)
   await card.screenshot({ path: `${STILLS}/entry-2-mid-fade.png` })
-  await copy.evaluate((el) => { for (const a of el.getAnimations({ subtree: true })) a.play() })
+  await frozen.play()
   await expect(copy).toHaveCount(0, { timeout: 10_000 })
   await page.waitForTimeout(450)
   const r = await stopEntry(page)

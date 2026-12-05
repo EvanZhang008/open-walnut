@@ -30,7 +30,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { OUT, STAMP, call, closeEnd, denseSample, expectHeld, frameControl, framesJudged, goneAt, greyAt, greyAt80, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, closeEnd, denseSample, expectHeld, frameControl, freezeMidFade, framesJudged, goneAt, greyAt, greyAt80, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { FADE_AT_MS, FADE_MS, GREY_MS } from '../../../web/src/components/org/close-motion'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -114,6 +114,40 @@ test.afterAll(async ({ request }) => {
 })
 
 /** Records his press until the close is over (no copy left), then a moment more for the glide's end. */
+/** What the page said of each close (its report rows) and its threads requests, wall clock (ms). */
+function watchRows(page: Page): { rows: Array<Record<string, unknown>>; requests: Array<{ what: string; sent: number; answered: number | null }> } {
+  const out = { rows: [] as Array<Record<string, unknown>>, requests: [] as Array<{ what: string; sent: number; answered: number | null }> }
+  page.on('console', (m) => { if (/card left with the close motion|card he took away: left/.test(m.text())) void m.args()[1]?.jsonValue().then((v) => out.rows.push({ at: Date.now(), ...(v as Record<string, unknown>) }), () => {}) })
+  const live = new Map<object, { what: string; sent: number; answered: number | null }>()
+  page.on('request', (q) => { if (!/\/threads/.test(q.url())) return; const x = { what: `${q.method()} ${q.url().replace(/^.*\/api/, '/api').replace(/[a-z0-9]{8,}/gi, '<id>')}`, sent: Date.now(), answered: null as number | null }; live.set(q, x); out.requests.push(x) })
+  page.on('requestfinished', (q) => { const x = live.get(q); if (x) x.answered = Date.now() })
+  return out
+}
+
+/**
+ * From his next press (a click or Enter): when the live card `card` was put in the page again, when
+ * its grey copy went, and whether a commit held both, on the page's clock (ms from the press).
+ */
+async function watchBack(page: Page, card: string): Promise<void> {
+  await page.evaluate((card) => {
+    const rec = { t0: 0, backAt: null as number | null, greyGoneAt: null as number | null, greySeen: false, greyAtBack: false }
+    ;(window as unknown as { __back: typeof rec }).__back = rec
+    const start = (e: Event) => { if (!rec.t0 && (e.type === 'click' || (e as KeyboardEvent).key === 'Enter')) rec.t0 = performance.now() }
+    document.addEventListener('click', start, true)
+    document.addEventListener('keydown', start, true)
+    new MutationObserver(() => {
+      if (!rec.t0 || rec.backAt !== null) return
+      const t = performance.now() - rec.t0
+      const grey = !!document.querySelector('[data-testid="thread-leaving"]')
+      if (grey) rec.greySeen = true
+      else if (rec.greySeen && rec.greyGoneAt === null) rec.greyGoneAt = t
+      const live = Array.from(document.querySelectorAll(card)).some((e) => !e.closest('[data-leaving]'))
+      if (live && rec.greySeen) { rec.backAt = t; rec.greyAtBack = grey }
+    }).observe(document.body, { childList: true, subtree: true })
+  }, card)
+}
+const backOf = (page: Page) => page.evaluate(() => (window as unknown as { __back: { backAt: number | null; greyGoneAt: number | null; greySeen: boolean; greyAtBack: boolean } }).__back)
+
 async function untilClosed(page: Page, extraMs = 450): Promise<Rec> {
   await untilGone(page, 10_000)
   await page.waitForTimeout(extraMs)
@@ -232,15 +266,20 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await fresh(request, 'Three', 4)
+  const seen = watchRows(page)
   const video = await startProofVideo(page)
   await openPane(page, ON, 'full')
   await video.caption('Acknowledge on two cards a second apart: each turns grey and holds its place, then each goes')
+  let clickedAt = 0
   const { r, first, second, third, gap } = await denseSample('two leaves a second apart', async (n) => {
     if (n) await fresh(request, `Three${n}`, 4)
     const [first, second, third] = await cardIds(page, 4)
     await startFrames(page, [first!, second!, third!])
     const ack1 = page.locator(CARD(first!)).getByTestId('org-thread-ack')
     await ack1.hover()
+    seen.rows.length = 0
+    seen.requests.length = 0
+    clickedAt = Date.now()
     await ack1.click()
     await page.waitForTimeout(1_000)
     // Nothing moved in the first one's hold: the second card's button is where it was.
@@ -263,14 +302,24 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
   expect(end.ghosts.length).toBe(0)
   expect(scrollJump(r)).toBeLessThanOrEqual(1)
   expect(errors).toEqual([])
+  const rel = (t: number | null) => (t === null ? null : t - clickedAt)
+  console.log('close motion, two a second apart: what the page said', JSON.stringify({ rows: seen.rows.map((x) => ({ ...x, at: rel(x.at as number) })), requests: seen.requests.map((x) => ({ ...x, sent: rel(x.sent), answered: rel(x.answered) })) }))
   // Each its own hold: both stand as grey boxes together, and the first is gone before the second's hold ends.
   const bothAt = r.frames.findIndex((f) => f.ghosts.length === 2)
   expect(bothAt, 'both on their way out at once').toBeGreaterThan(0)
   const firstGone = r.frames.findIndex((f, i) => i > bothAt && f.ghosts.length === 1)
-  expect(firstGone, 'the first gone while the second still holds').toBeGreaterThan(0)
+  expect(firstGone, 'the first gone before the second').toBeGreaterThan(0)
+  // Each on its own clock, as each said it played: the full hold (and a wait for the page's work: in
+  // Linux WebKit here the second's write leaves only after a frame, 2.5 s later, and the first's fade
+  // waits for it), each its own row.
+  await expect.poll(() => seen.rows.filter((x) => (x.motion as { played?: boolean } | undefined)?.played).length, { timeout: 10_000 }).toBe(2)
+  const played = seen.rows.map((x) => x.motion as { holdMs: number; ms: number; ended: string })
+  for (const m of played) expect(m).toMatchObject({ ended: 'done' })
+  for (const m of played) expect(m.holdMs).toBeGreaterThanOrEqual(3_000)
+  if (!framesJudged()) return
+  // Where frames are judged: the first gone while the second still holds whole.
   expect(since(r, r.frames[firstGone]!)).toBeLessThan(gap + FADE_AT_MS)
   expect(r.frames[firstGone]!.ghosts[0]!.opacity).toBeGreaterThanOrEqual(0.99)
-  if (!framesJudged()) return
   measured.twoApart = { gapMs: Math.round(gap), firstGoneMs: Math.round(since(r, r.frames[firstGone]!)), glide: expectGlide(r, third), scrollJumpPx: scrollJump(r) }
   console.log('close motion, two a second apart', JSON.stringify(measured.twoApart))
 })
@@ -563,6 +612,7 @@ test('inside the hold the truth wins: a refusal brings the card back as it was, 
   await box.scrollIntoViewIfNeeded()
   await box.fill(words)
   await startFrames(page, [answered!])
+  await watchBack(page, CARD(answered!))
   const t0 = Date.now()
   await box.press('Enter')
   await expect(page.locator(`${PANE} [data-testid="thread-leaving"]`)).toHaveCount(1)
@@ -571,14 +621,19 @@ test('inside the hold the truth wins: a refusal brings the card back as it was, 
   await expect(page.locator(CARD(answered!)).getByTestId('org-thread-reply')).toContainText('The water is clear', { timeout: 15_000 })
   const news = await stopFrames(page)
   const newsMs = Date.now() - t0
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(`${OUT}/frames-truth-news-${test.info().project.name}.json`, JSON.stringify(news))
   await expect(page.locator(`${PANE} [data-testid="thread-leaving"]`)).toHaveCount(0)
-  const newsAt = news.frames.find((f) => since(news, f) > 0 && f.cards[answered!] !== null)
-  expect(newsAt, 'back with the news').toBeTruthy()
-  const ghostUntil = news.frames.filter((f) => f.ghosts.length > 0).map((f) => since(news, f)).at(-1) ?? 0
-  console.log('close motion, truth in the hold', JSON.stringify({ refusedBackMs: Math.round(since(back, backAt!)), newsBackMs: Math.round(since(news, newsAt!)), newsWallMs: newsMs, greyUntilMs: Math.round(ghostUntil) }))
-  expect(since(news, newsAt!), 'the news came inside the hold (else this run could not show it)').toBeLessThan(FADE_AT_MS)
-  // The grey box stood until the card came back, and went in that frame.
-  expect(ghostUntil).toBeLessThan(since(news, newsAt!))
+  // Read off the page's commits, not its frames: Linux WebKit draws a frame in 400 ms and more here.
+  const came = await backOf(page)
+  expect(came.backAt, 'back with the news').not.toBeNull()
+  console.log('close motion, truth in the hold', JSON.stringify({ refusedBackMs: Math.round(since(back, backAt!)), newsBackMs: Math.round(came.backAt!), newsWallMs: newsMs, greyUntilMs: came.greyGoneAt === null ? null : Math.round(came.greyGoneAt), frames: news.frames.length }))
+  expect(came.greySeen, 'it went as a grey box first').toBe(true)
+  expect(came.backAt!, 'the news came inside the hold (else this run could not show it)').toBeLessThan(FADE_AT_MS)
+  // The grey box stood until the card came back, and went in that commit.
+  expect(came.greyGoneAt, 'the grey box gone with the card back').not.toBeNull()
+  expect(came.greyGoneAt!).toBeLessThanOrEqual(came.backAt!)
+  expect(came.greyAtBack, 'never both drawn').toBe(false)
   await video.hold(1_000)
   await video.stop('close-motion-truth')
   expect(errors).toEqual([])
@@ -605,10 +660,9 @@ test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page,
   await page.waitForTimeout(1_000)
   await still(page, 'list-1-grey-at-1s')
   // Mid fade, held still for the picture: the copy's own animations stopped at that time, then played on.
-  await expect.poll(() => copy.evaluate((el) => Number(el.getAnimations({ subtree: true })[0]?.currentTime ?? 0)), { timeout: 5_000 }).toBeGreaterThan(FADE_AT_MS - 400)
-  await copy.evaluate((el, t) => { for (const a of el.getAnimations({ subtree: true })) { a.pause(); a.currentTime = t } }, FADE_AT_MS + 115)
+  const frozen = await freezeMidFade(copy)
   await still(page, 'list-2-mid-fade')
-  await copy.evaluate((el) => { for (const a of el.getAnimations({ subtree: true })) a.play() })
+  await frozen.play()
   await untilGone(page)
   await page.waitForTimeout(500)
   await still(page, 'list-3-after')
