@@ -24,6 +24,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { TASK_CONTEXT_JOIN } from '../../src/core/sessions/prompt-refresh.js'
+import { sessionHooksVersion } from '../../src/providers/claude-session-settings.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 
@@ -178,6 +179,23 @@ describe('a session whose stored prompt is far behind', () => {
     await until('respawn start sent', async () => starts(sid).length, (n) => n > startsBefore)
     expect(Buffer.byteLength((await getSessionByClaudeId(sid))!.appliedAppendSystemPrompt!)).toBeGreaterThan(Buffer.byteLength(old) + 8_192)
     expect(promptOf(starts(sid).at(-1)!)).toBe((await getSessionByClaudeId(sid))!.appliedAppendSystemPrompt)
+  }, 120_000)
+
+  it('a CLI started on an older build\'s hooks is respawned on its stored prompt after its compaction, and runs this build\'s (2026-12-04)', async () => {
+    const w = await startSession()
+    // The spawn recorded the hooks it runs.
+    await until('hooks version stored', () => getSessionByClaudeId(w.sid), (r) => r?.appliedHooksVersion === sessionHooksVersion())
+    await updateSessionRecord(w.sid, { appliedHooksVersion: '0000000000000000' })
+    const startsBefore = starts(w.sid).length
+    await sendMessageToSession(w.sid, '/compact', { source: 'ui', taskId: w.taskId })
+    const rec = await until('respawned', () => getSessionByClaudeId(w.sid), (r) => r?.promptRefresh?.outcome === 'respawned' && starts(w.sid).length > startsBefore, 30_000)
+    expect(rec!.promptRefresh).toMatchObject({ debtBytes: 0 })
+    const respawn = starts(w.sid).at(-1)!
+    expect(respawn.payload.args as string[]).toContain('--resume')
+    // On the prompt the record holds (the task's title may have been refined since the first spawn), this build's hooks.
+    expect(promptOf(respawn)).toBe((await getSessionByClaudeId(w.sid))!.appliedAppendSystemPrompt)
+    expect(JSON.stringify(respawn.payload.args)).toContain('walnut-readback-')
+    await until('new hooks version stored', () => getSessionByClaudeId(w.sid), (r) => r?.appliedHooksVersion === sessionHooksVersion())
   }, 120_000)
 
   it('a session already on its current prompt is left alone after its compaction', async () => {

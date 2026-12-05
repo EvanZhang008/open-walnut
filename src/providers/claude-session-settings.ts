@@ -8,6 +8,7 @@
 import { walnutCoordinationAllowRules } from './claude-walnut-allow.js'
 import { CLI_VALUE_RE } from './host-start-core.js'
 import { sessionSettingsHooks } from './session-settings-hooks.js'
+export { sessionHooksVersion } from './session-settings-hooks.js'
 
 export type SessionHookOpts = NonNullable<Parameters<typeof sessionSettingsHooks>[1]>
 

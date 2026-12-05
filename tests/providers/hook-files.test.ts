@@ -123,7 +123,10 @@ describe('hook files: the daemon half', () => {
     expect(out).toEqual(['claude', '-p', '--settings', expect.stringMatching(/\.json$/), '--input-format', 'stream-json'])
     expect(files(dir).toFiles(compactHookArgs(ARGS) as string[])).toEqual(out)
     const written = fs.readFileSync(valueOf(out, '--settings'), 'utf8')
-    expect(written.length).toBeLessThan(8 * 1024)
+    // A file the CLI reads by its path, so no argv bound applies (the argv-borne settings keep the 8 KB
+    // bound above); it names each hook file by its absolute path, longer than the token it replaces.
+    // 9 KB since 2026-12-05 (the readback check's UserPromptSubmit hook).
+    expect(written.length).toBeLessThan(9 * 1024)
     expect(written).not.toContain(HOOK_FILE_TOKEN)
     const long = texts(compactHookArgs(ARGS) as string[])
     expect(fs.readdirSync(path.join(dir, 'hooks')).sort()).toEqual(long.map((t) => path.basename(hookFile(dir, t))).sort())

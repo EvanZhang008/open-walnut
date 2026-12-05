@@ -34,6 +34,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { PromptCacheFacts } from './prompt-cache.js';
 import { quietTurnRunning } from './quiet-turn.js';
+import { sessionHooksVersion } from '../../providers/claude-session-settings.js';
 import { statusQuestionPending } from './status-question.js';
 import {
   nothingReadSinceCompaction, promptDebtBytes, promptRefreshable, refreshHorizon, refreshPays, restatementTooLarge,
@@ -63,8 +64,11 @@ export interface PromptRefreshRespawnDeps {
   /** The org is off and this task is Main or a VP. */
   orgOffFor: (task: Task) => Promise<boolean>;
   /** Respawn on the current prompt; `stillWanted` is asked right before the old CLI is stopped.
-   *  `folder`: respawn even with the prompt current, so the spawn moves it to its own folder. */
-  respawn: (sessionId: string, stillWanted: () => boolean, opts: { folder: boolean }) => Promise<'respawned' | 'not-due' | 'gave-way'>;
+   *  `folder`: respawn even with the prompt current, so the spawn moves it to its own folder.
+   *  `hooks`: respawn even with the prompt current, so the new CLI runs this build's hooks. */
+  respawn: (sessionId: string, stillWanted: () => boolean, opts: { folder: boolean; hooks: boolean }) => Promise<'respawned' | 'not-due' | 'gave-way'>;
+  /** The session's CLI runs another build's hooks (or one from before they were recorded): it reads them once, at start. */
+  hooksBehind: (rec: SessionRecord) => boolean;
   /** A VP's or lead's session outside its own folder: its next spawn moves it (org-own-folder.ts). */
   folderDue: (rec: SessionRecord, task: Task) => Promise<boolean>;
   emitNote: (sessionId: string, taskId: string | undefined, message: string) => void;
@@ -79,7 +83,7 @@ type RunnerView = {
   isInTurn(id: string): boolean | null;
   outlivingWorkOf(id: string): readonly string[];
   controlRequestsPendingOf(id: string): number;
-  respawnOnCurrentPrompt(id: string, stillWanted: () => boolean, opts?: { folder?: boolean }): Promise<'respawned' | 'not-due' | 'gave-way'>;
+  respawnOnCurrentPrompt(id: string, stillWanted: () => boolean, opts?: { folder?: boolean; hooks?: boolean }): Promise<'respawned' | 'not-due' | 'gave-way'>;
 };
 
 function defaultDeps(runner: RunnerView, idleArmed: (id: string) => boolean): PromptRefreshRespawnDeps {
@@ -111,6 +115,7 @@ function defaultDeps(runner: RunnerView, idleArmed: (id: string) => boolean): Pr
     },
     respawn: (id, stillWanted, opts) => runner.respawnOnCurrentPrompt(id, stillWanted, opts),
     folderDue: async (rec, task) => (await import('./org-own-folder.js')).ownFolderMoveDue(rec, task).catch(() => false),
+    hooksBehind: (rec) => hooksBehind(rec),
     emitNote: (sessionId, taskId, message) => {
       bus.emit(EventNames.SESSION_SYSTEM_EVENT, { sessionId, taskId, variant: 'info' as const, message },
         ['main-ai'], { source: 'prompt-refresh' });
@@ -118,6 +123,17 @@ function defaultDeps(runner: RunnerView, idleArmed: (id: string) => boolean): Pr
     debtBytes: (rec, task) => promptDebtBytes(rec, task),
     refreshInputs: async () => (await import('./prompt-inputs.js')).refreshPromptInputs(),
   };
+}
+
+/**
+ * A CLI reads its hooks once, at start: one whose spawn recorded no hooks version, or another build's,
+ * runs an older set of Walnut's checks until it is respawned. WALNUT_HOOKS_RESPAWN=0 turns this off.
+ */
+export function hooksBehind(rec: Pick<SessionRecord, 'appliedHooksVersion' | 'profile'>, current = sessionHooksVersion()): boolean {
+  if (process.env.WALNUT_HOOKS_RESPAWN === '0') return false;
+  // A slim profile (a router's lane) runs no hooks, so it records none: never behind.
+  if (rec.profile?.slim) return false;
+  return rec.appliedHooksVersion !== current;
 }
 
 /** The words of the timeline note when the session moved onto its current prompt (and folder). */
@@ -227,11 +243,12 @@ export class PromptRefreshRespawn {
     this.timers.set(sessionId, { timer, token, retries });
   }
 
-  private verdict(rec: SessionRecord, task: Task, folder: boolean): { pays: boolean; debtBytes: number; rewriteTokens?: number } {
+  private verdict(rec: SessionRecord, task: Task, folder: boolean, hooks: boolean): { pays: boolean; debtBytes: number; rewriteTokens?: number } {
     const facts = this.deps.live(rec.claudeSessionId).promptCache ?? rec.promptCache;
     const debtBytes = this.deps.debtBytes(rec, task);
     // The folder move takes the repository's instruction files off every later request: it pays.
-    const pays = folder || restatementTooLarge(task, debtBytes) || refreshPays({
+    // So do hooks of an older build: a check that is not mounted holds nothing, whatever it costs.
+    const pays = folder || hooks || restatementTooLarge(task, debtBytes) || refreshPays({
       facts, debtBytes, storedPromptBytes: Buffer.byteLength(rec.appliedAppendSystemPrompt ?? '', 'utf8'),
       horizon: refreshHorizon(task), now: this.deps.now(),
     });
@@ -259,7 +276,8 @@ export class PromptRefreshRespawn {
     if (!task || task.phase === 'COMPLETE') return 'task-complete';
     await this.deps.refreshInputs();
     const folder = await this.deps.folderDue(rec, task);
-    const verdict = this.verdict(rec, task, folder);
+    const hooks = this.deps.hooksBehind(rec);
+    const verdict = this.verdict(rec, task, folder, hooks);
     const base = { compactUuid: boundary, debtBytes: verdict.debtBytes, ...(verdict.rewriteTokens !== undefined ? { rewriteTokens: verdict.rewriteTokens } : {}) };
     const stamp = () => new Date(this.deps.now()).toISOString();
     if (!verdict.pays) {
@@ -291,7 +309,7 @@ export class PromptRefreshRespawn {
     this.firing.add(sessionId);
     await this.deps.saveSession(sessionId, { promptRefresh: { ...base, at: stamp(), outcome: 'respawned' } });
     try {
-      const done = await this.deps.respawn(sessionId, () => this.firing.has(sessionId) && !this.stopped, { folder });
+      const done = await this.deps.respawn(sessionId, () => this.firing.has(sessionId) && !this.stopped, { folder, hooks });
       if (done !== 'respawned') {
         // A message came first: that context is not decided, its next quiet turn end asks again.
         if (done === 'gave-way') await this.deps.saveSession(sessionId, { promptRefresh: undefined });
@@ -305,9 +323,10 @@ export class PromptRefreshRespawn {
       const trim = (p: string | null | undefined) => (p ?? '').replace(/\/+$/, '');
       const moved = !!after && after.folderMoved?.why === 'own-folder'
         && trim(after.cwd) === trim(after.folderMoved.to) && trim(after.cwd) !== trim(rec.cwd);
-      // Neither the prompt nor the folder changed (the move was left): nothing to tell.
+      // Neither the prompt nor the folder changed (the move was left): nothing to tell. A respawn for the
+      // hooks alone is Walnut's own upkeep, shown nowhere (the log has it).
       if (moved || verdict.debtBytes > 0) this.deps.emitNote(sessionId, rec.taskId, promptRefreshNote(verdict.debtBytes, moved));
-      log.session.info('prompt refresh: respawned on the current prompt', { sessionId, taskId: rec.taskId, ...base, folder, moved });
+      log.session.info('prompt refresh: respawned on the current prompt', { sessionId, taskId: rec.taskId, ...base, folder, moved, hooks });
       return 'respawned';
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);

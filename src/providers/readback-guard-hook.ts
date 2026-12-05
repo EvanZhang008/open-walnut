@@ -1,7 +1,8 @@
 /**
  * The readback check: a session may not tell anyone that a write outside its machine happened (a
  * code review updated, a package published, a deploy live) before it read the result back at the
- * source, nor give a cause or a phone number in a turn that read nothing.
+ * source, nor give a cause, a number (a price, a percentage, a share of people) or a phone number
+ * when it read nothing at the source since the person's last message.
  *
  * Why a hook (2026-12-03): a task ran a code review tool's update with its output sent to a file
  * and `tail -2` of it, which showed only the tool's "created/updated" line; the push inside had
@@ -11,7 +12,9 @@
  * it louder) and did not hold, and no scan of the output could have seen the error it hid. What
  * tells the two apart is only whether something read the result back after the write.
  *
- * One command for three events (POSIX sh + awk: a remote host may have no node):
+ * One program for four events (POSIX sh + awk: a remote host may have no node):
+ * - UserPromptSubmit: a message from the person (not a Walnut notice or another task's note, which
+ *   start with <walnut-message) is noted: only reads after it are a source for its answer.
  * - PostToolUse, every tool: a call that writes outside (src/lib/readback-kinds.ts: a command of an
  *   outward kind, an MCP tool whose name writes, either through Walnut's host_exec or host_mcp_call)
  *   is kept as an open write, with the ids and links it names, and gets one line of context: read
@@ -20,9 +23,10 @@
  *   and, unless it is bookkeeping or someone else's report, counts as a source read of this turn.
  * - Stop: the turn's final text claims a write happened while one is open -> the turn goes on with
  *   the reason, once per write (a write within the last hour: a claim long after is about something
- *   else; git's own ref update lines count as the remote's answer); it gives a cause or a phone number
- *   and nothing was read at the source for half an hour -> once per turn. A text that says it is not
- *   read back, not verified, still being looked into or a guess is left alone.
+ *   else; git's own ref update lines count as the remote's answer), unless the text says it is not read
+ *   back; it gives a cause, a number or a phone number and nothing was read at the source since the
+ *   person's last message (with none noted, for half an hour) -> once per turn, whatever hedge it
+ *   carries ("probably", "off the top of my head": the user's rule is "never a guess", 2026-12-04).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
  *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write.
  * It holds once and then lets go: a session that read it back, or says it could not, goes on.
@@ -36,7 +40,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -164,13 +168,21 @@ function pushwords(c,   ws, nw, i, out, n, w) {
   return out
 }
 function load(   line, f) {
-  NW = 0; LR = 0
+  # LR: the newest source read; LU: the person's last message; RA: a read came after it (the file is in
+  # time order); PA: the person asked in this turn ("e" ends a turn); PK: prompts are noted at all; BY:
+  # the bytes read, so the turn end's swap keeps what other calls append meanwhile.
+  # PE, LE: what PA was before the last turn end, and whether nothing came after it (a Stop another hook held).
+  NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0
   while ((getline line < F) > 0) {
+    BY += length(line) + 1
     split(line, f, "\t")
     if (f[1] == "w") { NW++; WID[NW] = f[2]; WAT[NW] = f[3] + 0; WK[NW] = f[4]; WS[NW] = f[5]; WN[NW] = f[6]; WT[NW] = f[7]; WL[NW] = f[8] }
     else if (f[1] == "d") DN[f[2]] = 1
     else if (f[1] == "x") TOLD[f[2], f[3]] = 1
-    else if (f[1] == "t" && f[2] + 0 > LR) LR = f[2] + 0
+    else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1 }
+    else if (f[1] == "u") { LU = f[2] + 0; RA = 0; PA = 1; PK = 1; LE = 0 }
+    else if (f[1] == "v") { PK = 1; LE = 0 }
+    else if (f[1] == "e") { PE = PA; PA = 0; PK = 1; LE = 1 }
     else if (f[1] == "c") CT[f[2]] = 1
   }
   close(F)
@@ -225,11 +237,18 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
 }
 
 # The words of text claim what this session has not checked: the reason, or "".
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why) {
+# Text with each span from a to b taken out (an unclosed one to the end).
+function cut(t, a, b,   i, j, out) {
+  out = ""
+  while ((i = index(t, a)) > 0) { out = out substr(t, 1, i - 1) " "; t = substr(t, i + length(a)); j = index(t, b); if (!j) { t = ""; break }; t = substr(t, j + length(b)) }
+  return out t
+}
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose) {
   low = tolower(text); gsub(${re(NEGATED_CLAIM)}, " ", low)
-  if (low ~ ${re(UNREAD_MARK)}) return ""
   w = ""
-  if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
+  # A text that says it did not read a write back is honest about the write; never about a cause or a number.
+  if (low ~ ${re(UNREAD_MARK)}) ;
+  else if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
   else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
   if (w != "") {
     n = 0; list = ""; hints = ""
@@ -241,13 +260,17 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why) {
     }
     if (n) return "Walnut readback: " who " says it happened (\"" w "\"), but " (n == 1 ? "this write was" : n " writes were") " not read back: " list (n > 3 ? "; " (n - 3) " more" : "") ". A success line is no proof: read it back now (" hints ") and " again ", or say it is not read back. Asked once."
   }
-  if (NOW - LR >= READSECS && !(site in CT)) {
-    why = ""
-    if (match(low, ${re(CAUSE_CLAIM)})) why = "gives a cause (\"" substr(low, RSTART, RLENGTH) "\")"
-    else if (text ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
+  # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last
+  # READSECS; an older read is no source for this answer. A turn only a Walnut notice or another task's
+  # note started relays that report, and is not held for its causes or numbers. Code is not prose.
+  if ((PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT)) {
+    why = ""; prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140")
+    if (match(prose, ${re(CAUSE_CLAIM)})) why = "gives a cause (\"" substr(prose, RSTART, RLENGTH) "\")"
+    else if (match(prose, ${re(NUMBER_CLAIM)})) why = "gives a number (\"" substr(prose, RSTART, RLENGTH) "\")"
+    else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
       print "c\t" site >> F; CT[site] = 1
-      return "Walnut readback: " who " " why ", and nothing was read at the source for " int(READSECS / 60) " min. Read the log, code or official page and " again ", or say it is a guess or whose word it is. Asked once."
+      return "Walnut readback: " who " " why ", and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". Read the log, code, note or official page now and " again ", or say you could not and whose word it is. Asked once."
     }
   }
   return ""
@@ -255,14 +278,18 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why) {
 # The turn's end: only the writes still open stay.
 function compact(   i, N) {
   N = F ".new"; printf "" > N
-  if (LR) print "t\t" LR > N
+  # In the order they came: whether a read followed the person's message is the order of the lines.
+  if (LR && !(LU && RA)) print "t\t" LR > N
+  if (LU) print "u\t" LU > N
+  if (LR && LU && RA) print "t\t" LR > N
+  if (PK) print "e\t" NOW > N
   for (i = 1; i <= NW; i++) if (!(WID[i] in DN) && NOW - WAT[i] < OPENSECS && !(((WID[i], "s") in TOLD) && ((WID[i], "p") in TOLD))) {
     print "w\t" WID[i] "\t" WAT[i] "\t" WK[i] "\t" WS[i] "\t" WN[i] "\t" WT[i] "\t" WL[i] > N
     if ((WID[i], "s") in TOLD) print "x\t" WID[i] "\ts" > N
     if ((WID[i], "p") in TOLD) print "x\t" WID[i] "\tp" > N
   }
   # The shell moves it over the state file when awk is done: a rename is whole.
-  close(N); print "" > (F ".done"); close(F ".done")
+  close(N); print "b" BY > (F ".done"); close(F ".done")
 }
 BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/) NOW = ENVIRON["WRB_NOW"] + 0; LIM = 60000 }
 {
@@ -270,10 +297,19 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
   s = $0; RS = "\n"; ev = rawval(s, "hook_event_name"); sid = rawval(s, "session_id"); gsub(/[^A-Za-z0-9_-]/, "", sid)
   if (sid == "" || ENVIRON["WRB_DIR"] == "") exit 0
   F = ENVIRON["WRB_DIR"] "/" sid
+  # A message from the person (not a Walnut notice or another task's note): reads before it are no source for its answer.
+  # Walnut's own lines around a note ("Reply when done: ...", the rich output reminder) are not his either.
+  if (ev == "UserPromptSubmit") {
+    p = "\n" cut(cut(dec(rawval(s, "prompt")), "<walnut-message", "</walnut-message>"), "<system-reminder>", "</system-reminder>")
+    gsub(/\n[ \t]*(Reply when done:|\[Rich output mode)[^\n]*/, "\n", p)
+    print (p ~ /[^ \t\r\n]/ ? "u" : "v") "\t" NOW >> F; exit 0
+  }
   if (ev != "PostToolUse") load()
   if (ev == "PostToolUse") { post(s); exit 0 }
   if (ev == "Stop") {
-    if (s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) { compact(); exit 0 }
+    # Even right after another hook's hold: what is held once (each write, a cause per turn) is in the state,
+    # and the turn that hold went on is still the one the person's message started.
+    if (LE && s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) PA = PE
     r = claim("s", dec(rawval(s, "last_assistant_message")), "Your reply", "answer from what you read")
     if (r != "") { printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(r); exit 0 }
     compact(); exit 0
@@ -326,8 +362,11 @@ const PROGRAM_FILE = `rb-${createHash('sha256').update(PROGRAM_TEXT).digest('hex
 const PLACE = `d="\${TMPDIR:-/tmp}/walnut-readback-$(id -u)"; p="$d/${PROGRAM_FILE}"`
 const OWN = '[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 0'
 const AWK = '[ -O "$p" ] && WRB_DIR="$d" LC_ALL=C awk -f "$p" 2>/dev/null'
-/** A turn's end, or the call after it, moves each rewritten state file over its old one: a rename is whole. */
-const SWAP = 'for x in "$d"/*.done; do [ -f "$x" ] || continue; mv -f "${x%.done}.new" "${x%.done}" 2>/dev/null; rm -f "$x"; done'
+/**
+ * A turn's end, or the call after it, moves each rewritten state file over its old one (a rename is
+ * whole), with what other calls appended after the turn end read it (its `.done` holds the bytes it read).
+ */
+const SWAP = 'for x in "$d"/*.done; do [ -f "$x" ] || continue; f=${x%.done}; n=$(cat "$x"); case $n in b[0-9]*) tail -c +$((${n#b}+1)) "$f" >>"$f.new";; esac; mv -f "$f.new" "$f"; rm -f "$x"; done 2>/dev/null'
 const RUN = [AWK, SWAP, 'exit 0'].join('\n')
 
 /**
@@ -337,19 +376,20 @@ const RUN = [AWK, SWAP, 'exit 0'].join('\n')
  * The program rides this one command only: an older daemon gets every hook inline in one argv
  * string (hook-files.ts packHookArgs), with no room for three copies.
  */
+const MKDIR = '[ -d "$d" ] || (umask 077; mkdir -p "$d" && chmod 700 "$d") 2>/dev/null'
 export const READBACK_GUARD_COMMAND = [
   PLACE,
-  '[ -d "$d" ] || (umask 077; mkdir -p "$d" && chmod 700 "$d") 2>/dev/null',
+  MKDIR,
   OWN,
   `[ -f "$p" ] || (umask 077; printf '%s' ${shQuote(PROGRAM_TEXT)} > "$p.$$" && mv -f "$p.$$" "$p") 2>/dev/null`,
   RUN,
 ].join('\n')
 
 /**
- * The Stop and PreToolUse commands: the same program, from the file the PostToolUse command wrote.
- * Before any tool call of any session on this host ran this version, there is none and they check
- * nothing (a turn with no tool call on a host just started or just cleaned). Only a turn's end
- * rewrites the state file, so only it swaps it.
+ * The Stop, PreToolUse and UserPromptSubmit commands: the same program, from the file the PostToolUse
+ * command wrote. Before any tool call of any session on this host ran this version, there is none and
+ * they check nothing (a turn with no tool call on a host just started or just cleaned). Only a turn's
+ * end rewrites the state file, so only it swaps it.
  */
 export const READBACK_CHECK_COMMAND = [PLACE, OWN, RUN].join('\n')
 export const READBACK_PRE_COMMAND = [PLACE, OWN, AWK, 'exit 0'].join('\n')
@@ -364,5 +404,7 @@ export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env): Record
     PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
     PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: READBACK_GUARD_COMMAND }] }],
     Stop: [{ hooks: [check] }],
+    // From the file too: a second copy of the program does not fit an older daemon's one argv string.
+    UserPromptSubmit: [{ hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
   }
 }

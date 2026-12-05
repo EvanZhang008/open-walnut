@@ -21,6 +21,8 @@ import { subagentWaitHooks } from './subagent-wait-hook.js'
 import { askLinksHooks } from './ask-links-hook.js'
 import { replyLanguageHooks } from './reply-language-hook.js'
 import { readbackGuardHooks } from './readback-guard-hook.js'
+import { createHash } from 'node:crypto'
+import { OWN_READBACK_MARK } from '../core/sessions/own-readback-mark.js'
 import type { OrgRole } from '../core/types.js'
 import type { OutwardSetting } from '../lib/outward-language.js'
 
@@ -43,4 +45,20 @@ export function sessionSettingsHooks(env: NodeJS.ProcessEnv = process.env, opts:
     for (const [event, groups] of Object.entries(part ?? {})) hooks[event] = [...(hooks[event] ?? []), ...(groups as unknown[])]
   }
   return Object.keys(hooks).length > 0 ? hooks : null
+}
+
+let hooksVersion: string | undefined
+/**
+ * The hooks this build gives a session, as one short hash: every role, with every hook on. A session
+ * whose spawn recorded another (SessionRecord.appliedHooksVersion) runs an older set, since the CLI
+ * reads its hooks once at start. Its next compaction respawns it on this one
+ * (sessions/prompt-refresh-respawn.ts): 2026-12-04, a VP whose CLI had run since the day before told
+ * the user an unchecked cause with no readback check mounted, hours after that check went live.
+ */
+export function sessionHooksVersion(): string {
+  if (hooksVersion) return hooksVersion
+  const sets = ([undefined, 'main', 'lead', 'router'] as Array<OrgRole | undefined>).flatMap((orgRole) =>
+    [false, true].map((subagent) => sessionSettingsHooks({}, { orgRole, subagent, prompt: OWN_READBACK_MARK })))
+  hooksVersion = createHash('sha256').update(JSON.stringify(sets)).digest('hex').slice(0, 16)
+  return hooksVersion
 }

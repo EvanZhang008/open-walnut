@@ -6,7 +6,8 @@
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { EventNames } from '../../../src/core/event-bus.js'
-import { PromptRefreshRespawn, respawnSkipReason, type PromptRefreshRespawnDeps } from '../../../src/core/sessions/prompt-refresh-respawn.js'
+import { PromptRefreshRespawn, hooksBehind, respawnSkipReason, type PromptRefreshRespawnDeps } from '../../../src/core/sessions/prompt-refresh-respawn.js'
+import { sessionHooksVersion } from '../../../src/providers/claude-session-settings.js'
 import { MIN_REFRESH_DEBT_BYTES } from '../../../src/core/sessions/prompt-refresh.js'
 import { beginQuietTurn, noteQuietTurnSettled, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
@@ -49,6 +50,7 @@ function harness(over: Partial<PromptRefreshRespawnDeps> = {}, rec: SessionRecor
     refreshInputs: async () => {},
     debtBytes: () => debt,
     folderDue: async () => false,
+    hooksBehind: () => false,
     ...over,
   }
   const pr = new PromptRefreshRespawn(deps)
@@ -176,7 +178,7 @@ describe('a VP or lead still running in a repository (org-own-folder.ts)', () =>
     h.live.promptCache = { ...h.live.promptCache!, tokens: 429_000 }
     await h.pr.onTurnEnd(SID)
     await h.fireAll()
-    expect(h.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: true })
+    expect(h.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: true, hooks: false })
     expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', compactUuid: 'boundary-1' })
     expect(h.deps.emitNote).toHaveBeenCalledWith(SID, 'mvm0n3bu-6910', expect.stringContaining('its own folder'))
   })
@@ -187,7 +189,7 @@ describe('a VP or lead still running in a repository (org-own-folder.ts)', () =>
     const h = ref = harness({ folderDue: outside(() => ref), respawn: movingRespawn(() => ref) })
     await h.pr.onTurnEnd(SID)
     await h.fireAll()
-    expect(h.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: true })
+    expect(h.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: true, hooks: false })
     expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: 0 })
   })
 
@@ -237,6 +239,45 @@ describe('a VP or lead still running in a repository (org-own-folder.ts)', () =>
     await h.fireAll()
     expect(h.deps.respawn).toHaveBeenCalledTimes(1)
     expect(h.deps.emitNote).not.toHaveBeenCalled()
+  })
+})
+
+describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks without the readback check)', () => {
+  it('respawns after its compaction with its prompt current, and writes no note', async () => {
+    debt = 0
+    const h = harness({ hooksBehind: () => true })
+    await h.pr.onTurnEnd(SID)
+    await h.fireAll()
+    expect(h.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: true })
+    expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: 0 })
+    // Walnut's own upkeep: nothing on the session's timeline.
+    expect(h.deps.emitNote).not.toHaveBeenCalled()
+  })
+
+  it('keeps every quiet-moment guard, and decides once per compaction', async () => {
+    debt = 0
+    const q = harness({ hooksBehind: () => true, queued: async () => 1 })
+    await q.pr.onTurnEnd(SID)
+    await q.fireAll()
+    expect(q.deps.respawn).not.toHaveBeenCalled()
+    const h = harness({ hooksBehind: () => true })
+    await h.pr.onTurnEnd(SID)
+    await h.fireAll()
+    await h.pr.onTurnEnd(SID)
+    await h.fireAll()
+    expect(h.deps.respawn).toHaveBeenCalledTimes(1)
+  })
+
+  it('behind is a spawn of another build, or one from before Walnut recorded it; WALNUT_HOOKS_RESPAWN=0 turns it off', () => {
+    const now = sessionHooksVersion()
+    expect(now).toMatch(/^[0-9a-f]{16}$/)
+    expect(hooksBehind({ appliedHooksVersion: now })).toBe(false)
+    expect(hooksBehind({ appliedHooksVersion: 'aaaaaaaaaaaaaaaa' })).toBe(true)
+    expect(hooksBehind({})).toBe(true)
+    // A slim lane (a router's) runs none and records none.
+    expect(hooksBehind({ profile: { slim: true } } as never)).toBe(false)
+    process.env.WALNUT_HOOKS_RESPAWN = '0'
+    try { expect(hooksBehind({})).toBe(false) } finally { delete process.env.WALNUT_HOOKS_RESPAWN }
   })
 })
 

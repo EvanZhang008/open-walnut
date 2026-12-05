@@ -31,6 +31,13 @@ afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }))
 const ZH_UPDATED = '\u4e09\u4e2a\u8349\u7a3f PR \u90fd\u5df2\u66f4\u65b0\u3002'
 const ZH_CAUSE = '\u8fd9\u662f\u56e0\u4e3a\u4f60\u8bef\u6309\u4e86\u5feb\u6377\u952e\u3002'
 const ZH_UNREAD = '\u5df2\u66f4\u65b0\uff0c\u4f46\u8fd8\u6ca1\u8bfb\u56de\u3002'
+// Answers of the 2026-12-04 kind, as \u escapes: "the most likely cause is the old cache"; "about a third
+// of users turn it off, this is off the top of my head"; "the hosted plan is only $44.25, probably cheaper".
+const ZH_LIKELY_CAUSE = '\u6700\u53ef\u80fd\u7684\u539f\u56e0\u662f\u65e7\u7f13\u5b58\u3002'
+const ZH_SHARE = '\u5927\u7ea6\u4e09\u5206\u4e4b\u4e00\u7684\u7528\u6237\u4f1a\u5173\u6389\u5b83\uff0c\u8fd9\u662f\u6211\u51ed\u5370\u8c61\u8bf4\u7684\u3002'
+const ZH_PRICE = '\u6258\u7ba1\u7248\u53ea\u8981 $44.25\uff0c\u53ef\u80fd\u6bd4\u81ea\u5efa\u4fbf\u5b9c\u3002'
+// "it is finished" (yi wan cheng de): a byte of its characters is no number.
+const ZH_FINISHED = '\u8fd9\u4e2a\u662f\u5df2\u5b8c\u6210\u7684\u3002'
 
 let n = 0
 /** One session's hook, in a state folder of its own. */
@@ -42,7 +49,8 @@ function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
     // Some CLIs write every non-ASCII character as a \u escape.
     if (opts.ascii) input = input.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
     // The PostToolUse command carries the program and writes it; the other two run the file it wrote.
-    const command = event.hook_event_name === 'PostToolUse' || event.hook_event_name === 'Warm' ? READBACK_GUARD_COMMAND : event.hook_event_name === 'PreToolUse' ? READBACK_PRE_COMMAND : READBACK_CHECK_COMMAND
+    const ev = event.hook_event_name
+    const command = ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : READBACK_PRE_COMMAND
     const r = spawnSync(shell, ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp } })
     expect(r.status).toBe(0)
     expect(r.stderr).toBe('')
@@ -56,6 +64,8 @@ function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
     call({ hook_event_name: 'Stop', stop_hook_active: !!opts.active, last_assistant_message: text }, opts) as { decision?: string; reason?: string } | null
   const pre = (tool_name: string, tool_input: Record<string, unknown>) =>
     call({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined
+  /** A message reaches the session (the person's, or a Walnut envelope). */
+  const ask = (prompt: string) => call({ hook_event_name: 'UserPromptSubmit', prompt })
   const state = () => {
     const dir = fs.readdirSync(tmp).find((d) => d.startsWith('walnut-readback-'))
     const f = dir ? path.join(tmp, dir, sid) : ''
@@ -63,7 +73,7 @@ function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
   }
   // Any earlier tool call on this host wrote the program (another session's counts too).
   if (opts.warm !== false) call({ hook_event_name: 'Warm' })
-  return { post, bash, stop, pre, state, tmp, sid }
+  return { post, bash, stop, pre, ask, state, tmp, sid }
 }
 
 /** Per kind: commands it writes with, and a command that reads each one back. */
@@ -235,6 +245,91 @@ describe('readback check: a cause or a phone number told with nothing read', () 
     expect(t.stop('This happened because the job timed out.')).toBeNull()
   })
 
+  it('a hedge or "off the top of my head" lets no cause or number through (2026-12-04)', () => {
+    for (const text of [ZH_LIKELY_CAUSE, ZH_SHARE, ZH_PRICE, 'The most likely cause is a stale cache, probably.', 'About 30% of users see it.', 'It costs $59 now.']) {
+      expect(session().stop(text)?.reason, text).toMatch(/gives a (cause|number)/)
+      const s = session()
+      s.ask('why?')
+      s.post('Read', { file_path: '/notes/pricing.md' })
+      expect(s.stop(text), text).toBeNull()
+    }
+  })
+
+  it('only a read after the person\'s last message counts: a subagent\'s report is no source', () => {
+    const s = session()
+    s.post('mcp__walnut__api', { method: 'GET', path: '/api/config' })
+    s.ask('why is there no tag in the raw view? check it')
+    s.post('Agent', { description: 'why', prompt: 'look' })
+    expect(s.stop('It is hidden, and the root cause is that every view strips it.')?.reason).toMatch(/gives a cause .*since the person's last message/)
+    // A Walnut notice or another task's note is not the person's message: the read before it still counts.
+    const t = session()
+    t.post('Read', { file_path: '/src/card-tag.ts' })
+    t.ask('<walnut-message kind="peer-note" from="x">a result</walnut-message>')
+    expect(t.stop('It is hidden, and the root cause is that every view strips it.')).toBeNull()
+    expect(t.state()).not.toMatch(/^u\t/m)
+    // A turn a task's report started relays it: its causes and numbers are not held (a VP passing on a result).
+    const v = session()
+    v.ask('why is it red?')
+    expect(v.stop('I asked the task that runs it.')).toBeNull()
+    v.ask('<walnut-message kind="peer-note" from="x">sa-west-1 failed</walnut-message>')
+    expect(v.stop('It failed in sa-west-1; the cause is a monitoring add-on, the task says.')).toBeNull()
+    // The person's next message starts a turn of his again.
+    v.ask('so why exactly?')
+    expect(v.stop('The cause is a monitoring add-on.')?.decision).toBe('block')
+  })
+
+  it('a notice later in the turn, or one wrapped around his words, does not clear his question', () => {
+    const s = session()
+    s.ask('What does it cost?')
+    s.ask('<walnut-message kind="notification">a task finished</walnut-message>')
+    expect(s.stop('Probably $59.')?.decision).toBe('block')
+    const t = session()
+    t.ask('<walnut-message kind="brief">today</walnut-message>\nWhat does it cost?\n<system-reminder>x</system-reminder>')
+    expect(t.stop('Probably $59.')?.decision).toBe('block')
+    // The next turn a notice alone starts is not his, nor Walnut's own lines around it.
+    t.ask('<walnut-message kind="peer-note">the vendor says $59</walnut-message>\nReply when done: walnut tools call task_send \'{"in_reply_to":"rq-1"}\'\n[Rich output mode is still on: markdown first]')
+    expect(t.stop('The vendor says it is $59.')).toBeNull()
+    // A letter's answer or his words after a note are his.
+    t.ask('<walnut-message kind="letter">re: pricing</walnut-message>\n[Letter reply] Your user answered: which is cheaper?')
+    expect(t.stop('Probably $59.')?.decision).toBe('block')
+  })
+
+  it('a file write is no source read, and code is not prose', () => {
+    const s = session()
+    s.ask('What does it cost now?')
+    s.post('Write', { file_path: '/tmp/draft.md', content: 'x' })
+    expect(s.stop('Probably $59.')?.decision).toBe('block')
+    const t = session()
+    t.ask('How do I set it?')
+    expect(t.stop('Set `width: 100%` and run `awk \'{print $10}\'`.\n```\nx = 50%\n```')).toBeNull()
+  })
+
+  it('is held after another hook held the turn first (its stop_hook_active), and still once', () => {
+    const s = session()
+    s.ask('What does it cost?')
+    expect(s.stop('I will look it up.')).toBeNull()
+    expect(s.stop('Probably $59.', { active: true })?.decision).toBe('block')
+    expect(s.stop('Probably $59.', { active: true })).toBeNull()
+  })
+
+  it('the turn end\'s swap keeps a line another call appended after its read', () => {
+    const s = session()
+    s.ask('hi')
+    const dir = fs.readdirSync(s.tmp).find((d) => d.startsWith('walnut-readback-'))!
+    const f = path.join(s.tmp, dir, s.sid)
+    const before = fs.readFileSync(f, 'utf8')
+    // As a turn end leaves it before its swap: the rewrite and the bytes it read; then a call appends.
+    fs.writeFileSync(`${f}.new`, 'e\t1\n')
+    fs.writeFileSync(`${f}.done`, `b${Buffer.byteLength(before)}\n`)
+    fs.appendFileSync(f, 't\t7\n')
+    s.stop('ok')
+    expect(s.state()).toMatch(/^t\t7$/m)
+  })
+
+  it('a shell field, a version or a finished thing is no number', () => {
+    for (const text of ["Use awk '{print $1}' on it.", 'Version 1.2 is out of scope.', ZH_FINISHED, 'Step 2 of the plan.']) expect(session().stop(text), text).toBeNull()
+  })
+
   it('holds a phone number given from memory', () => {
     expect(session().stop('Call the lab at (206) 555-0142 to book.')?.reason).toMatch(/gives a phone number/)
     const s = session()
@@ -336,19 +431,20 @@ describe('readback check: what review found (2026-12-04)', () => {
 })
 
 describe('readback check: its settings', () => {
-  it('rides every session on three events, and WALNUT_READBACK_GUARD=0 turns it off', () => {
+  it('rides every session on four events, and WALNUT_READBACK_GUARD=0 turns it off', () => {
     expect(readbackGuardHooks({ WALNUT_READBACK_GUARD: '0' })).toBeNull()
     for (const opts of [{}, { subagent: true }]) {
       const all = sessionSettingsHooks({}, opts) as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
-      for (const [ev, command] of [['PreToolUse', READBACK_PRE_COMMAND], ['PostToolUse', READBACK_GUARD_COMMAND], ['Stop', READBACK_CHECK_COMMAND]]) {
+      for (const [ev, command] of [['PreToolUse', READBACK_PRE_COMMAND], ['PostToolUse', READBACK_GUARD_COMMAND], ['Stop', READBACK_CHECK_COMMAND], ['UserPromptSubmit', READBACK_PRE_COMMAND]]) {
         expect(all[ev].some((g) => g.hooks.some((h) => h.command === command)), ev).toBe(true)
       }
     }
   })
 
   it('the program rides one command only, and the check runs only a file of this user\'s', () => {
-    // Under the hook-file size (hook-files.ts HOOK_FILE_MIN_CHARS): it stays inline in the settings.
+    // Under the hook-file size (hook-files.ts HOOK_FILE_MIN_CHARS): they stay inline in the settings.
     expect(READBACK_CHECK_COMMAND.length).toBeLessThan(512)
+    expect(READBACK_PRE_COMMAND.length).toBeLessThan(512)
     expect(READBACK_GUARD_COMMAND).toContain('awk -f "$p"')
     // Before any tool call wrote the program, a turn's end checks nothing.
     const cold = session(SHELLS[0], { warm: false })

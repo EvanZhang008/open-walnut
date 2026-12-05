@@ -204,7 +204,7 @@ import { joinQueuedRows } from '../lib/ai-only-envelope.js'
 import { isSubagentLane } from '../core/subagents/types.js'
 import { hasRunningLightSubagents } from '../core/subagents/registry.js'
 import { buildClaudeArgv } from './claude-session-argv.js'
-import { buildSessionSettings, subagentModelEnv } from './claude-session-settings.js'
+import { buildSessionSettings, sessionHooksVersion, subagentModelEnv } from './claude-session-settings.js'
 import { CLI_VALUE_RE } from './host-start-core.js'
 import { currentOutwardLanguage } from '../core/sessions/reply-language-context.js'
 import { orgRoleOfPrompt } from '../core/org/org-prompt-role.js'
@@ -2747,6 +2747,8 @@ export class ClaudeCodeSession {
   private _transportGeneration = 0
   /** Timestamp when spawn() was called — used to measure time-to-init for diagnostics. */
   private _spawnTs = 0
+  /** The hooks version this spawn runs with, stored on the record at its first init (then cleared). */
+  private _spawnHooksVersion: string | undefined
   /**
    * Resolves when the in-flight `startSpawn()` settles (transport up, or failed).
    * Null once settled / when no spawn is running.
@@ -3408,6 +3410,8 @@ export class ClaudeCodeSession {
       // The outward hook (lib/outward-language.ts) watches the steps the user listed as ones others read.
       hooks: { orgRole: orgRoleOfPrompt(hookPrompt), prompt: hookPrompt, subagent: isSubagentLane(this._lane), outward: currentOutwardLanguage() },
     })
+    // A slim lane gets no hooks and is never respawned for them (prompt-refresh.ts promptRefreshable).
+    this._spawnHooksVersion = slim ? undefined : sessionHooksVersion()
 
     // The permission prompt tool intercepts sensitive-file and AskUserQuestion checks. Controlled by
     // config.session.permission_prompt (default: true).
@@ -3907,6 +3911,10 @@ export class ClaudeCodeSession {
       // Mark when the daemon confirmed the CLI was spawned — lets the init handler
       // isolate "CLI cold-start until first init line" from Walnut-side overhead.
       this._transportReadyTs = Date.now()
+      // The daemon started this process: a resume knows its record now. A respawn with no turn
+      // (prompt-refresh-respawn.ts) sees no init line until its next message, and a version left
+      // behind would respawn it at every compaction. A new session's is stored at its first init.
+      if (isResume && this._spawnHooksVersion) this.persistHooksVersion(resumeSessionId!)
 
       log.session.info('session spawned via transport', {
         // DUP-DEBUG: ccsId tags every CCS instance creation. Pair with the
@@ -7165,6 +7173,18 @@ export class ClaudeCodeSession {
 
   // ── Private ──
 
+  /** Store the hooks version this spawn runs with on the session's record, once (a newer build's respawns it at its next compaction). */
+  private persistHooksVersion(sessionId: string): void {
+    const appliedHooksVersion = this._spawnHooksVersion
+    this._spawnHooksVersion = undefined
+    if (!appliedHooksVersion) return
+    // A new session's row may be written after its init line (task_start): one retry, as the prompt's store does.
+    const store = async () => (await sessionPort().records.loadTracker()).updateSessionRecord(sessionId, { appliedHooksVersion })
+    void store()
+      .catch(async () => { await new Promise((r) => setTimeout(r, 10_000)); await store() })
+      .catch((err) => log.session.warn('hooks version persist failed', { sessionId, error: err instanceof Error ? err.message : String(err) }))
+  }
+
   private startLivenessMonitor(): void {
     // Skip liveness polling for remote daemon sessions — the daemon already monitors
     // process liveness on the remote host and reports exit events via WebSocket.
@@ -8092,6 +8112,8 @@ export class ClaudeCodeSession {
             isRemote: !!this._host,
             host: this._host,
           })
+          // The hooks a new session's process runs (a resume stored them at its spawn).
+          if (this._spawnHooksVersion) this.persistHooksVersion(newId)
 
           // Rename output file + FIFO to use the real session ID
           if (this._transport) {
@@ -17209,7 +17231,7 @@ export class SessionRunner {
    * when, after a compaction; the caller has checked that nothing runs in the CLI. 'not-due' when
    * the rebuild would change nothing, so the CLI is never stopped for a replay.
    */
-  async respawnOnCurrentPrompt(sessionId: string, stillWanted: () => boolean, opts: { folder?: boolean } = {}): Promise<'respawned' | 'not-due' | 'gave-way'> {
+  async respawnOnCurrentPrompt(sessionId: string, stillWanted: () => boolean, opts: { folder?: boolean; hooks?: boolean } = {}): Promise<'respawned' | 'not-due' | 'gave-way'> {
     // Someone's restart is on its way: it runs on the current prompt too when that pays.
     if (this.nativeSessionReinitializations.has(sessionId)) return 'gave-way'
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
@@ -17219,9 +17241,10 @@ export class SessionRunner {
     const facts = this.findSessionByClaudeId(sessionId)?.promptCache ?? record.promptCache
     // Decided by the caller (its verdict holds the rules a resume's cost rule lacks): only built here.
     const fresh = await freshResumePrompt(record, Date.now(), facts, { decided: true })
-    // `folder`: a VP or lead outside its own folder, which the spawn moves (org-own-folder.ts): due
-    // with its prompt current too, then respawned on the stored prompt.
-    if (!fresh && !opts.folder) return 'not-due'
+    // `folder`: a VP or lead outside its own folder, which the spawn moves (org-own-folder.ts); `hooks`:
+    // a CLI on an older build's hooks (prompt-refresh-respawn.ts hooksBehind): due with its prompt
+    // current too, then respawned on the stored prompt.
+    if (!fresh && !opts.folder && !opts.hooks) return 'not-due'
     if (this.nativeSessionReinitializations.has(sessionId)) return 'gave-way'
     // Asked again with no await before the stop goes out: a message or a turn that came meanwhile wins.
     const wanted = () => {

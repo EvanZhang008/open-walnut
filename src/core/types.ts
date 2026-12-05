@@ -4122,6 +4122,12 @@ export interface SessionRecord {
    * cache_read collapsed to the 15K shared base, 217K re-written).
    */
   appliedAppendSystemPrompt?: string;
+  /**
+   * The hooks version (providers/session-settings-hooks.ts sessionHooksVersion) this session's last
+   * spawn ran with; absent for a spawn before Walnut recorded it. Another than the build's: its next
+   * compaction respawns it (sessions/prompt-refresh-respawn.ts).
+   */
+  appliedHooksVersion?: string;
   /** The spawn prompt's stub, on a record read without its texts (see SessionProfile.systemPromptRef). */
   appliedAppendSystemPromptRef?: SessionPromptRef;
   /**

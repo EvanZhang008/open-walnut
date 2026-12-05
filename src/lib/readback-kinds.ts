@@ -172,10 +172,10 @@ export const WALNUT_PASS_THROUGH = { command: ['host_exec', 'host_exec_pinned'],
 export const WALNUT_SOURCE_READS = ['host_exec_read', 'host_http', 'browser'] as const
 
 /**
- * Tools that read no source at all: Claude Code's own bookkeeping, and a report of someone else's
+ * Tools that read no source at all: a file write, Claude Code's own bookkeeping, and a report of someone else's
  * (a subagent's answer, a task's). A cause told in a turn of only these read nothing.
  */
-export const NOT_A_SOURCE_TOOLS = ['ToolSearch', 'TodoWrite', 'Skill', 'Agent', 'Task', 'SendMessage', 'AskUserQuestion', 'ExitPlanMode', 'TaskStop', 'ScheduleWakeup'] as const
+export const NOT_A_SOURCE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'ToolSearch', 'TodoWrite', 'Skill', 'Agent', 'Task', 'SendMessage', 'AskUserQuestion', 'ExitPlanMode', 'TaskStop', 'ScheduleWakeup'] as const
 /** Walnut ops that read a source (its search over sessions, notes, memory, the API, a host's state); every other op coordinates or hands on someone else's word. */
 export const WALNUT_SOURCE_OPS = ['search', 'note_read', 'note_search', 'memory_read', 'api', 'walnut_status', 'host_list', 'host_get', 'host_mcp_list', 'host_mcp_tools', 'host_mcp_result'] as const
 
@@ -195,7 +195,12 @@ export const DONE_ZH = ZH_DONE
 /** A claim word said not to have happened ("not yet pushed"): taken out before the claim words are read. */
 export const NEGATED_CLAIM = `(not|n.t|never|nothing( has| was| is)?|yet to be|failed to be)( yet)?( been)? +(uploaded|published|updated|pushed|merged|deployed|released|shipped|landed|posted|submitted|live|rolled out)`
 
-/** Words that say the session has not read it back: the text is honest about it, nothing to hold. */
+/**
+ * Words that say the session has not read a write back: the text is honest about it, nothing to hold.
+ * Only a claim that a write happened is let go by them; a cause or a number never is (2026-12-04: "the
+ * most likely cause is ..." and "about a third of people ...", each with a "probably" or
+ * an "off the top of my head", reached the user from a turn that read nothing).
+ */
 export const UNREAD_MARK = alt([
   'not read back', 'not yet read', 'unread', 'not verified', 'unverified', 'not checked', 'unchecked', 'not confirmed', 'unconfirmed', 'not read[)]', ', not read', 'could not read', 'cannot read', 'did not read',
   'still investigating', 'not yet known', 'not known yet', 'have not checked', 'haven.t checked', 'not sure', 'probably', 'my guess', 'a guess',
@@ -209,8 +214,27 @@ export const UNREAD_MARK = alt([
 /** Words that give a cause. */
 export const CAUSE_CLAIM = alt([
   'root cause', 'the cause', 'caused by', 'is because', 'was because', 'happened because', 'is due to', 'was due to', 'the reason is', 'that is why', 'this is why',
+  '(likely|probable|main|real|usual|common) (cause|reason|explanation)', 'because of ', '(it|that).s because',
   // yuan yin shi, yuan yin zai yu, gen yin, gen ben yuan yin, qi yin shi, shi yin wei, dao zhi de, zao cheng de, yin qi de
   '\u539f\u56e0\u662f', '\u539f\u56e0\u5728\u4e8e', '\u6839\u56e0', '\u6839\u672c\u539f\u56e0', '\u8d77\u56e0\u662f', '\u662f\u56e0\u4e3a', '\u5bfc\u81f4\u7684', '\u9020\u6210\u7684', '\u5f15\u8d77\u7684',
+  // de yuan yin (zui ke neng de / chang jian de / geng ke neng de yuan yin), zhu yao yuan yin, yuan yin you, yuan yin: , shi you yu
+  // (not yin wei, "because", alone: in a replay of ten sessions it held a turn in ten for an explanation of one's own steps)
+  '\u7684\u539f\u56e0', '\u4e3b\u8981\u539f\u56e0', '\u539f\u56e0\u6709', '\u539f\u56e0(:|\uff1a)', '\u662f\u7531\u4e8e',
+])
+
+/**
+ * A number about the world a reader acts on: a price, a percentage, a share of people. A session's
+ * own counts come from what it ran in the turn, which the source read covers; these are the ones told
+ * from memory (2026-12-04: a price from a two-month-old note, "about a third of people").
+ * A shell's `$1` is no price: a price has two digits or a decimal.
+ */
+export const NUMBER_CLAIM = alt([
+  '(\\$|\u00a5|\u20ac|\u00a3) ?[0-9]([0-9]|[.][0-9])',
+  '[0-9] ?(%|percent)',
+  '(one|two|a) (third|quarter|fifth|tenth)s? of', '[0-9] (in|out of) [0-9]',
+  // bai fen zhi, fen zhi (san fen zhi yi: one third). No bracket of Chinese characters: the hook's awk
+  // reads bytes, and one would match a byte of any character.
+  '\u767e\u5206\u4e4b', '\u5206\u4e4b',
 ])
 
 /** A phone number: 3-3-4 digits (US style) or an 11-digit mobile number. */
@@ -228,5 +252,10 @@ export const HIS_WORDS_KEYS = ['user_words', 'user_kind_words', 'user_request', 
 /** Minutes a write that was never read back is still held against a claim: a claim long after is about something else. */
 export const OPEN_WRITE_MINUTES = 60
 
-/** Minutes a source read lets a cause or a phone number be told (the turns of one look into it). */
+/**
+ * Minutes a source read lets a cause, a number or a phone number be told, when the session has no
+ * record of the person's last message (a process started before the check knew it). With one, the
+ * read must come after it: an unrelated read minutes before his question is no source for its answer
+ * (2026-12-04: a config read four minutes earlier let through a cause a subagent had reported).
+ */
 export const SOURCE_READ_MINUTES = 30
