@@ -5,9 +5,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { dialogNamesInComm, dialogShaped, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
+import { dialogNamesInComm, dialogShaped, gateJobPids, judgeMacGate, newDialogs, parseDeployShape, parseGate, productionVerdict, snapshotFromRows, NEVER_PORTS, type DeployShape } from './mac-judge.js'
 import { sortWritten } from './production-watch.js'
 import { judgeSelfTest } from './mac-sandbox.js'
+import { macPipelinePatterns, splitPipelineCounts } from './mac-written.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 
@@ -49,6 +50,10 @@ export function trackedEvidenceProblems(paths: string[], read: (p: string) => st
   return out
 }
 
+/** `launchctl list` without the Spotlight workers (`com.apple.mdworker.shared.<uuid>`) that the system starts and ends on its own: exactly those jobs, nothing else. */
+const SPOTLIGHT_WORKER = /^com\.apple\.mdworker\.shared\.[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i
+export const stableLaunchctl = (list: string): string => list.split('\n').filter((l) => !SPOTLIGHT_WORKER.test((l.split('\t').pop() ?? '').trim())).join('\n')
+
 export interface EvidenceFiles { [name: string]: string | undefined }
 export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean }
 
@@ -70,14 +75,17 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   add('mac: the root is gone after the cleanup', !after.rootExists, after.rootExists ? 'the root still exists' : 'absent')
 
   const ctx = { home: before.home, uid: String(before.uid) }
-  const snapB = snapshotFromRows(before.rows, { uid: before.uid, selfPid: -1, paths: before.paths })
-  const snapA = snapshotFromRows(after.rows, { uid: before.uid, selfPid: -1, paths: after.paths })
+  // Each gate's own host_exec job (its shell, its wrapper, its ps) is not a process of the production; the server that carried it stays in.
+  const snapB = snapshotFromRows(before.rows, { uid: before.uid, selfPid: -1, paths: before.paths, ownPids: gateJobPids(before) })
+  const snapA = snapshotFromRows(after.rows, { uid: before.uid, selfPid: -1, paths: after.paths, ownPids: gateJobPids(after) })
   const v = productionVerdict(snapB, [...(o.during ?? []), snapA], o.deploy ?? null, ctx, true)
   if (v.kind === 'same') add(`mac: the production processes are the same before and after (the session CLIs of the person's own work, and the daemon's workers, are logged only)`, true, v.lines.length ? `${v.lines.length} logged-only line(s)` : '(the same)')
   else if (v.kind === 'void') add(`mac: a deploy of the Mac's production happened during the run: VOID (never a pass); it is not run again: report to the lead`, false, v.lines.slice(0, 4).join(' | '), true)
   else add('mac: the production processes are the same before and after', false, `${v.why.slice(0, 3).join(' | ') || v.lines.slice(0, 3).join(' | ')}`)
 
-  add('mac: launchd holds nothing new (launchctl list and ~/Library/LaunchAgents are the same before and after)', before.launchctl === after.launchctl && before.launchAgents === after.launchAgents, before.launchctl === after.launchctl ? (before.launchAgents === after.launchAgents ? 'the same' : 'LaunchAgents changed') : 'launchctl list changed')
+  const lb = stableLaunchctl(before.launchctl)
+  const la = stableLaunchctl(after.launchctl)
+  add('mac: launchd holds nothing new (launchctl list and ~/Library/LaunchAgents are the same before and after, but the Spotlight workers that come and go)', lb === la && before.launchAgents === after.launchAgents, lb === la ? (before.launchAgents === after.launchAgents ? 'the same' : 'LaunchAgents changed') : 'launchctl list changed')
 
   // The production's ports: still held as before; none of the run's tunnel ports is left listening.
   const portOf = (a: string) => Number(a.slice(a.lastIndexOf(':') + 1))
@@ -91,16 +99,26 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const newD = [...newDialogs(dialogShaped(before.rows), dialogShaped(after.rows)).map((d) => d.what), ...dialogNamesInComm(after.comm).filter((n) => !dialogNamesInComm(before.comm).includes(n))]
   add('mac: no dialog or sound program is running that was not there at the gate', newD.length === 0, newD.length ? newD.slice(0, 3).join(' | ') : 'none new')
 
-  const w = sortWritten(f['written-since.txt']!, o.known ?? [])
-  add('mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', w.unknown.length === 0 && w.notes.length === 0, w.unknown.length || w.notes.length ? `${w.unknown.length} of unknown source: ${[...w.unknown, ...w.notes].slice(0, 4).join(' | ')}` : `${w.known.length} known`)
+  // The Mac's own land and deploy pipeline (walnut-cloud's cache folders, the type-check records): a known source, counted by the script.
+  const split = splitPipelineCounts(f['written-since.txt']!, before.home)
+  const w = sortWritten(split.rest, [...macPipelinePatterns(before.home), ...(o.known ?? [])])
+  const cut = /\[Walnut cut/.test(f['written-since.txt']!)
+  const bad = w.unknown.length > 0 || w.notes.length > 0
+  add('mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', !bad,
+    bad ? `${cut ? 'the host cut the list, so it is incomplete (a long answer loses its start): ' : ''}${w.unknown.length} of unknown source: ${[...w.unknown, ...w.notes].slice(0, 4).join(' | ')}` : `${w.known.length} known file(s)${split.counted.length ? `, ${split.counted.length} pipeline folder(s) counted` : ''}`)
 
   if (f['selftest.txt'] !== undefined) {
     const st = judgeSelfTest(f['selftest.txt'])
     add('mac: the sandbox self test held (decoy data folder, decoy port, decoy program, loopback ok)', st.ok, st.ok ? 'all passed' : `failed ${st.failed.join(', ') || '-'}; missing ${st.missing.join(', ') || '-'}`)
   }
   if (f['sandbox-denials.txt'] !== undefined) {
-    const n = /denials:\s*(\d+)/.exec(f['sandbox-denials.txt'])
-    add('mac: the sandbox denied nothing of the production\'s paths or ports during the run (an attempt is a finding)', !!n && Number(n[1]) === 0, n ? `${n[1]} denial(s)` : 'no count in sandbox-denials.txt')
+    // sandbox-denials.sh: only the denials of the run's own processes (the pid list of run-pids.sh). The old `denials: N` of the whole Mac's log counted every app's own sandbox.
+    const t = f['sandbox-denials.txt']
+    const n = /^run denials:\s*(\d+)\s*$/m.exec(t)
+    const p = /^run processes:\s*(\d+)\s*$/m.exec(t)
+    const named = !!n && !!p && Number(p[1]) > 0
+    add('mac: the sandbox denied nothing to the run\'s own processes (their pids from run-pids.sh; an attempt on the production\'s paths or ports is a finding)', named && Number(n![1]) === 0,
+      !n ? 'no "run denials:" in sandbox-denials.txt (an old count of every app\'s sandbox does not say what the run did)' : !named ? 'the run\'s pid list was empty or missing: a count of 0 would mean nothing' : `${n[1]} denial(s) of ${p![1]} run process(es)`)
   }
   if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
   const gate = judgeMacGate(before)

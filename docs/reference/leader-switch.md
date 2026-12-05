@@ -2487,7 +2487,18 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   deploy (a file named by `--real-production-update`: the server, daemon and walnut-net replaced, with the deploy's own
   helpers) is VOID: the run proves nothing and is never a pass. Any other change is ABORT. Both do the same: clean up, stop
   and report, with no automatic rerun and no run counter (the old `--real-void-ledger` flag is refused). The two differ only
-  in what is reported. A session CLI of the person's own work is logged, never a change.
+  in what is reported. A session CLI of the person's own work is logged, never a change; so is what the Mac's own land and
+  deploy tool (`walnut-cloud`, by its script path) and its children run, a git program, an agent session's MCP server
+  (`walnut-core ... mcp-server`) and each gate's own host_exec job (`gateJobPids`: its shell and wrapper, never the server that
+  carried it). A process of the production's own shape (the server's binary, Walnut.app, walnut-net, the launcher, a daemon of
+  a version folder) is never one of those, whoever started it.
+- **What C2 reads is the run's own.** `run-pids.sh` (C0, before the cleanup) lists the pids the run recorded and everything
+  below them; `sandbox-denials.sh` counts only the sandbox denials of those pids since the run began (`run denials: N`), and
+  names the other apps' denials apart. `written-since.sh` counts the four folders of the Mac's own land and deploy tool under
+  `~/.cache/walnut-cloud` (land, deploy, follow, gate: `k <folder> <files>`) instead of listing a whole checkout, and the judge
+  knows those folders and `~/.cache/open-walnut/tsc-done/<commit>` (this repo's `scripts/lib/tsc-done.sh`) as known sources;
+  a list the host cut is a fail. The Spotlight workers `com.apple.mdworker.shared.<uuid>` that come and go are ignored in the
+  launchd comparison, nothing else.
 - **Only three things need the person**: say go, tap Allow once on the host_exec grant, and sign in himself if his login has
   expired. Any other prompt or dialog (`judgeHostExecAnswer`: `may_prompt`, `makes_sound`, `foreground_input`, a screen in
   use, a 403 other than `exec_grant_required`, and any new SecurityAgent, osascript, say, afplay, security or "Install Command

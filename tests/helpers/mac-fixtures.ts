@@ -14,6 +14,8 @@ export interface GateSpec {
   reach?: string | null
   /** The ephemeral part: the Mac's first and last port, one a line; null leaves the part out (a gate from before it). */
   ephemeral?: string | null
+  /** The gate's own shell pid (`$$`); absent leaves the part out (a gate from before it). */
+  self?: number
 }
 
 export const PS_PROD = [
@@ -48,6 +50,7 @@ export function gateText(g: GateSpec = {}): string {
     '@@ uid', String(g.uid ?? 501),
     '@@ root_exists', g.rootExists ? 'yes' : 'no',
     '@@ now_ms', '1796391230591',
+    ...(g.self === undefined ? [] : ['@@ self', String(g.self)]),
     ...(g.ephemeral === null ? [] : ['@@ ephemeral', g.ephemeral ?? '49152\n65535']),
     '@@ listeners', g.listeners ?? 'p110\nn127.0.0.1:3456\nn*:3457\np101\nn127.0.0.1:50123',
     '@@ ps', g.ps ?? PS_PROD,

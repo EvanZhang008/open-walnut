@@ -1,0 +1,123 @@
+/**
+ * What the Mac rehearsal calls a change of the production's processes (production-watch.ts classifyProcs, mac-judge.ts gateJobPids,
+ * mac-evidence.ts): the first real run (082512) failed "the production processes are the same" on 42 rows that were not the
+ * production: the Mac's own land and deploy tool (`walnut-cloud`) and what it runs, git, an agent session's MCP server, and each gate's
+ * own host_exec job. Their names hold "walnut", so the snapshot listed them as services. All rows below are made up (the shapes
+ * are the ones the run's post.txt showed); the red controls are the production's own processes changing, which must stay a FAIL,
+ * also when a deploy's pipeline started them.
+ */
+import { describe, expect, it } from 'vitest'
+import { gateJobPids, parseGate, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
+import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
+import { classifyProcs, compareSnapshots, parseSnapshot } from '../../scripts/leader-switch/production-watch.js'
+import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
+import { gateText, PS_PROD } from '../helpers/mac-fixtures.js'
+
+const row = (pid: number, ppid: number, cmd: string, start = 'Thu Dec  4 10:00:00 2026') => `  ${pid}  ${ppid} ${start}   501 ??       ${cmd}`
+/** The production as the real Mac shows it: the server binary, Walnut.app, the launcher, plus PS_PROD's daemon and walnut-net. */
+const PROD = [
+  PS_PROD,
+  row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'),
+  row(91, 1, '/Applications/Walnut.app/Contents/MacOS/Walnut --session-host -- /var/folders/xx/x', 'Thu Dec  3 08:02:10 2026'),
+  row(38, 1, '/bin/sh /Users/sam/.local/state/open-walnut/service/walnut-launcher.sh', 'Thu Dec  3 08:00:30 2026'),
+  row(60, 1, '/bin/bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud serve', 'Thu Dec  3 09:00:00 2026'),
+].join('\n')
+/** The gate's own host_exec job under the server (before): wrapper 800, the gate's shell 801 (its `$$`), its ps 802. */
+const GATE_JOB = (a: number) => [
+  row(a, 90, '/bin/sh -c x=$1; shift\\012exec 9>&2 2>/dev/null\\012trap : TERM\\012/bin/sh -c \'exec 2>&9 9>&-; exec "$@"\' walnut-detached "$@"', 'Thu Dec  4 11:00:00 2026'),
+  row(a + 1, a, '/bin/bash -c if [ -n "${WALNUT_HOST_EXEC_PATH_FIRST:-}" ]; then PATH=x; fi; export ROOT=/private/tmp/wrb-x CD=dev', 'Thu Dec  4 11:00:00 2026'),
+  row(a + 2, a + 1, 'ps -ax -o pid= -o ppid=', 'Thu Dec  4 11:00:01 2026'),
+].join('\n')
+/** What the Mac's own pipeline and agent sessions run during a run (the classes of the 42 rows). */
+const TRANSIENT = [
+  row(700, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud push-landed abc123 trunk', 'Thu Dec  4 11:01:00 2026'),
+  row(701, 700, 'tee /Users/sam/.cache/walnut-cloud/land/push.out'),
+  row(702, 700, 'git -C /Users/sam/.cache/walnut-cloud/land/push-run push origin abc:refs/heads/main'),
+  row(703, 702, '/opt/homebrew/opt/git/libexec/git-core/git remote-https origin https://github.com/example/open-walnut.git'),
+  row(704, 702, 'sh .husky/_/pre-push origin https://github.com/example/open-walnut.git'),
+  row(705, 704, 'bash scripts/leak-scan/check-on-github.sh origin https://github.com/example/open-walnut.git'),
+  row(710, 90, '/bin/bash /Users/sam/.local/bin/walnut-cloud link-relay --for 200'),
+  row(711, 710, 'bun /opt/homebrew/bin/walnut tools call --json host_exec_read -'),
+  row(720, 90, '/tmp/open-walnut/bin/walnut-core walnut mcp-server'),
+  row(730, 90, '/opt/homebrew/opt/git/libexec/git-core/git remote-https origin https://walnut:NOT-A-REAL-KEY@data.example.test/git/data'),
+  row(731, 730, '/opt/homebrew/opt/git/libexec/git-core/git send-pack --stateless-rpc --helper-status --thin https://walnut:NOT-A-REAL-KEY@data.example.test/git/data/ --stdin'),
+  row(740, 1, '/Users/sam/.local/bin/claude -p --output-format stream-json'),
+].join('\n')
+
+const gateOf = (ps: string, self?: number) => gateText({ ps, ...(self === undefined ? {} : { self }) })
+const cleanup = 'cleanup: no process of the rehearsal left\ncleanup: /private/tmp/wrb-x removed\n[exit 0]\nroot_gone\n'
+const files = (before: string, after: string) => ({ 'preflight.txt': before, 'post.txt': after, 'cleanup.txt': cleanup, 'written-since.txt': '' })
+const production = (before: string, after: string) => judgeMacEvidence(files(before, after)).find((c) => /production processes are the same/.test(c.name))!
+const snapOf = (ps: string) => snapshotFromRows(parsePs(ps), { uid: 501, selfPid: -1 })
+
+describe('the production check of the evidence judge', () => {
+  const before = gateOf(`${PROD}\n${GATE_JOB(800)}`, 801)
+  it('passes when only the Mac\'s own pipeline, git helpers, an agent session\'s MCP server and the gate\'s own jobs came and went (the 42 rows of run 082512)', () => {
+    const after = gateOf(`${PROD}\n${TRANSIENT}\n${GATE_JOB(900)}`, 901)
+    expect(production(before, after)).toMatchObject({ ok: true })
+  })
+  it('every transient row is named in the diff as logged only, and none is an ABORT line', () => {
+    const d = compareSnapshots(snapOf(`${PROD}\n${GATE_JOB(800)}`), snapOf(`${PROD}\n${TRANSIENT}\n${GATE_JOB(900)}`))
+    expect(d.abort.filter((l) => /^\+ (700|701|702|703|704|705|710|711|720|730|731) /.test(l))).toEqual([])
+    expect(d.lines.filter((l) => /^\+ (700|702|711|720|731) /.test(l))).toHaveLength(5)
+    expect(d.lines.filter((l) => /^\+ (700|702|711|720|731) /.test(l)).every((l) => /logged only/.test(l))).toBe(true)
+  })
+  it.each([
+    ['the 3456 server replaced (a new pid and start)', (ps: string) => ps.replace(row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'), row(95, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  5 21:00:00 2026'))],
+    ['the server gone', (ps: string) => ps.replace(row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'), '')],
+    ['the daemon replaced', (ps: string) => ps.replace(/aaa111/g, 'bbb222').replace('Thu Dec  3 08:00:00', 'Thu Dec  5 21:00:00')],
+    ['walnut-net gone', (ps: string) => ps.replace(/\n.*walnut-net serve/, '')],
+    ['Walnut.app restarted', (ps: string) => ps.replace(row(91, 1, '/Applications/Walnut.app/Contents/MacOS/Walnut --session-host -- /var/folders/xx/x', 'Thu Dec  3 08:02:10 2026'), row(92, 1, '/Applications/Walnut.app/Contents/MacOS/Walnut --session-host -- /var/folders/xx/x', 'Thu Dec  5 21:00:00 2026'))],
+    ['the launcher gone', (ps: string) => ps.replace(row(38, 1, '/bin/sh /Users/sam/.local/state/open-walnut/service/walnut-launcher.sh', 'Thu Dec  3 08:00:30 2026'), '')],
+  ])('red: %s stays a FAIL, with every transient row there too', (_n, mutate) => {
+    const after = gateOf(`${mutate(PROD)}\n${TRANSIENT}\n${GATE_JOB(900)}`, 901)
+    expect(production(before, after).ok).toBe(false)
+  })
+  it('red: a new server started by the pipeline (its parent is walnut-cloud) is still a change of the production', () => {
+    const started = row(750, 700, '/var/folders/xx/T/stage2/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  5 21:00:00 2026')
+    const after = gateOf(`${PROD}\n${TRANSIENT}\n${started}\n${GATE_JOB(900)}`, 901)
+    expect(production(before, after).ok).toBe(false)
+  })
+  it('red: an unknown Walnut-named process that appeared is still a change (only the named shapes are logged)', () => {
+    const after = gateOf(`${PROD}\n${row(760, 1, '/Users/sam/bin/walnut-sync --watch', 'Thu Dec  5 21:00:00 2026')}\n${GATE_JOB(900)}`, 901)
+    expect(production(before, after).ok).toBe(false)
+  })
+  it('red: a git or helper-shaped program whose parent is the daemon is not what hides the daemon itself changing', () => {
+    const after = gateOf(`${PROD.replace(/aaa111/g, 'bbb222').replace('Thu Dec  3 08:00:00', 'Thu Dec  5 21:00:00')}\n${TRANSIENT}\n${GATE_JOB(900)}`, 901)
+    expect(production(before, after).ok).toBe(false)
+  })
+  it('without the gate\'s own job (its self pid not printed) its rows are changes, as before: red-before for the gate-job part', () => {
+    const noSelfBefore = gateOf(`${PROD}\n${GATE_JOB(800)}`)
+    const noSelfAfter = gateOf(`${PROD}\n${GATE_JOB(900)}`)
+    expect(production(noSelfBefore, noSelfAfter).ok).toBe(false)
+  })
+})
+
+describe('gateJobPids: the gate\'s own job, never the production that carried it', () => {
+  it('lists the gate\'s shell, its wrapper above it and its ps, and stops at the server (gateOwnPids climbs to launchd and would hide the production)', () => {
+    const g = parseGate(gateOf(`${PROD}\n${GATE_JOB(800)}`, 801))
+    expect(gateJobPids(g).sort((a, b) => a - b)).toEqual([800, 801, 802])
+  })
+  it('never lists a process of the production\'s own shape, whatever its place above the gate', () => {
+    const g = parseGate(gateOf(`${PROD}\n${GATE_JOB(800)}`, 801))
+    for (const pid of [90, 91, 38, 101, 102]) expect(gateJobPids(g)).not.toContain(pid)
+  })
+  it('is empty for a gate from before the self pid was printed', () => { expect(gateJobPids(parseGate(gateOf(PROD)))).toEqual([]) })
+})
+
+describe('classifyProcs: each log-only class by its shape', () => {
+  const classes = (ps: string) => classifyProcs(parseSnapshot(snapOf(ps)))
+  it('walnut-cloud, what it runs, git helpers and the MCP server are logged only', () => {
+    const c = classes(`${PROD}\n${TRANSIENT}`)
+    for (const pid of [700, 701, 702, 703, 704, 705, 710, 711]) expect(c.get(pid)).toBe('pipeline')
+    for (const pid of [720, 730, 731]) expect(c.get(pid)).toBe('helper')
+  })
+  it('the production\'s own processes stay services', () => {
+    const c = classes(`${PROD}\n${TRANSIENT}`)
+    for (const pid of [90, 91, 38, 101, 102]) expect(c.get(pid)).toBe('service')
+  })
+  it('a walnut-cloud path anywhere else, and a program that only mentions git, are not the pipeline or a helper', () => {
+    const c = classes([PROD, row(770, 1, '/tmp/x/walnut-cloud serve'), row(771, 1, '/Users/sam/bin/walnut-gitlike --git'), row(772, 1, '/tmp/open-walnut/bin/walnut-core walnut web --port 3456')].join('\n'))
+    for (const pid of [770, 771, 772]) expect(c.get(pid)).toBe('service')
+  })
+})

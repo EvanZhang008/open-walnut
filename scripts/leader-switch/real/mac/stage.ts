@@ -94,17 +94,20 @@ S7  the agent, background job, wait_for output "agent: dialed", cwd ${R}/code:
 
 R   the driver (clouddev, background, 2 hours; it listens on ${agentSocket(p)} and waits for the dial) is started BEFORE S3.
 
+C0  first, while the root is still there (also after a VOID or an ABORT): the run's pids, for C2's sandbox count (inline, short):
+    sh <scripts/leader-switch/real/mac/run-pids.sh text> ${R} /private/tmp/wrb-${i.run}.since.pids ; save the output as ${i.evidence}/run-pids.txt
 C1  host_exec_stop the agent job; then (inline, short):
     ${R}/bin/bun ${R}/code/scripts/leader-switch/real/mac/cleanup.ts ${R} --spare=<pid of the ssh master job> ; echo "[exit $?]" ; test ! -e ${R} && echo root_gone
     if ${R}/code is gone: sh <scripts/leader-switch/real/mac/cleanup-recorded.sh text> ${R}   (then remove the root by hand once ps shows none of the run)
     host_exec_stop the master job and the caffeinate job; save the output as ${i.evidence}/cleanup.txt
 C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/post.txt;
-    sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt ; rm -f /private/tmp/wrb-${i.run}.since
-    sandbox denials: log show --last 2h --predicate 'sender == "Sandbox"' | grep -c deny   (saved as sandbox-denials.txt as "denials: N")
+    sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt
+    sh <scripts/leader-switch/real/mac/sandbox-denials.sh text> /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids > ${i.evidence}/sandbox-denials.txt   (the denials of the run's own processes since S2; it must run before the next line removes the marker)
+    rm -f /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids
     then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence}   (PASS exit 0, FAIL 1, VOID 4)
 F2  last, after C2 (and after any VOID or ABORT): end the hold (inline), save as ${i.evidence}/freeze-end.txt:
     cd ${shq(i.freezeRepo)} && bash scripts/deploy-freeze.sh end ; bash scripts/deploy-freeze.sh status
-After a VOID (a deploy of the Mac's production during the run) or an ABORT: C1, C2 and F2 first, then stop and report to the lead. The run is made
+After a VOID (a deploy of the Mac's production during the run) or an ABORT: C0, C1, C2 and F2 first, then stop and report to the lead. The run is made
     once (Evan's word): no rerun, no ledger, no waiting for the production to settle and starting again.
 `
 }

@@ -25,20 +25,44 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *                   --service`) AND its program is under that daemon's own version directory (the daemon's query
  *                   embed worker: warmed and reaped by the daemon itself, about every 22 minutes): logged only;
  *   daemon-session  its parent chain is under that daemon AND it is a session CLI (`turn`): logged only;
+ *   pipeline        the Mac's own land and deploy tool (`walnut-cloud`, by its script path) and everything it runs
+ *                   (its git push, hooks, scans, link relay, `walnut tools call`): logged only. Not a process of the
+ *                   production: its name holds "walnut", which is why the snapshot lists it as a service;
+ *   helper          a short-lived helper by its program: git and its remote helpers (any push, the production's data
+ *                   sync among them), and the MCP server of an agent session (`walnut-core ... mcp-server`): logged only;
  *   service         the production daemon itself, its boot script, walnut-net, a production server: any change ABORTs;
  *   other           anything else listed: any change ABORTs.
+ * A process of the production's own shape (the server, the daemon, Walnut.app, walnut-net, the launcher) is never
+ * pipeline or helper, whatever its parents: a deploy that starts a new server under the pipeline is still a change.
  */
-export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'other'
-export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session'])
+export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'pipeline' | 'helper' | 'other'
+export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session', 'pipeline', 'helper'])
+
+const baseOf = (x: string) => x.slice(x.lastIndexOf('/') + 1)
+/** The words that can name the program or its script: the program, and the first three words of the command (`bash <script> ...`). */
+const nameWords = (p: SnapProc) => [p.program, ...p.cmd.split(' ').slice(0, 3)].filter(Boolean)
+/** The production's own programs: the server's binary, Walnut.app, walnut-net, the launcher script, and a daemon of a version directory. */
+const PRODUCTION_SHAPES: readonly RegExp[] = [/\/walnut-(darwin|linux)-(arm64|x64)$/, /\/Walnut\.app\/Contents\//, /(^|\/)walnut-net$/, /(^|\/)walnut-launcher\.sh$/, /\/versions\/[^/]+\/daemon$/]
+/** Whether any of these words (a program path, the first words of a command) is a production program. */
+export const productionShapedWords = (words: readonly string[]): boolean => words.some((w) => PRODUCTION_SHAPES.some((re) => re.test(w)))
+const isProductionShaped = (p: SnapProc) => productionShapedWords(nameWords(p))
+/** `walnut-cloud`, the Mac's land and deploy tool, by the path of its script (the installed copy or its link). */
+const PIPELINE_SCRIPT = /\/\.local\/(share\/walnut-clouddev|bin)\/walnut-cloud$/
+const GIT_PROGRAM = /^(git|git-remote-[a-z]+)$/
+const isHelperProgram = (p: SnapProc) => GIT_PROGRAM.test(baseOf(p.program || p.cmd.split(' ')[0] || '')) || (baseOf(p.program) === 'walnut-core' && /(^| )mcp-server( |$)/.test(p.cmd))
 
 export function classifyProcs(procs: SnapProc[]): Map<number, ProcClass> {
   const daemons = new Map(procs.filter((p) => /\/versions\/[^/]+\/daemon$/.test(p.program) && / --service( |$)/.test(` ${p.cmd} `)).map((p) => [p.pid, path.dirname(p.program)]))
+  // The pipeline's own roots, and what runs under them (a snapshot lists a parent before the child's chain names it).
+  const pipeline = new Set(procs.filter((p) => !isProductionShaped(p) && nameWords(p).some((w) => PIPELINE_SCRIPT.test(w))).map((p) => p.pid))
   const out = new Map<number, ProcClass>()
   for (const p of procs) {
     if (daemons.has(p.pid)) { out.set(p.pid, 'service'); continue }
     const under = p.chain.map((a) => daemons.get(a)).find((d) => d !== undefined)
     if (under !== undefined && p.program.startsWith(`${under}/`)) out.set(p.pid, 'daemon-worker')
     else if (under !== undefined && p.kind === 'turn') out.set(p.pid, 'daemon-session')
+    else if (!isProductionShaped(p) && (pipeline.has(p.pid) || p.chain.some((a) => pipeline.has(a)))) out.set(p.pid, 'pipeline')
+    else if (!isProductionShaped(p) && isHelperProgram(p)) out.set(p.pid, 'helper')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }
   return out

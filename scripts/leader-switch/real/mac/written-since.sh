@@ -9,7 +9,8 @@
 # named folders: ~/.config ~/.local ~/.cache ~/.bun ~/.npm ~/.ssh ~/bin, /private/tmp, /private/var/tmp, and the account's
 # user temp folder. Pruned: ~/.open-walnut, ~/.local/state/open-walnut, ~/.local/share/open-walnut and /private/tmp/open-walnut
 # (the production's own, and the host_exec job records the product keeps); ~/.claude is not walked (the person's live sessions):
-# for these places the proof is the sandbox (sandbox-denials.txt), not this list. Each walk is bounded to 60 s; a folder that took
+# for these places the proof is the sandbox (sandbox-denials.txt), not this list. The four folders of the Mac's land and deploy tool under
+# ~/.cache/walnut-cloud (land, deploy, follow, gate) are pruned and counted (`k <folder> <files>`). Each walk is bounded to 60 s; a folder that took
 # longer says its list is partial.
 set -u
 M=${1:-}
@@ -31,11 +32,22 @@ walk() {
   [ "$rc" -eq 142 ] && echo "written-since: $d timed out after 60 s: the list of $d is partial"
   return 0
 }
+# The Mac's own land and deploy tool (walnut-cloud) keeps a whole checkout of the repo under ~/.cache/walnut-cloud/land and logs in deploy,
+# follow and gate: hundreds of files per land, more than the host returns of one answer (the first real run's list was cut). Those four
+# folders are counted, one `k <folder> <files>` line each, never listed; every other file under ~/.cache/walnut-cloud is listed as before.
+count() {
+  d=$1
+  [ -d "$d" ] || return 0
+  n=$(perl -e 'alarm 60; exec @ARGV' find "$d" ! -type d -newer "$M" -print 2>/dev/null | grep -c .)
+  [ "$n" -gt 0 ] && echo "k $d $n"
+  return 0
+}
 {
   walk "$H" -maxdepth 1
   for sub in .config .local .cache .bun .npm .ssh bin; do
-    walk "$H/$sub" \( -path "$H/.local/state/open-walnut" -o -path "$H/.local/share/open-walnut" \) -prune -o
+    walk "$H/$sub" \( -path "$H/.local/state/open-walnut" -o -path "$H/.local/share/open-walnut" -o -path "$H/.cache/walnut-cloud/land" -o -path "$H/.cache/walnut-cloud/deploy" -o -path "$H/.cache/walnut-cloud/follow" -o -path "$H/.cache/walnut-cloud/gate" \) -prune -o
   done
+  for k in land deploy follow gate; do count "$H/.cache/walnut-cloud/$k"; done
   walk /private/tmp \( -path /private/tmp/open-walnut \) -prune -o
   walk /private/var/tmp
   [ -n "$T" ] && walk "${T%/}"

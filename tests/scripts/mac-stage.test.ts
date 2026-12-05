@@ -45,7 +45,7 @@ describe('pickPort', () => {
 describe('the sheet', () => {
   const sheet = renderSheet(input, buildPlan(input), ['code.tgz', 'dist.tgz', 'nm.tgz', 'run.tgz', 'bun', 'manifest.txt'])
   it('has every step with its values filled in', () => {
-    for (const s of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C1', 'C2', 'F1', 'F2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
+    for (const s of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'C0', 'C1', 'C2', 'F1', 'F2']) expect(sheet).toMatch(new RegExp(`^${s} `, 'm'))
     // The deploy hold: started after the gate and before anything is made, ended last (also after a VOID or an ABORT).
     expect(sheet).toContain(`cd '/Users/sam/src/walnut' && bash scripts/deploy-freeze.sh start 45 "leader-switch drill ab12cd" && bash scripts/deploy-freeze.sh status && { tail -1 '/Users/sam/.local/state/open-walnut/deploy-queue/runner.log' 2>/dev/null || echo "runner.log missing"; }`)
     // A deploy already stopping or starting production when the freeze came is not held: the runner's last line says so. The three
@@ -69,7 +69,14 @@ describe('the sheet', () => {
     expect(sheet.indexOf('\nF1 ')).toBeGreaterThan(sheet.indexOf('\nS1 '))
     expect(sheet.indexOf('\nF1 ')).toBeLessThan(sheet.indexOf('\nS2 '))
     expect(sheet.indexOf('\nF2 ')).toBeGreaterThan(sheet.indexOf('\nC2 '))
-    expect(sheet).toMatch(/C1, C2 and F2 first/)
+    expect(sheet).toMatch(/C0, C1, C2 and F2 first/)
+    // The sandbox count is of the run's own processes: the pid list is made before the cleanup removes the root, and C2 reads it (the whole-Mac `grep -c deny` is gone).
+    expect(sheet.indexOf('\nC0 ')).toBeGreaterThan(sheet.indexOf('\nR '))
+    expect(sheet.indexOf('\nC0 ')).toBeLessThan(sheet.indexOf('\nC1 '))
+    expect(sheet).toContain('run-pids.sh text> /private/tmp/wrb-ab12cd /private/tmp/wrb-ab12cd.since.pids')
+    expect(sheet).toContain('sandbox-denials.sh text> /private/tmp/wrb-ab12cd.since /private/tmp/wrb-ab12cd.since.pids')
+    expect(sheet).not.toContain('grep -c deny')
+    expect(sheet.indexOf('sandbox-denials.sh text')).toBeLessThan(sheet.indexOf('rm -f /private/tmp/wrb-ab12cd.since '))
     expect(sheet).toContain('--dial 127.0.0.1:24680 --token-file /private/tmp/wrb-ab12cd/run/token')
     expect(sheet).toContain('-L 127.0.0.1:24680:/home/u/.local/state/open-walnut/tasks/t/s/ag-ab12cd.sock')
     expect(sheet).toContain('/usr/bin/sandbox-exec -f /private/tmp/wrb-ab12cd/run/rehearsal.sb')
@@ -96,13 +103,13 @@ describe('manifest and profile', () => {
 })
 
 describe('the shell files', () => {
-  const files = ['gate.sh', 'prepare.sh', 'written-since.sh', 'cleanup-recorded.sh']
+  const files = ['gate.sh', 'prepare.sh', 'written-since.sh', 'cleanup-recorded.sh', 'run-pids.sh', 'sandbox-denials.sh']
   it.each(files)('%s is valid POSIX shell (sh -n)', (f) => { expect(spawnSync('sh', ['-n', path.join(MAC, f)]).status).toBe(0) })
   it.each(files)('%s uses none of the Linux-only constructs (/proc, GNU find -printf, nproc, getent, date +%%N, ldd, timeout)', (f) => {
     expect(fs.readFileSync(path.join(MAC, f), 'utf8').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')).not.toMatch(/\/proc\/|-printf|\bnproc\b|\bgetent\b|%3N|\bldd\b|\btimeout \d/)
   })
-  it('gate.sh, which runs as inline host_exec text, names no Keychain program, no administrator dialog, no sound program', () => {
-    const t = fs.readFileSync(path.join(MAC, 'gate.sh'), 'utf8').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')
+  it.each(['gate.sh', 'run-pids.sh', 'sandbox-denials.sh', 'written-since.sh'])('%s, which runs as inline host_exec text, names no Keychain program, no administrator dialog, no sound program', (f) => {
+    const t = fs.readFileSync(path.join(MAC, f), 'utf8').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')
     expect(t).not.toMatch(/(^|[\s'"`;&|()<>/=])security(?=$|[\s'"`;&|()<>])/)
     expect(t).not.toMatch(/osascript|administrator privileges|\b(say|afplay)\b/)
     expect(t).not.toMatch(/find ~|du -|grep -r|Desktop|Documents|Downloads|\/Volumes/)

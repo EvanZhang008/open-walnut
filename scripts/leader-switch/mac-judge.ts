@@ -12,7 +12,7 @@
  *                                 else that changed is an ABORT (cleanup, stop, report); neither is run again (Evan: once)
  *   judgeHostExecAnswer           what a host_exec answer means to the operator: only Allow is a person's, the rest stops
  */
-import { classifyProcs, compareSnapshots, parseSnapshot } from './production-watch.js'
+import { classifyProcs, compareSnapshots, LOG_ONLY, parseSnapshot, productionShapedWords } from './production-watch.js'
 import { isUnder, parseLsofListen, parseLsofPaths, parsePs, type ProcRow } from './mac-proc.js'
 
 const GIB = 1024 ** 3
@@ -140,6 +140,23 @@ export function gateOwnPids(f: Pick<GateFacts, 'rows' | 'selfPid'>): number[] {
   return [...out]
 }
 
+/**
+ * The gate's own host_exec job as the production snapshots must leave it out: the gate's shell, the wrapper shells above it (at most
+ * three; never a process of the production's own shape, so never the server that carried the job: gateOwnPids climbs to launchd
+ * and would hide the production itself), and everything below it. Without it each gate's own job showed as a production change.
+ */
+export function gateJobPids(f: Pick<GateFacts, 'rows' | 'selfPid' | 'paths'>): number[] {
+  const self = f.selfPid
+  if (self === null) return []
+  const byPid = new Map(f.rows.map((r) => [r.pid, r]))
+  const shaped = (pid: number) => productionShapedWords([f.paths.get(pid)?.exe ?? '', ...(byPid.get(pid)?.cmd.split(' ').slice(0, 3) ?? [])])
+  const out = new Set<number>([self])
+  for (let p = byPid.get(self)?.ppid, n = 0; p !== undefined && p > 1 && n < 3 && byPid.has(p) && !out.has(p) && !shaped(p); p = byPid.get(p)!.ppid, n++) out.add(p)
+  const under = (pid: number): boolean => { for (let p = byPid.get(pid)?.ppid, n = 0; p !== undefined && p > 1 && n < 64; p = byPid.get(p)?.ppid, n++) if (p === self) return true; return false }
+  for (const r of f.rows) if (under(r.pid)) out.add(r.pid)
+  return [...out]
+}
+
 /** The made-up ports that a listener of the Mac already holds (the run picks others), or any of the never ports. */
 export const NEVER_PORTS: readonly number[] = [3456, 3457, 3491]
 export function portsHeld(f: GateFacts, ports: number[]): number[] {
@@ -155,12 +172,13 @@ export const kindOf = (cmd: string): 'turn' | 'service' | null => (/claude|acp/.
  * real/snapshot.sh's output for these rows: this account's Walnut-shaped processes that are not the rehearsal's (under
  * `root`, or `also`, by cwd or program), one line each: `<pid> <start> <parents or -> <program or -> <kind> <command>`.
  */
-export function snapshotFromRows(rows: ProcRow[], o: { uid: number; selfPid: number; root?: string; also?: string[]; paths?: Map<number, { cwd?: string; exe?: string }> }): string {
+export function snapshotFromRows(rows: ProcRow[], o: { uid: number; selfPid: number; root?: string; also?: string[]; paths?: Map<number, { cwd?: string; exe?: string }>; ownPids?: readonly number[] }): string {
   const byPid = new Map(rows.map((r) => [r.pid, r]))
+  const own = new Set(o.ownPids ?? [])
   const skipRoots = [o.root, ...(o.also ?? [])].filter((x): x is string => !!x).map((x) => x.replace(/\/+$/, ''))
   const lines: Array<{ pid: number; line: string }> = []
   for (const r of rows) {
-    if (r.uid !== o.uid || r.pid === o.selfPid || r.ppid === o.selfPid) continue
+    if (r.uid !== o.uid || r.pid === o.selfPid || r.ppid === o.selfPid || own.has(r.pid)) continue
     const e = o.paths?.get(r.pid)
     if (skipRoots.some((d) => isUnder(e?.cwd, d) || isUnder(e?.exe, d))) continue
     const kind = kindOf(r.cmd.slice(0, 300))
@@ -248,7 +266,7 @@ export function judgeDeploy(before: string, later: string[], shape: DeployShape,
   const lastKeys = new Set(last.map(key))
   const bKeys = new Set(b.map(key))
   const cb = classifyProcs(b)
-  const LOG = new Set(['daemon-worker', 'daemon-session'])
+  const LOG = LOG_ONLY
   for (const p of b) if (!lastKeys.has(key(p)) && !LOG.has(cb.get(p.pid)!) && !isRep(p)) why.push(`gone, not a program the deploy replaces: ${key(p)} ${p.cmd.slice(0, 120)}`)
   const seen = new Set<string>()
   for (const snap of later) {
@@ -272,6 +290,9 @@ export function judgeDeploy(before: string, later: string[], shape: DeployShape,
   }
   return { shape: why.length === 0, why }
 }
+
+/** Two Mac snapshots compared the way the production verdict does: the session CLIs of the person's own work (`turn`) are left out. */
+export const macProductionDiff = (before: string, after: string) => compareSnapshots(withoutTurns(before), withoutTurns(after))
 
 export interface ProductionVerdict { kind: 'same' | 'void' | 'abort'; lines: string[]; why: string[] }
 

@@ -39,7 +39,7 @@ import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, pr
 import type { Readable } from 'node:stream'
 import { agentEnvFor, DialTransport, pickServerPorts, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
-import { dialogShaped, judgeMacGate, newDialogs, parseGate, portsHeld, productionVerdict, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
+import { dialogShaped, gateJobPids, judgeMacGate, macProductionDiff, newDialogs, parseGate, portsHeld, productionVerdict, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
 const script = (name: string) => fs.readFileSync(path.join(REAL, name), 'utf8')
@@ -281,7 +281,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
 
   // 2. Its production processes before.
   const before = gate
-    ? { code: 0, out: snapshotFromRows(gate.rows, { uid: gate.uid, selfPid: -1, paths: gate.paths }), err: '' }
+    ? { code: 0, out: snapshotFromRows(gate.rows, { uid: gate.uid, selfPid: -1, paths: gate.paths, ownPids: gateJobPids(gate) }), err: '' }
     : await must(t.sh(scr('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }), 'snapshot there')
   evidence('procs-before.txt', before.out)
   // The production's own update: the folders whose new names it may write to, as they are now (read only).
@@ -412,7 +412,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     if (after) {
       evidence('procs-after.txt', after.out)
       // The services only: a session's CLI (`turn`) comes and goes with the machine's own work.
-      const d = compareSnapshots(before.out, after.out)
+      const d = op ? macProductionDiff(before.out, after.out) : compareSnapshots(before.out, after.out)
       procsAbort = d.abort
       evidence('procs-diff.txt', d.lines.length ? `${d.lines.join('\n')}\n` : '(the same)\n')
     }

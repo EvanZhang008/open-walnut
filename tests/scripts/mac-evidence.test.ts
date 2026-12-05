@@ -72,9 +72,9 @@ describe('judgeMacEvidence', () => {
   })
   it('passes with the self test, the sandbox denial count and a nat.txt, and fails each when it is wrong', () => {
     const st = SELFTEST_CHECKS.map((x) => `selftest: PASS ${x}`).join('\n')
-    expect(judgeMacEvidence(files({ 'selftest.txt': st, 'sandbox-denials.txt': 'denials: 0', 'nat.txt': 'x: 3 connect(s); open: none' })).every((x) => x.ok)).toBe(true)
+    expect(judgeMacEvidence(files({ 'selftest.txt': st, 'sandbox-denials.txt': 'run denials: 0\nrun processes: 6\nwindow: from 2026-12-05 12:00:00\nother sandboxed processes: 19085 denial(s) (not counted)\n', 'nat.txt': 'x: 3 connect(s); open: none' })).every((x) => x.ok)).toBe(true)
     expect(get(judgeMacEvidence(files({ 'selftest.txt': st.replace('PASS', 'FAIL') })), /self test/).ok).toBe(false)
-    expect(get(judgeMacEvidence(files({ 'sandbox-denials.txt': 'denials: 2' })), /sandbox denied/).ok).toBe(false)
+    expect(get(judgeMacEvidence(files({ 'sandbox-denials.txt': 'run denials: 2\nrun processes: 6\n' })), /sandbox denied/).ok).toBe(false)
     expect(get(judgeMacEvidence(files({ 'nat.txt': 'x: open: 10.0.0.9:4000' })), /nat\.txt/).ok).toBe(false)
   })
   it('red: a missing file fails at once, naming it (nothing is judged on half the evidence)', () => {
@@ -120,3 +120,72 @@ describe('judgeMacEvidence', () => {
     expect(get(judgeMacEvidence(files({ 'preflight.txt': gateText({ hold: 'x' }), 'post.txt': gateText({ hold: 'x' }) })), /gate of this run/).ok).toBe(false)
   })
 })
+
+describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and what must stay red', () => {
+  const before = gateText({ self: 4242 })
+  const cleanup = 'cleanup: no process of the rehearsal left\ncleanup: /private/tmp/wrb-x removed\n[exit 0]\nroot_gone\n'
+  const files = (over: Record<string, string | undefined> = {}) => ({ 'preflight.txt': before, 'post.txt': before, 'cleanup.txt': cleanup, 'written-since.txt': '', ...over })
+  const get = (checks: ReturnType<typeof judgeMacEvidence>, re: RegExp) => checks.find((c) => re.test(c.name))!
+  const H = '/Users/sam'
+
+  describe('written-since: the Mac\'s own land and deploy pipeline is a known source', () => {
+    const wrote = (text: string) => get(judgeMacEvidence(files({ 'written-since.txt': text })), /wrote nothing/)
+    it('its cache folders and the type-check records of this repo\'s tsc-done.sh are known', () => {
+      const sha = 'a'.repeat(40)
+      const c = wrote([`f ${H}/.cache/open-walnut/tsc-done/${sha}`, `f ${H}/.cache/open-walnut/tsc-done/pending/${sha}`, `f ${H}/.cache/walnut-cloud/land/push-repo/web/src/a.css`, `f ${H}/.cache/walnut-cloud/land/pick.log`, `f ${H}/.cache/walnut-cloud/deploy/20261205T205529Z-916452676a.log`, `f ${H}/.cache/walnut-cloud/follow/follow.log`, `f ${H}/.cache/walnut-cloud/gate/x`].join('\n'))
+      expect(c.ok).toBe(true)
+      expect(c.detail).toBe('7 known file(s)')
+    })
+    it('the script\'s count lines for exactly those four folders are known, and say how many were counted', () => {
+      const c = wrote([`k ${H}/.cache/walnut-cloud/land 311`, `k ${H}/.cache/walnut-cloud/deploy 2`, `k ${H}/.cache/walnut-cloud/follow 1`, `k ${H}/.cache/walnut-cloud/gate 4`].join('\n'))
+      expect(c).toMatchObject({ ok: true, detail: '0 known file(s), 4 pipeline folder(s) counted' })
+    })
+    it.each([
+      ['another folder of ~/.cache/walnut-cloud', `f ${H}/.cache/walnut-cloud/tmp/x`],
+      ['another cache folder', `f ${H}/.cache/other/x`],
+      ['a file of tsc-done that is not a commit\'s record', `f ${H}/.cache/open-walnut/tsc-done/notes.txt`],
+      ['a path that climbs out of the pipeline folder', `f ${H}/.cache/walnut-cloud/land/../../../.ssh/id`],
+      ['a pipeline folder of another account', `f /Users/other/.cache/walnut-cloud/land/x`],
+      ['a count line of another folder', `k ${H}/.cache/walnut-cloud/tmp 3`],
+      ['a count line with extra words', `k ${H}/.cache/walnut-cloud/land 3 and ${H}/.ssh`],
+      ['a symlink written in a pipeline folder (the script lists links as l; patterns match files only)', `l ${H}/.cache/walnut-cloud/land/link`],
+      ['the account\'s ~/.ssh', `f ${H}/.ssh/known_hosts`],
+      ['a file under ~/.open-walnut', `f ${H}/.open-walnut/config.yaml`],
+    ])('red: %s is still a file of unknown source', (_n, line) => { expect(wrote(line).ok).toBe(false) })
+    it('red: a list the host cut (its start is lost) fails and says so, even when every line that is left is known', () => {
+      const c = wrote([`\u2026 [Walnut cut: 16623 more characters]`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
+      expect(c.ok).toBe(false)
+      expect(c.detail).toMatch(/host cut the list/)
+    })
+  })
+
+  describe('the sandbox count is of the run\'s own processes', () => {
+    const sb = (text: string) => get(judgeMacEvidence(files({ 'sandbox-denials.txt': text })), /sandbox denied/)
+    it('passes with no denial of a listed process, whatever the other apps\' sandboxes denied', () => { expect(sb('run denials: 0\nrun processes: 9\nother sandboxed processes: 19085 denial(s) (not counted)\n').ok).toBe(true) })
+    it('red: one denial of a process of the run, with its lines', () => { expect(sb('run denials: 1\nrun processes: 9\nSandbox: bun(12) deny(1) file-read-data /Users/sam/.ssh/id\n').ok).toBe(false) })
+    it('red: the old whole-Mac count has no run denials in it (it cannot say what the run did)', () => { expect(sb('denials: 0').ok).toBe(false) })
+    it('red: a count of 0 over an empty pid list means nothing', () => {
+      expect(sb('run denials: 0\nrun processes: 0\n').ok).toBe(false)
+      expect(sb('run denials: 0\n').ok).toBe(false)
+    })
+  })
+
+  describe('launchd: only the Spotlight workers that come and go are ignored', () => {
+    const lc = (text: string, after: string) => get(judgeMacEvidence(files({ 'preflight.txt': gateText({ launchctl: text }), 'post.txt': gateText({ launchctl: after }) })), /launchd/)
+    const base = '501\t0\tcom.openwalnut.daemon\n-\t0\tcom.apple.mdworker.shared\n-\t0\tcom.apple.example'
+    it('a mdworker.shared worker that appeared, one that went, and one whose pid changed are not a change', () => {
+      const w1 = '70301\t0\tcom.apple.mdworker.shared.06000000-0200-0000-0000-000000000000'
+      const w2 = '81576\t0\tcom.apple.mdworker.shared.0B000000-0200-0000-0000-000000000000'
+      expect(lc(`${base}\n${w1}`, `${base}\n${w2}`).ok).toBe(true)
+      expect(lc(base, `${base}\n${w1.replace('70301', '1')}\n${w2}`).ok).toBe(true)
+    })
+    it.each([
+      ['a new job of any other name', '501\t0\tcom.rehearsal.x'],
+      ['a new Spotlight job that is not a shared worker', '9\t0\tcom.apple.mdworker.mail.06000000-0200-0000-0000-000000000000'],
+      ['a shared worker label with something after the uuid', '9\t0\tcom.apple.mdworker.shared.06000000-0200-0000-0000-000000000000.x'],
+      ['a lookalike that is not com.apple', '9\t0\tcom.evil.mdworker.shared.06000000-0200-0000-0000-000000000000'],
+    ])('red: %s is a change', (_n, line) => { expect(lc(base, `${base}\n${line}`).ok).toBe(false) })
+    it('red: the plain com.apple.mdworker.shared job gone is a change', () => { expect(lc(base, base.replace('-\t0\tcom.apple.mdworker.shared\n', '')).ok).toBe(false) })
+  })
+})
+
