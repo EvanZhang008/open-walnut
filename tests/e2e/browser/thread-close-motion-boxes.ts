@@ -1,7 +1,7 @@
 /**
  * Where the words of a list are drawn, frame by frame, while a close plays (experiment
  * threads_close_motion; thread-close-motion-own-rows.spec.ts): each element's own words (the boxes of
- * its text, as the browser lays them out), the ones drawn at all (opacity above 5 %, not hidden), the
+ * its text, as the browser lays them out, cut to the boxes that clip them), the ones drawn at all (opacity above 5 %, not hidden), the
  * copy on its way out left aside (it is under the rows, fading). Two rows whose words cross in a frame
  * draw one over the other (2026-12-05, a live recording: a card's "Earlier" line stood at its place
  * while the answer's text above it was still on its way up from 115 px lower).
@@ -48,7 +48,23 @@ export async function watchBoxes(page: Page, within: string, fromTop: number, co
         opacity.set(el, o)
         return o
       }
-      const boxes: Array<{ el: Element; top: number; bottom: number; left: number; right: number }> = []
+      type Rect = { top: number; bottom: number; left: number; right: number }
+      const clips = new Map<Element, Rect | null>()
+      // The part of the window an element's words can be drawn in: inside every box around it that
+      // clips what overflows it (an ellipsized line's text runs on under the button beside it, never drawn).
+      const clipOf = (el: Element): Rect | null => {
+        if (clips.has(el)) return clips.get(el)!
+        const up = el.parentElement && el !== root ? clipOf(el.parentElement) : null
+        const cs = getComputedStyle(el)
+        let c = up
+        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const r = el.getBoundingClientRect()
+          c = up ? { top: Math.max(up.top, r.top), bottom: Math.min(up.bottom, r.bottom), left: Math.max(up.left, r.left), right: Math.min(up.right, r.right) } : { top: r.top, bottom: r.bottom, left: r.left, right: r.right }
+        }
+        clips.set(el, c)
+        return c
+      }
+      const boxes: Array<{ el: Element } & Rect> = []
       if (root) {
         const per = new Map<Element, { top: number; bottom: number; left: number; right: number }>()
         const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -58,8 +74,10 @@ export async function watchBoxes(page: Page, within: string, fromTop: number, co
           if (!el || el.closest(COPIES) || drawn(el) < 0.05) continue
           const range = document.createRange()
           range.selectNodeContents(t)
-          for (const b of Array.from(range.getClientRects())) {
-            if (b.width < 1 || b.height < 1 || b.bottom <= fromTop) continue
+          const clip = clipOf(el)
+          for (const raw of Array.from(range.getClientRects())) {
+            const b = clip ? { top: Math.max(raw.top, clip.top), bottom: Math.min(raw.bottom, clip.bottom), left: Math.max(raw.left, clip.left), right: Math.min(raw.right, clip.right) } : raw
+            if (b.right - b.left < 1 || b.bottom - b.top < 1 || b.bottom <= fromTop) continue
             const was = per.get(el)
             per.set(el, was ? { top: Math.min(was.top, b.top), bottom: Math.max(was.bottom, b.bottom), left: Math.min(was.left, b.left), right: Math.max(was.right, b.right) } : { top: b.top, bottom: b.bottom, left: b.left, right: b.right })
           }
