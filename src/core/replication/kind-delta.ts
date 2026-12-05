@@ -25,7 +25,7 @@
 
 import { HASH_SLICE, PUT_BATCH_BYTES, PUT_TIMEOUT_MS, UNSUPPORTED_REST_MS, sha12 } from './kind.js'
 import { putRow, type KindManifest, type KindRoundResult, type LeaderKind } from './kind-leader.js'
-import { DigestMap } from './search-digest.js'
+import { DigestMap, entryHash48 } from './search-digest.js'
 import type { KindState } from './replica-status.js'
 import type { ReplicaTarget } from './replica-targets.js'
 
@@ -46,10 +46,27 @@ const manifestDigests = new WeakMap<object, string>()
 export function manifestDigest(manifest: KindManifest<unknown>, ordered = false): string {
   const known = manifestDigests.get(manifest)
   if (known !== undefined) return known
+  if (keysUnique(manifest)) {
+    let sum = 0
+    for (const e of manifest.entries) sum = addHash(sum, entryHash48(e.k, e.h))
+    return finishDigest(`${manifest.entries.length}.${sum.toString(16)}`, manifest, ordered)
+  }
   const map = new DigestMap()
   manifest.entries.forEach((e, i) => map.set(i, e.k, e.h))
-  return finishDigest(map, manifest, ordered)
+  return finishDigest(map.digest, manifest, ordered)
 }
+
+/**
+ * Every key of the manifest once (its byKey map was built from its entries): the digest is then the
+ * entry count and the sum of the entry hashes, what DigestMap works out, with no map of every row
+ * built for it each round. A key named twice (the later counts) goes through DigestMap as before.
+ */
+function keysUnique(manifest: KindManifest<unknown>): boolean {
+  return manifest.byKey.size === manifest.entries.length
+}
+
+const MOD48 = 2 ** 48
+const addHash = (sum: number, h: number): number => (sum + h) % MOD48
 
 /**
  * The same digest, worked out a slice of rows at a time with a turn of the loop between: each row
@@ -59,16 +76,20 @@ export function manifestDigest(manifest: KindManifest<unknown>, ordered = false)
 export async function manifestDigestSliced(manifest: KindManifest<unknown>, ordered = false, pause: () => Promise<void> = nextTurn): Promise<string> {
   const known = manifestDigests.get(manifest)
   if (known !== undefined) return known
-  const map = new DigestMap()
+  const unique = keysUnique(manifest)
+  const map = unique ? null : new DigestMap()
+  let sum = 0
   for (let i = 0; i < manifest.entries.length; i++) {
-    map.set(i, manifest.entries[i].k, manifest.entries[i].h)
+    const e = manifest.entries[i]
+    if (map) map.set(i, e.k, e.h)
+    else sum = addHash(sum, entryHash48(e.k, e.h))
     if (i % HASH_SLICE === HASH_SLICE - 1) await pause()
   }
-  return manifestDigests.get(manifest) ?? finishDigest(map, manifest, ordered)
+  return manifestDigests.get(manifest) ?? finishDigest(map ? map.digest : `${manifest.entries.length}.${sum.toString(16)}`, manifest, ordered)
 }
 
-function finishDigest(map: DigestMap, manifest: KindManifest<unknown>, ordered: boolean): string {
-  const d = ordered ? `${map.digest}.${sha12(manifest.entries.map((e) => e.k).join('\n'))}` : map.digest
+function finishDigest(digest: string, manifest: KindManifest<unknown>, ordered: boolean): string {
+  const d = ordered ? `${digest}.${sha12(manifest.entries.map((e) => e.k).join('\n'))}` : digest
   manifestDigests.set(manifest, d)
   return d
 }

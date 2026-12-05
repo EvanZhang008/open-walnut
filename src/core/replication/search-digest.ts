@@ -13,9 +13,34 @@ import crypto from 'node:crypto'
 
 const MOD = 2 ** 48
 
+/**
+ * The last hash worked out for each key, with the value it was for. A leader's round digests every
+ * row of a kind for each target, and an unchanged row hashed again is the same sha1: on the Mac's
+ * 8,600 tasks a manifest's digest allocated about 13 MB (a sha1 object and its hex text per row) on
+ * every round, some 137 rounds each 5 minutes (2026-12-04, measured on a copy). A key whose value
+ * changed is hashed again. Bounded: past MEMO_MAX keys it starts over.
+ */
+const memo = new Map<string, { value: string; h: number }>()
+const MEMO_MAX = 200_000
+let computed = 0
+
 export function entryHash48(key: string, value: string): number {
+  const hit = memo.get(key)
+  if (hit !== undefined && hit.value === value) return hit.h
+  const h = entryHash48Fresh(key, value)
+  computed++
+  if (memo.size >= MEMO_MAX) memo.clear()
+  memo.set(key, { value, h })
+  return h
+}
+
+/** For tests: the hash of one entry worked out afresh, never from the memo. */
+export function entryHash48Fresh(key: string, value: string): number {
   return parseInt(crypto.createHash('sha1').update(key).update('\n').update(value).digest('hex').slice(0, 12), 16)
 }
+
+/** For tests: how many entry hashes were worked out afresh since this module loaded. */
+export const _entryHashesComputedForTesting = (): number => computed
 
 export class DigestMap {
   private readonly byId = new Map<number, { key: string; value: string; h: number }>()

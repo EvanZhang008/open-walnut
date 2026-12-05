@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { manifestDigest, manifestDigestSliced } from '../../../src/core/replication/kind-delta.js'
 import { HASH_SLICE } from '../../../src/core/replication/kind.js'
+import { _entryHashesComputedForTesting, entryHash48, entryHash48Fresh } from '../../../src/core/replication/search-digest.js'
+import { rowSetDigest } from '../../../src/core/replication/kind-follower.js'
 import type { KindManifest } from '../../../src/core/replication/kind-leader.js'
 
 const manifestOf = (n: number, dupe = false): KindManifest<unknown> => {
@@ -44,5 +46,35 @@ describe('a manifest digest worked out in slices', () => {
     const body = src.slice(at, src.indexOf('\n}\n', at))
     expect(body).toMatch(/await manifestDigestSliced\(/)
     expect(body).not.toMatch(/[^d]manifestDigest\(/)
+  })
+
+  // 2026-12-04, the Mac: every round digested each kind's rows afresh for each target, a sha1 per
+  // row (about 13 MB a round over 8,600 tasks, some 137 rounds each 5 minutes).
+  it('a new manifest of the same rows hashes only the rows that changed, to the same digest the follower works out', async () => {
+    const rows = Array.from({ length: 1_000 }, (_, i) => ({ k: `memo-t${i}`, h: `h${i}` }))
+    const m1: KindManifest<unknown> = { entries: rows, hash: 'a', byKey: new Map() }
+    await manifestDigestSliced(m1, true, async () => {})
+    const before = _entryHashesComputedForTesting()
+    const changed = rows.map((e, i) => (i % 100 === 0 ? { k: e.k, h: `${e.h}-new` } : { ...e }))
+    // Its keys each once (byKey names them all): summed straight, no map of every row.
+    const m2: KindManifest<unknown> = { entries: changed, hash: 'b', byKey: new Map(changed.map((e) => [e.k, {}])) }
+    const d2 = await manifestDigestSliced(m2, true, async () => {})
+    expect(_entryHashesComputedForTesting() - before).toBe(10)
+    const hashes = Object.fromEntries(changed.map((e) => [e.k, e.h]))
+    for (const ordered of [false, true]) {
+      const follower = rowSetDigest(changed.map((e) => e.k), hashes, ordered)
+      expect(manifestDigest({ ...m2, hash: `c${ordered}` }, ordered)).toBe(follower)
+      expect(await manifestDigestSliced({ ...m2, hash: `d${ordered}` }, ordered, async () => {})).toBe(follower)
+      // The same rows through the map (byKey not naming them all) give the same digest.
+      expect(manifestDigest({ entries: changed, hash: `e${ordered}`, byKey: new Map() }, ordered)).toBe(follower)
+    }
+  })
+
+  it('a remembered hash is the hash worked out afresh, and a changed value is never the old one', () => {
+    for (let i = 0; i < 200; i++) {
+      const k = `fresh-${i % 17}`, v = `v${i}`
+      expect(entryHash48(k, v)).toBe(entryHash48Fresh(k, v))
+      expect(entryHash48(k, v)).toBe(entryHash48Fresh(k, v))
+    }
   })
 })
