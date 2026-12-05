@@ -100,6 +100,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
   'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message with any answer bounds what a status line may speak for',
   'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: holding words are words he could read',
+  'web/src/components/org/thread-card-boxes-model.ts > boxesOfCard': 'whether an answer of his hosts the stored description (that update is drawn in his box, not again behind Earlier): holding words can host it too',
   'web/src/components/org/thread-triage.ts > awaitsTriage': 'the node said something since: the card is no longer pending triage',
 }
 

@@ -95,21 +95,50 @@ export function parseAckAnswers(v: unknown): Array<Required<AckSeen>> | null {
 export const ackAtValid = (v: unknown): v is string => ISO(v);
 
 export type AnswersAck<M extends ViewMessage> =
-  | { ok: true; messages: M[]; answers: Array<{ text: string; at: string }>; last: boolean; owed?: boolean; skipped: Array<{ id: string; code: AckRefusal }> }
+  | { ok: true; messages: M[]; answers: Array<{ text: string; at: string }>; last: boolean; owed?: boolean; skipped: Array<{ id: string; code: AckRefusal }>; entriesRead?: NodeEntriesRead }
   | Extract<AnswerAck<M>, { ok: false }>;
+
+/** The node entries read on their own (ViewThread.entriesRead): each the time of the entry he read. */
+export type NodeEntriesRead = NonNullable<ViewThread['entriesRead']>;
+
+/**
+ * The node's own entries in `seen`, each read on its own (a boxed card's box Acknowledge names one
+ * alone, threads_card_boxes): read as of its own time when the card draws it now at the time he saw,
+ * else refused (`thread_changed` when it was rewritten since, `already_read` when it is not on the
+ * card). Pure.
+ */
+export function nodeEntriesOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared: ReadonlySet<string> = NONE): { read: NodeEntriesRead; refused: Array<{ id: string; code: AckRefusal; message: string }> } {
+  const where = t.id ? ` in thread ${t.id}` : '';
+  const entries = cardView(t, shared, { reply: true }).entries ?? [];
+  const read: NodeEntriesRead = {};
+  const refused: Array<{ id: string; code: AckRefusal; message: string }> = [];
+  for (const s of seen) {
+    if (!NODE_ENTRIES.has(s.id)) continue;
+    const kind = s.id as keyof NodeEntriesRead;
+    const e = entries.find((x) => x.kind === kind);
+    if (!e) { refused.push({ id: s.id, code: 'already_read', message: `The ${kind}${where} is not on his card now (read already, or gone): nothing is left to acknowledge on it.` }); continue; }
+    if (s.at !== e.at) { refused.push({ id: s.id, code: 'thread_changed', message: `The ${kind}${where} changed after he saw it (he saw the one of ${s.at || 'no time'}, it is now the one of ${e.at}): it stays on his card for him to read.` }); continue; }
+    read[kind] = e.at;
+  }
+  return { read, refused };
+}
 
 /**
  * `t` with each answer in `seen` read at `at`, exactly those: one already read, filed anew since he
  * saw it (`thread_changed`) or gone from the thread is skipped and named (`skipped`), the rest stay read. Refused
  * only when none could be read, with the first refusal. The node's own entries he saw ("opener",
- * "description", with the time drawn) are read by his Acknowledge of the card only: `last` when every
- * entry left is one of them as he saw it and no message of his holds only holding words. Pure.
+ * "description", with the time drawn): named beside answers of his (his Acknowledge of the card,
+ * "Acknowledge all"), they are read by that Acknowledge only: `last` when every entry left is one of
+ * them as he saw it and no message of his holds only holding words. Named alone (a boxed card's box,
+ * threads_card_boxes), each is read on its own (nodeEntriesOn, `entriesRead`). Pure.
  */
 export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], at: string, shared: ReadonlySet<string> = NONE): AnswersAck<M> {
   let cur = t;
   const answers: Array<{ text: string; at: string }> = [];
   const skipped: Array<{ id: string; code: AckRefusal }> = [];
   const nodeSeen = seen.filter((s) => NODE_ENTRIES.has(s.id));
+  // Only node entries named: a box's own Acknowledge of one of them, read on its own.
+  if (nodeSeen.length && nodeSeen.length === seen.length) return nodeEntriesAck(t, nodeSeen, shared);
   let first: Extract<AnswerAck<M>, { ok: false }> | undefined;
   for (const s of seen) {
     if (NODE_ENTRIES.has(s.id)) continue;
@@ -125,6 +154,18 @@ export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: st
   const last = !held && readAll;
   if (!answers.length && !(nodeSeen.length && last)) return first ?? { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no answer he can read now: list his messages whose answers he read (tm-...).' };
   return { ok: true, messages: cur.messages, answers, last, ...(readAll && held ? { owed: true } : {}), skipped };
+}
+
+/** ackAnswersOn of node entries alone: each read on its own; refused only when none could be read. Pure. */
+function nodeEntriesAck<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared: ReadonlySet<string>): AnswersAck<M> {
+  const { read, refused } = nodeEntriesOn(t, seen, shared);
+  const first = refused[0];
+  if (!Object.keys(read).length) return first ? { ok: false, code: first.code, status: 409, message: first.message } : { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no entry he can read now.' };
+  const entriesRead = { ...t.entriesRead, ...read };
+  const after = cardView({ ...t, entriesRead }, shared, { reply: true });
+  const held = after.waiting.some(isInterim);
+  const readAll = !(after.entries?.length);
+  return { ok: true, messages: t.messages, answers: [], last: readAll && !held, ...(readAll && held ? { owed: true } : {}), skipped: refused.map(({ id, code }) => ({ id, code })), entriesRead };
 }
 
 /**

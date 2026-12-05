@@ -484,6 +484,12 @@ export interface OrgThread extends ReplyCardThreadFields {
   reactedAt?: string;
   /** The node opened this thread itself (not one of his requests): its first post. */
   opener?: ThreadOpener;
+  /**
+   * A node entry of his card he acknowledged on its own (a boxed card's box, threads_card_boxes,
+   * thread-answer-ack.ts nodeEntriesOn): the time of the opener or the description he read; it reads
+   * that entry while it is still the one of that time. An older version keeps it unread.
+   */
+  entriesRead?: { opener?: string; description?: string };
   /** Put aside until a time (thread-view.ts snoozedNow says whether it still is). */
   snoozed?: ThreadSnoozed;
   /** In his Watching group (thread-view.ts watchingOf). */
@@ -808,6 +814,11 @@ function normalizeThread(t: unknown): OrgThread | null {
   else if (next.watched && !isStr(next.watched.by)) next.watched = { ...next.watched, by: 'human' };
   if (next.known && !(typeof next.known === 'object' && isStr(next.known.through) && messages.some((m) => m.id === next.known!.through))) delete next.known;
   if (next.reactedAt !== undefined && !(isStr(next.reactedAt) && Number.isFinite(Date.parse(next.reactedAt)))) delete next.reactedAt;
+  if (next.entriesRead !== undefined) {
+    const r = next.entriesRead as Record<string, unknown> | null;
+    const kept = r && typeof r === 'object' ? Object.fromEntries((['opener', 'description'] as const).filter((k) => isStr(r[k])).map((k) => [k, r[k] as string])) : {};
+    if (Object.keys(kept).length) next.entriesRead = kept; else delete next.entriesRead;
+  }
   if (next.needsAt !== undefined && !(isStr(next.needsAt) && Number.isFinite(Date.parse(next.needsAt)))) delete next.needsAt;
   if (!validMove(next.movedTo)) delete next.movedTo;
   if (next.mergedInto !== undefined && !(next.closed && validMerged(next.mergedInto))) delete next.mergedInto;
@@ -1833,7 +1844,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const onHisWord = !!closeAskOf(cur, patch.user_words) && (!read || opts.closeAsked === true);
     const unreacted = acked.answers.find((a) => !reactedSince(file, a));
     if (by !== 'human' && !onHisWord && (unreacted || read)) throw notReacted('acknowledged', (unreacted ?? acked.answers[0])?.at ?? '', patch.user_words, read);
+    // A node entry read on its own (a boxed card's box): his own Acknowledge, or the node on his word.
+    if (acked.entriesRead && by !== 'human' && !onHisWord) throw notReacted('acknowledged', Object.values(acked.entriesRead)[0] ?? '', patch.user_words, read);
     next.messages = acked.messages;
+    if (acked.entriesRead) next.entriesRead = acked.entriesRead;
   }
   // Closing a closed thread again changes nothing (the node is not told twice).
   if (patch.known !== undefined) {

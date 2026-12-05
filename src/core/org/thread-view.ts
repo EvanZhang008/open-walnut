@@ -110,6 +110,12 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   closed?: { by: string };
   /** The node opened the thread itself: its first post. */
   opener?: { text: string; at: string; from: string; ref?: string };
+  /**
+   * A node entry of his card he acknowledged on its own (a boxed card's box, thread-answer-ack.ts):
+   * the time of the opener or of the description he read. It reads that entry only while the entry
+   * is still the one of that time (threads-model.ts OrgThread.entriesRead).
+   */
+  entriesRead?: { opener?: string; description?: string };
   /** He put it aside until `until` (threads-model.ts ThreadSnoozed). */
   snoozed?: { until: string; at: string };
   /** He (or the node) watches it: it is in his Watching group too (threads-model.ts ThreadWatched). */
@@ -306,7 +312,7 @@ export function exchangesOf<M extends ViewMessage>(t: ViewThread<M>): ThreadExch
   const ackedByHim = t.closed?.by === 'human';
   if (t.opener) {
     const o = t.opener;
-    out.push({ n: 0, messages: [], opener: o, known: ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
+    out.push({ n: 0, messages: [], opener: o, known: ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || t.entriesRead?.opener === o.at || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
   }
   let n = 1;
   let i = 0;
@@ -669,6 +675,8 @@ export function summaryUnread(t: ViewThread): boolean {
   // Acknowledge (a human known mark) always does.
   const reacted = summary && t.reply?.trim() && !readAfter({ at: summary, text: t.reply }, reaction) ? '' : reaction;
   const summaryRead = t.known?.by === 'human' && t.known.at && t.known.at > reacted ? t.known.at : reacted;
+  // He acknowledged this description on its own (its box): read while it is still the one of that time.
+  if (summary && t.entriesRead?.description === summary) return false;
   return !!(t.reply?.trim() && summary && summary > summaryRead && (t.replyAt || !t.known && !t.reactedAt) && !lineWordsSinceAck(t));
 }
 

@@ -82,6 +82,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-reply-view.ts descriptionOf': [1, 'replyDescription: the card view\'s description (cardView with the reply option)'],
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/reply-earlier.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],
+  'web/src/components/org/thread-card-boxes-model.ts descriptionOf': [1, 'a boxed card\'s read update and its decision\'s question: the description\'s head (splitEarlier), as the card view reads it'],
   'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],
