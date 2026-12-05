@@ -80,7 +80,20 @@ export { handedWorkNow, setHandedWorkRead, type HandedWork, type HandedWorkOf } 
  * it stands: working by the one rule above (userStateOf, as workingTaskIds). Pure.
  */
 export function handedWorkOf(tasks: Iterable<StampedTask>): HandedWorkOf {
+  // Once per list: a pass of the thread recheck asked it of the same list for every node, about
+  // 33 MB each over the Mac's 8,600 tasks (2026-12-04, measured on a copy: 332 MB a pass of 10 nodes).
+  const list = Array.isArray(tasks) ? tasks as readonly StampedTask[] : null;
+  const known = list ? builtFor.get(list) : undefined;
+  if (known) return known;
   const by = new Map<string, HandedWork>();
   for (const t of tasks) { const at = stampOf(t); by.set(t.id, { working: userStateOf(t) === 'working', ...(at ? { at } : {}) }); }
-  return (id) => by.get(id);
+  const work: HandedWorkOf = (id) => by.get(id);
+  if (list) { builtFor.set(list, work); handedWorkBuilds++; }
+  return work;
 }
+
+/** The lookup built for each list of tasks: a list is the store's snapshot or one read, never changed after. */
+const builtFor = new WeakMap<readonly StampedTask[], HandedWorkOf>();
+let handedWorkBuilds = 0;
+/** For tests: how many lookups were built from a list since this module loaded. */
+export const _handedWorkBuildsForTesting = (): number => handedWorkBuilds;

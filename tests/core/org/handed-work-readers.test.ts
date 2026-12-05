@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
-import { handedWorkOf, setHandedWorkRead, type StampedTask } from '../../../src/core/org/thread-at-work.js'
+import { _handedWorkBuildsForTesting, handedWorkOf, setHandedWorkRead, type StampedTask } from '../../../src/core/org/thread-at-work.js'
+import { threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { overdueTimes, pickForReminder } from '../../../src/core/sessions/status-thread-remind.js'
 import { needName } from '../../../src/core/sessions/status-thread-pick.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
@@ -83,6 +84,23 @@ describe('F2: the clock runs from the task\'s last change of state, never from a
     const t = handedCard()
     const work = handedWorkOf([{ id: W, phase: 'COMPLETE', completed_at: at(50), updated_at: at(90) } as StampedTask])
     expect(threadOverdue(t, Date.parse(at(50)) + REPLY_DUE_MS + 1, undefined, work)?.since).toBe(at(50))
+  })
+})
+
+describe('the lookup is built once per list of tasks', () => {
+  // 2026-12-04, the Mac: each pass of the thread recheck built it again for every node from the
+  // same 8,600 tasks, about 33 MB each (332 MB a pass of 10 nodes, measured on a copy).
+  it('every node of one pass reads the same lookup; a new list builds a new one', () => {
+    const t = handedCard()
+    const list: StampedTask[] = [working]
+    const before = _handedWorkBuildsForTesting()
+    for (let node = 0; node < 10; node++) threadsDueRecheck([t], threeHours, list as never)
+    expect(_handedWorkBuildsForTesting()).toBe(before + 1)
+    expect(handedWorkOf(list)(W)).toMatchObject({ working: true })
+    // The next pass reads the tasks again: a new list, its state as it stands now.
+    const next: StampedTask[] = [{ id: W, phase: 'IN_PROGRESS', user_status: { state: 'waiting', at: at(120) } as never }]
+    expect(handedWorkOf(next)(W)).toMatchObject({ working: false })
+    expect(_handedWorkBuildsForTesting()).toBe(before + 2)
   })
 })
 
