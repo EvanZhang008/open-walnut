@@ -152,8 +152,10 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
  * never replaced, but by the same turn's own other words (`again`: the time an earlier end of that
  * turn filed it, org/reply-turn-read.ts turnAgain); a holding part (`interim`) gives way only to
  * words that may fill it (`fillsHeld`, thread-answer-facts.ts mayFillHeld) that are a part or a
- * `replace`, never to the chat's whole reply. `filedAt`: this leader's time of the write, stamped on
- * the answer it writes (ThreadAnswer.filedAt); an answer kept as it is keeps its own. Pure.
+ * `replace`, never to the chat's whole reply. The same reply filed again changes nothing, unless it
+ * comes `judged` where it was not (the check's verdict on the reply the chat's read filed first): then
+ * it is written as any replacement, with its first `filedAt`. `filedAt`: this leader's time of the
+ * write, stamped on the answer it writes (ThreadAnswer.filedAt); an answer kept as it is keeps its own. Pure.
  */
 export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean; again?: string; filedAt?: string } = {}): ThreadMessage {
   const was = m.answer;
@@ -161,13 +163,19 @@ export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: 
   // A real part gives way only to its own turn's other words (`again`, review round 1, S2).
   const sameTurn = !!was?.part && !!a.part && !!opts.again && was.at === opts.again;
   const over = !was ? false : sameTurn || (was.interim ? !!opts.fillsHeld && (!!a.part || !!opts.replace) : was.part ? false : !!opts.replace || !!a.part);
-  const replaces = over && m.via !== 'letter' && !(was!.at === a.at && was!.text === a.text);
+  const same = !!was && was.at === a.at && was.text === a.text;
+  // The same reply filed again is no change, but for the answered check's verdict on the reply the
+  // chat's read filed first: it is written, judged, keeping when it reached his card (2026-12-05: once
+  // the read matched his row, the verdict's `judged` was dropped as the same answer).
+  const verdict = same && !!a.judged && !was!.judged;
+  const replaces = over && m.via !== 'letter' && (!same || verdict);
   if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
   // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
   if (!answerMayAttach(m, a)) return m;
   // Holding words that take a hand-off's place keep with whom the request is (review round 1, S4).
   const held = a.interim && !a.handedTo && was?.handedTo && replaces ? { ...a, handedTo: was.handedTo } : a;
-  const put = opts.filedAt ? { ...held, filedAt: opts.filedAt } : held;
+  const filedAt = verdict ? was!.filedAt : opts.filedAt;
+  const put = filedAt ? { ...held, filedAt } : held;
   const clipped = put.text.length > THREAD_ANSWER_MAX;
   const { answerOff: _ended, ...kept } = m;
   // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.

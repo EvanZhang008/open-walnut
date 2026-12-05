@@ -306,6 +306,22 @@ describe('the write', () => {
     expect(card.unread).toHaveLength(1)
   })
 
+  // 2026-12-05: once the chat's read matched his row it filed the reply first, and the check's write of
+  // the same reply was taken for no change: the thread read answered with no verdict on its answer.
+  it('the reply the chat\'s read filed first: the check marks that same answer judged, keeping when it reached his card', () => {
+    const a = ask(emptyThreads(NODE), Q_TRAIN, 0)
+    const read = setAnswers(a.file, new Map([[a.message.id, reply(REAL, 20)]]), { filedAt: at(20.5) }).file
+    expect(read.threads[0].messages[0].answer).toEqual({ text: REAL, at: at(20), filedAt: at(20.5) })
+    const r = markAnswered(read, a.thread.id, reply(REAL, 20), at(21), at(19))
+    expect(r.out).toBe(true)
+    expect(r.file.threads[0]).toMatchObject({ state: 'answered' })
+    expect(r.file.threads[0].messages[0].answer).toEqual({ text: REAL, at: at(20), filedAt: at(20.5), judged: true })
+    // Filed again, judged or not, the judged answer is no change.
+    for (const again of [reply(REAL, 20), { ...reply(REAL, 20), judged: true as const }]) {
+      expect(setAnswers(r.file, new Map([[a.message.id, again]]), { replace: true, filedAt: at(22) }).changed).toEqual([])
+    }
+  })
+
   it('two messages of his that share the interim answer take the reply together: one exchange', () => {
     const a = ask(emptyThreads(NODE), Q_TRAIN, 0)
     const more = fileMessage(a.file, { text: 'ideally a direct one', via: 'chat', at: at(0.5), threadId: a.thread.id })

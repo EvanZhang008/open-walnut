@@ -235,7 +235,8 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     for (const f of ['src/core/org/thread-answered-check.ts', 'src/core/org/threads-store.ts']) {
       for (const m of code(f).matchAll(/setAnswers\(([^\n]*)/g)) expect(m[1]).toMatch(/filedAt/)
     }
-    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const put = opts\.filedAt \? \{ \.\.\.held, filedAt: opts\.filedAt \} : held;/)
+    // Each write stamps this leader's time; only the check's verdict on the same reply keeps its first stamp.
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const filedAt = verdict \? was!\.filedAt : opts\.filedAt;\n\s*const put = filedAt \? \{ \.\.\.held, filedAt \} : held;/)
     expect(/export function readAfter\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(code('src/core/org/thread-view.ts'))![1]).toMatch(/word\.filedAt/)
   })
 

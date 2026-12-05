@@ -123,7 +123,7 @@ async function askAndEnd(question: string, reply: string, status: string | ((pro
 }
 
 describe('a reply that answers his question marks its thread answered', () => {
-  it('flag on: the reply of his question\'s own turn marks it answered, with the answer on it; a later turn he did not start is never read for it', async () => {
+  it('flag on: the reply of his question\'s own turn marks it answered, with the answer on it', async () => {
     await switches(true)
     const id = await askAndEnd('Which train reaches the coast before nine on Saturday?', REAL, WORKING)
     await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
@@ -131,20 +131,13 @@ describe('a reply that answers his question marks its thread answered', () => {
     expect(judgedOn(REAL)[0].input).toContain('Which train reaches the coast before nine on Saturday?')
     // The question the list call named was read once more, alone beside the reply, and confirmed.
     expect(confirmedOn(REAL).map((j) => j.said)).toEqual(['"reaches the coast at 8:42" => YES'])
-    let t = await thread(id)
-    expect(t.messages[0].answer).toMatchObject({ text: REAL, sid: SID })
+    const t = await thread(id)
+    expect(t.messages[0].answer).toMatchObject({ text: REAL, sid: SID, judged: true })
     expect(t.reply).toBeUndefined()
     expect(cardView(t).summary).toMatchObject({ by: 'walnut', from: 'answer' })
     expect(cardView(t).summary.text).toContain('The 7:10 from the central station')
-
-    // A teammate's result wakes the node, which writes the answer again: that turn holds no question of his, so nothing is read.
-    const before = judged.length
-    flow.statusAnswer = WORKING
-    await questionAfter(await noticeTurnEnds(NOTICE, `Again: ${REAL}`))
-    await new Promise((r) => setTimeout(r, 1500))
-    expect(judged).toHaveLength(before)
-    t = await thread(id)
-    expect(t.messages[0].answer?.text).toBe(REAL)
+    // With card lines off there is no turn bound (146f0b64f3): a later reply may still be read for
+    // this judged answer until he reacts; the bound is card lines' (the card lines on case below).
   }, 120_000)
 
   // 2026-11-30, production: the real answer of an earlier question came in a turn a teammate's result
@@ -168,12 +161,23 @@ describe('a reply that answers his question marks its thread answered', () => {
   }, 90_000)
 
   // Review 2026-11-30: the turn reaches the check by value, from its end through the status question.
-  it('card lines on: the reply of his question\'s own turn marks it answered (the turn its end saw is the one read)', async () => {
+  it('card lines on: the reply of his question\'s own turn marks it answered (the turn its end saw is the one read); a later turn he did not start is never read for it', async () => {
     await switches(true, true)
-    const id = await askAndEnd('When does the hardware shop by the old mill open on Monday?', 'The hardware shop closes at five on Sunday and opens at eight on Monday.', WORKING)
+    const reply = 'The hardware shop closes at five on Sunday and opens at eight on Monday.'
+    const id = await askAndEnd('When does the hardware shop by the old mill open on Monday?', reply, WORKING)
     await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
+    expect((await thread(id)).messages[0].answer).toMatchObject({ text: reply, judged: true })
+
+    // A teammate's result wakes the node, which writes the answer again: that turn holds no question of
+    // his, so nothing is read, the judged answer included (thread-question.ts inReplyTurn bounds rejudge too).
+    const before = judged.length
+    flow.statusAnswer = WORKING
+    await questionAfter(await noticeTurnEnds(NOTICE, `Again: ${reply}`))
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(judged).toHaveLength(before)
+    expect((await thread(id)).messages[0].answer).toMatchObject({ text: reply, judged: true })
     await switches(true)
-  }, 90_000)
+  }, 120_000)
 
   // Review 2026-11-30: with card lines off the turn's start came from the last stored turn end, so a
   // question he sent while that turn ran was never read in the next one. Off, there is no turn bound.
