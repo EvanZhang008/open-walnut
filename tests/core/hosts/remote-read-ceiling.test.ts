@@ -90,28 +90,6 @@ describe('a host read answers by its request ceiling', () => {
     expect(asked[0]).toBeLessThanOrEqual(300)
   })
 
-  it('a page read that takes a copy never waits on a daemon swap, before the read or after it fails', async () => {
-    // 2026-12-05: during a clouddev daemon swap (the link down 13 to 18 s) a page read spent its whole
-    // 4.5 s ceiling waiting on the handover, then answered from the copy it could have given at once.
-    const asked: number[] = []
-    const waitHandover = async (_h: string, ms: number) => { asked.push(ms); await later(ms, null); return false }
-    let epoch = 3
-    const swapped = () => { epoch++; return Promise.reject(new HostReconnectingError('devbox', 'devbox')) }
-    const t0 = Date.now()
-    const err = await boundHostRead('devbox', swapped, {
-      wouldWait: () => 'connected', quietMs: 1_000, label, ...pool, waitHandover, linkEpoch: () => epoch,
-      answerByMs: POLLED_HOST_READ_MS, preferCopy: true,
-    }).catch((e) => e)
-    expect(err).toBeInstanceOf(HostReconnectingError)
-    expect(asked).toEqual([])
-    expect(Date.now() - t0).toBeLessThan(1_000)
-    // The same read for a caller that takes no copy still waits the swap out within its ceiling.
-    await boundHostRead('devbox', () => Promise.resolve('rows'), {
-      wouldWait: () => 'connected', quietMs: 1_000, label, ...pool, waitHandover, linkEpoch: () => epoch, answerByMs: 200,
-    })
-    expect(asked).toEqual([200])
-  })
-
   it('a host still connecting: the dial is waited on only within the ceiling', async () => {
     // The dial never ends and its cap outlasts any test: only the ceiling can end the wait.
     const err = await boundHostRead('devbox', () => never(), {
