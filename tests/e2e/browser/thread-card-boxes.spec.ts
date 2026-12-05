@@ -385,7 +385,9 @@ test('a click on his bubble shows that message in the chat beside the Threads', 
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `${START} MOCK_PERSIST_TURNS`, taskId: task })
   let sid = ''
   await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  // His words, as a chat message of their own.
+  // His words, as a chat message of their own, once the start's turn has ended (sent sooner, the mock
+  // takes them into that turn and files no line of his).
+  await expect.poll(async () => ((await (await request.get(`/api/sessions/${sid}`)).json()) as { session?: { turnEnds?: { last?: string } } }).session?.turnEnds?.last ?? '', { timeout: 60_000 }).not.toBe('')
   await send(request, 'post', `/api/v1/sessions/${sid}/messages`, { text: JUMP_WORDS })
   type Row = { role?: string; text?: string }
   await expect.poll(async () => {
