@@ -42,3 +42,8 @@ export function goneKnownHere(id: string): boolean {
   const read = BLOCK_SOURCE_READ[id]
   return read ? read() : false
 }
+
+/** What goneKnownHere answers for every kind, as one string: a memo of a notice due is good while it stands. */
+export function goneKnownKey(): string {
+  return Object.values(BLOCK_SOURCE_READ).map((read) => (read() ? 1 : 0)).join('')
+}

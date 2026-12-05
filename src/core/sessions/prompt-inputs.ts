@@ -11,19 +11,21 @@
  * set them: in the seconds after a restart a task's Threads rules looked off, and a session was told
  * they were gone (2026-11-24); a host replica runs no status sync at all.
  */
-import { refreshUserProfile } from './user-profile-context.js'
-import { refreshReplyLanguage } from './reply-language-context.js'
-import { setThreadsForEveryTask, setThreadsModes } from '../org/keeps-threads.js'
-import { setThreadsKept } from '../org/threads-kept.js'
-import { setReplyTag } from '../org/reply-card-switch.js'
-import { setReplyIsCard } from '../org/reply-is-card-switch.js'
-import { setBriefOff } from '../org/brief-off.js'
-import { setEachQuestion } from '../org/thread-question.js'
-import { setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
+import { currentApprovalsAsk, currentOutwardLanguage, currentRealUseWatch, currentReplyLanguage, refreshReplyLanguage } from './reply-language-context.js'
+import { currentUserProfile, refreshUserProfile, type UserProfile } from './user-profile-context.js'
+import { askThreadsNow, setThreadsForEveryTask, setThreadsModes, threadsForEveryTask, threadsModesOn } from '../org/keeps-threads.js'
+import { setThreadsKept, threadsKeptNow } from '../org/threads-kept.js'
+import { replyTagNow, setReplyTag } from '../org/reply-card-switch.js'
+import { replyIsCardNow, setReplyIsCard } from '../org/reply-is-card-switch.js'
+import { briefOffNow, setBriefOff } from '../org/brief-off.js'
+import { eachQuestionNow, setEachQuestion } from '../org/thread-question.js'
+import { oneMatterNow, setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
 import { setAskThreadsSwitch } from '../org/ask-threads.js'
-import { setSettle } from '../org/thread-settle.js'
+import { setSettle, settleNow } from '../org/thread-settle.js'
 import { setAtWorkSwitch } from '../org/thread-at-work-switch.js'
-import { setThreadsLayers } from '../org/thread-layers-switch.js'
+import { setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
+import { ownReadbackEnabled } from './own-readback-mark.js'
+import { promptRollback } from './prompt-blocks.js'
 
 /** The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them. */
 async function readSwitches(): Promise<void> {
@@ -58,4 +60,29 @@ export async function refreshPromptInputs(): Promise<void> {
     refreshReplyLanguage().catch(() => null),
     readSwitches(),
   ])
+}
+
+/** A number for each profile object read, so the key names a profile without holding its words. */
+const profileIds = new WeakMap<UserProfile, number>()
+let profileSeq = 0
+
+/**
+ * Every input of the default instructions that is not on the task row, as one short string: the
+ * same string while none changed, a different one the moment any did. The string is built from the
+ * sync readers the prompt builder itself calls (session-context.ts composeInstructions), so it is
+ * right whoever set a switch (this file, the status sync, a test) and whenever. A memo of a prompt
+ * built for one task row (instruction-notice.ts) is good while the row and this string both stand.
+ * A new reader in the prompt builder is added here: tests/core/sessions/prompt-inputs-key.test.ts
+ * fails until it is.
+ */
+export function promptInputsKey(): string {
+  const profile = currentUserProfile()
+  let id = profileIds.get(profile)
+  if (id === undefined) profileIds.set(profile, id = ++profileSeq)
+  const flags = [
+    threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
+    eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
+    promptRollback(), ownReadbackEnabled(),
+  ].map((on) => (on ? 1 : 0)).join('')
+  return `${flags}|${id}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

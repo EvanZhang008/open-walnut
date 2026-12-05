@@ -116,6 +116,11 @@ describe('class guard', () => {
     }
     walk(root)
     expect(writers.sort()).toEqual(['core/hints/hint-send.ts', 'core/sessions/instruction-notice.ts', 'core/sessions/place-notice.ts'])
-    for (const w of writers) expect(fs.readFileSync(path.join(root, w), 'utf8'), w).toMatch(/hookStatementVoid\(/)
+    // The notice reads what it was told in instruction-held.ts (heldNoted, sameBase), beside the file that writes it.
+    const readers: Record<string, string[]> = { 'core/sessions/instruction-notice.ts': ['core/sessions/instruction-notice.ts', 'core/sessions/instruction-held.ts'] }
+    for (const w of writers) {
+      const text = (readers[w] ?? [w]).map((r) => fs.readFileSync(path.join(root, r), 'utf8')).join('\n')
+      expect(text, w).toMatch(/hookStatementVoid\(/)
+    }
   })
 })

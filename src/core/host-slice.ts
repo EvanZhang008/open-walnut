@@ -343,7 +343,7 @@ async function buildHostSliceNow(hostKey: string | readonly string[], now: numbe
         const busy = noticeDelivering(sid) || noticeInFlight(queues[sid] ?? []);
         // The notice reads the spawn prompt, which no listed row holds (withPromptFields reads it).
         // Its spawn prompt is a SQLite read and parse: only for a session that may take the notice.
-        const routing = task && !busy && hostNoticeActive(s, now) ? instructionNoticeForHost(heavyOf(s, withPromptFields), task, now) : null;
+        const routing = task && !busy && hostNoticeActive(s, now) ? instructionNoticeForHost(heavyOf(s, withPromptFields), task, now, { rowsAreReadOnly: true }) : null;
         return routing ? { taskRoutingPolicy: routing.policy, taskRoutingDue: routing.due } : {};
       })(),
       ...(() => {
