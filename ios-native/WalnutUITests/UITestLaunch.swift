@@ -234,11 +234,24 @@ final class UITestAppLog: NSObject, XCTestObservation, @unchecked Sendable {
                 .sorted { $0.key < $1.key }
                 .map { "\($0.key.dropFirst(2))=\(String(describing: $0.value).prefix(300))" }
                 .joined(separator: " ")
-            batch.append((at, "\(line["level"] as? String ?? "") \(line["subsystem"] as? String ?? "?"): \(line["message"] as? String ?? "") \(meta)"))
+            let row = "\(line["level"] as? String ?? "") \(line["subsystem"] as? String ?? "?"): \(line["message"] as? String ?? "") \(meta)"
+            batch.append((at, Self.hidingCredentials(row)))
         }
         lock.lock(); defer { lock.unlock() }
         lines.append(contentsOf: batch)
         lastBatchAt = Date()
+    }
+
+    /// A value whose name says credential (`authorization=notDetermined`, `memoTokenTag=...`), shown
+    /// as `<hidden>`. The evidence upload drops a whole text file that holds one such assignment
+    /// (ios-native/tests/ui-failure-evidence.py, rule credential-assignment, the same names), and
+    /// the push line `authorization=` took every paired failure's log with it (lane B, 2026-12-05).
+    static let credentialPattern = #"((?:secret|token|passw(?:or)?d|api[_-]?key|access[_-]?key|auth)[\w.-]{0,64}["']?[ \t]{0,8}[:=][ \t]{0,8}["']?)[A-Za-z0-9+/_.~-]+"#
+    private static let credential = try! NSRegularExpression(pattern: credentialPattern, options: [.caseInsensitive])
+
+    static func hidingCredentials(_ row: String) -> String {
+        credential.stringByReplacingMatches(
+            in: row, range: NSRange(row.startIndex..., in: row), withTemplate: "$1<hidden>")
     }
 
     /// Waits until a batch arrives after `after`, or `timeout` passes; whether one did.

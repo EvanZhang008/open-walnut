@@ -38,6 +38,39 @@ describe('a failing paired UI test carries the app\'s own log lines', () => {
     expect(server).toMatch(/appLog \? \(200, \["ok": true\] as Any\)/)
   })
 
+  it('a value named like a credential is hidden, so the upload\'s secret screen keeps the log', () => {
+    // The upload drops a whole text file that holds one credential-shaped assignment, and the
+    // push line `authorization=notDetermined` took the log of every paired failure with it
+    // (lane B, 2026-12-05). The names hidden are the screen's own, read from it.
+    const py = read('tests/ui-failure-evidence.py')
+    const rule = py.match(/\("credential-assignment", re\.compile\(\s*r"((?:[^"\\]|\\.)*)"\)\)/)
+    expect(rule, 'credential-assignment rule in ui-failure-evidence.py').toBeTruthy()
+    const names = rule![1]!.match(/^\(\?i:(.+?)\)\(\?=\(\?P<name>/)
+    expect(names, 'the rule starts with its credential names').toBeTruthy()
+    const swift = read('WalnutUITests/UITestLaunch.swift')
+    const pattern = swift.match(/static let credentialPattern = #"(.+)"#/)
+    expect(pattern, 'UITestAppLog.credentialPattern').toBeTruthy()
+    expect(pattern![1]!.startsWith(`((?:${names![1]})`), 'hides the screen\'s names').toBe(true)
+    expect(swift).toMatch(/batch\.append\(\(at, Self\.hidingCredentials\(row\)\)\)/)
+
+    // The screen as JavaScript: Python's atomic name group gives back nothing a separator needs.
+    const screenSrc = rule![1]!.replace(/^\(\?i:/, '(?:').replace('(?=(?P<name>[\\w.-]{0,64}))(?P=name)', '[\\w.-]{0,64}').replace(/\\"/g, '"')
+    expect(screenSrc).not.toMatch(/\(\?P/)
+    const screen = new RegExp(screenSrc, 'i')
+    const hide = (row: string) => row.replace(new RegExp(pattern![1]!, 'gi'), '$1<hidden>')
+    const rows = [
+      'info push: registration refresh authorization=notDetermined branch=not-granted memoTokenTag=tagOfTheLastUpload',
+      'info push: token already uploaded to this server (no POST) tokenTag=tagOfThisDevice server=http://127.0.0.1:57443',
+      'warn net: retry "apiKey": "abcdefghijklmnop" X-Auth-Token: ABCDEFGHIJKLMNOP password=hunter2hunter2',
+    ]
+    for (const row of rows) {
+      expect(screen.test(row), `the screen drops ${row}`).toBe(true)
+      expect(screen.test(hide(row)), `hidden: ${hide(row)}`).toBe(false)
+    }
+    const plain = 'info org: thread push routed opens=true source=tap taskId=task-fixture-vp threadId=th-7e0000a0'
+    expect(hide(plain)).toBe(plain)
+  })
+
   it('the evidence upload keeps plain text attachments', () => {
     const py = read('tests/ui-failure-evidence.py')
     expect(py).toMatch(/def is_plain_text\(name, data\):/)
