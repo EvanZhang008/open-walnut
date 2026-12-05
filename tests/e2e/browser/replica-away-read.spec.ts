@@ -98,6 +98,13 @@ async function pageGet(page: Page, url: string): Promise<{ status: number; heade
 /** The next GET whose path starts with `prefix`, as the console makes it. */
 const nextGet = (page: Page, prefix: string) => page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.startsWith(prefix), { timeout: 30_000 })
 const offlineOf = (r: Response) => Number(r.headers()['x-walnut-offline'] ?? NaN)
+/** A response kept for later, its body read at once (Chromium drops a body it held a while). */
+interface KeptRead { response: Response; json(): Promise<unknown> }
+function keptRead(response: Response): KeptRead {
+  const text = response.text()
+  text.catch(() => { /* read by json(), which rethrows */ })
+  return { response, json: async () => JSON.parse(await text) as unknown }
+}
 
 /**
  * A fresh browser shows the project folded: open it as the person does (kept in
@@ -196,11 +203,15 @@ async function signIn(page: Page): Promise<void> {
  * it was sent before the away line showed, and any other 5xx.
  */
 const BODY_UNREAD = Symbol('body-unread')
+const BODY_GONE = /No resource with given identifier|Network\.getResponseBody|Target (page, context or browser )?(has been )?closed|Response body is unavailable/i
+/** Whether a refused answer is one the console is expected to get away: its why, or a why the browser dropped. */
+const expectedRefusal = (allowed: ReturnType<typeof expected503>, r: { path: string; why: string }) =>
+  allowed.some((e) => e.test.test(r.path) && (e.whys.includes(r.why) || r.why === 'body-gone'))
 
 function watchAnswers(page: Page) {
   const state = { awaySeen: false }
   const sentAway = new WeakSet<object>()
-  const why503: Array<{ path: string; why: string; via: string }> = []
+  const why503: Array<{ path: string; why: string; via: string; detail?: string }> = []
   const got504: Array<{ what: string; method: string; beforeAway: boolean }> = []
   const other5xx: string[] = []
   const pending: Array<Promise<void>> = []
@@ -220,7 +231,13 @@ function watchAnswers(page: Page) {
         const o = j as { error?: { why?: string; code?: string } | string; code?: string }
         const e = typeof o?.error === 'object' ? o.error : undefined
         why503.push({ path: what, why: e?.why ?? e?.code ?? o?.code ?? 'none', via })
-      }, () => { why503.push({ path: what, why: 'not-json', via }) }))
+      }, (err: unknown) => {
+        // A body Chromium no longer has (the page reloaded past it, or its buffer let it go) says
+        // nothing about the answer: `body-gone`, which passes on any path the list expects. A body
+        // that came and is not JSON stays `not-json`.
+        const message = String((err as Error)?.message ?? err)
+        why503.push(BODY_GONE.test(message) ? { path: what, why: 'body-gone', via } : { path: what, why: 'not-json', via, detail: message.slice(0, 200) })
+      }))
     } else if (status === 504) got504.push({ what, method, beforeAway: !sentAway.has(r.request()) })
     else other5xx.push(what)
   })
@@ -483,7 +500,7 @@ test('the console reads its copies while the Mac sleeps, and comes back with no 
   const all = JSON.stringify(answers.why503)
   const refused = answers.why503.filter((r) => r.via === 'replica')
   const allowed = expected503(ids)
-  expect(refused.filter((r) => !allowed.some((e) => e.test.test(r.path) && e.whys.includes(r.why))), all).toEqual([])
+  expect(refused.filter((r) => !expectedRefusal(allowed, r)), all).toEqual([])
   expect(refused.some((r) => r.why === 'task_writes_need_mac' && !r.path.includes(' GET ')), all).toBe(true)
   expect(refused.some((r) => r.why === 'session_on_mac' && r.path.includes(' GET ')), all).toBe(true)
   // The Mac's own 503s (forwarded while it answers) are its budget reads only: the
@@ -568,18 +585,21 @@ test('a page loaded while the Mac sleeps shows Routines, Settings, its favorites
     if (drop) raw.remove.call(localStorage, key)
     return raw.get.call(localStorage, key)
   }, [theme.key, remove] as const)
-  // Every GET the page loaded away makes, by path: the first answer of each.
-  const reads = new Map<string, Response>()
+  // Every GET the page loaded away makes, by path: the first answer of each, its body read as it
+  // comes. Chromium keeps a response's body only for a while (its buffer is shared by every response
+  // after it): read later, the boot's /api/config was gone (2026-12-05, Nightly extra tests
+  // 47539087542, "Network.getResponseBody: No resource with given identifier found").
+  const reads = new Map<string, KeptRead>()
   const keep = (r: Response) => {
     const url = new URL(r.url())
-    if (r.request().method() === 'GET' && !reads.has(url.pathname)) reads.set(url.pathname, r)
+    if (r.request().method() === 'GET' && url.pathname.startsWith('/api/') && !reads.has(url.pathname)) reads.set(url.pathname, keptRead(r))
   }
   const readOf = async (pathname: string) => {
     await expect.poll(() => reads.has(pathname), { timeout: 30_000, message: `GET ${pathname}` }).toBe(true)
-    const r = reads.get(pathname)!
-    expect([pathname, r.status()]).toEqual([pathname, 200])
-    expect(offlineOf(r)).toBeGreaterThan(0)
-    return r
+    const kept = reads.get(pathname)!
+    expect([pathname, kept.response.status()]).toEqual([pathname, 200])
+    expect(offlineOf(kept.response)).toBeGreaterThan(0)
+    return kept
   }
   const back = async () => {
     // A Settings pane and the Settings list are layers over a phone's page: Back leaves them.
@@ -674,7 +694,7 @@ test('a page loaded while the Mac sleeps shows Routines, Settings, its favorites
   const all = JSON.stringify(answers.why503)
   const refused = answers.why503.filter((r) => r.via === 'replica')
   const allowed = expected503(ids)
-  expect(refused.filter((r) => !allowed.some((e) => e.test.test(r.path) && e.whys.includes(r.why))), all).toEqual([])
+  expect(refused.filter((r) => !expectedRefusal(allowed, r)), all).toEqual([])
   expect(refused.some((r) => r.why === 'config_writes_need_mac' && r.path === '503 PUT /api/config'), all).toBe(true)
 })
 
