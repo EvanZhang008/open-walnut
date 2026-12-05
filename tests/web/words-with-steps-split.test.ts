@@ -91,7 +91,8 @@ describe('words with calls: the calls fold after the words exactly when they are
     expect(src).toContain('{!part.toolsAfter && forkBoundaryIndex != null && globalIndex === forkBoundaryIndex && (')
     expect(src.match(/const divides = !\(part\.kind === 'msg' && part\.toolsAfter\);\s*if \(divides && /g)).toHaveLength(2)
     expect(src).toContain("if (part.kind === 'msg' && part.toolsAfter) return;\n      host = i;")
-    expect(src).toContain('{...(part.toolsAfter ? { noActions: true } : {})}')
+    // ...nor the row's hidden lines again: its words' row draws them (2026-12-05).
+    expect(src).toContain('{...(part.toolsAfter ? { noActions: true, noHiddenLines: true } : {})}')
     // A lone send is always a fold, never its card on its own. Since 2026-11-12 every lone
     // step is (the user: "event one shoudol be collpesed"): no lone-row path is left at all.
     expect(src).not.toMatch(/items\.length === 1 && !answerThinking/)

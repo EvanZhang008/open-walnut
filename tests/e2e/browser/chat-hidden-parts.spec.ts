@@ -191,8 +191,14 @@ test('on: the hints Walnut sent with his message are one line under his bubble t
   expect(errors).toEqual([]);
 });
 
-test('on: copying a reply takes its words, never a hidden line', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('on: copying a reply takes its words, never a hidden line', async ({ page }) => {
+  // What the page writes to the clipboard is recorded: no engine has to grant a read of it.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __copied: string[] };
+    w.__copied = [];
+    const clip = navigator.clipboard;
+    if (clip) clip.writeText = async (t: string) => { w.__copied.push(t); };
+  });
   await pinExperiment(page, true);
   // The reply is the chat's last: its copy row is on screen (the timeline follows its own bottom).
   const { hist } = await openChat(page, ROWS.slice(0, 2));
@@ -200,7 +206,7 @@ test('on: copying a reply takes its words, never a hidden line', async ({ page, 
   await expect(one.getByTestId('hidden-mark')).toHaveCount(3, { timeout: 30_000 });
   await one.locator('.markdown-body').first().hover();
   await one.locator('.msg-copy-btn', { hasText: 'MD' }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(WORDS_1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied.at(-1))).toBe(WORDS_1);
 });
 
 test('on: a reply still being written shows a hidden line where it stands, and keeps it when the turn ends', async ({ page }) => {

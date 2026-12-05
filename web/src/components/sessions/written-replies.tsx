@@ -147,16 +147,20 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     work.current = { fails: 0 };
   }, [sessionId, on]);
   const held = state.sid === sessionId ? state : EMPTY;
-  return useMemo(() => (on ? {
+  return useMemo(() => (on ? writtenReplies(held, live.current) : null), [on, held]);
+}
+
+/** The value a chat's rows read: what the reads hold, and the replies that streamed here (one map for the chat's life). */
+function writtenReplies(held: Held, live: Map<string, string>): WrittenReplies {
+  return {
     byId: held.byId,
     read: held.read,
     ready: held.ready,
-    remember: (msgId: string, written: string) => {
-      const map = live.current;
-      map.delete(msgId);
-      map.set(msgId, written);
-      if (map.size > REMEMBERED_MAX) map.delete(map.keys().next().value!);
+    remember: (msgId, written) => {
+      live.delete(msgId);
+      live.set(msgId, written);
+      if (live.size > REMEMBERED_MAX) live.delete(live.keys().next().value!);
     },
-    remembered: (msgId: string) => live.current.get(msgId),
-  } : null), [on, held]);
+    remembered: (msgId) => live.get(msgId),
+  };
 }

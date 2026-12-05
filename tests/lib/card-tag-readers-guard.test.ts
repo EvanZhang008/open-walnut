@@ -128,6 +128,7 @@ const NOT_A_READER: Record<string, string> = {
   'internal-lines.ts isStatusReportLine': 'judges one line',
   'internal-lines.ts hasVersionTag': 'judges one line',
   'internal-lines.ts hiddenLinesOf': 'gives the lines a strip took out, for the developer\'s fold: the card line belongs there',
+  'internal-lines.ts replyPartsOf': 'cuts a reply where a strip took lines out, for a chat that draws them in place (experiment chat_hidden_parts): the card line is one of those runs',
   'turn-end-marker.ts turnStartsOf': 'reads rows through readTurnMarker',
   'turn-end-marker.ts noActionRows': 'reads rows through readTurnMarker',
   'turn-end-marker.ts lastWordRow': 'reads row roles and kinds, never their words',
@@ -489,6 +490,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/history-parse.ts', 'hasCardLine', 'text', 'the whole message'],
     ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],
+    ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of a hidden run drawn in place (hiddenItems): a tag over lines is one item'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'readCardTags', 'tag', 'one whole tag, every line cardSpans gave it'],
   ]
   const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
