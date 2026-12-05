@@ -36,10 +36,10 @@ export interface LiveThread {
 /** The hidden text in order: raw text (newlines included, character for character) and thread ids to link. */
 export type HiddenPiece =
   | { kind: 'text'; text: string }
-  | { kind: 'id'; id: string; attr: 'thread' | 'merge' };
+  | { kind: 'id'; id: string; attr: 'thread' | 'merge' | 'open' };
 
-/** An id value of a card line: `thread="..."` or `merge="..."`, the value cut out. */
-const ID_ATTRIBUTE = /(\s(thread|merge)=")([^"]+)(?=")/gu;
+/** An id value of a card line: `thread="..."`, `merge="..."` or an opening line's `open="..."`, the value cut out. */
+const ID_ATTRIBUTE = /(\s(thread|merge|open)=")([^"]+)(?=")/gu;
 
 /** The hidden text cut into raw runs and the thread ids of the card tags the shared parser reads. Pure. */
 export function hiddenPieces(text: string): HiddenPiece[] {
@@ -54,13 +54,15 @@ export function hiddenPieces(text: string): HiddenPiece[] {
     const end = ends.get(i);
     const tag = end === undefined ? lines[i] : lines.slice(i, end + 1).join('\n');
     if (end !== undefined) i = end;
-    if (end === undefined || !readCardTags(tag, { under: true }).cards[0]) { run += tag; continue; }
+    // A tag the parser reads: a card line, or an opening line (threads_card_stream).
+    const read = end === undefined ? null : readCardTags(tag, { under: true });
+    if (!read || (!read.cards[0] && !read.opens?.length)) { run += tag; continue; }
     let at = 0;
     for (const m of tag.matchAll(ID_ATTRIBUTE)) {
       const start = m.index + m[1].length;
       run += tag.slice(at, start);
       flush();
-      out.push({ kind: 'id', id: m[3], attr: m[2] as 'thread' | 'merge' });
+      out.push({ kind: 'id', id: m[3], attr: m[2] as 'thread' | 'merge' | 'open' });
       at = start + m[3].length;
     }
     run += tag.slice(at);

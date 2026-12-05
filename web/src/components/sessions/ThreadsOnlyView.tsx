@@ -25,6 +25,7 @@ import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { useExperimental } from '@/hooks/useExperimental';
+import { CardStreamContext, useCardStream } from '@/components/org/card-stream';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { OrgThreads, type FoldMemory } from '@/components/org/OrgThreads';
@@ -194,6 +195,8 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   }, [sessionId]);
 
   const followUp = (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId });
+  // The words its session writes for a thread show on that card as they come (threads_card_stream).
+  const stream = useCardStream(sessionId);
 
   if (chatShown && narrow) {
     return (
@@ -204,7 +207,9 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   }
   return (
     <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
-      <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} byState={byState} pending={pending} foldMemory={foldMemory} />
+      <CardStreamContext.Provider value={stream}>
+        <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} byState={byState} pending={pending} foldMemory={foldMemory} />
+      </CardStreamContext.Provider>
     </div>
   );
 }

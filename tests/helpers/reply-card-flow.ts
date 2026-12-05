@@ -201,6 +201,15 @@ export async function streamMessage(reply: string, rows: QueuedMessage[] = []): 
   bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta: reply, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
 }
 
+/**
+ * The same message reaching Walnut as the CLI streams it: in `pieces`, one delta each under one
+ * message id, as the runner forwards them; the transcript holds it whole once it is written.
+ */
+export async function streamPieces(pieces: readonly string[], rows: QueuedMessage[] = []): Promise<void> {
+  await writeChat([...rows.map((r) => ({ type: 'user' as const, text: r.message })), { type: 'assistant' as const, text: pieces.join('') }])
+  for (const delta of pieces) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
+}
+
 /** The turn whose messages streamed (streamMessage) ends on its result, `reply` its last message; `rows` leave the queue first. Answers when it ended. */
 export async function resultEnds(rows: QueuedMessage[], reply: string): Promise<number> {
   await cliAnswers(rows)

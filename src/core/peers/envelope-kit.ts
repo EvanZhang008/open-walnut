@@ -362,8 +362,13 @@ export function createEnvelopeKit(): EnvelopeKit {
     // So are a thread's card lines (lib/card-tag.ts cardSpans, inlined the same way): each one among
     // the message's last lines goes, with only blank lines or Walnut's own tag lines after it. A tag
     // may run over lines: it ends at the first ">" that ends a line outside its quoted values.
+    // A message that opens its threads (<walnut-card open="th-..."/> before each thread's words) puts
+    // each line under its words, mid-message: there every card tag on a line of its own goes.
+    const opens = /(?:^|\n)[ \t]{0,3}<walnut-card\s+open="/.test(text);
+    const card = /(?:^|\n)[ \t]{0,3}<walnut-card(?![A-Za-z0-9_-])(?:"[^"]*"|>(?![ \t\r]*(?:\n|$))|[^"\n>]|\n)*>[ \t\r]*/g;
+    const cardAtEnd = /(?:^|\n)[ \t]{0,3}<walnut-card(?![A-Za-z0-9_-])(?:"[^"]*"|>(?![ \t\r]*(?:\n|$))|[^"\n>]|\n)*>[ \t\r]*(?=(?:\n[ \t]{0,3}(?:<walnut-[a-z-]+(?![A-Za-z0-9_-])[^\n\r]*>)?[ \t\r]*)*$)/g;
     const trimmed = text
-      .replace(/(?:^|\n)[ \t]{0,3}<walnut-card(?![A-Za-z0-9_-])(?:"[^"]*"|>(?![ \t\r]*(?:\n|$))|[^"\n>]|\n)*>[ \t\r]*(?=(?:\n[ \t]{0,3}(?:<walnut-[a-z-]+(?![A-Za-z0-9_-])[^\n\r]*>)?[ \t\r]*)*$)/g, '')
+      .replace(opens ? card : cardAtEnd, '')
       .replace(/(?:^|\n)[ \t]{0,3}<walnut-about\s+tasks="[^"]*"\s*\/>[ \t]*(?=(?:\s*\n[ \t]{0,3}<walnut-turn status="(?:agent-ack|no-action)"\/>)?\s*$)/, '')
       .replace(/(?:^|\n)[ \t]{0,3}<walnut-turn status="(?:agent-ack|no-action)"\/>\s*$/, '').trim();
     if (!trimmed) return undefined;

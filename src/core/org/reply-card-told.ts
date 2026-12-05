@@ -42,7 +42,7 @@ import { cutToWidth, LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../..
 import type { DoneKind } from './done-has-result.js';
 import { LINE_TOLD, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut' | 'titled' | 'latest';
+export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'cut' | 'titled' | 'latest';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -82,6 +82,8 @@ const UNWRITTEN = 'unwritten:';
 /** Every refusal is built here, with the key the Stop check gives the same thing. Pure. */
 export const refusal = {
   unread: (error: string, thread?: string): LineRefusal => ({ kind: 'unread', key: `unread:${error}`, reason: error, ...(thread ? { thread } : {}) }),
+  /** An opening line or its pair went wrong (lib/card-pairs.ts): its words are on no card. Told as its reason, after the turn only. */
+  opening: (error: string, thread?: string): LineRefusal => ({ kind: 'opening', key: `opening:${error}`, reason: error, ...(thread ? { thread } : {}) }),
   unnamed: (value: string): LineRefusal => ({ kind: 'unnamed', key: `unnamed:${value}`, reason: value }),
   gone: (c: CardTag, why: string, closed: boolean): LineRefusal => ({
     kind: 'gone', thread: c.thread, key: `gone:${c.thread}`, reason: why,
@@ -196,6 +198,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'yielded': return r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
+    case 'opening':
     case 'thin':
     case 'cut':
     case 'titled':

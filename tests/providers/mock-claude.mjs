@@ -2544,25 +2544,45 @@ if (outputFormat === 'stream-json') {
       // growing: 'Hello, world!' is three words, so a mouse drag over it can't
       // tell "the pill survived the stream" from "the pill was never placed".
       // Honours chunk-delay: so the paragraph arrives over seconds.
+      // `{thread}` in the words is the thread Walnut filed this message under (the first th- id its
+      // hint names), and with ` gate:<file>` the stream stops at `[[gate]]` until <file> exists
+      // (60 s at most), so a spec can look at a reply half written (tests/e2e/browser/card-stream.spec.ts).
       if (mode.startsWith('say:')) {
         (async () => {
           const pause = () => new Promise((r) => setTimeout(r, chunkDelayMs > 0 ? chunkDelayMs : 150));
-          const words = Buffer.from(/^say:([A-Za-z0-9_-]+)/.exec(mode)?.[1] ?? '', 'base64url').toString('utf8') || 'Nothing to say.';
+          const said = Buffer.from(/^say:([A-Za-z0-9_-]+)/.exec(mode)?.[1] ?? '', 'base64url').toString('utf8') || 'Nothing to say.';
+          const filed = /\bth-[0-9a-f]{6,32}\b/.exec(message)?.[0] ?? 'th-000000000000';
+          const gate = (mode.match(/\sgate:(\S+)/) || [])[1];
+          const [head, tail] = said.replaceAll('{thread}', filed).split('[[gate]]');
+          const words = tail === undefined ? head : head + tail;
           const id = `${msgId}_say_${process.pid.toString(36)}${Date.now().toString(36)}`;
           emitStream(wrap({ type: 'message_start', message: { id, role: 'assistant', content: [], model: 'mock-model', usage: { input_tokens: 10, output_tokens: 1 } } }));
           emitStream(wrap({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }));
           // Whole words per delta, so a path is never half-drawn as a different path.
-          for (const piece of words.match(/\S+\s*/g) ?? [words]) {
-            emitStream(wrap({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } }));
-            await pause();
+          const stream = async (text) => {
+            for (const piece of text.match(/\S+\s*/g) ?? [text]) {
+              emitStream(wrap({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: piece } }));
+              await pause();
+            }
+          };
+          await stream(head);
+          if (tail !== undefined) {
+            const capAt = Date.now() + 60_000;
+            while (gate && !fs.existsSync(gate) && Date.now() < capAt) await new Promise((r) => setTimeout(r, 100));
+            await stream(tail);
           }
           emitStream(wrap({ type: 'content_block_stop', index: 0 }));
           emitStream({ type: 'assistant', message: { id, role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: words }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 20 } }, session_id: outputSessionId });
           emitStream(wrap({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 20 } }));
           emitStream(wrap({ type: 'message_stop' }));
+          // The real CLI runs its Stop hooks between the last message and the result: the answered
+          // line's queue row is gone by the time the result is read.
+          await new Promise((r) => setTimeout(r, 300));
           process.stdout.write(JSON.stringify({
+            // The session's running cost grows (nextSnapshotCost): after a snapshot turn on this process a
+            // flat cost reads as a replayed turn and Walnut drops its result ("stale result detected").
             type: 'result', subtype: 'success', is_error: false, duration_ms: 50, num_turns: 1, result: words,
-            session_id: outputSessionId, total_cost_usd: 0.001, usage: { input_tokens: 10, output_tokens: 20 },
+            session_id: outputSessionId, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 10, output_tokens: 20 },
           }) + '\n', () => process.exit(0));
         })();
         return;

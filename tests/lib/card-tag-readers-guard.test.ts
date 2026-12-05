@@ -22,12 +22,17 @@
  *      dropped unsaid): every reader goes through the one span rule (card-tag.ts cardSpans). No file
  *      outside card-tag.ts tests text against a card pattern of its own unless it is listed with its
  *      proof on tags over lines, and every call of the reader is listed with what it is given, never
- *      one line of a split text.
+ *      one line of a split text;
+ *   7. the opening line (`<walnut-card open="th-..."/>`, threads_card_stream) is one more card tag:
+ *      every reply above holds opening lines too, so every reader of parts 1 to 5 is proved to drop
+ *      it, and which words belong to which thread is decided by one function (card-pairs.ts cardPairs),
+ *      called by the reader and the live card only; a new caller fails here.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
+import { cardOpenLine, cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
+import { cardStreamParts } from '../../src/lib/card-stream.js'
 import { hiddenLinesOf, splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 import { NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { hasWordsBeyondControl, withoutWalnutControl } from '../../src/lib/walnut-control-text.js'
@@ -60,6 +65,12 @@ const REPLIES = [
   // Over several lines: a summary holding a draft, attributes on lines of their own (part 6).
   [WORDS, '', `<walnut-card thread="${FENCE}" state="needs" ask="Send the note?" summary="Posts are in.\nSuggested note:\nHello neighbour,\nThe gate is done." options="Send; Not yet" kind="outward" why="it goes to a neighbour"/>`, ABOUT],
   [WORDS, '', `<walnut-card\n  thread="${FENCE}"\n  state="answered"\n/>`, NO_ACTION_TAG],
+  // Part 7: opening lines, a pair, two pairs, one that never closes, one over lines, one naming no id.
+  [cardOpenLine(FENCE), WORDS, cardTagLine(FENCE)],
+  ['Quick update.', '', cardOpenLine(FENCE), WORDS, '', cardTagLine(FENCE), cardOpenLine('th-1b2c3d4e5f60'), 'Seeds: Friday.', cardTagLine('th-1b2c3d4e5f60', 'working'), ABOUT],
+  [cardOpenLine(FENCE), WORDS],
+  ['<walnut-card', `  open="${FENCE}"`, '/>', WORDS, cardTagLine(FENCE), NO_ACTION_TAG],
+  ['<walnut-card open="none"/>', WORDS, cardTagLine(FENCE)],
 ].map((l) => l.join('\n'))
 
 const base = { sessionId: 's-1', cwd: '/w', version: '2.1.0' }
@@ -86,6 +97,10 @@ const RAW = ['message-about.ts readAboutTag', 'message-about.ts stripAboutTag']
 /** Exported functions of those modules that read no reply text for a screen, and why. */
 const NOT_A_READER: Record<string, string> = {
   'card-tag.ts cardTagLine': 'writes the line',
+  'card-tag.ts cardOpenLine': 'writes the opening line',
+  'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through cardPairs (part 7): no tag in them',
+  'card-pairs.ts openingOf': 'judges one whole tag',
+  'card-pairs.ts cardPairs': 'says which words each pair holds, by line numbers (part 7)',
   'card-tag.ts hasCardLine': 'answers yes or no',
   'card-tag.ts cardLinesOf': 'says which lines are card lines, shows none',
   'card-tag.ts cardSpans': 'says which lines each card tag holds, shows none',
@@ -103,7 +118,7 @@ const NOT_A_READER: Record<string, string> = {
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
 }
-const MODULES = ['src/lib/card-tag.ts', 'src/lib/internal-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
+const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-pairs.ts', 'src/lib/card-stream.ts', 'src/lib/internal-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
 
 describe('1. every reader of the shared text modules drops the card line, or is a raw tasks-line reader', () => {
   it('every exported function of those modules is classified', () => {
@@ -398,7 +413,7 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
  * pattern or a string test, and every call of the card line's reader.
  */
 describe('6. every reader of card lines goes through the one span rule: a tag may run over lines', () => {
-  const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)].filter((f) => f !== 'src/lib/card-tag.ts')
+  const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)].filter((f) => f !== 'src/lib/card-tag.ts' && f !== 'src/lib/card-pairs.ts')
   /**
    * A code line that looks for the card tag by a pattern of its own: a regex, an awk match, a string
    * test, naming the tag or any Walnut tag by its prefix alone ("<walnut-": a card tag is one of them).
@@ -436,6 +451,9 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/internal-lines.ts', 'stripCardTags', 'stripReportLines', 'the whole reply, its report off'],
     ['src/lib/turn-end-marker.ts', 'stripCardTags', 'text', 'the whole reply'],
     ['src/lib/walnut-control-text.ts', 'cardLinesOf', 'lines', 'every line of the text'],
+    ['src/lib/card-stream.ts', 'cardSpans', 'lines', 'every line of the reply so far'],
+    ['src/lib/card-stream.ts', 'cardSpans', 'lines', 'every line up to a tag still being written'],
+    ['src/lib/card-stream.ts', 'stripCardTags', 'lines.slice', 'the open pair\'s lines, streaming'],
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readCardTags', 'input.reply', 'the whole reply'],
@@ -463,5 +481,41 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     const pieces = hiddenPieces(tag)
     expect(pieces.map((p) => (p.kind === 'text' ? p.text : p.id)).join('')).toBe(tag)
     expect(pieces.filter((p) => p.kind === 'id')).toEqual([{ kind: 'id', id: FENCE, attr: 'thread' }])
+  })
+})
+
+/**
+ * Part 7. The opening line is a card tag, so parts 1 to 5 hold it through REPLIES above. Which words
+ * belong to which thread is one function (card-pairs.ts cardPairs): the reader's parts and the live
+ * card's words come from it alone, and a pair's words while it streams are exactly its card's part.
+ */
+describe('7. the opening line is read by one rule, and every reader drops it', () => {
+  const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
+  const callsOf = (name: string) => files.flatMap((f) => codeLines(f).filter(([, l]) => new RegExp(`\\b${name}\\(`).test(l) && !new RegExp(`function ${name}\\(`).test(l)).map(() => f))
+
+  it('cardPairs is called by the reader (card-tag.ts) and the live reader (card-stream.ts) only', () => {
+    expect(callsOf('cardPairs')).toEqual(['src/lib/card-stream.ts', 'src/lib/card-tag.ts'])
+    expect([...new Set(callsOf('openingOf'))]).toEqual(['src/lib/card-stream.ts', 'src/lib/card-tag.ts'])
+  })
+
+  it('the live card reads a stream through cardStreamParts only, in the one web module that draws it', () => {
+    expect([...new Set(callsOf('cardStreamParts'))]).toEqual(['web/src/components/org/card-stream-model.ts'])
+  })
+
+  it('every reply with opening lines shows none of them, and a closed pair streams exactly its card\'s words', () => {
+    const paired = REPLIES.filter((r) => r.includes('open='))
+    expect(paired.length).toBeGreaterThanOrEqual(5)
+    for (const r of paired) {
+      for (const [name, show] of Object.entries(DROPS)) expect(show(r), name).not.toContain('walnut-card')
+      expect(viaHistory(r)).not.toContain('walnut-card')
+    }
+    const two = paired[1]
+    const cards = readCardTags(two, { reply: true }).cards
+    expect(cardStreamParts(two).map((p) => [p.thread, p.words])).toEqual(cards.map((c) => [c.thread, c.part]))
+  })
+
+  it('the developer\'s fold links the thread an opening line names', async () => {
+    const { hiddenPieces } = await import('../../web/src/components/sessions/hidden-card-lines-model.js')
+    expect(hiddenPieces(cardOpenLine(FENCE)).filter((p) => p.kind === 'id')).toEqual([{ kind: 'id', id: FENCE, attr: 'open' }])
   })
 })

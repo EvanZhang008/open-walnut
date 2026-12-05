@@ -234,11 +234,13 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const nowFile = await store.readThreads(task.id);
     const saidNow = cardsNowRead(nowFile, read.cards);
     const said = saidNow.cards;
-    // threads_reply_is_card: every message of the turn is read, oldest first, the last one (the
-    // reply) included; a newer message wins for a thread two name, the check's held lines lose to
-    // all of them (2026-12-03: a turn of two messages for one thread read the second only).
-    const blocks = replyIsCardNow() && !input.wordless && (input.replies?.length ?? 0) > 1
-      ? input.replies!.slice(0, -1).map((message) => readCardTags(message, { under: underNow(), reply: true }).cards) : [];
+    // threads_reply_is_card: every message of the turn is read, oldest first, the reply included; a newer one wins for a thread two
+    // name, the check's held lines lose to all (2026-12-03: a turn of two messages for one thread read the second only).
+    const earlierReads = replyIsCardNow() && !input.wordless && (input.replies?.length ?? 0) > 1
+      ? input.replies!.slice(0, -1).map((message) => readCardTags(message, { under: underNow(), reply: true })) : [];
+    const blocks = earlierReads.map((r) => r.cards);
+    // A pair that went wrong in any message of the turn (lib/card-pairs.ts): its words are on no card, told once.
+    refuse(...[read, ...earlierReads].flatMap((r) => r.faults ?? []).map((f) => refusal.opening(f.error, f.thread)));
     const last = new Set(said.map((c) => c.thread));
     const earlier = earlierLines(nowFile, blocks).filter((c) => !last.has(c.thread));
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });

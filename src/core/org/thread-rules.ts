@@ -18,7 +18,7 @@
  * the answered ones he wrote after, org/thread-summary-stop.ts answeredBeforeHim).
  */
 import { STATUS_QUESTION, THREAD_LINE_CHANNEL } from '../../lib/internal-lines.js';
-import { CARD_TAG_FORM } from '../../lib/card-tag.js';
+import { CARD_OPEN_FORM, CARD_TAG_FORM } from '../../lib/card-tag.js';
 import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from './thread-asks.js';
 
 /**
@@ -144,6 +144,21 @@ const ONE_TAG_CARD = `Answer him in the chat and end the reply with one hidden l
   + 'Use thread_update to split or move a thread, for a fuller summary, and for what a "threads to tidy" note names. '
   + 'Open a thread yourself (thread_create) only for something he must act on or asked to follow, never as a progress feed. ';
 /**
+ * With threads_card_stream on too (org/card-stream-switch.ts; 2026-12-04, the user: a tag at the
+ * start says which thread the text is in, so the thread page can stream it): each thread's words open
+ * with the opening line (lib/card-tag.ts CARD_OPEN_FORM) and end with its line, so the card can show
+ * them while they are written and only they are its card (lib/card-pairs.ts). Paid for in the same
+ * paragraph, in Walnut's own words (STREAM_PAID), so the block never grows
+ * (tests/core/org/thread-card-stream-rule.test.ts).
+ */
+const EACH_WORDS = 'Each thread\'s words, then its line (one thread: the reply, then its line); ';
+const EACH_WORDS_STREAM = `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line; `;
+/** The words the opening line's sentence is paid with: today's, and the shorter ones said with it on. */
+export const STREAM_PAID: ReadonlyArray<readonly [string, string]> = [
+  ['name a letter by its id (lt-...)', 'name a letter by id (lt-...)'],
+  ['Open a thread yourself (thread_create)', 'Open a thread (thread_create)'],
+];
+/**
  * ONE_TAG_CARD with threads_reply_is_card on (reply-is-card-switch.ts; reply-part.ts writes it): the
  * reply itself is its thread's card, whole, so it is written to be read alone; said one way (review
  * round 1, S5): each thread's words, then its line, so lines with nothing between them never share
@@ -151,23 +166,29 @@ const ONE_TAG_CARD = `Answer him in the chat and end the reply with one hidden l
  * (lib/thread-latest.ts), not a summary. Never longer in bytes than ONE_TAG_CARD
  * (tests/core/org/thread-one-tag-size.test.ts), and a session that writes the older line is read as before.
  */
-const ONE_TAG_CARD_REPLY = 'Answer once, in the chat: the reply is its thread\'s card, whole, read alone (where it stands, latest first, what each thing named is, the proof\'s path or URL). '
-  + `Each thread's words, then its line (one thread: the reply, then its line); every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
-  + 'Walnut takes the line off and writes his card from it. A merge line goes alone. '
-  + 'state: working (you are on it), waiting (others have it), answered (the result he asked for is in) or done (finished). '
-  + 'Use only a thread id Walnut gave you, never a made-up one. '
-  + 'latest: at most 60 width units (CJK 2): his open question, else the result or what he must decide. '
-  + 'Write to him as "you", others by their role; point at nothing ("that one", "1, 2, 3") the card does not write out. '
-  + 'Proof: never only in a letter; name a letter by its id (lt-...). '
-  + 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). '
-  + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
-  + 'A decision he must make: state="needs" ask="<what he decides>" '
-  + 'options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>", above it what it is and your pick. '
-  + 'Your words say nothing about threads or what you did to one (a split, a merge) unless he asks: his cards show it. '
-  + 'Write each line bare, never in backticks unless it is an example for him. '
-  + 'Walnut sends back, before the turn ends, any line it cannot read or write. '
-  + 'Use thread_update to split or move a thread, and for what a "threads to tidy" note names. '
-  + 'Open a thread yourself (thread_create) only for what he must act on or asked to follow, never as a progress feed. ';
+const cardReply = (stream: boolean): string => {
+  const text = 'Answer once, in the chat: the reply is its thread\'s card, whole, read alone (where it stands, latest first, what each thing named is, the proof\'s path or URL). '
+    + `${stream ? EACH_WORDS_STREAM : EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
+    + 'Walnut takes the line off and writes his card from it. A merge line goes alone. '
+    + 'state: working (you are on it), waiting (others have it), answered (the result he asked for is in) or done (finished). '
+    + 'Use only a thread id Walnut gave you, never a made-up one. '
+    + 'latest: at most 60 width units (CJK 2): his open question, else the result or what he must decide. '
+    + 'Write to him as "you", others by their role; point at nothing ("that one", "1, 2, 3") the card does not write out. '
+    + 'Proof: never only in a letter; name a letter by its id (lt-...). '
+    + 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). '
+    + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
+    + 'A decision he must make: state="needs" ask="<what he decides>" '
+    + 'options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>", above it what it is and your pick. '
+    + 'Your words say nothing about threads or what you did to one (a split, a merge) unless he asks: his cards show it. '
+    + 'Write each line bare, never in backticks unless it is an example for him. '
+    + 'Walnut sends back, before the turn ends, any line it cannot read or write. '
+    + 'Use thread_update to split or move a thread, and for what a "threads to tidy" note names. '
+    + 'Open a thread yourself (thread_create) only for what he must act on or asked to follow, never as a progress feed. ';
+  // A function, never a replacement string: a `$` in a rule's words would be read as a pattern.
+  return stream ? STREAM_PAID.reduce((t, [from, to]) => t.replace(from, () => to), text) : text;
+};
+const ONE_TAG_CARD_REPLY = cardReply(false);
+const ONE_TAG_CARD_STREAM = cardReply(true);
 /** The end for a task with Threads on: handing an ask on, one place per update, and his inbox while he is away. */
 export const ONE_TAG_TASK_LAST = 'When you hand his ask to a task, name the thread (task_create, task_send or task_start with thread). '
   + 'One place per update: news on a thread goes to that thread only, never also a letter; a decision on it is its needs line. '
@@ -176,9 +197,13 @@ export const ONE_TAG_TASK_LAST = 'When you hand his ask to a task, name the thre
 /** The end for Main and a lead: THREADS_MOVE_RULE in fewer words (thread_move carries it whole). */
 export const ONE_TAG_ORG_LAST = 'A thread goes with its work: hand his ask on with it (task_send, org_send, task_start or task_create '
   + 'naming thread) or move it (thread_move), then stop following it.';
-/** `reply`: threads_reply_is_card is on (ONE_TAG_CARD_REPLY). */
-export const threadsOneTagRules = (where: string, last: string, reply = false): string =>
-  `${ONE_TAG_HEAD(where)}${ONE_MATTER_TAG_RULE}. ${reply ? ONE_TAG_CARD_REPLY : ONE_TAG_CARD}${last}`;
+/**
+ * How the reply is read: `false`, a summary line apart (ONE_TAG_CARD); `true`, threads_reply_is_card
+ * (ONE_TAG_CARD_REPLY); `'stream'`, threads_card_stream too (ONE_TAG_CARD_STREAM).
+ */
+export type ReplyRule = boolean | 'stream';
+export const threadsOneTagRules = (where: string, last: string, reply: ReplyRule = false): string =>
+  `${ONE_TAG_HEAD(where)}${ONE_MATTER_TAG_RULE}. ${reply === 'stream' ? ONE_TAG_CARD_STREAM : reply ? ONE_TAG_CARD_REPLY : ONE_TAG_CARD}${last}`;
 
 export const THREADS_KNOWN_RULE =
   'Clean your threads yourself, on every turn that touches one: what he already knows leaves the card, what is still news '

@@ -35,6 +35,11 @@
  * others ("N earlier answers") that opens the card whole, where they are in asking order (U2). It
  * carries the chevron of the card's other opening lines, and the card's Earlier fold gives way to it
  * (OrgThreads.tsx), the room going to the answer's lines (2026-12-03 review).
+ *
+ * Live (ThreadReplyLive, experiment threads_card_stream, card-stream.ts): the words a session is
+ * writing for the thread, as an entry of the same look: his message they answer (unless the card
+ * draws it already), the words in the same reply box, one quiet "Writing" mark while the thread's end
+ * line has not come. When the stored card holds the words (storedHolds) it takes their place.
  */
 import { useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -49,6 +54,7 @@ import type { OrgThreadsState } from './useOrgThreads';
 import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
 import { Words } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
+import { answeredByLive, type LiveCard } from './card-stream-model';
 import '@/styles/thread-reply-entries.css';
 
 /** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
@@ -205,4 +211,23 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
       })}
     </ol>
   </>);
+}
+
+/** The words being written for this thread (see the header's "Live"); `drawn`: his messages the card draws already. */
+export function ThreadReplyLive({ t, live, sid, drawn, state }: { t: OrgThread; live: LiveCard; sid?: string; drawn: ReadonlySet<string>; state: OrgThreadsState }) {
+  const his = answeredByLive(t);
+  return (
+    <ol className="org-thread-entries" data-testid="org-thread-live-entries">
+      <li className="org-thread-entry is-live" data-testid="org-thread-live" {...(live.writing ? { 'data-writing': '' } : {})}>
+        {his && !drawn.has(his.m.id) && <ThreadMessageRow m={his.m} n={his.n} t={t} state={state} />}
+        {/* Words still being written replace no result he read: no previous summary goes with them. */}
+        <ThreadReplyDescription text={live.words} source={threadAnswerSource({ text: live.words, at: '', ...(sid ? { sid } : {}) })} />
+        {live.writing && (
+          <div className="org-thread-entry-meta">
+            <span className="session-working-label" data-testid="org-thread-live-writing">Writing</span>
+          </div>
+        )}
+      </li>
+    </ol>
+  );
 }

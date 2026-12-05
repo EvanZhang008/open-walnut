@@ -42,6 +42,7 @@ const STOP_SAMPLES: { [K in keyof typeof CARD_STOP_LINES]: () => string[] } = {
 /** One sample of each told refusal: a new builder fails until it has one. */
 const TOLD_SAMPLES: { [K in keyof typeof refusal]: () => LineRefusal[] } = {
   unread: () => [refusal.unread('the line has no state', T)],
+  opening: () => [refusal.opening(`the words after <walnut-card open="${T}"/> have no end line for ${T} by the end of the message: they went on no card`, T)],
   unnamed: () => [refusal.unnamed('none')],
   gone: () => [refusal.gone({ ...card, state: 'answered', summary: 'Posts in.' }, `${T} is closed`, true)],
   merge: () => [refusal.merge({ ...card, merge: 'th-bbbbbbbbbbbb' }, new Error('it waits on his decision'))],

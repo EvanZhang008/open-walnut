@@ -236,6 +236,7 @@ describe('the shared cases (tests/fixtures/internal-lines/cases.json)', () => {
     'must show: a card line quoted in a code block',
     'must show: a card line quoted in a block that never closed',
     'must show: a card line named in a sentence',
+    'must show: an opening line named in a sentence',
     'must show: a card line in an indented block',
     'must show: a tag of another name',
     'streaming: a card line coming in on a line indented four spaces shows, as code',
@@ -312,7 +313,9 @@ describe('no text Walnut gives a session tells it to write the report in a reply
   // (tests/core/org/reply-card-prompt.test.ts proves each is silent with the switch off). A new
   // file that names the tag joins this list with what gates it, or does not name it.
   const NAMES_THE_CARD_LINE: Record<string, string> = {
-    'src/lib/card-tag.ts': 'the reader, and the one place the line\'s form is written',
+    'src/lib/card-tag.ts': 'the reader, and the one place the line\'s form is written (the opening line\'s too)',
+    'src/lib/card-pairs.ts': 'which words each opening line\'s pair holds, and what is told when one goes wrong (after the turn, with the switch on or a session that kept its rule)',
+    'src/lib/card-stream.ts': 'the live card\'s reader of a reply as it streams; asks for nothing',
     'src/lib/walnut-control-text.ts': 'takes the line out of words read for a person; asks for nothing',
     'src/providers/stop-unanswered-hook.ts': 'the Stop hook keeps the line whole in the shape it sends; asks for nothing',
     'src/core/peers/envelope-kit.ts': 'takes the line off the last message a notice quotes (inlined: the kit references nothing outside); asks for nothing',
@@ -329,7 +332,7 @@ describe('no text Walnut gives a session tells it to write the report in a reply
       let text = fs.readFileSync(file, 'utf8')
       // A comment is for the people who read the code; an import brings a reader in, not the form.
       if (rel.endsWith('.ts')) text = text.split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l) && !/^import\s/.test(l)).join('\n')
-      if (/walnut-card|\bcardTagLine\b|\bCARD_TAG_FORM\b|\bCARD_TAG_NAME\b/.test(text)) naming.push(rel)
+      if (/walnut-card|\bcardTagLine\b|\bCARD_TAG_FORM\b|\bCARD_TAG_NAME\b|\bcardOpenLine\b|\bCARD_OPEN_FORM\b/.test(text)) naming.push(rel)
     }
     expect(naming.sort()).toEqual(Object.keys(NAMES_THE_CARD_LINE).sort())
   })

@@ -43,6 +43,7 @@ import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
 import { CardTextFolds } from './thread-card-text';
+import { CardStreamContext, useCardStream } from './card-stream';
 import '@/styles/top-thread.css';
 
 /** The card's blocks of words that scroll inside themselves in the top (top-thread.css): the one list. */
@@ -139,6 +140,8 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
   decisions?: readonly ActionItem[];
 }) {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
+  // The words its session writes for this thread show on it as they come (threads_card_stream).
+  const stream = useCardStream(sessionId);
   const [hidden, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   const all = threads.threads;
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
@@ -220,9 +223,11 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
       {/* One compact card by design: its long words fold here, and only here (thread-card-text.tsx CardTextFolds). */}
       <CardTextFolds.Provider value>
       <ul className="org-thread-list top-thread-list" data-testid="top-thread-list">
+        <CardStreamContext.Provider value={stream}>
         <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
           name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} {...(readWhole ? { onReadWhole: readWhole } : {})}
           compact={{ onShowAll: readWhole ?? (() => openThread(task.id, t.id)) }} />
+        </CardStreamContext.Provider>
       </ul>
       </CardTextFolds.Provider>
     </div>

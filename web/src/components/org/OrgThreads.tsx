@@ -112,8 +112,9 @@ import { ThreadDupRecord } from './ThreadDupRecord';
 import { AnswerIsDescription, ThreadLatest, ThreadYouAsked } from './thread-reply-card';
 import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
-import { ackSeenOfEntry, ThreadMessageRow, fromLabel } from './thread-reply-entries';
+import { ackSeenOfEntry, ThreadMessageRow, ThreadReplyLive, fromLabel } from './thread-reply-entries';
 import { answerIsDescription } from '../../../../src/core/org/thread-reply-view';
+import { liftedLive, storedHolds, useCardStreamSession, useLiveCard, useLiveCards } from './card-stream';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
@@ -311,6 +312,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
   const cardAck = !needs && !choice && !closed && !letter && !known && showsAcknowledge(t) && !!ackPatch;
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
+  // The words its session writes for it now (threads_card_stream, card-stream.ts), until the stored card holds them.
+  const liveCard = useLiveCard(t.id);
+  const liveSid = useCardStreamSession();
+  const live = liveCard && !closed && !storedHolds(t, liveCard.words) ? liveCard : null;
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
@@ -416,14 +421,16 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {card.summary.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
         </>)
         : (<>
-          {/* No summary from the node yet: Walnut's own line, so the card never needs the conversation opened (2026-11-08). */}
-          <CardWords testId="org-thread-reply" className="is-stand-in" data={{ 'data-by': 'walnut' }}>
+          {/* No summary from the node yet: Walnut's own line, so the card never needs the conversation opened (2026-11-08).
+              Its words being written stand in its place (below): never "has not answered yet" above them. */}
+          {!live && <CardWords testId="org-thread-reply" className="is-stand-in" data={{ 'data-by': 'walnut' }}>
             {card.summary.from === 'none'
               ? <p>{name} has not answered yet</p>
               : <AgentText text={card.summary.text} compact pictures shortLinks {...threadStandInSource(t, card.summary)} />}
-          </CardWords>
-          {standIn && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
+          </CardWords>}
+          {standIn && !live && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
         </>))}
+      {replyCard && live && <ThreadReplyLive t={t} live={live} {...(liveSid ? { sid: liveSid } : {})} drawn={onEntries} state={state} />}
       {chips.length > 0 && !known && <TaskChips ids={chips} tasks={tasks} />}
       {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx).
           Once, on the card in its own group: never again on its copy in Watching. */}
@@ -700,7 +707,16 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // Nothing in either view: one empty line (ThreadsEmpty). A new topic starts from the Org list's
   // Topics heading or a task's menu, never here: a topic is not a thread (2026-11-23, the user, on
   // "+ New topic" in the Threads view: "Topic is topic").
-  const nothing = all !== null && !state.error && !triage.length && !pending && (groups ? !THREAD_GROUPS.some((g) => groups[g].length > 0) : !open.length && !hidden.length && !snoozed.length);
+  // A thread whose words its session writes now, out of sight where the list keeps it (in progress, a
+  // fold not opened): drawn at the top while it is written (threads_card_stream, card-stream.ts).
+  const liveCards = useLiveCards();
+  const lifted = useMemo(() => liftedLive(all ?? [], liveCards, (t) => {
+    if (triageIds.has(t.id)) return triageOpen;
+    if (allGroups) { const g = THREAD_GROUPS.find((x) => allGroups[x].some((y) => y.id === t.id)); return !!g && (!FOLDED_GROUPS.includes(g) || opened.has(g)); }
+    if (forHimIds.has(t.id)) return true;
+    return snoozedIds.has(t.id) ? snoozedOpen : hiddenOpen;
+  }), [all, liveCards, triageIds, triageOpen, allGroups, opened, forHimIds, snoozedIds, snoozedOpen, hiddenOpen]);
+  const nothing = all !== null && !state.error && !lifted.length && !triage.length && !pending && (groups ? !THREAD_GROUPS.some((g) => groups[g].length > 0) : !open.length && !hidden.length && !snoozed.length);
   // A card drawn in Pending triage keeps how it showed, and one an approval waits on is never folded away (thread-fold-default.ts).
   const card = (t: OrgThread, copy?: WatchingCopy) => <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={clock} snoozed={snoozedIds.has(t.id)} owner={owner} focused={focused === t.id && !copy} listed={listedIds.has(t.id)} foldPlace={{ triage: triageIds.has(t.id), approval: waiting.has(t.id) }} {...(copy ? { copy } : {})} />;
   // Threads under a parent (threads_layers): what the card menu's Move under... reads. Every thread is its own card in its own list.
@@ -723,10 +739,11 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
       {all === null && !state.error && <LoadingState size="section" title="Loading threads…" />}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={origin.setPick} />}
+      {lifted.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
       {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} watching={watchingList} groups={hold.groups} opened={opened} onOpen={openFold} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && (<>
       {watchingList}
-      {all !== null && !open.length && !triage.length && !pending && (hidden.length || snoozed.length
+      {all !== null && !open.length && !lifted.length && !triage.length && !pending && (hidden.length || snoozed.length
         ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
             : <ThreadsEmpty />)}
       {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{hold.open.map((t) => card(t))}</ul>}

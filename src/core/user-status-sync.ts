@@ -1600,6 +1600,8 @@ async function experimentSwitched(): Promise<boolean> {
   (await import('./org/reply-card-switch.js')).setReplyTag(experimentalEnabled(flags, 'threads_reply_tag'));
   // The reply is the card (org/reply-is-card-switch.ts): read by the prompt, the card line reader and the status question.
   (await import('./org/reply-is-card-switch.js')).setReplyIsCard(experimentalEnabled(flags, 'threads_reply_is_card'));
+  // Each thread's words open with a line naming it, so its card shows them as written (org/card-stream-switch.ts): read by the prompt.
+  (await import('./org/card-stream-switch.js')).setCardStream(experimentalEnabled(flags, 'threads_card_stream'));
   // Each question is its own thread (org/thread-question.ts): read by the filing, every merge, the prompt and the status question.
   (await import('./org/thread-question.js')).setEachQuestion(experimentalEnabled(flags, 'threads_each_question'));
   // One matter, one card (org/thread-one-matter.ts): read by the prompt, the note on his message and every merge.

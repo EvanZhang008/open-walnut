@@ -367,6 +367,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_card_stream',
+    name: 'A card shows its reply as it is written',
+    description: 'An agent that keeps your Threads opens each thread\'s words with a hidden line naming the thread, and the card of that thread, beside the agent\'s chat (its Threads pane, Threads only, the card above the chat), shows those words as they are written, the way the chat does, marked as being written, until the finished card takes their place. Only the words between that opening line and the thread\'s own line are its card, so a reply about several threads never puts all of it on every card. It works only while "The reply is the card" is in force. "Every experiment on" does not turn this on: it changes what every agent writes, so it keeps its own switch. Off: a card waits for the whole reply, as before.',
+    summary: 'A thread\'s card beside the chat shows the agent\'s words as they are written, the way the chat does.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_card_check',
     name: 'A new card is checked against its matter',
     description: 'When an agent opens a card for you, the thread check\'s small model first reads it against the open cards of its matter. One it reads as the same matter is not opened: the agent is told which card holds that matter and writes there instead (a decision is asked on that card, its earlier result kept under the new question). The agent can still open it apart by saying how it differs. A model that does not answer within a few seconds never holds a card back. Off: cards open as before. "Every experiment on" does not turn this on: a model\'s verdict decides whether a card is made, so it keeps its own switch.',

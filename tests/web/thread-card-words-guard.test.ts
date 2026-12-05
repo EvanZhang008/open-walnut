@@ -262,10 +262,11 @@ describe('thread card words', () => {
     expect(box).not.toMatch(/Earlier on this card/)
     // An entry draws it after its footer (the meta line), never before.
     const entries = read(path.join(ORG, 'thread-reply-entries.tsx'))
-    const meta = entries.lastIndexOf('className="org-thread-entry-meta"')
-    const prev = entries.indexOf('<PreviousSummary', meta)
-    expect(meta).toBeGreaterThan(0)
-    expect(prev, 'an entry draws its previous summary after its footer').toBeGreaterThan(meta)
+    // (the entry's own footer: the one in the same <li>, before the fold)
+    const prev = entries.indexOf('<PreviousSummary main={e.text}')
+    const meta = entries.lastIndexOf('className="org-thread-entry-meta"', prev)
+    expect(prev).toBeGreaterThan(0)
+    expect(meta, 'an entry draws its previous summary after its footer').toBeGreaterThan(entries.lastIndexOf('<li', prev))
     expect(entries).toMatch(/previous: e\.previous/)
     expect(entries).toMatch(/earlier: e\.earlier/)
     // Every file that mounts the reply box for an answer or a description mounts the fold too.

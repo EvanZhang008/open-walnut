@@ -798,5 +798,43 @@
     "text": "Done: the fence is up.\n<walnut-cards count=\"2\"/>",
     "shown": "Done: the fence is up.\n<walnut-cards count=\"2\"/>",
     "mustShow": true
+  },
+  {
+    "label": "an opening line before a thread's words goes, and so does its end line",
+    "text": "Quick update.\n\n<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nDone: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "shown": "Quick update.\n\nDone: the fence is up."
+  },
+  {
+    "label": "two pairs of opening and end lines all go, the words stay",
+    "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nDone: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>\n<walnut-card open=\"th-1b2c3d4e5f60\"/>\nSeeds arrive Friday.\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"working\"/>",
+    "shown": "Done: the fence is up.\nSeeds arrive Friday."
+  },
+  {
+    "label": "an opening line over several lines goes",
+    "text": "<walnut-card\n  open=\"th-0a1b2c3d4e5f\"\n/>\nDone: the fence is up.",
+    "shown": "Done: the fence is up."
+  },
+  {
+    "label": "an opening line naming no thread still goes",
+    "text": "<walnut-card open=\"none\"/>\nDone: the fence is up.",
+    "shown": "Done: the fence is up."
+  },
+  {
+    "label": "while it streams, an opening line half written stays out",
+    "text": "Done: the fence is up.\n<walnut-card open=\"th-0a1",
+    "streaming": true,
+    "shown": "Done: the fence is up."
+  },
+  {
+    "label": "while it streams, the words after an opening line show as they come",
+    "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nDone: the fence",
+    "streaming": true,
+    "shown": "Done: the fence"
+  },
+  {
+    "label": "must show: an opening line named in a sentence",
+    "text": "Write <walnut-card open=\"th-0a1b2c3d4e5f\"/> before the words.",
+    "shown": "Write <walnut-card open=\"th-0a1b2c3d4e5f\"/> before the words.",
+    "mustShow": true
   }
 ]
