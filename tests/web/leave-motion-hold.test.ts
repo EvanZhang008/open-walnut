@@ -3,6 +3,7 @@
  * leave-motion-settle.ts, experiment threads_close_motion), on linkedom (tests/web/leave-motion-dom.ts):
  *
  *  - nothing below moves until the box is faint after its hold, and the copy takes no click or focus;
+ *    its list is lifted to its own layer at the hold's start, so that repaint is never a glide frame;
  *  - the page's work on threads out at the guard (or starting after it) holds the fade where it stands
  *    until it landed and two frames were drawn, at most SETTLE_MAX_MS; the row says the hold as played;
  *  - a refusal inside the hold brings the card back at once, with no grey copy left;
@@ -66,6 +67,8 @@ describe('the hold', () => {
     expect(copy.inert).toBe(true)
     expect(copy.style.pointerEvents).toBe('none')
     expect(copy.getAttribute('aria-hidden')).toBe('true')
+    // Its list gets its own layer now, in the still hold, not in the glide's first frame.
+    expect(ul.style.isolation).toBe('isolate')
     // Its box holds whole until the fade, on the card's clock: one opacity fade from the close.
     const box = page.played.find((a) => a.el === copy && a.frames.length)!
     expect(box.duration).toBe(FADE_AT_MS + 230)
@@ -79,6 +82,7 @@ describe('the hold', () => {
     expect(glides().length).toBeGreaterThan(0)
     await endAll()
     expect(copies(ul)).toHaveLength(0)
+    expect(ul.style.isolation || '', 'the layer goes with the copy').toBe('')
     expect(rows()[0]).toMatchObject({ played: true, kind: 'agent', holdMs: HOLD_MS, ended: 'done' })
     run.stop()
   })

@@ -33,14 +33,14 @@ test.describe.configure({ mode: 'default' })
 test.setTimeout(300_000)
 test.use({ viewport: { width: 1280, height: 900 } })
 
-/** The plan's phases, from the close (ms); a plan with no hold (before it had one) reads 0 for it. */
-function phases(): Array<{ name: string; from: number; to: number }> {
+/** The plan's phases, from the close (ms), the glide until `endMs` (the motion's own end, from its row); a plan with no hold (before it had one) reads 0 for it. */
+function phases(endMs?: number): Array<{ name: string; from: number; to: number }> {
   const p = plan as unknown as Record<string, number>
   const grey = p.GREY_MS!
   const hold = p.HOLD_MS ?? 0
   const fadeAt = grey + hold
   const cover = plan.coverMs()
-  const end = cover + plan.glideMs(300) + 400
+  const end = endMs ?? cover + plan.glideMs(300) + 400
   return [
     { name: 'grey', from: 0, to: grey },
     { name: 'hold', from: grey, to: fadeAt },
@@ -142,8 +142,8 @@ async function stop(page: Page): Promise<Seen> {
 }
 
 /** Every gap between frames from the press on, with its phase (where its frame was drawn) and what ran in it. */
-function analyse(s: Seen) {
-  const ph = phases()
+function analyse(s: Seen, endMs?: number) {
+  const ph = phases(endMs)
   const phaseOf = (t: number) => ph.find((p) => t >= p.from && t < p.to)?.name ?? 'after'
   const rel = (t: number) => Math.round(t - s.t0)
   const gaps: Array<{ from: number; to: number; ms: number; phase: string; ran: string[] }> = []
@@ -218,7 +218,9 @@ test(`a close in a list of ${CARDS} long cards: what runs in each phase`, async 
   await expect(page.locator(`${PANE} [data-testid="thread-leaving"]`)).toHaveCount(0)
   await expect.poll(async () => Math.round((await page.locator(CARD(below)).boundingBox())!.y - from.y), { timeout: 10_000 }).toBe(0)
   await expect.poll(() => rows.length, { timeout: 15_000 }).toBeGreaterThan(0)
-  const out = { engine: browserName, cpuSlowdown: cdp ? 4 : 1, cards: CARDS, heights, ...analyse(seen), report: rows }
+  // The glide ends where the motion said it ended (its row's ms, from his press); after it nothing moves.
+  const played = (rows.find((r) => r.motion) as { motion?: { ms?: number } } | undefined)?.motion?.ms
+  const out = { engine: browserName, cpuSlowdown: cdp ? 4 : 1, cards: CARDS, heights, ...analyse(seen, played), report: rows }
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(`${OUT}/density-${test.info().project.name}.json`, JSON.stringify(out, null, 2))
   console.log('close motion at density', JSON.stringify({ engine: out.engine, cpuSlowdown: out.cpuSlowdown, byPhase: out.byPhase, fetches: out.fetches, report: rows }))

@@ -720,6 +720,7 @@ test('with the close motion: the answer he acknowledged alone holds as a grey bo
   await card.scrollIntoViewIfNeeded()
   const mid = entriesOf(card).nth(1)
   const was = (await mid.boundingBox())!
+  const firstWas = (await entriesOf(card).nth(0).boundingBox())!
   fs.mkdirSync(STILLS, { recursive: true })
   await card.screenshot({ path: `${STILLS}/entry-0-before.png` })
   const ack = mid.getByTestId('org-thread-entry-ack')
@@ -751,10 +752,16 @@ test('with the close motion: the answer he acknowledged alone holds as a grey bo
     expect(Math.abs(f.ghost!.top - first!.ghost!.top)).toBeLessThanOrEqual(1)
     expect(f.ghost!.opacity).toBeGreaterThanOrEqual(0.99)
   }
-  // The answer below stays until the box is faint, then takes its place; the card stays, with two answers.
-  const below0 = r.frames.find((f) => f.below !== null)!.below!
-  for (const f of r.frames.filter((x) => x.ghost && x.ghost.opacity > 0.15)) expect(Math.abs((f.below ?? below0) - below0)).toBeLessThanOrEqual(2)
-  expect(Math.abs(r.frames.at(-1)!.below! - was.y), 'the answer below in its place').toBeLessThanOrEqual(2)
+  // The answer below stays under the grey box until the box is faint (a redraw of the card's head may
+  // move both), then takes its place; the card stays, with two answers.
+  const under = r.frames.filter((x) => x.ghost && x.ghost.opacity > 0.15 && x.below !== null)
+  expect(under.length).toBeGreaterThan(0)
+  const gap0 = under[0]!.below! - under[0]!.ghost!.top
+  for (const f of under) expect(Math.abs(f.below! - f.ghost!.top - gap0), `the answer below at ${Math.round(since(f))} ms`).toBeLessThanOrEqual(2)
+  expect(r.frames.at(-1)!.below, 'the answer below still drawn').not.toBeNull()
+  const firstNow = (await entriesOf(card).nth(0).boundingBox())!
+  const belowNow = (await entriesOf(card).nth(1).boundingBox())!
+  expect(Math.abs((belowNow.y - firstNow.y) - (was.y - firstWas.y)), 'the answer below where the one he read was').toBeLessThanOrEqual(2)
   expect(r.frames.every((f) => f.cards === 0), 'the card itself never leaves').toBe(true)
   await expect(entriesOf(card)).toHaveCount(2)
   await expect(card).toHaveAttribute('data-state', 'answered')
