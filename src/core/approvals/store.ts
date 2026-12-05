@@ -16,6 +16,7 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { WALNUT_HOME } from '../../constants.js'
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js'
+import { clause } from '../../utils/format.js'
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { tellAskerLater } from './tell-asker.js'
 import { FenceRefusal, fenceRefusal, fenceSkipped, fenced, notHeldNow, readActivity, type FenceSubject, type UserActivity } from './single-use-fence.js'
@@ -24,6 +25,7 @@ import {
 } from './held-asks.js'
 import { log } from '../../logging/index.js'
 import { approvalDigest } from './digest.js'
+import { notAskerWhy, type WithdrawCaller } from './withdraw.js'
 import { deviceLabel } from './device-name.js'
 import {
   ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
@@ -730,11 +732,26 @@ export async function markAskerTold(id: string): Promise<boolean> {
   return first
 }
 
-/** The asker gave up (Ctrl-C, its own deadline): the card goes away on every device. */
-export async function cancelApproval(id: string, token: string | undefined, reason: string): Promise<ApprovalView> {
+/**
+ * The asker gave up (Ctrl-C, its own deadline, it went another way): the card goes away on every
+ * device. The asker is the process holding the wait token, or, with no token, the asking task's
+ * own session (withdraw.ts: a step Walnut asked about for it hands the agent no token).
+ */
+export async function cancelApproval(id: string, token: string | undefined, reason: string, caller?: WithdrawCaller): Promise<ApprovalView> {
   const first = await getApproval(id)
   if (!first) throw new ApprovalError(404, 'not_found', 'No such approval.')
-  if (!tokenMatches(first, token)) throw new ApprovalError(403, 'bad_token', 'Only the process that asked cancels this approval.')
+  if (token) {
+    if (!tokenMatches(first, token)) throw new ApprovalError(403, 'bad_token', 'Only the process that asked cancels this approval.')
+  } else {
+    const why = notAskerWhy(first, caller)
+    if (why) throw new ApprovalError(403, 'not_asker', `Only the asker withdraws this approval: the process holding its token, or its task's own session. Here ${clause(why)}.`)
+    // The person already answered: a withdrawal never undoes an answer, and the agent must not read this as taken back.
+    const out = await cancelInternal(id, reason)
+    if (out.status === 'approved' || out.status === 'denied') {
+      throw new ApprovalError(409, 'already_answered', `Not withdrawn: the person already ${out.status} it. ${out.status === 'approved' ? 'If you no longer need the step, do not take it.' : 'Nothing was done.'}`)
+    }
+    return out
+  }
   return cancelInternal(id, reason)
 }
 

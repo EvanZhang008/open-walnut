@@ -14,7 +14,8 @@
  */
 import { BrowserError } from './hub.js'
 import { keptMap } from '../kept-asks.js'
-import { ASK_MS } from './outward-asks.js'
+import { ASK_MS, askIsOver } from './outward-asks.js'
+import { WITHDRAW_WORDS } from '../approvals/withdraw.js'
 import { WHERE_ASKED, askEndOf, askExpiredWords, askOpenWords, type AskEnd } from '../approvals/types.js'
 import type { AgentRequester } from '../vault/agent.js'
 
@@ -103,7 +104,7 @@ function waiting(id: string, site: string, end: AskEnd): Record<string, unknown>
   return {
     status: 'needs_ok', code: 'fresh_sign_in_needs_ok', request: id, approvalId: id, site,
     waitsMinutes: Math.max(1, Math.round((end.until - Date.now()) / 60_000)), expiresAt: new Date(end.until).toISOString(), ...(end.untilBack ? { untilBack: true } : {}),
-    error: `Waiting for the person to approve a new sign-in on ${site}, which they already have open in a tab of their own. ${WHERE_ASKED}. ${askOpenWords(end)}`,
+    error: `Waiting for the person to approve a new sign-in on ${site}, which they already have open in a tab of their own. ${WHERE_ASKED}. ${askOpenWords(end)} ${WITHDRAW_WORDS(id)}`,
   }
 }
 
@@ -111,8 +112,13 @@ function waiting(id: string, site: string, end: AskEnd): Record<string, unknown>
 export async function askFreshSignIn(input: Scope & { theirs: Array<{ id: number; title?: string }>; requester: AgentRequester; testRun?: string; unasked?: boolean }): Promise<Record<string, unknown>> {
   sweep()
   const scope: Scope = { owner: input.owner, device: input.device, tab: input.tab, site: input.site }
-  for (const [id, a] of asks) if (same(a, scope) && Date.now() < endOf(a).until) return waiting(id, input.site, endOf(a))
   const store = await import('../approvals/store.js')
+  for (const [id, a] of asks) {
+    if (!same(a, scope) || Date.now() >= endOf(a).until) continue
+    // Withdrawn by its task or by Walnut, or run out: that ask is over, and this call asks anew.
+    if (await askIsOver(store, id)) { asks.delete(id); continue }
+    return waiting(id, input.site, endOf(a))
+  }
   const who = input.requester.taskTitle ? `"${input.requester.taskTitle.slice(0, 60)}"` : 'a Walnut agent'
   const tabs = input.theirs.slice(0, 3).map((t) => `tab ${t.id}${t.title ? ` ("${t.title.slice(0, 60)}")` : ''}`).join(', ')
   const made = await store.createApproval({
@@ -163,6 +169,9 @@ export async function answerFreshSignIn(input: Scope & { id: string; holdMs: num
     return out
   }
   await store.noteAskerRead(input.id)
+  if (rec?.status === 'canceled') {
+    return { ok: false, status: 409, body: { error: `This ask was withdrawn (${rec.canceledReason ?? 'by its task'}): nothing was filled. Call fill_login again with fresh_sign_in: true to ask anew.`, code: 'fresh_sign_in_withdrawn' } }
+  }
   if (rec?.status === 'denied') {
     return { ok: false, status: 403, body: { error: `The person said no to a new sign-in on ${a.site}: ask them to hand you their tab ("Act in tab" in Walnut's side panel) instead.`, code: 'denied' } }
   }

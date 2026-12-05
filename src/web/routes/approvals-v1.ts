@@ -352,7 +352,10 @@ approvalsV1Router.post('/approvals/:id/cancel', (req: Request, res: Response, ne
     const body = (req.body ?? {}) as Record<string, unknown>
     const { cancelApproval } = await import('../../core/approvals/store.js')
     const reason = str(body.reason, 200) ?? 'the asker stopped waiting'
-    return { approval: await cancelApproval(param(req.params.id), typeof body.token === 'string' ? body.token : undefined, reason) }
+    const token = typeof body.token === 'string' && body.token ? body.token : undefined
+    // No token: the asking task's own session withdraws a step Walnut asked about for it (core/approvals/withdraw.ts).
+    const caller = token ? undefined : await requesterOf(req, body)
+    return { approval: await cancelApproval(param(req.params.id), token, reason, caller) }
   })
 })
 

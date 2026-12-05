@@ -13,6 +13,7 @@ import { BrowserError } from './hub.js'
 import { keptMap } from '../kept-asks.js'
 import { WHERE_ASKED, askEndOf, askExpiredWords, askOpenWords, type AskEnd } from '../approvals/types.js'
 import type { AgentRequester } from '../vault/agent.js'
+import { WITHDRAW_WORDS } from '../approvals/withdraw.js'
 
 /** An ask's short clock: what an ask an older Walnut kept is read with (a current ask waits until the person answers, store.ts untilBack). */
 export const ASK_MS = 10 * 60_000
@@ -47,13 +48,19 @@ export function holdOf(extra: Record<string, unknown>): Hold | null {
   }
 }
 
+/** The ask's approval ended without a yes or a no its asker still has to read: withdrawn, or run out. */
+export async function askIsOver(store: { getApproval(id: string): Promise<{ status: string } | undefined | null> }, id: string): Promise<boolean> {
+  const st = (await store.getApproval(id))?.status
+  return st === undefined || st === 'canceled' || st === 'expired'
+}
+
 const hostOf = (u: string) => { try { return new URL(u).host } catch { return 'the page' } }
 
 function waiting(id: string, hold: Hold, end: AskEnd): Record<string, unknown> {
   return {
     status: 'needs_ok', code: 'outward_needs_ok', request: id, approvalId: id, kind: hold.kind, what: hold.what, url: hold.url,
     waitsMinutes: Math.max(1, Math.round((end.until - Date.now()) / 60_000)), expiresAt: new Date(end.until).toISOString(), ...(end.untilBack ? { untilBack: true } : {}),
-    error: `Waiting for the person to approve: ${hold.what} on ${hostOf(hold.url)} (${hold.why}). ${WHERE_ASKED}. ${askOpenWords(end)}`,
+    error: `Waiting for the person to approve: ${hold.what} on ${hostOf(hold.url)} (${hold.why}). ${WHERE_ASKED}. ${askOpenWords(end)} ${WITHDRAW_WORDS(id)}`,
   }
 }
 
@@ -104,12 +111,14 @@ export async function askOutward(input: { owner: string; tab: number; action: st
   // the total, and the page's whole address), so a new ref after a reload or the same page in
   // another of the task's tabs finds it too, and the ask now follows this call (2026-11-26: a
   // payment asked twice). A waiter on its old tab then finds it moved (answerOutward).
+  const store = await import('../approvals/store.js')
   for (const [id, a] of asks) {
     if (a.owner !== input.owner || a.hold.sig !== input.hold.sig || a.hold.url !== input.hold.url) continue
+    // Withdrawn by its task or by Walnut, or run out: that ask is over, and this call asks anew.
+    if (await askIsOver(store, id)) { asks.delete(id); continue }
     if (a.tab !== input.tab || a.key !== key || a.action !== input.action) asks.set(id, { ...a, tab: input.tab, key, action: input.action })
     return waiting(id, a.hold, endOf(a))
   }
-  const store = await import('../approvals/store.js')
   const words = askWords(input.hold, input.requester.taskTitle)
   const made = await store.createApproval({
     what: words.what,
@@ -155,6 +164,9 @@ export async function answerOutward(input: { id: string; owner: string; tab: num
   }
   if (rec?.status === 'denied') {
     return { ok: false, status: 403, body: { error: `The person said no to: ${a.hold.what}. Nothing was done; do not try it again unless they ask.`, code: 'denied' } }
+  }
+  if (rec?.status === 'canceled') {
+    return { ok: false, status: 409, body: { error: `This ask was withdrawn (${rec.canceledReason ?? 'by its task'}): nothing was done. Call the action again without request to ask anew.`, code: 'outward_withdrawn' } }
   }
   const end = endOf(a)
   return { ok: false, status: 409, body: { error: `${askExpiredWords(end)}${end.untilBack ? '' : ' Call the action again to ask anew.'}`, code: 'outward_expired' } }

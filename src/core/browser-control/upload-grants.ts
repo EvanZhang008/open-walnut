@@ -107,7 +107,7 @@ export async function askUpload(input: { taskId: string; paths: string[]; site: 
   return { id: approval.id, reused: false, end }
 }
 
-export type AnswerState = 'approved' | 'pending' | 'denied' | 'unknown'
+export type AnswerState = 'approved' | 'pending' | 'denied' | 'withdrawn' | 'unknown'
 
 /**
  * The person's answer to ask `id`, held up to `holdMs` for it. Only the task that asked, into the
@@ -132,6 +132,8 @@ export async function answerUpload(input: { id: string; taskId: string; site: st
       for (const p of a.paths) hold(denials, key(a.taskId, a.site, p), Date.now() + DENIED_MS)
       return 'denied'
     }
+    // Withdrawn by its task (approvals/withdraw.ts) or by Walnut: the agent is told so, never asked anew on the same request.
+    if (rec.status === 'canceled') { asks.delete(input.id); return 'withdrawn' }
     if (rec.status !== 'pending') { asks.delete(input.id); return 'unknown' }
     if (Date.now() >= until) return 'pending'
     await new Promise((r) => setTimeout(r, Math.min(500, Math.max(50, until - Date.now()))))

@@ -35,6 +35,7 @@ import type { OpCallResult } from '../../../src/core/approvals/cli-core.js'
 import { TAKE_MS, _resetOutwardAsksForTesting, answerOutward, askOutward, type Hold } from '../../../src/core/browser-control/outward-asks.js'
 import { _resetFreshSignInForTesting, askFreshSignIn } from '../../../src/core/browser-control/fresh-sign-in.js'
 import { _resetUploadGrantsForTesting, askUpload } from '../../../src/core/browser-control/upload-grants.js'
+import { approvalCreatorCalls, argsAt, code, rel, srcFiles } from '../../helpers/approval-creators.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const MIN = 60_000
@@ -462,27 +463,6 @@ describe('the browser\'s asks keep a long ask, one per step, past their old 10 m
 
 // ── guards: the class, enumerated from the source ──
 
-function srcFiles(dir: string, out: string[] = []): string[] {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, e.name)
-    if (e.isDirectory()) srcFiles(p, out)
-    else if (/\.tsx?$/.test(e.name) && !e.name.endsWith('.d.ts')) out.push(p)
-  }
-  return out
-}
-const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join('/')
-/** Comments out (a comment may name createApproval or untilBack without being code): whole comment lines, and a trailing ` // ...`. */
-const code = (text: string) => text.split('\n').map((l) => (/^\s*(\/\/|\*|\/\*)/.test(l) ? '' : l.replace(/\s\/\/\s.*$/, ''))).join('\n')
-/** The argument text of the call whose "(" is at `open`. */
-function argsAt(text: string, open: number): string {
-  let depth = 0
-  for (let i = open; i < text.length; i++) {
-    if (text[i] === '(') depth++
-    else if (text[i] === ')' && --depth === 0) return text.slice(open + 1, i)
-  }
-  return text.slice(open + 1)
-}
-
 /** Creators that never make an ask an agent waits on, and why. */
 const EXEMPT: Record<string, string> = {
   'src/core/approvals/ask-me.ts': 'records a step that went ahead unasked (approvals off): nobody is asked, nothing waits',
@@ -490,25 +470,7 @@ const EXEMPT: Record<string, string> = {
 }
 
 describe('approval-until-back-guard: every creator of an ask says whether it waits until the person answers', () => {
-  const calls: Array<{ file: string; line: number; args: string }> = []
-  for (const f of srcFiles(path.join(ROOT, 'src'))) {
-    const text = code(fs.readFileSync(f, 'utf8'))
-    if (!/createApproval/.test(text)) continue
-    // Its own name, and any name it is imported as (`{ createApproval: create } = await import(...)`, `import { createApproval as make }`).
-    const names = new Set(['createApproval'])
-    for (const m of text.matchAll(/\{[^}]*\bcreateApproval:\s*([A-Za-z_$][\w$]*)\s*[,}][^}]*\}?\s*=\s*await\s+import\(/g)) names.add(m[1])
-    for (const m of text.matchAll(/\bcreateApproval\s+as\s+([A-Za-z_$][\w$]*)/g)) names.add(m[1])
-    for (const name of names) {
-      // `store.createApproval(` is a call; an alias is called bare (never `Object.create(`).
-      const re = name === 'createApproval'
-        ? /(?<![\w$])(?<!function\s)createApproval\s*\(/g
-        : new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}\\s*\\(`, 'g')
-      for (const m of text.matchAll(re)) {
-        const open = m.index! + m[0].length - 1
-        calls.push({ file: rel(f), line: text.slice(0, m.index).split('\n').length, args: argsAt(text, open) })
-      }
-    }
-  }
+  const calls = approvalCreatorCalls(ROOT)
 
   it('finds the creators (a guard that finds none guards nothing)', () => {
     const files = new Set(calls.map((c) => c.file))

@@ -21,6 +21,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { sandboxUntrustedDoc } from '../untrusted-doc.js'
 import { isPersonCaller } from './person-caller.js'
 import { WHERE_ASKED, askEndOf, askOpenWords, type AskEnd } from '../../core/approvals/types.js'
+import { WITHDRAW_WORDS } from '../../core/approvals/withdraw.js'
 import { fromThisMachine } from '../middleware/local-trust.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import { log } from '../../logging/index.js'
@@ -470,7 +471,7 @@ function needsOk(site: string, approvalId: string, end?: AskEnd): Record<string,
     // `request` as every other wait answers it: the next call names the ask it waits on.
     status: 'needs_ok', site, approvalId, request: approvalId,
     ...(end ? { expiresAt: new Date(end.until).toISOString(), ...(end.untilBack ? { untilBack: true } : {}) } : {}),
-    error: `Waiting for the person to let agents use ${site} (a notification on their Mac and phone).${end ? ` ${askOpenWords(end)}` : ''}`,
+    error: `Waiting for the person to let agents use ${site} (a notification on their Mac and phone).${end ? ` ${askOpenWords(end)}` : ''} ${WITHDRAW_WORDS(approvalId)}`,
     code: 'site_needs_ok',
   }
 }
@@ -827,6 +828,7 @@ async function uploadGate(req: Request, res: Response, b: Record<string, unknown
       const state = await ug.answerUpload({ id: request, taskId, site, paths: need, holdMs: Math.max(0, Math.min(25_000, Number(b.wait_ms) || 0, at.left() - 40_000)) })
       if (state === 'denied') throw new h.BrowserError('The person said no to uploading these files. Do not ask again for them; tell them in one line what you needed instead.', 403, 'denied')
       if (state === 'pending') { res.status(202).json(waitBody(request, ug.uploadAskEnd(request))); return true }
+      if (state === 'withdrawn') throw new h.BrowserError('This upload ask was withdrawn: nothing was uploaded. Call upload again without request to ask anew.', 409, 'upload_withdrawn')
       if (state === 'approved') { granted.push(...need); need = [] }
     }
     if (need.length && !request) {
@@ -849,7 +851,7 @@ async function uploadGate(req: Request, res: Response, b: Record<string, unknown
   function waitBody(id: string, end: AskEnd = { until: Date.now() + ug.ASK_MS }): Record<string, unknown> {
     return { status: 'needs_ok', code: 'upload_needs_ok', request: id,
       waitsMinutes: Math.max(1, Math.round((end.until - Date.now()) / 60_000)), expiresAt: new Date(end.until).toISOString(), ...(end.untilBack ? { untilBack: true } : {}),
-      error: `Waiting for the person to let this task upload the file from their computer into ${site || 'this page'}. ${WHERE_ASKED}. ${askOpenWords(end)}` }
+      error: `Waiting for the person to let this task upload the file from their computer into ${site || 'this page'}. ${WHERE_ASKED}. ${askOpenWords(end)} ${WITHDRAW_WORDS(id)}` }
   }
 }
 

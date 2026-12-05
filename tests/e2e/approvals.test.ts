@@ -409,6 +409,52 @@ describe('who asks: Walnut checks the asking process, never only the session id 
     await withdraw(allowed)
   }, 60_000)
 
+  // 2026-12-05: a task's two "pay" asks (a browser click Walnut held) stayed on the person's devices
+  // after it finished another way: the agent holds only the request id, no token, and could not take
+  // them back. The asking task's own session withdraws by id; nobody else does, and nothing is approved.
+  it("the asking task's own session withdraws an ask Walnut made for its step, with no token; no one else can", async () => {
+    const { task, mine, theirs, asMine } = await setup()
+    const { _resetOutwardAsksForTesting, askOutward, answerOutward } = await import('../../src/core/browser-control/outward-asks.js')
+    const { getApproval } = await import('../../src/core/approvals/store.js')
+    _resetOutwardAsksForTesting()
+    const hold = { kind: 'buy' as const, why: '"Pay $30.00" buys or pays', what: 'click button "Pay $30.00"', url: 'https://pay.example.test/bill', sig: 'buy|pay|https://pay.example.test/bill' }
+    const step = { owner: 'agent:mine', tab: 7, action: 'click', args: { ref: 'e12' }, hold }
+    const requester = { host: 'this-mac', taskId: task.id, taskTitle: task.title, sessionId: mine, identity: 'verified' as const }
+    const asked = await askOutward({ ...step, requester })
+    const id = String(asked.request)
+    expect(asked.error).toContain(`approval_cancel {"id":"${id}"}`)
+    const cancel = `/api/v1/approvals/${id}/cancel`
+
+    // Nobody but the asking task: no session named, a process outside the session naming it, another task's own session.
+    expect(await curl(cancel, { reason: 'x' })).toMatchObject({ status: 403, body: { code: 'not_asker' } })
+    expect(await curl(cancel, { reason: 'x' }, { 'x-walnut-caller-sid': mine })).toMatchObject({ status: 403, body: { code: 'not_asker' } })
+    const otherTask = await curlInSession((pid) => asDaemonSession(theirs, pid), cancel, { reason: 'x' }, { 'x-walnut-caller-sid': theirs })
+    expect(otherTask).toMatchObject({ status: 403, body: { code: 'not_asker' } })
+    expect(otherTask.body.error).toContain('another task asked it')
+    // A wrong token is refused as before, even from the asking session.
+    expect(await curlInSession(asMine, cancel, { token: 'not-its-token' }, { 'x-walnut-caller-sid': mine })).toMatchObject({ status: 403, body: { code: 'bad_token' } })
+    expect((await getApproval(id))?.status).toBe('pending')
+
+    // Its own session, by id alone: withdrawn, not approved.
+    const mineOut = await curlInSession(asMine, cancel, { reason: 'went another way' }, { 'x-walnut-caller-sid': mine })
+    expect(mineOut.status, JSON.stringify(mineOut.body)).toBe(200)
+    expect(mineOut.body.approval).toMatchObject({ id, status: 'canceled', canceledReason: 'went another way' })
+    expect((await getApproval(id))?.answer).toBeUndefined()
+    // The agent's held call reads it as withdrawn; the same step asked again is a new ask, never the withdrawn one.
+    const held = await answerOutward({ id, owner: step.owner, tab: step.tab, action: step.action, args: step.args, holdMs: 0 })
+    expect(held).toMatchObject({ ok: false, status: 409, body: { code: 'outward_withdrawn' } })
+    const again = await askOutward({ ...step, requester })
+    expect(again.request).not.toBe(id)
+    expect((await getApproval(String(again.request)))?.status).toBe('pending')
+    // An answered ask stays answered: withdrawing it changes nothing.
+    const { answerApproval } = await import('../../src/core/approvals/store.js')
+    const rec = await getApproval(String(again.request))
+    await answerApproval(rec!.id, { decision: 'deny', digest: rec!.digest, device: { name: 'Phone', kind: 'iphone' } })
+    const late = await curlInSession(asMine, `/api/v1/approvals/${rec!.id}/cancel`, {}, { 'x-walnut-caller-sid': mine })
+    expect(late).toMatchObject({ status: 409, body: { code: 'already_answered' } })
+    expect((await getApproval(rec!.id))?.status).toBe('denied')
+  }, 60_000)
+
   it('outside any session: still asks, and says who ran it, with the session unknown', async () => {
     const r = await curl('/api/v1/approvals', { what: 'Identity: outside', cwd: '/work/repo', command: 'cron.sh' })
     expect(r.status).toBe(200)

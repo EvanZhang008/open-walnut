@@ -22,6 +22,7 @@
  * text too; the code is one-time and lasts about 30 seconds, and the setup key never leaves Walnut.
  */
 import { BrowserError } from './hub.js'
+import { WITHDRAW_WORDS } from '../approvals/withdraw.js'
 import { keptMap } from '../kept-asks.js'
 import { askOpenWords, type AskEnd } from '../approvals/types.js'
 import type { AgentItemView, AgentRequester, AgentsSwitch, ApprovalCreator, ApprovalWaiter } from '../vault/agent.js'
@@ -86,7 +87,7 @@ function needsOk(id: string, p: Pick<PendingFill, 'item' | 'what' | 'at' | 'unti
       expiresAt: new Date(end.until).toISOString(), ...(end.untilBack ? { untilBack: true } : {}),
       error: `${p.what === 'code'
         ? `Waiting for the person to let you enter the one-time code of "${p.item.title}" (a notification on their Mac and phone).`
-        : `Waiting for the person to let you sign in with "${p.item.title}" (a notification on their Mac and phone).`} ${askOpenWords(end)}`,
+        : `Waiting for the person to let you sign in with "${p.item.title}" (a notification on their Mac and phone).`} ${askOpenWords(end)} ${WITHDRAW_WORDS(id)}`,
     },
   }
 }
@@ -222,6 +223,7 @@ export async function fillLogin(input: FillInput, deps: FillDeps): Promise<FillO
     if (w.status === 'pending') return needsOk(input.request, p)
     pendingFills.delete(input.request)
     fillTokens.delete(input.request)
+    if (w.status === 'canceled') throw new BrowserError(`This ask was withdrawn: nothing was filled. Call ${p.what === 'code' ? 'fill_code' : 'fill_login'} again without request to ask anew.`, 409, 'login_withdrawn')
     if (w.status !== 'released') throw new BrowserError(`Nobody answered the ask in time: call ${p.what === 'code' ? 'fill_code' : 'fill_login'} again to ask anew.`, 409, 'login_expired')
     // The page must still be where the person approved it for.
     const url = await tabUrl(deps, input.owner, input.tab)

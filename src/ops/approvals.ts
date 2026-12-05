@@ -168,10 +168,10 @@ defineOp({
 defineOp({
   name: 'approval_cancel',
   title: 'Withdraw an approval you asked',
-  description: 'Withdraw a pending approval you asked (approval_request), so it leaves the user\'s devices. Needs its waitToken.',
+  description: 'Withdraw a pending approval you asked, so it leaves the user\'s devices: one you asked with approval_request (with its waitToken), or one Walnut asked for a step of your task (a browser click, a new sign-in, an upload: its request id, no token, from your task\'s own session). Withdrawn is not approved.',
   input: {
-    id: z.string().min(1).describe('The approval id'),
-    token: z.string().min(1).describe('The waitToken approval_request returned'),
+    id: z.string().min(1).describe('The approval id (a browser step\'s `request`)'),
+    token: z.string().min(1).optional().describe('The waitToken approval_request returned; leave out for an ask Walnut made for your task\'s step'),
     reason: z.string().max(200).optional().describe('Why, in a few words'),
   },
   bind: { method: 'POST', path: '/approvals/:id/cancel' },
