@@ -53,7 +53,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { CHROMIUM_SILENT } from './pw-silence'
 import { contrastOf, removeTask, send, shotTo } from './thread-reply-card-helpers'
 import { fadedOverFirstLine, topFades } from './top-word-fade'
-import { freezeMidFade } from './thread-close-motion-helpers'
+import { afterRest, freezeMidFade, untilClock } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -706,6 +706,33 @@ async function watchEntry(page: Page, below: string): Promise<void> {
     requestAnimationFrame(tick)
   }, below)
 }
+interface InCardFrame { clock: number | null; layers: number; entry: number | null; other: number | null }
+/**
+ * Every frame of the card's copy (thread-leaving): its own clock (its box's fade), how many grey layers
+ * are drawn in it (opacity over 0.02, as drawn), and how opaque the answer's words are drawn (the
+ * answer that was on its way out) and a word of the card's own, each its opacity times every box's around it.
+ */
+async function watchInCard(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const rec = { stop: false, frames: [] as InCardFrame[] }
+    ;(window as unknown as { __ic: typeof rec }).__ic = rec
+    const drawn = (el: Element | null) => { let o = el ? 1 : 0; for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return el ? o : null }
+    const tick = () => {
+      if (rec.stop) return
+      const copy = document.querySelector('[data-testid="thread-leaving"]')
+      if (copy) {
+        const box = copy.getAnimations().find((a) => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length > 0)
+        const layers = Array.from(copy.querySelectorAll('.thread-leaving-fill')).filter((l) => (drawn(l) ?? 0) > 0.02).length
+        const held = copy.querySelector('[data-leaving]')
+        const entry = held ? Array.from(held.children).find((c) => !c.classList.contains('thread-leaving-fill')) ?? null : null
+        const other = copy.querySelector('.ask-card-title')
+        rec.frames.push({ clock: box && box.currentTime !== null ? Number(box.currentTime) : null, layers, entry: drawn(entry), other: drawn(other) })
+      }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+}
 const stopEntry = (page: Page) => page.evaluate(() => { const x = (window as unknown as { __en: { stop: boolean; t0: number; frames: EntryFrame[] } }).__en; x.stop = true; return x })
 const STILLS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/ackhold/stills`
 
@@ -729,16 +756,23 @@ test('with the close motion: the answer he acknowledged alone holds as a grey bo
   await watchEntry(page, 'tm-00000000e813')
   await ack.click()
   await page.mouse.move(4, 450)
-  await page.waitForTimeout(1_000)
-  await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s.png` })
   const copy = page.getByTestId('thread-entry-leaving')
+  await untilClock(copy, 1_000)
+  await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s.png` })
+  // The same moment in the dark theme (the grey box is a mix of the theme's own colours).
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s-dark.png` })
+  await page.emulateMedia({ colorScheme: 'light' })
   const frozen = await freezeMidFade(copy)
   await card.screenshot({ path: `${STILLS}/entry-2-mid-fade.png` })
   await frozen.play()
   await expect(copy).toHaveCount(0, { timeout: 10_000 })
-  await page.waitForTimeout(450)
+  await afterRest(page, 27)
   const r = await stopEntry(page)
   await card.screenshot({ path: `${STILLS}/entry-3-after.png` })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await card.screenshot({ path: `${STILLS}/entry-3-after-dark.png` })
+  await page.emulateMedia({ colorScheme: 'light' })
   const since = (f: EntryFrame) => f.at - r.t0
   // A grey box at once, in the answer's place and size.
   const first = r.frames.find((f) => since(f) > 0 && (f.ghost?.fill ?? 0) >= 0.95)
@@ -780,7 +814,8 @@ test('with the close motion: when the card leaves inside its answer\'s hold, onl
   await watchEntry(page, 'tm-00000000e822')
   await entriesOf(card).nth(0).getByTestId('org-thread-entry-ack').click()
   await expect(page.getByTestId('thread-entry-leaving')).toHaveCount(1)
-  await page.waitForTimeout(500)
+  await untilClock(page.getByTestId('thread-entry-leaving'), 500)
+  await watchInCard(page)
   // His Acknowledge of the card (its last answer left) inside the answer's hold.
   await card.getByTestId('org-thread-ack').click()
   await expect(page.getByTestId('thread-leaving')).toHaveCount(1)
@@ -790,6 +825,17 @@ test('with the close motion: when the card leaves inside its answer\'s hold, onl
   await expect(page.getByTestId('thread-leaving')).toHaveCount(0, { timeout: 10_000 })
   const r = await stopEntry(page)
   expect(Math.max(...r.frames.map((f) => f.cards)), 'one card copy at most').toBe(1)
+  // While the card holds: one grey layer (the card's), and the answer's words as faint as the card's
+  // other words, never fading on the answer's own older clock.
+  const inCard = (await page.evaluate(() => { const x = (window as unknown as { __ic: { stop: boolean; frames: InCardFrame[] } }).__ic; x.stop = true; return x.frames }))
+    .filter((f) => f.clock !== null && f.clock >= 150 && f.clock <= 2_500)
+  expect(inCard.length, 'frames of the card\'s hold').toBeGreaterThan(10)
+  for (const f of inCard) expect(f.layers, `grey layers at ${Math.round(f.clock!)} ms`).toBe(1)
+  const words = inCard.map((f) => f.entry!).filter((o) => o !== null)
+  expect(words.length).toBe(inCard.length)
+  expect(Math.max(...words) - Math.min(...words), 'the answer\'s words hold still').toBeLessThanOrEqual(0.02)
+  const others = inCard.map((f) => f.other).filter((o): o is number => o !== null)
+  if (others.length) expect(Math.abs(words[0]! - others[0]!), 'as faint as the card\'s other words').toBeLessThanOrEqual(0.05)
   await expect(cardIn(rail, T.motionAll)).toHaveCount(0)
   expect(errors).toEqual([])
 })

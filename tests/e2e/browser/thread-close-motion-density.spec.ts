@@ -18,7 +18,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
-import { OUT, STAMP, call, threadsOf } from './thread-close-motion-helpers'
+import { OUT, STAMP, afterRest, call, threadsOf, untilGone } from './thread-close-motion-helpers'
 import * as plan from '../../../web/src/components/org/close-motion'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -207,11 +207,12 @@ test(`a close in a list of ${CARDS} long cards: what runs in each phase`, async 
   const from = (await page.locator(CARD(target)).boundingBox())!
   const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
   await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 })
-  await page.waitForTimeout(500)
+  await afterRest(page, 30)
   await record(page)
   await ack.click()
-  const ph = phases()
-  await page.waitForTimeout(ph.at(-1)!.to + 1_500)
+  // The whole close, then the page at rest for about a second more (what lands after it is "after").
+  await untilGone(page, 20_000)
+  await afterRest(page, 60, 20_000)
   const seen = await stop(page)
   await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 })
   // Ended: no copy left, the card below in the place of the one that left.

@@ -29,7 +29,7 @@ export interface Played {
   done: () => void
   cancelled: boolean
   paused: boolean
-  anim: { startTime: number | null; currentTime: number | null }
+  anim: { startTime: number | null; currentTime: number | null; effect: { target: Element } }
 }
 
 export const dom = parseHTML('<!DOCTYPE html><html><head></head><body><main id="app"></main></body></html>')
@@ -166,7 +166,7 @@ export function installPage(): void {
       let done = () => {}
       const finished = new Promise<void>((resolve) => { done = resolve })
       const anim = {
-        finished, startTime: null as number | null, currentTime: 0 as number | null,
+        finished, startTime: null as number | null, currentTime: 0 as number | null, effect: { target: this },
         cancel() { rec.cancelled = true },
         pause() { rec.paused = true },
         play() { rec.paused = false },

@@ -296,6 +296,51 @@ export async function freezeMidFade(copy: Locator, at = FADE_AT_MS + 115): Promi
   return { play: () => copy.evaluate((el) => { for (const a of el.getAnimations({ subtree: true })) a.play() }) }
 }
 
+/** Waits until `n` more frames were drawn (a count of frames, never a time). */
+export async function framesDrawn(page: Page, n = 3): Promise<void> {
+  await page.evaluate((n) => new Promise<void>((done) => { let k = 0; const tick = () => { if (++k >= n) done(); else requestAnimationFrame(tick) }; requestAnimationFrame(tick) }), n)
+}
+
+/**
+ * Waits until no animation the page's scripts play is running (a close's fades, clocks and glides;
+ * CSS animations and transitions are left out), then until `n` frames more were drawn with none, so a
+ * record stopped then shows the page at rest after the close.
+ */
+export async function afterRest(page: Page, n = 24, timeout = 15_000): Promise<void> {
+  await page.evaluate(([n, timeout]) => new Promise<void>((done, fail) => {
+    const until = performance.now() + timeout
+    let still = 0
+    const tick = () => {
+      const busy = document.getAnimations().some((a) => a.playState === 'running' && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition))
+      still = busy ? 0 : still + 1
+      if (still >= n) done()
+      else if (performance.now() > until) fail(new Error('the page never came to rest'))
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }), [n, timeout] as const)
+}
+
+/** Waits until the copy's own close clock (its box's fade, which a wait for the page's work holds too) reads `ms` from the close. */
+export async function untilClock(copy: Locator, ms: number, timeout = 15_000): Promise<void> {
+  await copy.first().evaluate((el, [ms, timeout]) => new Promise<void>((done, fail) => {
+    const until = performance.now() + timeout
+    const tick = () => {
+      const box = el.getAnimations().find((a) => a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length > 0)
+      if (box && Number(box.currentTime ?? 0) >= ms) done()
+      else if (!el.isConnected) fail(new Error('the copy went before its clock read that'))
+      else if (performance.now() > until) fail(new Error(`the copy's clock never read ${ms} ms`))
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }), [ms, timeout] as const)
+}
+
+/** Waits until the frame record (watchFrames) holds `ms` from his press. */
+export async function untilRecorded(page: Page, ms: number, timeout = 15_000): Promise<void> {
+  await expect.poll(() => page.evaluate(() => { const r = (window as unknown as { __cm: Rec }).__cm; const last = r.frames.at(-1); return r.t0 && last ? last.at - r.t0 : 0 }), { timeout, intervals: [50] }).toBeGreaterThanOrEqual(ms)
+}
+
 export async function untilGone(page: Page, ms = 8_000, testid = 'thread-leaving'): Promise<void> {
   await expect(page.locator(`[data-testid="${testid}"]`)).toHaveCount(0, { timeout: ms })
 }

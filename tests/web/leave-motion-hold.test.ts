@@ -308,11 +308,23 @@ describe('one answer he acknowledged alone', () => {
     card.remove()
     await flush()
     expect(copies(ul), 'one copy: the card\'s').toHaveLength(1)
-    const entryCopy = copies(ul)[0]!.querySelector('ol > [data-leaving]')
-    expect(entryCopy, 'the answer\'s grey box stays as it stood, inside the card\'s').toBeTruthy()
+    const entryCopy = copies(ul)[0]!.querySelector('ol > [data-leaving]')!
+    expect(entryCopy, 'the answer stays as it stood, inside the card\'s copy').toBeTruthy()
     // The answer's motion said it was cut short; nothing of it plays on (one clock to close up: the card's).
     expect(rows()).toEqual([expect.objectContaining({ part: 'entry', ended: 'cut short' })])
     expect(page.played.filter((a) => !a.frames.length && a.duration === COVER && !a.cancelled)).toHaveLength(1)
+    // Its own fades stopped: only ramps of GREY_MS to the card's look are left on it (its grey layer to
+    // none, its words to the card's), so its opacity never moves on its own clock after them.
+    const onEntry = page.played.filter((a) => !a.cancelled && (a.el === entryCopy || entryCopy.contains(a.el)))
+    expect(onEntry.length).toBeGreaterThan(0)
+    for (const a of onEntry) expect(a.duration).toBe(GREY_MS)
+    const layer = entryCopy.querySelector(':scope > .thread-leaving-fill')
+    expect(layer, 'its grey layer gives way').toBeTruthy()
+    expect(onEntry.find((a) => a.el === layer)!.frames.at(-1)).toEqual({ opacity: 0 })
+    onEntry.find((a) => a.el === layer)!.done()
+    await flush()
+    expect(entryCopy.querySelector('.thread-leaving-fill'), 'then one grey layer is left: the card\'s').toBeNull()
+    expect(copies(ul)[0]!.querySelectorAll('.thread-leaving-fill').length).toBeLessThanOrEqual(1)
     await endAll()
     expect(ul.querySelector('[data-leaving]')).toBeNull()
     run.stop()

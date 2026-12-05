@@ -88,6 +88,27 @@ export function fade(g: Ghost, plan: ClosePlan): void {
 }
 
 /**
+ * An answer whose card leaves while it holds (his Acknowledge all, the card's last answer): its own
+ * grey layer and faint words give way to the card's in the card's grey time (GREY_MS), so one grey
+ * box is drawn, the card's, and from then on the answer's words stand as the card's other words do,
+ * never fading on its own older clock (2026-12-05 review: two greys, its words gone before the card's).
+ */
+export function giveWayToCard(g: Ghost): void {
+  for (const a of g.fades.splice(0)) {
+    const el = (a.effect as KeyframeEffect | null)?.target;
+    const from = el instanceof HTMLElement ? Number(getComputedStyle(el).opacity) : NaN;
+    a.cancel();
+    if (!(el instanceof HTMLElement) || Number.isNaN(from)) continue;
+    const layer = el.classList.contains('thread-leaving-fill');
+    const to = layer ? 0 : 1;
+    if (Math.abs(from - to) < 0.01) { if (layer) el.remove(); continue; }
+    const w = el.animate([{ opacity: from }, { opacity: to }], { duration: GREY_MS, easing: 'linear', fill: 'forwards' });
+    if (layer) w.finished.then(() => el.remove(), () => {});
+  }
+  g.boxFade = null;
+}
+
+/**
  * Out of the flow, drawn where it stands: under the rows (z -1) or, over a card that took its place,
  * above it. A surface's copy is placed in the box its layers already use (its offset parent), the
  * box it leaves never positioned, at its own depth, last in that box.

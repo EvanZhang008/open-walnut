@@ -9,6 +9,17 @@
   background: color-mix(in srgb, var(--fg) 12%, var(--bg));
 }
 
+/* One answer on its way out inside its card (an answer row has no corners and no padding of its own):
+   its grey box is round like the card's other inner boxes (a picture, a task chip: --radius-sm) and
+   reaches a little past its words, into the card's padding and the gap between answers, so its words
+   never touch its edge. Only the grey layer grows: the row keeps its size, so nothing moves. */
+.org-thread-entry[data-leaving] {
+  border-radius: var(--radius-sm);
+}
+.org-thread-entry[data-leaving] > .thread-leaving-fill {
+  inset: -4px -6px;
+}
+
 /* A copy that holds as a grey box over the card that took its place (leave-motion.ts COVERS_ATTR):
    what it covers takes no click until the copy is gone, so no press lands on a card he cannot see. */
 [data-leaving][data-covers] ~ * {

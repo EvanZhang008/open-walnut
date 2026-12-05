@@ -30,7 +30,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
-import { OUT, STAMP, call, closeEnd, denseSample, expectHeld, frameControl, freezeMidFade, framesJudged, goneAt, greyAt, greyAt80, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
+import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectHeld, frameControl, framesDrawn, freezeMidFade, untilClock, untilRecorded, framesJudged, goneAt, greyAt, greyAt80, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
 import { FADE_AT_MS, FADE_MS, GREY_MS } from '../../../web/src/components/org/close-motion'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -148,9 +148,9 @@ async function watchBack(page: Page, card: string): Promise<void> {
 }
 const backOf = (page: Page) => page.evaluate(() => (window as unknown as { __back: { backAt: number | null; greyGoneAt: number | null; greySeen: boolean; greyAtBack: boolean } }).__back)
 
-async function untilClosed(page: Page, extraMs = 450): Promise<Rec> {
+async function untilClosed(page: Page, restFrames = 27): Promise<Rec> {
   await untilGone(page, 10_000)
-  await page.waitForTimeout(extraMs)
+  await afterRest(page, restFrames)
   return stopFrames(page)
 }
 
@@ -171,7 +171,7 @@ test('his Acknowledge: a grey box at once that holds still for 3 s, then fades, 
     const from = await page.locator(CARD(target!)).boundingBox()
     await ack.click()
     // The grey box takes no click: a press on it a second in changes nothing.
-    await page.waitForTimeout(1_000)
+    await untilClock(page.locator(`${PANE} [data-testid="thread-leaving"]`), 1_000)
     const at = (await page.locator(`${PANE} [data-testid="thread-leaving"]`).boundingBox())!
     await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
     const click = await page.evaluate(() => ({ active: document.activeElement?.closest('[data-leaving]') ? 'in the copy' : 'elsewhere' }))
@@ -236,7 +236,7 @@ test('a close from the server above the card under his pointer keeps that card s
     await expect.poll(() => page.evaluate(() => (window as unknown as { __cm: Rec }).__cm.frames.some((f) => f.ghosts.length > 0)), { timeout: 15_000 }).toBe(true)
     // Past its hold and its fade, the pointer still resting: the faded card keeps its room.
     await expect.poll(() => page.evaluate(() => { const f = (window as unknown as { __cm: Rec }).__cm.frames.at(-1); return f?.ghosts[0]?.opacity ?? 1 }), { timeout: 10_000 }).toBeLessThan(0.02)
-    await page.waitForTimeout(300)
+    await framesDrawn(page, 18)
     const held = await stopFrames(page)
     const was = (await page.locator(CARD(reading!)).boundingBox())!
     await startFrames(page, [above!, reading!])
@@ -281,7 +281,7 @@ test('two leaves a second apart: each holds its own grey box, then each goes', a
     seen.requests.length = 0
     clickedAt = Date.now()
     await ack1.click()
-    await page.waitForTimeout(1_000)
+    await untilClock(page.locator(`${PANE} [data-testid="thread-leaving"]`), 1_000)
     // Nothing moved in the first one's hold: the second card's button is where it was.
     const ack2 = page.locator(CARD(second!)).getByTestId('org-thread-ack')
     await ack2.hover()
@@ -393,7 +393,7 @@ test('the last card at the end of a scrolled list: the scroll and the cards abov
   await card.hover()
   await page.mouse.wheel(0, -120)
   await expect.poll(async () => Math.round((await card.boundingBox())!.y - y0), { timeout: 5_000 }).toBe(120)
-  await page.waitForTimeout(300)
+  await framesDrawn(page, 18)
   expect(Math.round((await card.boundingBox())!.y - y0), 'moved by his scroll alone').toBe(120)
   expect(s0).toBeGreaterThan(0)
   measured.lastAtEnd = { aboveMovedPx: Math.max(...aboves.map((id) => maxMove(r, id))), scrollJumpPx: scrollJump(r), goneMs: Math.round(goneAt(r)) }
@@ -410,8 +410,8 @@ async function ackSecond(page: Page, request: Parameters<typeof fresh>[0], label
   await ack.hover()
   await startFrames(page, [above!, target!, below!])
   await ack.click()
-  if (waitMs === null) return { r: await untilClosed(page, 300), above: above!, target: target!, below: below! }
-  await page.waitForTimeout(waitMs)
+  if (waitMs === null) return { r: await untilClosed(page, 18), above: above!, target: target!, below: below! }
+  await untilRecorded(page, waitMs)
   return { r: await stopFrames(page), above: above!, target: target!, below: below! }
 }
 
@@ -505,7 +505,7 @@ test('the card above the chat holds as a grey box, the next thread waiting unsee
     })
     await ack.click()
     await expect(top.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 10_000 })
-    await page.waitForTimeout(300)
+    await afterRest(page, 18)
     const r = await page.evaluate(() => { const x = (window as unknown as { __top: { stop: boolean; t0: number; frames: TopFrame[] } }).__top; x.stop = true; return x })
     return { r, first }
   }, (x) => [[x.r, 0, GREY_MS + 120], [x.r, FADE_AT_MS - 40, FADE_MS + 200]])
@@ -657,13 +657,13 @@ test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page,
   const copy = page.locator(`${PANE} [data-testid="thread-leaving"]`)
   await expect(copy).toHaveCount(1)
   await page.mouse.move(4, 450)
-  await page.waitForTimeout(1_000)
+  await untilClock(copy, 1_000)
   await still(page, 'list-1-grey-at-1s')
   // Mid fade, held still for the picture: the copy's own animations stopped at that time, then played on.
   const frozen = await freezeMidFade(copy)
   await still(page, 'list-2-mid-fade')
   await frozen.play()
   await untilGone(page)
-  await page.waitForTimeout(500)
+  await afterRest(page, 30)
   await still(page, 'list-3-after')
 })
