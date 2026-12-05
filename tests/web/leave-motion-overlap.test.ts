@@ -1,0 +1,255 @@
+/**
+ * Closes that overlap, and closes that never end (web/src/components/org/leave-motion-run.ts armFlip,
+ * dropHolds, settle; leave-motion-parts.ts layerOn), on linkedom (tests/web/leave-motion-dom.ts):
+ *
+ *  - the cards below a holding card are on layers of their own, counted per card: two or three leaves
+ *    that overlap, ending in every order, cut short, undone after one left the flow, stopped or handed
+ *    over in the middle, or with a new card drawn meanwhile, leave no layer, style, keeper or copy
+ *    behind, and a close cut short never takes the layer of a card another close still holds;
+ *  - a close whose animations a browser leaves stuck (finished, yet "paused" or "running") reads
+ *    again a frame on, never in the same task, and ends cut short at its bound;
+ *  - a card of a height with a part of a pixel keeps that height at the click, and as it leaves the
+ *    flow a keeper holds the part of a pixel, so the cards below move by whole pixels.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FADE_AT_MS, FLIP_AHEAD_MS } from '../../web/src/components/org/close-motion'
+import { dom, flush, frames, installPage, list, page, type Played } from './leave-motion-dom'
+
+const logged = vi.hoisted(() => [] as Array<{ msg: string; data: Record<string, unknown> }>)
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: (_s: string, msg: string, data: Record<string, unknown>) => { logged.push({ msg, data }) }, warn: () => {}, error: () => {} } }))
+vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unknown>>()), motionMode: () => 'full' }))
+
+const { document } = dom
+const FLIP_AT = FADE_AT_MS - FLIP_AHEAD_MS
+
+let motion: typeof import('../../web/src/components/org/leave-motion')
+let parts: typeof import('../../web/src/components/org/leave-motion-parts')
+
+installPage()
+beforeAll(async () => {
+  parts = await import('../../web/src/components/org/leave-motion-parts')
+  motion = await import('../../web/src/components/org/leave-motion')
+})
+// The page's clock, moved on by a test (a close's bound) without waiting for it.
+let skew = 0
+beforeEach(() => {
+  logged.length = 0
+  page.heldFrames = []
+  skew = 0
+  const real = performance.now.bind(performance)
+  vi.spyOn(performance, 'now').mockImplementation(() => real() + skew)
+})
+afterEach(() => { vi.restoreAllMocks() })
+
+const rows = () => logged.filter((r) => r.msg === 'card left with the close motion').map((r) => r.data)
+const copyOf = (ul: Element, id: string) => ul.querySelector(`[data-leaving-id="${id}"]`) as HTMLElement
+const isGlide = (a: Played) => a.frames.some((k) => 'translate' in k)
+
+/** What the motion may set on an element of the list: none of it is left once it is over. */
+const SET = ['willChange', 'isolation', 'translate', 'clipPath', 'position'] as const
+const setOn = (el: HTMLElement) => SET.filter((k) => el.style[k]).map((k) => `${k}=${el.style[k]}`)
+/** Nothing the motion set is left in the page: no copy, keeper or grey layer, no style on any element of the list. */
+function clean(): void {
+  const app = document.getElementById('app')!
+  expect(app.querySelectorAll('[data-leaving]').length, 'no copy or keeper').toBe(0)
+  expect(app.querySelectorAll('.thread-leaving-fill').length, 'no grey layer').toBe(0)
+  const left = Array.from(app.querySelectorAll<HTMLElement>('*')).filter((el) => setOn(el).length)
+  expect(left.map((el) => `${el.tagName} ${el.getAttribute('data-thread-id')} ${setOn(el).join(' ')}`), 'nothing left on any element').toEqual([])
+}
+
+/** Ends one close: its flip at the end of its still hold, then its own fades and clocks and the glides it started. */
+async function endOne(copy: HTMLElement): Promise<void> {
+  const flips = page.played.filter((a) => a.el === copy && !a.frames.length && a.duration === FLIP_AT && !a.cancelled)
+  const from = flips[0]?.ended ? Infinity : page.played.length
+  for (const a of flips) a.done()
+  await flush()
+  // Its holds and glides: what started from its flip on (flipped already by the test: since its flip clock).
+  const since = from === Infinity ? page.played.indexOf(flips[0]!) : from
+  for (let i = 0; i < 4; i++) {
+    for (const [k, a] of page.played.entries()) {
+      if (a.paused || a.cancelled || a.ended) continue
+      if (a.el === copy || copy.contains(a.el) || k >= since) a.done()
+    }
+    await frames()
+  }
+}
+
+/** A list of `n` cards with the cards at `at` leaving one after another, each in its own commit. */
+async function leaving(prefix: string, n: number, at: number[]) {
+  const ul = list(n, prefix)
+  const run = motion.attachLeaveMotion(ul)
+  for (const i of at) { ul.children[i]!.remove(); await flush() }
+  const copies = at.map((i) => copyOf(ul, `${prefix}${i}`))
+  expect(copies.every(Boolean)).toBe(true)
+  return { ul, run, copies }
+}
+
+const orders = (n: number): number[][] => n <= 1 ? [[0]] : orders(n - 1).flatMap((o) => o.map((_, k) => [...o.slice(0, k), n - 1, ...o.slice(k)]).concat([[...o, n - 1]]))
+
+describe('the cards below a holding card hold one layer each, counted, and nothing is left', () => {
+  for (const n of [2, 3]) {
+    for (const order of orders(n)) {
+      it(`${n} leaves that overlap, ending in the order ${order.join(', ')}, leave nothing behind`, async () => {
+        const { ul, run, copies } = await leaving(`ov${n}${order.join('')}-`, 7, [1, 3, 5].slice(0, n))
+        // During the holds, every card below the first one is on its own layer.
+        const below = Array.from(ul.children).slice(2) as HTMLElement[]
+        expect(below.every((c) => c.style.willChange === 'translate')).toBe(true)
+        for (const k of order) {
+          await endOne(copies[k]!)
+          expect(copies[k]!.isConnected, `close ${k} ended`).toBe(false)
+        }
+        clean()
+        expect(rows().map((r) => r.ended)).toEqual(order.map(() => 'done'))
+        run.stop()
+      })
+    }
+  }
+
+  it('one cut short in its hold (a refusal) while two others hold: nothing is left', async () => {
+    const { ul, run, copies } = await leaving('cut-', 7, [1, 3, 5])
+    const back = document.createElement('li')
+    back.setAttribute('data-testid', 'org-thread')
+    back.setAttribute('data-thread-id', 'cut-3')
+    ul.insertBefore(back, copies[1]!)
+    await flush()
+    expect(copies[1]!.isConnected).toBe(false)
+    // The others' layers stand: the cards below them are still held.
+    expect((ul.lastElementChild as HTMLElement).style.willChange).toBe('translate')
+    await endOne(copies[2]!)
+    await endOne(copies[0]!)
+    clean()
+    expect(rows().map((r) => r.ended).sort()).toEqual(['cut short', 'done', 'done'])
+    run.stop()
+  })
+
+  it('one undone after it left the flow (its card drawn again), the other holding: none is left', async () => {
+    const { ul, run, copies } = await leaving('undo-', 6, [1, 3])
+    for (const a of page.played) if (a.el === copies[0] && !a.frames.length && a.duration === FLIP_AT) a.done()
+    await flush()
+    expect(copies[0]!.style.position).toBe('absolute')
+    const back = document.createElement('li')
+    back.setAttribute('data-testid', 'org-thread')
+    back.setAttribute('data-thread-id', 'undo-1')
+    ul.insertBefore(back, ul.children[1]!)
+    await flush()
+    expect(copies[0]!.isConnected).toBe(false)
+    await endOne(copies[1]!)
+    clean()
+    run.stop()
+  })
+
+  it('a close cut short never takes the layer of a card another close still holds', async () => {
+    const { ul, run, copies } = await leaving('taken-', 6, [1, 3])
+    const last = ul.lastElementChild as HTMLElement
+    // The first one's card drawn again: its close is cut short, its layers let go, but not those the second holds.
+    const back = document.createElement('li')
+    back.setAttribute('data-testid', 'org-thread')
+    back.setAttribute('data-thread-id', 'taken-1')
+    ul.insertBefore(back, copies[0]!)
+    await flush()
+    expect(copies[0]!.isConnected).toBe(false)
+    expect(last.style.willChange, 'still held by the second close').toBe('translate')
+    expect((ul.children[2] as HTMLElement).style.willChange || '', 'above the second one: let go').toBe('')
+    await endOne(copies[1]!)
+    clean()
+    run.stop()
+  })
+
+  it('stopped in the middle (the surface unmounts) with two holding: none is left', async () => {
+    const { run } = await leaving('unmount-', 6, [1, 3])
+    run.stop()
+    await flush()
+    clean()
+  })
+
+  it('handed over in the middle (its root goes whole): the layers go, the copy stays for the run that takes it', async () => {
+    const { ul, run, copies } = await leaving('handed-', 4, [1])
+    run.handoff()
+    await flush()
+    expect(copies[0]!.isConnected).toBe(true)
+    const left = Array.from(ul.querySelectorAll<HTMLElement>('*')).filter((el) => !el.closest('[data-leaving]')).flatMap(setOn)
+    expect(left).toEqual([])
+    ul.remove()
+  })
+
+  it('a new card drawn above and below during the hold: none is left once it ends', async () => {
+    const { ul, run, copies } = await leaving('arrive-', 5, [2])
+    for (const [id, before] of [['arrive-top', ul.firstElementChild], ['arrive-end', null]] as const) {
+      const li = document.createElement('li')
+      li.setAttribute('data-testid', 'org-thread')
+      li.setAttribute('data-thread-id', id)
+      ul.insertBefore(li, before)
+      await flush()
+    }
+    expect(copies[0]!.isConnected).toBe(true)
+    await endOne(copies[0]!)
+    clean()
+    run.stop()
+  })
+})
+
+describe('a close whose animations never end', () => {
+  for (const stuck of ['paused', 'running'] as const) {
+    it(`finished yet "${stuck}": it reads again once a frame, never in the same task, and ends cut short at its bound`, async () => {
+      const { run, copies } = await leaving(`stuck-${stuck}-`, 4, [1])
+      const copy = copies[0]!
+      // What a browser left stuck: its `finished` settles, its play state never does.
+      const fade = page.played.find((a) => a.el === copy && a.frames.length)!
+      fade.stuck = stuck
+      await endOne(copy)
+      expect(fade.ended).toBe(true)
+      expect(rows(), 'still on, waiting for the stuck one').toEqual([])
+      const asked = page.frameAsks
+      for (let i = 0; i < 200; i++) await Promise.resolve()
+      expect(page.frameAsks - asked, 'no read again within the same task').toBe(0)
+      await frames(3)
+      expect(rows()).toEqual([])
+      skew += 60_000
+      await frames(2)
+      expect(rows()).toEqual([expect.objectContaining({ played: true, ended: 'cut short' })])
+      clean()
+      const after = page.frameAsks
+      await frames(3)
+      expect(page.frameAsks, 'nothing reads again after it ended').toBe(after)
+      run.stop()
+    })
+  }
+})
+
+describe('a card of a height with a part of a pixel', () => {
+  it('keeps its exact height at the click, and as it leaves the flow the cards below move by whole pixels', async () => {
+    const ul = list(4, 'frac-')
+    ul.children[1]!.setAttribute('data-h', '50.5')
+    const run = motion.attachLeaveMotion(ul)
+    ul.children[1]!.remove()
+    await flush()
+    const copy = copyOf(ul, 'frac-1')
+    expect(copy.style.height || '', 'its own height, nothing set at the click').toBe('')
+    for (const a of page.played) if (a.el === copy && !a.frames.length && a.duration === FLIP_AT) a.done()
+    await flush()
+    const keeper = ul.querySelector('[data-testid="thread-leaving-keeper"]') as HTMLElement
+    expect(keeper, 'a keeper of its part of a pixel').toBeTruthy()
+    expect(keeper.nextElementSibling).toBe(copy)
+    expect(keeper.style.height).toBe('0.5px')
+    expect(keeper.hasAttribute(parts.LEAVING_ATTR)).toBe(true)
+    expect(keeper.getAttribute('aria-hidden')).toBe('true')
+    expect(copy.style.height).toBe('50.5px')
+    // Held where they stood by their glide (delayed, filling backwards), from a whole number of pixels.
+    const moves = page.played.filter((a) => isGlide(a) && !a.cancelled).map((a) => parseFloat(String(a.frames[0]!.translate).split(' ')[1]!))
+    expect(moves.length).toBeGreaterThan(0)
+    expect(moves.every((m) => Number.isInteger(m) && m > 0), `whole pixels: ${moves.join(', ')}`).toBe(true)
+    await endOne(copy)
+    clean()
+    run.stop()
+  })
+
+  it('a card of whole pixels gets no keeper', async () => {
+    const { ul, run, copies } = await leaving('whole-', 4, [1])
+    for (const a of page.played) if (a.el === copies[0] && !a.frames.length && a.duration === FLIP_AT) a.done()
+    await flush()
+    expect(ul.querySelector('[data-testid="thread-leaving-keeper"]')).toBeNull()
+    await endOne(copies[0]!)
+    clean()
+    run.stop()
+  })
+})

@@ -18,6 +18,9 @@
  * 10. A refusal inside the hold brings the card back as it was, with the reason; news inside the hold
  *     (the answer to his Follow up) brings it back with the news.
  * 11. Stills of one close (grey at 1 s, mid fade, after) for a person to look at.
+ * 12. A card with a part of a pixel in its height: nothing below moves from before his click into the
+ *     hold, and the cards below are drawn the same before and after it leaves the flow (pixel for
+ *     pixel in Chromium).
  * A task with Threads on, its Threads pane beside its chat (the flat list), Threads leave at once on.
  * Each is judged on frames only where they are dense enough to show it (denseSample, in the steps that
  * move: movingWindows): a sparse sample is taken again on fresh cards, and the test fails as "could
@@ -671,24 +674,62 @@ test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page,
   await still(page, 'list-3-after')
 })
 
-test('it leaves the flow at the end of the still hold, and the cards below are drawn the same before and after', async ({ page, request }) => {
+/**
+ * Two stills of the cards below compared pixel for pixel, and a device pixel up and down (what a shift
+ * of the cards would look like). `exact`: Chromium draws them the same to the pixel. Else (Linux
+ * WebKit, which draws a line of words on a layer with its own smoothing, 2026-12-05: 0.16 percent of
+ * the pixels, one bold title line; and the stills across the click in Chromium, where the cards below
+ * get their layers: their icons and round corners drawn a few levels apart, about 120 pixels of a
+ * card) nothing moved, which a shift by a device pixel would show.
+ */
+async function drawnSame(name: string, a0: Buffer, b0: Buffer, region: object, exact = true): Promise<void> {
+  fs.mkdirSync(STILLS, { recursive: true })
+  fs.writeFileSync(`${STILLS}/${test.info().project.name}-${name}-a.png`, a0)
+  fs.writeFileSync(`${STILLS}/${test.info().project.name}-${name}-b.png`, b0)
+  const sharp = (await import('sharp')).default
+  const [a, b] = await Promise.all([a0, b0].map((x) => sharp(x).raw().toBuffer({ resolveWithObject: true })))
+  let differ = 0
+  for (let i = 0; i < a!.data.length; i += a!.info.channels) if (a!.data[i] !== b!.data[i] || a!.data[i + 1] !== b!.data[i + 1] || a!.data[i + 2] !== b!.data[i + 2]) differ++
+  const shifted = (dy: number) => { let n = 0; const w = a!.info.width * a!.info.channels; for (let i = w; i < a!.data.length - w; i += a!.info.channels) { const j = i + dy * w; if (a!.data[i] !== b!.data[j] || a!.data[i + 1] !== b!.data[j + 1] || a!.data[i + 2] !== b!.data[j + 2]) n++ } return n }
+  const px = a!.info.width * a!.info.height
+  console.log(`close motion, ${name}`, JSON.stringify({ engine: test.info().project.name, px, differ, shiftedUp: shifted(-1), shiftedDown: shifted(1), region }))
+  if (exact && test.info().project.name === 'chromium') expect(differ, `${name}: the cards below drawn the same, pixel for pixel`).toBe(0)
+  else {
+    expect(differ / px, `${name}: nothing below moved`).toBeLessThan(0.005)
+    expect(differ * 10, `${name}: far from a shift by a pixel`).toBeLessThan(Math.min(shifted(-1), shifted(1)))
+  }
+}
+
+test('a card with a part of a pixel in its height: nothing below moves at the click, in the hold, or as it leaves the flow', async ({ page, request }) => {
   await fresh(request, 'Flip', 4)
   await openPane(page, ON, 'full')
   const [, target] = await cardIds(page, 4)
+  // Its height with a part of a pixel, on the card and on its copy (the copy carries data-leaving-id).
+  const h0 = (await page.locator(CARD(target!)).boundingBox())!.height
+  await page.addStyleTag({ content: `[data-thread-id="${target}"], [data-leaving-id="${target}"] { box-sizing: border-box; height: ${Math.floor(h0) + 0.4}px; }` })
+  await framesDrawn(page, 2)
+  const h = (await page.locator(CARD(target!)).boundingBox())!.height
+  expect(h % 1, `a height with a part of a pixel: ${h}`).toBeGreaterThan(0.1)
   const ack = page.locator(CARD(target!)).getByTestId('org-thread-ack')
   await ack.hover()
+  const box = (await page.locator(CARD(target!)).boundingBox())!
+  const pane = (await page.locator(PANE).boundingBox())!
+  const below = { x: pane.x, y: box.y + box.height, width: pane.width, height: Math.min(pane.y + pane.height, 900) - (box.y + box.height) }
+  await framesDrawn(page, 2)
+  // Before his click, and inside the hold (1 s on): nothing moved, the cards below on their layers.
+  const beforeClick = await page.screenshot({ clip: below })
   await ack.click()
   const copy = page.locator(`${PANE} [data-testid="thread-leaving"]`)
   await expect(copy).toHaveCount(1)
-  await page.mouse.move(4, 450)
+  expect((await copy.boundingBox())!.height, 'its exact height').toBeCloseTo(h, 2)
+  await untilClock(copy, 1_000)
+  const inHold = await page.screenshot({ clip: below })
+  await drawnSame('click-to-hold', beforeClick, inHold, below, false)
   const flipAt = FADE_AT_MS - FLIP_AHEAD_MS
   await untilClock(copy, flipAt - 400)
   // Held still just before it leaves the flow: every clock of the copy stopped there.
   await copy.evaluate((el, t) => { for (const a of el.getAnimations({ subtree: true })) { a.pause(); a.currentTime = t } }, flipAt - 30)
   expect(await copy.evaluate((el) => getComputedStyle(el).position)).not.toBe('absolute')
-  const box = (await copy.boundingBox())!
-  const pane = (await page.locator(PANE).boundingBox())!
-  const below = { x: pane.x, y: box.y + box.height, width: pane.width, height: Math.min(pane.y + pane.height, 900) - (box.y + box.height) }
   await framesDrawn(page, 2)
   const before = await page.screenshot({ clip: below })
   // Its clock to leave the flow ends (the others stay where they are): out of the flow, the cards
@@ -706,25 +747,12 @@ test('it leaves the flow at the end of the still hold, and the cards below are d
     requestAnimationFrame(tick)
   }), [flipAt, flipAt + 10] as const)
   await framesDrawn(page, 2)
+  // Out of the flow, its part of a pixel kept in it: the cards below moved by whole pixels.
+  const keeper = page.locator(`${PANE} [data-testid="thread-leaving-keeper"]`)
+  await expect(keeper).toHaveCount(1)
   const after = await page.screenshot({ clip: below })
-  fs.mkdirSync(STILLS, { recursive: true })
-  fs.writeFileSync(`${STILLS}/${test.info().project.name}-flip-before.png`, before)
-  fs.writeFileSync(`${STILLS}/${test.info().project.name}-flip-after.png`, after)
-  const sharp = (await import('sharp')).default
-  const [a, b] = await Promise.all([before, after].map((x) => sharp(x).raw().toBuffer({ resolveWithObject: true })))
-  let differ = 0
-  for (let i = 0; i < a!.data.length; i += a!.info.channels) if (a!.data[i] !== b!.data[i] || a!.data[i + 1] !== b!.data[i + 1] || a!.data[i + 2] !== b!.data[i + 2]) differ++
-  // And the same compared a device pixel up or down: what a shift of the cards would look like.
-  const shifted = (dy: number) => { let n = 0; const w = a!.info.width * a!.info.channels; for (let i = w; i < a!.data.length - w; i += a!.info.channels) { const j = i + dy * w; if (a!.data[i] !== b!.data[j] || a!.data[i + 1] !== b!.data[j + 1] || a!.data[i + 2] !== b!.data[j + 2]) n++ } return n }
-  const px = a!.info.width * a!.info.height
-  console.log('close motion, the flip', JSON.stringify({ engine: test.info().project.name, px, differ, shiftedUp: shifted(-1), shiftedDown: shifted(1), region: below }))
-  if (test.info().project.name === 'chromium') expect(differ, 'the cards below drawn the same, pixel for pixel').toBe(0)
-  else {
-    // Linux WebKit draws a line of words on a layer with its own smoothing (2026-12-05: 0.16 percent of
-    // the pixels, one bold title line): nothing moved, which a shift by a device pixel would show.
-    expect(differ / px, 'nothing below moved').toBeLessThan(0.005)
-    expect(differ * 10, 'far from a shift by a pixel').toBeLessThan(Math.min(shifted(-1), shifted(1)))
-  }
+  await drawnSame('flip', before, after, below)
   await page.evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused') a.play() })
   await untilGone(page)
+  await expect(keeper).toHaveCount(0)
 })

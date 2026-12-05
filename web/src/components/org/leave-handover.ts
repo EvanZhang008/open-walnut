@@ -91,7 +91,7 @@ function settle(): void {
     const box = link.parent;
     let run = runs.get(box);
     if (!run) {
-      run = attachLeaveMotion(box, { surface: true, onIdle: () => runs.delete(box) });
+      run = attachLeaveMotion(box, { surface: true, order: 'at-cover', onIdle: () => runs.delete(box) });
       runs.set(box, run);
     }
     run.take({ node: link.el, parent: box, prev: link.prev, next: link.next }, h, window.innerHeight * MAX_SHARE);

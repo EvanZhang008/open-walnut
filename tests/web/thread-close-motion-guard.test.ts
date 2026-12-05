@@ -25,7 +25,9 @@
  *  - the Threads lists run it before their scroll keeper (useThreadsHold), and his own actions
  *    (useLeaveCard: words, a patch that takes the card away, an answer) tell it the close is his;
  *  - every row with an Acknowledge of one answer alone carries the answer's ENTRY_ROWS attributes,
- *    so that answer leaves its card with the same close (a new such row fails with its file).
+ *    so that answer leaves its card with the same close (a new such row fails with its file);
+ *  - every caller of the motion (useLeaveMotion, attachLeaveMotion) names when its cards leave the
+ *    flow (LeaveOrder) and is in EARLY or AT_COVER with why; a new caller fails until it is placed.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -265,5 +267,58 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(f).toMatchObject({ default: false, ownSwitchOnly: true })
     expect(f!.summary!.length).toBeLessThanOrEqual(120)
     expect(codeOf('web/src/components/org/useLeaveMotion.ts')).toMatch(/useExperimental\('threads_close_motion'\)/)
+  })
+})
+
+/**
+ * When each caller's cards leave the flow (LeaveOrder, web/src/components/org/leave-motion.ts), by
+ * file. 'early': at the end of the still hold, the cards below on layers of their own for the hold
+ * and held by a transform until their glide (leave-motion-run.ts armFlip), so the layout of the list
+ * without the card lands while nothing moves.
+ */
+const EARLY: Record<string, string> = {
+  'web/src/components/org/OrgThreads.tsx': 'the Threads lists, long lists of long cards: the density spec measured the glide\'s worst frame at 65 to 100 ms leaving at the cover, 17 ms leaving early (4x CPU, 44 cards)',
+  'web/src/components/org/TopThread.tsx': 'the card above a chat: the chat\'s timeline below it holds its layer and glides from a transform alone, as the lists do (surfaces spec)',
+  'web/src/components/org/ThreadAskCard.tsx': 'a task row\'s card: the asks and rows below it hold their layers and glide from a transform alone, as the lists do (surfaces spec)',
+}
+/** 'at-cover': it leaves the flow once its fade made it faint, the cards below gliding at once. */
+const AT_COVER: Record<string, string> = {
+  'web/src/components/org/leave-handover.ts': 'a surface\'s run (the box that stays as a root goes whole with its card): it takes over a close on its way, never positions its box, and holds no layer of a list it does not own',
+}
+/** The hook that runs it for a surface: it passes on the order its caller names. */
+const HOOK = 'web/src/components/org/useLeaveMotion.ts'
+
+describe('every caller of the close motion names when its cards leave the flow', () => {
+  const callers = FILES.filter((f) => f !== HOOK && f !== 'web/src/components/org/leave-motion.ts' && /\b(?:useLeaveMotion|attachLeaveMotion)\(/.test(codeOf(f)))
+
+  it('finds the callers from the source, each placed in EARLY or AT_COVER', () => {
+    expect(callers.length).toBeGreaterThan(0)
+    for (const f of callers) {
+      expect([f in EARLY, f in AT_COVER].filter(Boolean).length, `${f} calls the close motion: place it in EARLY or AT_COVER (tests/web/thread-close-motion-guard.test.ts) with why`).toBe(1)
+    }
+    expect(Object.keys({ ...EARLY, ...AT_COVER }).sort(), 'every file listed still calls it').toEqual([...callers].sort())
+  })
+
+  it('each call names the order its list says', () => {
+    for (const f of callers) {
+      const code = codeOf(f)
+      const want = f in EARLY ? 'early' : 'at-cover'
+      const calls = [...code.matchAll(/\b(useLeaveMotion|attachLeaveMotion)\(([^;]*?)\)\s*(?:;|$)/gm)]
+      expect(calls.length, f).toBeGreaterThan(0)
+      for (const m of calls) {
+        const named = m[1] === 'useLeaveMotion' ? /,\s*'(early|at-cover)'\s*$/.exec(m[2]!)?.[1] : /\border:\s*'(early|at-cover)'/.exec(m[2]!)?.[1]
+        expect(named, `${f}: ${m[0]}`).toBe(want)
+        if (/\bsurface:\s*true\b/.test(m[2]!)) expect(want, `${f}: a surface's run never leaves early`).toBe('at-cover')
+      }
+    }
+  })
+
+  it('the hook passes the order on, and only an early run flips early', () => {
+    expect(codeOf(HOOK)).toMatch(/export function useLeaveMotion\(ref: [^)]*, key: string, order: LeaveOrder\)/)
+    expect(codeOf(HOOK)).toMatch(/attachLeaveMotion\(root, \{ order \}\)/)
+    const motion = codeOf('web/src/components/org/leave-motion.ts')
+    expect(motion).toMatch(/const early = !surface && \(opts\.order \?\? 'early'\) === 'early';/)
+    expect(motion.match(/armFlip\(/g)?.length).toBe(1)
+    expect(motion).toMatch(/if \(early && mode === 'full'\) armFlip\(/)
   })
 })

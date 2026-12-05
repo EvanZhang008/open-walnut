@@ -190,6 +190,26 @@ export function dropParent(p: HTMLElement): void {
   p.style.isolation = l.isolation;
 }
 
+/**
+ * A row below a card that holds before it leaves the flow, on a layer of its own (counted): the first
+ * close to ask sets it, the last to let go puts back what the row had before any close (2026-12-05
+ * review: two closes saving and restoring each other's value left the layer on for good).
+ */
+const layers = new WeakMap<HTMLElement, { n: number; was: string }>();
+export function layerOn(el: HTMLElement): void {
+  let l = layers.get(el);
+  if (!l) { l = { n: 0, was: el.style.willChange }; layers.set(el, l); el.style.willChange = 'translate'; }
+  l.n += 1;
+}
+export function layerOff(el: HTMLElement): void {
+  const l = layers.get(el);
+  if (!l) return;
+  l.n -= 1;
+  if (l.n > 0) return;
+  layers.delete(el);
+  el.style.willChange = l.was;
+}
+
 /** The glide each row is on now: a later close starts it again from where it is drawn. */
 export const slides = new WeakMap<Element, Animation>();
 export function stopSlide(el: Element): void {

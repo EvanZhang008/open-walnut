@@ -97,7 +97,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
   const fold = useAskFold(foldPlace, ref ? task.id : '', ref ? `${ref.id}|${ref.ask}` : '');
   // Its thread's card that leaves fades as a grey box (threads_close_motion), in either form of the card.
   const rootRef = useRef<HTMLDivElement>(null);
-  useLeaveMotion(rootRef, task.id);
+  useLeaveMotion(rootRef, task.id, 'early');
   // A held ask draws only as its thread: not read, or gone, the row draws the item (useHeldAskThread).
   if (!ref || (held && !t)) return null;
   const data = { 'data-task-id': task.id, 'data-thread-id': t?.id ?? ref.id } as const;

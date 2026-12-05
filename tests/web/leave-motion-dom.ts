@@ -3,8 +3,8 @@
  * tests/web/leave-motion-costs.test.ts and tests/web/leave-motion-hold.test.ts. A small layout of its
  * own: each list item is 50 px tall (or its data-h) with a 10 px gap, one placed out of the flow
  * (position absolute) takes no room, and every animation is recorded instead of played: a test ends
- * an animation's clock itself (runTimers), and one paused (a fade waiting for the page's work) never
- * ends until it plays again. Frames (requestAnimationFrame) run a microtask later, or wait in
+ * an animation's clock itself (runTimers), one paused (a fade waiting for the page's work) never
+ * ends until it plays again, and one cancelled rejects its `finished`, as in a browser. Frames (requestAnimationFrame) run a microtask later, or wait in
  * `heldFrames` while a test holds them.
  *
  * Its MutationObserver is this file's own (linkedom's names the observed root as the target of a
@@ -29,8 +29,12 @@ export interface Played {
   done: () => void
   cancelled: boolean
   paused: boolean
+  /** It ended (done). */
+  ended: boolean
+  /** A play state it reports whatever happens to it (an animation a browser left stuck). */
+  stuck: AnimationPlayState | null
   opts: KeyframeAnimationOptions
-  anim: { startTime: number | null; currentTime: number | null; effect: { target: Element } }
+  anim: { startTime: number | null; currentTime: number | null; readonly playState: AnimationPlayState; effect: { target: Element; getTiming: () => EffectTiming } }
 }
 
 export const dom = parseHTML('<!DOCTYPE html><html><head></head><body><main id="app"></main></body></html>')
@@ -56,10 +60,13 @@ function styleOf(el: HTMLElement): Record<string, string> {
   return { overflowY: el.hasAttribute('data-scrolls') ? 'auto' : 'visible', display: el.style.display || 'block', position: el.style.position || 'static', rowGap: '0', flexGrow: '0', opacity: '1', paddingBottom: '0' }
 }
 
-/** An item's place: 10 px under the item before it in the flow (50 px tall, or its data-h); out of the flow, where it was put. */
+/**
+ * An item's place: 10 px under the item before it in the flow (50 px tall, or its data-h; a box that
+ * is no item, as tall as its style says); out of the flow, where it was put.
+ */
 function rectOf(el: HTMLElement): DOMRect {
   const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 400, width: 400, height, x: 0, y: top, toJSON() {} }) as DOMRect
-  const h = (e: HTMLElement) => Number(e.getAttribute('data-h')) || CARD_H
+  const h = (e: HTMLElement) => Number(e.getAttribute('data-h')) || (e.tagName === 'LI' ? CARD_H : parseFloat(e.style.height) || 0)
   if (el.tagName !== 'LI') return box(0, 100_000)
   if (el.style.display === 'none') return box(0, 0)
   if (el.style.position === 'absolute') return box(parseFloat(el.style.top) || 0, h(el))
@@ -165,14 +172,20 @@ export function installPage(): void {
     proto.getClientRects = function (this: HTMLElement) { return [rectOf(this)] }
     proto.animate = function (this: Element, frames: Keyframe[], o: KeyframeAnimationOptions | number) {
       let done = () => {}
-      const finished = new Promise<void>((resolve) => { done = resolve })
+      let abort = () => {}
+      // As a browser does: cancelled, its `finished` is rejected (AbortError).
+      const finished = new Promise<void>((resolve, reject) => { done = resolve; abort = () => reject(new Error('AbortError')) })
+      finished.catch(() => {})
+      const opts = typeof o === 'number' ? { duration: o } : (o ?? {})
       const anim = {
-        finished, startTime: null as number | null, currentTime: 0 as number | null, effect: { target: this },
-        cancel() { rec.cancelled = true },
+        finished, startTime: null as number | null, currentTime: 0 as number | null,
+        get playState(): AnimationPlayState { return rec.stuck ?? (rec.cancelled ? 'idle' : rec.paused ? 'paused' : rec.ended ? 'finished' : 'running') },
+        effect: { target: this, getTiming: (): EffectTiming => ({ duration: Number(opts.duration ?? 0), delay: Number(opts.delay ?? 0) }) },
+        cancel() { rec.cancelled = true; if (!rec.ended) abort() },
         pause() { rec.paused = true },
         play() { rec.paused = false },
       }
-      const rec: Played = { el: this, frames, duration: typeof o === 'number' ? o : Number(o?.duration ?? 0), done: () => done(), cancelled: false, paused: false, anim, opts: typeof o === 'number' ? { duration: o } : (o ?? {}) }
+      const rec: Played = { el: this, frames, duration: Number(opts.duration ?? 0), done: () => { rec.ended = true; done() }, cancelled: false, paused: false, ended: false, stuck: null, anim, opts }
       page.played.push(rec)
       return anim
     }

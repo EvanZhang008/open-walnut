@@ -152,7 +152,7 @@ export function TopThread({ task, sessionId, threads, list, at, cursor, decision
   const rootRef = useRef<HTMLDivElement>(null);
   // Its card that leaves fades as a grey box over the next one (threads_close_motion): one root for
   // every form of the top, so the card it shows going to its one line fades too.
-  useLeaveMotion(rootRef, task.id);
+  useLeaveMotion(rootRef, task.id, 'early');
   const focused = useFocusedThread(hidden ? undefined : task.id, list, rootRef, (x) => cursor.show(x.id));
   const tasks = useNamedTasks(t?.tasks);
   // The chat's host brings its own Threads into view (reply-thread-line.tsx): there the card reads whole.

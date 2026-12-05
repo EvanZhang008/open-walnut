@@ -664,7 +664,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // A card that leaves fades as a grey box and the cards below glide up (threads_close_motion):
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.
-  useLeaveMotion(rootRef, foldNode);
+  useLeaveMotion(rootRef, foldNode, 'early');
   // While he reads, the cards hold their order and the one he reads its place (useThreadsHold.ts).
   const hold = useThreadsHold(rootRef, open, groups);
   // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never

@@ -51,7 +51,7 @@ import {
   CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf, hideAround,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
-import { armFlip, closeUp, dropLayers, fade, giveWayToCard, leftFlow, place, reportClose, stopCount, type Ghost } from './leave-motion-run';
+import { armFlip, closeUp, dropHolds, fade, giveWayToCard, layerBelow, leftFlow, place, reportClose, settle as settleOf, stopCount, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -88,13 +88,21 @@ export interface Handoff { card: HTMLElement; ids: string[]; at: number | null; 
  * `surface`: the run a surface's close is handed to (leave-handover.ts), on the box that stays
  * (the chat's body, a task list): it watches only that box's own children, holds no scroll box that
  * does not scroll, never positions the box (its layers keep their containing block) and ends itself
- * once its close is over (`onIdle`).
+ * once its close is over (`onIdle`). `order`: when a card leaves the flow (LeaveOrder); a surface's
+ * run is always 'at-cover'.
  */
-export interface LeaveOptions { surface?: boolean; onIdle?: () => void }
+export interface LeaveOptions { surface?: boolean; onIdle?: () => void; order?: LeaveOrder }
+/**
+ * 'early': at the end of its still hold, the cards below held where they stand by a transform until
+ * their glide (leave-motion-run.ts armFlip); 'at-cover': once its fade made it faint, the cards below
+ * gliding at once. Every caller names its own (tests/web/thread-close-motion-guard.test.ts).
+ */
+export type LeaveOrder = 'early' | 'at-cover';
 
 export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): LeaveMotion {
   watchInput();
   const surface = !!opts.surface;
+  const early = !surface && (opts.order ?? 'early') === 'early';
   const ghosts = new Set<Ghost>();
   const room = edgeRoom('paddingBottom');
   // Read at its first close, never at the mount (a task list mounts one run per row with an ask).
@@ -170,7 +178,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
       // (or on from where the close it takes over had come).
       // Never in the future: a fade started there would wait, a grey box left standing.
-      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, layered: [], box: null, left: false, hid: [],
+      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, early: false, layered: [], keeper: null, box: null, left: false, hid: [],
       extra: 0, pausedAt: null, stops: [], coverAt: null, kind: null, count: null, countAt: 0, cut: false, why: null,
     };
     ghosts.add(g);
@@ -197,6 +205,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
         if (g.boxFade) { a.currentTime = g.boxFade.currentTime; waitsWith(g, a); }
         g.fades.push(a);
       }
+      // What leaves the flow is the group now: the cards below it hold their layers too.
+      layerBelow(g);
     }
     return true;
   }
@@ -316,7 +326,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.timer.startTime = g.at;
     g.timer.finished.then(() => collapse(g), () => {});
     // It leaves the flow at the end of the still hold (leave-motion-run.ts armFlip).
-    if (!surface && mode === 'full') armFlip(g, (left) => collapse(g, left));
+    if (early && mode === 'full') armFlip(g, (left) => collapse(g, left));
   }
 
   /** The faded card leaves the flow and the rows after it glide up over its place, `delay` ms from now. */
@@ -330,17 +340,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     settle(g);
   }
 
-  /**
-   * Done once its fade and every glide it started ended (or were cut short by a later close). Read
-   * again after each: WebKit gives a paused animation a new `finished` (a wait for the page's work).
-   */
-  function settle(g: Ghost): void {
-    const all = () => [...g.fades, ...g.slides];
-    void Promise.allSettled(all().map((a) => a.finished)).then(() => {
-      if (g.state === 'done') return;
-      if (all().some((a) => a.playState === 'running' || a.playState === 'paused')) settle(g); else finish(g);
-    });
-  }
+  /** Done once its fade and every glide it started ended, never past the longest it can play (leave-motion-run.ts). */
+  function settle(g: Ghost): void { settleOf(g, (d) => finish(d)); }
 
   /**
    * Closed above the card under his pointer: it keeps its room while he reads there, and no longer
@@ -394,7 +395,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       (g.wrap ?? g.el).remove();
     }
     if (g.lifted) dropParent(g.lifted);
-    dropLayers(g);
+    dropHolds(g);
     if (g.box) releaseBox(g.box);
     ghosts.delete(g);
     if (surface && !ghosts.size) { stop(); opts.onIdle?.(); }
@@ -466,7 +467,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       for (const a of [g.timer, g.boxFade, ...g.slides]) a?.cancel();
       for (const s of g.stops.splice(0)) s();
       stopCount(g);
-      dropLayers(g);
+      dropHolds(g);
       (g.wrap ?? g.el).removeAttribute(COVERS_ATTR);
       if (g.lifted) dropParent(g.lifted);
       if (g.box) releaseBox(g.box);

@@ -8,15 +8,15 @@
  * Call it before the surface's scroll keeper (useThreadsHold): its layout effect puts a card React
  * just removed back in its place in the same commit, so the keeper sees nothing move. `key` names
  * what the root shows (a node): another one shown starts afresh, and its cards never play a close.
- * Off: nothing is attached. A root that goes whole with its card (the chat's top, a task row's asks)
+ * `order`: when a card leaves the flow (LeaveOrder), named by every surface. Off: nothing is attached. A root that goes whole with its card (the chat's top, a task row's asks)
  * hands its close over as it unmounts (leave-handover.ts).
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
-import { attachLeaveMotion, type LeaveMotion } from './leave-motion';
+import { attachLeaveMotion, type LeaveMotion, type LeaveOrder } from './leave-motion';
 import { handOver, placeOf, type Link } from './leave-handover';
 
-export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key = ''): void {
+export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, order: LeaveOrder): void {
   const on = useExperimental('threads_close_motion');
   const engine = useRef<LeaveMotion | null>(null);
   const shown = useRef(key);
@@ -33,7 +33,7 @@ export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key = ''): vo
     shown.current = key;
     if (!root) return;
     if (engine.current) engine.current.flush();
-    else engine.current = attachLeaveMotion(root);
+    else engine.current = attachLeaveMotion(root, { order });
     place.current = placeOf(root);
   });
   // Run while React still has the root in the page (an unmount's layout cleanup comes before its removal).
