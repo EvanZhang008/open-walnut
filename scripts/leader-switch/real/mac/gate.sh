@@ -38,6 +38,14 @@ if [ -n "$CD" ]; then
   [ "$p" = 22 ] || h="[$h]:$p"
   ssh-keygen -F "$h" 2>/dev/null | grep -c . 
 else echo 0; fi
+# Whether the Mac can resolve the clouddev alias's hostname (read only: the system resolver, no connection): the first real run
+# stopped at the ssh master when it could not (the Mac on a network whose DNS does not know the name). An address is skipped.
+sec resolve
+if [ -n "$CD" ]; then
+  n=$(ssh -G "$CD" 2>/dev/null | awk '$1 == "hostname" {print $2; exit}')
+  echo "name $n"
+  case "$n" in *[!0-9.]*) dscacheutil -q host -a name "$n" 2>/dev/null | grep -cE '^ipv?6?_?address:' ;; *) echo 1 ;; esac
+fi
 sec sshagent; ssh-add -l 2>/dev/null | grep -c . 
 sec home; (cd "$HOME" && pwd -P)
 sec user; id -un

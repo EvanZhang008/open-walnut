@@ -57,6 +57,17 @@ describe('judgeMacGate', () => {
     // Without the self part (an older gate output) nothing is left out: the control.
     expect(judgeMacGate(parseGate(gateText({ ps }))).wait.map((w) => w.split(' ')[5])).toEqual(['310', '311', '312', '320'])
   })
+  it('waits, with the name, when the Mac cannot resolve the clouddev alias\'s hostname (the first real run stopped at S3 on it)', () => {
+    const f = gate({ resolve: 'name dev-box.corp.example\n0' })
+    expect(f.resolve).toEqual({ name: 'dev-box.corp.example', addresses: 0 })
+    const v = judgeMacGate(f)
+    expect(v.verdict).toBe('wait')
+    expect(v.wait.join('\n')).toMatch(/the Mac cannot resolve dev-box\.corp\.example \(its DNS does not know the name\)/)
+    // The control: a name that resolves goes, and a gate from before the check (no resolve part) is judged as before.
+    expect(judgeMacGate(gate({ resolve: 'name dev-box.corp.example\n1' })).verdict).toBe('go')
+    expect(gate({ resolve: null }).resolve).toBeNull()
+    expect(judgeMacGate(gate({ resolve: null })).verdict).toBe('go')
+  })
   it('says go for a quiet Mac', () => { expect(judgeMacGate(gate())).toMatchObject({ verdict: 'go', refuse: [], wait: [] }) })
   const refuses: Array<[string, Record<string, unknown>, RegExp]> = [
     ['not macOS', { os: 'Linux' }, /not macOS/],
