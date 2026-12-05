@@ -141,6 +141,11 @@ beforeAll(async () => {
     if (key !== host) throw new Error(`Unexpected daemon selection in budget fixture: ${key}`);
     return connection as unknown as daemonConnections.DaemonConnection;
   });
+  // Its state is the transport's too: the fixture's link reads as connected, so a read bound to the
+  // host's link (remote-read-bound.ts, the budget poll) runs at once instead of answering
+  // "Reconnecting" for a host the real pool never dialled (main CI, 2026-12-05).
+  const realWouldWait = daemonConnections.daemonConnectWouldWait;
+  vi.spyOn(daemonConnections, 'daemonConnectWouldWait').mockImplementation(key => key === host ? 'connected' : realWouldWait(key));
   // The pause-letter sweep visits connected hosts; this fixture's daemon stands in for the local one.
   vi.spyOn(daemonConnections, 'getConnectedDaemonConnection').mockImplementation(key =>
     key === '__local__' ? connection as unknown as daemonConnections.DaemonConnection : null);
