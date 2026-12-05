@@ -2,9 +2,9 @@
  * The settled rule with threads_reply_is_card in force (src/core/org/thread-settle.ts typedInChat):
  * only words typed in the chat's own composer (`via: 'chat'`) count as typed in that chat, for the
  * question's row and for his later message alike. A card's Follow up proves he saw that card, not
- * the chat, so the answers he asked from cards wait for his Acknowledge (2026-12-03: every
- * follow-up's answer must be read; the next Follow up to the same session closed the card with all
- * three marked known). With the switch off the rule is today's. Invented garden data.
+ * the chat, so the settled rule never closes a card on it (2026-12-03: the next Follow up to the same
+ * session closed the card with all three marked known). On its own card a Follow up is his receipt
+ * for the answers above it (2026-12-04). With the switch off the rule is today's. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
@@ -45,14 +45,16 @@ function threeAsked(via: 'chat' | 'follow-up', on: boolean): { file: ThreadsFile
 const verdictOf = (f: { file: ThreadsFile; id: string }, replyIsCard: boolean) => settleVerdict(f.file.threads.find((t) => t.id === f.id)!, f.file, { now: NOW, replyIsCard })
 
 describe('the settled rule reads only the chat composer as his chat while the reply is the card', () => {
-  it('q1, q2, q3 as card Follow ups, each answered, then another Follow up: the thread stays answered with three entries', () => {
+  it('q1, q2, q3 as card Follow ups, each answered, then another Follow up: the thread stays answered, no settle closes it', () => {
     const f = threeAsked('follow-up', true)
     expect(verdictOf(f, true)).toEqual({ closes: false, why: 'not_chat' })
     const r = settleFile(f.file, { now: NOW, replyIsCard: true, except: new Set([f.next]) })
     expect(r.closed).toEqual([])
     const t = r.file.threads.find((x) => x.id === f.id)!
     expect(t.state).toBe('answered')
-    expect(cardView(t, undefined, { reply: true }).entries?.map((e) => e.text)).toEqual(ASKS.map(([, a]) => a))
+    // Each Follow up came two minutes after the answer above it on its card: his receipt for it
+    // (reads-nothing.ts readsNothingOnItsThread, 2026-12-04); the last answer waits for him.
+    expect(cardView(t, undefined, { reply: true }).entries?.map((e) => e.text)).toEqual([ASKS[2][1]])
   })
 
   it('the same typed in the chat composer: it settles as today', () => {
