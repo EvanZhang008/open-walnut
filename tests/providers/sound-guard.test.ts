@@ -106,10 +106,11 @@ describe.each(SHELLS)('sound guard hook under %s', (shell) => {
     }
   })
 
-  it('unpacks exactly the awk program it was built from', () => {
-    const unpack = HOOK.split('\n').filter((l) => /^  (b|p)=/.test(l)).join('\n') + "\nprintf '%s' \"$p\""
-    const r = spawnSync(shell, ['-c', unpack], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin') } })
-    expect(r.stdout).toBe(SOUND_AWK_PROGRAM.replace(/\n+$/, ''))
+  it('carries exactly the awk program it was built from', () => {
+    const from = HOOK.indexOf('\n  p=') + 1
+    const word = HOOK.slice(from, HOOK.indexOf('\n  msg=', from))
+    const r = spawnSync(shell, ['-c', word + "\nprintf '%s' \"$p\""], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin') } })
+    expect(r.stdout).toBe(SOUND_AWK_PROGRAM)
   })
 
   it('refuses a command too long to parse when it names any program that can make sound', async () => {

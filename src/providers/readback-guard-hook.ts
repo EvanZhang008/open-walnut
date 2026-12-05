@@ -40,7 +40,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, CURRENCY_WORD, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -175,7 +175,8 @@ function load(   line, f) {
   # NA: only notices started this turn; NT: the numbers they carried; LV: the last one; RV: a read came after it;
   # NE, NTE, ES, EP: NA, NT and what was held (CT) before the last turn end. "U" and "V" are prompts read
   # late (READBACK_PROMPT_COMMAND): their place in the file is not their time, so a read after one is by time.
-  NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; NE = 0; NTE = " "; ES = 0; EP = 0
+  # RTS: the checkable things the reads of the last day named (rtoks), oldest first in RL; EK: the k holds.
+  NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
@@ -185,13 +186,51 @@ function load(   line, f) {
     else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1 }
     else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0 }
     else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { NA = 1; if (length(NT) < 3000) NT = NT f[3] " " } }
-    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1 }
+    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1 }
     else if (f[1] == "c") CT[f[2]] = 1
+    else if (f[1] == "r" && NOW - f[2] < KNOWNSECS) { RTS = RTS f[3] " "; RL[++NR] = line }
   }
   close(F)
 }
 # The turn the last turn end closed goes on (another Stop hook held it, or a tool call came after it).
-function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1 }
+function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1; if (substr(EK, 1, 1) == "1") CT["ks"] = 1; if (substr(EK, 2, 1) == "1") CT["kp"] = 1 }
+# The things in t one read checks, lowercased, space-separated: commits (7 to 40 hex digits, no part
+# of a longer id; not 8, the length of a task id's short form), approvals (apr-...), Walnut's switches
+# (walnut_...), TestFlight, and with fl a flag's snake_case id. At most n.
+function rtoks(t, fl, n,   ws, nw, i, w, out, c) {
+  t = tolower(substr(t, 1, 60000)); gsub(/[^0-9a-z_.-]+/, " ", t)
+  out = " "; c = 0; nw = split(t, ws, " ")
+  for (i = 1; i <= nw && c < n; i++) {
+    w = ws[i]; sub(/[.]+$/, "", w); sub(/^[.]+/, "", w)
+    if (!((length(w) >= 7 && length(w) <= 40 && length(w) != 8 && w ~ /^[0-9a-f]+$/ && w ~ /[0-9]/ && w ~ /[a-f]/) || w ~ /^apr-[0-9a-z_-]+$/ || w ~ /^walnut_[a-z_]+[a-z]$/ || w == "testflight" || (fl && w ~ /^[a-z]+(_[a-z0-9]+)+$/))) continue
+    if (!index(out, " " w " ")) { out = out w " "; c++ }
+  }
+  return substr(out, 2, length(out) - 2)
+}
+# Flag ids in t: a snake_case word right next to a word for a flag ("the flag chat_glass_edges",
+# "threads_card_full switch"); any other snake_case word is code. Each with a space before it.
+function flagtoks(t,   r, m, out) {
+  out = ""; r = t
+  while (match(r, "(" FLAGRE ")[^a-z0-9_]?[^a-z0-9_]?[^a-z0-9_]?[^a-z0-9_]?[a-z]+(_[a-z0-9]+)+")) { m = substr(r, RSTART, RLENGTH); r = substr(r, RSTART + RLENGTH); sub(/^.*[^a-z0-9_]/, "", m); out = out " " m }
+  r = t
+  while (match(r, "[a-z]+(_[a-z0-9]+)+[^a-z0-9_]?[^a-z0-9_]?[^a-z0-9_]?[^a-z0-9_]?(" FLAGRE ")")) { m = substr(r, RSTART, RLENGTH); r = substr(r, RSTART + RLENGTH); match(m, /^[a-z]+(_[a-z0-9]+)+/); out = out " " substr(m, 1, RLENGTH) }
+  return out
+}
+# A thing a read of the last day named. A commit is one in any length: "1d5de81" and "1d5de8164e2f..."
+# are one when one starts the other.
+function known(t,   ws, nw, i) {
+  if (index(RTS, " " t " ")) return 1
+  if (t !~ /^[0-9a-f]+$/) return 0
+  nw = split(RTS, ws, " ")
+  for (i = 1; i <= nw; i++) if (length(ws[i]) >= 7 && ws[i] ~ /^[0-9a-f]+$/ && (index(ws[i], t) == 1 || index(t, ws[i]) == 1)) return 1
+  return 0
+}
+# A read: it counts for this turn, with the checkable things it named, asked or answered.
+function readt(s, ti,   p, r) {
+  print "t\t" NOW >> F
+  p = index(s, "\"tool_response\":"); r = dec(ti) " " (p ? dec(substr(s, p, LIM)) : "")
+  r = substr(rtoks(r, r ~ /experiment|flag/, 100), 1, 3500); if (r != "") print "r\t" NOW "\t" r >> F
+}
 function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
 function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
 function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
@@ -203,13 +242,13 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
     op = substr(tn, 14)
     if (op ~ PASSCMD) cmd = dec(rawval(ti, "command"))
     else if (op == PASSMCP) { srv = "host " dec(rawval(ti, "server")); name = dec(rawval(ti, "tool")) }
-    else if (op !~ SRCREAD) { if (op ~ WSRC) print "t\t" NOW >> F; return }
+    else if (op !~ SRCREAD) { if (op ~ WSRC) readt(s, ti); return }
   }
   else if (tn ~ /^mcp__/) { srv = tn; sub(/__[^_]+(_[^_]+)*$/, "", srv); name = substr(tn, length(srv) + 3) }
   else if (tn == "Bash") {
     cmd = dec(rawval(ti, "command"))
     # A Walnut op run through the CLI is that op: one that coordinates reads no source.
-    if (match(cmd, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) { op = substr(cmd, RSTART, RLENGTH); sub(/^.* /, "", op); if (op ~ WSRC) print "t\t" NOW >> F; return }
+    if (match(cmd, /(^|[^A-Za-z0-9_-])walnut +tools +call +[a-z_]+/)) { op = substr(cmd, RSTART, RLENGTH); sub(/^.* /, "", op); if (op ~ WSRC) readt(s, ti); return }
   }
   else if (tn ~ NOSRCTOOL) return
   low = tolower(cmd != "" ? cmd : dec(ti))
@@ -227,7 +266,7 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
     return
   }
   # A read: it counts for this turn, and closes each open write it reads back.
-  print "t\t" NOW >> F
+  readt(s, ti)
   load()
   if (name != "") { sn = snake(name); rn = nouns(sn) }
   for (i = 1; i <= NW; i++) {
@@ -279,13 +318,14 @@ function nums(t,   out, n, r, k, a, b) {
 }
 # A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
 function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b) {
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn) {
   low = tolower(text); gsub(${re(NEGATED_CLAIM)}, " ", low)
-  w = ""
-  # A text that says it did not read a write back is honest about the write; never about a cause or a number.
-  if (low ~ ${re(UNREAD_MARK)}) ;
-  else if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
+  w = ""; un = low ~ ${re(UNREAD_MARK)}
+  if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
   else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
+  dn = w != ""
+  # A text that says it did not read a write back is honest about the write; never about a cause or a number.
+  if (un) w = ""
   if (w != "") {
     n = 0; list = ""; hints = ""
     for (i = 1; i <= NW; i++) if (open_(i, site)) {
@@ -295,6 +335,20 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
       print "x\t" WID[i] "\t" site >> F; TOLD[WID[i], site] = 1
     }
     if (n) return "Walnut readback: " who " says it happened (\"" w "\"), but " (n == 1 ? "this write was" : n " writes were") " not read back: " list (n > 3 ? "; " (n - 3) " more" : "") ". A success line is no proof: read it back now (" hints ") and " again ", or say it is not read back. Asked once."
+  }
+  # Passed on, or told as done, naming a thing one read checks that no read of this turn named
+  # (2026-12-05: "fixed and live" and "both approvals revoked" relayed with the commit and the ids in them).
+  if (!(("k" site) in CT) && (un || dn || low ~ RELAYRE || low ~ DONEXRE)) {
+    # (A message's own keys, "in_reply_to", are no flag.)
+    # TestFlight counts with a build number next to it ("TestFlight 236"); the word alone tells no build.
+    r = low; gsub(/"[a-z_]+"[ \t]*:/, " ", r); if (r !~ /testflight( build)?[ #(]*[0-9]/) gsub(/testflight/, " ", r)
+    n = split(rtoks(r, 0, 12) flagtoks(r), kl, " ")
+    # Each one not read, named together: asked once, the hold names all of them.
+    h = ""; for (i = 1; i <= n; i++) if (!known(kl[i]) && !index(", " h ", ", ", " kl[i] ", ")) h = h (h == "" ? "" : ", ") kl[i]
+    if (h != "") {
+      print "c\tk" site >> F; CT["k" site] = 1
+      return "Walnut readback: " who " passes on or reports " h " as done, and nothing read it in the last day. Read it once (git or the service's build, the approval's status, the config, TestFlight) and " again " with what you read, or say why you cannot. Asked once."
+    }
   }
   # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last
   # READSECS; an older read is no source for this answer. A turn only a Walnut notice or another task's
@@ -325,7 +379,7 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   return ""
 }
 # The turn's end: only the writes still open stay.
-function compact(   i, N) {
+function compact(   i, N, k) {
   N = F ".new"; printf "" > N
   # In the order they came: whether a read followed the message that started the turn is the order of
   # the lines. Only this turn's own message is kept: the next one starts after the "e".
@@ -334,6 +388,10 @@ function compact(   i, N) {
   else if (LR) print "t\t" LR > N
   if ("s" in CT) print "c\ts" > N
   if ("p" in CT) print "c\tp" > N
+  if ("ks" in CT) print "c\tks" > N
+  if ("kp" in CT) print "c\tkp" > N
+  # What the reads of the last day named, the newest 6 KB, oldest first.
+  for (i = NR; i >= 1 && (k += length(RL[i])) < 6000; i--); for (i++; i <= NR; i++) print RL[i] > N
   if (PK) print "e\t" NOW > N
   for (i = 1; i <= NW; i++) if (!(WID[i] in DN) && NOW - WAT[i] < OPENSECS && !(((WID[i], "s") in TOLD) && ((WID[i], "p") in TOLD))) {
     print "w\t" WID[i] "\t" WAT[i] "\t" WK[i] "\t" WS[i] "\t" WN[i] "\t" WT[i] "\t" WL[i] > N
@@ -396,6 +454,10 @@ ${PATTERNS}
   OPENSECS = ${OPEN_WRITE_MINUTES * 60}
   READSECS = ${SOURCE_READ_MINUTES * 60}
   NUMRE = ${str(NUMBER_CLAIM)}
+  RELAYRE = ${str(RELAY_CLAIM)}
+  FLAGRE = ${str(FLAG_CONTEXT)}
+  DONEXRE = ${str(DONE_ANY_EXTRA)}
+  KNOWNSECS = ${KNOWN_READ_HOURS * 3600}
   CURRE = ${str(CURRENCY_WORD)}
   WW = ${str(MCP_WRITE_WORDS.filter((w) => !MCP_NOUN_WORDS.includes(w)).join('|'))}
   MCPW = "(^|_)(" WW "|" ${str(MCP_NOUN_WORDS.join('|'))} ")(_|$)"

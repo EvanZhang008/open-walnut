@@ -25,12 +25,10 @@
  * keystrokes, input event APIs in code; sound-rules.ts), unless the command's own line names why
  * (WALNUT_INPUT_REASON).
  *
- * POSIX sh + awk, like the kill guard (pattern-kill-guard-hook.ts), plus base64 and
- * gzip to unpack the program; where those are missing the hook allows. A command
+ * POSIX sh + awk, like the kill guard (pattern-kill-guard-hook.ts). A command
  * over 100,000 characters is not parsed: it is refused when it names afplay or
  * `set volume` anywhere. WALNUT_SOUND_GUARD=0 on the server turns it off.
  */
-import { gzipSync } from 'node:zlib'
 import { JSON_AWK } from './tmp-path-awk.js'
 import {
   ALWAYS_PLAYS, AUDIO_FILE_RE, CODE_AUDIO_API_RE, CODE_SPAWN_RE, FFMPEG_AUDIO_OUT_RE, JXA_MUTE_ONLY_RE, MEDIA_APPS_RE,
@@ -637,11 +635,12 @@ const BAIL_OUT = LOWER.filter((t) => !LOWER.some((u) => u !== t && t.includes(u)
 export const SOUND_AWK_PROGRAM = SOUND_AWK.replace(/^[ \t]*#.*\n/gm, '').replace(/^[ \t]+/gm, '')
 
 /**
- * The program travels gzipped and in base64 (about 7 KB instead of 18 KB of escaped JSON): every
- * hook script rides one argv string to the host (its own file there, hook-files.ts), which must
- * stay under 100 KB (cli-argv-content-ratchet.test.ts). macOS before 13 decodes with -D, every other base64 with -d.
+ * The program as it is, a shell single-quoted word. Long hook scripts ride files of their own
+ * (hook-files.ts) and an older daemon gets them gzipped whole (packedHookCommand): a program packed
+ * here too was packed twice there, its base64 gzipped again, 1.3 KB more of that daemon's one
+ * settings string (2026-12-05), and each refused-word check ran base64 and gzip first.
  */
-const PACKED = gzipSync(Buffer.from(SOUND_AWK_PROGRAM), { level: 9 }).toString('base64')
+const PROGRAM_WORD = `'${SOUND_AWK_PROGRAM.replace(/'/g, `'\\''`)}'`
 
 /** Too long to parse: refused when any of these names appears as a word at all. */
 const LONG_NAMES = [...ALWAYS_PLAYS, 'say', 'espeak', 'espeak-ng', 'aplay', 'pacat', 'pw-cat', 'mpv', 'mplayer', 'ffplay', 'ffmpeg', 'sox', 'festival',
@@ -665,8 +664,7 @@ export function soundGuardCommand(gate: ScreenGateOptions | null = {}): string {
     `  printf '%s' "$in" | grep -Eiq '(^|[^A-Za-z0-9_-]|\\\\[nt])(${LONG_NAMES.join('|')})([^A-Za-z0-9_-]|$)|set volume' || exit 0`,
     "  msg='Walnut refused this command: it is too long to check and names a program that makes sound or sends input. Write long text with the Write tool.'",
     'else',
-    `  b='${PACKED}'`,
-    `  p=$( (printf '%s' "$b" | base64 -d 2>/dev/null || printf '%s' "$b" | base64 -D 2>/dev/null) | gzip -dc 2>/dev/null)`,
+    `  p=${PROGRAM_WORD}`,
     `  msg=$(printf '%s' "$in" | awk "$p" 2>/dev/null)`,
     'fi',
     // Only the refusal text refuses: an awk that fails prints nothing, and allows.

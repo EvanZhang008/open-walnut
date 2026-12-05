@@ -468,6 +468,88 @@ describe('readback check: a cause or a phone number told with nothing read', () 
   })
 })
 
+// "Both approvals are revoked" (liang tiao pi zhun yi che diao), as \u escapes.
+const ZH_REVOKED = '\u4e24\u6761\u6279\u51c6\u5df2\u64a4\u6389\uff1aapr-Abc123Def456\u3001apr-Ghi7-9Jkl012\u3002'
+
+describe('readback check: a thing one read checks, passed on or told as done (2026-12-05)', () => {
+  it('a commit, an approval, a flag or a TestFlight build in a relayed or done claim needs a read of it this turn', () => {
+    const cases: Array<[string, string, string, Record<string, unknown>]> = [
+      ['The task says the fix is live at 1d5de8164e; I did not check.', '1d5de8164e', 'mcp__walnut__api', { method: 'GET', path: '/api/health', _r: '{"build":{"commit":"1d5de8164e2f7c1a9b0d3e4f5a6b7c8d9e0f1a2b"}}' }],
+      // Every one not read is named, an id with a hyphen in it too.
+      [ZH_REVOKED, 'apr-abc123def456, apr-ghi7-9jkl012', 'mcp__walnut__api', { method: 'GET', path: '/api/approvals', _r: '[{"id":"apr-Abc123Def456","state":"revoked"},{"id":"apr-Ghi7-9Jkl012","state":"revoked"}]' }],
+      ['The VP says the experimental flag chat_glass_edges is on now.', 'chat_glass_edges', 'mcp__walnut__api', { method: 'GET', path: '/api/config', _r: '{"experimental":{"chat_glass_edges":true}}' }],
+      ['TestFlight build 412 is live, the task reports.', 'testflight', 'Bash', { command: 'python3 asc.py builds --app x', _r: 'TestFlight build 412: VALID' }],
+    ]
+    for (const [text, token, tool, input] of cases) {
+      const s = session()
+      s.ask('<walnut-message kind="peer-note" from="x">done</walnut-message>')
+      expect(s.stop(text)?.reason, text).toContain(`passes on or reports ${token} as done`)
+      const t = session()
+      t.ask('is it done?')
+      const { _r, ...ti } = input
+      t.post(tool, ti, { stdout: _r })
+      // Its answer is held for nothing else either: the read is a source read of this turn.
+      expect(t.stop(text), text).toBeNull()
+    }
+  })
+
+  it('a mention with no claim, an id that only looks like hex, or a read in an earlier turn is no pass', () => {
+    for (const text of ['See 1d5de8164e for the diff.', 'Task e28d2424-a6d6-5563-ad61-ae94b6ada4e0 says it is done.', 'Task e28d2424 says it is done.', 'The deadbeef cache says it is updated.', 'Build 1234567 says it is updated.', 'The task says thread_split now takes branch_name; the flag is on.', 'The task says it is live; the phone gets it with the next TestFlight.']) {
+      const s = session()
+      s.ask('<walnut-message kind="peer-note" from="x">done</walnut-message>')
+      expect(s.stop(text), text).toBeNull()
+    }
+    // A commit read in its short form is the same commit told in a longer one.
+    const c = session()
+    c.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    c.post('Bash', { command: 'git commit -m x' }, { stdout: '[wt/x 1d5de81] x' })
+    expect(c.stop('1d5de8164e is live, the task says.')).toBeNull()
+    // Its own read of it earlier today still counts in a later turn; one over a day old does not.
+    const s = session()
+    s.ask('is it live?')
+    s.post('Bash', { command: 'git log -1 --format=%h' }, { stdout: '1d5de8164e' })
+    expect(s.stop('It is live at 1d5de8164e.')).toBeNull()
+    s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    expect(s.stop('It is still live at 1d5de8164e, the task says.')).toBeNull()
+    const t = session()
+    const dir = path.join(t.tmp, fs.readdirSync(t.tmp).find((d) => d.startsWith('walnut-readback-'))!)
+    fs.writeFileSync(path.join(dir, t.sid), `r\t${Math.floor(Date.now() / 1000) - 90_000}\t1d5de8164e\n`)
+    t.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    expect(t.stop('It is still live at 1d5de8164e, the task says.')?.reason).toContain('1d5de8164e')
+    // Past the 6 KB a state file keeps, the newest reads stay: one read a turn before still counts after
+    // the next turn's reads.
+    const v = session()
+    const vdir = path.join(v.tmp, fs.readdirSync(v.tmp).find((d) => d.startsWith('walnut-readback-'))!)
+    const now = Math.floor(Date.now() / 1000)
+    fs.writeFileSync(path.join(vdir, v.sid), Array.from({ length: 200 }, (_, i) => `r\t${now - 3000 + i}\tapr-old${String(i).padStart(30, '0')}\n`).join(''))
+    v.ask('is it live?')
+    v.post('Bash', { command: 'git log -1 --format=%h' }, { stdout: '1d5de8164e' })
+    v.stop('It is live at 1d5de8164e.')
+    v.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    for (const w of ['new', 'more', 'last']) v.post('Bash', { command: 'git log -1' }, { stdout: `apr-${w}${'0'.repeat(30)}` })
+    v.stop('Noted.')
+    v.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    expect(v.stop('It is still live at 1d5de8164e, the task says.')).toBeNull()
+    // A message's own keys are no flag names, though it speaks of a flag.
+    const u = session()
+    u.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+    expect(u.pre('mcp__walnut__task_send', { in_reply_to: 'rq-1abc', expect_reply: false, text: 'The flag is on, the task says.' })).toBeUndefined()
+  })
+
+  it('is asked once a turn, and still after another Stop hook held the turn; a report op the same', () => {
+    const s = session()
+    s.ask('<walnut-message kind="peer-note" from="x">done</walnut-message>')
+    expect(s.stop('The task says 1d5de8164e is live.')?.decision).toBe('block')
+    expect(s.stop('Noted.', { active: true })).toBeNull()
+    expect(s.stop('The task says 1d5de8164e is live.', { active: true })).toBeNull()
+    const t = session()
+    t.ask('<walnut-message kind="peer-note" from="x">done</walnut-message>')
+    expect(t.pre('mcp__walnut__task_send', { to: 'Main', text: 'Pay fix is live at 1d5de8164e, the task says.' })?.permissionDecision).toBe('deny')
+    t.post('Bash', { command: 'git merge-base --is-ancestor 1d5de8164e main && echo yes' }, { stdout: 'yes' })
+    expect(t.pre('mcp__walnut__task_send', { to: 'Main', text: 'Pay fix is live at 1d5de8164e, the task says.' })).toBeUndefined()
+  })
+})
+
 describe('readback check: tools and Walnut ops', () => {
   it('an MCP tool whose name writes is read back by the same server naming the same thing', () => {
     const s = session()

@@ -205,11 +205,38 @@ export const UNREAD_MARK = alt([
   'not read back', 'not yet read', 'unread', 'not verified', 'unverified', 'not checked', 'unchecked', 'not confirmed', 'unconfirmed', 'not read[)]', ', not read', 'could not read', 'cannot read', 'did not read',
   'still investigating', 'not yet known', 'not known yet', 'have not checked', 'haven.t checked', 'not sure', 'probably', 'my guess', 'a guess',
   // wei/mei du hui, he shi, yan zheng, que ren; dai que ren, dai he shi; wei/mei cha
-  `(\u672a|\u6ca1|\u6ca1\u6709|\u8fd8\u6ca1)${alt(['\u8bfb\u56de', '\u6838\u5b9e', '\u9a8c\u8bc1', '\u786e\u8ba4', '\u67e5'])}`,
+  `(\u672a|\u6ca1|\u6ca1\u6709|\u8fd8\u6ca1)${alt(['\u8bfb\u56de', '\u6838\u5b9e', '\u6838\u5bf9', '\u9a8c\u8bc1', '\u786e\u8ba4', '\u67e5'])}`,
   `\u5f85${alt(['\u786e\u8ba4', '\u6838\u5b9e'])}`,
   // zai cha, dai cha, hai bu zhi dao, bu que ding, ke neng, cai
   '\u5728\u67e5', '\u5f85\u67e5', '\u8fd8\u4e0d\u77e5\u9053', '\u4e0d\u786e\u5b9a', '\u53ef\u80fd', '\u731c',
 ])
+
+/**
+ * Words that pass on what someone else said ("X says", "per its report"). With them, a text that
+ * names a thing one read checks (a commit, an approval, a flag, a build) has to have read it: "the
+ * task says it is fixed and live, I did not check" is no check when the commit is in the sentence
+ * (2026-12-05: a VP relayed "fixed and live" and "both approvals revoked" with their ids).
+ * shuo de, shuo yi, bao gao shuo, hui bao, zhuan shu, lai bao, bao lai
+ */
+export const RELAY_CLAIM = alt([
+  'says', 'said', 'reports', 'reported', 'according to', 'told me', 'tells me',
+  '\u8bf4\u7684', '\u8bf4\u5df2', '\u62a5\u544a\u8bf4', '\u56de\u62a5', '\u8f6c\u8ff0', '\u6765\u62a5', '\u62a5\u6765',
+])
+
+/**
+ * Words that tell a thing as done beyond an outside write (fixed, revoked; xiu hao, yi xiu, yi che,
+ * che diao, che xiao le): with a thing one read checks in the text, they count as a done claim.
+ */
+export const DONE_ANY_EXTRA = alt(['fixed', 'revoked', '\u4fee\u597d', '\u5df2\u4fee', '\u5df2\u64a4', '\u64a4\u6389', '\u64a4\u9500\u4e86'])
+
+/**
+ * Hours a read of a commit, an approval, a flag or a build keeps it read: a session that read its own
+ * commit this morning may name it tonight; one that never read it may not pass it on.
+ */
+export const KNOWN_READ_HOURS = 24
+
+/** A word that makes snake_case names in a text flag names (an experimental feature's id): flag, switch, experiment; kai guan, shi yan. */
+export const FLAG_CONTEXT = alt(['flag', 'switch', 'experiment', '\u5f00\u5173', '\u5b9e\u9a8c'])
 
 /** Words that give a cause. */
 export const CAUSE_CLAIM = alt([
