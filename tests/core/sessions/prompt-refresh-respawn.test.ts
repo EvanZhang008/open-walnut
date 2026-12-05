@@ -268,6 +268,27 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
     expect(h.deps.respawn).toHaveBeenCalledTimes(1)
   })
 
+  it('on a host\'s own service (a replica, which refreshes no prompt) it still restarts one on old hooks, on its stored prompt (2026-12-05)', async () => {
+    // Two host sessions compacted on old hooks and were never looked at: the replica's prompt rule
+    // turned the whole respawn off there.
+    debt = 4096
+    process.env.WALNUT_HOST_SERVER = '1'
+    try {
+      const h = harness({ hooksBehind: () => true })
+      await h.pr.onTurnEnd(SID)
+      await h.fireAll()
+      expect(h.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: true })
+      // No prompt is rebuilt there, so no debt and no note about instructions.
+      expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: 0 })
+      expect(h.deps.emitNote).not.toHaveBeenCalled()
+      // Its hooks current, nothing is done there.
+      const q = harness({ hooksBehind: () => false })
+      await q.pr.onTurnEnd(SID)
+      await q.fireAll()
+      expect(q.deps.respawn).not.toHaveBeenCalled()
+    } finally { delete process.env.WALNUT_HOST_SERVER }
+  })
+
   it('behind is a spawn of another build, or one from before Walnut recorded it; WALNUT_HOOKS_RESPAWN=0 turns it off', () => {
     const now = sessionHooksVersion()
     expect(now).toMatch(/^[0-9a-f]{16}$/)

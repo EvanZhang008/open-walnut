@@ -128,10 +128,19 @@ export function refreshHorizon(task: { org_role?: string } | null | undefined): 
 
 /** Whether the session's prompt can be rebuilt here at all: a Claude Code task session on the Mac, prompt refresh on. */
 export function promptRefreshable(record: Pick<RefreshRecord, 'taskId' | 'lane' | 'engine'>): boolean {
-  if (process.env.WALNUT_PROMPT_REFRESH === '0') return false;
-  if (!record.taskId || record.lane || isAcpEngine(resolveEngine(record.engine))) return false;
+  if (!respawnableShape(record)) return false;
   // A replica builds a thinner prompt (no Reply language, no fleet line): the Mac's stays.
   return !isFollower();
+}
+
+/**
+ * A session the respawn may restart at all (a task's Claude Code CLI, no router lane), wherever it
+ * runs: a host's own service restarts one on an older build's hooks on its stored prompt, though it
+ * builds no prompt (prompt-refresh-respawn.ts).
+ */
+export function respawnableShape(record: Pick<RefreshRecord, 'taskId' | 'lane' | 'engine'>): boolean {
+  if (process.env.WALNUT_PROMPT_REFRESH === '0') return false;
+  return !!record.taskId && !record.lane && !isAcpEngine(resolveEngine(record.engine));
 }
 
 /**

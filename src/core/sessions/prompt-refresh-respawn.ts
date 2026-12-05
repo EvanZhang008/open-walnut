@@ -37,7 +37,7 @@ import { quietTurnRunning } from './quiet-turn.js';
 import { sessionHooksVersion } from '../../providers/claude-session-settings.js';
 import { statusQuestionPending } from './status-question.js';
 import {
-  nothingReadSinceCompaction, promptDebtBytes, promptRefreshable, refreshHorizon, refreshPays, restatementTooLarge,
+  nothingReadSinceCompaction, promptDebtBytes, promptRefreshable, refreshHorizon, refreshPays, respawnableShape, restatementTooLarge,
 } from './prompt-refresh.js';
 
 /** How long a session stays quiet after its turn end before it is respawned. */
@@ -148,6 +148,15 @@ export function promptRefreshNote(debtBytes: number, folder = false): string {
   return `Restarted this session on its current instructions after its compaction (its prompt lacked ${kb} KB of them); the conversation is kept.`;
 }
 
+/**
+ * A session the respawn looks at: one on a prompt it may refresh, or (on a host's own service too,
+ * 2026-12-05: two sessions there compacted on old hooks and were never looked at, as a replica
+ * refreshes no prompt) one whose hooks are behind, respawned on its stored prompt.
+ */
+export function respawnDue(rec: SessionRecord, hooks: boolean): boolean {
+  return promptRefreshable(rec) || (hooks && respawnableShape(rec));
+}
+
 /** Why a session's respawn is not done now, or null to do it. Pure; exported for tests. */
 export function respawnSkipReason(input: {
   rec: SessionRecord | null;
@@ -160,10 +169,12 @@ export function respawnSkipReason(input: {
   quietTurn: boolean;
   idleCompactionArmed: boolean;
   orgOff: boolean;
+  /** Its CLI runs an older build's hooks: due on a host's own service too, which builds no prompt. */
+  hooks?: boolean;
 }): string | null {
   const { rec, task, live } = input;
   if (!rec || rec.archived || rec.supersededBy) return 'session-gone';
-  if (rec.provider === 'embedded' || !promptRefreshable(rec)) return 'not-refreshable';
+  if (rec.provider === 'embedded' || !respawnDue(rec, !!input.hooks)) return 'not-refreshable';
   if (rec.lastCompactUuid !== input.boundary) return 'newer-boundary';
   if (rec.promptRefresh?.compactUuid === input.boundary) return 'decided';
   // Only a live CLI between turns: a stopped one moves onto the current prompt at its next resume.
@@ -228,7 +239,7 @@ export class PromptRefreshRespawn {
   async onTurnEnd(sessionId: string, endedAt = this.deps.now()): Promise<void> {
     if (this.stopped || process.env.WALNUT_PROMPT_REFRESH_RESPAWN === '0') return;
     const rec = await this.deps.getSession(sessionId);
-    if (!rec || !promptRefreshable(rec)) return;
+    if (!rec || !respawnDue(rec, this.deps.hooksBehind(rec))) return;
     // A send that came while the record was read (context-full recovery resends on this result).
     if ((this.sentAt.get(sessionId) ?? -Infinity) >= endedAt) return;
     const compactedAt = this.deps.live(sessionId).promptCache?.compactedAt;
@@ -248,7 +259,7 @@ export class PromptRefreshRespawn {
 
   private verdict(rec: SessionRecord, task: Task, folder: boolean, hooks: boolean): { pays: boolean; debtBytes: number; rewriteTokens?: number } {
     const facts = this.deps.live(rec.claudeSessionId).promptCache ?? rec.promptCache;
-    const debtBytes = this.deps.debtBytes(rec, task);
+    const debtBytes = promptRefreshable(rec) ? this.deps.debtBytes(rec, task) : 0;
     // The folder move takes the repository's instruction files off every later request: it pays.
     // So do hooks of an older build: a check that is not mounted holds nothing, whatever it costs.
     const pays = folder || hooks || restatementTooLarge(task, debtBytes) || refreshPays({
@@ -278,7 +289,9 @@ export class PromptRefreshRespawn {
     const task = rec.taskId ? await this.deps.getTask(rec.taskId) : null;
     if (!task || task.phase === 'COMPLETE') return 'task-complete';
     await this.deps.refreshInputs();
-    const folder = await this.deps.folderDue(rec, task);
+    // Only where the prompt is refreshed: a host's own service restarts a session for its hooks alone.
+    const prompts = promptRefreshable(rec);
+    const folder = prompts && await this.deps.folderDue(rec, task);
     const hooks = this.deps.hooksBehind(rec);
     const verdict = this.verdict(rec, task, folder, hooks);
     const base = { compactUuid: boundary, debtBytes: verdict.debtBytes, ...(verdict.rewriteTokens !== undefined ? { rewriteTokens: verdict.rewriteTokens } : {}) };
@@ -297,6 +310,7 @@ export class PromptRefreshRespawn {
       quietTurn: quietTurnRunning(sessionId), idleCompactionArmed: this.deps.idleCompactionArmed(sessionId),
       statusQuestion: this.deps.statusQuestion(sessionId),
       orgOff: await this.deps.orgOffFor(task),
+      hooks,
     });
     // The status question comes 5 s after the turn end and may still run: it ends with no turn
     // end of its own to arm this again, so wait for it here.
