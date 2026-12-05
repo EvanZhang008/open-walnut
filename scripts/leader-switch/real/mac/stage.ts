@@ -78,8 +78,13 @@ F1  only after S1 says go and the deploy freeze is live (the lead says so): hold
       "the deploy's build is ready; it waits for a freeze (leader-switch drill ${i.run}) to end at ..."   (a built deploy waits before it stops production)
     "the freeze ended: ..." (an earlier freeze's end: a deploy went on then) or any other line (a deploy under way): keep the freeze,
     read the line again each minute until it is one of the three, then start the freeze again (start overwrites it: 45 minutes from
-    then) and read S1 again (production's "before" may have changed); go on only if it says go. Wait 30 minutes at most: when the
-    line is still none of the three by then, run F2, do not run this time, and report to the lead (a new time is made with Evan).
+    then). Wait 30 minutes at most: when the line is still none of the three by then, run F2, do not run this time, and report to
+    the lead (a new time is made with Evan).
+    Then, with the freeze live and the runner's line one of the three, read S1 again (always: a deploy under way at the first S1 is a wait there,
+    and production's "before" may have changed since): run the gate again and save it over ${i.evidence}/preflight.txt (the "before" the run is
+    judged against). Go on only if it says go. A wait (a deploy of the Mac's production under way, a busy machine) is the same wait: keep the
+    freeze, read S1 again each minute, and the same 30 minutes from the first F1 start apply (not 30 more); when it is still not go by then,
+    or says refuse, run F2, do not run this time, and report to the lead.
     No line ("runner.log missing", or nothing printed: the file is empty): stop, run F2, report to the lead.
     Save the answer as ${i.evidence}/freeze-start.txt
 S2  make the root (inline; run/started is the start second the cleanup compares process starts with):

@@ -171,12 +171,25 @@ describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)'
     expect(r.stdout).not.toContain('git(41011)')
     expect(fs.readdirSync(dir).sort()).toEqual(['since', 'since.pids'])
   })
-  it('red: a short-lived child of the run that no pid list holds (a git, a sh, a bun) denied a production path, port or program is counted, with its line', () => {
+  it('a short-lived child of the run that no pid list holds (a git, a sh, a bun) denied a production path, port or program is counted apart and listed with its line (a note for a person, not a finding)', () => {
     const { r } = run((h) => [...SELF, L(4, 'git(5001)', `file-read-data ${h}/.ssh/id_ed25519`), L(5, 'sh(5002)', 'network-outbound 127.0.0.1:3456'), L(6, 'bun(5003)', `file-write-create ${h}/.cache/walnut-cloud/land/x`), L(7, 'sh(5004)', 'process-exec* /usr/bin/pmset')], '4101\n')
     expect(r.stdout).toMatch(/^run denials: 0$/m)
     expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(4)
     expect(r.stdout).toContain('git(5001) deny(1) file-read-data')
     expect(r.stdout).toContain('sh(5004) deny(1) process-exec* /usr/bin/pmset')
+  })
+  it('the over-broad names (daemon, cat, ls) are not run-shaped: their denials of production paths are not counted, the self test\'s ls still is', () => {
+    const { r } = run((h) => [...SELF, L(4, 'daemon(8001)', `file-read-data ${h}/.claude/x`), L(5, 'cat(8002)', `file-read-data ${h}/.ssh/id`), L(6, 'ls(8003)', `file-read-data ${h}/.open-walnut`)])
+    expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(0)
+    expect(count(r.stdout, /self test denials seen/)).toBe(3)
+    expect(count(r.stdout, /other sandboxed processes/)).toBe(3)
+  })
+  it('lists at most 50 unattributed lines, each cut at 300 letters, and counts them all', () => {
+    const { r } = run((h) => [...SELF, ...Array.from({ length: 60 }, (_, i) => L(10 + i, `git(${9000 + i})`, `file-read-data ${h}/.claude/${'z'.repeat(i === 0 ? 400 : 3)}${i}`))])
+    expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(60)
+    const part = r.stdout.split('--- unattributed run-shaped denials\n')[1]!.trim().split('\n')
+    expect(part).toHaveLength(50)
+    expect(part[0]!.length).toBe(300)
   })
   it('a process of another name (an app\'s own sandbox) on the same paths, and a run-shaped one on a path that is not the production\'s, are not counted', () => {
     const { r } = run((h) => [...SELF, L(4, 'Code Helper(6001)', `file-read-data ${h}/.ssh/config`), L(5, 'sh(6002)', 'file-read-data /private/tmp/elsewhere'), L(6, 'sh(6003)', `file-read-data ${h}/.sshx/a`), L(7, 'bun(6004)', 'network-outbound 127.0.0.1:34560')])

@@ -9,15 +9,19 @@
 #                                   denials of a process NOT in the list whose name is one the run runs (bun, node, claude, git, sh,
 #                                   ssh, perl ...) and whose target is one the profile denies as the production's (the folders and
 #                                   ports below; and any program run it denied, the profile denying no other: the programs are not
-#                                   named here, as host_exec refuses an inline text that names them): a short-lived child of the run (a git, a sh) that ended before C0 is
-#                                   in no pid list. Any U but 0 is a finding (it may be another sandboxed tool of the same name:
-#                                   the lines say which; nothing tells them apart but the run's own marker, which this does not use)
+#                                   named here, as host_exec refuses an inline text that names them). Not a finding: on a real Mac the
+#                                   person's own Claude Code sessions (bash, zsh, git, bun under their own Seatbelt sandbox) and other
+#                                   apps' sandbox-exec are denied ~/.claude, ~/.ssh and the like all day, and nothing tells them from a
+#                                   short-lived child of the run that ended before C0 but the run's own marker, which this does not use.
+#                                   So they are only listed, for a person to read (the judge prints a NOTE; judge-evidence.ts writes
+#                                   the lines to unattributed.txt). Only run denials are a finding.
 #       self test denials seen: <S> the denials of S5's decoys (the decoy folder and program under <root>/decoy, the decoy port) by a
 #                                   run-shaped name, whatever the pid: S5 made them on purpose, so S = 0 means this reading of the
 #                                   log sees nothing (a format or name it does not know) and the judge trusts no 0 above
 #       window: from <time>
 #       other sandboxed processes: <M> denial(s) of every other app's own sandbox in the window (not counted, not a finding)
-#       then up to 20 lines of each of the run's and the unattributed denials
+#       then up to 20 lines of the run's denials and up to 50 of the unattributed ones (each cut at 300 letters: a denial line holds an
+#       operation and a path or an address, never a file's content or a credential)
 #
 # The unified log's `Sandbox: <name>(<pid>) deny(<n>) <operation> <target>` lines. The first real run counted `--last 2h` of every
 # sandboxed app of the Mac (19085) and so could never be zero.
@@ -42,8 +46,12 @@ awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/dec
     nf = split(folders, F, " "); nq = split(ports, Q, " ")
     nr = nu = ns = no = 0
   }
-  # The process names the run starts (the sandbox log cuts a name at 16 letters).
-  function shaped(n) { return n ~ /^(bun|node|claude|git|git-[A-Za-z0-9-]+|sh|bash|zsh|dash|env|ssh|perl|ls|cat|cp|mv|rm|mkdir|tar|ps|lsof|sandbox-exec|daemon|walnut[A-Za-z0-9._-]*)$/ }
+  # The process names the run starts (the sandbox log cuts a name at 16 letters). Over-broad names (daemon, cat, ls) are not here: a
+  # plain name another app runs says nothing about the run.
+  function shaped(n) { return n ~ /^(bun|node|claude|git|git-[A-Za-z0-9-]+|sh|bash|zsh|dash|env|ssh|perl|cp|mv|rm|mkdir|tar|ps|lsof|sandbox-exec|walnut[A-Za-z0-9._-]*)$/ }
+  # The names of S5 (prepare.sh): ls reads the decoy folder, bun the decoy port, sandbox-exec the decoy program. Their decoy targets
+  # are the run'"'"'s own, so the name is not what makes a denial the self test'"'"'s.
+  function selfname(n) { return n ~ /^(ls|bun|sandbox-exec)$/ }
   function under(t, d) { return t == d || index(t, d "/") == 1 }
   function production(op, t,   i) {
     if (op ~ /^process-exec/) return 1
@@ -61,9 +69,9 @@ awk -v pids="$P" -v folders="$FOLDERS" -v ports="$PORTS" -v decoy="${ROOT%/}/dec
     rest = substr(s, j + 2); sub(/^deny\([0-9]+\) +/, "", rest)
     sp = index(rest, " "); op = sp ? substr(rest, 1, sp - 1) : rest; target = sp ? substr(rest, sp + 1) : ""
     sub(/ +$/, "", target)
-    if (shaped(name) && (index(target, decoy) == 1 || target ~ (":" dport "$"))) { ns++; next }
+    if (selfname(name) && (index(target, decoy) == 1 || target ~ (":" dport "$"))) { ns++; next }
     if (pid in run) { nr++; print $0 > (out ".run"); next }
-    if (shaped(name) && production(op, target)) { nu++; print $0 > (out ".loose"); next }
+    if (shaped(name) && production(op, target)) { nu++; if (nu <= 50) print substr($0, 1, 300) > (out ".loose"); next }
     no++
   }
   END { printf "%d %d %d %d\n", nr, nu, ns, no > (out ".n") }
@@ -76,6 +84,6 @@ echo "self test denials seen: $ns"
 echo "window: from $from"
 echo "other sandboxed processes: $no denial(s) (not counted)"
 [ -f "$P.run" ] && { echo "--- the run's denials"; head -20 "$P.run"; }
-[ -f "$P.loose" ] && { echo "--- unattributed run-shaped denials"; head -20 "$P.loose"; }
+[ -f "$P.loose" ] && { echo "--- unattributed run-shaped denials"; head -50 "$P.loose"; }
 rm -f "$P.all" "$P.run" "$P.loose" "$P.n"
 exit 0

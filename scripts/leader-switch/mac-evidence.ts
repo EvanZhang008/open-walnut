@@ -55,25 +55,35 @@ const SPOTLIGHT_WORKER = /^com\.apple\.mdworker\.shared\.[0-9A-F]{8}(?:-[0-9A-F]
 export const stableLaunchctl = (list: string): string => list.split('\n').filter((l) => !SPOTLIGHT_WORKER.test((l.split('\t').pop() ?? '').trim())).join('\n')
 
 /**
- * sandbox-denials.sh's counts (C2). Passes only when the run's own processes were denied nothing, no run-shaped process the pid list
- * missed (a short-lived child: sh, git, bun that ended before C0) was denied a production path or port, and the self test's own
- * denials of S5 were seen in the same log (else the log reading saw nothing the sandbox surely denied, and a 0 would mean nothing).
+ * sandbox-denials.sh's counts (C2). Passes only when the run's own processes (the pid list, and their followed children) were denied
+ * nothing, and the self test's own denials of S5 were seen in the same log (else the log reading saw nothing the sandbox surely
+ * denied, and a 0 would mean nothing). The denials of a run-shaped process the pid list does not hold, on the production's paths or
+ * ports, are not a finding: on a real Mac the person's own sandboxed sessions and other apps are denied those all day. They are
+ * counted in `unattributed` for a NOTE and listed (unattributedLines) for a person to read.
  */
-export function judgeSandboxDenials(t: string): { ok: boolean; detail: string } {
+export function judgeSandboxDenials(t: string): { ok: boolean; detail: string; unattributed: number } {
   const num = (re: RegExp) => { const m = re.exec(t); return m ? Number(m[1]) : null }
   const run = num(/^run denials:\s*(\d+)\s*$/m)
   const procs = num(/^run processes:\s*(\d+)\s*$/m)
   const loose = num(/^unattributed run-shaped denials of production paths or ports:\s*(\d+)\s*$/m)
   const self = num(/^self test denials seen:\s*(\d+)\s*$/m)
-  if (run === null) return { ok: false, detail: 'no "run denials:" in sandbox-denials.txt (an old count of every app\'s sandbox does not say what the run did)' }
-  if (!procs) return { ok: false, detail: 'the run\'s pid list was empty or missing: a count of 0 would mean nothing' }
-  if (loose === null || self === null) return { ok: false, detail: 'sandbox-denials.txt has no count of the unattributed run-shaped denials or of the self test\'s (an older sandbox-denials.sh)' }
-  if (self === 0) return { ok: false, detail: `the log shows none of the self test's own denials (S5's decoys): the denial count cannot be trusted, 0 or not (${run} run, ${loose} unattributed)` }
-  return { ok: run === 0 && loose === 0, detail: `${run} denial(s) of ${procs} run process(es); ${loose} unattributed run-shaped denial(s) of the production's paths or ports; ${self} self test denial(s) seen` }
+  const un = loose ?? 0
+  if (run === null) return { ok: false, unattributed: un, detail: 'no "run denials:" in sandbox-denials.txt (an old count of every app\'s sandbox does not say what the run did)' }
+  if (!procs) return { ok: false, unattributed: un, detail: 'the run\'s pid list was empty or missing: a count of 0 would mean nothing' }
+  if (loose === null || self === null) return { ok: false, unattributed: un, detail: 'sandbox-denials.txt has no count of the unattributed run-shaped denials or of the self test\'s (an older sandbox-denials.sh)' }
+  if (self === 0) return { ok: false, unattributed: un, detail: `the log shows none of the self test's own denials (S5's decoys): the denial count cannot be trusted, 0 or not (${run} run, ${loose} unattributed)` }
+  return { ok: run === 0, unattributed: loose, detail: `${run} denial(s) of ${procs} run process(es); ${self} self test denial(s) seen` }
+}
+
+/** The unattributed denials' raw lines of sandbox-denials.txt (what judge-evidence.ts writes to unattributed.txt), at most 50, each cut at 300 letters. */
+export function unattributedLines(t: string): string[] {
+  const m = /^--- unattributed run-shaped denials\n([\s\S]*?)(?=^--- |(?![\s\S]))/m.exec(t)
+  return m ? m[1]!.split('\n').filter((l) => l.trim() !== '').slice(0, 50).map((l) => l.slice(0, 300)) : []
 }
 
 export interface EvidenceFiles { [name: string]: string | undefined }
-export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean }
+/** `note`: a line for a person to read, never a pass or a fail (ok is true). */
+export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean; note?: boolean }
 
 /**
  * What the operator's saved files say after the run (preflight.txt is the gate before, post.txt the same gate script after the
@@ -132,7 +142,8 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   }
   if (f['sandbox-denials.txt'] !== undefined) {
     const d = judgeSandboxDenials(f['sandbox-denials.txt'])
-    add('mac: the sandbox denied nothing to the run\'s own processes (their pids from run-pids.sh, and any run-shaped process on the production\'s paths or ports; an attempt is a finding)', d.ok, d.detail)
+    add('mac: the sandbox denied nothing to the run\'s own processes (their pids from run-pids.sh; an attempt is a finding)', d.ok, d.detail)
+    if (d.unattributed > 0) out.push({ name: `mac: ${d.unattributed} sandbox denial(s) of processes outside the run's pid list on production paths (a person reads them: unattributed.txt)`, ok: true, detail: '', note: true })
   }
   if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
   const gate = judgeMacGate(before)

@@ -56,9 +56,14 @@ describe('the sheet', () => {
     expect(sheet).toContain('"deploys are frozen (leader-switch drill ab12cd): the deploy waits until ..."')
     expect(sheet).toContain('"the deploy\'s build is ready; it waits for a freeze (leader-switch drill ab12cd) to end at ..."')
     expect(sheet).toMatch(/"the freeze ended: \.\.\." \(an earlier freeze's end/)
-    expect(sheet).toMatch(/then read S1 again|and read S1 again/)
+    // S1 is read again after the freeze whatever the runner's line was (a short deploy seen at the first S1 may be over), and must say go;
+    // a wait there follows the same 30 minutes as the runner's line, then F2 and no run.
+    expect(sheet).toMatch(/with the freeze live and the runner's line one of the three, read S1 again \(always:/)
+    expect(sheet).toMatch(/save it over \S+\/preflight\.txt/)
+    expect(sheet).toMatch(/Go on only if it says go\. A wait \(a deploy of the Mac's production under way, a busy machine\) is the same wait/)
+    expect(sheet).toMatch(/the same 30 minutes from the first F1 start apply[^;]*; when it is still not go by then,\s+or says refuse, run F2, do not run this time, and report to\s+the lead/)
     // A deploy that never ends must not drag the run past Evan's window: the wait has a cap, then F2 and no run.
-    expect(sheet).toMatch(/Wait 30 minutes at most: when the\s+line is still none of the three by then, run F2, do not run this time, and report to the lead/)
+    expect(sheet).toMatch(/Wait 30 minutes at most: when the\s+line is still none of the three by then, run F2, do not run this time, and report to\s+the lead/)
     expect(sheet).toMatch(/No line \("runner.log missing", or nothing printed: the file is empty\): stop, run F2/)
     // The sheet's three lines are what scripts/lib/deploy-queue.sh writes: a reworded dq_log there fails here, not on the Mac.
     const dq = fs.readFileSync(path.join(import.meta.dirname, '../../scripts/lib/deploy-queue.sh'), 'utf8')

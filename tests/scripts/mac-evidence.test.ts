@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
-import { evidenceInRepo, judgeMacEvidence, trackedEvidenceProblems } from '../../scripts/leader-switch/mac-evidence.js'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { evidenceInRepo, judgeMacEvidence, judgeSandboxDenials, trackedEvidenceProblems, unattributedLines } from '../../scripts/leader-switch/mac-evidence.js'
 import { parseDeployShape } from '../../scripts/leader-switch/mac-judge.js'
 import { SELFTEST_CHECKS } from '../../scripts/leader-switch/mac-sandbox.js'
 import { gateText, PS_PROD } from '../helpers/mac-fixtures.js'
@@ -174,15 +174,51 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     })
   })
 
-  describe('the sandbox count is of the run\'s own processes, the run-shaped ones no pid list holds, and the self test\'s', () => {
+  describe('the sandbox verdict is of the run\'s own processes and the self test\'s; the unattributed denials are a note', () => {
     const sb = (text: string) => get(judgeMacEvidence(files({ 'sandbox-denials.txt': text })), /sandbox denied/)
     const text = (o: { run?: number; procs?: number; loose?: number; self?: number }) => [`run denials: ${o.run ?? 0}`, `run processes: ${o.procs ?? 9}`, `unattributed run-shaped denials of production paths or ports: ${o.loose ?? 0}`, `self test denials seen: ${o.self ?? 3}`, 'other sandboxed processes: 19085 denial(s) (not counted)'].join('\n')
-    it('passes with no denial of a listed process, none of a run-shaped one on the production, and the self test\'s seen, whatever the other apps\' sandboxes denied', () => { expect(sb(text({})).ok).toBe(true) })
+    it('passes with no denial of a listed process and the self test\'s seen, whatever the other apps\' sandboxes denied', () => { expect(sb(text({})).ok).toBe(true) })
     it('red: one denial of a process of the run, with its lines', () => { expect(sb(`${text({ run: 1 })}\nSandbox: bun(12) deny(1) file-read-data /Users/sam/.ssh/id\n`).ok).toBe(false) })
-    it('red: a run-shaped process no pid list holds (a short-lived child) denied a production path or port', () => {
-      const c = sb(text({ loose: 1 }))
+    it('a run-shaped process no pid list holds (the person\'s own sandboxed session, another app\'s sandbox-exec) denied a production path is a NOTE, never a failure', () => {
+      const checks = judgeMacEvidence(files({ 'sandbox-denials.txt': text({ loose: 3 }) }))
+      expect(get(checks, /sandbox denied/)).toMatchObject({ ok: true })
+      expect(checks.filter((c) => !c.ok)).toEqual([])
+      const note = checks.find((c) => c.note)!
+      expect(note).toMatchObject({ ok: true, name: 'mac: 3 sandbox denial(s) of processes outside the run\'s pid list on production paths (a person reads them: unattributed.txt)' })
+      expect(judgeSandboxDenials(text({ loose: 3 }))).toMatchObject({ ok: true, unattributed: 3 })
+      // No unattributed denial, no note.
+      expect(judgeMacEvidence(files({ 'sandbox-denials.txt': text({}) })).some((c) => c.note)).toBe(false)
+    })
+    it('red: a denial of the run\'s own pid stays a failure, with or without unattributed ones beside it', () => {
+      expect(sb(text({ run: 1 })).ok).toBe(false)
+      const c = get(judgeMacEvidence(files({ 'sandbox-denials.txt': text({ run: 2, loose: 5 }) })), /sandbox denied/)
       expect(c.ok).toBe(false)
-      expect(c.detail).toMatch(/1 unattributed run-shaped denial/)
+      expect(c.detail).toMatch(/2 denial\(s\) of 9 run process/)
+    })
+    it('lists the unattributed lines (raw, at most 50, each cut at 300 letters) for unattributed.txt, and none when there are none', () => {
+      const lines = Array.from({ length: 60 }, (_, i) => `Sandbox: sh(${i}) deny(1) file-read-data /Users/sam/.claude/x${i}${'y'.repeat(i === 0 ? 400 : 0)}`)
+      const t = `${text({ loose: 60 })}\n--- the run's denials\nSandbox: bun(4101) deny(1) file-read-data /x\n--- unattributed run-shaped denials\n${lines.join('\n')}\n`
+      const out = unattributedLines(t)
+      expect(out).toHaveLength(50)
+      expect(out[0]).toHaveLength(300)
+      expect(out[1]).toBe('Sandbox: sh(1) deny(1) file-read-data /Users/sam/.claude/x1')
+      expect(out.join('\n')).not.toContain('bun(4101)')
+      expect(unattributedLines(text({}))).toEqual([])
+      expect(unattributedLines(`${text({})}\n--- the run's denials\nSandbox: bun(1) deny(1) x\n`)).toEqual([])
+    })
+    it('judge-evidence.ts prints the NOTE (exit 0) and writes unattributed.txt (mode 600) with the lines; none written when there are none', () => {
+      const dir = tmp()
+      const t = `${text({ loose: 2 })}\n--- unattributed run-shaped denials\nSandbox: sh(1) deny(1) file-read-data /Users/sam/.claude/a\nSandbox: git(2) deny(1) file-read-data /Users/sam/.ssh/b\n`
+      for (const [n, v] of Object.entries(files({ 'sandbox-denials.txt': t }))) if (v !== undefined) fs.writeFileSync(path.join(dir, n), v)
+      const r = spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), dir], { encoding: 'utf8' })
+      expect(r.stdout).toContain('NOTE  mac: 2 sandbox denial(s) of processes outside the run\'s pid list on production paths (a person reads them: unattributed.txt)\n')
+      expect(r.stdout).not.toMatch(/^FAIL/m)
+      expect(fs.readFileSync(path.join(dir, 'unattributed.txt'), 'utf8')).toBe('Sandbox: sh(1) deny(1) file-read-data /Users/sam/.claude/a\nSandbox: git(2) deny(1) file-read-data /Users/sam/.ssh/b\n')
+      expect(fs.statSync(path.join(dir, 'unattributed.txt')).mode & 0o777).toBe(0o600)
+      const dir2 = tmp()
+      for (const [n, v] of Object.entries(files({ 'sandbox-denials.txt': text({}) }))) if (v !== undefined) fs.writeFileSync(path.join(dir2, n), v)
+      spawnSync(process.execPath, [path.join(REPO, 'scripts/leader-switch/real/mac/judge-evidence.ts'), dir2], { encoding: 'utf8' })
+      expect(fs.existsSync(path.join(dir2, 'unattributed.txt'))).toBe(false)
     })
     it('red: none of the self test\'s own denials seen: the log reading is blind, so a 0 means nothing', () => {
       const c = sb(text({ self: 0 }))

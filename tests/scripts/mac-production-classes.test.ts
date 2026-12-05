@@ -7,7 +7,7 @@
  * also when a deploy's pipeline started them.
  */
 import { describe, expect, it } from 'vitest'
-import { gateJobPids, parseDeployShape, parseGate, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
+import { gateJobPids, judgeMacGate, parseDeployShape, parseGate, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { classifyProcs, compareSnapshots, parseSnapshot } from '../../scripts/leader-switch/production-watch.js'
 import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
@@ -159,6 +159,40 @@ describe('a deploy of the Mac\'s production seen during the run is never logged 
   it('a deploy that replaced the daemon and the server is still a VOID (its shape), with its tool\'s processes part of it', () => {
     const replaced = PROD.replace(row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'), row(95, 1, '/var/folders/xx/T/stage2/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  5 21:01:00 2026'))
     expect(productionVerdict(snap(PROD), [snap(`${replaced}\n${DEPLOY}`), snap(replaced)], shape, ctx, true).kind).toBe('void')
+  })
+})
+
+describe('the gate waits while a deploy of the Mac\'s production is under way (review r2 finding 2)', () => {
+  const DEPLOY_ROWS = [
+    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 916452676a', 'Thu Dec  5 21:00:00 2026'),
+    row(781, 780, 'bun /Users/sam/.cache/walnut-cloud/deploy/x/scripts/build-binary.ts --target darwin-arm64', 'Thu Dec  5 21:00:01 2026'),
+  ].join('\n')
+  const LAND_ROWS = [
+    row(770, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud land abc123', 'Thu Dec  5 21:00:00 2026'),
+    row(771, 770, 'git -C /Users/sam/.cache/walnut-cloud/land/x fetch', 'Thu Dec  5 21:00:01 2026'),
+    row(772, 1, 'bash /Users/sam/.local/bin/walnut-cloud push-landed abc trunk', 'Thu Dec  5 21:00:02 2026'),
+  ].join('\n')
+  const gate = (ps: string) => judgeMacGate(parseGate(gateOf(`${PROD}\n${ps}\n${GATE_JOB(800)}`, 801)))
+  it('red: a walnut-cloud deploy-landed row at the gate is a wait that names the deploy and says to read S1 again', () => {
+    const v = gate(DEPLOY_ROWS)
+    expect(v.verdict).toBe('wait')
+    expect(v.wait).toHaveLength(2)
+    expect(v.wait[0]).toMatch(/^a deploy of the Mac's production is under way: pid 780 bash \/Users\/sam\/\.local\/share\/walnut-clouddev\/walnut-cloud deploy-landed 916452676a; read S1 again when it ends$/)
+    expect(v.wait[1]).toMatch(/pid 781 bun .*build-binary\.ts.*read S1 again/)
+  })
+  it('a land and a push-landed row only (the pipeline, never the production) is go', () => {
+    expect(gate(LAND_ROWS)).toMatchObject({ verdict: 'go', wait: [] })
+  })
+  it('a quiet Mac is go; the gate\'s own job is never the deploy', () => { expect(gate('')).toMatchObject({ verdict: 'go', wait: [] }) })
+  it('the evidence of a run whose gate saw a deploy that ended is not a VOID by itself once S1 is read again: the second gate is go and the production the same', () => {
+    const quiet = gateOf(`${PROD}\n${GATE_JOB(800)}`, 801)
+    const after = gateOf(`${PROD}\n${GATE_JOB(900)}`, 901)
+    const c = judgeMacEvidence(files(quiet, after))
+    expect(c.find((x) => /production processes are the same/.test(x.name))).toMatchObject({ ok: true })
+    expect(c.find((x) => /gate of this run said go/.test(x.name))).toMatchObject({ ok: true })
+    // The control: the first (deploy) gate used as the "before" is a wait.
+    const first = gateOf(`${PROD}\n${DEPLOY_ROWS}\n${GATE_JOB(800)}`, 801)
+    expect(judgeMacEvidence(files(first, after)).find((x) => /gate of this run said go/.test(x.name))).toMatchObject({ ok: false })
   })
 })
 

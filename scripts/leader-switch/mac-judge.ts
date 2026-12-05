@@ -119,8 +119,17 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[] } = {}): Gate
   const own = new Set([...(o.ownPids ?? []), ...gateOwnPids(f)])
   const busy = f.rows.filter((r) => !own.has(r.pid) && BUSY_RE.test(r.cmd)).slice(0, 4)
   for (const r of busy) wait.push(`another run is going: pid ${r.pid} ${r.cmd.slice(0, 80)}`)
+  // A deploy of the Mac's production under way at the gate (the deploy tool's own processes, the same classifier the production verdict uses) is
+  // not a state to start from: the production verdict would see it as a deploy during the run. The operator reads S1 again when it ends.
+  for (const d of deployUnderWay(f)) wait.push(`a deploy of the Mac's production is under way: pid ${d.pid} ${d.cmd.slice(0, 100)}; read S1 again when it ends`)
   if (f.sshAgentKeys === 0) notes.push('no key in the ssh agent: the master relies on the config\'s own identity or a sign-in certificate of its own; BatchMode fails if neither works')
   return { verdict: refuse.length ? 'refuse' : wait.length ? 'wait' : 'go', refuse, wait, notes }
+}
+
+/** The deploy-class processes (classifyProcs `deploy`, the Mac's classes) in the gate's process list, less the gate's own job. */
+export function deployUnderWay(f: GateFacts): Array<{ pid: number; cmd: string }> {
+  const snap = snapshotFromRows(f.rows, { uid: f.uid, selfPid: -1, paths: f.paths, ownPids: gateJobPids(f) })
+  return deployLines(snap).map((l) => { const [pid, , ...cmd] = l.split(' '); return { pid: Number(pid), cmd: cmd.join(' ') } })
 }
 
 /**
