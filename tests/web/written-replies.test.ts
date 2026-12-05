@@ -54,6 +54,35 @@ describe('rowsToRead', () => {
     expect(rowsToRead(grown, read)!.tail).toBe(1 + WRITTEN_OVERLAP)
   })
 
+  it('a person\'s message with an id is a row to read too: the lines no chat draws stand beside it', () => {
+    const rows = chat(0, 30)
+    const read = readAll(rows)
+    expect(rowsToRead([...rows, { role: 'user', msgId: 'u_30', text: 'ask 30' }], read)!.tail).toBe(1 + WRITTEN_OVERLAP)
+  })
+
+  it('two rows that share an id (one message at the seam of an older page) settle as one: no read for ever', () => {
+    const rows: WrittenRow[] = [{ role: 'assistant', msgId: 'msg_s', text: 'first half' }, { role: 'assistant', msgId: 'msg_s', text: 'the second half of it' }, ...chat(0, 3)]
+    const first = rowsToRead(rows, new Map())!
+    expect(first.tail).toBe(rows.length)
+    expect(rowsToRead(rows, first.marks)).toBeNull()
+    // Either of the two changing is a reason to read, from the first of them.
+    const grown = rows.map((m, i) => (i === 1 ? { ...m, text: `${m.text} and more` } : m))
+    expect(rowsToRead(grown, first.marks)!.tail).toBe(rows.length)
+  })
+
+  it('a turn that ends reads the last rows again: the lines after them were written with no row changing', () => {
+    const rows = chat(0, 30)
+    const read = readAll(rows)
+    expect(rowsToRead(rows, read)).toBeNull()
+    const ended = rowsToRead(rows, read, '1')!
+    expect(ended.tail).toBe(1 + WRITTEN_OVERLAP)
+    // Settled, the same stamp asks nothing; the next one (a line written late) asks again.
+    expect(rowsToRead(rows, ended.marks, '1')).toBeNull()
+    expect(rowsToRead(rows, ended.marks, '2')!.tail).toBe(1 + WRITTEN_OVERLAP)
+    // A new row takes the stamp with it: the old last row is read again without it, within the same tail.
+    expect(rowsToRead([...rows, ...chat(30, 31)], ended.marks, '2')!.tail).toBe(3 + WRITTEN_OVERLAP)
+  })
+
   it('the same rows in a new array ask the same read; a changed row asks another', () => {
     const rows = chat(0, 6)
     expect(rowsToRead([...rows], new Map())!.key).toBe(rowsToRead(rows, new Map())!.key)

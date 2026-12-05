@@ -5,12 +5,14 @@
  *
  * On: the lines Walnut hides from a reply stand where the session wrote them, in the hidden-mark
  * colour, in a saved reply and in one still being written; the reply's words and what a copy takes
- * are unchanged, and the "Hidden by Walnut" fold is not drawn. Off: the chat is as before and no
+ * are unchanged, and the "Hidden by Walnut" fold is not drawn. The transcript's lines no chat
+ * draws (a note for the model alone, the engine's bookkeeping) stand beside the row they were
+ * written by, the engine's only while its setting keeps them. Off: the chat is as before and no
  * raw read is made.
  *
  * History and the WS are mocked (mock-session-harness.ts). The chat's own read gets rows as the
  * server's parse gives them (words in `text`, the lines taken out in `hidden`); the raw read
- * (`raw=1`) gets each reply whole in `rawText`, as src/web/routes/raw-text-json.ts serves it.
+ * (`raw=1`) gets each reply whole in `rawText` and a row's `asides`, as src/web/routes/raw-text-json.ts serves them.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness';
@@ -52,20 +54,23 @@ const WRITTEN: Record<string, string> = {
   'hp-2': [OPEN_A, WORDS_2A, END_A, '', OPEN_B, WORDS_2B, END_B].join('\n'),
 };
 
-/** The experiment's switch as this page reads it; its config writes go nowhere. */
-async function pinExperiment(page: Page, on: boolean, showHiddenLines = true) {
+/** The experiment's switch as this page reads it (`engine`: its "engine's own lines too" setting; unset as shipped); its config writes go nowhere. */
+async function pinExperiment(page: Page, on: boolean, showHiddenLines = true, engine?: boolean) {
   await pinHiddenLines(page, showHiddenLines);
   await page.route('**/api/config', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const res = await route.fetch();
-    const body = await res.json() as { config: { experimental?: Record<string, boolean> } };
+    const body = await res.json() as { config: { experimental?: Record<string, boolean>; ui?: Record<string, unknown> } };
     body.config.experimental = { ...(body.config.experimental ?? {}), chat_hidden_parts: on };
+    const ui = { ...(body.config.ui ?? {}) };
+    if (engine === undefined) delete ui.hidden_parts_engine; else ui.hidden_parts_engine = engine;
+    body.config.ui = ui;
     await route.fulfill({ response: res, json: body });
   });
 }
 
-/** `written`: each reply as the raw read gives it, this test's own copy; `hold`: a raw read waits for it. */
-async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<string, string> = { ...WRITTEN }, hold: { wait?: Promise<void> } = {}) {
+/** `written`: each reply as the raw read gives it, this test's own copy; `hold`: a raw read waits for it; `asides`: the lines no chat draws, by the row they stand beside. */
+async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<string, string> = { ...WRITTEN }, hold: { wait?: Promise<void> } = {}, asides: Record<string, unknown[]> = {}) {
   const errors: string[] = [];
   const rawReads: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -77,7 +82,11 @@ async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<stri
     rawReads.push(url.search);
     await hold.wait;
     const tail = Number(url.searchParams.get('tail') ?? rows.length);
-    const messages = (rows as { msgId?: string }[]).slice(-tail).map((r) => (r.msgId && written[r.msgId] ? { ...r, rawText: written[r.msgId] } : r));
+    const messages = (rows as { msgId?: string }[]).slice(-tail).map((r) => ({
+      ...r,
+      ...(r.msgId && written[r.msgId] ? { rawText: written[r.msgId] } : {}),
+      ...(r.msgId && asides[r.msgId] ? { asides: asides[r.msgId] } : {}),
+    }));
     await route.fulfill({ json: { messages, cursor: rows.length, delta: false } });
   });
   const hist = await open(page);
@@ -307,18 +316,22 @@ test('on: a line the server rewrote (a picture path on a remote host) is never d
   expect(errors).toEqual([]);
 });
 
-test('on: a reply sent back for its language is one line above its rewrite that opens to it', async ({ page }) => {
+test('on: a reply sent back for its language is one line above its rewrite that opens to it, then the note that sent it back', async ({ page }) => {
   await pinExperiment(page, true);
   const held = 'HP_HELD the deploy went out at ten.\nThe check passed.';
+  const note = '[Walnut note for you only: the user never sees it] HP_NOTE_ONLY your reply is not in the user\'s language. Write it again.';
   const rows = [
     ...ROWS.slice(0, 2),
     { role: 'user', text: 'HP_ASK6 and the deploy?', timestamp: at(2) },
     // As the server's parse gives the rewrite: the reply sent back in `sentBack`, and first in `hidden`.
     { role: 'assistant', timestamp: at(3), msgId: 'hp-rw', text: 'HP_REWRITE the rewritten answer.', sentBack: held, hidden: `${held}\n${END_B}` },
   ];
-  const { hist, errors } = await openChat(page, rows, { ...WRITTEN, 'hp-rw': ['HP_REWRITE the rewritten answer.', END_B].join('\n') });
-  const reply = hist.locator('.session-msg', { hasText: 'HP_REWRITE' });
-  const fold = reply.getByTestId('hidden-sent-back-fold');
+  const { hist, errors } = await openChat(page, rows, { ...WRITTEN, 'hp-rw': ['HP_REWRITE the rewritten answer.', END_B].join('\n') }, {},
+    // As the parse gives them: what the engine wrote before the reply that was sent back, then the note.
+    { 'hp-rw': [{ who: 'engine', kind: 'lines', text: 'last-prompt, api-request-blob', count: 2 }, { who: 'walnut', kind: 'note', text: note }] });
+  const row = hist.locator('[data-message-id="hp-rw"]');
+  const reply = row.locator('.session-msg');
+  const fold = row.getByTestId('hidden-sent-back-fold');
   await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
   await expect(fold.locator('.tool-run-label')).toHaveText('Reply sent back');
   await expect(fold.locator('.process-fold-after')).toHaveText('\u00b7 not in your language');
@@ -326,12 +339,19 @@ test('on: a reply sent back for its language is one line above its rewrite that 
   // Closed, none of its words show; the reply's own hidden line stands after its words, once.
   await expect(hist).not.toContainText('HP_HELD');
   await expect(reply.getByTestId('hidden-mark')).toHaveText([END_B]);
-  // The line stands above the rewrite's words.
-  const order = await reply.locator('.session-msg-content').evaluate((el) => [...el.children].map((c) => (c.matches('[data-testid="hidden-sent-back-fold"]') ? 'fold' : c.matches('.markdown-body') ? 'words' : c.matches('[data-testid="hidden-marks"]') ? 'marks' : '')).filter(Boolean));
-  expect(order).toEqual(['fold', 'words', 'marks']);
+  // In the order written: the engine's lines before the reply sent back, that reply, the note that sent it back, then the rewrite (its words, its own hidden line).
+  const noteFold = row.getByTestId('hidden-aside-fold');
+  await expect(noteFold.locator('.tool-run-label')).toHaveText('Walnut: note for the agent only');
+  await expect(noteFold).toHaveAttribute('data-open', 'false');
+  await expect(hist).not.toContainText('HP_NOTE_ONLY');
+  const order = await row.evaluate((el) => [...el.querySelectorAll('[data-testid="hidden-sent-back-fold"], [data-testid="hidden-aside"], .markdown-body, .session-msg-content > [data-testid="hidden-marks"]')]
+    .map((c) => (c.matches('[data-testid="hidden-sent-back-fold"]') ? 'sent-back' : c.matches('[data-testid="hidden-aside"]') ? c.getAttribute('data-kind') : c.matches('.markdown-body') ? 'words' : 'marks')));
+  expect(order).toEqual(['lines', 'sent-back', 'note', 'words', 'marks']);
   await fold.getByRole('button', { name: /Reply sent back/ }).click();
   // Opened: the reply whole, one item, its line break kept.
   await expect(fold.getByTestId('hidden-mark')).toHaveText([held]);
+  await noteFold.getByRole('button', { name: /note for the agent only/ }).click();
+  await expect(noteFold.getByTestId('hidden-mark')).toHaveText([note]);
   await reply.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/hidden-sent-back-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   expect(errors).toEqual([]);
@@ -376,6 +396,155 @@ test('on: a turn that only acknowledged a note stays its one line, and opened it
   expect(errors).toEqual([]);
 });
 
+/** The lines no chat draws, as the raw read gives them: before the first reply, before the next message, after the last row. */
+const ASIDE_ROWS = [
+  { role: 'user', text: 'HP_ASK where is the line?', timestamp: at(0), msgId: 'hp-u1' },
+  { role: 'assistant', timestamp: at(1), msgId: 'hp-1', text: 'HP_A_ONE the first answer.' },
+  { role: 'user', text: 'HP_A_ASK2 and then?', timestamp: at(2), msgId: 'hp-u2' },
+  { role: 'assistant', timestamp: at(3), msgId: 'hp-2', text: 'HP_A_TWO the last answer.' },
+];
+const HOOKS = '{"subtype":"stop_hook_summary","hookCount":2,"hookInfos":[{"command":"HP_HOOK check-reply"}],"preventedContinuation":false}';
+const ASIDES: Record<string, unknown[]> = {
+  'hp-1': [{ who: 'engine', kind: 'lines', text: 'attachment:output_style \u00d72, last-prompt, api-request-blob', count: 4 }],
+  'hp-u2': [
+    { who: 'engine', kind: 'system:stop_hook_summary', text: HOOKS },
+    { who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":136000}' },
+    { who: 'walnut', kind: 'note', text: '[Walnut note for you only: the user never sees it] HP_NOTE_ONLY check the open items.' },
+    { who: 'engine', kind: 'cli-line', text: '<task-notification>\n<task-id>HP_TASK_b1</task-id>\n</task-notification>' },
+  ],
+  'hp-2': [{ who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":2000}', after: true }],
+};
+/** What stands beside a row, in order: each line's who, name and words after it. */
+const asideWords = (asides: ReturnType<Page['locator']>) => asides.getByTestId('hidden-aside').evaluateAll((els) => els.map((el) => {
+  const fold = el.querySelector('[data-testid="hidden-aside-fold"]');
+  const words = fold ? `${fold.querySelector('.tool-run-label')?.textContent} | ${fold.querySelector('.process-fold-after')?.textContent ?? ''}` : el.textContent;
+  return `${el.getAttribute('data-who')} | ${words}`;
+}));
+
+test('on: the lines no chat draws stand beside the row they were written by, the engine\'s and Walnut\'s', async ({ page }) => {
+  await pinExperiment(page, true);
+  const { hist, errors } = await openChat(page, ASIDE_ROWS, {}, {}, ASIDES);
+  await expect(hist).toContainText('HP_A_TWO', { timeout: 30_000 });
+  // Before the first reply: the engine's state lines, one plain line that counts and names them.
+  const first = hist.locator('[data-message-id="hp-1"]').getByTestId('hidden-asides');
+  await expect(first).toHaveCount(1, { timeout: 30_000 });
+  expect(await asideWords(first)).toEqual(['engine | Engine: 4 state lines \u00b7 attachment:output_style \u00d72, last-prompt, api-request-blob']);
+  expect(await first.getByTestId('hidden-mark').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
+  // Before his next message: how the turn before it ended, a note for the agent alone, a background task notice.
+  const next = hist.locator('[data-message-id="hp-u2"]').getByTestId('hidden-asides');
+  expect(await asideWords(next)).toEqual([
+    'engine | Engine: stop hook summary | \u00b7 2 hooks',
+    'engine | Engine: turn duration | \u00b7 2m 16s',
+    'walnut | Walnut: note for the agent only | ',
+    'engine | Engine: background task notice | ',
+  ]);
+  // Closed, no text of theirs is on screen; each opens in place to its own.
+  for (const hidden of ['HP_HOOK', 'HP_NOTE_ONLY', 'HP_TASK_b1']) await expect(hist).not.toContainText(hidden);
+  const hooks = next.getByTestId('hidden-aside-fold').first();
+  await hooks.getByRole('button').click();
+  await expect(hooks.getByTestId('hidden-mark')).toHaveText([HOOKS]);
+  // The asides stand above the message they were written before, inside its row.
+  const [asidesBox, bubbleBox] = await hist.locator('[data-message-id="hp-u2"]').evaluate((row) => {
+    const box = (el: Element | null) => { const r = el!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+    return [box(row.querySelector('[data-testid="hidden-asides"]')), box(row.querySelector('.session-msg'))];
+  });
+  expect(asidesBox.bottom).toBeLessThanOrEqual(bubbleBox.top);
+  // After the chat's last row: what the engine wrote when the turn ended.
+  const last = hist.locator('[data-message-id="hp-2"]').locator('[data-testid="hidden-asides"][data-after]');
+  expect(await asideWords(last)).toEqual(['engine | Engine: turn duration | \u00b7 2s']);
+  const [replyBox, afterBox] = await hist.locator('[data-message-id="hp-2"]').evaluate((row) => {
+    const box = (el: Element | null) => { const r = el!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+    return [box(row.querySelector('.session-msg')), box(row.querySelector('[data-testid="hidden-asides"][data-after]'))];
+  });
+  expect(afterBox.top).toBeGreaterThanOrEqual(replyBox.bottom);
+  await page.screenshot({ path: `${SHOTS}/hidden-asides.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  // Nothing of them is copied with a reply, and nothing breaks.
+  expect(errors).toEqual([]);
+});
+
+test('on: a reply drawn in two pieces (its words, then its calls in a run) shows its lines once, above its words', async ({ page }) => {
+  // Review 2026-12-05: the words and the run of calls both asked for the row's lines, by the id they share.
+  await pinExperiment(page, true);
+  const rows = [
+    { role: 'user', text: 'HP_ASK where is the line?', timestamp: at(0), msgId: 'hp-u1' },
+    { role: 'assistant', timestamp: at(1), msgId: 'hp-t1', text: 'HP_T_WORDS let me look.', tools: [{ name: 'Bash', toolUseId: 'tu-hp-1', input: { command: 'ls' }, result: 'a.txt' }] },
+    { role: 'assistant', timestamp: at(2), msgId: 'hp-t2', text: '', tools: [{ name: 'Bash', toolUseId: 'tu-hp-2', input: { command: 'cat a.txt' }, result: 'hello' }] },
+    { role: 'assistant', timestamp: at(3), msgId: 'hp-t3', text: 'HP_T_DONE it holds one line.' },
+  ];
+  const asides = {
+    'hp-t1': [{ who: 'engine', kind: 'lines', text: 'HP_FIRST_ROW last-prompt', count: 1 }],
+    'hp-t2': [{ who: 'engine', kind: 'lines', text: 'HP_SECOND_ROW api-request-blob', count: 1 }],
+    'hp-t3': [{ who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":9000}', after: true }],
+  };
+  const { hist, errors } = await openChat(page, rows, {}, {}, asides);
+  await expect(hist).toContainText('HP_T_DONE', { timeout: 30_000 });
+  await expect(hist.locator('[data-testid="hidden-asides"][data-after]')).toHaveCount(1, { timeout: 30_000 });
+  // Open every fold of the chat's own (a turn's steps, the words on the way), so each row is on screen.
+  for (let n = 0; n < 8; n++) {
+    const closed = hist.locator('.tool-run-toggle[aria-expanded="false"]:not(.process-fold--hidden *)').first();
+    if (await closed.count() === 0) break;
+    await closed.click();
+  }
+  await expect(hist).toContainText('HP_T_WORDS');
+  // Each row's lines stand once, whatever pieces the row was drawn in; the lines after the last row once.
+  await expect(hist.locator('[data-testid="hidden-aside"]', { hasText: 'HP_FIRST_ROW' })).toHaveCount(1);
+  await expect(hist.locator('[data-testid="hidden-aside"]', { hasText: 'HP_SECOND_ROW' })).toHaveCount(1);
+  await expect(hist.locator('[data-testid="hidden-asides"][data-after]')).toHaveCount(1);
+  // The first row's lines stand above its words, never above the run its calls went to.
+  const above = await hist.locator('[data-testid="hidden-aside"]', { hasText: 'HP_FIRST_ROW' }).evaluate((el) => {
+    const words = [...document.querySelectorAll('.markdown-body')].find((w) => w.textContent?.includes('HP_T_WORDS'));
+    return !!words && (el.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  });
+  expect(above).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('on: when a turn ends, the lines the engine wrote after its last row show under it without a reload', async ({ page }) => {
+  await pinExperiment(page, true);
+  const rows = [...ASIDE_ROWS];
+  const asides: Record<string, unknown[]> = { 'hp-1': ASIDES['hp-1']! };
+  const { hist, errors, rawReads } = await openChat(page, rows, {}, {}, asides);
+  await expect(hist.locator('[data-message-id="hp-1"]').getByTestId('hidden-asides')).toHaveCount(1, { timeout: 30_000 });
+  await waitForStream(page);
+  // A turn runs: its reply streams, then is saved. The engine writes how long it took after the
+  // reply, with no row changing; the next raw read carries it on the new last row.
+  await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: 'HP_A_LIVE the turn\'s answer.\n', msgId: 'hp-live' });
+  await expect(hist).toContainText('HP_A_LIVE', { timeout: 30_000 });
+  rows.push({ role: 'assistant', timestamp: at(9), msgId: 'hp-live', text: 'HP_A_LIVE the turn\'s answer.' });
+  const before = rawReads.length;
+  await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: 'done', isError: false });
+  await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1 });
+  // The saved row is read first, and that read holds nothing after it: the engine has not written yet.
+  await expect(hist.locator('[data-msg-index] .session-msg', { hasText: 'HP_A_LIVE' })).toHaveCount(1, { timeout: 30_000 });
+  await expect.poll(() => rawReads.length, { timeout: 30_000 }).toBeGreaterThan(before);
+  const after = hist.locator('[data-testid="hidden-asides"][data-after]');
+  await expect(after).toHaveCount(0);
+  // Now the engine writes how long the turn took. No row changes: only the read made again after
+  // a turn's end can bring it.
+  const readsThen = rawReads.length;
+  asides['hp-live'] = [{ who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":61000}', after: true }];
+  await expect(after).toHaveCount(1, { timeout: 30_000 });
+  expect(await asideWords(after)).toEqual(['engine | Engine: turn duration | \u00b7 1m 1s']);
+  expect(rawReads.length).toBeGreaterThan(readsThen);
+  expect(errors).toEqual([]);
+});
+
+test('on, only Walnut\'s: the engine\'s lines are not drawn, Walnut\'s note stays where it stands', async ({ page }) => {
+  await pinExperiment(page, true, true, false);
+  const { hist, errors } = await openChat(page, ASIDE_ROWS, {}, {}, ASIDES);
+  await expect(hist).toContainText('HP_A_TWO', { timeout: 30_000 });
+  const next = hist.locator('[data-message-id="hp-u2"]').getByTestId('hidden-asides');
+  await expect(next).toHaveCount(1, { timeout: 30_000 });
+  // The setting is read with the config: until then the engine's lines may be on screen.
+  await expect(hist.locator('[data-testid="hidden-aside"][data-who="engine"]')).toHaveCount(0, { timeout: 30_000 });
+  expect(await asideWords(next)).toEqual(['walnut | Walnut: note for the agent only | ']);
+  // A place that held only the engine's lines draws nothing at all.
+  await expect(hist.locator('[data-message-id="hp-1"]').getByTestId('hidden-asides')).toHaveCount(0);
+  await expect(hist.locator('[data-message-id="hp-2"]').getByTestId('hidden-asides')).toHaveCount(0);
+  await page.screenshot({ path: `${SHOTS}/hidden-asides-walnut-only.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  expect(errors).toEqual([]);
+});
+
 test('off: a turn that only acknowledged a note opens to "Acknowledged", never the marker', async ({ page }) => {
   await pinExperiment(page, false);
   const { hist } = await openChat(page, QUIET_ROWS);
@@ -395,6 +564,7 @@ test('off: the chat reads as before, the fold is the developer switch\'s own, an
   await expect(one.getByTestId('hidden-lines-fold')).toHaveCount(1);
   await expect(hist.getByTestId('hidden-mark')).toHaveCount(0);
   await expect(hist.getByTestId('hidden-hints')).toHaveCount(0);
+  await expect(hist.getByTestId('hidden-asides')).toHaveCount(0);
   await expect(one).not.toContainText('walnut-card');
   expect(rawReads).toEqual([]);
   expect(errors).toEqual([]);

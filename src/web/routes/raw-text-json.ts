@@ -11,9 +11,16 @@
  * (both history reads, both subagent reads, the v1 history, a replica's stream-file answers) can
  * serve the field by omission, and a new route needs nothing. Only the one raw read passes it.
  * tests/web/raw-text-filter-guard.test.ts enumerates the routes that return rows.
+ *
+ * A row's `asides` (the transcript's lines no chat draws: a note for the model alone, the engine's
+ * bookkeeping) go the same way, and one step further: the raw read serves them only while the
+ * experiment chat_hidden_parts is on, so with it off no read at all holds a note written for the
+ * model alone (tests/web/routes/history-asides-raw-only.test.ts).
  */
 import type { NextFunction, Request, Response } from 'express';
 import { assertNoRawFieldLeak, withoutAssistantRawText, withWholeAssistantRawText } from '../../lib/raw-reply.js';
+import { getConfig } from '../../core/config-manager.js';
+import { experimentalEnabled } from '../../core/experimental.js';
 
 export { withoutAssistantRawText, withWholeAssistantRawText };
 
@@ -24,21 +31,42 @@ export const isRawHistoryRead = (req: Pick<Request, 'method' | 'path' | 'query'>
 
 /** Express middleware (mounted on `/api`): every answer's rows lose an assistant `rawText`, but the raw read's. */
 export function assistantRawTextFilter(req: Request, res: Response, next: NextFunction): void {
-  assistantRawTextOnJson(res, isRawHistoryRead(req));
-  next();
+  if (!isRawHistoryRead(req)) {
+    assistantRawTextOnJson(res, false);
+    next();
+    return;
+  }
+  // The raw read: its rows keep their asides only for a chat that draws hidden parts. The answer
+  // is wrapped now; whether they stay is known before the route runs.
+  let asides = false;
+  assistantRawTextOnJson(res, true, () => asides);
+  void hiddenPartsShown().then((on) => {
+    asides = on;
+    next();
+  });
+}
+
+/** Whether chats draw hidden parts (experiment chat_hidden_parts); a config that cannot be read says no. */
+async function hiddenPartsShown(): Promise<boolean> {
+  try {
+    return experimentalEnabled((await getConfig()).experimental, 'chat_hidden_parts');
+  } catch {
+    return false;
+  }
 }
 
 /** Tests and WALNUT_STRICT_RAW_FIELDS=1 scan every answer whole (lib/raw-reply.ts assertNoRawFieldLeak); off in production. */
 const strictRawFields = (): boolean => process.env.VITEST === 'true' || process.env.WALNUT_STRICT_RAW_FIELDS === '1';
 
-export function assistantRawTextOnJson(res: Response, raw: boolean): void {
+/** `asides`: on the raw read, whether its rows keep the lines no chat draws, asked when the answer is sent (said nothing: they do not). */
+export function assistantRawTextOnJson(res: Response, raw: boolean, asides: () => boolean = () => false): void {
   const json = res.json.bind(res);
-  const rowsOf = raw ? withWholeAssistantRawText : withoutAssistantRawText;
+  const rowsOf = raw ? <T>(rows: readonly T[]): T[] => withWholeAssistantRawText(rows, { asides: asides() }) : withoutAssistantRawText;
   res.json = ((body: unknown) => {
     const b = body as { messages?: unknown; revisedMessages?: unknown } | null;
     if (!b || typeof b !== 'object') return json(body);
     const checked = (out: unknown): unknown => {
-      if (strictRawFields()) assertNoRawFieldLeak(out, raw);
+      if (strictRawFields()) assertNoRawFieldLeak(out, raw ? { asides: asides() } : false);
       return out;
     };
     const messages = Array.isArray(b.messages) ? rowsOf(b.messages) : undefined;

@@ -311,6 +311,18 @@ export interface SessionHistoryTool {
   liveStatus?: 'calling' | 'done' | 'error';
 }
 
+/** A line of the transcript no chat draws (src/lib/raw-reply.ts HistoryAside). */
+export interface HistoryAside {
+  who: 'walnut' | 'engine';
+  kind: string;
+  text: string;
+  /** Its whole length when `text` was cut. */
+  cut?: number;
+  /** How many such lines in a row it stands for. */
+  count?: number;
+  after?: true;
+}
+
 export interface SessionHistoryMessage {
   role: 'user' | 'assistant' | 'system';
   text: string;
@@ -330,6 +342,10 @@ export interface SessionHistoryMessage {
   /** For role='assistant': the words of the reply before this one, which the turn-end reply-language
    *  check sent back; this row is its rewrite. Only the raw view draws them (src/core/history-parse.ts). */
   sentBack?: string;
+  /** The transcript's lines no chat draws that stand before this row (after it: `after`): a note
+   *  Walnut wrote for the model alone, the engine's own bookkeeping. Only the raw read carries
+   *  them (src/lib/raw-reply.ts HistoryAside), for a chat that draws hidden parts. */
+  asides?: HistoryAside[];
   model?: string;
   /** Reasoning effort recorded by the CLI on this assistant message. */
   effort?: string;

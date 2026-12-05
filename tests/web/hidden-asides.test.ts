@@ -1,0 +1,115 @@
+/**
+ * The lines a chat that shows hidden parts draws beside a row (hidden-asides-model.ts, experiment
+ * chat_hidden_parts): each of the transcript's lines no chat draws as one named line, and the
+ * setting that keeps only Walnut's (2026-12-05, the user, translated: a setting that picks
+ * everything or only Walnut's, everything by default).
+ */
+import { describe, expect, it } from 'vitest'
+import { asideDuration, asideLine, asideLines, sentBackPlace } from '../../web/src/components/sessions/hidden-asides-model'
+import type { HistoryAside } from '../../web/src/types/session'
+
+const note: HistoryAside = { who: 'walnut', kind: 'note', text: '[Walnut note for you only: the user never sees it] Write it again.' }
+const lines: HistoryAside = { who: 'engine', kind: 'lines', text: 'attachment:output_style ×2, last-prompt, api-request-blob', count: 4 }
+const duration: HistoryAside = { who: 'engine', kind: 'system:turn_duration', text: '{"subtype":"turn_duration","durationMs":136000}', after: true }
+const hooks: HistoryAside = { who: 'engine', kind: 'system:stop_hook_summary', text: '{"subtype":"stop_hook_summary","hookCount":2,"hookInfos":[{"command":"check"}]}' }
+
+describe('asideLine', () => {
+  it('a note for the model alone opens to its text', () => {
+    expect(asideLine(note)).toEqual({ who: 'walnut', kind: 'note', label: 'Walnut: note for the agent only', items: [note.text] })
+  })
+
+  it('the engine\'s state lines are one plain line that counts and names them', () => {
+    expect(asideLine(lines)).toEqual({ who: 'engine', kind: 'lines', label: 'Engine: 4 state lines', detail: lines.text })
+    expect(asideLine({ ...lines, count: 1, text: 'last-prompt' }).label).toBe('Engine: 1 state line')
+  })
+
+  it('a system line is named by its subtype, with what it measured', () => {
+    expect(asideLine(duration)).toMatchObject({ label: 'Engine: turn duration', detail: '2m 16s', items: [duration.text] })
+    expect(asideLine(hooks)).toMatchObject({ label: 'Engine: stop hook summary', detail: '2 hooks' })
+    // Cut short by the server's cap: the number is still read by its key.
+    expect(asideLine({ ...hooks, text: '{"subtype":"stop_hook_summary","hookCount":1,"hookInfos":[{"comm', cut: 900 })).toMatchObject({ detail: '1 hook' })
+    expect(asideLine({ who: 'engine', kind: 'system:api_metrics', text: '{}' }).label).toBe('Engine: api metrics')
+  })
+
+  it('a line the engine wrote into the conversation is named by its tag', () => {
+    expect(asideLine({ who: 'engine', kind: 'cli-line', text: '<task-notification>\n<task-id>b1</task-id>\n</task-notification>' }).label).toBe('Engine: background task notice')
+    expect(asideLine({ who: 'engine', kind: 'cli-line', text: '<new-tag>x</new-tag>' }).label).toBe('Engine: <new-tag> line')
+    // Walnut's own request that kept the cache warm is Walnut's: "only Walnut's" keeps it.
+    expect(asideLine({ who: 'walnut', kind: 'cache-warm-up', text: '<walnut-cache-warmup>x' }).label).toBe('Walnut: cache warm-up')
+    expect(asideLine({ who: 'walnut', kind: 'cache-warm-up-reply', text: 'Ready.' }).label).toBe('Walnut: cache warm-up reply')
+  })
+
+  it('a rewound branch counts its lines and opens to its first message', () => {
+    expect(asideLine({ who: 'engine', kind: 'rewound', text: 'try the other bed', count: 7 })).toEqual({ who: 'engine', kind: 'rewound', label: 'Engine: rewound branch', detail: '7 lines', items: ['try the other bed'] })
+    expect(asideLine({ who: 'engine', kind: 'rewound', text: '', count: 1 })).toEqual({ who: 'engine', kind: 'rewound', label: 'Engine: rewound branch', detail: '1 line' })
+  })
+
+  it('a text the server cut says how much of it is there', () => {
+    expect(asideLine({ who: 'engine', kind: 'cli-line', text: 'x'.repeat(2000), cut: 5312 }).items).toEqual([`${'x'.repeat(2000)}\n[cut: the first 2,000 of 5,312 characters]`])
+  })
+
+  it('a kind this build does not know still shows, by its own name', () => {
+    expect(asideLine({ who: 'engine', kind: 'later-kind', text: 'words' })).toMatchObject({ label: 'Engine: later-kind', items: ['words'] })
+    expect(asideLine({ who: 'walnut', kind: 'later-kind', text: 'words' })).toMatchObject({ label: 'Walnut: later-kind' })
+  })
+})
+
+describe('asideLines', () => {
+  const all = [{ id: 'row-1', asides: [lines, note, hooks, duration] }]
+
+  it('before the row: every line that stands before it, in the order written', () => {
+    expect(asideLines(all, { after: false, engine: true }).map((l) => l.kind)).toEqual(['lines', 'note', 'system:stop_hook_summary'])
+  })
+
+  it('after the last row: only the lines that follow it', () => {
+    expect(asideLines(all, { after: true, engine: true }).map((l) => l.kind)).toEqual(['system:turn_duration'])
+  })
+
+  it('only Walnut\'s: the engine\'s lines are left out, at either place', () => {
+    expect(asideLines(all, { after: false, engine: false }).map((l) => l.kind)).toEqual(['note'])
+    expect(asideLines(all, { after: true, engine: false })).toEqual([])
+  })
+
+  it('a line is named by its row and its place there, whatever else is drawn (an opened one stays the opened one)', () => {
+    expect(asideLines(all, { after: false, engine: true }).map((l) => l.at)).toEqual(['row-1:0', 'row-1:1', 'row-1:2'])
+    expect(asideLines(all, { after: false, engine: false }).map((l) => l.at)).toEqual(['row-1:1'])
+    // The members of a run, in order: each line keeps its own row's name.
+    expect(asideLines([{ id: 'row-0', asides: [hooks] }, ...all], { after: false, engine: false }).map((l) => l.at)).toEqual(['row-1:1'])
+  })
+
+  it('the state lines of rows drawn as one (the steps of a run) are one line, counted together', () => {
+    const step = (id: string, text: string, count?: number) => ({ id, asides: [{ who: 'engine' as const, kind: 'lines', text, ...(count ? { count } : {}) }] })
+    const run = [step('s-1', 'api-request-blob \u00d72, last-prompt', 3), step('s-2', 'api-request-blob \u00d72', 2), step('s-3', 'atis-latch')]
+    expect(asideLines(run, { after: false, engine: true })).toEqual([
+      { at: 's-1:0', who: 'engine', kind: 'lines', label: 'Engine: 6 state lines', detail: 'api-request-blob \u00d74, last-prompt, atis-latch' },
+    ])
+    // Another line between them keeps them apart, in the order written.
+    const apart = [step('s-1', 'last-prompt'), { id: 's-2', asides: [note, { who: 'engine' as const, kind: 'lines', text: 'atis-latch' }] }]
+    expect(asideLines(apart, { after: false, engine: true }).map((l) => l.label)).toEqual(['Engine: 1 state line', 'Walnut: note for the agent only', 'Engine: 1 state line'])
+  })
+
+  it('a row kept past the server\'s cap says how many lines were not kept', () => {
+    expect(asideLine({ who: 'engine', kind: 'more', text: '', count: 6 })).toEqual({ who: 'engine', kind: 'more', label: 'Engine: 6 more lines not kept' })
+  })
+})
+
+describe('sentBackPlace', () => {
+  const at = (asides: HistoryAside[], engine = true) => sentBackPlace(asideLines([{ id: 'r', asides }], { after: false, engine }))
+
+  it('a reply sent back stands right before the note that sent it back, after what the engine wrote before it', () => {
+    expect(at([lines, note, lines])).toBe(1)
+    expect(at([note])).toBe(0)
+    expect(at([lines, note, lines], false)).toBe(0)
+  })
+
+  it('with no note drawn it stands first', () => {
+    expect(at([lines, hooks])).toBe(0)
+    expect(at([])).toBe(0)
+  })
+})
+
+describe('asideDuration', () => {
+  it.each([[400, '0.4s'], [16000, '16s'], [136000, '2m 16s'], [3_725_000, '1h 2m']])('%d ms reads %s', (ms, words) => {
+    expect(asideDuration(ms)).toBe(words)
+  })
+})

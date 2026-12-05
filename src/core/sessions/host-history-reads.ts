@@ -54,6 +54,8 @@ import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
+import { getConfig } from '../config-manager.js'
+import { experimentalEnabled } from '../experimental.js'
 
 export type { HostHistoryRead }
 export { HOST_HISTORY_ANSWERED, answerHistoryRead } from './host-history-answer.js'
@@ -265,16 +267,27 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
 
 const READ_HERE_MARK = Symbol('read here')
 
+/** Whether this server's chats draw hidden parts (experiment chat_hidden_parts); a config that cannot be read says no. */
+async function drawsHiddenParts(): Promise<boolean> {
+  try {
+    return experimentalEnabled((await getConfig()).experimental, 'chat_hidden_parts')
+  } catch {
+    return false
+  }
+}
+
 async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string): Promise<unknown> {
   const crypto = await import('node:crypto')
   const id = crypto.randomBytes(9).toString('hex')
   const held = kept.peek(key)
   const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
     withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>
+  // Each row's asides cross only while this server draws hidden parts (host-history-answer.ts).
+  const asides = (await drawsHiddenParts()) ? { asides: true } : {}
   let answer: HistoryAnswer
   try {
-    answer = await call(member, extra, { id, ...(held ? { known: held.version } : {}) })
-    if (answer.k === 'same' && !kept.has(key)) answer = await call(member, extra, { id })
+    answer = await call(member, extra, { id, ...(held ? { known: held.version } : {}), ...asides })
+    if (answer.k === 'same' && !kept.has(key)) answer = await call(member, extra, { id, ...asides })
     if (answer.k === 'paged') answer = await takePages(answer, call)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

@@ -3,7 +3,9 @@
  * rewrite's Stop hook reason) is in no chat: not the web chat or the Mac app (the server's parse,
  * core/history-parse.ts), not the phone (the projection built from that parse, and a replica's JSONL
  * reader, core/sessions/transcript-from-jsonl.ts through cliAddedOf). 2026-11-30, Walnut VP for the
- * user: "不在他的聊天里留任何一行".
+ * user: "不在他的聊天里留任何一行". 2026-12-05, the user: an experiment he turns on (chat_hidden_parts)
+ * shows every hidden thing, this note too: the parse keeps it as a raw field (`asides`) that only
+ * the raw read serves, so every default read, and the phone, still hold no line of it.
  *
  * Class guard: every source file that reads the CLI's injected-line flags (`isMeta`) is listed here
  * as a chat reader that drops the mark, or as no chat reader with why; a new one fails until it is.
@@ -15,6 +17,7 @@ import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { cliAddedOf } from '../../src/lib/walnut-added.js'
 import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
 import { HIDDEN_FROM_CHAT_MARK } from '../../src/lib/hidden-from-chat.js'
+import { withWholeAssistantRawText, withoutAssistantRawText } from '../../src/lib/raw-reply.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -37,8 +40,21 @@ function transcript(reason: string): string {
 describe('a note for the model alone is in no chat', () => {
   it('the server\'s parse (web chat, Mac app, the phone\'s projection) leaves the line out', () => {
     const rows = parseSessionMessages(transcript(replyLanguageStopReason('Talk to the user in Chinese.')))
-    expect(JSON.stringify(rows)).not.toContain(HIDDEN_FROM_CHAT_MARK)
-    expect(JSON.stringify(rows)).not.toContain('Stop hook feedback')
+    // What every reader but the raw read gets (lib/raw-reply.ts, the history route's filter).
+    const read = withoutAssistantRawText(rows)
+    expect(JSON.stringify(read)).not.toContain(HIDDEN_FROM_CHAT_MARK)
+    expect(JSON.stringify(read)).not.toContain('Stop hook feedback')
+    // The parse keeps the note in one place only, a raw field beside the row it stands before
+    // (2026-12-05, the user: an experiment he turns on shows every hidden thing): no field a chat
+    // draws holds it, and only the raw read serves that one.
+    for (const row of rows) {
+      const { asides, ...drawn } = row
+      void asides
+      expect(JSON.stringify(drawn)).not.toContain(HIDDEN_FROM_CHAT_MARK)
+    }
+    expect(rows.at(-1)!.asides).toEqual([{ who: 'walnut', kind: 'note', text: expect.stringContaining(HIDDEN_FROM_CHAT_MARK) }])
+    expect(withWholeAssistantRawText(rows, { asides: true }).at(-1)!.asides).toHaveLength(1)
+    expect(withWholeAssistantRawText(rows).at(-1)!.asides).toBeUndefined()
     // The reply the note sent back is no row: its words ride the rewrite's developer fold.
     expect(rows.map((r) => r.role)).toEqual(['user', 'assistant'])
   })
@@ -97,7 +113,7 @@ describe('a note for the model alone is in no chat', () => {
 
 /** Each file that reads the CLI's injected-line flags, and how it keeps the note out of a chat. */
 const READERS: Record<string, string> = {
-  'src/core/history-parse.ts': 'chat reader: drops a marked line (hiddenFromChat), and the reply a reply-language note sent back goes to the rewrite\'s fold (sentBackForLanguage)',
+  'src/core/history-parse.ts': 'chat reader: a marked line (hiddenFromChat) is no row and in no field a chat draws, only in the raw-only asides the raw read serves; the reply a reply-language note sent back goes to the rewrite\'s fold (sentBackForLanguage)',
   'src/core/sessions/transcript-from-jsonl.ts': 'chat reader (a replica\'s phone transcript): its injected lines go through cliAddedOf, which drops a marked one; the reply a reply-language note sent back is dropped (sentBackForLanguage)',
   'src/core/history-tail-window-disk.ts': 'no chat reader: its isMeta is the tail cache\'s own meta record',
   'src/utils/compact-inject.ts': 'no chat reader: writes a compaction summary into a transcript',

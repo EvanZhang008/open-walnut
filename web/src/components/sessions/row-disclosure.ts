@@ -112,6 +112,8 @@ export const disclosureIds = {
   hints: (messageId: string | undefined): string | undefined => (messageId ? `hints-${messageId}` : undefined),
   /** A reply: the one before it that was sent back for its language (HiddenPartFold, experiment chat_hidden_parts). */
   sentBack: (msgId: string | undefined): string | undefined => (msgId ? `sentback-${msgId}` : undefined),
+  /** A hidden line that stands beside a row (HiddenAsides, experiment chat_hidden_parts): `at` is its row and its place among that row's lines. */
+  aside: (at: string | undefined): string | undefined => (at ? `aside-${at}` : undefined),
   /** A person's message: what Walnut added to it. */
   added: (messageId: string | undefined): string | undefined => (messageId ? `added-${messageId}` : undefined),
   /** A row known by its words alone (a system notice, injected context). */

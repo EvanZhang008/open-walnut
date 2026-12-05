@@ -35,7 +35,7 @@ import { commandTagLine, isWalnutCommandNotice, settingChangeNotice, walnutComma
 import { messageAbout, readAboutTag } from './org/message-about.js';
 import { splitInternalLines } from '../lib/internal-lines.js';
 import { hasCardLine } from '../lib/card-tag.js';
-import { keepRaw, rawFields, rawTextOf, withoutRawFields } from '../lib/raw-reply.js';
+import { ASIDES_PER_ROW_MAX, ASIDE_TEXT_MAX, historyAside, keepRaw, rawFields, rawTextOf, withoutRawFields, type HistoryAside } from '../lib/raw-reply.js';
 import { CLI_ERROR_PREFIX, isCliErrorReply } from './sessions/cli-error-reply.js';
 import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions/side-thread-digest.js';
 
@@ -44,7 +44,7 @@ import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions
  * view, a daemon's ready view) written under another number is dropped, never served. The bump
  * log lives beside HISTORY_CACHE_SCHEMA's re-export in history-disk-cache.ts.
  */
-export const HISTORY_CACHE_SCHEMA = 19;
+export const HISTORY_CACHE_SCHEMA = 20;
 
 /** One block of a transcript line's content array. */
 type ContentBlock = Extract<NonNullable<NonNullable<RawJsonlLine['message']>['content']>, unknown[]>[number];
@@ -283,6 +283,10 @@ export interface SessionHistoryMessage {
   /** Assistant rows: the reply as the session wrote it when `text` is its start: only what follows
    *  `text` (lib/raw-reply.ts). Never served: the raw view's read gets `rawText` whole. */
   rawTail?: string;
+  /** The transcript's lines no chat draws that stand before this row (lib/raw-reply.ts
+   *  HistoryAside: a note for the model alone, the engine's bookkeeping). A raw field: only the
+   *  raw read serves it, for a chat that draws hidden parts (experiment chat_hidden_parts). */
+  asides?: HistoryAside[];
   /** Assistant rows: the tasks this message is about (core/org/message-about.ts), drawn under it
    *  in Main's, a VP's and a lead's chat: the `<walnut-about>` line it ended with (taken off
    *  `text`), else its turn's asker and the tasks the turn sent to. */
@@ -795,6 +799,73 @@ export function isRequestCopyLine(line: string): boolean {
   return line.startsWith('{"type":"api-request-blob"');
 }
 
+/** A line's own words, for an aside: its text, or the text of its text blocks. */
+function asideTextOf(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.flatMap((b) => {
+    const block = b as { type?: unknown; text?: unknown };
+    return block?.type === 'text' && typeof block.text === 'string' ? [block.text] : [];
+  }).join('\n');
+}
+
+/**
+ * What a line that is no message is, by the engine's own name for it: its type, an attachment's
+ * with its own (`api-request-blob`, `attachment:output_style`, `last-prompt`). Only the name is
+ * kept, never the line's content.
+ */
+function engineLineName(raw: RawJsonlLine): string {
+  const type = typeof raw.type === 'string' && raw.type ? raw.type : 'untyped';
+  const sub = type === 'attachment' && typeof raw.attachment?.type === 'string' ? `:${raw.attachment.type}`
+    : type === 'queue-operation' && typeof raw.operation === 'string' ? `:${raw.operation}` : '';
+  return `${type}${sub}`.slice(0, 80);
+}
+
+/** What every line carries and says nothing about this one. */
+const ASIDE_SKIPPED_KEYS = new Set(['type', 'uuid', 'parentUuid', 'logicalParentUuid', 'sessionId', 'cwd', 'version', 'gitBranch', 'userType', 'isSidechain', 'slug', 'entrypoint', 'timestamp']);
+
+/** A system line the chat does not show (a turn's duration, a hook summary), as its own fields on one line. */
+function systemAsideText(raw: RawJsonlLine): string {
+  const own: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as unknown as Record<string, unknown>)) if (!ASIDE_SKIPPED_KEYS.has(k) && v !== undefined && v !== null) own[k] = v;
+  // Each string on its own: an AI-only envelope inside a field is not at the start of the JSON, where the aside's own redaction looks.
+  return JSON.stringify(own, (_key, v: unknown) => (typeof v === 'string' ? redactAiOnly(v) : v));
+}
+
+/**
+ * Each aside goes to the first top-level row made from a map entry at or after its place: it
+ * stands before that row. What stands after the last such row stays with that row, marked
+ * `after`. A subagent's rows take none (they move under their tool, and the raw read is the
+ * chat's own rows), nor does a row still in the engine's queue (it has no place yet and moves to
+ * the end). With no row at all the asides are dropped: there is nothing to stand by.
+ *
+ * At one place, a message the rows leave out (`dropped`: a CLI line, a cache warm-up) comes before
+ * the lines noted there as the transcript was read: they were written after it.
+ */
+function attachAsides(rows: SessionHistoryMessage[], rowEntry: readonly number[], skips: (i: number) => boolean, asides: Array<{ at: number; aside: HistoryAside; dropped?: true }>): void {
+  if (asides.length === 0) return;
+  const ordered = asides.map((a, n) => ({ ...a, n })).sort((a, b) => a.at - b.at || Number(!a.dropped) - Number(!b.dropped) || a.n - b.n);
+  const give = (row: SessionHistoryMessage, aside: HistoryAside) => {
+    const list = (row.asides ??= []);
+    if (list.length < ASIDES_PER_ROW_MAX) { list.push(aside); return; }
+    // Past the cap the rest are counted, never kept.
+    const more = list[list.length - 1]!;
+    if (more.kind === 'more') more.count = (more.count ?? 1) + 1;
+    else list[list.length - 1] = { who: 'engine', kind: 'more', text: '', count: 2, ...(aside.after ? { after: true as const } : {}) };
+  };
+  let p = 0;
+  let last = -1;
+  for (let i = 0; i < rows.length && p < ordered.length; i++) {
+    if (skips(i)) continue;
+    last = i;
+    while (p < ordered.length && ordered[p]!.at <= rowEntry[i]!) give(rows[i]!, ordered[p++]!.aside);
+  }
+  if (p >= ordered.length) return;
+  if (last < 0) for (let i = rows.length - 1; i >= 0; i--) if (!skips(i)) { last = i; break; }
+  if (last < 0) return;
+  for (; p < ordered.length; p++) give(rows[last]!, { ...ordered[p]!.aside, after: true });
+}
+
 /** The rows of a transcript's parsed lines (parseSessionMessages after its JSON.parse of each line). */
 function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessagesOptions): SessionHistoryMessage[] {
   let rawMessages = parsedLines;
@@ -834,9 +905,21 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // missed batched twins) and never by a time window (file order is not time
   // order, so a [min,max] window over the region reached back past the rewind
   // point and deleted live pre-cut rows).
+  // Each run of dead lines is counted where it stood (the index of the live line after it), with
+  // the first message a person or the model wrote in it: a chat that draws hidden parts says a
+  // branch was rewound there (asides, below).
+  const deadRuns = new Map<number, { lines: number; first: string }>();
   if (deadUuids && deadUuids.size > 0) {
     const dead = deadUuids;
-    rawMessages = rawMessages.filter((raw) => !(raw.uuid && dead.has(raw.uuid)));
+    const live: RawJsonlLine[] = [];
+    for (const raw of rawMessages) {
+      if (!(raw.uuid && dead.has(raw.uuid))) { live.push(raw); continue; }
+      const run = deadRuns.get(live.length) ?? { lines: 0, first: '' };
+      run.lines++;
+      if (!run.first) run.first = asideTextOf(raw.message?.content);
+      deadRuns.set(live.length, run);
+    }
+    rawMessages = live;
   }
 
   // Filter to user/assistant message types and deduplicate by message.id
@@ -1331,8 +1414,40 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     });
   };
 
+  // The lines no chat draws, each with the place it stands at: before the map entry of that
+  // index (the next one made when it is read). Rows take them once they exist (attachAsides).
+  const asides: Array<{ at: number; aside: HistoryAside; dropped?: true }> = [];
+  const noteAside = (who: HistoryAside['who'], kind: string, text: string, at = messageMap.size, count?: number) => {
+    asides.push({ at, aside: historyAside(who, kind, text, count) });
+  };
+  /** A message the rows leave out, noted when the rows are built: it stood at `entry`, before what was noted after it. */
+  const noteDropped = (who: HistoryAside['who'], kind: string, text: string, entry: number) => {
+    asides.push({ at: entry + 1, aside: historyAside(who, kind, text), dropped: true });
+  };
+  // The engine's own state lines (a copy of each request, an attachment, a latch) come several
+  // before every reply: one aside per place names them and counts each (`lines`), in the order
+  // first met. A line per line was 8% of a long session's parse; this is under 3%.
+  const lineTallies = new Map<HistoryAside, Map<string, number>>();
+  const noteEngineLine = (raw: RawJsonlLine) => {
+    const at = messageMap.size;
+    const last = asides[asides.length - 1];
+    let tally = last && last.at === at ? lineTallies.get(last.aside) : undefined;
+    if (!tally) {
+      const aside = historyAside('engine', 'lines', '');
+      asides.push({ at, aside });
+      lineTallies.set(aside, tally = new Map());
+    }
+    const name = engineLineName(raw);
+    tally.set(name, (tally.get(name) ?? 0) + 1);
+  };
+  const noteDeadRun = (i: number) => {
+    const run = deadRuns.get(i);
+    if (run) noteAside('engine', 'rewound', run.first, messageMap.size, run.lines);
+  };
+
   for (let i = 0; i < rawMessages.length; i++) {
     const raw = rawMessages[i];
+    noteDeadRun(i);
 
     const failedLocalCommand = (raw.type === 'system' && raw.subtype === 'local_command'
       && raw.commandOutcome?.kind === 'failed')
@@ -1425,7 +1540,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
           ...(sysDetail ? { systemDetail: sysDetail } : {}),
           contentBlocks: [{ type: 'text' as const, text: sysText }],
         });
-      }
+      } else noteAside('engine', `system:${sub ?? 'line'}`, systemAsideText(raw));
       continue;
     }
 
@@ -1436,6 +1551,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       // enqueues are in skipEnqueueIndices (their user STRING twin is emitted below).
       // A send that ran mid-turn is emitted at its attachment (below), not here.
       if (raw.operation === 'enqueue' && !ranMidTurn.has(i)) emitQueueRow(i);
+      else noteEngineLine(raw);
       continue;
     }
 
@@ -1460,23 +1576,25 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
           injected: true,
           contentBlocks: [{ type: 'text' as const, text: added }],
         });
-      }
+      } else noteEngineLine(raw);
       continue;
     }
 
-    if (!raw.message?.role || !['user', 'assistant'].includes(raw.message.role)) continue;
+    if (!raw.message?.role || !['user', 'assistant'].includes(raw.message.role)) { noteEngineLine(raw); continue; }
     // Only the transcript's own message lines are messages. Claude Code 2.1.284
     // also writes `api-request-blob` lines: a copy of each request message as the
     // model received it (instruction files, MEMORY.md, hints merged in), with a
     // role but no uuid or timestamp. Read as rows they showed that context as
     // the conversation, stamped "now" (2026-10-29). A line with no type is an
     // older capture and stays a message.
-    if (raw.type !== undefined && raw.type !== 'user' && raw.type !== 'assistant') continue;
+    if (raw.type !== undefined && raw.type !== 'user' && raw.type !== 'assistant') { noteEngineLine(raw); continue; }
     // A note Walnut wrote for the model alone (a Stop hook's reason that carries the mark) is in no
     // chat, on any screen (lib/hidden-from-chat.ts).
     if (raw.message.role === 'user' && isInjectedLine(raw) && hiddenFromChat(raw.message.content)) {
       // The reply before a reply-language note was sent back: the user reads the rewrite after it.
       if (lastReplyId && sentBackForLanguage(raw.message.content)) sentBackIds.add(lastReplyId);
+      // ...but for the raw read, which gives it to a chat that draws hidden parts.
+      noteAside('walnut', 'note', asideTextOf(raw.message.content));
       continue;
     }
     parseHooks.noteBlockTypes(raw.message.content, raw, cliVersion);
@@ -1584,11 +1702,17 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // synthetic entries duplicate the canonical user entries already in the file (from Claude
   // stdout capture). Remove synthetic copies — the canonical entries are at the correct
   // chronological position; synthetic entries may be offset due to async append timing.
+  const removedEntries: number[] = [];
+  let entryIndex = 0;
   for (const [key, msg] of messageMap) {
     if (msg.role === 'user' && msg.walnutMessageId) {
       messageMap.delete(key);
+      removedEntries.push(entryIndex);
     }
+    entryIndex++;
   }
+  // The asides were placed by entry count: each entry taken out before one moves it up by one.
+  if (removedEntries.length > 0) for (const a of asides) a.at -= removedEntries.filter((r) => r < a.at).length;
 
   // ── Build tool_use_id → tool_result text mapping ──
   // Scan all user messages for tool_result blocks and extract their text content.
@@ -1678,7 +1802,12 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   const resultParentIds: (string | undefined)[] = [];
 
   const result: SessionHistoryMessage[] = [];
+  noteDeadRun(rawMessages.length);
+  // Each row's map entry (its index): where the asides before it end.
+  const rowEntry: number[] = [];
+  let entry = -1;
   for (const [mapMsgId, msg] of messageMap) {
+    entry++;
     const textParts: string[] = [];
     const tools: SessionHistoryTool[] = [];
     let thinking: string | undefined;
@@ -1795,17 +1924,18 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // makes "inject summary" reviewable.
     if (msg.role === 'user' && text.includes(SIDE_THREAD_DIGEST_TAG)) {
       const remainder = stripSideThreadDigestRequest(text);
-      if (!remainder) continue;
+      if (!remainder) { noteDropped('walnut', 'digest-request', text, entry); continue; }
       text = remainder;
     }
     // Another session's mail rewritten for display ("[Teammate x] …") keeps its origin: the
     // rewritten text no longer shows it is not a person's.
     let peerMail = false;
     if (msg.role === 'user' && text.startsWith('<')) {
-      if (isCacheWarmupText(text)) { dropWarmupReply = true; continue; }
+      if (isCacheWarmupText(text)) { dropWarmupReply = true; noteDropped('walnut', 'cache-warm-up', text, entry); continue; }
       const transformed = transformInjectedUserText(text);
       if (transformed === null) {
         if (msg.startsTurn) hiddenTurnStart = true;
+        noteDropped('engine', 'cli-line', text, entry);
         continue;
       }
       if (transformed !== undefined) { text = transformed; peerMail = /^<teammate-message/.test(receivedText); }
@@ -1822,10 +1952,12 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     if (walnutNotice) {
       result.push({ role: 'system', text: walnutNotice, timestamp: msg.timestamp, msgId: mapMsgId, systemVariant: 'info' });
       resultParentIds.push(msg.parentToolUseId);
+      rowEntry.push(entry);
       continue;
     }
     if (msg.role === 'assistant' && dropWarmupReply) {
       dropWarmupReply = false;
+      noteDropped('walnut', 'cache-warm-up-reply', text, entry);
       // Unconditional: the warm-up told the model "no tools", so a reply that
       // ran some anyway is still warm-up plumbing, not user-relevant activity —
       // letting it through rendered a floating "Ready." + "Ran 2 commands" row.
@@ -1915,7 +2047,14 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       ...(writtenText ? rawFields(reply ? reply.text : text, redactAiOnly(writtenText)) : {}),
     });
     resultParentIds.push(msg.parentToolUseId);
+    rowEntry.push(entry);
   }
+  for (const [aside, tally] of lineTallies) {
+    aside.text = [...tally].map(([name, n]) => (n > 1 ? `${name} \u00d7${n}` : name)).join(', ').slice(0, ASIDE_TEXT_MAX);
+    const lines = [...tally.values()].reduce((a, b) => a + b, 0);
+    if (lines > 1) aside.count = lines;
+  }
+  attachAsides(result, rowEntry, (i) => !!resultParentIds[i] || result[i]!.queued === true, asides);
 
   floatCompactCommands(result, resultParentIds);
   floatQueuedRows(result, resultParentIds);

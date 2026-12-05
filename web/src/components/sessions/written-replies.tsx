@@ -14,6 +14,12 @@
  * A reply that streamed in this chat hands its written text to its saved row (`remember`), so the
  * lines keep their place at the handover without waiting for a read.
  *
+ * The same read carries, on the row after them, the transcript's lines no chat draws (`asides`:
+ * a note Walnut wrote for the model alone, the engine's own bookkeeping), kept here by that row's
+ * id for the chat to draw beside it (hidden-asides.tsx). The lines after a turn's last row are
+ * written with no row changing, so the last rows are read again when a turn ends, and once more
+ * a moment later for a line the engine writes late.
+ *
  * Which rows a read is for is decided by message id (rowsToRead), never by the row count: older
  * rows loaded above, a chat that got shorter, and a row whose words or hidden lines changed since
  * it was read are all rows to read (review 2026-12-05). The read asks for exactly its tail
@@ -22,7 +28,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchSessionHistory } from '@/api/sessions';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
 import { log } from '@/utils/log';
+import type { HistoryAside } from '@/types/session';
 import { rowsToRead, type WrittenRow } from './written-replies-model';
 
 /** New rows of one turn arrive in a burst: one read for them. */
@@ -30,14 +38,21 @@ const SETTLE_MS = 250;
 /** A read that failed or came back empty (the history still loading) is asked again this many times, then its rows fall back. */
 const RETRIES = 3;
 const RETRY_MS = 3000;
+/** After a turn ends its last rows are read again now and once more this much later (a line the engine writes late). */
+const LATE_LINES_MS = 2500;
 /** Replies that streamed here, kept for their saved rows. */
 const REMEMBERED_MAX = 200;
 const NONE: ReadonlyMap<string, string> = new Map();
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_ASIDES: ReadonlyMap<string, readonly HistoryAside[]> = new Map();
 
 /** A chat's written replies: by message id, which replies a read has answered for, and the replies that streamed here. */
 export interface WrittenReplies {
   byId: ReadonlyMap<string, string>;
+  /** The lines no chat draws, by the id of the row they stand beside. */
+  asides: ReadonlyMap<string, readonly HistoryAside[]>;
+  /** Whether the engine's own lines are drawn too, or only Walnut's (Settings > Experimental). */
+  engine: boolean;
   /** The replies a read has answered for (with or without a written text). */
   read: ReadonlySet<string>;
   /** A read has answered once (a row with no id waits for that). */
@@ -67,16 +82,38 @@ export function useWrittenReply(msgId: string | undefined): { on: boolean; ready
   };
 }
 
-interface Held { sid: string; byId: ReadonlyMap<string, string>; read: ReadonlySet<string>; ready: boolean }
-const EMPTY: Held = { sid: '', byId: NONE, read: NO_IDS, ready: false };
+/** The lines no chat draws beside the rows of the chat a row is in, and whether the engine's show; null with the experiment off. */
+export function useHiddenAsides(): Pick<WrittenReplies, 'asides' | 'engine'> | null {
+  return useContext(WrittenRepliesContext);
+}
+
+interface Held { sid: string; byId: ReadonlyMap<string, string>; asides: ReadonlyMap<string, readonly HistoryAside[]>; read: ReadonlySet<string>; ready: boolean }
+const EMPTY: Held = { sid: '', byId: NONE, asides: NO_ASIDES, read: NO_IDS, ready: false };
+/** What one read holds: the written replies, and for every row it covers its asides (none: the row has none now). */
+interface ReadRows { written: ReadonlyMap<string, string>; asides: ReadonlyMap<string, readonly HistoryAside[] | null> }
+const NO_ROWS: ReadRows = { written: NONE, asides: new Map() };
 
 /**
  * The written replies of `sessionId` for the rows its chat shows: read when the experiment comes
  * on or the session changes, then for the rows that need it as the chat changes (rowsToRead).
+ * `quiet`: no turn is running; when one ends the last rows are read again (the lines after them).
  * Null with the experiment off.
  */
-export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[]): WrittenReplies | null {
+export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], quiet = true): WrittenReplies | null {
   const on = useExperimental('chat_hidden_parts');
+  // Read once for the chat, not by every row.
+  const engine = useHiddenPartsEngine();
+  // Moves when a turn ends, and once more a moment later: the last row's mark carries it.
+  const [turnEnds, setTurnEnds] = useState(0);
+  const wasQuiet = useRef(quiet);
+  useEffect(() => {
+    const ended = quiet && !wasQuiet.current;
+    wasQuiet.current = quiet;
+    if (!on || !ended) return;
+    setTurnEnds((n) => n + 1);
+    const late = setTimeout(() => setTurnEnds((n) => n + 1), LATE_LINES_MS);
+    return () => clearTimeout(late);
+  }, [on, quiet]);
   const [state, setState] = useState<Held>(EMPTY);
   // Each reply as last read (its mark), per session.
   const read = useRef({ sid: '', marks: new Map<string, string>() });
@@ -85,41 +122,40 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // never cut short for them, or a busy turn would never see one finish.
   const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; fails: number }>({ fails: 0 });
   const [again, setAgain] = useState(0);
+  // Moves with every read that settled: the marks changed, though what the rows draw may not have.
+  const [settled, setSettled] = useState(0);
   const live = useRef(new Map<string, string>());
   // What to read: a new array of the same rows (a delta that brought nothing) asks nothing new.
   const need = useMemo(() => {
     if (!on || !sessionId || rows.length === 0) return null;
     if (read.current.sid !== sessionId) read.current = { sid: sessionId, marks: new Map() };
-    return rowsToRead(rows, read.current.marks);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- state: the marks ref changed with it
-  }, [on, sessionId, rows, state]);
+    return rowsToRead(rows, read.current.marks, turnEnds ? String(turnEnds) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- settled: the marks ref changed with it
+  }, [on, sessionId, rows, settled, turnEnds]);
   const needRef = useRef(need);
   needRef.current = need;
   const needKey = need?.key ?? '';
   useEffect(() => {
     const w = work.current;
     if (!sessionId || !needKey || w.timer !== undefined || w.ac) return;
-    const settle = (marks: Map<string, string>, written: ReadonlyMap<string, string>) => {
+    const settle = (marks: Map<string, string>, got: ReadRows) => {
       read.current.marks = marks;
       w.fails = 0;
-      setState((prev) => {
-        const byId = new Map(prev.sid === sessionId ? prev.byId : NONE);
-        for (const [id, text] of written) byId.set(id, text);
-        return { sid: sessionId, byId, read: new Set(marks.keys()), ready: true };
-      });
+      setSettled((n) => n + 1);
+      setState((prev) => heldAfter(prev, sessionId, marks, got));
     };
     w.timer = setTimeout(() => {
       w.timer = undefined;
       const want = needRef.current;
       if (!want) return;
       // Only replies above the read's reach are unread: they fall back, no request.
-      if (want.tail === 0) { settle(want.marks, NONE); return; }
+      if (want.tail === 0) { settle(want.marks, NO_ROWS); return; }
       const ac = new AbortController();
       w.ac = ac;
       // Failed, or still loading (no row yet): asked again a few times, then the rows fall back
       // to what they hold (their hidden lines after their words).
       const failed = () => {
-        if (++w.fails > RETRIES) { settle(want.marks, NONE); return; }
+        if (++w.fails > RETRIES) { settle(want.marks, NO_ROWS); return; }
         w.timer = setTimeout(() => { w.timer = undefined; setAgain((n) => n + 1); }, RETRY_MS);
       };
       fetchSessionHistory(sessionId, { tail: want.tail, turns: 0, raw: true, signal: ac.signal })
@@ -128,8 +164,13 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
           w.ac = undefined;
           if (res.messages.length === 0) { failed(); return; }
           const written = new Map<string, string>();
-          for (const m of res.messages) if (m.role === 'assistant' && m.msgId && m.rawText !== undefined) written.set(m.msgId, m.rawText);
-          settle(want.marks, written);
+          const asides = new Map<string, readonly HistoryAside[] | null>();
+          for (const m of res.messages) {
+            if (!m.msgId) continue;
+            if (m.role === 'assistant' && m.rawText !== undefined) written.set(m.msgId, m.rawText);
+            asides.set(m.msgId, m.asides?.length ? m.asides : null);
+          }
+          settle(want.marks, { written, asides });
         })
         .catch((err: unknown) => {
           if (ac.signal.aborted) return;
@@ -138,7 +179,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
           failed();
         });
     }, SETTLE_MS);
-  }, [sessionId, needKey, again, state]);
+  }, [sessionId, needKey, again, settled]);
   // Another session, the experiment off, or the chat gone: its read ends there.
   useEffect(() => () => {
     const w = work.current;
@@ -147,13 +188,41 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     work.current = { fails: 0 };
   }, [sessionId, on]);
   const held = state.sid === sessionId ? state : EMPTY;
-  return useMemo(() => (on ? writtenReplies(held, live.current) : null), [on, held]);
+  return useMemo(() => (on ? writtenReplies(held, live.current, engine) : null), [on, held, engine]);
+}
+
+/**
+ * What the chat holds after a read: the same object when the read changed nothing its rows draw
+ * (the read after a turn's end mostly brings nothing new, and a new object draws every row again).
+ */
+function heldAfter(prev: Held, sessionId: string, marks: ReadonlyMap<string, string>, got: ReadRows): Held {
+  const same = prev.sid === sessionId;
+  const byId = new Map(same ? prev.byId : NONE);
+  const asides = new Map(same ? prev.asides : NO_ASIDES);
+  let changed = !same || !prev.ready || prev.read.size !== marks.size;
+  for (const [id, text] of got.written) {
+    if (byId.get(id) === text) continue;
+    byId.set(id, text);
+    changed = true;
+  }
+  // A row read again with no asides lost them (they stood after the last row, which it no longer is).
+  for (const [id, list] of got.asides) {
+    const before = asides.get(id);
+    if (!list) { if (before) { asides.delete(id); changed = true; } continue; }
+    if (before && JSON.stringify(before) === JSON.stringify(list)) continue;
+    asides.set(id, list);
+    changed = true;
+  }
+  if (!changed) for (const id of marks.keys()) if (!prev.read.has(id)) { changed = true; break; }
+  return changed ? { sid: sessionId, byId, asides, read: new Set(marks.keys()), ready: true } : prev;
 }
 
 /** The value a chat's rows read: what the reads hold, and the replies that streamed here (one map for the chat's life). */
-function writtenReplies(held: Held, live: Map<string, string>): WrittenReplies {
+function writtenReplies(held: Held, live: Map<string, string>, engine: boolean): WrittenReplies {
   return {
     byId: held.byId,
+    asides: held.asides,
+    engine,
     read: held.read,
     ready: held.ready,
     remember: (msgId, written) => {

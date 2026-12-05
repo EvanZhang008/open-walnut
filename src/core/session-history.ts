@@ -43,6 +43,7 @@ import { clearDeadSets, deadSetKey, dropDeadSets, getDeadSet, setDeadSet, type D
 import { copyCallerCounter, registerMemoryHolder } from './observability/memory-ledger.js';
 import { noteTranscriptLinesParsed } from '../providers/line-parse-count.js';
 import { HISTORY_OPEN_PREVIEW_BYTES } from './history-open-preview.js';
+import { withoutRowAsides } from '../lib/raw-reply.js';
 import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHostHistory, viaJudgingHost } from './sessions/host-history-reads.js';
 
 // The parser itself (parseSessionMessages and the row types) lives in history-parse.ts, pure, so
@@ -660,7 +661,8 @@ async function readSubagentMessages(sessionId: string, cwd?: string, host?: stri
   const rawContents = await readSubagentContents(sessionId, cwd, host);
   for (const [agentId, content] of rawContents) {
     try {
-      const messages = parseSessionMessages(content);
+      // Rows that go under a tool carry no asides: the filter at the edge reads top-level rows only.
+      const messages = withoutRowAsides(parseSessionMessages(content));
       if (messages.length > 0) {
         result.set(agentId, messages);
       }

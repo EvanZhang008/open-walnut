@@ -2300,6 +2300,11 @@ export interface Config {
      *  lines: src/lib/internal-lines.ts). Settings > Advanced. Unset: on where Walnut runs from its
      *  own source checkout (a developer), off for everyone else. */
     show_hidden_lines?: boolean;
+    /** With hidden parts shown in session chats (experiment chat_hidden_parts): also the engine's
+     *  own lines (a turn's duration, hook summaries, request copies, background task notices),
+     *  not only what Walnut hides. Settings > Experimental, under that experiment. Default: true
+     *  (2026-12-05, the user: a choice of everything or only Walnut's, everything by default). */
+    hidden_parts_engine?: boolean;
     /** Completing a task from its session column (or with the keyboard) goes on to the next
      *  task that needs the person: its column opens and takes the caret. Default: true. */
     next_after_complete?: boolean;

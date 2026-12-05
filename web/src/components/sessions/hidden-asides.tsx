@@ -1,0 +1,56 @@
+/**
+ * Beside a row of a session chat, with hidden parts shown (experiment chat_hidden_parts): the
+ * transcript's lines no chat draws that stand there, in the order written: the engine's own
+ * bookkeeping (a turn's duration, a hook summary, a background task notice, its state lines
+ * counted), a reply sent back for its language, the note Walnut wrote for the model alone that
+ * sent it back. One hidden-tone line each, the chat's own fold line when it has a text to open;
+ * the engine's lines only while Settings > Experimental keeps them on. 2026-12-05, the user,
+ * translated: the bookkeeping lines too, with a setting that picks everything or only Walnut's,
+ * everything by default. Nothing with the experiment off.
+ */
+import { Fragment, useMemo } from 'react';
+import { HiddenMarks } from './hidden-card-lines';
+import { asideLines, sentBackPlace } from './hidden-asides-model';
+import { disclosureIds } from './row-disclosure';
+import { HiddenPartFold } from './SessionMessage';
+import { useHiddenAsides } from './written-replies';
+
+export function HiddenAsides({ ids, after = false, sentBack }: {
+  /** The rows whose lines are drawn here, by message id: one row, or the members of a run. */
+  ids: readonly (string | undefined)[];
+  /** The lines that follow the chat's last row, drawn under it. */
+  after?: boolean;
+  /** The reply before this row that was sent back for its language. */
+  sentBack?: string;
+}) {
+  const held = useHiddenAsides();
+  const asides = held?.asides;
+  const engine = held?.engine ?? true;
+  const key = ids.join('|');
+  const lines = useMemo(() => {
+    if (!asides) return [];
+    const rows = [...new Set(key.split('|'))].flatMap((id) => { const list = asides.get(id); return list ? [{ id, asides: list }] : []; });
+    return asideLines(rows, { after, engine });
+  }, [asides, key, after, engine]);
+  const sentBackItems = useMemo(() => (sentBack ? [sentBack] : null), [sentBack]);
+  if (!held || (!lines.length && !sentBackItems)) return null;
+  const sentBackAt = sentBackItems ? sentBackPlace(lines) : -1;
+  const sentBackFold = sentBackItems && (
+    <HiddenPartFold label="Reply sent back" after="not in your language" items={sentBackItems} disclosureId={disclosureIds.sentBack(ids.find(Boolean))} testId="hidden-sent-back-fold" />
+  );
+  return (
+    <div className="chat-hidden-asides" data-testid="hidden-asides" data-find-skip="" {...(after ? { 'data-after': '' } : {})}>
+      {lines.map((line, i) => (
+        <Fragment key={line.at}>
+          {i === sentBackAt && sentBackFold}
+          <div className="chat-hidden-aside" data-testid="hidden-aside" data-who={line.who} data-kind={line.kind}>
+            {line.items
+              ? <HiddenPartFold label={line.label} after={line.detail} items={line.items} disclosureId={disclosureIds.aside(line.at)} testId="hidden-aside-fold" />
+              : <HiddenMarks whole={[line.detail ? `${line.label} \u00b7 ${line.detail}` : line.label]} />}
+          </div>
+        </Fragment>
+      ))}
+      {sentBackAt >= lines.length && sentBackFold}
+    </div>
+  );
+}

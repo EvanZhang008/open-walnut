@@ -53,3 +53,17 @@
 }
 .chat-hidden-hints > .process-fold { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
 .chat-hidden-hints .chat-hidden-marks { align-items: flex-end; }
+
+/* The transcript's lines no chat draws, beside the row they stand by (hidden-asides.tsx): one
+   hidden-tone line each, 4 px apart, 8 px from the row. */
+.chat-hidden-asides {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0 0 8px;
+  min-width: 0;
+}
+.chat-hidden-asides[data-after] { margin: 8px 0 0; }
+.chat-hidden-aside { max-width: 100%; min-width: 0; }
+.chat-hidden-aside > .chat-hidden-marks { margin: 0; }

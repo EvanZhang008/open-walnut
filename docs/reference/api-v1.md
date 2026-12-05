@@ -4153,6 +4153,11 @@ an id outside `[A-Za-z0-9_-]`.
   trimmed at both ends like `text` (the thread card line, the tasks line, a status report and every other line the
   chat hides included), present only on a read that says `raw=1` and only when
   it differs from `text`; every other read leaves it off assistant rows.
+  Any row (additive, 2026-12-05): `asides` lists the transcript's lines no chat draws that
+  stand before the row (`after: true`: after the last row), each `{ who, kind, text, cut?,
+  count?, after? }`: a note Walnut wrote for the model alone, the engine's own bookkeeping.
+  Present only on a read that says `raw=1` while the experiment `chat_hidden_parts` is on;
+  every other read, and every `/api/v1` read, leaves it off.
   Assistant rows (additive, 2026-10-31): `about` (optional) lists the task ids
   the message is about, at most 6, and `aboutTagged: true` says the message
   named them itself with its last line `<walnut-about tasks="<id>,<id>"/>`,

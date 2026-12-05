@@ -132,3 +132,62 @@ test('"Each computer runs its own sessions" is on with nothing stored; a stored 
     await expect.poll(async () => (await flags()).host_runs_sessions).toBe(true);
   } finally { await request.put('/api/config', { data: reset }); }
 });
+
+test('"Hidden parts shown in session chats" follows "Every experiment on", and its row picks everything or only Walnut\'s', async ({ page, request }) => {
+  // 2026-12-05, the user, translated: a setting that picks everything or only Walnut's, everything
+  // by default; on for him with every experiment on, off for everyone else.
+  const partsId = '#experimental-chat_hidden_parts';
+  const everyId = '#experimental-every_experiment';
+  const engineRow = page.getByTestId('experimental-hidden-parts-engine');
+  const engine = page.locator('#hidden-parts-engine');
+  const config = async () => (await (await request.get('/api/config')).json()).config;
+  // The row's own key goes too (a merge write: a key sent as null is removed), so a run that
+  // failed halfway leaves the shared fixture as shipped.
+  const reset = { experimental: { every_experiment: false, chat_hidden_parts: null } };
+  const restore = async () => {
+    await request.put('/api/config', { data: reset });
+    await request.put('/api/config', { data: { ui: { hidden_parts_engine: null } }, headers: { 'x-walnut-config-write': 'merge' } });
+  };
+  await restore();
+  try {
+    await page.goto('/settings');
+    await page.getByTestId('settings-nav-experimental').click();
+    const parts = page.locator(partsId);
+    // Off as shipped: no row under it.
+    await expect(parts).toHaveAttribute('aria-checked', 'false', AFTER_RELOAD);
+    await expect(engineRow).toHaveCount(0);
+    // "Every experiment on" brings it on, with nothing stored for it.
+    await page.locator(everyId).click();
+    await expect(parts).toHaveAttribute('aria-checked', 'true');
+    expect((await config()).experimental.chat_hidden_parts).toBeUndefined();
+    // Its row stands right under it, on: everything shows.
+    await expect(engineRow).toBeVisible();
+    await expect(engineRow).toHaveAttribute('data-indent', 'true');
+    await expect(engineRow).toContainText("The engine's own lines too");
+    await expect(engine).toHaveAttribute('aria-checked', 'true');
+    const [partsBox, rowBox] = await Promise.all([parts.boundingBox(), engineRow.boundingBox()]);
+    expect(rowBox!.y).toBeGreaterThan(partsBox!.y);
+    expect(rowBox!.y - partsBox!.y).toBeLessThan(140);
+    await engineRow.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(250);
+    await page.screenshot({ scale: 'css', path: `${SHOTS}/experimental-hidden-parts-engine.png` });
+    // Off: only what Walnut hides; the one key is written, and a reload keeps it.
+    await engine.click();
+    await expect(engine).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(async () => (await config()).ui?.hidden_parts_engine).toBe(false);
+    await page.reload();
+    await expect(engine).toHaveAttribute('aria-checked', 'false', AFTER_RELOAD);
+    // Back on, by the keyboard.
+    await engine.focus();
+    await page.keyboard.press('Space');
+    await expect(engine).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(async () => (await config()).ui?.hidden_parts_engine).toBe(true);
+    // The experiment off again: the row leaves with it.
+    await parts.click();
+    await expect(parts).toHaveAttribute('aria-checked', 'false');
+    await expect(engineRow).toHaveCount(0);
+  } finally {
+    await restore();
+    expect((await config()).ui?.hidden_parts_engine).toBeUndefined();
+  }
+});

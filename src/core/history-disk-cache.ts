@@ -91,6 +91,11 @@ import { HISTORY_CACHE_SCHEMA } from './history-parse.js';
  * text differs (the card line, the tasks line, the status report; the raw view). A version-18 parse
  * lacks it, so the raw view showed a reply without them.
  *
+ * 20 (2026-12-05): `asides` on a row, the transcript's lines no chat draws that stand before it (a
+ * note for the model alone, the engine's bookkeeping), served only by the raw read to a chat that
+ * draws hidden parts (experiment chat_hidden_parts). A version-19 parse lacks them, so such a chat
+ * showed none on a session parsed before the deploy.
+ *
  * The number itself lives in history-parse.ts, beside the parser it versions: the session
  * daemon's ready views (src/providers/history-ready-core.ts) carry it too.
  */

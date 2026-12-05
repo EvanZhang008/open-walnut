@@ -28,6 +28,11 @@
  *             did not have.
  *   cancel    a leader that gave up sends `cancelRead`: an answer still being made is dropped (the
  *             reply is `cancelled`, a few bytes), and its parked pages go.
+ *   asides    a row's `asides` (the transcript's lines no chat draws: lib/raw-reply.ts) cross only
+ *             when the read asks for them (`read.asides`: the leader draws hidden parts). A leader
+ *             that does not ask, an older one included, gets rows without them: it has no filter
+ *             that would take a note for the model alone off its answers, and the engine's state
+ *             lines (several a turn) would change the version of an answer whose rows stand still.
  */
 import crypto from 'node:crypto'
 import type { HistoryRowsMeta, SessionHistoryMessage } from '../session-history.js'
@@ -35,6 +40,7 @@ import type { SessionRecord } from '../types.js'
 import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
+import { withoutRowAsides } from '../../lib/raw-reply.js'
 
 /** The wire of a read's result: rows carry their parse's marks; anything else crosses as it is. */
 export type HistoryWire =
@@ -60,8 +66,25 @@ export type HistoryAnswer =
   | { k: 'cancelled' }
   | { k: 'too_large'; chars: number }
 
-/** What a leader sends beside the arguments of one read: its id (for a cancel and its pages), and the version it holds. */
-export interface HistoryReadTag { id: string; known?: string }
+/** What a leader sends beside the arguments of one read: its id (for a cancel and its pages), the version it holds, and whether it wants each row's asides. */
+export interface HistoryReadTag { id: string; known?: string; asides?: boolean }
+
+/** The rows a leader that asked for no asides gets, by the array the reader handed out: the same array each time, so the version's memo holds. */
+const plainRows = new WeakMap<object, SessionHistoryMessage[]>()
+function withoutAsidesIn(value: unknown): unknown {
+  const plain = (rows: SessionHistoryMessage[]): SessionHistoryMessage[] => {
+    let out = plainRows.get(rows)
+    if (!out) { out = withoutRowAsides(rows); plainRows.set(rows, out) }
+    return out
+  }
+  if (Array.isArray(value)) return plain(value as SessionHistoryMessage[])
+  if (value && typeof value === 'object' && Array.isArray((value as { messages?: unknown }).messages)) {
+    const messages = (value as { messages: SessionHistoryMessage[] }).messages
+    const out = plain(messages)
+    return out === messages ? value : { ...(value as object), messages: out }
+  }
+  return value
+}
 
 const DEFAULTS = { pageChars: 4 * 1024 * 1024, maxChars: 32 * 1024 * 1024, maxAnswers: 8 }
 let PAGE_CHARS = DEFAULTS.pageChars
@@ -233,10 +256,11 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
     if ((err as { code?: unknown })?.code === 'bad_request') return { ok: false, error: 'bad_request' }
     throw err
   }
-  let e = await encode(value)
+  const asked = (v: unknown): unknown => (tag?.asides === true ? v : withoutAsidesIn(v))
+  let e = await encode(asked(value))
   if (e.chars > MAX_CHARS && TAIL_PAST_CEILING.has(member)) {
     // Past the legacy whole read's ceiling: the legacy path's own fallback, its last 4 MiB, marked windowed.
-    e = await encode(await (await sh()).readSessionHistoryTailWindow(row.claudeSessionId, row.cwd, row.host, TAIL_BYTES) ?? [])
+    e = await encode(asked(await (await sh()).readSessionHistoryTailWindow(row.claudeSessionId, row.cwd, row.host, TAIL_BYTES) ?? []))
   }
   if (tag?.id && cancelled.delete(tag.id)) return { ok: true, value: { k: 'cancelled' } }
   if (tag?.known && tag.known === e.version) return { ok: true, value: { k: 'same', version: e.version } }

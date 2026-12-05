@@ -105,6 +105,7 @@ import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTur
 import { RowDisclosureScope, disclosureIds } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { HiddenOnlyReply } from './hidden-card-lines';
+import { HiddenAsides } from './hidden-asides';
 import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
 import { shapeTurns, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, readTurnMarker, stripTurnMarker } from '@/utils/turn-end-marker';
@@ -128,7 +129,7 @@ import { useThreadCardPlace } from '@/hooks/useThreadCardPlace';
 import { allPassageMarks, cardTurnsOf, hasWords, withMarkStates } from '@/utils/thread-card';
 import { blockTagKeys, headsBySeq, isQuestionRow, keysBySeq, parseQuestionTag, questionLabels, questionNumbers, questionSeqOfRow, tagKeyAtBlock, tagKeysOfBlocks, withTagAnchors } from '@/utils/question-tag';
 import { liveAskKeyOf, strictAsksOf } from '@/utils/ask-answer';
-import { splitIndexOf, splitTaggedReplies } from '@/utils/tagged-reply-split';
+import { isLaterReplyPart, splitIndexOf, splitTaggedReplies } from '@/utils/tagged-reply-split';
 import { ThreadResolvedStrip } from './ThreadResolvedStrip';
 import { flashChatRow } from '@/utils/chat-row-jump';
 import { useThreadToast } from './ThreadPanelToast';
@@ -545,8 +546,14 @@ type HistoryPart = { kind: 'msg'; m: SessionHistoryMessage; globalIndex: number;
       toolsAfter?: boolean;
       /** A reply still arriving, drawn as the row its persisted twin will be
        *  (streamReplyMessage): `showCopy` stands in for lastAssistantTextIndex. */
-      stream?: { showCopy: boolean } }
+      stream?: { showCopy: boolean };
+      /** The rows whose hidden lines this part draws above it (asideIdsOf), when they are not
+       *  just its own row: rows merged into it bring theirs. */
+      asideIds?: readonly (string | undefined)[] }
   | { kind: 'run'; members: { m: SessionHistoryMessage; globalIndex: number }[];
+      /** The rows whose hidden lines this run draws above it: its members, less the ones that
+       *  are a piece of a row drawn as a part of its own (its words own them). */
+      asideIds?: readonly (string | undefined)[];
       /** Pre-mapped member messages — a STABLE array ref so the memoized
        *  MergedHistoryToolRun can skip re-render on streaming frames (mapping
        *  in JSX would mint a fresh array every 150ms flush). */
@@ -925,8 +932,6 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // A reader shows the publisher's history; until the publisher's first commit it
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;
-  // Hidden parts in place (experiment chat_hidden_parts): each shown reply as it was written.
-  const writtenReplies = useWrittenReplies(sessionId, history.messages);
   const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, loadingFrom, forkBoundaryIndex: loadedForkBoundary, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
   // Rows still in Claude Code's queue have no place yet (stream/chat-order.ts):
   // the bubbles show them, after the live output, until the CLI takes them.
@@ -941,6 +946,9 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // stream or from a history read that came while the rewrite was written.
   const ownStream = useSessionStream(readTimeline ? null : sessionId);
   const { blocks: streamBlocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
+  // Hidden parts in place (experiment chat_hidden_parts): each shown reply as it was written, and
+  // the transcript's lines no chat draws beside the row they stand by (read again when a turn ends).
+  const writtenReplies = useWrittenReplies(sessionId, history.messages, !isStreaming);
   const sentBackMsgIds = useSentBackMsgIds(sessionId);
   // A streaming reply whose words do not read in the user's language yet is not drawn until a tool
   // follows it or its turn ends (stream/sent-back.ts heldReplies): the check may send it back. A history
@@ -3586,6 +3594,12 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     renderWindowDrawn.current = messages.length > 0 ? { sid: sessionId, rows: messages.length - visibleStart, tailId: newestId(messages) } : null;
     const visibleMessages = messages.slice(visibleStart);
     const parts: HistoryPart[] = [];
+    // A row cut in two (its words a part of their own, its calls or its reasoning a run's member)
+    // is one row: the piece in a run draws none of the row's hidden lines (asideIds).
+    const pieces = new Set<SessionHistoryMessage>();
+    // A part made of several rows (reasoning rows merged into one, or into the answer after them)
+    // draws the hidden lines of each: by the row it shows, set on the part once the pass is done.
+    const mergedAsideIds = new Map<HistoryPart | SessionHistoryMessage, readonly (string | undefined)[]>();
     let historyRun: { m: SessionHistoryMessage; globalIndex: number }[] = [];
     let historyRunSeeded = false;
     let systemRun: { m: SessionHistoryMessage; globalIndex: number }[] = [];
@@ -3597,6 +3611,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         // with an empty phrase.
         const rows = members.map(({ m }) => m);
         parts.push({ kind: 'msg', m: ids.derive(rows[0], 'thinking-only', rows, () => mergeThinkingOnly(rows)), globalIndex: members[0].globalIndex });
+        mergedAsideIds.set(parts[parts.length - 1]!, rows.filter((r) => !pieces.has(r)).map((r) => r.msgId));
       }
     };
     /** `ended` = a visible non-run message follows: trailing thinking-only rows
@@ -3667,6 +3682,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         && m.role === 'assistant' && (m.thinking ?? '').trim()) {
         const before = prevPart.m;
         msg = ids.derive(m, 'after-thinking', [before], () => ({ ...m, thinking: `${before.thinking}\n\n${m.thinking}` }));
+        mergedAsideIds.set(msg, [...(mergedAsideIds.get(prevPart) ?? [before.msgId]), m.msgId]);
         parts.pop();
       } else if (prevPart?.kind === 'run' && !atForkDivider
         && m.role === 'assistant' && (m.thinking ?? '').trim()) {
@@ -3674,6 +3690,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         // not a "Thinking ›" row of its own between the run and the answer
         // (2026-10-04). The stream folds it the same way (trailingThinkingStart).
         const reasoning = ids.derive(m, 'reasoning', [], () => ({ ...m, text: '', tools: undefined }));
+        pieces.add(reasoning);
         prevPart.members.push({ m: reasoning, globalIndex });
         prevPart.memberMsgs.push(reasoning);
         msg = ids.derive(m, 'answer', [], () => ({ ...m, thinking: undefined }));
@@ -3684,7 +3701,9 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         // text-carrying message no longer splits two adjacent runs apart.
         parts.push({ kind: 'msg', m: msg, globalIndex, suppressTools: true });
         const prose = msg;
-        historyRun.push({ m: ids.derive(prose, 'tools-forward', [], () => ({ ...prose, text: '', thinking: undefined })), globalIndex });
+        const calls = ids.derive(prose, 'tools-forward', [], () => ({ ...prose, text: '', thinking: undefined }));
+        pieces.add(calls);
+        historyRun.push({ m: calls, globalIndex });
         historyRunSeeded = true;
         continue;
       }
@@ -3701,7 +3720,15 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     flushHistoryRun(false);
     flushSystemRun();
     // Last, once every run is complete (a run's array grows above).
-    for (const part of parts) if (part.kind === 'run') part.memberMsgs = ids.list('run', part.memberMsgs);
+    for (const part of parts) {
+      if (part.kind === 'msg') {
+        const merged = mergedAsideIds.get(part) ?? (part.toolsAfter ? undefined : mergedAsideIds.get(part.m));
+        if (merged) part.asideIds = merged;
+      }
+      if (part.kind !== 'run') continue;
+      part.asideIds = part.members.filter(({ m }) => !pieces.has(m)).map(({ m }) => m.msgId);
+      part.memberMsgs = ids.list('run', part.memberMsgs);
+    }
     return { historyParts: parts, hiddenCount: visibleStart, heldRows: window.held };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rowThreadKeyRef: see above; windowAnchors stands for it
     // eslint-disable-next-line react-hooks/exhaustive-deps -- trimCheck asks for one more pass
@@ -5164,6 +5191,15 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   const overlaidReplies = new Set<string>();
   /** `trailing`: the live turn's first steps, continuing this run inside a fold
    *  (one run, as the saved turn will draw it). */
+  /** The rows whose hidden lines a part draws above it (chat_hidden_parts): each row once, with its words. */
+  const asideIdsOf = (part: HistoryPart): readonly (string | undefined)[] => (part.kind === 'system-run'
+    ? part.members.map((x) => x.m.msgId)
+    : part.asideIds ?? (part.kind === 'msg' ? [part.m.msgId] : part.members.map((x) => x.m.msgId)));
+  /** Under the chat's last part: the lines the transcript holds after its last row (what the engine
+   *  wrote when the turn ended). Once, whatever pieces that row was drawn in. */
+  const hiddenAfterLast = (part: HistoryPart) => (writtenReplies && part === lastHistoryPart
+    ? <HiddenAsides ids={[historyRows[historyRows.length - 1]?.msgId]} after />
+    : null);
   const renderHistoryPart = (part: HistoryPart, trailing?: { blocks: StreamRunMember[]; live: boolean }) => {
     if (part.kind === 'run') {
       const first = part.members[0];
@@ -5181,6 +5217,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
             </div>
           )}
           {!part.seeded && gapDivider(first.globalIndex)}
+          {writtenReplies && <HiddenAsides ids={asideIdsOf(part)} />}
           <MergedHistoryToolRun
             messages={part.memberMsgs}
             {...(trailing ? { trailingBlocks: trailing.blocks, trailingLive: trailing.live } : {})}
@@ -5191,6 +5228,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
             onSessionClick={onSessionClick}
             onFileOpen={onFileOpen}
           />
+          {hiddenAfterLast(part)}
         </div>
       );
     }
@@ -5202,7 +5240,9 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
           key={`sys-${first.m.msgId ?? first.globalIndex}`}
           {...threadWrapperProps(first.m.msgId ?? first.m.walnutMessageId, 'session-msg-bare')}
         >
+          {writtenReplies && <HiddenAsides ids={asideIdsOf(part)} />}
           <SystemGroupRun members={part.systemMembers} />
+          {hiddenAfterLast(part)}
         </div>
       );
     }
@@ -5213,6 +5253,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
     // Question rows wear their decoration through the wrapper (the gutter bar in
     // Conversation Mode); top-level rows stay exactly as they were.
     const rowId = m.msgId ?? m.walnutMessageId;
+    // The lines beside a row are drawn once, with its words (never with the calls split off them, nor a reply still streaming).
+    const hiddenBeside = !!writtenReplies && !stream && !part.toolsAfter;
     return (
       <div
         // The calls split off a row's words share its message id: the words keep the row's key and id.
@@ -5234,6 +5276,8 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
           </div>
         )}
         {!part.toolsAfter && gapDivider(globalIndex)}
+        {/* Hidden parts shown: what stands before this row, a reply sent back for its language first. */}
+        {hiddenBeside && <HiddenAsides ids={asideIdsOf(part)} sentBack={m.role === 'assistant' && !isLaterReplyPart(m.msgId) ? m.sentBack : undefined} />}
         {turnLabelFor(rowId, m.role)}
         {isMarkerOnly(m) ? (
           // The line alone has nothing to show; it reads "Acknowledged" only where
@@ -5252,6 +5296,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         ) : (
           <SessionMessage message={m} assistantLabel={assistantLabel} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} suppressTools={part.suppressTools} {...(thinkingFolded.has(globalIndex) ? { answerOnly: true } : {})} {...(ridersFolded.has(globalIndex) ? { ridersFolded: true } : {})} {...(trailingFolded.has(globalIndex) ? { trailingFolded: true } : {})} showCopyActions={stream ? stream.showCopy : globalIndex === lastAssistantTextIndex && !part.toolsAfter} {...(part.toolsAfter ? { noActions: true, noHiddenLines: true } : {})} {...(answerThreadAt?.has(globalIndex) ? { replyThread: answerThreadAt.get(globalIndex) } : {})} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
         )}
+        {hiddenAfterLast(part)}
       </div>
     );
   };
@@ -6474,6 +6519,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         </div>
       )}
       {!boundaryHistoryRun.seeded && gapDivider(boundaryHistoryRun.members[0].globalIndex)}
+      {writtenReplies && <HiddenAsides ids={asideIdsOf(boundaryHistoryRun)} />}
       <MergedHistoryToolRun
         messages={boundaryHistoryRun.memberMsgs}
         trailingBlocks={runMembersOf(leadingStreamRunIndices)}

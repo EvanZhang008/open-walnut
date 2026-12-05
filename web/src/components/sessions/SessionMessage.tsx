@@ -1617,8 +1617,6 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     const rest = message.rawText !== undefined || inPlace.ready ? knownHidden.filter((l) => !placed.includes(l)) : [];
     return [...new Set([...placed, ...rest])].filter((l) => !drawn.has(l)).join('\n');
   }, [hiddenParts, knownHidden, replyParts, message.rawText, inPlace.ready]);
-  // The reply before this one, which the reply-language check sent back: one line above its rewrite.
-  const sentBackItems = useMemo(() => (hiddenInPlace && !laterPart && message.sentBack ? [message.sentBack] : null), [hiddenInPlace, laterPart, message.sentBack]);
   // A reply still arriving hands its written text to its saved row, which then needs no read to
   // keep its hidden lines where they stand (written-replies.tsx).
   const rememberWritten = inPlace.remember;
@@ -1714,7 +1712,6 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     >
       <div className="session-msg-content" ref={contentRef} onClick={handleContentClick}>
         {thinking && !answerOnly && <SessionThinking text={thinking} disclosureId={disclosureIds.thinking(message.msgId)} />}
-        {sentBackItems && <HiddenPartFold label="Reply sent back" after="not in your language" items={sentBackItems} disclosureId={disclosureIds.sentBack(message.msgId)} testId="hidden-sent-back-fold" />}
         {/* Folded machine blocks first, then the human's words — the typed text
             stays the dominant part of the bubble. A turn that was ONLY banners
             drops the bubble chrome entirely (session-msg-envelope above): there is

@@ -61,11 +61,11 @@ const routes = createHostSessionRoutes({
 })
 
 /** Every call the leader made: its member, its tag, and the characters its answer moved. */
-const sent: Array<{ host: string; member: string; args: unknown[]; read?: { id: string; known?: string }; chars: number; kind?: string }> = []
+const sent: Array<{ host: string; member: string; args: unknown[]; read?: { id: string; known?: string; asides?: boolean }; chars: number; kind?: string }> = []
 let hang = false
 /** A read held before it reaches the host, until released (cancels pass). */
 let gate: Promise<void> | null = null
-async function wireCaller(host: string, body: { sid: string; target: 'history'; member: string; args: unknown[]; read?: { id: string; known?: string } }): Promise<unknown> {
+async function wireCaller(host: string, body: { sid: string; target: 'history'; member: string; args: unknown[]; read?: { id: string; known?: string; asides?: boolean } }): Promise<unknown> {
   const entry: (typeof sent)[number] = { host, member: body.member, args: body.args, read: body.read, chars: 0 }
   sent.push(entry)
   if (hang && body.member !== 'cancelRead') return new Promise(() => {})
@@ -163,6 +163,31 @@ describe('a host-judged session is read on its host', () => {
     expect(got).toEqual(json(local))
     expect(got.length).toBeGreaterThan(1)
     expect(isSourceFoundHistory(got)).toBe(isSourceFoundHistory(local))
+  })
+
+  it('each row\'s asides (the lines no chat draws) cross only while the leader draws hidden parts', async () => {
+    // A leader that does not ask, an older one included, has no filter that takes them off its
+    // answers: the host leaves them out (host-history-answer.ts, 2026-12-05 review).
+    await writeTranscript([line({ type: 'system', uuid: 'sd1', parentUuid: 'a2', timestamp: '2026-11-24T10:00:04.000Z', subtype: 'turn_duration', durationMs: 4000 })])
+    const { updateConfig } = await import('../../../src/core/config-manager.js')
+    const off = await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
+    expect(off.length).toBeGreaterThan(1)
+    expect(off.filter((r) => r.asides)).toEqual([])
+    expect(reads().at(-1)!.read).not.toHaveProperty('asides')
+    // The same rows read here hold one: the host took it off, the parse did not lose it.
+    _resetHistoryCacheForTesting()
+    const local = await readSessionHistory(SID, CWD, undefined, undefined, { skipSubagents: true })
+    expect(local.flatMap((r) => r.asides ?? []).map((a) => a.kind)).toEqual(['system:turn_duration'])
+    await updateConfig({ experimental: { chat_hidden_parts: true } } as never)
+    try {
+      _resetHistoryCacheForTesting()
+      const on = await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
+      expect(reads().at(-1)!.read).toMatchObject({ asides: true })
+      expect(on.flatMap((r) => r.asides ?? []).map((a) => a.kind)).toEqual(['system:turn_duration'])
+      expect(on).toEqual(json(local))
+    } finally {
+      await updateConfig({ experimental: { chat_hidden_parts: false } } as never)
+    }
   })
 
   it('a tail window keeps its windowed mark and its start; a tool result comes back as its text only', async () => {
@@ -504,7 +529,9 @@ describe('the host\'s answer equals the read here, mark by mark (S4)', () => {
     _resetHistoryCacheForTesting()
     const local = await readSessionHistory(SID, CWD, undefined, undefined, { skipSubagents: true })
     expect(local.some((m) => m.text.includes('ABANDONED'))).toBe(false)
-    expect(got).toEqual(json(local))
+    // The read here keeps the branch as a counted aside; the host leaves asides out for a leader that did not ask.
+    expect(local.flatMap((m) => m.asides ?? []).map((a) => a.kind)).toEqual(['rewound'])
+    expect(got).toEqual(json(local.map(({ asides, ...row }) => { void asides; return row })))
   })
 
   it('older pages: a byte range keeps its file size, epoch and first stamp; a page before a time is the same', async () => {

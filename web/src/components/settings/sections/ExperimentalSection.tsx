@@ -3,6 +3,7 @@ import { SettingsGroup, SettingsRow, SettingsSection } from '../SettingsSection'
 import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { useOptimisticSetting } from '../inputs/useOptimisticSetting';
 import { useSerialSave, type OnSave } from './GeneralSection';
+import { setHiddenPartsEngine, useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
 
 /**
  * One switch: `key` is an experiment's id, or EVERY_EXPERIMENT for the switch over all of them.
@@ -20,6 +21,18 @@ function ExperimentalRow({ label, help, more, flagKey, value, save }: {
     control={<ToggleSwitch id={id} checked={setting.value} busy={setting.busy} onChange={setting.set} />} />;
 }
 
+/**
+ * Under "Hidden parts shown in session chats", while it is on: everything, or only what Walnut
+ * hides (2026-12-05, the user: a setting that picks, everything by default). Its own write
+ * (`ui.hidden_parts_engine`), read by every chat row.
+ */
+function HiddenPartsEngineRow() {
+  const on = useHiddenPartsEngine();
+  return <SettingsRow indent label="The engine's own lines too" htmlFor="hidden-parts-engine" data-testid="experimental-hidden-parts-engine"
+    help="On: the engine's own lines show too (a turn's duration, hook summaries). Off: only what Walnut hides."
+    control={<ToggleSwitch id="hidden-parts-engine" checked={on} onChange={(v) => setHiddenPartsEngine(v)} />} />;
+}
+
 export function ExperimentalSection({ config, onSave }: { config: Config; onSave: OnSave }) {
   const save = useSerialSave(config, onSave);
   const write = (key: string, enabled: boolean) =>
@@ -32,9 +45,13 @@ export function ExperimentalSection({ config, onSave }: { config: Config; onSave
         value={everyExperimentOn(config.experimental)} save={write} />
     </SettingsGroup>
     <SettingsGroup>
-      {EXPERIMENTAL_FEATURES.map((feature) => <ExperimentalRow key={feature.id} label={feature.name}
-        help={experimentSummary(feature)} more={experimentSummary(feature) === feature.description ? undefined : feature.description}
-        flagKey={feature.id} value={experimentalEnabled(config.experimental, feature.id)} save={write} />)}
+      {EXPERIMENTAL_FEATURES.flatMap((feature) => {
+        const on = experimentalEnabled(config.experimental, feature.id);
+        const row = <ExperimentalRow key={feature.id} label={feature.name}
+          help={experimentSummary(feature)} more={experimentSummary(feature) === feature.description ? undefined : feature.description}
+          flagKey={feature.id} value={on} save={write} />;
+        return feature.id === 'chat_hidden_parts' && on ? [row, <HiddenPartsEngineRow key="hidden-parts-engine" />] : [row];
+      })}
     </SettingsGroup>
   </SettingsSection>;
 }
