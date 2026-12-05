@@ -27,9 +27,26 @@ describe('waitOldHomeClosed', () => {
     expect(await waitOldHomeClosed(async () => null, { boundMs: 20, everyMs: 5 })).toMatchObject({ closed: false })
   })
 
-  it('gives up at its bound and names what was still open', async () => {
-    const r = await waitOldHomeClosed(async () => ['sessions.sqlite-wal', 'a.md'], { boundMs: 20, everyMs: 5 })
-    expect(r).toMatchObject({ closed: false, open: ['sessions.sqlite-wal'] })
+  it('a plugin database that stays open (reopened by its own process) does not hold the read for the whole bound: once the files left have not changed for the settle time, the stores are closed', async () => {
+    const r = await waitOldHomeClosed(async () => ['usage.sqlite', 'plugin-data/mail/plugin.sqlite-wal', 'plugin-data/mail/plugin.sqlite-shm'], { boundMs: 5_000, everyMs: 2, settleMs: 30 })
+    expect(r.closed).toBe(true)
+    expect(r.open).toEqual(['plugin-data/mail/plugin.sqlite-shm', 'plugin-data/mail/plugin.sqlite-wal'])
+    expect(r.waitedMs).toBeLessThan(2_000)
+  })
+
+  it('does not call the stores closed while the files left are still changing (the closes are going on)', async () => {
+    const lists = [['a.sqlite-wal', 'b.sqlite-wal', 'c.sqlite-wal'], ['b.sqlite-wal', 'c.sqlite-wal'], ['c.sqlite-wal']]
+    let i = 0
+    const r = await waitOldHomeClosed(async () => lists[Math.min(i++, lists.length - 1)]!, { boundMs: 5_000, everyMs: 2, settleMs: 40 })
+    expect(i).toBeGreaterThan(3)
+    expect(r).toMatchObject({ closed: true, open: ['c.sqlite-wal'] })
+  })
+
+  it('gives up at its bound and names what was still open (a list that keeps changing)', async () => {
+    let n = 0
+    const r = await waitOldHomeClosed(async () => [`${n++}.sqlite-wal`], { boundMs: 30, everyMs: 5, settleMs: 1_000 })
+    expect(r.closed).toBe(false)
+    expect(r.open).toHaveLength(1)
   })
 
   it('names exactly the files of an open database', () => {

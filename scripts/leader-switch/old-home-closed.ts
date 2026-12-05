@@ -15,19 +15,30 @@ export const OPEN_DB_FILE = /\.sqlite-(wal|shm|journal)$/
 export interface OldHomeClosed { closed: boolean; waitedMs: number; open: string[] }
 
 /**
- * Polls `listFiles` (the old home's file paths, null when it could not be read) until none of them is an open database's file.
- * After `boundMs` it gives up and says which were still there (the read is then taken anyway and the check names them).
+ * Polls `listFiles` (the old home's file paths, null when it could not be read) until the old server's stores are closed:
+ * no file of an open database is left, or the ones left (a plugin's own database, reopened by another process) have not
+ * changed for `settleMs` while the closes of the stores, which end within 200 ms of the mark, are over. After `boundMs`
+ * it gives up and says which were still there (the read is then taken anyway and the check names them).
  */
-export async function waitOldHomeClosed(listFiles: () => Promise<readonly string[] | null>, o: { boundMs?: number; everyMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<OldHomeClosed> {
+export async function waitOldHomeClosed(listFiles: () => Promise<readonly string[] | null>, o: { boundMs?: number; everyMs?: number; settleMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<OldHomeClosed> {
   const bound = o.boundMs ?? 20_000
   const every = o.everyMs ?? 100
+  const settle = o.settleMs ?? 700
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const t0 = Date.now()
+  let lastKey = ''
+  let sameSince = t0
   for (;;) {
     const files = await listFiles().catch(() => null)
-    const open = (files ?? []).filter((f) => OPEN_DB_FILE.test(f)).slice(0, 8)
-    if (files && !open.length) return { closed: true, waitedMs: Date.now() - t0, open: [] }
-    if (Date.now() - t0 > bound) return { closed: false, waitedMs: Date.now() - t0, open }
+    const open = (files ?? []).filter((f) => OPEN_DB_FILE.test(f)).sort()
+    const now = Date.now()
+    if (files) {
+      if (!open.length) return { closed: true, waitedMs: now - t0, open: [] }
+      const key = open.join('\0')
+      if (key !== lastKey) { lastKey = key; sameSince = now }
+      if (now - sameSince >= settle) return { closed: true, waitedMs: now - t0, open: open.slice(0, 8) }
+    }
+    if (now - t0 > bound) return { closed: false, waitedMs: now - t0, open: open.slice(0, 8) }
     await sleep(every)
   }
 }
