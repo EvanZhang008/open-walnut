@@ -94,6 +94,7 @@ describe('every parse that hides Walnut\'s lines from a chat row keeps them besi
       'src/core/push-notification.ts', // a push preview
       'src/core/sessions/thread-title.ts', // the title model's input
       'src/core/sessions/ack-on-person.ts', // a turn's words read for the agent-ack line alone
+      'src/core/org/thread-answered-check.ts', // a thread card's answer: the turn's text outside every pair
     ])
     const root = path.resolve(__dirname, '../..')
     const callers: string[] = []
