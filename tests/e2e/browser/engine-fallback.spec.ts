@@ -233,9 +233,9 @@ test('a task that started on Codex: the Fallback banner, Switch to Claude Code, 
   // The setting names no model: the engine's default runs, named as the model picker names it.
   await expect(banner.getByTestId('engine-fallback-head')).toHaveText(/^Started on Codex \(.+\)$/, { timeout: 30_000 })
   const runsOn = (await banner.getByTestId('engine-fallback-head').textContent())!.replace(/^Started on /, '')
-  await expect(banner.getByTestId('engine-fallback-why')).toHaveText(/^Claude 5-hour limit reached · resets\s(\w{3}\s)?\d{1,2}:\d{2}\s[AP]M$/)
+  await expect(banner.getByTestId('engine-fallback-why')).toHaveText(/^Claude 5-hour limit reached · resets\s(tomorrow\s)?\d{1,2}:\d{2}\s[AP]M$/)
   await expect(banner.getByTestId('engine-fallback-detail')).toContainText('Claude Code was out of usage, so this task started on Codex, your fallback engine.')
-  await expect(banner.getByTestId('engine-fallback-detail')).toContainText(/it goes on there after the reset at (\w{3}\s)?\d{1,2}:\d{2}\s[AP]M\./)
+  await expect(banner.getByTestId('engine-fallback-detail')).toContainText(/it goes on there after the reset at (tomorrow\s)?\d{1,2}:\d{2}\s[AP]M\./)
   // One row: icon, words, ×; the button on the line under the words, all inside the banner.
   const [bb, btn, close] = [await banner.boundingBox(), await banner.getByTestId('engine-fallback-switch').boundingBox(), await banner.getByTestId('engine-fallback-dismiss').boundingBox()]
   const head = await banner.getByTestId('engine-fallback-head').boundingBox()
@@ -330,7 +330,7 @@ test("a new task's draft says where it starts while the default engine is out of
   const notice = panel.getByTestId('draft-fallback-notice')
   // Its words (the line also holds its action and its ×).
   const words = notice.locator('.draft-fallback-words')
-  await expect(words).toHaveText(/^The Claude 5-hour limit is reached here \(resets (\w{3}\s)?\d{1,2}:\d{2}\s[AP]M\): this task starts on Codex \(.+\)\.$/, { timeout: 15_000 })
+  await expect(words).toHaveText(/^The Claude 5-hour limit is reached here \(resets (tomorrow\s)?\d{1,2}:\d{2}\s[AP]M\): this task starts on Codex \(.+\)\.$/, { timeout: 15_000 })
   // The model pill says so too, instead of "Auto", and so does the picker's Auto row.
   await expect(panel.locator('.draft-model-select')).toHaveText('Codex (fallback)')
   await shot(page, notice, '3-draft-notice', 8)

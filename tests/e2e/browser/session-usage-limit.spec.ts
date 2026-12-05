@@ -107,8 +107,8 @@ test('a limited session: the banner, the Limited row, and its three buttons', as
 
   // 1. Waiting: the Limited banner, never the red error banner, says when it resets and continues.
   await expect(banner).toHaveAttribute('data-state', 'waiting', { timeout: 30_000 })
-  await expect(banner).toContainText(/Claude 5-hour limit reached · resets (\w{3}\s)?\d{1,2}:\d{2}\s[AP]M/)
-  await expect(banner).toContainText(/Walnut continues it by itself at (\w{3}\s)?\d{1,2}:\d{2}\s[AP]M \(in [23] h( \d+ min)?\)\./)
+  await expect(banner).toContainText(/Claude 5-hour limit reached · resets (tomorrow\s)?\d{1,2}:\d{2}\s[AP]M/)
+  await expect(banner).toContainText(/Walnut continues it by itself at (tomorrow\s)?\d{1,2}:\d{2}\s[AP]M \(in [23] h( \d+ min)?\)\./)
   // What Continue now costs before the reset, in the banner itself, not only in a tooltip.
   await expect(banner).toContainText('Continue now tries sooner; if the limit still holds, it just waits again.')
   // Calm, not the red error banner (which it replaces), and below the glass header, not under it.
@@ -138,7 +138,7 @@ test('a limited session: the banner, the Limited row, and its three buttons', as
   // holds sessions, and takes you to them; a folded Waiting heading still says it too.
   await setStatusSectionOpen(page, 'waiting', false)
   const summary = page.getByTestId('status-limit-summary')
-  await expect(summary).toHaveText(/^Limited\s*(\d+ waiting · \d+ needs? you|\d+ waiting|\d+ needs? you)\s*Next reset (\w{3}\s)?\d{1,2}:\d{2}\s[AP]M$/, { timeout: 30_000 })
+  await expect(summary).toHaveText(/^Limited\s*(\d+ waiting · \d+ needs? you|\d+ waiting|\d+ needs? you)\s*Next reset (tomorrow\s)?\d{1,2}:\d{2}\s[AP]M$/, { timeout: 30_000 })
   await expect(summary).toHaveAttribute('title', /stopped by a usage limit/)
   // Two lines, the counts and the next reset, neither cut.
   for (const part of ['.status-limit-summary-counts', '.status-limit-summary-when']) {
@@ -467,7 +467,7 @@ test('a Codex session the usage limit stopped: the same calm banner, never the e
   const banner = col.getByTestId('usage-limit-banner')
   await expect(banner).toHaveAttribute('data-state', 'waiting', { timeout: 30_000 })
   // Its reset is read from the limit's words, so the banner says it is about then.
-  await expect(banner).toContainText(/Codex usage limit reached · resets (about )?(\w{3}\s)?\d{1,2}:\d{2}\s[AP]M/)
+  await expect(banner).toContainText(/Codex usage limit reached · resets (about )?(tomorrow\s)?\d{1,2}:\d{2}\s[AP]M/)
   await expect(col.locator('.session-error-banner:not(.usage-limit-banner)')).toHaveCount(0)
   // The transcript says it in words, as a note, not a failure with its error code.
   await expect(col.getByText('usage_limit', { exact: false })).toHaveCount(0)
