@@ -57,6 +57,8 @@ sec root_exists; if [ -e "$ROOT" ]; then echo yes; else echo no; fi
 # The gate's own shell: the judge leaves it, its parents (the host_exec job) and its children (this ps) out of "another run".
 sec self; echo $$
 sec now_ms; perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'
+# The ports the OS picks for a listener (the plan's range must hold them: a daemon there opens one).
+sec ephemeral; sysctl -n net.inet.ip.portrange.first net.inet.ip.portrange.last 2>/dev/null
 sec listeners; lsof -nP -iTCP -sTCP:LISTEN -Fpn 2>/dev/null
 sec launchctl; launchctl list 2>/dev/null | sort
 sec launchagents; ls -la "$HOME/Library/LaunchAgents" 2>/dev/null

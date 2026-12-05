@@ -24,6 +24,13 @@ describe('parseGate', () => {
     expect(f.rows).toHaveLength(5)
     expect(f.holdFile).toBeNull()
   })
+  it('reads the Mac\'s ephemeral port range (the plan\'s range must hold it), and null for a gate from before it or a nonsense one', () => {
+    expect(gate().ephemeral).toEqual([49152, 65535])
+    expect(gate({ ephemeral: '32768\n60999' }).ephemeral).toEqual([32768, 60999])
+    expect(gate({ ephemeral: null }).ephemeral).toBeNull()
+    expect(gate({ ephemeral: '' }).ephemeral).toBeNull()
+    expect(gate({ ephemeral: '65535\n49152' }).ephemeral).toBeNull()
+  })
   it('lists no unread ps line for a normal output, and every line it cannot read', () => {
     expect(gate().psUnread).toEqual([])
     const raw = gateText().replace('@@ comm', '  77 1 Thu Dec  4 13:33\n  garbage line\n@@ comm')

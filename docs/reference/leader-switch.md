@@ -2466,6 +2466,14 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   agent's `tunnel` operation, which runs `ssh -O forward|cancel` on the master's control socket only, for one of two forms
   and a port in the plan's range (`validateTunnelSpec`); the proxies and fronts take ephemeral ports, so the five are not
   known before the world is built.
+- **Every port of a Mac run is the plan's** (`mac-dial.ts`). The plan's range is `planRange` of the two computers' ephemeral
+  ranges (this computer's, and the Mac's from the gate's `ephemeral` part: 32768-65535 for a Linux box and a Mac), so what an OS
+  picks is inside it; `rangeUncovered` refuses the run before anything starts when either is not. A's and B's server ports come
+  from it too (`pickServerPorts`, skipping what the gate saw listening), never from the 4800 base of the other modes, and are
+  checked (`DialTransport.macListens`) with B's daemon port before any tunnel opens; every probe then checks that every port a
+  process of the run listens on is the plan's (the control port, the master's own `-L`, excepted). The fake Mac enforces the
+  same: `--real-dial-fake` runs each tunnel through the agent's own `tunnelCommand`, so a port outside the range fails there
+  with the agent's words (`tests/e2e/leader-switch-mac-fake-ports.test.ts`). The first real run (082512) died at port 4822.
 - **Not the Mac's production.** The processes of the run are started under `sandbox-exec` with a profile that denies the
   account's data folders (`~/.open-walnut`, the production's `~/.local/state/open-walnut`, `~/.local/share/open-walnut` and `~/.config/walnut`, `~/.claude`, `~/.ssh`, Keychains, LaunchAgents), the programs that make sound or
   ask for a Keychain or an administrator, every non-loopback address, any unix socket outside the run's root, and ports 3456, 3457 and 3491 (connect and bind). `prepare.sh`

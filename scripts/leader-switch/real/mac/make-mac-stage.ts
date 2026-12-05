@@ -15,6 +15,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { parseGate } from '../../mac-judge.js'
 import { evidenceInRepo } from '../../mac-evidence.js'
+import { ephemeralRange } from '../../../lib/free-port.mjs'
+import { planRange, runLockPort } from '../../mac-dial.js'
 import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageInput } from './stage.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
@@ -35,13 +37,22 @@ const freezeRepo = flag('--freeze-repo')!
 if (!freezeRepo.startsWith(`${gate.home}/`) || freezeRepo.split('/').includes('..')) { console.error(`--freeze-repo must be a folder under the Mac's home ${gate.home}: ${freezeRepo}`); process.exit(2) }
 const run = randomBytes(3).toString('hex')
 const stg = path.join(sd, `mac-${run}`)
-const [lo, hi] = (flag('--ports') ?? '32768-60999').split('-').map(Number) as [number, number]
+// The tunnel range holds every port either computer's OS picks for a listener: this computer's (the world's proxies and fronts) and
+// the Mac's (its daemon), from the gate. `--ports` overrides it (the driver still refuses a run whose ports fall outside).
+const [lo, hi] = (() => {
+  if (flag('--ports')) return flag('--ports')!.split('-').map(Number) as [number, number]
+  if (!gate.ephemeral) { console.error('the gate has no ephemeral port range of the Mac (gate.sh reads it now): run S1 again, or give --ports <lo>-<hi>'); process.exit(2) }
+  return planRange(ephemeralRange() as [number, number], gate.ephemeral)
+})()
 const bunVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).packageManager.replace(/^bun@/, '') as string
 // The control port and the decoy port are the Mac's own loopback ports: made up here (control below the tunnel range, 20000 to 29999;
 // the decoy inside it), not held on the Mac at the gate, never the production's. This computer's ports do not matter for them.
 const heldOnMac = new Set(gate.listeners.map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))))
 const pick = (from: number, to: number, not: number[] = []): number => pickPort(from, to, heldOnMac, not)
-const control = pick(20000, 29999)
+// B's daemon listens on its instance-lock port too (a port the product derives from the user id and the daemon's folder, 17000 to 28999):
+// the control port, which the Mac's master listens on, must not be it.
+const lockPort = runLockPort(gate.uid, `/private/tmp/wrb-${run}`)
+const control = pick(20000, 29999, [lockPort])
 const decoyPort = pick(lo, hi, [control])
 const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd, cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], decoyPort, bunVersion, evidence: path.resolve(flag('--evidence')!), freezeRepo }
 const plan = buildPlan(input)

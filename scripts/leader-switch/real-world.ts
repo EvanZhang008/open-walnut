@@ -37,7 +37,8 @@ import { shq, type ShResult, type Transport } from './transport.js'
 import { tryConnect, type ProbeRecord, type TunnelLog } from './isolation.js'
 import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
-import { agentEnvFor, DialTransport } from './mac-dial.js'
+import { agentEnvFor, DialTransport, pickServerPorts, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
+import { ephemeralRange } from '../lib/free-port.mjs'
 import { dialogShaped, judgeMacGate, newDialogs, parseGate, portsHeld, productionVerdict, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
@@ -215,7 +216,9 @@ export interface UpdateResult {
 /** How long a production update may take to come back steady after the stop, and how long steady means. */
 export const UPDATE_RECOVERY = { maxMs: 600_000, steadyMs: 120_000, everyMs: 20_000 } as const
 
-export async function makeRealWorld(root: string, opts: RealOptions): Promise<RealWorld> {
+export async function makeRealWorld(root: string, given: RealOptions): Promise<RealWorld> {
+  let opts = given
+  let lockPortOfRun = 0
   const t = opts.transport
   const dialT = t instanceof DialTransport ? t : null
   // A Mac whose operator does the work around the agent (no inner transport): the driver runs none of the scripts.
@@ -254,6 +257,27 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
     log(`preflight on ${t.label}: ${JSON.stringify(facts)}; ${judged.refused ? `REFUSED: ${judged.refused}` : judged.smallOnly ? `SMALL DATA ONLY: ${judged.smallOnly}` : 'ok'}`)
   }
   if (judged.refused) throw new RealRefused(`${t.label}: ${judged.refused}; nothing was made there`)
+
+  // 1b. A Mac that dials in: every port the run makes a process there listen on, forward or reverse is inside the plan's range (the
+  // agent refuses any other; the sandbox does not). The OS-picked ports of both computers must be inside it by construction, and the
+  // two fixed ports (A's server, B's server) come from it, never from the 4800 base of the other modes.
+  if (dialT) {
+    const plan = dialT.o.plan
+    const here = ephemeralRange() as [number, number]
+    const uncovered = rangeUncovered(plan.range, { 'this computer': here, 'the Mac': gate ? gate.ephemeral : dialT.inner ? here : null })
+    if (uncovered.length) throw new RealRefused(`the plan's range does not hold every port the run gets from an OS (${uncovered.join('; ')}); nothing was made there: make the stage again (make-mac-stage.ts takes the range from both)`)
+    const held = new Set((gate?.listeners ?? []).map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))))
+    // The daemon's instance lock is the one listener of B's that no plan chooses (product code: a port from the user id and the daemon's folder).
+    const lockPort = runLockPort(gate ? gate.uid : process.getuid!(), R, t.sharedLoopback)
+    if (held.has(lockPort) || lockPort === plan.control) throw new RealRefused(`the daemon instance-lock port ${lockPort} of B's daemon folder is ${lockPort === plan.control ? 'the plan\'s control port' : 'held on the Mac'}; nothing was made there: make the stage again (a new run id moves it)`)
+    lockPortOfRun = lockPort
+    const fixed = await pickServerPorts(plan, held)
+    dialT.macListens(fixed.portB, 'B\'s server')
+    dialT.macListens(fixed.portA, 'A\'s door for hosts')
+    opts = { ...opts, ...fixed }
+    log(`ports of this run, from the plan's range ${plan.range.join(' to ')}: A's server ${fixed.portA}, B's server ${fixed.portB}`)
+    evidence('ports.txt', `plan range ${plan.range.join(' to ')} (this computer ${here.join(' to ')}, the Mac ${(gate?.ephemeral ?? here).join(' to ')})\nA's server and its door for hosts ${fixed.portA}\nB's server ${fixed.portB}\nthe daemon instance lock of B's folder (a product port, not the plan's) ${lockPort}\ncontrol port ${plan.control}\n`)
+  }
 
   // 2. Its production processes before.
   const before = gate
@@ -525,6 +549,8 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
       routeHomeOfB: path.join(root, 'machines', 'hosts', b.id),
       // Each machine's own walnut program (its daemon's bin, machine-ops.ts writeBin): the paths differ between the two.
       walnut: ['walnut-rehearsal'],
+      // Rehearsal (b) on a Mac that dials in: a port is the plan's before a tunnel or a listener is asked for it.
+      ...(dialT ? { checkPort: (port: number, what: string) => dialT.macListens(port, what) } : {}),
       forward, reverse: async (p) => {
         if (!tunnelLog.reverse.includes(p)) tunnelLog.reverse.push(p)
         try { await t.reverse(p) } catch (err) { const why = `reverse ${p}: ${err instanceof Error ? err.message : String(err)}`; tunnelFailures.push(why); tunnel(`FAILED ${why}`); throw err }
@@ -555,7 +581,14 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
           }
           // This computer's own dial to B's server port, made at the same moment (a real transport only: with one loopback B's server listens here).
           const dialHere = t.sharedLoopback ? null : await tryConnect('127.0.0.1', o.bServerPort)
-          probes.push({ label, at: new Date().toISOString(), result, dialHere, ...(op ? { nat } : {}) })
+          // A Mac that dials in: a listener of the run that is not the plan's is named with its process (the check itself is isolation.ts).
+          if (dialT) {
+            const out = new Set(portsOutsidePlan(dialT.o.plan, listening, [lockPortOfRun]))
+            const named = ls.filter((l) => out.has(Number(l.addr.slice(l.addr.lastIndexOf(':') + 1)))).map((l) => `${l.addr} pid ${l.pid}: ${String(l.cmd).slice(0, 160)}`)
+            if (named.length) fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: outside the plan's range: ${named.join(' | ')}\n`)
+            fs.appendFileSync(path.join(opts.evidence, 'listeners-run.txt'), `${new Date().toISOString()} ${label}: control ${dialT.o.plan.control}\n${ls.map((l) => `  ${l.addr} pid ${l.pid}: ${String(l.cmd).slice(0, 140)}`).join('\n')}\n`)
+          }
+          probes.push({ label, at: new Date().toISOString(), result, dialHere, ...(op ? { nat } : {}), ...(dialT ? { outsidePlan: portsOutsidePlan(dialT.o.plan, listening, [lockPortOfRun]) } : {}) })
           fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: ${result.tried} connect(s) through ${result.addresses.join(', ') || 'no non-loopback address'} to ${listening.length} listening port(s)${t.sharedLoopback ? '' : ` and ${o.forbidden.length} port(s) that must be silent on the loopback`}; opened: ${result.opened.join(' ') || 'none'}; inconclusive: ${result.inconclusive.join(' ') || 'none'}; dial from this computer to B's server port ${o.bServerPort}: ${dialHere ?? 'not made (one loopback)'}\n`)
           return result
         },

@@ -46,6 +46,8 @@ export interface GateFacts {
   psUnread: string[]
   /** The gate's own shell pid (`$$`), or null in an output from before it was printed. */
   selfPid: number | null
+  /** The Mac's ephemeral port range (`net.inet.ip.portrange.first` and `.last`), or null in an output from before it was read. */
+  ephemeral: [number, number] | null
 }
 
 const num = (s: string | undefined, d = NaN) => { const n = Number((s ?? '').trim()); return Number.isFinite(n) ? n : d }
@@ -75,6 +77,7 @@ export function parseGate(raw: string): GateFacts {
     pwLease: g('pwlease').split('\n').map((l) => l.trim()).filter(Boolean), simLock: g('simlock').trim(), ssh,
     psUnread: g('ps').split('\n').filter((l) => l.trim() && parsePsRows(l).length === 0),
     selfPid: Number.isInteger(num(g('self'))) && num(g('self')) > 1 ? num(g('self')) : null,
+    ephemeral: (() => { const [lo, hi] = g('ephemeral').split(/\s+/).map(Number); return Number.isInteger(lo) && Number.isInteger(hi) && lo! > 1024 && hi! >= lo! && hi! <= 65535 ? [lo!, hi!] as [number, number] : null })(),
   }
 }
 

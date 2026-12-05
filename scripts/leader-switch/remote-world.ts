@@ -258,6 +258,8 @@ export interface BPlacement {
   reverse(port: number): Promise<void>
   /** A reverse closed again (the real tunnel red control); absent where the transport has no tunnel. */
   unreverse?(port: number): Promise<void>
+  /** Throws when `port` is not one the run may use on B's machine (a Mac that dials in: the plan's range); called before a tunnel or a listener there asks for it. */
+  checkPort?(port: number, what: string): void
   /** Rehearsal (b): the tunnels asked for so far and the probe on B's machine (isolation.ts); absent on one computer. */
   isolation?: {
     tunnels(): TunnelLog
@@ -429,6 +431,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       const d = doorWorld && (m === h || (fromNothing && m === b))
         ? await io.op('startLauncher', { dir, state: path.join(m.dir, 'install'), home: m.dir, bin, log: path.join(m.dir, 'launcher-entry.log'), env: { NODE_EXTRA_CA_CERTS: cert.certFile, WALNUT_HOST_RUNS_SESSIONS: '1' } })
         : await io.op('startDaemon', { dir, home: m.dir, bin, env: { NODE_EXTRA_CA_CERTS: m === b ? certB : cert.certFile, ...(m === b ? place.envExtra : {}), ...(watchHere ? { WALNUT_MACHINE_ID_FILE: m.idFile } : {}) } })
+      if (m === b) place.checkPort?.(d.port, 'B\'s daemon')
       daemons[k] = { dir, bin, handle: d.handle, pid: d.pid, port: d.port }
       log(`daemon ${m.id} on ${d.port} (${io.where})`)
       stops.push(async () => { await io.op('stopKept', d.handle).catch(() => {}) })
@@ -487,6 +490,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         { port: b.port, what: 'B\'s server' },
       ],
     }
+    if (macPlan) { place.checkPort?.(b.port, 'B\'s server'); for (const r of macPlan.reverse) place.checkPort?.(r.port, r.what) }
     // Ports made up on this computer are dialed (or must be silent) on B's machine too: an unrelated listener there holding one would be asked for a TLS handshake.
     if (macPlan && place.isolation) {
       const taken = await place.isolation.portsTaken([...macPlan.forbidden, ...macPlan.reverse].map((p) => p.port))

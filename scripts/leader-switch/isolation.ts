@@ -127,6 +127,8 @@ export interface ProbeRecord {
   label: string; at: string; result: ProbeResult; dialHere: DialResult | null
   /** A Mac behind a NAT: this computer's connects to the machine's own addresses on the ports B listens on (each must be refused or time out), or null. */
   nat?: { tried: number; open: string[]; results: string[] } | null
+  /** A Mac that dials in: the ports a process of the run listened on at the probe that are not inside the plan's range (none: all inside); absent on any other transport. */
+  outsidePlan?: number[]
 }
 
 export interface IsolationVerdict { name: string; ok: boolean; detail: string }
@@ -157,6 +159,16 @@ export function isolationVerdicts(o: { label: string; real: boolean; tunnels: Tu
           : empty.length ? `no address of the machine to connect through in: ${empty.join(', ')}`
             : `${o.probes.length} probes, ${o.probes.reduce((n, p) => n + p.result.tried, 0)} connects, through ${[...new Set(o.probes.flatMap((p) => p.result.addresses))].join(', ') || 'no non-loopback address'}: none opened`,
   })
+  // A Mac that dials in: every port a process of the run listens on there is the plan's (the same rule the agent holds a tunnel to).
+  const planned = o.probes.filter((p) => p.outsidePlan !== undefined)
+  if (planned.length) {
+    const outside = planned.flatMap((p) => p.outsidePlan!.map((n) => `${n} (${p.label})`))
+    out.push({
+      name: `real: every port a process of the run listens on ${o.label} is inside the plan's range and not the production's`,
+      ok: outside.length === 0 && planned.length === o.probes.length,
+      detail: outside.length ? `outside: ${outside.slice(0, 4).join(' | ')}` : `${planned.length} of ${o.probes.length} probes, all inside`,
+    })
+  }
   const nat = o.probes.filter((p) => p.nat)
   if (nat.length) {
     const open = nat.flatMap((p) => p.nat!.open.map((x) => `${x} (${p.label})`))

@@ -173,7 +173,10 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       const sd = path.join(path.resolve(fakeDir!), 'sd')
       fs.mkdirSync(sd, { recursive: true, mode: 0o700 })
       const { freePort } = await import('./lib/free-port.mjs')
-      const plan: import('./leader-switch/mac-dial.js').DialPlan = { run: 'fake', root: bRoot, sd, cd: 'fake', control: await freePort(), range: [32768, 60999], never: [3456, 3457, 3491] }
+      // The plan's range as a real stage makes it (planRange of both computers' ephemeral ranges: here both are this computer).
+      const { ephemeralRange } = await import('./lib/free-port.mjs')
+      const { planRange } = await import('./leader-switch/mac-dial.js')
+      const plan: import('./leader-switch/mac-dial.js').DialPlan = { run: 'fake', root: bRoot, sd, cd: 'fake', control: await freePort(), range: planRange(ephemeralRange() as [number, number], ephemeralRange() as [number, number]), never: [3456, 3457, 3491] }
       transport = new DialTransport({ plan, token: randomBytes(32).toString('hex'), inner: new FakeTransport(), fakeControlRelay: true, log: (l) => console.log(`DIAL  ${l}`) })
     }
   } else if (host) {

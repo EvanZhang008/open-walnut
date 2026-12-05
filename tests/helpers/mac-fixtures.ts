@@ -12,6 +12,8 @@ export interface GateSpec {
   pwlease?: string; simlock?: string; paths?: string
   /** The reach part: `rc <exit>` then ssh's last line; null leaves the part out (a gate from before it). */
   reach?: string | null
+  /** The ephemeral part: the Mac's first and last port, one a line; null leaves the part out (a gate from before it). */
+  ephemeral?: string | null
 }
 
 export const PS_PROD = [
@@ -46,6 +48,7 @@ export function gateText(g: GateSpec = {}): string {
     '@@ uid', String(g.uid ?? 501),
     '@@ root_exists', g.rootExists ? 'yes' : 'no',
     '@@ now_ms', '1796391230591',
+    ...(g.ephemeral === null ? [] : ['@@ ephemeral', g.ephemeral ?? '49152\n65535']),
     '@@ listeners', g.listeners ?? 'p110\nn127.0.0.1:3456\nn*:3457\np101\nn127.0.0.1:50123',
     '@@ ps', g.ps ?? PS_PROD,
     '@@ comm', g.comm ?? '101 /Users/sam/.local/share/open-walnut/daemon/versions/aaa111/daemon\n110 /Applications/Walnut.app/Contents/MacOS/walnut-server\n300 /usr/bin/vim',
