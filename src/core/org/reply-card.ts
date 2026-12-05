@@ -29,6 +29,7 @@
 import { log } from '../../logging/index.js';
 import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-held.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
+import { readCardTurn } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
 import { applyCloseCard, applyNeedsCard, askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
@@ -223,7 +224,9 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const checked = holdsCards(sessionId);
     const stillWriting = await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now());
-    read = readCardTags(input.reply, { under: underNow(), reply: replyIsCardNow() });
+    // threads_reply_is_card: every message of the turn is read, oldest first, the reply last; an opening line's words may end in a later one (card-turn.ts).
+    const reads = readCardTurn(replyIsCardNow() && !input.wordless && (input.replies?.length ?? 0) > 1 ? [...input.replies!.slice(0, -1), input.reply] : [input.reply], { under: underNow(), reply: replyIsCardNow() });
+    read = reads[reads.length - 1];
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
     if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
     // Lines that could not be read, and lines with a placeholder where the thread id belongs.
@@ -234,13 +237,10 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const nowFile = await store.readThreads(task.id);
     const saidNow = cardsNowRead(nowFile, read.cards);
     const said = saidNow.cards;
-    // threads_reply_is_card: every message of the turn is read, oldest first, the reply included; a newer one wins for a thread two
-    // name, the check's held lines lose to all (2026-12-03: a turn of two messages for one thread read the second only).
-    const earlierReads = replyIsCardNow() && !input.wordless && (input.replies?.length ?? 0) > 1
-      ? input.replies!.slice(0, -1).map((message) => readCardTags(message, { under: underNow(), reply: true })) : [];
-    const blocks = earlierReads.map((r) => r.cards);
-    // A pair that went wrong in any message of the turn (lib/card-pairs.ts): its words are on no card, told once.
-    refuse(...[read, ...earlierReads].flatMap((r) => r.faults ?? []).map((f) => refusal.opening(f.error, f.thread)));
+    // A newer message wins for a thread two name, the check's held lines lose to all (2026-12-03: a turn of two messages for one thread read the second only).
+    const blocks = reads.slice(0, -1).map((r) => r.cards);
+    // A pair that went wrong in the turn (lib/card-pairs.ts): its words are on no card, told once.
+    refuse(...reads.flatMap((r) => r.faults ?? []).map((f) => refusal.opening(f.error, f.thread)));
     const last = new Set(said.map((c) => c.thread));
     const earlier = earlierLines(nowFile, blocks).filter((c) => !last.has(c.thread));
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });

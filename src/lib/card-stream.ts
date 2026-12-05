@@ -1,35 +1,37 @@
 /**
- * The live card (experiment threads_card_stream): which thread's words a reply that may still
- * stream holds so far, read by the reader's own pair rule (card-pairs.ts), so the words a card shows
- * while they are written are the words it keeps. Pure, shared with the web client (the thread cards
- * beside a session's chat: web/src/components/org/card-stream.ts).
+ * The live card (experiment threads_card_stream): which thread's words a turn that may still
+ * stream holds so far, read by the reader's own pair rule across the turn's messages (card-turn.ts,
+ * card-pairs.ts), so the words a card shows while they are written are the words it keeps. Pure,
+ * shared with the web client (the thread cards beside a session's chat:
+ * web/src/components/org/card-stream.ts).
  */
-import { cardSpans, stripCardTags, type CardSpan } from './card-tag.js';
-import { cardPairs, openingOf } from './card-pairs.js';
+import { cardSpans, stripCardTags } from './card-tag.js';
+import { segText } from './card-pairs.js';
+import { readCardTurn } from './card-turn.js';
 
 const HEAD = '<walnut-card';
-const bare = (l: string) => l.replace(/\r$/u, '');
 
-/** One thread's words of a reply that may still stream: `closed` once its end line came (threads_card_stream). */
+/** One thread's words of a turn that may still stream: `closed` once its end line came (threads_card_stream). */
 export interface CardStreamPart { thread: string; words: string; closed: boolean }
 
 /**
- * The pairs of a reply so far (card-pairs.ts, the reader's own rule): each pair that closed, with
- * exactly the words its card's part will hold, then the one still open, its words so far with no
- * step of a tag showing. A tag that has started and not closed ends the text here. A second pair
- * of one thread, and words of a pair that went wrong, are no card's: never streamed. Pure.
+ * The threads' words of a turn so far, its messages oldest first (card-pairs.ts): each thread
+ * opened, with exactly the words its card's part holds once its line comes, and whether it came. A
+ * tag that has started and not closed at the end ends the text there; the words still being written
+ * show no step of a tag. A second opening of a thread, and words after an opening that went wrong,
+ * are no card's: never streamed. Pure.
  */
-export function cardStreamParts(text: string): CardStreamPart[] {
-  if (!text.includes(HEAD)) return [];
-  let lines = text.split('\n');
+export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
+  if (!texts.some((t) => t.includes(HEAD))) return [];
+  const msgs = [...texts];
+  const lines = (msgs[msgs.length - 1] ?? '').split('\n');
   const cutAt = cardSpans(lines).find((s) => s.open);
-  if (cutAt) lines = lines.slice(0, cutAt.start);
-  const spans = cardSpans(lines);
-  const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
-  const opening = spans.map((s) => (s.closed ? openingOf(tagOf(s)) : null));
-  if (!opening.some((o) => o && 'thread' in o)) return [];
-  const pairs = cardPairs(lines, spans, opening, tagOf);
-  const out: CardStreamPart[] = pairs.closed.map((p) => ({ thread: p.thread, words: pairs.parts[p.end] ?? '', closed: true }));
-  if (pairs.open) out.push({ thread: pairs.open.thread, words: stripCardTags(lines.slice(pairs.open.from).map(bare).join('\n'), true).trim(), closed: false });
-  return out;
+  if (cutAt) msgs[msgs.length - 1] = lines.slice(0, cutAt.start).join('\n');
+  const reads = readCardTurn(msgs, { reply: true });
+  const carry = reads[reads.length - 1]?.carry;
+  if (!carry) return [];
+  return carry.segs.map((seg, i) => {
+    const words = segText(seg);
+    return { thread: seg.thread, words: i === carry.current ? stripCardTags(words, true).trim() : words, closed: seg.taken };
+  });
 }

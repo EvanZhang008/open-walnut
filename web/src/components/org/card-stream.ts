@@ -2,76 +2,157 @@
  * A thread's card shows its reply as it is written (experiment threads_card_stream; 2026-12-04, the
  * user: "the chat streams, but a thread's card has to wait until the whole reply has ended"). A
  * session opens each thread's words with an opening line (src/lib/card-tag.ts CARD_OPEN_FORM); the
- * words between it and the thread's own line are that card (src/lib/card-pairs.ts).
+ * words from it to the thread's own line are that card (src/lib/card-pairs.ts), across the turn's
+ * messages (src/lib/card-turn.ts).
  *
  *   session:text-delta --> session-cache (the chat panel tracks the session already)
  *         |  a delta schedules one read (STREAM_READ_MS); a second's tick reads too, so a stream
  *         |  seeded from the server's snapshot (a reload) shows without a new delta
  *         v
- *   getStreamState(sid): the live turn's main-lane text blocks, each one message
+ *   getStreamState(sid): the live turn's main-lane text blocks, oldest first
  *         v
- *   cardStreamParts (src/lib/card-stream.ts, the server's own pair rule) per message, newest wins
+ *   cardStreamParts (src/lib/card-stream.ts, the server's own pair rule)
  *         v
- *   CardStreamContext (the surfaces that hold the session: SessionThreadsPane, ThreadsOnlyView,
- *   TopThread) -> ThreadCard's live words (thread-reply-entries.tsx ThreadReplyLive); OrgThreads lifts a thread being
- *   written into sight
+ *   LiveStore, one per session, in CardStreamContext (the surfaces that hold the session:
+ *   SessionThreadsPane, ThreadsOnlyView, TopThread). Each reader subscribes to its own slice
+ *   (useSyncExternalStore; 2026-12-05 review, S4): a card to whether its thread is live
+ *   (useLiveFor), the live entry to its words (useLiveWords), the list to which threads are
+ *   (useLiftedLive). A delta redraws the live entry only, never a sibling card or the list.
  *
  * Nothing is written to the thread store and no route is polled: every read is of this page's own
- * stream cache. The words stay after the turn ends until the stored card holds them (storedHolds:
- * the card swaps in place, no doubled text), at most GRACE_MS (a stop, a status answer that wrote
- * other words); an error turn clears them at once (the server writes no card for it); a reload
- * starts from the server's snapshot (still writing: the words come back; ended: none).
+ * stream cache. The stored card takes the live words' place the moment it answers anew after their
+ * end line came (storedTookOver: keyed by what it answers, never by comparing words); a turn that
+ * wrote nothing for a thread drops its words END_WAIT_MS after it ended; an error turn, and a
+ * session whose status left running with no result (a stop, a lost process), end them at once; a
+ * reload starts from the server's snapshot (still writing: the words come back; ended: none).
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { getStreamState, trackSession } from '@/cache/session-cache';
 import { wsClient } from '@/api/ws';
+import { sessionStatusStore } from '@/stores/session-status-store';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
-import { cardStreamIn, GRACE_MS, liveCardsOf, NONE, STREAM_READ_MS, turnTexts, type LiveCard, type LiveCards } from './card-stream-model';
+import type { OrgThread } from '@/api/org-threads';
+import { answerSig, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
-export { liftedLive, storedHolds, type LiveCard, type LiveCards } from './card-stream-model';
+export type { LiveCard, LiveCards } from './card-stream-model';
 
-/** What a surface that holds a session's stream provides: the session, and its live cards. */
-export interface CardStream { sid?: string; cards: LiveCards }
-const NO_STREAM: CardStream = { cards: NONE };
-export const CardStreamContext = createContext<CardStream>(NO_STREAM);
+/** A session's live cards, read by slice (each reader's snapshot changes only with its own slice). */
+export class LiveStore {
+  private cards: LiveCards = NONE;
+  private ids = '';
+  private subs = new Set<() => void>();
+  /** The turn the words are of, counted up per turn this page saw stream. */
+  turn = 0;
+  /** What each thread's stored card answered with when its words of this turn were first drawn (useLiveFor). */
+  private starts = new Map<string, string>();
+  private startsTurn = -1;
+  /**
+   * The stored card's answers when this thread's words of this turn first showed: kept here, not in
+   * the card, so a card drawn anew (it moved to another list as its write came in) still knows them.
+   */
+  startSig(thread: string, sig: string): string {
+    if (this.startsTurn !== this.turn) { this.starts.clear(); this.startsTurn = this.turn; }
+    const was = this.starts.get(thread);
+    if (was !== undefined) return was;
+    this.starts.set(thread, sig);
+    return sig;
+  }
+  subscribe = (cb: () => void): (() => void) => { this.subs.add(cb); return () => { this.subs.delete(cb); }; };
+  card = (thread: string): LiveCard | undefined => this.cards.get(thread);
+  /** The threads with live words, sorted, as one string: a snapshot that changes only when the set does. */
+  idsKey = (): string => this.ids;
+  /** Put the turn's cards: each unchanged card keeps its object, so its readers do not redraw. */
+  put(next: LiveCards): void {
+    const merged = new Map<string, LiveCard>();
+    let changed = next.size !== this.cards.size;
+    for (const [k, v] of next) {
+      const was = this.cards.get(k);
+      const keep = was && was.words === v.words && was.writing === v.writing;
+      merged.set(k, keep ? was : v);
+      if (!keep) changed = true;
+    }
+    if (!changed) return;
+    this.cards = merged.size ? merged : NONE;
+    this.ids = [...merged.keys()].sort().join(' ');
+    for (const cb of [...this.subs]) cb();
+  }
+}
+
+/** What a surface that holds a session's stream provides: the session, and its live store. */
+export interface CardStream { sid?: string; store?: LiveStore }
+export const CardStreamContext = createContext<CardStream>({});
+const noSub = () => () => {};
+
+/** The live words of a thread: under its id, or an id a merge put under it (its `was`), as the server's lines name it now. */
+const cardOf = (store: LiveStore | undefined, t: Pick<OrgThread, 'id' | 'was'>): LiveCard | undefined => store?.card(t.id) ?? t.was?.map((id) => store?.card(id)).find(Boolean);
+
 /** The live words of this thread, where a surface provides the session's stream. */
-export const useLiveCard = (thread: string): LiveCard | undefined => useContext(CardStreamContext).cards.get(thread);
-export const useLiveCards = (): LiveCards => useContext(CardStreamContext).cards;
+export function useLiveWords(t: Pick<OrgThread, 'id' | 'was'>): LiveCard | undefined {
+  const { store } = useContext(CardStreamContext);
+  return useSyncExternalStore(store?.subscribe ?? noSub, () => cardOf(store, t));
+}
+
 /** The session whose stream the live words come from (their paths open on its machine). */
 export const useCardStreamSession = (): string | undefined => useContext(CardStreamContext).sid;
 
 /**
- * The live cards of session `sid`'s reply (none with the experiment off, or no session). Reads the
- * page's stream cache only; never throws.
+ * Whether thread `t` shows live words now, and whether they are still being written: the card's
+ * own slice (its turn and its end line), never its words, so a delta does not redraw the card.
+ * Null once the stored card took their place (storedTookOver).
+ */
+export function useLiveFor(t: OrgThread): { writing: boolean } | null {
+  const { store } = useContext(CardStreamContext);
+  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? `${store!.turn}|${c.writing ? 1 : 0}` : ''; });
+  if (!slice || !store) return null;
+  const sig = answerSig(t);
+  const live = { writing: slice.endsWith('|1') };
+  return storedTookOver(live, store.startSig(t.id, sig), sig) ? null : live;
+}
+
+/**
+ * The threads a list draws lifted at its top (nextLift): the ones being written that it keeps out
+ * of sight, through the list's own hold (`reading`: useThreadsHold), each staying LIFT_READ_MS
+ * once its words are done. `inSight`: the list draws it where it is now (or it is closed).
+ */
+export function useLiftedLive(inSight: (id: string) => boolean, reading: boolean): readonly string[] {
+  const { store } = useContext(CardStreamContext);
+  const key = useSyncExternalStore(store?.subscribe ?? noSub, () => store?.idsKey() ?? '');
+  const [lift, setLift] = useState<LiftState>(NO_LIFT);
+  const [, setTick] = useState(0);
+  const live = useMemo(() => (key ? key.split(' ') : []), [key]);
+  const step = nextLift(lift, live, reading, inSight, Date.now());
+  useEffect(() => { if (step !== lift) setLift(step); }, [step, lift]);
+  // The first reading time to run out steps the lift again by itself.
+  useEffect(() => {
+    const at = nextLiftAt(lift);
+    if (at === null) return;
+    const id = setTimeout(() => setTick((n) => n + 1), Math.max(0, at - Date.now()));
+    return () => clearTimeout(id);
+  }, [lift]);
+  return step.ids;
+}
+
+/**
+ * The live store of session `sid`'s reply (none with the experiment off, or no session). Reads the
+ * page's stream cache and the session's status only; never throws.
  */
 export function useCardStream(sid: string | undefined): CardStream {
   const on = cardStreamIn(useExperimentalFlags()) && !!sid;
-  const [cards, setCards] = useState<LiveCards>(NONE);
-  // The live turn's first block, kept while it streams so its end is read from the same place.
-  const turn = useRef<{ from: number; endedAt: number | null; seen: boolean }>({ from: 0, endedAt: null, seen: false });
+  const store = useMemo(() => (on && sid ? new LiveStore() : undefined), [on, sid]);
   useEffect(() => {
-    setCards(NONE);
-    if (!on || !sid) return;
+    if (!store || !sid) return;
     trackSession(sid);
-    turn.current = { from: 0, endedAt: null, seen: false };
+    let w: TurnWatch = NEW_WATCH;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const put = (next: LiveCards) => setCards((cur) => (same(cur, next) ? cur : next));
+    let drop: ReturnType<typeof setTimeout> | null = null;
     const read = () => {
       timer = null;
-      const s = getStreamState(sid);
-      const t = turn.current;
-      if (s?.isStreaming) {
-        // A new turn: its blocks start at the boundary the cache keeps.
-        if (t.endedAt !== null || !t.seen || s.completedLen > t.from) { t.from = s.completedLen; t.endedAt = null; }
-        t.seen = true;
-        put(liveCardsOf(turnTexts(s, t.from), false));
-        return;
-      }
-      // Ended: the turn's words, read once more, then held until GRACE_MS. One this page never saw stream shows nothing.
-      if (t.endedAt === null) {
-        t.endedAt = Date.now();
-        put(s && t.seen ? liveCardsOf(turnTexts(s, t.from), true) : NONE);
-      } else if (Date.now() - t.endedAt > GRACE_MS) put(NONE);
+      const r = watchStep(w, getStreamState(sid), sessionStatusStore.getStatus(sid)?.process_status, Date.now());
+      w = r.w;
+      if (r.newTurn) { store.turn++; if (drop) { clearTimeout(drop); drop = null; } }
+      if (r.cards) store.put(r.cards);
+      // Ended: the words wait END_WAIT_MS at most for the stored card (useLiveFor swaps it in as it comes).
+      if (r.ended) { if (drop) clearTimeout(drop); drop = setTimeout(() => store.put(NONE), END_WAIT_MS); }
     };
     const soon = (data: unknown) => {
       if ((data as { sessionId?: string })?.sessionId !== sid || timer) return;
@@ -81,21 +162,21 @@ export function useCardStream(sid: string | undefined): CardStream {
     // An error turn writes no card: its words go at once.
     const failed = (data: unknown) => {
       const d = data as { sessionId?: string; retryAt?: string };
-      if (d?.sessionId === sid && !d.retryAt) { turn.current.endedAt = 0; put(NONE); }
+      if (d?.sessionId === sid && !d.retryAt) { w = { ...w, endedAt: Date.now() }; store.put(NONE); }
     };
     const listeners: Array<[string, (data: unknown) => void]> = [['session:text-delta', soon], ['session:result', ended], ['session:error', failed]];
     for (const [name, cb] of listeners) wsClient.onEvent(name, cb);
+    const offStatus = sessionStatusStore.subscribe(() => { if (!timer) timer = setTimeout(read, 0); });
     read();
     // A stream seeded from the server's snapshot (a reload in the middle) has no delta of its own yet.
     const tick = setInterval(read, 1000);
-    return () => { if (timer) clearTimeout(timer); clearInterval(tick); for (const [name, cb] of listeners) wsClient.offEvent(name, cb); };
-  }, [on, sid]);
-  return useMemo(() => (cards.size && sid ? { sid, cards } : NO_STREAM), [cards, sid]);
+    return () => {
+      if (timer) clearTimeout(timer);
+      if (drop) clearTimeout(drop);
+      clearInterval(tick);
+      offStatus();
+      for (const [name, cb] of listeners) wsClient.offEvent(name, cb);
+    };
+  }, [store, sid]);
+  return useMemo(() => (store && sid ? { sid, store } : {}), [store, sid]);
 }
-
-function same(a: LiveCards, b: LiveCards): boolean {
-  if (a.size !== b.size) return false;
-  for (const [k, v] of a) { const w = b.get(k); if (!w || w.words !== v.words || w.writing !== v.writing) return false; }
-  return true;
-}
-

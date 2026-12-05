@@ -6,8 +6,12 @@
  *      words, filed under his message there, and neither holds the words outside the pairs;
  *   2. what his clients read (the frozen /api/v1 history, which the phone in the field reads) never
  *      holds an opening line, nor does the stream's own replay of the turn;
- *   3. a pair with no end line is told to the session once, after the turn: no line was read for
- *      that thread, so it is what a reply with no line for it makes today;
+ *   3. a pair with no end line is told to the session once, after the turn, and its thread gets no
+ *      words at all: never the whole reply from the transcript (2026-12-05 review, M1);
+ *   R1. three threads opened, every end line at the end: each card its own words (M1);
+ *   R2. an unclosed pair, its line alone in the turn's next message (the Stop check's send-back):
+ *      the line takes the pair's words, no fault told;
+ *   a pair split by a tool call: one thread's words, from its opening to its line;
  *   4. the switch decides only the rule: on, the prompt names the opening line; off, it is today's
  *      prompt, and the reader still hides and reads the line.
  * Invented garden data.
@@ -26,7 +30,8 @@ import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js
 import { defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { getTask } from '../../src/core/task-manager.js'
 import { cardOpenLine, cardTagLine, CARD_OPEN_FORM } from '../../src/lib/card-tag.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, streamPieces } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, streamPieces, toolCall } from '../helpers/reply-card-flow.js'
+import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000c57e4'
 const BED = 'The raised bed takes 40 cm of soil: two parts topsoil, one part compost, over a layer of cardboard.'
@@ -93,7 +98,65 @@ describe('a reply that opens its threads', () => {
     expect(await stream.text()).not.toContain('open=')
   }, 90_000)
 
-  it('a pair with no end line is told once, after the turn, and its thread is as a reply with no line leaves it', async () => {
+  it('R1: three threads opened, then every end line at the end: each card holds exactly its own words', async () => {
+    const asks = ['How tall should the bean poles be?', 'Separately: when do the tulip bulbs go in?', 'And another thing: which mulch for the roses?']
+    const ids: string[] = []
+    const rows: Awaited<ReturnType<typeof cliTakes>> = []
+    for (const ask of asks) { await say(ask); const r = await cliTakes(); rows.push(...r); ids.push(filedUnder(r[0])) }
+    expect(new Set(ids).size).toBe(3)
+    const WORDS = ['Bean poles: two metres, tied in threes.', 'Tulips go in during November, 15 cm deep.', 'Roses take bark mulch, 5 cm, clear of the stems.']
+    flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
+    const reply = [HELLO, ...ids.flatMap((id, i) => [cardOpenLine(id), WORDS[i]]), ...ids.map((id) => cardTagLine(id)), BYE].join('\n')
+    await streamPieces(piecesOf(reply), rows)
+    await questionAfter(await resultEnds(rows, reply))
+    await vi.waitFor(async () => {
+      const file = await readThreads(flow.taskId)
+      ids.forEach((id, i) => expect(of(file.threads, id)!.messages.map((m) => m.answer?.text), id).toEqual([WORDS[i]]))
+    }, { timeout: 10_000, interval: 200 })
+    // The transcript read after the turn files nothing whole over them.
+    await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
+    const file = await readThreads(flow.taskId)
+    ids.forEach((id, i) => {
+      const all = JSON.stringify(of(file.threads, id))
+      for (const [k, other] of WORDS.entries()) if (k !== i) expect(all, `${id} holds no other thread's words`).not.toContain(other)
+      expect(all).not.toContain(HELLO)
+    })
+    expect(ridingKeys(SID).filter((k) => k.includes(':opening'))).toEqual([])
+  }, 90_000)
+
+  it('R2: an unclosed pair, then its line alone in the turn\'s next message: the line takes the pair\'s words', async () => {
+    await say('How far apart should the leek rows be?')
+    const rows = await cliTakes()
+    const leek = filedUnder(rows[0])
+    flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
+    const LEEK = 'Leek rows go 30 cm apart, the plants 15 cm within a row.'
+    await streamPieces(piecesOf([cardOpenLine(leek), LEEK].join('\n')), rows)
+    const line = cardTagLine(leek)
+    await streamPieces([line])
+    await questionAfter(await resultEnds(rows, line))
+    await vi.waitFor(async () => {
+      expect(of((await readThreads(flow.taskId)).threads, leek)!.messages.map((m) => m.answer?.text)).toEqual([LEEK])
+    }, { timeout: 10_000, interval: 200 })
+    expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${leek}:opening`))).toEqual([])
+  }, 60_000)
+
+  it('a pair split by a tool call: its words run from the opening to its line, across the messages', async () => {
+    await say('Is the water butt full yet?')
+    const rows = await cliTakes()
+    const butt = filedUnder(rows[0])
+    flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
+    await streamPieces(piecesOf(['Checking the gauge.', cardOpenLine(butt), 'Reading the gauge now.'].join('\n')), rows)
+    await toolCall('cat gauge.txt')
+    const last = ['The butt is full: 200 litres.', cardTagLine(butt)].join('\n')
+    await streamPieces(piecesOf(last))
+    await questionAfter(await resultEnds(rows, last))
+    await vi.waitFor(async () => {
+      expect(of((await readThreads(flow.taskId)).threads, butt)!.messages.map((m) => m.answer?.text)).toEqual(['Reading the gauge now.\n\nThe butt is full: 200 litres.'])
+    }, { timeout: 10_000, interval: 200 })
+    expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${butt}:opening`))).toEqual([])
+  }, 60_000)
+
+  it('a pair with no end line is told once, after the turn, and its thread gets no words at all', async () => {
     await say('Should the bed get a net against the birds?')
     const rows = await cliTakes()
     const net = filedUnder(rows[0])
@@ -107,10 +170,11 @@ describe('a reply that opens its threads', () => {
       expect(key).toBeDefined()
       expect(ridingLine(SID, key!)).toContain('no end line')
     }, { timeout: 10_000, interval: 200 })
-    // No line was read for it: the thread is what a reply with no line for it makes today (the chat's
-    // reply under his message, read from the transcript, no part and no description of the line's).
+    // No line was read for it, and the transcript read after the turn files nothing whole under his
+    // message: the reply held an opening line (thread-answer-rows.ts turnOpensCards).
+    await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
     const t = of((await readThreads(flow.taskId)).threads, net)!
-    expect(t.messages.every((m) => !m.answer?.part)).toBe(true)
+    expect(t.messages.map((m) => m.answer)).toEqual([undefined])
     expect(t.reply).toBeUndefined()
     expect(t.state).toBe(JSON.parse(before).state)
     expect(await shownHistory()).not.toContain('walnut-card')

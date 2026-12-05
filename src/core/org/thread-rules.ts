@@ -156,7 +156,7 @@ const EACH_WORDS_STREAM = `Open each thread's words with ${CARD_OPEN_FORM}, end 
 /** The words the opening line's sentence is paid with: today's, and the shorter ones said with it on. */
 export const STREAM_PAID: ReadonlyArray<readonly [string, string]> = [
   ['name a letter by its id (lt-...)', 'name a letter by id (lt-...)'],
-  ['Open a thread yourself (thread_create)', 'Open a thread (thread_create)'],
+  ['Walnut takes the line off and writes his card from it.', 'Walnut takes the line off and writes his card.'],
 ];
 /**
  * ONE_TAG_CARD with threads_reply_is_card on (reply-is-card-switch.ts; reply-part.ts writes it): the

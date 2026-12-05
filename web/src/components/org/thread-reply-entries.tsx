@@ -54,7 +54,8 @@ import type { OrgThreadsState } from './useOrgThreads';
 import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
 import { Words } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
-import { answeredByLive, type LiveCard } from './card-stream-model';
+import { answeredByLive } from './card-stream-model';
+import { useLiveWords } from './card-stream';
 import '@/styles/thread-reply-entries.css';
 
 /** Where a thread the node opened came from (core/org/threads-model.ts THREAD_SOURCES). */
@@ -213,9 +214,15 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
   </>);
 }
 
-/** The words being written for this thread (see the header's "Live"); `drawn`: his messages the card draws already. */
-export function ThreadReplyLive({ t, live, sid, drawn, state }: { t: OrgThread; live: LiveCard; sid?: string; drawn: ReadonlySet<string>; state: OrgThreadsState }) {
+/**
+ * The words being written for this thread (see the header's "Live"); `drawn`: his messages the card
+ * draws already. It reads the words itself (card-stream.ts useLiveWords): a delta redraws this entry
+ * only, never the card around it.
+ */
+export function ThreadReplyLive({ t, sid, drawn, state }: { t: OrgThread; sid?: string; drawn: ReadonlySet<string>; state: OrgThreadsState }) {
+  const live = useLiveWords(t);
   const his = answeredByLive(t);
+  if (!live) return null;
   return (
     <ol className="org-thread-entries" data-testid="org-thread-live-entries">
       <li className="org-thread-entry is-live" data-testid="org-thread-live" {...(live.writing ? { 'data-writing': '' } : {})}>

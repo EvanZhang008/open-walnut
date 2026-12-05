@@ -53,8 +53,10 @@ export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread 
  * it would be all that fits beside the subject; Show opens the card to read it whole.
  * `unread` (threads_fold_by_state): a reply he has not read waits on it, the one unread dot every
  * list uses (.task-unread-dot) before Show. `byDefault`: folded by its word's rule, not by him.
+ * `writing` (threads_card_stream): its session writes its words now; the line keeps its one line and
+ * says so with the quiet "Writing" mark the open card's live entry uses. It never opens by itself.
  */
-export function ThreadFoldedItem({ t, badge, onShow, latest, unread = false, byDefault = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; unread?: boolean; byDefault?: boolean }) {
+export function ThreadFoldedItem({ t, badge, onShow, latest, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
   const words = latest
     ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
         <span className="org-thread-folded-subject" data-testid="org-thread-title">{t.title}</span>
@@ -64,10 +66,13 @@ export function ThreadFoldedItem({ t, badge, onShow, latest, unread = false, byD
       </span>)
     : <span className={FOLD_WORDS} data-testid="org-thread-title">{t.title}</span>;
   return (
-    <li className="org-thread-folded" data-testid="org-thread" data-thread-id={t.id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined}>
+    <li className="org-thread-folded" data-testid="org-thread" data-thread-id={t.id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined}>
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={onShow} title="Show this thread's card"
         mark={<ThreadState badge={badge} />} words={words}
-        extra={unread ? <i className="task-unread-dot org-thread-folded-unread" role="img" aria-label="A reply you have not read" title="A reply you have not read" data-testid="org-thread-folded-unread" /> : undefined} />
+        extra={unread || writing ? (<>
+          {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}
+          {unread && <i className="task-unread-dot org-thread-folded-unread" role="img" aria-label="A reply you have not read" title="A reply you have not read" data-testid="org-thread-folded-unread" />}
+        </>) : undefined} />
     </li>
   );
 }

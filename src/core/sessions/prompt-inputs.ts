@@ -17,7 +17,7 @@ import { askThreadsNow, setThreadsForEveryTask, setThreadsModes, threadsForEvery
 import { setThreadsKept, threadsKeptNow } from '../org/threads-kept.js'
 import { replyTagNow, setReplyTag } from '../org/reply-card-switch.js'
 import { replyIsCardNow, setReplyIsCard } from '../org/reply-is-card-switch.js'
-import { setCardStream } from '../org/card-stream-switch.js'
+import { cardStreamNow, setCardStream } from '../org/card-stream-switch.js'
 import { briefOffNow, setBriefOff } from '../org/brief-off.js'
 import { eachQuestionNow, setEachQuestion } from '../org/thread-question.js'
 import { oneMatterNow, setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
@@ -84,7 +84,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
     eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(),
+    promptRollback(), ownReadbackEnabled(), cardStreamNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

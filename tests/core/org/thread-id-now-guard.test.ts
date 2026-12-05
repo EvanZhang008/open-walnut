@@ -50,7 +50,10 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
   })
 
   // Each reader of a reply's card lines, and what it does with them.
-  const CARD_READERS: Record<string, 'writes threads' | 'shows them'> = {
+  const CARD_READERS: Record<string, 'writes threads' | 'shows them' | 'asks only whether'> = {
+    // A transcript row's hidden lines: does its turn hold an opening line? No id is read from them
+    // (threads_card_stream: such a reply is never filed whole, whatever thread it names).
+    'src/core/org/thread-answer-rows.ts': 'asks only whether',
     'src/core/org/reply-card.ts': 'writes threads',
     'src/core/org/reply-card-stop.ts': 'writes threads',
     // The turn end's settling of a thread filed for now: the reason a line gives to keep it apart is
@@ -66,10 +69,11 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
 
   it('every reader of a reply\'s card lines is listed, and finds a merged id\'s thread (cardsNow where it writes, threadNow where it shows)', () => {
     const readers = [...tsFiles('src'), ...tsFiles('web/src')]
-      .filter((f) => f !== 'src/lib/card-tag.ts' && read(f).includes('readCardTags('))
+      // The reader's own modules (a turn read as one, the live card's words) are the reader itself.
+      .filter((f) => !['src/lib/card-tag.ts', 'src/lib/card-turn.ts', 'src/lib/card-stream.ts'].includes(f) && /\breadCard(?:Tags|Turn)\(/.test(read(f)))
       .sort()
     expect(readers).toEqual(Object.keys(CARD_READERS).sort())
-    for (const f of readers) expect(read(f), f).toContain(CARD_READERS[f] === 'writes threads' ? 'cardsNow(' : 'threadNow(')
+    for (const f of readers) if (CARD_READERS[f] !== 'asks only whether') expect(read(f), f).toContain(CARD_READERS[f] === 'writes threads' ? 'cardsNow(' : 'threadNow(')
   })
 
   // The functions a thread id from outside reaches below the routes.

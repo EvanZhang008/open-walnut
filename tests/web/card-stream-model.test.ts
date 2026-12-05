@@ -1,11 +1,14 @@
 /**
  * The live card's pure half (web/src/components/org/card-stream-model.ts, experiment
  * threads_card_stream): the words of each thread a turn's messages hold so far, by the server's own
- * pair rule; whether the stored card holds them (then the live words give way: no doubled text);
- * which threads being written a list lifts into sight. Invented garden data.
+ * pair rule; when the stored card takes their place (keyed by what it answers, never by comparing
+ * words); when a turn ends (a result, an error, or the session's status leaving running); which
+ * threads being written a list lifts into sight, through its hold, and when they go back. Each
+ * timing is proven by its path (the clock is a number passed in), never by a measured wait.
+ * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { answeredByLive, cardStreamIn, liftedLive, liveCardsOf, storedHolds, turnTexts } from '../../web/src/components/org/card-stream-model'
+import { answerSig, answeredByLive, cardStreamIn, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep } from '../../web/src/components/org/card-stream-model'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -15,21 +18,23 @@ const thread = (id: string, extra: Record<string, unknown> = {}) => ({
   id, title: 'Garden bed', state: 'working', createdAt: at(0), updatedAt: at(1),
   messages: [{ id: `tm-${id}`, at: at(1), text: 'How deep should the bed be?', via: 'chat' as const }],
   ...extra,
-}) as Parameters<typeof storedHolds>[0] & { id: string; closed?: string }
+}) as Parameters<typeof answerSig>[0] & Parameters<typeof answeredByLive>[0] & { id: string; closed?: string }
 
 describe('the words of each thread so far', () => {
-  it('an open pair is being written; a closed one is not; the newest message wins for a thread', () => {
+  it('a closed pair is not being written, an open one is; the turn read as one', () => {
     const first = [cardOpenLine(A), 'Forty centimetres.', cardTagLine(A)].join('\n')
     const second = ['Also:', cardOpenLine(B), 'A 15 m hose'].join('\n')
-    const live = liveCardsOf([first, second], false)
-    expect([...live.values()]).toEqual([
+    expect([...liveCardsOf([first, second], false).values()]).toEqual([
       { thread: A, words: 'Forty centimetres.', writing: false },
       { thread: B, words: 'A 15 m hose', writing: true },
     ])
     // The turn ended: nothing is still being written.
     expect([...liveCardsOf([first, second], true).values()].map((c) => c.writing)).toEqual([false, false])
-    const again = [cardOpenLine(A), 'Forty-five, on second thought.'].join('\n')
-    expect(liveCardsOf([first, again], false).get(A)?.words).toBe('Forty-five, on second thought.')
+  })
+
+  it('a pair split by a tool call is one thread\'s words, still being written until its line', () => {
+    const before = [cardOpenLine(A), 'Let me measure.'].join('\n')
+    expect(liveCardsOf([before, 'Forty centimetres.'], false).get(A)).toEqual({ thread: A, words: 'Let me measure.\n\nForty centimetres.', writing: true })
   })
 
   it('a reply with no opening line streams no card, and an opening with no words yet shows none', () => {
@@ -48,33 +53,86 @@ describe('the words of each thread so far', () => {
   })
 })
 
-describe('the stored card takes their place', () => {
-  it('its description or an answer under his message holding the same words, whitespace aside', () => {
-    expect(storedHolds(thread(A), 'Forty centimetres.')).toBe(false)
-    expect(storedHolds(thread(A, { reply: 'Forty  centimetres.' }), 'Forty centimetres.')).toBe(true)
-    const answered = thread(A, { messages: [{ id: 'tm-1', at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Forty\ncentimetres.', at: at(2), part: true } }] })
-    expect(storedHolds(answered, 'Forty centimetres.')).toBe(true)
-    // An older answer with other words: still writing over it.
-    expect(storedHolds(answered, 'Forty-five centimetres, after all.')).toBe(false)
+describe('the stored card takes their place, keyed by what it answers', () => {
+  it('once the end line came and the card answers anew; never on the same words alone, never while still written', () => {
+    const before = thread(A)
+    const sig = answerSig(before)
+    const answered = thread(A, { messages: [{ id: `tm-${A}`, at: at(1), text: 'How deep?', via: 'chat', answer: { text: 'Anything at all', at: at(2), part: true } }] })
+    // Its words differ from the live ones: still the swap, as it is the turn's own write under his message.
+    expect(storedTookOver({ writing: false }, sig, answerSig(answered))).toBe(true)
+    expect(storedTookOver({ writing: true }, sig, answerSig(answered))).toBe(false)
+    expect(storedTookOver({ writing: false }, sig, sig)).toBe(false)
   })
 
-  it('a long answer the store cut at its cap still counts, a short prefix never does', () => {
-    const long = 'Soil: '.repeat(60).trim()
-    const cut = thread(A, { reply: long.slice(0, 240) })
-    expect(storedHolds(cut, long)).toBe(true)
-    expect(storedHolds(thread(A, { reply: 'Soil:' }), long)).toBe(false)
+  it('his new message with no answer yet changes nothing; a description written does', () => {
+    const sig = answerSig(thread(A))
+    const more = thread(A, { messages: [...thread(A).messages, { id: 'tm-2', at: at(3), text: 'And the width?', via: 'chat' }] })
+    expect(answerSig(more)).toBe(sig)
+    expect(answerSig(thread(A, { replyAt: at(4) }))).not.toBe(sig)
   })
 })
 
-describe('a thread being written is lifted into sight', () => {
-  const live = liveCardsOf([[cardOpenLine(A), 'Forty centimetres.'].join('\n'), [cardOpenLine(B), 'A hose.'].join('\n')], false)
-  it('only one the list keeps out of sight and not closed; its stored card stays lifted while the words are live', () => {
-    const threads = [thread(A), thread(B, { closed: at(3) })]
-    expect(liftedLive(threads, live, () => false).map((t) => t.id)).toEqual([A])
-    expect(liftedLive(threads, live, () => true)).toEqual([])
-    // The store holds the words now: the card stays where he watched them written, not in a fold.
-    expect(liftedLive([thread(A, { reply: 'Forty centimetres.' })], live, () => false).map((t) => t.id)).toEqual([A])
-    expect(liftedLive(threads, new Map(), () => false)).toEqual([])
+describe('a turn\'s end: its result, its error, or its session no longer running', () => {
+  const streaming = (texts: string[], completedLen = 0) => ({ isStreaming: true, completedLen, blocks: texts.map((content) => ({ type: 'text', content })) }) as unknown as Parameters<typeof watchStep>[1]
+  const words = [cardOpenLine(A), 'Forty centimetres'].join('\n')
+
+  it('streaming: the words, being written; the result: the same words, nothing written any more, and the wait starts', () => {
+    const s1 = watchStep(NEW_WATCH, streaming([words]), 'running', 1)
+    expect(s1.newTurn).toBe(true)
+    expect(s1.cards!.get(A)).toMatchObject({ writing: true })
+    const s2 = watchStep(s1.w, { ...streaming([words]), isStreaming: false }, 'idle', 2)
+    expect(s2.ended).toBe(true)
+    expect(s2.cards!.get(A)).toMatchObject({ words: 'Forty centimetres', writing: false })
+    // Read again: nothing changes, nothing ends twice.
+    expect(watchStep(s2.w, { ...streaming([words]), isStreaming: false }, 'idle', 3)).toMatchObject({ cards: null, ended: false })
+  })
+
+  it('a stop with no result: the status leaves running while the stream never ended, and no "Writing" is left', () => {
+    const s1 = watchStep(NEW_WATCH, streaming([words]), 'running', 1)
+    const s2 = watchStep(s1.w, streaming([words]), 'stopped', 2)
+    expect(s2.ended).toBe(true)
+    expect([...s2.cards!.values()].every((c) => !c.writing)).toBe(true)
+    // The cache still says streaming: it stays ended until the session runs again.
+    expect(watchStep(s2.w, streaming([words]), 'stopped', 3)).toMatchObject({ cards: null, ended: false })
+    expect(watchStep(s2.w, streaming([words, 'next']), 'running', 4).newTurn).toBe(true)
+  })
+
+  it('a turn this page never saw stream shows nothing at its end (a mount after it)', () => {
+    expect(watchStep(NEW_WATCH, { ...streaming([words]), isStreaming: false }, 'idle', 1).cards!.size).toBe(0)
+  })
+})
+
+describe('a thread being written is lifted into sight, through the list\'s hold', () => {
+  const away = false
+  const reading = true
+  const hidden = () => false
+
+  it('away from the list it comes to the top; done, it stays its reading time, then goes back', () => {
+    const s1 = nextLift(NO_LIFT, [A], away, hidden, 0)
+    expect(s1.ids).toEqual([A])
+    const s2 = nextLift(s1, [], away, hidden, 1000)
+    expect(s2.ids).toEqual([A])
+    expect(nextLiftAt(s2)).toBe(1000 + LIFT_READ_MS)
+    expect(nextLift(s2, [], away, hidden, 1000 + LIFT_READ_MS).ids).toEqual([])
+  })
+
+  it('while he reads, nothing comes to the top and nothing lifted goes, however long', () => {
+    expect(nextLift(NO_LIFT, [A], reading, hidden, 0).ids).toEqual([])
+    const lifted = nextLift(NO_LIFT, [A], away, hidden, 0)
+    const done = nextLift(lifted, [], reading, hidden, 1)
+    expect(nextLift(done, [], reading, hidden, 1 + 10 * LIFT_READ_MS).ids).toEqual([A])
+    // He leaves the list: its reading time counts from when its words were done.
+    expect(nextLift(done, [], away, hidden, 1 + LIFT_READ_MS).ids).toEqual([])
+  })
+
+  it('one the list now draws in its place (he opened its fold) leaves the top at once: never drawn twice', () => {
+    const lifted = nextLift(NO_LIFT, [A, B], away, hidden, 0)
+    expect(nextLift(lifted, [A, B], reading, (id) => id === B, 1).ids).toEqual([A])
+  })
+
+  it('an unchanged step keeps its object, so the list does not draw again', () => {
+    const s = nextLift(NO_LIFT, [A], away, hidden, 0)
+    expect(nextLift(s, [A], away, hidden, 5)).toBe(s)
   })
 })
 

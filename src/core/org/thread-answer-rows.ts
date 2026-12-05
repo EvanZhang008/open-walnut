@@ -5,6 +5,7 @@
  * Walnut resent his message to after an error.
  */
 import { hasWordsBeyondControl } from '../../lib/walnut-control-text.js';
+import { readCardTags } from '../../lib/card-tag.js';
 import { splitComposedFraming } from '../../lib/composed-framing.js';
 import { walnutAddedOf } from '../../lib/walnut-added.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
@@ -28,6 +29,8 @@ export interface AnswerRow {
   about?: string[];
   /** Claude Code's own error reply (session-projection.ts): never the node's words. */
   cliError?: boolean;
+  /** The lines Walnut took out of an assistant row (a rich read: thread-answers.ts rowsSince). */
+  hidden?: string;
 }
 
 /** How far before its filing time a message's chat row may sit (clock and queue slack). */
@@ -52,8 +55,27 @@ export function isReplyRow(row: AnswerRow): boolean {
   return row.role === 'assistant' && !row.kind && said(row.text) && !isEngineRow(row);
 }
 
-/** The node's words in `row` as an answer kept on his message (its tasks line read off as `about`). Pure. */
-export function answerOfRow(row: AnswerRow): ThreadAnswer {
+
+/**
+ * Whether the turn of reply row `at` holds an opening line (threads_card_stream): its own row or an
+ * earlier one of its run, back to the row before it that is not the node's. Then its words are
+ * read by pairs (card-turn.ts) and the whole reply is never anyone's answer (2026-12-05 review,
+ * M1: a pair that went wrong put every thread's words under his message). Pure.
+ */
+export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean {
+  // The lines Walnut took out of each row, read by the one reader: an opening line among them (lib/card-pairs.ts).
+  for (let k = at; k >= 0 && rows[k].role === 'assistant'; k--) if (readCardTags(rows[k].hidden).opens?.length) return true;
+  return false;
+}
+
+/**
+ * The node's words in reply row `at` as an answer kept on his message (its tasks line read off as
+ * `about`); none when its turn opened its threads' words (turnOpensCards): the lines' own parts are
+ * their answers. The one way a reply row becomes an answer (tests/core/org/whole-reply-readers-guard.test.ts). Pure.
+ */
+export function answerOfRow(rows: readonly AnswerRow[], at: number): ThreadAnswer | null {
+  const row = rows[at];
+  if (turnOpensCards(rows, at)) return null;
   const about = row.about?.length ? row.about : readAboutTag(row.text).ids;
   return { text: row.text, at: row.timestamp, ...(about.length ? { about: [...about] } : {}) };
 }
@@ -218,7 +240,7 @@ function answerAfter(rows: readonly AnswerRow[], i: number, wholeUntil: string |
     while (end > j && rows[end].role !== 'assistant') end--;
     if (!wholeUntil || rows[k - 1].timestamp > wholeUntil || rows[end].kind === 'tool') return null;
   }
-  return answerOfRow(rows[last]);
+  return answerOfRow(rows, last);
 }
 
 /** The message an answer is looked for: his words as filed. */

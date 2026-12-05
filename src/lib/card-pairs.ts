@@ -1,20 +1,22 @@
 /**
- * Which words of a reply belong to which thread when the reply holds opening lines
+ * Which words of a turn belong to which thread when it holds opening lines
  * (`<walnut-card open="th-..."/>`, lib/card-tag.ts; experiment threads_card_stream): the one rule
- * the server's reader (readCardTags `part`) and the live card in the browser (cardStreamParts) go
- * through, so the words a card shows while they are written are the words it keeps.
+ * the server's reader (readCardTags `part`, readCardTurn) and the live card in the browser
+ * (cardStreamParts) go through, so the words a card shows while they are written are the words it keeps.
  *
- * Within one message, span by span (card-tag.ts cardSpans):
- *  - an opening starts a pair for its thread;
- *  - the next end line of that thread, with no other opening between, closes it: its part is
- *    exactly the lines between the two, trimmed;
- *  - every other end line takes no words (text outside every pair is no card's).
- * The faults, each putting the words it bounds on no card, told once (CardFault):
- *  - an opening with no end line by the message's end;
- *  - an end line of another thread than the open one (the opening is spent; that line takes none);
- *  - a second opening before the first closed (the second starts its pair);
- *  - one thread opened twice (the second pair, its end line too, is not read, so the first stays
- *    the card: two end lines naming one thread would drop both);
+ * Span by span (card-tag.ts cardSpans), over the turn's messages in order (a tool call between two
+ * messages splits nothing: `carry` takes the state from one message to the next):
+ *  - an opening starts its thread's words; they run to the next opening line or the next end line
+ *    of any thread, across messages;
+ *  - an end line of a thread whose words are not taken yet takes them, wherever it stands after
+ *    them: right below (the usual pair), or with the other lines at the end of the reply (open A,
+ *    words, open B, words, then A's line and B's line);
+ *  - every other end line takes no words: text outside every thread's words is no card's.
+ * The faults, each putting the words it bounds on no card, told once (CardFault), never the whole
+ * reply in their place (2026-12-05 review, M1: another thread's words never land on a card):
+ *  - an opening whose thread has no end line by the turn's end (`last`);
+ *  - one thread opened twice (the second opening's words and the end line after it are not read,
+ *    so the first stays the card: two end lines naming one thread would drop both);
  *  - an opening that names no thread id, or carries other attributes.
  * Pure, no imports but types: card-tag.ts imports this.
  */
@@ -43,61 +45,91 @@ export function openingOf(tag: string): Opening {
   return { thread };
 }
 
-/** A pair read: its thread, its words' lines [from, to), the end span that closed it (-1: still open). */
-export interface Pair { thread: string; from: number; to: number; end: number }
+/** What a turn's earlier messages leave open for the next one (readCardTurn). */
+export interface PairCarry {
+  /** Each thread opened so far: its words, a chunk per message, and whether its end line took them. */
+  segs: Array<{ thread: string; chunks: string[]; taken: boolean }>;
+  /** The thread whose words the text goes on now (-1: none). */
+  current: number;
+  /** Threads opened a second time: the next end line of each is not read. */
+  again: string[];
+}
+
+export const emptyCarry = (): PairCarry => ({ segs: [], current: -1, again: [] });
+/** Whether an earlier message left words that a later end line may take. Pure. */
+export const carryActive = (c: PairCarry | undefined): boolean => !!c && c.segs.some((s) => !s.taken);
 
 export interface Pairs {
   /** Each end span's words ('' for none), by span index; undefined for an opening. */
   parts: Array<string | undefined>;
-  /** End spans that are not read: each closes a second pair of a thread already carded. */
+  /** End spans that are not read: each closes a second opening of a thread. */
   dropped: Set<number>;
-  /** The pairs that closed, in order. */
-  closed: Pair[];
-  /** The pair still open at the text's end, unless it is a second one of its thread. */
-  open: Pair | null;
   faults: CardFault[];
+  /** The state after these lines, for the turn's next message. */
+  carry: PairCarry;
 }
 
 const bare = (l: string) => l.replace(/\r$/u, '');
-const textOf = (lines: readonly string[], from: number, to: number) => lines.slice(from, to).map(bare).join('\n').trim();
+/** A thread's words: its chunks, each trimmed, a blank line between messages. Pure. */
+export const segText = (seg: { chunks: readonly string[] }): string => seg.chunks.map((c) => c.trim()).filter(Boolean).join('\n\n');
 
 /**
- * The pairs of these lines. `spans`: every card tag (cardSpans); `opening`: each span read with
- * openingOf (null for an end line or a tag that is not closed); `tagOf`: a span's whole text. Pure.
+ * The pairs of one message's lines. `spans`: every card tag (cardSpans); `opening`: each span read
+ * with openingOf (null for an end line or a tag that is not closed); `tagOf`: a span's whole text;
+ * `carry`: what the turn's earlier messages left (never changed: a new one is returned); `last`:
+ * this is the turn's last message, so a thread's words with no end line are a fault. Pure.
  */
-export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], opening: readonly Opening[], tagOf: (s: CardSpan) => string): Pairs {
+export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], opening: readonly Opening[], tagOf: (s: CardSpan) => string, carry: PairCarry = emptyCarry(), last = true): Pairs {
+  const c: PairCarry = { segs: carry.segs.map((x) => ({ ...x, chunks: [...x.chunks] })), current: carry.current, again: [...carry.again] };
   const parts: Array<string | undefined> = [];
   const dropped = new Set<number>();
-  const closed: Pair[] = [];
   const faults: CardFault[] = [];
-  const opened = new Set<string>();
-  let open: (Pair & { again: boolean }) | null = null;
+  // This message's text goes on the thread open now, a chunk of its own.
+  let chunk: string[] | null = null;
+  const flush = () => { if (chunk && c.current >= 0) c.segs[c.current].chunks.push(chunk.join('\n')); chunk = null; };
+  const onText = (from: number, to: number) => {
+    if (c.current < 0 || to <= from) return;
+    (chunk ??= []).push(...lines.slice(from, to).map(bare));
+  };
+  let pos = 0;
   spans.forEach((s, n) => {
+    onText(pos, s.start);
+    pos = s.end + 1;
     const o = opening[n];
     if (o) {
       parts[n] = undefined;
+      flush();
+      c.current = -1;
       if ('fault' in o) { faults.push(o.fault); return; }
-      if (open) faults.push({ thread: open.thread, error: `the words after <walnut-card open="${open.thread}"/> have no end line before <walnut-card open="${o.thread}"/>: they went on no card` });
-      const again = opened.has(o.thread);
-      if (again) faults.push({ thread: o.thread, error: `${o.thread} was opened twice in one reply: only its first words and line were read; give each thread one opening and one line` });
-      opened.add(o.thread);
-      open = { thread: o.thread, from: s.end + 1, to: s.end + 1, end: -1, again };
+      if (c.segs.some((x) => x.thread === o.thread)) {
+        faults.push({ thread: o.thread, error: `${o.thread} was opened twice in one reply: only its first words and line were read; give each thread one opening and one line` });
+        if (!c.again.includes(o.thread)) c.again.push(o.thread);
+        return;
+      }
+      c.segs.push({ thread: o.thread, chunks: [], taken: false });
+      c.current = c.segs.length - 1;
       return;
     }
+    // An end line: the words open now stop here, and its own thread's words, if not taken, are its part.
+    flush();
+    c.current = -1;
     parts[n] = '';
-    if (!open) return;
-    const named = NAMED.exec(tagOf(s))?.[1];
-    const cur: Pair & { again: boolean } = open;
-    open = null;
-    if (named !== cur.thread) {
-      faults.push({ thread: cur.thread, error: `the words after <walnut-card open="${cur.thread}"/> end with the line of ${named ?? 'no thread'}, not its own: they went on no card` });
-      return;
-    }
-    if (cur.again) { dropped.add(n); return; }
-    parts[n] = textOf(lines, cur.from, s.start);
-    closed.push({ thread: cur.thread, from: cur.from, to: s.start, end: n });
+    // A tag that never closed is not read: it takes no thread's words.
+    const named = s.closed ? NAMED.exec(tagOf(s))?.[1] : undefined;
+    if (named === undefined) return;
+    const again = c.again.indexOf(named);
+    if (again >= 0) { c.again.splice(again, 1); dropped.add(n); return; }
+    const seg = c.segs.find((x) => x.thread === named && !x.taken);
+    if (!seg) return;
+    seg.taken = true;
+    parts[n] = segText(seg);
   });
-  const last = open as (Pair & { again: boolean }) | null;
-  if (last) faults.push({ thread: last.thread, error: `the words after <walnut-card open="${last.thread}"/> have no end line for ${last.thread} by the end of the message: they went on no card` });
-  return { parts, dropped, closed, open: last && !last.again ? { thread: last.thread, from: last.from, to: lines.length, end: -1 } : null, faults };
+  onText(pos, lines.length);
+  flush();
+  if (last) {
+    for (const seg of c.segs) {
+      if (!seg.taken) faults.push({ thread: seg.thread, error: `the words after <walnut-card open="${seg.thread}"/> have no end line for ${seg.thread} by the end of the turn: they went on no card` });
+    }
+  }
+  return { parts, dropped, faults, carry: c };
 }

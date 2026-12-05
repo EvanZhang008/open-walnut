@@ -210,6 +210,11 @@ export async function streamPieces(pieces: readonly string[], rows: QueuedMessag
   for (const delta of pieces) bus.emit(EventNames.SESSION_TEXT_DELTA, { sessionId: flow.sid, taskId: flow.taskId, delta, msgId: `msg-${seq}` }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
 }
 
+/** A tool call of the turn, between its messages: in the transcript only (the stream's text record has none). */
+export async function toolCall(command: string): Promise<void> {
+  await writeChat([{ type: 'assistant', text: command, tool: true }])
+}
+
 /** The turn whose messages streamed (streamMessage) ends on its result, `reply` its last message; `rows` leave the queue first. Answers when it ended. */
 export async function resultEnds(rows: QueuedMessage[], reply: string): Promise<number> {
   await cliAnswers(rows)

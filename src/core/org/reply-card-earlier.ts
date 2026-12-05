@@ -10,9 +10,10 @@
  * summary of its own: the card takes the part of the NEWEST message of the turn that holds a line
  * for its thread with words above it (the lines as they name threads now: cardsNow). When no
  * message of the turn holds one, the turn's last message with words gives its whole text only when
- * that message holds no card line at all; otherwise the card gets no part (its state and latest
- * line only: another thread's words never land on it). reply-part.ts partWords then decides what
- * is written, as for any part.
+ * that message holds no card line at all and no message of the turn holds an opening line
+ * (threads_card_stream: the turn is read as one, card-turn.ts, and a fault's words go on no card);
+ * otherwise the card gets no part (its state and latest line only: another thread's words never
+ * land on it). reply-part.ts partWords then decides what is written, as for any part.
  *
  * Where the turn's messages come from: the turn-end hook's own record (session-hooks/derive/session.ts
  * noteReply, handed as OnTurnCompletePayload.replies): every main-lane message of the turn the user
@@ -24,7 +25,8 @@
  * turn's end is not there, and such a card is written with no part, as a card with no words always
  * was; a message cut at the record's cap loses its tail, so its line, and its card gets no part too.
  */
-import { readCardTags, type CardTag } from '../../lib/card-tag.js';
+import type { CardTag } from '../../lib/card-tag.js';
+import { readCardTurn, turnOpensCards } from '../../lib/card-turn.js';
 import { withoutWalnutControl } from '../../lib/walnut-control-text.js';
 import { replyPartText } from './reply-part.js';
 import { cardsNow } from './reply-card-decision.js';
@@ -42,9 +44,10 @@ const wholeText = (text: string): string => replyPartText(withoutWalnutControl(t
  * another thread speaks for that thread, as the cards do. Pure.
  */
 export function partsFromTurn(cards: readonly CardTag[], messages: readonly string[], file?: ThreadsFile): CardTag[] {
-  const lines = messages.map((earlier) => { const read = readCardTags(earlier, { reply: true }); return file ? cardsNow(file, read.cards) : read.cards; });
-  const reply = [...messages].reverse().find((m) => wholeText(m) !== '');
-  const lastWhole = reply !== undefined && !readCardTags(reply, { reply: true }).tagged ? wholeText(reply) : '';
+  const reads = readCardTurn(messages, { reply: true });
+  const lines = reads.map((read) => (file ? cardsNow(file, read.cards) : read.cards));
+  const at = messages.map((m) => wholeText(m) !== '').lastIndexOf(true);
+  const lastWhole = at >= 0 && !reads[at].tagged && !turnOpensCards(reads) ? wholeText(messages[at]) : '';
   return cards.map((c) => {
     if (!wordless(c)) return c;
     for (let i = lines.length - 1; i >= 0; i--) {

@@ -47,6 +47,8 @@ export function stepHold(r: HoldReasons, why: keyof HoldReasons, on: boolean): {
  */
 export function usePointerHold<T extends { key: string }>(rows: readonly T[]): {
   shown: readonly T[];
+  /** The hold is taken: he is at the list (the pointer over it, the focus in it). */
+  holding: boolean;
   onPointerEnter: () => void;
   onPointerLeave: (e?: { currentTarget: Element }) => void;
   onFocus: () => void;
@@ -75,5 +77,5 @@ export function usePointerHold<T extends { key: string }>(rows: readonly T[]): {
   const onBlur = (e: { currentTarget: Element; relatedTarget: EventTarget | null }) => {
     if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) set('focus', false);
   };
-  return { shown: holdOrder(rows, settleHold(held, keys)), onPointerEnter, onPointerLeave, onFocus, onBlur };
+  return { shown: holdOrder(rows, settleHold(held, keys)), holding: held !== null, onPointerEnter, onPointerLeave, onFocus, onBlur };
 }

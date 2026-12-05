@@ -1,10 +1,10 @@
 /**
  * The pure half of the live card (card-stream.ts, experiment threads_card_stream): which thread's
- * words a turn's messages hold so far, whether the stored card holds them already, and which
- * threads being written a list must lift into sight. No React, no socket: tests/web reads it.
+ * words a turn's messages hold so far, when the stored card takes their place, and which threads
+ * being written a list lifts into sight and when they go back. No React, no socket: tests/web reads it.
  */
 import { cardStreamParts } from '../../../../src/lib/card-stream';
-import { replyIsCardIn, descriptionOf, type Described } from '../../../../src/core/org/thread-reply-view';
+import { replyIsCardIn } from '../../../../src/core/org/thread-reply-view';
 import { experimentalEnabled } from '@open-walnut/core';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
@@ -16,8 +16,14 @@ export type LiveCards = ReadonlyMap<string, LiveCard>;
 export const NONE: LiveCards = new Map();
 /** How soon a delta is read (the chat's own text flush is 150 ms). */
 export const STREAM_READ_MS = 150;
-/** How long the words of a turn that ended stay with no stored card holding them. */
-export const GRACE_MS = 20_000;
+/**
+ * After the turn ended, how long the words wait for the server's own write of the card (it writes
+ * it while it handles the turn's end, about a second): a turn whose lines wrote nothing for a thread
+ * (a pair that went wrong, a stop) leaves no words behind past it.
+ */
+export const END_WAIT_MS = 3_000;
+/** How long a lifted card stays where he watched it being written once its words are done, him away from the list. */
+export const LIFT_READ_MS = 10_000;
 
 /** Main-lane text blocks from `from` on, each one message of the turn, oldest first. Pure. */
 export function turnTexts(state: Pick<StreamState, 'blocks'>, from: number): string[] {
@@ -29,25 +35,70 @@ export function turnTexts(state: Pick<StreamState, 'blocks'>, from: number): str
   return out;
 }
 
-/** Each thread's words in these messages (a pair is one message's), the newest message winning. `ended`: no pair is still being written. Pure. */
+/** What the live store follows of a session's turn (card-stream.ts useCardStream). */
+export interface TurnWatch {
+  /** The live turn's first block (the cache's boundary when it began). */
+  from: number;
+  endedAt: number | null;
+  /** This page saw the turn stream: an old turn's words never show on a mount. */
+  seen: boolean;
+  /** The session's status said running since the last end. */
+  ran: boolean;
+  /** Its status left running while the stream never ended (a stop, a lost process): no words until it runs again. */
+  halted: boolean;
+}
+export const NEW_WATCH: TurnWatch = { from: 0, endedAt: null, seen: false, ran: false, halted: false };
+
+/**
+ * One read of the stream (`s`) and the session's status: the next watch, the cards to put (null:
+ * unchanged), whether a new turn began, and whether it just ended (then the words wait END_WAIT_MS
+ * for the stored card at most). A turn ends at its result or error (the cache stops streaming), and
+ * also when the status leaves running with the stream still open, so no "Writing" is ever left on
+ * a card. Pure.
+ */
+export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'completedLen'> & { isStreaming: boolean }) | undefined, status: string | undefined, now: number): { w: TurnWatch; cards: LiveCards | null; newTurn: boolean; ended: boolean } {
+  let { ran, halted } = w;
+  if (status === 'running') { ran = true; halted = false; }
+  if (ran && status !== undefined && status !== 'running') { ran = false; if (s?.isStreaming) halted = true; }
+  if (s?.isStreaming && !halted) {
+    const newTurn = w.endedAt !== null || !w.seen || s.completedLen > w.from;
+    const from = newTurn ? s.completedLen : w.from;
+    return { w: { from, endedAt: null, seen: true, ran, halted }, cards: liveCardsOf(turnTexts(s, from), false), newTurn, ended: false };
+  }
+  if (w.endedAt !== null) return { w: { ...w, ran, halted }, cards: null, newTurn: false, ended: false };
+  // Its words read once more, nothing still being written; none for a turn this page never saw stream.
+  return { w: { ...w, endedAt: now, ran, halted }, cards: s && w.seen ? liveCardsOf(turnTexts(s, w.from), true) : NONE, newTurn: false, ended: true };
+}
+
+/**
+ * Each thread's words in the turn's messages, read as the server reads the turn (one pair may span
+ * its messages: lib/card-stream.ts). `ended`: nothing is still being written. A thread opened with
+ * no words yet shows none. Pure.
+ */
 export function liveCardsOf(texts: readonly string[], ended: boolean): LiveCards {
   const out = new Map<string, LiveCard>();
-  for (const text of texts) {
-    for (const p of cardStreamParts(text)) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended });
-  }
+  for (const p of cardStreamParts(texts)) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended });
   return out;
 }
 
-const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
-/** How long a stored text must be to count as the live words cut at the store's cap. */
-const CUT_MIN = 200;
+/**
+ * What the stored card answers with now: each answer under his messages (by message, with its
+ * time), and its description as the line's write leaves it (its digest, its time, its latest line,
+ * the length of its head). A new one (the turn's own write of the card) changes it; his new message
+ * with no answer yet does not. Pure.
+ */
+export function answerSig(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'replyKey' | 'latest_at'>): string {
+  const desc = [t.replyAt ?? '', t.replyKey ?? '', t.latest_at ?? '', t.reply?.length ?? -1].join(',');
+  return [desc, ...t.messages.flatMap((m) => (m.answer ? [`${m.id}@${m.answer.at}${m.answer.interim ? '~' : ''}`] : []))].join('|');
+}
 
-/** The stored card holds these words already: its description, or an answer under his message (cut at the cap counts). Pure. */
-export function storedHolds(t: Pick<OrgThread, 'messages'> & Described, words: string): boolean {
-  const live = flat(words);
-  if (!live) return true;
-  const same = (stored: string | undefined) => { const s = flat(stored); return !!s && (s === live || (s.length >= CUT_MIN && live.startsWith(s))); };
-  return same(descriptionOf(t)) || t.messages.some((m) => same(m.answer?.text));
+/**
+ * Whether the stored card has taken the live words' place: their end line came (they are no longer
+ * being written) and the card's stored answers changed since the words began (`sigAtStart`), the
+ * turn's own write: keyed by what the card answers, never by comparing the words. Pure.
+ */
+export function storedTookOver(live: { writing: boolean }, sigAtStart: string, sigNow: string): boolean {
+  return !live.writing && sigNow !== sigAtStart;
 }
 
 /** Whether the experiment is in force as the server reads it: the reply as the card too. */
@@ -55,17 +106,40 @@ export function cardStreamIn(flags: Parameters<typeof replyIsCardIn>[0]): boolea
   return replyIsCardIn(flags) && experimentalEnabled(flags, 'threads_card_stream');
 }
 
+/** Which threads a list draws lifted at its top, and since when each one's words are no longer live. */
+export interface LiftState { ids: readonly string[]; doneAt: Readonly<Record<string, number>> }
+export const NO_LIFT: LiftState = { ids: [], doneAt: {} };
 
 /**
- * The threads being written that the list keeps out of sight now (in progress, waiting to be
- * placed, a fold he has not opened): drawn at the top of the list while their words are written
- * (OrgThreads.tsx). `inSight`: the list shows it where it is. It stays lifted while its words are
- * live (GRACE_MS after the turn), its stored card taking their place there, so the words he watched
- * never drop into a fold the moment they are stored. A closed one is not lifted. Pure.
+ * The list's lift, one step (OrgThreads.tsx through useThreadsHold's own hold: 2026-12-05 review,
+ * S1). `live`: the threads whose words are live now and that the list keeps out of sight (in
+ * progress, a fold not opened); `reading`: he is at the list (its hold is taken: the pointer over it
+ * or the focus in it); `inSight`: the list draws it where it is now (he opened its fold).
+ *  - While he reads, nothing comes to the top (the list never moves) and nothing lifted goes.
+ *  - Away from the list, a thread being written comes to the top; one whose words are done stays
+ *    LIFT_READ_MS more, then goes back where the list keeps it.
+ *  - One the list now draws in its place leaves the top at once: never drawn twice. Pure.
  */
-export function liftedLive<T extends OrgThread>(threads: readonly T[], live: LiveCards, inSight: (t: T) => boolean): T[] {
-  if (!live.size) return [];
-  return threads.filter((t) => { const l = live.get(t.id); return !!l && !t.closed && !inSight(t); });
+export function nextLift(prev: LiftState, live: readonly string[], reading: boolean, inSight: (id: string) => boolean, now: number): LiftState {
+  const want = new Set(live);
+  const doneAt: Record<string, number> = {};
+  const ids: string[] = [];
+  for (const id of prev.ids) {
+    if (inSight(id)) continue;
+    const done = want.has(id) ? undefined : prev.doneAt[id] ?? now;
+    if (done !== undefined && !reading && now - done >= LIFT_READ_MS) continue;
+    ids.push(id);
+    if (done !== undefined) doneAt[id] = done;
+  }
+  if (!reading) for (const id of live) if (!ids.includes(id) && !inSight(id)) ids.push(id);
+  const same = ids.length === prev.ids.length && ids.every((id, i) => id === prev.ids[i]) && Object.keys(doneAt).length === Object.keys(prev.doneAt).length && Object.entries(doneAt).every(([k, v]) => prev.doneAt[k] === v);
+  return same ? prev : { ids, doneAt };
+}
+
+/** When the next step of the lift changes something with nothing else happening: the first lifted card whose reading time runs out. */
+export function nextLiftAt(s: LiftState): number | null {
+  const ats = Object.values(s.doneAt);
+  return ats.length ? Math.min(...ats) + LIFT_READ_MS : null;
 }
 
 /** His message the words answer: the newest of his on the thread with no answer, or only holding words. Pure. */

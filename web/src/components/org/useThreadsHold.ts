@@ -95,6 +95,8 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   open: readonly OrgThread[];
   groups: Record<G, OrgThread[]> | null;
   handlers: ThreadsHoldHandlers;
+  /** He is at the list: its order is held (the lifted cards hold with it: card-stream.ts useLiftedLive). */
+  reading: boolean;
 } {
   const rows = useMemo(() => (groups ? (Object.values(groups) as OrgThread[][]).flat() : [...open]).map((t) => ({ key: t.id })), [open, groups]);
   const hold = usePointerHold(rows);
@@ -136,5 +138,5 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     onFocus: (e) => { if (!focusReads(e.target instanceof Element ? e.target : null)) return; hold.onFocus(); repick(); },
     onBlur: (e) => { hold.onBlur(e); if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) repick(); },
   };
-  return { ...held, handlers };
+  return { ...held, handlers, reading: hold.holding };
 }

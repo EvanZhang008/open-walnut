@@ -607,6 +607,10 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const row = at >= 0 ? rows[at] : null;
   const prose = row ? replyProse(row.text) : null;
   if (!row) return 0;
+  // A turn that opened its threads' words: each line's part is its answer, never the whole reply
+  // (thread-answer-rows.ts), so nothing is judged here and no model is asked.
+  const whole = answerOfRow(rows, at);
+  if (!whole) return 0;
   // The turn's reply has no prose at all (its words are only control lines): no answer, a verdict.
   if (!prose) { judgedOn(v, open); return 0; }
   // The threads a line of the node spoke for since this reply are the node's (lines-spoken.ts), read again at the write.
@@ -625,7 +629,7 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   // Within what is left of the check's time: past it nothing is confirmed and nothing written.
   const left = deadline - Date.now();
   const sure = asked.length && left > 0 ? await within<Awaited<ReturnType<typeof confirmNamed>> | null>(confirmNamed(asked, prose, taskId), left, null) : null;
-  const answer: ThreadAnswer = { ...answerOfRow(row), ...(await transcriptSource(sessionId)) };
+  const answer: ThreadAnswer = { ...whole, ...(await transcriptSource(sessionId)) };
   // One locked write for the reply: the questions it answers become one thread, marked answered.
   const ids = (sure?.yes ?? []).map((c) => c.thread.id);
   // By message: the confirmed ones, and the ones judged not answered (the list call left them out, or the second read said NO).

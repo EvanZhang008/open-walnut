@@ -98,9 +98,11 @@ const RAW = ['message-about.ts readAboutTag', 'message-about.ts stripAboutTag']
 const NOT_A_READER: Record<string, string> = {
   'card-tag.ts cardTagLine': 'writes the line',
   'card-tag.ts cardOpenLine': 'writes the opening line',
-  'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through cardPairs (part 7): no tag in them',
+  'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through readCardTurn (part 7): no tag in them',
   'card-pairs.ts openingOf': 'judges one whole tag',
-  'card-pairs.ts cardPairs': 'says which words each pair holds, by line numbers (part 7)',
+  'card-pairs.ts cardPairs': 'says which words each thread holds, across a turn\'s messages (part 7)',
+  'card-turn.ts readCardTurn': 'reads each message of a turn through readCardTags: cards and parts, no text for a screen',
+  'card-turn.ts turnOpensCards': 'answers yes or no',
   'card-tag.ts hasCardLine': 'answers yes or no',
   'card-tag.ts cardLinesOf': 'says which lines are card lines, shows none',
   'card-tag.ts cardSpans': 'says which lines each card tag holds, shows none',
@@ -118,7 +120,7 @@ const NOT_A_READER: Record<string, string> = {
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
 }
-const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-pairs.ts', 'src/lib/card-stream.ts', 'src/lib/internal-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
+const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-pairs.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
 
 describe('1. every reader of the shared text modules drops the card line, or is a raw tasks-line reader', () => {
   it('every exported function of those modules is classified', () => {
@@ -451,23 +453,25 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/internal-lines.ts', 'stripCardTags', 'stripReportLines', 'the whole reply, its report off'],
     ['src/lib/turn-end-marker.ts', 'stripCardTags', 'text', 'the whole reply'],
     ['src/lib/walnut-control-text.ts', 'cardLinesOf', 'lines', 'every line of the text'],
-    ['src/lib/card-stream.ts', 'cardSpans', 'lines', 'every line of the reply so far'],
-    ['src/lib/card-stream.ts', 'cardSpans', 'lines', 'every line up to a tag still being written'],
-    ['src/lib/card-stream.ts', 'stripCardTags', 'lines.slice', 'the open pair\'s lines, streaming'],
+    ['src/lib/card-stream.ts', 'cardSpans', 'lines', 'every line of the turn\'s last message so far'],
+    ['src/lib/card-stream.ts', 'stripCardTags', 'words', 'the open thread\'s words so far, streaming'],
+    ['src/lib/card-stream.ts', 'readCardTurn', 'msgs', 'every whole message of the turn so far, the last cut before a tag still being written'],
+    ['src/lib/card-turn.ts', 'readCardTags', 'm', 'each whole message of the turn alone (the switch off)'],
+    ['src/lib/card-turn.ts', 'readCardTags', 'm', 'each whole message of the turn, oldest first, with what the ones before it left open'],
+    ['src/lib/card-turn.ts', 'readCardTurn', 'messages', 'its own definition (the line that names it)'],
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
-    ['src/core/org/reply-card.ts', 'readCardTags', 'input.reply', 'the whole reply'],
-    ['src/core/org/reply-card.ts', 'readCardTags', 'message', 'each earlier whole message of the turn, as the stream gave it'],
+    ['src/core/org/reply-card.ts', 'readCardTurn', 'replyIsCardNow', 'the turn\'s whole messages as the stream gave them, the reply last (the reply alone with the switch off)'],
     ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
-    ['src/core/org/reply-card-earlier.ts', 'readCardTags', 'reply', 'the turn\'s last whole message with words (are there lines?)'],
-    ['src/core/org/reply-card-earlier.ts', 'readCardTags', 'earlier', 'each whole message of the turn, as the stream gave it'],
+    ['src/core/org/reply-card-earlier.ts', 'readCardTurn', 'messages', 'each whole message of the turn, as the stream gave it'],
+    ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'rows', 'a transcript row\'s hidden lines, whole (an opening among them?)'],
     ['src/core/org/thread-for-now.ts', 'readCardTags', 'input.reply', 'the whole reply'],
     ['src/core/history-parse.ts', 'hasCardLine', 'text', 'the whole message'],
     ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'readCardTags', 'tag', 'one whole tag, every line cardSpans gave it'],
   ]
-  const READER_CALL = /\b(readCardTags|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
+  const READER_CALL = /\b(readCardTags|readCardTurn|cardLinesOf|cardSpans|hasCardLine|stripCardTags)\(\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)*)/g
   const calls = files.flatMap((f) => codeLines(f).flatMap(([, l]) => [...l.matchAll(READER_CALL)].map((m) => [f, m[1], m[2]] as const)))
 
   it('every call of the reader is listed with what it is given, and none is given one line of a split text', () => {
@@ -493,9 +497,10 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
   const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
   const callsOf = (name: string) => files.flatMap((f) => codeLines(f).filter(([, l]) => new RegExp(`\\b${name}\\(`).test(l) && !new RegExp(`function ${name}\\(`).test(l)).map(() => f))
 
-  it('cardPairs is called by the reader (card-tag.ts) and the live reader (card-stream.ts) only', () => {
-    expect(callsOf('cardPairs')).toEqual(['src/lib/card-stream.ts', 'src/lib/card-tag.ts'])
-    expect([...new Set(callsOf('openingOf'))]).toEqual(['src/lib/card-stream.ts', 'src/lib/card-tag.ts'])
+  it('cardPairs is called by the reader (card-tag.ts) only, and the live reader reads the turn as the server does', () => {
+    expect([...new Set(callsOf('cardPairs'))]).toEqual(['src/lib/card-tag.ts'])
+    expect([...new Set(callsOf('openingOf'))]).toEqual(['src/lib/card-tag.ts'])
+    expect(read('src/lib/card-stream.ts')).toContain('readCardTurn(msgs, { reply: true })')
   })
 
   it('the live card reads a stream through cardStreamParts only, in the one web module that draws it', () => {
@@ -511,7 +516,7 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     }
     const two = paired[1]
     const cards = readCardTags(two, { reply: true }).cards
-    expect(cardStreamParts(two).map((p) => [p.thread, p.words])).toEqual(cards.map((c) => [c.thread, c.part]))
+    expect(cardStreamParts([two]).map((p) => [p.thread, p.words])).toEqual(cards.map((c) => [c.thread, c.part]))
   })
 
   it('the developer\'s fold links the thread an opening line names', async () => {

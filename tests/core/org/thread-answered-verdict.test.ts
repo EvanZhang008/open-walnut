@@ -348,6 +348,8 @@ describe('every return of the check is classed (from the source)', () => {
     'if (tagged && !turn) return 0;': 'no verdict',
     'if (!open.length) return 0;': 'no verdict',
     'if (!row) return 0;': 'no verdict',
+    // A turn that opened its threads' words (threads_card_stream): the lines' parts are their answers.
+    'if (!whole) return 0;': 'no verdict',
     'if (!prose) { judgedOn(v, open); return 0; }': 'verdict',
     'if (!all.length || judgedBefore(taskId, replyKey(row))) return 0;': 'no verdict',
     'return { file: r.file, out: r.out, ...(r.out.marked ? { changed: { kind, threadId: r.out.marked } } : {}) };': 'inner',

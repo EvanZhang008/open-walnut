@@ -41,10 +41,16 @@ describe('the opening line in the Threads block', () => {
       expect(text, name).not.toContain('(one thread: the reply, then its line)')
       // His own words: the joining rule and its pruning examples, whole.
       expect(text, name).toContain(ONE_MATTER_TAG_RULE)
-      for (const kept of ['the reply is its thread\'s card, whole, read alone', '<walnut-card thread="th-..." state="answered" latest="..."/>', 'writes his card from it', 'never a made-up one', 'never only in a letter', 'Write each line bare, never in backticks unless it is an example for him.', 'A merge line goes alone.', 'Walnut sends back, before the turn ends, any line it cannot read or write.', 'state="done" words="<his words, exactly>"']) expect(text, name).toContain(kept)
+      for (const kept of ['the reply is its thread\'s card, whole, read alone', '<walnut-card thread="th-..." state="answered" latest="..."/>', 'Open a thread yourself (thread_create)', 'never a made-up one', 'never only in a letter', 'Write each line bare, never in backticks unless it is an example for him.', 'A merge line goes alone.', 'Walnut sends back, before the turn ends, any line it cannot read or write.', 'state="done" words="<his words, exactly>"']) expect(text, name).toContain(kept)
       // Paid for in Walnut's own words, each shortened once.
       for (const [from, to] of STREAM_PAID) { expect(text, name).not.toContain(from); expect(text, name).toContain(to) }
     }
+  })
+
+  it('Threads only says the same: each thread\'s words in its two lines', () => {
+    const text = THREADS_RULE_VARIANTS_STREAM.taskOnly.one.tag
+    expect(text).toContain('gives each thread\'s words in its two lines')
+    expect(text).not.toContain('then its line, and reads alone')
   })
 
   it('each paid sentence is in the block once, so its shorter form replaces exactly it', () => {

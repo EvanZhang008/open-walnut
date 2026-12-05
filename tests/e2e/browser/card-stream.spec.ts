@@ -12,6 +12,9 @@
  *      still being written, and nothing else;
  *   3. the stream goes on to the end line and the turn ends: the card holds the whole words once (the
  *      stored answer took the live words' place), with no "Writing" mark and no doubled text.
+ * With cards folded by state (threads_fold_by_state) too, a card folded to its one line while its
+ * words are written keeps it: the quiet "Writing" mark, never opened by its words; when the turn
+ * ends it opens by its word's rule or his Show, and holds the whole words once.
  * Invented garden data.
  */
 import fs from 'node:fs'
@@ -30,7 +33,8 @@ const FIRST = `The raised bed ${STAMP} takes forty centimetres of soil:`
 const SECOND = 'two parts topsoil to one part compost, over a layer of cardboard.'
 const made: string[] = []
 let restoreFlags: RestoreServerFlags | null = null
-let gate = ''
+let fixture = ''
+const gates: string[] = []
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -54,7 +58,7 @@ async function openHome(page: Page): Promise<void> {
 }
 
 /** The words the session says, as the mock CLI reads them: `{thread}` is the thread his message went to. */
-function sayDirective(): string {
+function sayDirective(gate: string): string {
   const words = [
     'Here is where the bed stands.', '',
     '<walnut-card open="{thread}"/>',
@@ -62,19 +66,25 @@ function sayDirective(): string {
     '<walnut-card thread="{thread}" state="answered" title="Raised bed soil" latest="Forty centimetres of soil"/>', '',
     'Ask me about the hose next.',
   ].join('\n')
-  return `chunk-delay:60 stream-partial-say:${Buffer.from(words).toString('base64url')} gate:${gate}`
+  return `chunk-delay:60 stream-partial-say:${Buffer.from(words).toString('base64url')} gate:${gate} stop-hook-pause`
 }
 
 test.beforeAll(async ({ request }) => {
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   restoreFlags = await setServerFlags(request, { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true })
-  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
-  gate = `${fixtureRoot}/card-stream-gate-${STAMP}`
-  fs.rmSync(gate, { force: true })
+  fixture = (await discoverBrowserFixture(TEST_PORT)).fixtureRoot
 })
 
-test.afterAll(async ({ request }) => {
+/** A gate file of its own for one test's stream: it pauses at [[gate]] until the file is written. */
+function newGate(name: string): string {
+  const gate = `${fixture}/card-stream-gate-${STAMP}-${name}`
   fs.rmSync(gate, { force: true })
+  gates.push(gate)
+  return gate
+}
+
+test.afterAll(async ({ request }) => {
+  for (const gate of gates) fs.rmSync(gate, { force: true })
   await restoreFlags?.(request)
   for (const id of [...made].reverse()) {
     const t = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
@@ -83,9 +93,8 @@ test.afterAll(async ({ request }) => {
   }
 })
 
-test('the card beside the chat shows the reply as it is written, survives a reload, and swaps to the stored card once', async ({ page }) => {
-  const pageErrors: string[] = []
-  page.on('pageerror', (e) => pageErrors.push(e.message))
+/** A mock session's task with Threads on, its Threads view open beside the chat. */
+async function helperWithThreads(page: Page): Promise<{ panel: Locator; pane: Locator; sessionId: string }> {
   await isolateUiPrefs(page)
   await presetPanelView(page, { section: 'all', project: '' })
   await openHome(page)
@@ -107,16 +116,28 @@ test('the card beside the chat shows the reply as it is written, survives a relo
   await chip.click()
   const pane = page.getByTestId('session-threads-pane')
   await expect(pane).toBeVisible({ timeout: 15_000 })
+  return { panel, pane, sessionId }
+}
+
+test('the card beside the chat shows the reply as it is written, survives a reload, and swaps to the stored card once', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+  const { panel, pane, sessionId } = await helperWithThreads(page)
+  const gate = newGate('open')
 
   // He asks; the reply opens its thread's words and the stream stops half way.
   const composer = mainComposer(panel)
-  await composer.fill(sayDirective())
+  await composer.fill(sayDirective(gate))
   await composer.press('Enter')
   const live = pane.getByTestId('org-thread-live')
   await expect(live).toContainText(FIRST, { timeout: 60_000 })
   await expect(live).toHaveAttribute('data-writing', '')
   await expect(live.getByTestId('org-thread-live-writing')).toHaveText('Writing')
   await expect(live).not.toContainText(SECOND)
+  // His message is drawn once on the card, in its "You asked" line, never again inside the live words (review S2).
+  const liveCard = pane.locator('[data-testid="org-thread"]').filter({ has: page.getByTestId('org-thread-live') })
+  await expect(liveCard).toContainText('You asked')
+  await expect(live, 'his message is not drawn a second time').not.toContainText('stream-partial-say:')
   // The chat streams the same words, and no part of a tag shows anywhere.
   await expect(panel.locator('.session-panel-chat-col')).toContainText(FIRST)
   for (const where of [panel.locator('.session-panel-chat-col'), pane]) await expect(where).not.toContainText('walnut-c')
@@ -163,4 +184,52 @@ test('the card beside the chat shows the reply as it is written, survives a relo
   expect(Math.min(...seen), 'never gone').toBe(1)
   await shot(card, '2-final-card')
   expect(pageErrors).toEqual([])
+})
+
+test('a card folded by its state keeps its one line while its words are written, with the quiet Writing mark', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+  const restoreFold = await setServerFlags(request, { threads_fold_by_state: true })
+  try {
+    const { panel, pane } = await helperWithThreads(page)
+    const gate = newGate('folded')
+    const composer = mainComposer(panel)
+    await composer.fill(sayDirective(gate))
+    await composer.press('Enter')
+    // A new thread waits in Pending triage, which starts open: its words show as they are written.
+    const live = pane.getByTestId('org-thread-live')
+    await expect(live).toContainText(FIRST, { timeout: 60_000 })
+    await expect(live.getByTestId('org-thread-live-writing')).toHaveText('Writing')
+    // He folds it to its one line (its x) while the words are still written: the line keeps one line,
+    // with the quiet "Writing" mark, and never opens by itself.
+    await pane.locator('[data-testid="org-thread"]').filter({ has: page.getByTestId('org-thread-live') }).getByTestId('org-thread-close').click()
+    const line = pane.locator('[data-testid="org-thread"][data-writing="true"]')
+    await expect(line).toHaveCount(1)
+    await expect(line.getByTestId('org-thread-folded-writing')).toHaveText('Writing')
+    await expect(line.getByTestId('org-thread-folded')).toBeVisible()
+    await expect(pane.getByTestId('org-thread-live'), 'no words drawn under a folded line').toHaveCount(0)
+    await expect(panel.locator('.session-panel-chat-col')).toContainText(FIRST)
+    await expect(pane).not.toContainText(FIRST)
+    await expect(pane).not.toContainText('walnut-c')
+    await shot(line, '3-folded-writing')
+
+    const id = (await line.getAttribute('data-thread-id'))!
+    // The turn ends: the mark goes. The card opens by its new word's rule (an answer to read starts
+    // open, thread-fold-default.ts) or on his Show, never by its words, and then holds them once.
+    fs.writeFileSync(gate, 'open')
+    await expect(pane.getByTestId('org-thread-folded-writing')).toHaveCount(0, { timeout: 60_000 })
+    await expect(pane.getByTestId('org-thread-live')).toHaveCount(0)
+    // The stored card is written once the turn ended: its latest line then shows, folded or open.
+    const own = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+    await expect(own).toContainText('Forty centimetres of soil', { timeout: 30_000 })
+    const show = own.getByTestId('org-thread-show')
+    if (await show.count()) await show.click()
+    const card = pane.locator('[data-testid="org-thread"]').filter({ hasText: FIRST })
+    await expect(card).toContainText(SECOND, { timeout: 30_000 })
+    expect(((await card.textContent()) ?? '').split(FIRST).length - 1, 'the words are on the card once').toBe(1)
+    await expect(card.getByTestId('org-thread-live-writing')).toHaveCount(0)
+    expect(pageErrors).toEqual([])
+  } finally {
+    await restoreFold(request)
+  }
 })

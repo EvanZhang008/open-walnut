@@ -70,3 +70,5 @@
 .org-thread-folded-subject { flex: 0 1 auto; min-width: 0; font-weight: 500; overflow-wrap: break-word; white-space: normal; }
 .org-thread-folded-latest { flex: 1 1 10em; min-width: 0; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-thread-folded-sep { white-space: pre; }
+/* A folded row whose words its session writes now (threads_card_stream): the live entry's quiet mark, the same size. */
+.top-thread-line > .org-thread-folded-writing { flex: none; font-size: var(--font-size-xs); color: var(--fg-muted); }

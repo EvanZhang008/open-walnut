@@ -50,6 +50,7 @@ const PINNED: Record<string, { n: number; why: string }> = {
   'web/src/components/common/NotificationToaster.tsx': { n: 2, why: OWN_CLOCK },
   'web/src/components/hosts/HostConnectCard.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/layout/SidebarStatusItems.tsx': { n: 1, why: OWN_CLOCK },
+  'web/src/components/org/card-stream.ts': { n: 1, why: OWN_CLOCK },
   'web/src/components/org/OrgThreads.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/org/TopThread.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/passwords/ItemView.tsx': { n: 1, why: OWN_CLOCK },

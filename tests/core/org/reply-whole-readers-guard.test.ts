@@ -84,7 +84,6 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/threads-model.ts descriptionOf': [1, 'a part compares with the whole it would replace (updateThread)'],
   'src/core/sessions/status-thread-line.ts descriptionNow': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionNow': [1, 'saysWhatStands: a line that says what the op left standing'],
-  'web/src/components/org/card-stream-model.ts descriptionOf': [1, 'storedHolds: the live words give way once the stored description holds them (threads_card_stream)'],
   'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],
 }
 

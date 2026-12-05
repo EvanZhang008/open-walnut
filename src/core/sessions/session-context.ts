@@ -356,9 +356,11 @@ const THREADS_ONLY_RULE = ' He set this task to Threads only: his page shows its
 export const THREADS_ONLY_RULE_REPLY = ' He set this task to Threads only: his page shows its threads, not your chat. He reads each answer '
   + 'as its thread\'s card (its subject, its latest line, then your reply whole), so every reply that answers him gives each '
   + 'thread\'s words, then its line, and reads alone; your chat itself (tool calls and all) he opens only on purpose.'
+/** The same with threads_card_stream on too: each thread's words between its opening line and its line (thread-rules.ts). */
+const THREADS_ONLY_RULE_STREAM = THREADS_ONLY_RULE_REPLY.replace('gives each thread\'s words, then its line,', () => 'gives each thread\'s words in its two lines,')
 /** A versioned block (instruction-diff.ts `task-threads`): a running session hears it at once when turned on, and that it is gone when turned off. */
 function taskThreadsBlock(rules: string, only = false, reply: ReplyRule = false): string {
-  const text = only ? rules + (reply ? THREADS_ONLY_RULE_REPLY : THREADS_ONLY_RULE) : rules
+  const text = only ? rules + (reply === 'stream' ? THREADS_ONLY_RULE_STREAM : reply ? THREADS_ONLY_RULE_REPLY : THREADS_ONLY_RULE) : rules
   const version = `v${createHash('sha1').update(text).digest('hex').slice(0, 8)}`
   return versionedBlock(`Threads, the user's setting for your task (${version}): he ${only ? 'set Threads only' : 'turned Threads on'} for it, so you keep them.`, version, text)
 }

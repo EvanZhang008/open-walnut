@@ -56,19 +56,16 @@
  * a card tag on purpose: every reader that hides card lines (an older web bundle, the phone, the
  * daemon's awk) matches the tag name exactly, so it hides this one with no change, where a tag of
  * another name would show as text. Read whatever the switch says. With CardReadOptions `reply`, a
- * reply that holds one is read by pairs (cardPairs, the one rule for the reader and the live card):
- * an end line whose thread the last opening before it opened takes exactly the text between the two,
- * and text outside every pair is no card's (a lone end line keeps its state and latest only).
- * Openings never count as card lines. A pair that goes wrong (no end line, an end line of another
- * thread, a second opening before the first closed, one thread opened twice, an opening that names
- * no id) puts its words on no card and is a `fault`, told once after the turn, never a read error:
- * the words are written already, and holding the turn could only add chat.
+ * turn that holds one is read by pairs (card-pairs.ts, the one rule for the reader and the live
+ * card; card-turn.ts carries it across the turn's messages): a thread's end line takes the words its
+ * opening started, and text outside them is no card's. Openings never count as card lines. A pair
+ * that goes wrong puts its words on no card and is a `fault`, told once after the turn.
  *
  * Pure and shared with the web client. The patterns the phone mirrors (ios-native InternalLines.swift)
  * run in Unicode mode and write "any character" out, as internal-lines.ts does.
  */
 import { outsideFence } from '../core/org/message-about.js';
-import { openingOf, cardPairs } from './card-pairs.js';
+import { openingOf, cardPairs, carryActive, type PairCarry } from './card-pairs.js';
 
 export const CARD_TAG_NAME = 'walnut-card';
 export const CARD_STATES = ['working', 'waiting', 'answered', 'done', 'needs'] as const;
@@ -105,7 +102,11 @@ const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { 
  * threads_reply_is_card is on, so a line is read wherever it stands, carries its part of the reply,
  * and may give `latest`.
  */
-export interface CardReadOptions { under?: boolean; reply?: boolean }
+export interface CardReadOptions {
+  under?: boolean; reply?: boolean;
+  /** With `reply`: what the turn's earlier messages left open (card-pairs.ts), and whether this is its last (card-turn.ts readCardTurn). */
+  carry?: PairCarry; last?: boolean;
+}
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
@@ -187,6 +188,8 @@ export interface CardRead {
   opens?: string[];
   /** What went wrong with an opening line or its pair (`reply` only): its words went on no card. Never in `errors`. Absent when none. */
   faults?: CardFault[];
+  /** With CardReadOptions `carry`: the state for the turn's next message. */
+  carry?: PairCarry;
 }
 
 /** A pair that went wrong: the thread it opened when that much can be read, and what to tell the session. */
@@ -375,12 +378,14 @@ function withoutCards(lines: readonly string[], card: readonly boolean[]): strin
  */
 export function readCardTags(text: string | undefined, opts: CardReadOptions = {}): CardRead {
   const src = text ?? '';
-  const none = (): CardRead => ({ text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false });
-  if (!src.includes(HEAD)) return none();
   const lines = src.split('\n');
-  const spans = cardSpans(lines);
-  if (!spans.length) return none();
+  const spans = src.includes(HEAD) ? cardSpans(lines) : [];
   const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
+  if (!spans.length) {
+    // A message with no tag still goes on the words a thread opened in an earlier one (card-pairs.ts).
+    const p = opts.reply && opts.carry ? cardPairs(lines, [], [], tagOf, opts.carry, opts.last ?? true) : null;
+    return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false, ...(p ? { carry: p.carry } : {}), ...(p?.faults.length ? { faults: p.faults } : {}) };
+  }
   // Opening lines (threads_card_stream): hidden like every tag, never a card line (card-pairs.ts).
   const opening = spans.map((s) => (s.closed ? openingOf(tagOf(s)) : null));
   const isOpening = (n: number) => opening[n] !== null;
@@ -395,7 +400,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
     if (++others > CARD_TAIL_LINES) break;
   }
   // A reply that opens its threads is read by pairs; one with no opening line exactly as before.
-  const pairs = opts.reply && opening.some((o) => o !== null) ? cardPairs(lines, spans, opening, tagOf) : null;
+  const pairs = opts.reply && (opening.some((o) => o !== null) || carryActive(opts.carry)) ? cardPairs(lines, spans, opening, tagOf, opts.carry, opts.last ?? true) : null;
   const parts = pairs ? pairs.parts : opts.reply ? partsOf(lines, spans) : null;
   const errors: string[] = [];
   const unread: CardUnread[] = [];
@@ -447,7 +452,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   });
   const card = owner.map((n) => n >= 0);
   const opens = [...new Set(opening.flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */

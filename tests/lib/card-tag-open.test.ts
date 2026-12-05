@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { cardOpenLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
+import { readCardTurn } from '../../src/lib/card-turn.js'
 import { stripInternalLines } from '../../src/lib/internal-lines.js'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -15,6 +16,11 @@ const C = 'th-cccccccccccc'
 const end = (id: string, state = 'answered', more = '') => `<walnut-card thread="${id}" state="${state}"${more}/>`
 const reply = (...lines: string[]) => lines.join('\n')
 const parts = (text: string) => readCardTags(text, { reply: true }).cards.map((c) => [c.thread, c.part])
+/** A turn's messages read as one (card-turn.ts): each message's cards with their parts, and every fault. */
+const turn = (...messages: string[]) => {
+  const reads = readCardTurn(messages, { reply: true })
+  return { parts: reads.map((r) => r.cards.map((c) => [c.thread, c.part])), faults: reads.flatMap((r) => r.faults ?? []) }
+}
 
 describe('the opening line is a card tag every reader hides', () => {
   it('is written as a self-closing walnut-card tag with only open', () => {
@@ -82,9 +88,22 @@ describe('the bounds: the text between a pair is the card, outside every pair no
     // Without openings this is the 2026-12-04 failure: every line takes the whole reply.
     const bare = reply('Fence: two metres.', 'Seeds: Friday.', 'Hedge: trimmed.', end(A), end(B), end(C))
     expect(parts(bare).map(([, p]) => p)).toEqual(Array(3).fill('Fence: two metres.\nSeeds: Friday.\nHedge: trimmed.'))
-    // With openings, a thread whose end line comes later keeps the words after its opening only.
     const text = reply(cardOpenLine(A), 'Fence: two metres.', end(A), cardOpenLine(B), 'Seeds: Friday.', end(B), cardOpenLine(C), 'Hedge: trimmed.', end(C))
     expect(parts(text)).toEqual([[A, 'Fence: two metres.'], [B, 'Seeds: Friday.'], [C, 'Hedge: trimmed.']])
+  })
+
+  it('R1: each thread opened, then every end line at the end: the openings bound each one\'s words', () => {
+    // 2026-12-05 review, M1: each opening starts its thread's words, which run to the next opening or the first end line.
+    const text = reply('Here is where all three stand.', cardOpenLine(A), 'Fence: two metres.', cardOpenLine(B), 'Seeds: Friday.', cardOpenLine(C), 'Hedge: trimmed.', end(A), end(B), end(C), 'Ask me anything.')
+    const read = readCardTags(text, { reply: true })
+    expect(read.cards.map((c) => [c.thread, c.part])).toEqual([[A, 'Fence: two metres.'], [B, 'Seeds: Friday.'], [C, 'Hedge: trimmed.']])
+    expect(read.faults ?? []).toEqual([])
+  })
+
+  it('an end line of a thread not opened ends the open words there; their own line later still takes them', () => {
+    const text = reply(cardOpenLine(A), 'Fence: two metres.', end(B, 'working'), 'For him alone.', end(A))
+    expect(parts(text)).toEqual([[B, ''], [A, 'Fence: two metres.']])
+    expect(readCardTags(text, { reply: true }).faults ?? []).toEqual([])
   })
 
   it('a lone end line in a reply with pairs takes no words (its state and latest only), and is no fault', () => {
@@ -106,7 +125,7 @@ describe('the bounds: the text between a pair is the card, outside every pair no
 describe('faults: one clear behaviour each, told once, his card never guessed', () => {
   const faultsOf = (text: string) => readCardTags(text, { reply: true }).faults ?? []
 
-  it('an opening with no end line by the end of the message: its words go on no card', () => {
+  it('an opening with no end line by the end of the turn: its words go on no card', () => {
     const text = reply(cardOpenLine(A), 'Fence: two metres.')
     const read = readCardTags(text, { reply: true })
     expect(read.cards).toEqual([])
@@ -115,16 +134,10 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     expect(read.text).toBe('Fence: two metres.')
   })
 
-  it('an end line of another thread than the open one: the words go on no card, that line has none', () => {
+  it('only an end line of another thread, and no own line by the turn\'s end: the words go on no card, that line has none', () => {
     const text = reply(cardOpenLine(A), 'Fence: two metres.', end(B))
     expect(parts(text)).toEqual([[B, '']])
-    expect(faultsOf(text)).toEqual([{ thread: A, error: expect.stringMatching(new RegExp(`${A}.*${B}`)) }])
-  })
-
-  it('a second opening before the first closed: the first one\'s words go on no card, the second pair stands', () => {
-    const text = reply(cardOpenLine(A), 'Fence words.', cardOpenLine(B), 'Seed words.', end(B), end(A))
-    expect(parts(text)).toEqual([[B, 'Seed words.'], [A, '']])
-    expect(faultsOf(text)).toEqual([{ thread: A, error: expect.stringMatching(new RegExp(`${A}.*${B}`)) }])
+    expect(faultsOf(text)).toEqual([{ thread: A, error: expect.stringMatching(new RegExp(`${A}.*no end line.*turn`)) }])
   })
 
   it('the same thread opened twice: the first pair is the card, the second pair is not read', () => {
@@ -170,24 +183,56 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
 describe('the live reader: the pairs of a reply as it streams', () => {
   it('names the open thread and its words so far, then closed with the same words as the card', () => {
     const head = reply('Quick update.', cardOpenLine(A), 'The fence is')
-    expect(cardStreamParts(head)).toEqual([{ thread: A, words: 'The fence is', closed: false }])
+    expect(cardStreamParts([head])).toEqual([{ thread: A, words: 'The fence is', closed: false }])
     const full = reply('Quick update.', cardOpenLine(A), 'The fence is up.', end(A), cardOpenLine(B), 'Seeds')
-    expect(cardStreamParts(full)).toEqual([{ thread: A, words: 'The fence is up.', closed: true }, { thread: B, words: 'Seeds', closed: false }])
+    expect(cardStreamParts([full])).toEqual([{ thread: A, words: 'The fence is up.', closed: true }, { thread: B, words: 'Seeds', closed: false }])
     // The words of a closed pair are exactly the card's part.
-    expect(cardStreamParts(full)[0].words).toBe(readCardTags(full, { reply: true }).cards[0].part)
+    expect(cardStreamParts([full])[0].words).toBe(readCardTags(full, { reply: true }).cards[0].part)
   })
 
   it('a half-written end line or opening never shows among the words', () => {
     const text = reply(cardOpenLine(A), 'The fence is up.', '<walnut-card thread="th-aaa')
-    expect(cardStreamParts(text)).toEqual([{ thread: A, words: 'The fence is up.', closed: false }])
-    expect(cardStreamParts(reply('Hi.', '<walnut-card open="th-aa'))).toEqual([])
+    expect(cardStreamParts([text])).toEqual([{ thread: A, words: 'The fence is up.', closed: false }])
+    expect(cardStreamParts([reply('Hi.', '<walnut-card open="th-aa')])).toEqual([])
   })
 
-  it('a reply with no opening line streams no card, and a duplicate or unclosed pair gives no words to the wrong card', () => {
-    expect(cardStreamParts(reply('Fence: two metres.', end(A)))).toEqual([])
+  it('a reply with no opening line streams no card, and a duplicate gives no words to the wrong card', () => {
+    expect(cardStreamParts([reply('Fence: two metres.', end(A))])).toEqual([])
     const dup = reply(cardOpenLine(A), 'First.', end(A), cardOpenLine(A), 'Again.')
-    expect(cardStreamParts(dup)).toEqual([{ thread: A, words: 'First.', closed: true }])
-    const crossed = reply(cardOpenLine(A), 'Fence.', cardOpenLine(B), 'Seeds.')
-    expect(cardStreamParts(crossed)).toEqual([{ thread: B, words: 'Seeds.', closed: false }])
+    expect(cardStreamParts([dup])).toEqual([{ thread: A, words: 'First.', closed: true }])
+    // R1 as it streams: each opened thread's words, waiting for its line.
+    const grouped = reply(cardOpenLine(A), 'Fence.', cardOpenLine(B), 'Seeds.')
+    expect(cardStreamParts([grouped])).toEqual([{ thread: A, words: 'Fence.', closed: false }, { thread: B, words: 'Seeds.', closed: false }])
+  })
+
+  it('across the turn\'s messages, as the reader: a pair split by a tool call streams as one', () => {
+    const first = reply('Checking the fence.', cardOpenLine(A), 'Let me measure it.')
+    expect(cardStreamParts([first, 'It is two metres.'])).toEqual([{ thread: A, words: 'Let me measure it.\n\nIt is two metres.', closed: false }])
+    expect(cardStreamParts([first, 'It is two metres.', end(A)])).toEqual([{ thread: A, words: 'Let me measure it.\n\nIt is two metres.', closed: true }])
+  })
+})
+
+describe('a turn read as one (card-turn.ts): a pair may span its messages', () => {
+  it('a pair split by a tool call: the end line in a later message takes the words from the opening on, no fault', () => {
+    const t = turn(reply('Checking the fence.', cardOpenLine(A), 'Let me measure it.'), 'It is two metres.', reply('Done.', end(A)))
+    expect(t.parts).toEqual([[], [], [[A, 'Let me measure it.\n\nIt is two metres.\n\nDone.']]])
+    expect(t.faults).toEqual([])
+  })
+
+  it('R2: an unclosed pair, then the Stop check\'s send-back answered with the line alone: the line takes the pair\'s words', () => {
+    const t = turn(reply(cardOpenLine(A), 'Fence: two metres.', cardOpenLine(B), 'Seeds: Friday.'), reply(end(A), end(B, 'working')))
+    expect(t.parts).toEqual([[], [[A, 'Fence: two metres.'], [B, 'Seeds: Friday.']]])
+    expect(t.faults).toEqual([])
+  })
+
+  it('an earlier message\'s open words with no line by the turn\'s end: told once, from the last message only', () => {
+    const t = turn(reply(cardOpenLine(A), 'Fence: two metres.'), 'More about the weather.')
+    expect(t.parts).toEqual([[], []])
+    expect(t.faults).toEqual([{ thread: A, error: expect.stringMatching(/no end line.*turn/) }])
+  })
+
+  it('a turn with no opening line: each message as readCardTags reads it alone', () => {
+    const msgs = [reply('Fence: two metres.', end(A)), reply('Seeds: Friday.', end(B))]
+    expect(turn(...msgs).parts).toEqual(msgs.map((m) => parts(m)))
   })
 })
