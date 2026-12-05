@@ -117,6 +117,7 @@ import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { ackSeenOfEntry, ThreadReplyLive, fromLabel } from './thread-reply-entries';
 import { useCardStreamSession, useLiftedLive, useLiveFor } from './card-stream';
+import { answeredByLive } from './card-stream-model';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
@@ -285,6 +286,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const liveNow = useLiveFor(t);
   const liveSid = useCardStreamSession();
   const live = liveNow && !closed ? liveNow : null;
+  // Boxed: the words go in the box of his message they answer, or a box of their own (thread-card-boxes.tsx).
+  const liveWriting = live ? live.writing : null;
+  const boxLive = useMemo(() => (boxed && liveWriting !== null ? { writing: liveWriting, ...(liveSid ? { sid: liveSid } : {}), his: answeredByLive(t)?.m ?? null } : null), [boxed, liveWriting, liveSid, t]);
   const hisFirstAsk = replyCard ? firstAsk(t) : null;
   // His first message drawn in an entry needs no line pointing at it.
   const hisFirst = hisFirstAsk && !onEntries.has(hisFirstAsk.id) ? hisFirstAsk : null;
@@ -384,7 +388,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!boxed && youAsked && <ThreadYouAsked ask={youAsked} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {boxed ? (
         // Its follow-ups as boxes (boxes above).
-        <ThreadCardBoxes t={t} boxes={boxes} name={name} now={now} state={state} leave={leave} tasks={tasks} choices={<DecisionChoices t={t} onFollowUp={onFollowUp} state={state} />} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(compact ? { compact } : {})} />
+        <ThreadCardBoxes t={t} boxes={boxes} name={name} now={now} state={state} leave={leave} tasks={tasks} choices={<DecisionChoices t={t} onFollowUp={onFollowUp} state={state} />} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(compact ? { compact } : {})} {...(boxLive ? { live: boxLive } : {})} />
       ) : replyCard && (drawn || (desc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries, or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
@@ -405,7 +409,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           </CardWords>}
           {standIn && !live && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
         </>))}
-      {replyCard && live && <ThreadReplyLive t={t} {...(liveSid ? { sid: liveSid } : {})} drawn={youAsked ? new Set([...onEntries, youAsked.id]) : onEntries} state={state} />}
+      {replyCard && live && !boxed && <ThreadReplyLive t={t} {...(liveSid ? { sid: liveSid } : {})} drawn={youAsked ? new Set([...onEntries, youAsked.id]) : onEntries} state={state} />}
       {chips.length > 0 && !known && <TaskChips ids={chips} tasks={tasks} />}
       {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx).
           Once, on the card in its own group: never again on its copy in Watching. */}

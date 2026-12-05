@@ -10,7 +10,7 @@
  * Kept apart and small so the queue's own fence of a message's row can take its place in one spot.
  */
 import type { OrgThread, ThreadMessage } from './threads-model.js';
-import { rowMatches } from './thread-answer-rows.js';
+import { rowMatches } from './thread-row-words.js';
 
 /** A queue row that names a thread of his, as read at the turn's end. */
 export interface QueueRowSeen {
@@ -46,7 +46,7 @@ export type QueueFate = 'taken' | 'waiting' | 'unsure';
  * Whether the CLI took the queue row of his message `m` on thread `t` (see the header): `taken`
  * when every row of `t` that reads as `m` is the CLI's, `waiting` when one is still in line, `unsure`
  * when none reads as it. Read by his words, the one way a row is matched to his message
- * (thread-answer-rows.ts rowMatches). Pure.
+ * (thread-row-words.ts rowMatches). Pure.
  */
 export function queueFateOf(t: Pick<OrgThread, 'id'>, m: Pick<ThreadMessage, 'text' | 'images' | 'via' | 'at'>, rows: readonly QueueRowSeen[]): QueueFate {
   const his = rows.filter((r) => r.thread === t.id && rowMatches({ role: 'user', text: r.text, timestamp: m.at, ...(r.sentBy ? { sentBy: r.sentBy } : {}) }, m));

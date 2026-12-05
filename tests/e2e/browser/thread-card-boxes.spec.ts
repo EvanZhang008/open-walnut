@@ -31,6 +31,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { mainComposer } from './threads-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -614,4 +615,104 @@ test('a click on his bubble shows that message in the chat beside the Threads', 
   await j.getByTestId('org-thread-box-more').first().click()
   await page.getByTestId('org-thread-box-menu').getByRole('menuitem', { name: 'Show in chat' }).click()
   await expect(lit).toHaveCount(1)
+})
+
+// With the live card on too (threads_card_stream; card-stream.ts): the words being written go in the
+// box of his message they answer (card-stream-model.ts answeredByLive), or a box of their own with it,
+// marked Writing; a folded card keeps its one line; the stored answer takes their place in the same
+// box, the words never doubled or gone in any frame (main's rule: the answer signature or the server's word).
+const LIVE_FIRST = `The seed beds ${STAMP} take thirty centimetres of soil:`
+const LIVE_SECOND = 'one part sand to two parts compost, raked level.'
+const liveSay = (gate: string) => `chunk-delay:60 stream-partial-say:${Buffer.from(['Here is where the beds stand.', '', '<walnut-card open="{thread}"/>', `${LIVE_FIRST} [[gate]]${LIVE_SECOND}`, '<walnut-card thread="{thread}" state="answered" title="Seed bed soil" latest="Thirty centimetres of soil"/>', '', 'Ask me about the frames next.'].join('\n')).toString('base64url')} gate:${gate}`
+
+test('with the live card on: the words being written are in the box of his message, and the stored answer takes their place there', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  const release = await holdServerFlags(request, walnutHome, { threads_kept_by_walnut: true, threads_card_stream: true })
+  const gate = `${fixtureRoot}/boxes-stream-gate-${STAMP}`
+  fs.rmSync(gate, { force: true })
+  try {
+    const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Seed beds ${STAMP}`, project: PROJECT, source: 'local' })).task.id
+    made.push(task)
+    await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true })
+    await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: START, taskId: task })
+    let sid = ''
+    await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+    await expect.poll(async () => ((await (await request.get(`/api/sessions/${sid}`)).json()) as { session?: { turnEnds?: { last?: string } } }).session?.turnEnds?.last ?? '', { timeout: 60_000 }).not.toBe('')
+    await isolateUiPrefs(page)
+    await pinPageFlags(page, [...ON, 'threads_card_stream'])
+    await seedColumns(page, [sid])
+    await loadHome(page)
+    const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+    const chip = panel.getByTestId('session-threads-chip')
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+    const pane = panel.getByTestId('session-threads-pane')
+    await expect(pane).toBeVisible()
+
+    // He asks; the reply opens its thread's words and the stream stops half way.
+    const composer = mainComposer(panel)
+    await composer.fill(liveSay(gate))
+    await composer.press('Enter')
+    const live = pane.locator('[data-testid="org-thread-entry"] [data-testid="org-thread-live"]')
+    await expect(live).toContainText(LIVE_FIRST, { timeout: 60_000 })
+    await expect(live).not.toContainText(LIVE_SECOND)
+    const box = pane.locator('[data-testid="org-thread-entry"]:has([data-testid="org-thread-live"])')
+    await expect(box.getByTestId('org-thread-live-writing')).toHaveText('Writing')
+    // In the box of his message: his words once, in that box; the card without boxes' live entry is not drawn.
+    await expect(box.getByTestId('org-thread-bubble')).toHaveCount(1)
+    await expect(pane.getByTestId('org-thread-bubble')).toHaveCount(1)
+    await expect(pane.getByTestId('org-thread-live-entries')).toHaveCount(0)
+    await expect(pane).not.toContainText('walnut-c')
+    const card = pane.locator('[data-testid="org-thread"]:has([data-testid="org-thread-live"])')
+    const id = (await card.getAttribute('data-thread-id'))!
+    fs.mkdirSync(STILLS, { recursive: true })
+    await card.screenshot({ path: `${STILLS}/L-live-in-box-1440-light.png`, animations: 'disabled' })
+
+    // Folded while written: its one line, the quiet Writing mark, no words drawn under it.
+    await card.getByTestId('org-thread-close').click()
+    const line = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+    await expect(line.getByTestId('org-thread-folded')).toBeVisible()
+    await expect(line.getByTestId('org-thread-folded-writing')).toHaveText('Writing')
+    await expect(pane.getByTestId('org-thread-live')).toHaveCount(0)
+    const words = line.getByTestId('org-thread-title')
+    await expect(words).toBeVisible()
+    expect(await words.evaluate((el) => { const lh = parseFloat(getComputedStyle(el).lineHeight) || 20; return el.getBoundingClientRect().height <= lh * 1.5 }), 'one line').toBe(true)
+    await line.getByTestId('org-thread-show').click()
+    await expect(live).toContainText(LIVE_FIRST)
+
+    // The stream goes on to its end line: from here on every change and frame counts the words in the pane.
+    // The row's key (data-entry): the stored answer must come in the row of the same key, so React keeps it
+    // within the card (the card itself may move to another group as its state changes, main's list rule).
+    const liveKey = await box.getAttribute('data-entry')
+    expect(liveKey, 'the live box is keyed by his message').toMatch(/^tm-/)
+    await pane.evaluate((root, first) => {
+      const w = window as unknown as { __seen: number[] }
+      w.__seen = []
+      const count = () => (root.textContent ?? '').split(first).length - 1
+      new MutationObserver(() => w.__seen.push(count())).observe(root, { childList: true, subtree: true, characterData: true })
+      const frame = () => { w.__seen.push(count()); requestAnimationFrame(frame) }
+      requestAnimationFrame(frame)
+    }, LIVE_FIRST)
+    fs.writeFileSync(gate, 'open')
+    const own = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
+    await expect(own.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
+    await expect(own).toContainText(LIVE_SECOND, { timeout: 30_000 })
+    await expect(own.getByTestId('org-thread-live-writing')).toHaveCount(0)
+    const text = (await own.textContent()) ?? ''
+    expect(text.split(LIVE_FIRST).length - 1, 'the words are on the card once').toBe(1)
+    expect(text).not.toContain('Here is where the beds stand.')
+    const seen = await page.evaluate(() => (window as unknown as { __seen: number[] }).__seen)
+    expect(seen.length).toBeGreaterThan(10)
+    expect(Math.max(...seen), 'never doubled').toBe(1)
+    expect(Math.min(...seen), 'never gone').toBe(1)
+    // The stored answer is in the row of the same key as the live words were.
+    await expect(own.locator(`[data-testid="org-thread-entry"][data-entry="${liveKey}"]`)).toContainText(LIVE_SECOND)
+    await own.screenshot({ path: `${STILLS}/L-stored-in-box-1440-light.png`, animations: 'disabled' })
+    expect(errors).toEqual([])
+  } finally {
+    fs.rmSync(gate, { force: true })
+    await release(request)
+  }
 })

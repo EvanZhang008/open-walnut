@@ -11,7 +11,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
-import { boxesOfCard, cardBoxesOf, liveBoxOf } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxesOfCard, cardBoxesOf, liveSlotOf } from '../../web/src/components/org/thread-card-boxes-model'
+import { answeredByLive } from '../../web/src/components/org/card-stream-model'
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
 const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -160,10 +161,55 @@ describe('the boxes of a card', () => {
   it('words being written go in the box of the message they answer, never another', () => {
     const t: T = { state: 'working', messages: [msg('tm-0000000000i1', 30, 'Gates?', { text: HINGES, minAgo: 29 }), msg('tm-0000000000i2', 2, 'Posts?')] }
     const { open } = boxes(t)
-    expect(liveBoxOf(open, 'tm-0000000000i2')?.key).toBe('tm-0000000000i2')
-    // A message whose box holds a real answer is not the one they answer; unknown: no box (the card adds one of their own).
-    expect(liveBoxOf(open, 'tm-0000000000i1')).toBeNull()
-    expect(liveBoxOf(open, null)).toBeNull()
+    // The live card's own pick of his message (card-stream-model.ts answeredByLive): the newest with no answer.
+    const his = answeredByLive(t as never)!.m as M
+    expect(his.id).toBe('tm-0000000000i2')
+    const slot = liveSlotOf(open, open, his)
+    expect(slot.box?.key).toBe('tm-0000000000i2')
+    expect(slot.box?.kind).toBe('waiting')
+    // A message whose box holds a real answer is never the one they answer.
+    expect(liveSlotOf(open, open, t.messages[0]).box).toBeNull()
+  })
+})
+
+describe('the live words meet the boxes (threads_card_boxes with threads_card_stream)', () => {
+  it('holding words: the words being written take the answer slot of that box', () => {
+    const t: T = { state: 'working', messages: [msg('tm-0000000000l1', 10, 'Do we have a saw for the old trees?', { text: HOLD, minAgo: 9, interim: true })] }
+    const { open } = boxes(t)
+    const his = answeredByLive(t as never)!.m as M
+    expect(liveSlotOf(open, open, his).box).toMatchObject({ key: 'tm-0000000000l1', kind: 'holding' })
+  })
+
+  it('no message of his waits: a box of their own, with no bubble', () => {
+    const t: T = { state: 'answered', messages: [msg('tm-0000000000l2', 10, 'Is the gate primed?', { text: 'Yes.', minAgo: 9 })] }
+    const { open } = boxes(t)
+    expect(answeredByLive(t as never)).toBeNull()
+    expect(liveSlotOf(open, open, null)).toEqual({ box: null, own: { key: 'live', messages: [] } })
+  })
+
+  it('his message behind Earlier (a plain reaction): a box of their own with it, never twice once Earlier is open', () => {
+    const t: T = {
+      state: 'answered',
+      messages: [msg('tm-0000000000l3', 30, 'Which oil for the hinges?', { text: 'The light machine oil.', minAgo: 29 }, { readAt: at(28) }), msg('tm-0000000000l4', 20, 'ok, thanks')],
+    }
+    const b = boxes(t)
+    expect(b.open.some((x) => x.messages.some((m) => m.id === 'tm-0000000000l4'))).toBe(false)
+    const his = answeredByLive(t as never)!.m as M
+    expect(his.id).toBe('tm-0000000000l4')
+    // Keyed by his message, as the box of its stored answer will be: the same row takes the answer.
+    expect(liveSlotOf(b.open, b.open, his)).toEqual({ box: null, own: { key: 'tm-0000000000l4', messages: [his] } })
+    expect(liveSlotOf(b.open, [...b.open, ...b.earlier], his)).toEqual({ box: null, own: { key: 'live', messages: [] } })
+    const answered: T = { ...t, messages: [t.messages[0]!, msg('tm-0000000000l4', 20, 'ok, thanks', { text: 'Glad it helps; the can is back on the shelf.', minAgo: 1 })] }
+    expect(boxes(answered).open.map((x) => x.key)).toContain('tm-0000000000l4')
+  })
+
+  it('the stored answer takes the words\' place in the same box (its key), so the row is never drawn anew', () => {
+    const before: T = { state: 'working', messages: [msg('tm-0000000000l5', 3, 'Are the posts in?')] }
+    const live = liveSlotOf(boxes(before).open, boxes(before).open, answeredByLive(before as never)!.m as M).box!
+    const after: T = { ...before, state: 'answered', messages: [msg('tm-0000000000l5', 3, 'Are the posts in?', { text: 'All twelve, set in gravel.', minAgo: 1 })] }
+    const stored = boxes(after).open.find((x) => x.key === live.key)!
+    expect(stored).toMatchObject({ key: live.key, kind: 'answer', text: 'All twelve, set in gravel.' })
+    expect(answeredByLive(after as never)).toBeNull()
   })
 })
 

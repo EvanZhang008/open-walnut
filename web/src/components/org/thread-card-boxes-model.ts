@@ -218,10 +218,19 @@ export function cardAckKept(boxed: boolean, b: Pick<CardBoxes, 'decision' | 'ope
   return !boxed || !hasBoxAck(b);
 }
 
-/** The box whose answer slot the words being written belong in (threads_card_stream): the one of his message they answer, if drawn. Pure. */
-export function liveBoxOf<M extends ViewMessage>(open: readonly CardBox<M>[], answers: string | null | undefined): CardBox<M> | null {
-  if (!answers) return null;
-  return open.find((b) => (b.kind === 'waiting' || b.kind === 'holding') && b.messages.some((m) => m.id === answers)) ?? null;
+/**
+ * Where the words being written go (threads_card_stream): the answer slot of the open box drawn for
+ * his message they answer (`his`: card-stream-model.ts answeredByLive; a box of his with no answer
+ * or only holding words), else a box of their own at the end, holding that message only when no box
+ * on screen (`shown`) draws it, so it is never drawn twice. Either way the row keeps its key when the
+ * stored answer takes the words' place (a box of their own is keyed by his message, as the answer's
+ * box will be), so the same row draws it. Pure.
+ */
+export function liveSlotOf<M extends ViewMessage>(open: readonly CardBox<M>[], shown: readonly CardBox<M>[], his: M | null | undefined): { box: CardBox<M>; own: null } | { box: null; own: { key: string; messages: M[] } } {
+  const box = his ? open.find((b) => (b.kind === 'waiting' || b.kind === 'holding') && b.messages.some((m) => m.id === his.id)) : undefined;
+  if (box) return { box, own: null };
+  const alone = !!his && !shown.some((b) => b.messages.some((m) => m.id === his.id));
+  return { box: null, own: alone ? { key: his.id, messages: [his] } : { key: 'live', messages: [] } };
 }
 
 /** The model's input from the card's own view: every exchange, the entries, the waiting, and the read update. */

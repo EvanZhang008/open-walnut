@@ -19,8 +19,11 @@
  * Holding words for him are marked seen once the box was in front of him long enough to read them,
  * when it is no longer (thread-seen-write.ts): the same write as their Acknowledge, which they no
  * longer have; never under automation, and a failed write shows him nothing.
- * The words being written (threads_card_stream, `live`) go in the answer slot of the box of the
- * message they answer, else in a box of their own at the end.
+ * The words being written (threads_card_stream, `live`: card-stream.ts) go in the answer slot of the
+ * box of the message they answer (card-stream-model.ts answeredByLive), else in a box of their own at
+ * the end, with that message of his when no box draws it. Only that slot reads the words, so a delta
+ * redraws it alone; once the stored card takes their place (storedTookOver) the same box draws the
+ * stored answer in the same commit.
  */
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -42,13 +45,23 @@ import { writeSeen, useSeenOnScreen } from './thread-seen-write';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
-import { boxesOfCard, liveBoxOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { useLiveWords } from './card-stream';
+import { boxesOfCard, liveSlotOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
 
-/** The words a session writes for the thread now (threads_card_stream): `answers`, his message they answer when known. */
-export interface BoxLive { words: string; writing: boolean; sid?: string; answers?: string | null }
+/**
+ * The thread's words a session writes now (threads_card_stream; their slice, never the words:
+ * useLiveFor): `his`, his message they answer (answeredByLive), when there is one.
+ */
+export interface BoxLive { writing: boolean; sid?: string; his?: OrgThreadMessage | null }
+
+/** The live words themselves, read here only (useLiveWords), so a delta redraws this slot and not the card. */
+function BoxLiveWords({ t, sid }: { t: OrgThread; sid?: string }) {
+  const words = useLiveWords(t)?.words ?? '';
+  return <ThreadReplyDescription text={words} source={threadAnswerSource({ text: words, at: '', ...(sid ? { sid } : {}) })} />;
+}
 
 /** Said where he clicked when the chat on screen holds no row of his message (the panel's toast, as useThreadLanding's jump). */
 export const CHAT_ROW_GONE_TEXT = "Couldn't find this message in the chat.";
@@ -123,7 +136,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
       {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={beside ? show : null} />)}
       {live ? (
         <div className="org-thread-box-live" data-testid="org-thread-live" {...(live.writing ? { 'data-writing': '' } : {})}>
-          <ThreadReplyDescription text={live.words} source={threadAnswerSource({ text: live.words, at: '', ...(live.sid ? { sid: live.sid } : {}) })} />
+          <BoxLiveWords t={t} {...(live.sid ? { sid: live.sid } : {})} />
         </div>
       ) : b.text ? <ThreadReplyDescription text={b.text} source={sourceOfBox(b, t)} /> : null}
       {choices}
@@ -196,16 +209,17 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   useEffect(installHoverTip, []);
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
   const [earlierOpen, setEarlierOpen] = useState(false);
-  const liveBox = live ? liveBoxOf(boxes.open, live.answers) : null;
   const newestOnly = !!compact && boxes.open.length > 1;
   const open = newestOnly ? boxes.open.slice(-1) : boxes.open;
+  // In the box drawn for his message they answer; else a box of their own, with his message when no box on screen draws it.
+  const slot = live ? liveSlotOf(open, [...(boxes.decision ? [boxes.decision] : []), ...open, ...(earlierOpen ? boxes.earlier : [])], live.his) : null;
+  const liveBox = slot?.box ?? null;
   const others = boxes.open.length - open.length;
   const earlierRow = boxes.earlier.length > 0 && !compact;
   const row = (b: Box, earlier = false, extra: Partial<BoxProps> = {}) => (
     <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} live={b === liveBox ? live : null} {...extra} />
   );
-  // Words being written for a message no box draws: a box of their own, no bubble.
-  const ownLive: Box | null = live && !liveBox ? { key: 'live', ackId: 'live', kind: 'answer', messages: [], at: '', ack: null } : null;
+  const ownLive: Box | null = slot?.own ? { key: slot.own.key, ackId: 'live', kind: 'answer', messages: slot.own.messages, at: '', ack: null } : null;
   if (!boxes.decision && !open.length && !boxes.earlier.length && !ownLive) return null;
   return (
     <div className="org-thread-boxes-ground" data-testid="org-thread-boxes">
@@ -217,7 +231,7 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
       <ol className="org-thread-boxes">
         {boxes.decision && row(boxes.decision, false, { choices })}
         {open.map((b) => row(b))}
-        {ownLive && <CardBoxRow key="live" b={ownLive} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={false} chatSid={chatSid} live={live} />}
+        {ownLive && <CardBoxRow key={ownLive.key} b={ownLive} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={false} chatSid={chatSid} live={live} />}
       </ol>
       {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
