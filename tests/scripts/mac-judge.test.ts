@@ -57,16 +57,18 @@ describe('judgeMacGate', () => {
     // Without the self part (an older gate output) nothing is left out: the control.
     expect(judgeMacGate(parseGate(gateText({ ps }))).wait.map((w) => w.split(' ')[5])).toEqual(['310', '311', '312', '320'])
   })
-  it('waits, with the name, when the Mac cannot resolve the clouddev alias\'s hostname (the first real run stopped at S3 on it)', () => {
-    const f = gate({ resolve: 'name dev-box.corp.example\n0' })
-    expect(f.resolve).toEqual({ name: 'dev-box.corp.example', addresses: 0 })
+  it('waits, with ssh\'s own words, when the gate\'s BatchMode ssh to clouddev fails (the first real run stopped at S3 on it)', () => {
+    const f = gate({ reach: 'rc 255\nssh: Could not resolve hostname newdev: nodename nor servname provided, or not known' })
+    expect(f.reach).toEqual({ rc: 255, last: 'ssh: Could not resolve hostname newdev: nodename nor servname provided, or not known' })
     const v = judgeMacGate(f)
     expect(v.verdict).toBe('wait')
-    expect(v.wait.join('\n')).toMatch(/the Mac cannot resolve dev-box\.corp\.example \(its DNS does not know the name\)/)
-    // The control: a name that resolves goes, and a gate from before the check (no resolve part) is judged as before.
-    expect(judgeMacGate(gate({ resolve: 'name dev-box.corp.example\n1' })).verdict).toBe('go')
-    expect(gate({ resolve: null }).resolve).toBeNull()
-    expect(judgeMacGate(gate({ resolve: null })).verdict).toBe('go')
+    expect(v.wait.join('\n')).toMatch(/BatchMode ssh to the clouddev alias failed \(exit 255: ssh: Could not resolve hostname newdev/)
+    // The 30 s alarm (SIGALRM, exit 142) is named as such; an empty last line is left out.
+    expect(judgeMacGate(gate({ reach: 'rc 142' })).wait.join('\n')).toMatch(/failed \(no answer in 30 s\): the ssh master/)
+    // The control: a probe that got through goes, and a gate from before the probe (no reach part) is judged as before.
+    expect(judgeMacGate(gate({ reach: 'rc 0\n' })).verdict).toBe('go')
+    expect(gate({ reach: null }).reach).toBeNull()
+    expect(judgeMacGate(gate({ reach: null })).verdict).toBe('go')
   })
   it('says go for a quiet Mac', () => { expect(judgeMacGate(gate())).toMatchObject({ verdict: 'go', refuse: [], wait: [] }) })
   const refuses: Array<[string, Record<string, unknown>, RegExp]> = [

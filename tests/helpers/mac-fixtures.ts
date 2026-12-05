@@ -10,8 +10,8 @@ export interface GateSpec {
   hold?: string | null; night?: boolean; hour?: number; clt?: boolean; tools?: Record<string, boolean>; hostkey?: number; agentKeys?: number
   home?: string; uid?: number; rootExists?: boolean; listeners?: string; ps?: string; comm?: string; launchctl?: string; launchagents?: string
   pwlease?: string; simlock?: string; paths?: string
-  /** The resolve part: `name <hostname>` then the address count; null leaves the part out (a gate from before it). */
-  resolve?: string | null
+  /** The reach part: `rc <exit>` then ssh's last line; null leaves the part out (a gate from before it). */
+  reach?: string | null
 }
 
 export const PS_PROD = [
@@ -39,7 +39,7 @@ export function gateText(g: GateSpec = {}): string {
     '@@ tools', ['codesign', 'sandbox-exec', 'ssh', 'tar', 'lsof', 'shasum', 'caffeinate', 'perl'].map((t) => `${t}=${g.tools?.[t] === false ? 'no' : 'yes'}`).join('\n'),
     '@@ ssh', 'hostname clouddev.example.test\nuser sam\nport 22',
     '@@ hostkey', String(g.hostkey ?? 1),
-    ...(g.resolve === null ? [] : ['@@ resolve', g.resolve ?? 'name dev.example.com\n2']),
+    ...(g.reach === null ? [] : ['@@ reach', g.reach ?? 'rc 0']),
     '@@ sshagent', String(g.agentKeys ?? 1),
     '@@ home', g.home ?? '/Users/sam',
     '@@ user', 'sam',

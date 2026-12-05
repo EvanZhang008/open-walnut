@@ -37,8 +37,8 @@ export interface GateFacts {
   os: string; arch: string; ncpu: number; load1: number; memAvailBytes: number; pressure: number; idlePct: number | null
   diskAvailBytes: number; holdFile: string | null; nightFile: boolean; hour: number; cltPath: string | null
   tools: Record<string, boolean>; hostKeyKnown: boolean; sshAgentKeys: number
-  /** The clouddev alias's hostname and how many addresses the Mac's resolver gave it; null in an output from before it was read. */
-  resolve: { name: string; addresses: number } | null
+  /** The gate's one BatchMode ssh to the clouddev alias: its exit and ssh's last line; null in an output from before it was made. */
+  reach: { rc: number; last: string } | null
   home: string; user: string; uid: number; rootExists: boolean; nowMs: number
   listeners: Array<{ pid: number; addr: string }>; rows: ProcRow[]; paths: Map<number, { cwd?: string; exe?: string }>; comm: Array<{ pid: number; name: string }>
   launchctl: string; launchAgents: string; pwLease: string[]; simLock: string; ssh: Record<string, string>
@@ -68,7 +68,7 @@ export function parseGate(raw: string): GateFacts {
     pressure: num(g('pressure'), 1), idlePct: idle === undefined ? null : Number(idle), diskAvailBytes: num(df[3]) * 1024,
     holdFile: g('hold').startsWith('yes') ? g('hold').split('\n').slice(1).join(' ').trim() : null, nightFile: g('night').startsWith('yes'), hour: num(g('hour'), 12),
     cltPath: /^\//.test(g('clt')) ? g('clt') : null, tools, hostKeyKnown: num(g('hostkey'), 0) > 0, sshAgentKeys: num(g('sshagent'), 0),
-    resolve: (() => { const m = /^name (\S*)\n(\d+)\s*$/.exec(g('resolve').trim()); return m ? { name: m[1]!, addresses: Number(m[2]) } : null })(),
+    reach: (() => { const m = /^rc (\d+)(?:\n([\s\S]*))?$/.exec(g('reach').trim()); return m ? { rc: Number(m[1]), last: (m[2] ?? '').trim() } : null })(),
     home: g('home').split('\n')[0]!.trim(), user: g('user').trim(), uid: num(g('uid')), rootExists: g('root_exists').startsWith('yes'), nowMs: num(g('now_ms')),
     listeners: parseListeners(g('listeners')), rows: parsePsRows(g('ps')), paths: parseLsofPaths(g('paths')), comm: g('comm').split('\n').flatMap((l) => { const m = /^\s*(\d+)\s+(.+)$/.exec(l); return m ? [{ pid: Number(m[1]), name: m[2]!.trim() }] : [] }),
     launchctl: g('launchctl'), launchAgents: g('launchagents'),
@@ -108,8 +108,8 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[] } = {}): Gate
   // Wait, not refuse: the machine is busy with its own work (the repo's gates: tests/setup/cpu-idle.ts, a load line of 2 per core, a backstop of 4).
   if (Number.isFinite(f.ncpu) && Number.isFinite(f.load1) && f.load1 / f.ncpu > 4) wait.push(`load ${f.load1} on ${f.ncpu} cores is over 4 per core`)
   if (f.idlePct !== null && f.idlePct < 20) wait.push(`${f.idlePct}% of the CPU is idle, under 20%`)
-  // Wait, not refuse: the network is the person's to choose (the first real run stopped at S3 when it did not know the name).
-  if (f.resolve && f.resolve.addresses === 0) wait.push(`the Mac cannot resolve ${f.resolve.name || 'the clouddev alias\'s hostname'} (its DNS does not know the name): the ssh master would fail; connect the Mac to the network it reaches clouddev from`)
+  // Wait, not refuse: the network and the sign-in are the person's (the first real run stopped at S3 when ssh could not reach clouddev).
+  if (f.reach && f.reach.rc !== 0) wait.push(`the Mac's BatchMode ssh to the clouddev alias failed (${f.reach.rc === 142 ? 'no answer in 30 s' : `exit ${f.reach.rc}`}${f.reach.last ? `: ${f.reach.last.slice(0, 160)}` : ''}): the ssh master would fail`)
   if (f.pressure >= 2) wait.push(`memory pressure level ${f.pressure} (warn or worse)`)
   if (f.pwLease.length) wait.push(`a Playwright lease is held (${f.pwLease.slice(0, 2).join(', ')})`)
   if (f.simLock) wait.push(`the iOS simulator lock is held (${f.simLock.split('\n')[0]!.slice(0, 80)})`)

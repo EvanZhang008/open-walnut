@@ -65,7 +65,7 @@ Host for every step: \`__local__\` (the Mac). Never pass allow_prompts, never re
 through \`bun scripts/leader-switch/real/mac/check-answer.ts\` (\`stop\` ends the run: C1 then report; \`needs-allow\` is Evan's one tap).
 The only things Evan does: says go, taps Allow once, and renews his own sign-in if S3 says it expired.
 
-S1  (its own step: read only, nothing is written on the Mac; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
+S1  (its own step: read only, nothing is written on the Mac, one BatchMode ssh to ${i.cd} checks the way S3 goes; design/mac-step-commands.md section 12 lists what it touches; it can be approved alone, and S2 onward
     waits for the VP's go) gate (read only; inline text = scripts/leader-switch/real/mac/gate.sh, with ROOT=${R} CD=${i.cd}); save the output as ${i.evidence}/preflight.txt
     then on clouddev: judge it (the driver does) and make the stage: bun scripts/leader-switch/real/mac/make-mac-stage.ts ${i.sd} --gate ${i.evidence}/preflight.txt ...
 F1  only after S1 says go and the deploy freeze is live (the lead says so): hold the Mac's deploy queue for the run (inline):

@@ -6,7 +6,8 @@
 #
 # The 3 hour limit on the lease entries: an older one is a stale file, not a run in progress.
 # Each part starts with `@@ <name>`. Nothing here names a Keychain or a script runtime, so the host's inline-text guard has
-# nothing to refuse. `ssh -G` makes no connection; `ssh-keygen -F` and `ssh-add -l` only read.
+# nothing to refuse. `ssh -G` makes no connection; `ssh-keygen -F` and `ssh-add -l` only read; the reach part makes one
+# BatchMode ssh (the VP's rule of 12-05).
 ROOT=${ROOT:-/private/tmp/wrb-none}
 CD=${CD:-}
 export LC_ALL=C
@@ -38,13 +39,15 @@ if [ -n "$CD" ]; then
   [ "$p" = 22 ] || h="[$h]:$p"
   ssh-keygen -F "$h" 2>/dev/null | grep -c . 
 else echo 0; fi
-# Whether the Mac can resolve the clouddev alias's hostname (read only: the system resolver, no connection): the first real run
-# stopped at the ssh master when it could not (the Mac on a network whose DNS does not know the name). An address is skipped.
-sec resolve
+# Whether the Mac reaches clouddev the way the ssh master (S3) will: one BatchMode ssh to the alias that runs `true` there, with
+# S3's host key rule, no forward, no shared master, under a 30 s alarm. It is the one connection the gate makes, and BatchMode
+# never asks for anything. A DNS look-up is not enough: the user's ssh config may reach the host through a ProxyCommand
+# (the first real run stopped at S3 on a name the Mac's DNS did not know; the second gate's look-up then judged a reachable host
+# unreachable). Prints `rc <exit>` and ssh's last line.
+sec reach
 if [ -n "$CD" ]; then
-  n=$(ssh -G "$CD" 2>/dev/null | awk '$1 == "hostname" {print $2; exit}')
-  echo "name $n"
-  case "$n" in *[!0-9.]*) dscacheutil -q host -a name "$n" 2>/dev/null | grep -cE '^ipv?6?_?address:' ;; *) echo 1 ;; esac
+  out=$(perl -e 'alarm 30; exec @ARGV' /usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o CheckHostIP=no -o UpdateHostKeys=no -o ConnectTimeout=20 -o ControlMaster=no -o ControlPath=none -o ClearAllForwardings=yes -o ForwardAgent=no -o ForwardX11=no -o LogLevel=ERROR "$CD" true </dev/null 2>&1); rc=$?
+  echo "rc $rc"; printf '%s\n' "$out" | tail -1
 fi
 sec sshagent; ssh-add -l 2>/dev/null | grep -c . 
 sec home; (cd "$HOME" && pwd -P)
