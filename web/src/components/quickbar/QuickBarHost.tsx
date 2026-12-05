@@ -15,7 +15,7 @@ import { rememberSend, type QuickPerson } from './quickbar-people';
 import { QuickBar, type QuickBarHandle } from './QuickBar';
 import { QuickBarReceipts } from './QuickBarReceipts';
 import { useQuickReceipts, type Receipt } from './useQuickReceipts';
-import { isQuickBarKey, isQuickBarSearchKey, OPEN_QUICK_BAR_EVENT, postToNative, type OpenQuickBarDetail } from './quickbar-native';
+import { isQuickBarKey, isQuickBarSearchKey, isQuickBarVoiceKey, OPEN_QUICK_BAR_EVENT, postToNative, type OpenQuickBarDetail } from './quickbar-native';
 import type { OpenOptions } from './QuickBar';
 import type { QuickImage } from '@/api/quick';
 
@@ -41,15 +41,26 @@ function QuickBarOverlay() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Cmd-K opens the bar for typing, and on the Notes page on its notes search: it replaces
-      // the Notes page's own palette and the Home task search's Cmd-K while the bar is on.
+      // A key that belongs to an input method is never the bar's (as in the bar's own handler).
+      if (e.isComposing || e.keyCode === 229) return;
+      // Cmd-Shift-K is the mic's key: it opens the bar listening, and in the open bar turns the
+      // mic on or off; the bar keeps which for the next Cmd-K (quickbar-voice.ts).
+      if (isQuickBarVoiceKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!open) show({ listen: false });
+        barRef.current?.voice(open ? undefined : true);
+        return;
+      }
+      // Cmd-K opens the bar with the mic as it was left, and on the Notes page on its notes search: it
+      // replaces the Notes page's own palette and the Home task search's Cmd-K while the bar is on.
       // A Cmd-K sent to the window itself is the Notes page's "+" tab opening its own palette.
       if (isQuickBarSearchKey(e) && e.target !== window) {
         e.preventDefault();
         e.stopPropagation();
         if (open) barRef.current?.close();
         // The window's own address: an app's pane may run a router of its own (popout/AppOwnRouter.tsx).
-        else show({ listen: false, ...(window.location.pathname.startsWith('/notes') ? { mode: 'notes' as const } : {}) });
+        else show({ listen: 'as-left', ...(window.location.pathname.startsWith('/notes') ? { mode: 'notes' as const } : {}) });
         return;
       }
       if (!isQuickBarKey(e)) return;
@@ -68,10 +79,10 @@ function QuickBarOverlay() {
     };
   }, [open, show]);
 
-  const onSend = useLeanCallback((person: QuickPerson, text: string, images: QuickImage[]) => {
+  const onSend = useLeanCallback((person: QuickPerson, text: string, images: QuickImage[], stay?: boolean) => {
     if (person.id) rememberSend(person);
     send(person, text, images);
-    setOpen(false);
+    if (!stay) setOpen(false);
   }, [send]);
 
   const putBack = useLeanCallback((r: Receipt) => {

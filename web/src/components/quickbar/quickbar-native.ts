@@ -64,17 +64,38 @@ export function isQuickBarKey(e: KeyboardEvent): boolean {
  */
 export const OPEN_QUICK_BAR_EVENT = 'walnut:quick-bar-open';
 
-export interface OpenQuickBarDetail { listen?: boolean; mode?: 'send' | 'tasks' | 'notes' | 'ask' }
+/** `listen: 'as-left'` opens with the mic as the person last left it (quickbar-voice.ts). */
+export interface OpenQuickBarDetail { listen?: boolean | 'as-left'; mode?: 'send' | 'tasks' | 'notes' | 'ask' }
 
 export function openQuickBar(detail: OpenQuickBarDetail = {}): void {
   window.dispatchEvent(new CustomEvent<OpenQuickBarDetail>(OPEN_QUICK_BAR_EVENT, { detail }));
 }
 
-/** Cmd-K (Ctrl-K elsewhere), the search key every app knows: opens the bar for typing. */
-export function isQuickBarSearchKey(e: KeyboardEvent): boolean {
+type KeyPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> & { code?: string };
+
+const onMac = (): boolean => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+/** Cmd-K, with Shift or without (Ctrl-K off a Mac). */
+function isModK(e: KeyPress, shift: boolean): boolean {
+  // The letter typed, or on a layout with no Latin letters (Cyrillic, Greek) the key in K's place, as keyboard/chords.ts reads it.
+  const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key([A-Z])$/.exec(e.code ?? '')?.[1]?.toLowerCase();
   // On a Mac Control-K is a text field's own key (delete to the end of the line): only Command-K.
-  const onMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  return (e.metaKey || (!onMac && e.ctrlKey)) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K');
+  return (e.metaKey || (!onMac() && e.ctrlKey)) && !e.altKey && e.shiftKey === shift && letter === 'k';
+}
+
+/** Cmd-K (Ctrl-K elsewhere), the search key every app knows: opens the bar with the mic as it was left. */
+export function isQuickBarSearchKey(e: KeyPress): boolean {
+  return isModK(e, false);
+}
+
+/** Cmd-Shift-K (Ctrl-Shift-K elsewhere), the mic's key: opens the bar listening, and in the bar turns the mic on or off. */
+export function isQuickBarVoiceKey(e: KeyPress): boolean {
+  return isModK(e, true);
+}
+
+/** The mic's key as a person reads it: ⇧⌘K on a Mac, Ctrl+Shift+K elsewhere. */
+export function quickBarVoiceKeyLabel(): string {
+  return onMac() ? '⇧⌘K' : 'Ctrl+Shift+K';
 }
 
 /** A task path's id, sent beside the path so an older Mac app (which reads only `taskId`) opens it. */

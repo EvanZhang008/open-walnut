@@ -239,7 +239,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'quick_bar',
     name: 'Quick bar (Control-Option-Command-Space)',
-    description: 'Press Control-Option-Command-Space to open a small bar: it listens at once, shows your words as you speak, and sends them to the CEO, a VP or any task you pick (Tab, or start with "to Walnut VP, ..."). Two seconds after you stop it sends; Esc cancels and any key lets you edit. A small note in the corner shows when the message arrived and the first line of the reply. In the Mac app the key works from any app once your Mac app has this version; in a browser, while Walnut is open.',
+    description: 'Press Control-Option-Command-Space to open a small bar: it listens at once, shows your words as you speak, and sends them to the CEO, a VP or any task you pick (Tab, or start with "to Walnut VP, ..."). Two seconds after you stop it sends; Esc cancels and any key lets you edit. A small note in the corner shows when the message arrived and the first line of the reply. Command-K opens the same bar with the microphone as you last left it, and Command-Shift-K turns the microphone on or off (Control instead of Command off a Mac). In the Mac app the key works from any app once your Mac app has this version; in a browser, while Walnut is open.',
     summary: 'Control-Option-Command-Space opens a small bar: speak, and your words go to the CEO, a VP or any task you pick.',
     default: false,
   },

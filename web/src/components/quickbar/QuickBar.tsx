@@ -5,7 +5,8 @@
  * unless Esc stops the count or a key is typed into the words. Enter sends at once: the bar
  * leaves at that moment and a take still running finishes and goes from here, out of sight.
  * Esc during a take only stops listening. A keyword and Tab switch to searching tasks or notes,
- * or to a quick question answered in the bar (quickbar-modes.ts).
+ * or to a quick question answered in the bar (quickbar-modes.ts). Cmd-K opens the bar with the
+ * mic as the person last left it, and Cmd-Shift-K is the mic's key (quickbar-voice.ts).
  *
  * The same component is the in-app overlay (QuickBarHost.tsx) and the Mac app's floating panel
  * (QuickBarPanelPage.tsx). It stays mounted while hidden, so a take still being transcribed when
@@ -30,6 +31,8 @@ import { QuickBarAsk, useQuickAsk } from './QuickBarAsk';
 import { QuickBarFoot, MicGlyph, Waveform } from './QuickBarFoot';
 import { QuickBarPicker, flatPicks } from './QuickBarPicker';
 import { PersonAvatar } from './PersonAvatar';
+import { rememberVoice, voiceLeftOn } from './quickbar-voice';
+import { isQuickBarVoiceKey, quickBarVoiceKeyLabel } from './quickbar-native';
 import { AttachPictureButton, PictureStrip, usePictureInput } from '@/components/common/PictureStrip';
 import { useImageAttachments } from '@/components/common/image-attachments';
 import '@/styles/quickbar.css';
@@ -40,8 +43,8 @@ import { MenuCaret } from '@/components/controls';
 export const SEND_COUNTDOWN_MS = 2_000;
 
 export interface OpenOptions {
-  /** Start listening at once (the key, the magnifier); Cmd-K opens it for typing. */
-  listen?: boolean;
+  /** Start listening at once (the key, the magnifier); Cmd-K opens it with the mic as it was left. */
+  listen?: boolean | 'as-left';
   /** Open in this mode (Cmd-K on the Notes page opens the notes search). */
   mode?: QuickMode;
 }
@@ -51,6 +54,8 @@ export interface QuickBarHandle {
   opened(opts?: OpenOptions): void;
   /** The hotkey was pressed while the bar is open: stop the take, send now, or close. */
   hotkey(): void;
+  /** The mic's key (Cmd-Shift-K): turn the mic on or off by hand; no argument switches it. */
+  voice(on?: boolean): void;
   /** A screenshot to send with the words (the Mac app's capture). */
   attach(image: QuickImage): void;
   /** A send that never went out comes back into the bar, to fix and send again. */
@@ -62,7 +67,8 @@ export interface QuickBarHandle {
 interface QuickBarProps {
   surface: 'overlay' | 'panel';
   onClose: () => void;
-  onSend: (person: QuickPerson, text: string, images: QuickImage[]) => void;
+  /** `stay`: the bar was opened again while these words were still being written out, so it stays. */
+  onSend: (person: QuickPerson, text: string, images: QuickImage[], stay?: boolean) => void;
   /** Open an app path (a task's chat, a note): the page navigates, the Mac app's panel asks the app. */
   onOpen: (to: string) => void;
   /** The Mac app can take a screenshot of an area (Cmd-Shift-S). */
@@ -79,6 +85,13 @@ function afterPaint(fn: () => void): void {
   requestAnimationFrame(once);
   setTimeout(once, 60);
 }
+
+const VOICE_NOT_SET_UP = 'Voice input is not set up (Settings, Voice).';
+
+const IGNORE_DROP = {
+  onDragOver: (e: React.DragEvent) => e.preventDefault(),
+  onDrop: (e: React.DragEvent) => e.preventDefault(),
+};
 
 /** How long the bar waits before it reads the people list again after a failure, growing. */
 const PEOPLE_RETRY_MS = [3_000, 6_000, 12_000, 30_000];
@@ -118,6 +131,15 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Enter pressed while the take was still running: send once its words are in.
   const sendWhenDone = useRef(false);
+  // The same, for the page: a bar opened again before those words went shows them, takes no
+  // typing into them, and starts the next take only once they are gone (2026-12-04: left
+  // listening, the next Cmd-K began a second take whose words went out in the first message).
+  const [finishing, setFinishing] = useState(false);
+  const takeAfterSend = useRef(false);
+  // Words put back while those are on their way: they come into the box once it is empty again.
+  const putBackAfterSend = useRef<((stillShown: boolean) => void) | null>(null);
+  // A put-back replaces the box under a take still being written out: that take's end is then nobody's to act on.
+  const takeEpoch = useRef(0);
   // Esc during a take: it only stops listening, so no count follows it.
   const quietAfterTake = useRef(false);
   // The person was chosen by hand (the list, a number key, a put-back), or a take's address was
@@ -193,16 +215,18 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
    * words without the address), passed straight in: its state is not rendered yet when Enter
    * pressed during the take sends at once.
    */
-  const send = useLeanCallback((taken?: { to: QuickPerson | null; words: string }) => {
+  const send = useLeanCallback((taken?: { to: QuickPerson | null; words: string }, stay = false) => {
     stopCount();
     const parse = !taken && !pickedByHand.current && !addressTaken.current;
     const { to, words } = taken ?? (parse ? addressed(text) : { to: person, words: text });
     const trimmed = words.trim();
     if (!trimmed && images.length === 0) { setNotice('Nothing to send yet.'); return; }
     const target = to ?? { id: '', title: 'CEO', kind: 'ceo', project: '', state: '', stateLabel: '', line: '', needs: 0 } as QuickPerson;
-    onScreen.current = false;
-    if (peopleRetry.current.timer) { clearTimeout(peopleRetry.current.timer); peopleRetry.current.timer = null; }
-    onSend(target, trimmed, images);
+    if (!stay) {
+      onScreen.current = false;
+      if (peopleRetry.current.timer) { clearTimeout(peopleRetry.current.timer); peopleRetry.current.timer = null; }
+    }
+    onSend(target, trimmed, images, stay);
     dictation.reset();
     // The words sent, whatever this render shows: the store's copy goes with them.
     draft.clear();
@@ -232,10 +256,22 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     addressTaken.current = true;
     if (sendWhenDone.current) {
       sendWhenDone.current = false;
-      // Enter already closed the bar: what was said goes, or nothing did and the next open says so.
-      if (words.trim() || images.length > 0) send({ to, words });
-      else setNotice("Didn't catch that. Nothing was sent.");
+      setFinishing(false);
+      // Opened again since Enter: the bar stays for the next message, and listens if it was asked to.
+      const stay = onScreen.current;
+      const listenNext = stay && takeAfterSend.current;
+      due(takeAfterSend, false);
       quietAfterTake.current = false;
+      const putBack = putBackAfterSend.current;
+      putBackAfterSend.current = null;
+      // Enter already closed the bar: what was said goes, or nothing did and the next open says so.
+      const said = words.trim().length > 0 || images.length > 0;
+      if (said) send({ to, words }, stay);
+      else setNotice("Didn't catch that. Nothing was sent.");
+      // Once the emptied box is on the page: the words put back come into it, or the next take
+      // starts in it, never in the words just sent.
+      if (putBack) afterPaint(() => putBack(stay));
+      else if (said && listenNext) afterPaint(() => startTake());
       return;
     }
     if (!words.trim() && images.length === 0) { quietAfterTake.current = false; setNotice("Didn't catch that. Try again, or type."); return; }
@@ -247,7 +283,9 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
   }, [people, person, images, text, send]);
 
   const finishTake = useLeanCallback(async () => {
+    const epoch = takeEpoch.current;
     const outcome = await stt.finishRecording();
+    if (epoch !== takeEpoch.current) { quietAfterTake.current = false; return; }
     if (outcome.error) {
       setNotice(outcome.error);
       quietAfterTake.current = false;
@@ -262,12 +300,23 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
   // Opened before the voice setup was read: the take waits for it, and never starts without voice
   // (a take started blind kept recording, and its late words landed in a box put back since).
   const takeWhenKnown = useRef(false);
+  // The mic was turned on by hand before the voice setup was read: kept as on only once it is known to work.
+  const onWhenKnown = useRef(false);
+  // A take about to start (takeWhenKnown, takeAfterSend), for the page: the mic shows it as on, so
+  // the key that turns the mic off acts on what the person sees.
+  const [takeDue, setTakeDue] = useState(false);
+  const due = (which: { current: boolean }, on: boolean): void => {
+    which.current = on;
+    setTakeDue(takeWhenKnown.current || takeAfterSend.current);
+  };
   const startTake = useLeanCallback(() => {
     if (modeNow.current !== 'send') return;
+    // The words of the take sent before go first: this one starts after them (tookWords).
+    if (sendWhenDone.current) { due(takeAfterSend, true); return; }
     quietAfterTake.current = false;
     // A take into an empty box starts a new message: a name said first picks the person again.
     if (!(boxRef.current?.value ?? text).trim()) addressTaken.current = false;
-    if (sttStatus.isLoading) { takeWhenKnown.current = true; return; }
+    if (sttStatus.isLoading) { due(takeWhenKnown, true); return; }
     if (voiceOff || recording) return;
     setNotice(null);
     dictation.started();
@@ -275,21 +324,56 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
   }, [voiceOff, recording, dictation, stt, sttStatus.isLoading, text]);
 
   useEffect(() => {
-    if (sttStatus.isLoading || !takeWhenKnown.current) return;
-    takeWhenKnown.current = false;
+    if (sttStatus.isLoading) return;
+    if (onWhenKnown.current) {
+      onWhenKnown.current = false;
+      if (voiceOff) setNotice(VOICE_NOT_SET_UP);
+      else rememberVoice(true);
+    }
+    if (!takeWhenKnown.current) return;
+    due(takeWhenKnown, false);
     startTake();
-  }, [sttStatus.isLoading, startTake]);
+  }, [sttStatus.isLoading, startTake, voiceOff]);
+
+  /** The mic as the person sees it: listening, or about to (after the voice setup is read, after the words on their way). */
+  const micOn = (): boolean => recording || takeWhenKnown.current || takeAfterSend.current;
+
+  /**
+   * The mic turned on or off by hand (its key, its button): the next Cmd-K opens the same way
+   * (quickbar-voice.ts). Off stops the take as Esc does: the words stay, nothing is sent.
+   */
+  const switchVoice = useLeanCallback((on: boolean) => {
+    if (!on) {
+      rememberVoice(false);
+      // A take still to come (the voice setup not read yet, the words before it not sent yet) never starts.
+      due(takeWhenKnown, false);
+      onWhenKnown.current = false;
+      due(takeAfterSend, false);
+      // The mic is not open yet: nothing was said. Cancel the start, or it would open and listen after all.
+      if (stt.micOpening && !stt.isRecording) { stt.toggleRecording(); return; }
+      if (recording) { quietAfterTake.current = true; stopCount(); void finishTake(); }
+      return;
+    }
+    if (voiceOff) { setNotice(VOICE_NOT_SET_UP); return; }
+    if (sttStatus.isLoading) onWhenKnown.current = true;
+    else rememberVoice(true);
+    // More words for the message: the count of the take before them stops, and a search goes back to it.
+    stopCount();
+    if (modeNow.current !== 'send') enterMode('send');
+    startTake();
+  }, [recording, voiceOff, finishTake, startTake, stt, sttStatus.isLoading]);
 
   /** The bar goes away (closed, sent, or a result opened): it reads nothing again until it opens. */
   const leave = useLeanCallback(() => {
     onScreen.current = false;
+    due(takeAfterSend, false);
     if (peopleRetry.current.timer) { clearTimeout(peopleRetry.current.timer); peopleRetry.current.timer = null; }
     onClose();
   }, [onClose]);
 
   const close = useLeanCallback(() => {
     stopCount();
-    takeWhenKnown.current = false;
+    due(takeWhenKnown, false);
     // A take still running keeps its words for the next open; nothing is sent.
     if (stt.isRecording) void stt.finishRecording();
     setPicking(false);
@@ -306,7 +390,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     setPicking(false);
     setNotice(null);
     if (next !== 'send') {
-      takeWhenKnown.current = false;
+      due(takeWhenKnown, false);
       if (stt.isRecording || stt.micOpening) { stt.discardRecording(); dictation.reset(); }
       if (typed) { leftMessage.current = text; setText(''); }
     } else if (leftMessage.current !== null) {
@@ -328,6 +412,34 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     leave();
   }, [onOpen, enterMode, leave]);
 
+  /** A send that never went out comes back into the box, to fix and send again. */
+  const restoreWords = useLeanCallback((to: QuickPerson, words: string, shots: QuickImage[], shown = true) => {
+    // The host shows the bar for them (a put-back that waited may find it closed again: then they
+    // only wait in the box for the next open).
+    if (shown) onScreen.current = true;
+    // Words sent with Enter are still being written out: they go first, alone, and these come
+    // into the box after them (tookWords), for the person's own Enter.
+    if (sendWhenDone.current) {
+      due(takeAfterSend, false);
+      putBackAfterSend.current = (stillShown: boolean) => restoreWords(to, words, shots, stillShown);
+      return;
+    }
+    stopCount();
+    // The words come back as they were sent: a take still running, or its late words, add nothing.
+    due(takeWhenKnown, false);
+    takeEpoch.current += 1;
+    if (stt.isRecording) stt.discardRecording();
+    dictation.reset();
+    if (shown) loadPeople();
+    setPicking(false);
+    pickedByHand.current = true;
+    setPerson(to);
+    setText(words);
+    pictures.set(shots.map((shot) => ({ name: 'screenshot.png', ...shot })));
+    setNotice('Put back. Press Enter to send it again.');
+    requestAnimationFrame(() => boxRef.current?.focus({ preventScroll: true }));
+  }, [stt, dictation]);
+
   useImperativeHandle(ref, () => ({
     opened: (opts = {}) => {
       onScreen.current = true;
@@ -335,38 +447,29 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       stopCount();
       loadPeople();
       setPicking(false);
-      setPerson((cur) => (text.trim() ? cur : startingPerson(people, readRecents(), readChosen()) ?? cur));
+      // Words on their way from an Enter keep the person they were sent to, a box still empty too.
+      const fresh = !text.trim() && !sendWhenDone.current;
+      setPerson((cur) => (fresh ? startingPerson(people, readRecents(), readChosen()) ?? cur : cur));
       // An empty box is a new message: its first words may name who gets it again.
-      if (!text.trim()) { pickedByHand.current = false; addressTaken.current = false; }
+      if (fresh) { pickedByHand.current = false; addressTaken.current = false; }
       enterMode(opts.mode ?? 'send');
       boxRef.current?.focus({ preventScroll: true });
       requestAnimationFrame(() => boxRef.current?.focus({ preventScroll: true }));
-      if ((opts.listen ?? true) && !opts.mode) startTake();
+      const listen = opts.listen === 'as-left' ? voiceLeftOn() : opts.listen ?? true;
+      if (listen && !opts.mode) startTake();
     },
+    voice: (on) => switchVoice(on ?? !micOn()),
     hotkey: () => {
       if (recording) { void finishTake(); return; }
       if (countdownAt !== null) { send(); return; }
       if (!text.trim() && images.length === 0) { leave(); return; }
       startTake();
     },
-    attach: (image) => pictures.set([...pictures.images, { ...image, name: 'screenshot.png' }]),
-    restore: (to, words, shots) => {
-      stopCount();
-      // The words come back as they were sent: a take still running, or its late words, add nothing.
-      takeWhenKnown.current = false;
-      if (stt.isRecording) stt.discardRecording();
-      dictation.reset();
-      loadPeople();
-      setPicking(false);
-      pickedByHand.current = true;
-      setPerson(to);
-      setText(words);
-      pictures.set(shots.map((shot) => ({ name: 'screenshot.png', ...shot })));
-      setNotice('Put back. Press Enter to send it again.');
-      requestAnimationFrame(() => boxRef.current?.focus({ preventScroll: true }));
-    },
+    // Words sent with Enter and still being written out go as they were said: no picture joins them.
+    attach: (image) => { if (!sendWhenDone.current) pictures.set([...pictures.images, { ...image, name: 'screenshot.png' }]); },
+    restore: restoreWords,
     close: () => close(),
-  }), [close, stopCount, loadPeople, startTake, finishTake, recording, countdownAt, send, text, images, leave, people, stt, dictation]);
+  }), [close, stopCount, loadPeople, startTake, finishTake, recording, countdownAt, send, text, images, leave, people, stt, dictation, switchVoice, restoreWords]);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
@@ -386,7 +489,13 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
   const typedMode = mode === 'send' && !recording && !stt.isTranscribing ? matchMode(text) : null;
 
   const onKeyDown = useLeanCallback((e: React.KeyboardEvent) => {
+    // A key that belongs to an input method (its confirming Enter, its Esc; Safari reports keyCode 229) is never the bar's.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const mod = e.metaKey || e.ctrlKey;
+    if (isQuickBarVoiceKey(e)) { e.preventDefault(); e.stopPropagation(); switchVoice(!micOn()); return; }
+    // Words sent with Enter and still being written out go as they were said: nobody else is picked
+    // for them and no picture joins them.
+    if (sendWhenDone.current && (e.key === 'Tab' || (mod && (/^[1-9]$/.test(e.key) || (e.shiftKey && /^s$/i.test(e.key)))))) { e.preventDefault(); return; }
     if (mode === 'send' && mod && /^[1-9]$/.test(e.key)) {
       const p = picks[Number(e.key) - 1];
       if (p) { e.preventDefault(); stopCount(); pick(p); }
@@ -398,7 +507,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       e.stopPropagation();
       if (picking) { setPicking(false); boxRef.current?.focus(); return; }
       // During a take Esc only stops listening: the words stay in the box, nothing is sent.
-      if (recording) { quietAfterTake.current = true; stopCount(); void finishTake(); return; }
+      if (recording) { switchVoice(false); return; }
       if (countdownAt !== null) { stopCount(); setNotice('Not sent. Edit the words, then press Enter.'); return; }
       if (mode !== 'send') { enterMode('send'); return; }
       close();
@@ -442,9 +551,12 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
         else leave();
         return;
       }
+      // Already on their way from an Enter before: the bar only leaves again.
+      if (sendWhenDone.current) { setPicking(false); leave(); return; }
       if (recording || stt.isTranscribing) {
         // The bar leaves now; the last words are written out and sent from here, out of sight.
         sendWhenDone.current = true;
+        setFinishing(true);
         quietAfterTake.current = false;
         stopCount();
         void finishTake();
@@ -457,7 +569,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     }
     // Any other key during the count is an edit: the words wait for Enter.
     if (countdownAt !== null && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) stopCount();
-  }, [picks, pick, picking, countdownAt, close, recording, stt, finishTake, send, onCapture, mode, query, typedMode, enterMode, openResult, asking, leave, text, images, shownFor]);
+  }, [picks, pick, picking, countdownAt, close, recording, stt, finishTake, send, onCapture, mode, query, typedMode, enterMode, openResult, asking, leave, text, images, shownFor, switchVoice]);
 
   // The box grows with the words, up to five lines.
   useEffect(() => {
@@ -487,15 +599,20 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
     data-recording={recording ? 'true' : 'false'}
     data-mode={mode}
     onKeyDown={onKeyDown}
-    {...(mode === 'send' ? pictureInput.dropProps : {})}
+    // Words on their way take no picture, and a file dropped on them must not open in the window instead.
+    {...(mode === 'send' ? (finishing ? IGNORE_DROP : pictureInput.dropProps) : {})}
   >
     <div className="qb-row">
       <button
         type="button"
-        className={`qb-mic${recording ? ' qb-mic-on' : ''}${voiceOff ? ' qb-mic-off' : ''}`}
-        aria-label={recording ? 'Stop listening' : 'Start listening'}
-        title={voiceOff ? 'Voice input is not set up (Settings, Voice)' : recording ? 'Stop listening (Esc)' : 'Speak'}
-        onClick={() => (recording ? void finishTake() : startTake())}
+        className={`qb-mic${recording || takeDue ? ' qb-mic-on' : ''}${voiceOff ? ' qb-mic-off' : ''}`}
+        aria-label={recording || takeDue ? 'Stop listening' : 'Start listening'}
+        // The mic's key is named here, on the mic: the foot has no room for it beside Shift-Tab's name.
+        title={voiceOff ? 'Voice input is not set up (Settings, Voice)' : recording ? 'Stop listening (Esc)' : takeDue ? `Stop listening (${quickBarVoiceKeyLabel()})` : `Speak (${quickBarVoiceKeyLabel()})`}
+        // During a take the button says "done speaking", as it always did (the words count down to the
+        // send): like any send it leaves the switch alone. Idle, it turns the mic on; before a take
+        // that is about to start, it turns it off.
+        onClick={() => (recording ? void finishTake() : switchVoice(!takeDue))}
         disabled={(voiceOff || mode !== 'send') && !recording}
       >
         <MicGlyph level={recording ? stt.level : 0} />
@@ -509,10 +626,11 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
         <button
           type="button"
           className={`qb-to${pickedBySpeech ? ' qb-to-heard' : ''}`}
-          onClick={() => { stopCount(); setPicking((v) => !v); }}
+          onClick={() => { if (sendWhenDone.current) return; stopCount(); setPicking((v) => !v); }}
           aria-label={`To ${shown?.title ?? 'CEO'}. Change`}
           title={switchTo === undefined ? 'Change who gets it (Tab)' : `Change who gets it (Tab). Shift-Tab: ${switchTo?.title ?? 'CEO'}`}
           aria-haspopup="dialog"
+          aria-disabled={finishing || undefined}
           aria-expanded={picking}
         >
           {shown && <PersonAvatar person={shown} size={20} />}
@@ -528,16 +646,18 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
         value={value}
         placeholder={placeholder}
         aria-label={spec ? spec.action : 'Message'}
+        // Words sent with Enter and still being written out: they go as said, nothing is typed into them.
+        readOnly={finishing && mode === 'send'}
         onChange={(e) => {
           if (mode !== 'send') { setQuery(e.target.value); return; }
           setText(e.target.value);
           setNotice(null);
           if (!e.target.value.trim()) addressTaken.current = false;
         }}
-        onPaste={mode === 'send' ? pictureInput.onPaste : undefined}
+        onPaste={mode === 'send' && !finishing ? pictureInput.onPaste : undefined}
         spellCheck={false}
       />
-      {recording ? <Waveform level={stt.level} /> : mode === 'send' && <AttachPictureButton pictures={pictures} className="qb-attach" testId="qb-attach" />}
+      {recording ? <Waveform level={stt.level} /> : mode === 'send' && !finishing && <AttachPictureButton pictures={pictures} className="qb-attach" testId="qb-attach" />}
     </div>
     {mode === 'send' && <PictureStrip pictures={pictures} className="qb-shots" testId="qb-pictures" />}
     {countdownAt !== null && <div key={countdownAt} className="qb-count" style={{ animationDuration: `${SEND_COUNTDOWN_MS}ms` }} />}
@@ -574,6 +694,7 @@ export const QuickBar = forwardRef<QuickBarHandle, QuickBarProps>(function Quick
       empty={!text.trim() && !picking}
       onMode={(next) => enterMode(next)}
       canCapture={!!onCapture}
+      finishing={finishing}
     />
   </div>
 );

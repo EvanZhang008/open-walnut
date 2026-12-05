@@ -11,7 +11,7 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { personLine, type QuickPerson } from './quickbar-people';
 
 export function QuickBarFoot({
-  mode, recording, transcribing, micLive, counting, to, note, onCloseNote, peopleFailed, onRetryPeople, typedMode, empty, onMode, canCapture, switchTo,
+  mode, recording, transcribing, micLive, counting, to, note, onCloseNote, peopleFailed, onRetryPeople, typedMode, empty, onMode, canCapture, switchTo, finishing,
 }: {
   mode: QuickMode;
   recording: boolean;
@@ -28,6 +28,8 @@ export function QuickBarFoot({
   empty: boolean;
   onMode: (mode: QuickMode) => void;
   canCapture: boolean;
+  /** Words sent with Enter are still being written out, the bar open again: only Esc works on them. */
+  finishing?: boolean;
   /** Who Shift-Tab switches to (null: the CEO when the list did not load); undefined: nobody, no key shown. */
   switchTo?: QuickPerson | null;
 }) {
@@ -87,6 +89,7 @@ export function QuickBarFoot({
   let keys: React.ReactNode;
   if (counting) keys = <><Key k="esc" />stop <Key k="↵" />send now</>;
   else if (recording) keys = <><Key k="tab" />more <Key k="esc" />stop listening <Key k="↵" />send</>;
+  else if (finishing && mode === 'send') keys = <><Key k="esc" />close</>;
   else if (mode === 'tasks' || mode === 'notes') keys = <><Key k="↑↓" />choose <Key k="↵" />open <Key k="esc" />back</>;
   else if (mode === 'ask') keys = <><Key k="↵" />ask <Key k="esc" />back</>;
   else keys = <>{!typedMode && <><Key k="tab" />more </>}{switchTo !== undefined && <span className="qb-switch-key" title={`Shift-Tab: send to ${switchTo?.title ?? 'CEO'}`}><Key k="⇧tab" /><span className="qb-switch-name">{shortName(switchTo)}</span> </span>}<Key k="↵" />send{canCapture && <> <Key k="⇧⌘S" />screenshot</>} <Key k="esc" />close</>;

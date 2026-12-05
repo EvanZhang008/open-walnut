@@ -385,6 +385,16 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
 
     // Pressed again while the mic is still opening: cancel that start.
     if (openingRef.current) {
+      // Pressed a third time before the browser answered: the start is wanted again, and the
+      // answer still on its way is the one it takes (2026-12-05: on, off, on before a slow
+      // microphone opened left the mic shut with nothing said about it).
+      if (cancelOpenRef.current) {
+        cancelOpenRef.current = false;
+        setMicOpening(true);
+        mediaHoldRef.current?.release();
+        mediaHoldRef.current = acquireMediaHold('mic');
+        return;
+      }
       cancelOpenRef.current = true;
       setMicOpening(false);
       // The music comes back now, not when the browser finally answers (a permission prompt can wait for good).

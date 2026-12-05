@@ -82,10 +82,10 @@ export function QuickBarPanelPage() {
     return () => { ro.disconnect(); if (keep) clearInterval(keep); };
   }, [mode, hiddenOnItsWay]);
 
-  const onSend = useLeanCallback((person: QuickPerson, text: string, images: QuickImage[]) => {
+  const onSend = useLeanCallback((person: QuickPerson, text: string, images: QuickImage[], stay?: boolean) => {
     if (person.id) rememberSend(person);
     send(person, text, images);
-    setMode('receipts');
+    if (!stay) setMode('receipts');
   }, [send]);
 
   const putBack = useLeanCallback((r: Receipt) => {
