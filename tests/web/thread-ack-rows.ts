@@ -38,6 +38,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     AnswerIsDescription: card('inside a row of the conversation'),
     Answer: card('inside a row of the conversation, or of the folded unread answers'),
     'org-thread-unanswered': card('inside a row of the conversation'),
+    ThreadReplyLive: card('the words the session is writing for the thread (threads_card_stream): drawn and taken away by the stream and the stored card\'s write, never by his acknowledge; inside the card, it waits as the card\'s rows do'),
+    'org-thread-list-live': cards('the cards being written, lifted into sight (threads_card_stream): drawn by the stream, never by his acknowledge'),
     'org-thread': cards('the card itself (its folded line is the other look): drawn again it is news or a refusal, and the copy goes'),
     'org-thread-watch-grip': card('a Watching copy\'s grip'),
     'org-thread-close': card('the card\'s x that folds it'),
@@ -109,11 +111,14 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-entry': card('an answer: his own one leaves with its close; one drawn meanwhile waits'),
     'org-thread-entry-head': card('a node entry\'s head'),
     'span.org-thread-entry-by': card('an answer\'s time'),
+    'org-thread-live-entries': card('the words the session is writing for the thread (threads_card_stream, ThreadReplyLive): drawn and taken away by the stream and the stored card\'s write, never by his acknowledge'),
+    'div.org-thread-entry-meta': card('the live words\' "Writing" mark, while their end line has not come'),
   },
   'web/src/components/org/thread-fold.tsx': {
     'org-thread-folded-words': card('a folded line\'s subject and latest'),
     'org-thread-title': card('a folded line\'s subject'),
     'org-thread-folded-unread': card('a folded line\'s unread dot'),
+    'org-thread-folded-writing': card('a folded line\'s "Writing" mark while the session writes its words (threads_card_stream): the stream draws it, never his acknowledge'),
   },
   'web/src/components/org/thread-reply-body.tsx': {
     'org-thread-summary-stale': card('the description is older than his message'),
