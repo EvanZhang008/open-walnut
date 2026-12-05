@@ -8,7 +8,9 @@
  *     head goes with it, then the sections below glide up. (On Home by state a row whose card goes
  *     moves to another section, its asks with it: that is the row's move, never a close of the card.)
  *  4. Threads only, grouped by state: a card leaving a group with others in it, then the last card
- *     of a group leaving, its head fading with it in the same box and the group below gliding up.
+ *     of a group leaving, its head fading with it in the same box and the group below gliding up:
+ *     React takes the group away a commit after the card, the motion puts it back around the card's
+ *     copy, its keeper of a part of a pixel before it, and the group below stays still until it glides.
  *  5. Threads only under the see-through header (chat_glass_edges): the card nearest the top leaves;
  *     its copy is drawn under the header at every frame, never over it.
  * Each: a grey box at once that holds whole in its place for 3 s, gone by about 3.7 s, what is below
@@ -86,6 +88,25 @@ async function markChat(panel: Locator): Promise<void> {
   })
 }
 const chat = () => ({ chip: '[data-cm="chip"]', first: '[data-cm="first"]', last: '[data-cm="last"]', composer: `.main-page-session-column .session-panel[data-session-id="${ids.sid}"] .session-panel-input .chat-input-box` })
+
+/**
+ * Inside the hold of the copy that just appeared: whether it is a card's own copy inside a group the
+ * motion put back around it (adopt: React removed the group a commit after the card), and where its
+ * keeper stands.
+ */
+async function wrapOf(page: Page): Promise<{ copy: string; inGroup: boolean; part: number; keeper: boolean; keeperBeforeGroup: boolean }> {
+  await expect(page.locator('[data-testid="thread-leaving"]')).toHaveCount(1, { timeout: 15_000 })
+  await expect.poll(() => page.evaluate(() => {
+    const copy = document.querySelector('[data-testid="thread-leaving"]')
+    return !!copy?.parentElement?.closest('.org-thread-group[data-leaving]')
+  }), { timeout: 5_000 }).toBe(true)
+  return page.evaluate(() => {
+    const copy = document.querySelector<HTMLElement>('[data-testid="thread-leaving"]')!
+    const group = copy.parentElement?.closest<HTMLElement>('.org-thread-group[data-leaving]') ?? null
+    const keeper = document.querySelector<HTMLElement>('[data-testid="thread-leaving-keeper"]')
+    return { copy: copy.tagName, inGroup: !!group, part: (group?.getBoundingClientRect().height ?? 0) % 1, keeper: !!keeper, keeperBeforeGroup: !!keeper && keeper.nextElementSibling === group }
+  })
+}
 
 /**
  * The common bar every surface meets: no copy left at the end, `still` never moved, the grey box whole
@@ -379,10 +400,21 @@ test('Threads only, by state: a card leaves its group, then the last card of a g
     await pick.hover()
     await watchFrames(page, { first: cardSel(a.read[0]!), readHead: `${GROUP(a.group)} [data-testid="org-thread-group-head"]`, '~needsHead': `${GROUP('needs')} .org-thread-group-head, [data-leaving] .org-thread-group-head` })
     await pick.click()
+    const how = await wrapOf(page)
     await untilGone(page, 10_000)
     await afterRest(page, 27)
-    return stopFrames(page)
+    return Object.assign(await stopFrames(page), { how })
   }, (x) => movingWindows(x, closeEnd(x, ['first', 'readHead'])))
+  // React takes the group away a commit after the card (its list empty then): the motion put it back
+  // around the card's copy (adopt), and it left the flow as one, its keeper (a height with a part of a
+  // pixel) before the group, the cards below held where they stood until the glide (expectClose).
+  console.log('close motion, the group around the last card', JSON.stringify(rb.how))
+  expect(rb.how.copy, 'the card\'s own copy').toBe('LI')
+  expect(rb.how.inGroup, 'the group React removed a commit later, put back around it').toBe(true)
+  // A group of a height with a part of a pixel has its keeper before it from the hold on (put in the
+  // list as it left the flow, that frame would take 250 ms); one of whole pixels needs none.
+  if (rb.how.part >= 0.01) expect(rb.how.keeperBeforeGroup, `its keeper before the group (its height's part ${rb.how.part.toFixed(3)} px)`).toBe(true)
+  else expect(rb.how.keeper).toBe(false)
   await video.hold(800)
   await expect(view.locator(GROUP('needs'))).toHaveCount(0)
   measured.groupedLast = expectClose(rb, ['first', 'readHead'], [], 'grouped-last')

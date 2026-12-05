@@ -9,7 +9,8 @@
  *  - a close whose animations a browser leaves stuck (finished, yet "paused" or "running") reads
  *    again a frame on, never in the same task, and ends cut short at its bound;
  *  - a card of a height with a part of a pixel keeps that height at the click, and as it leaves the
- *    flow a keeper holds the part of a pixel, so the cards below move by whole pixels.
+ *    flow a keeper holds the part of a pixel, so the cards below move by whole pixels;
+ *  - a card folded to its line: the fold plays nothing, and the line leaves with a card's close.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FADE_AT_MS, FLIP_AHEAD_MS } from '../../web/src/components/org/close-motion'
@@ -187,6 +188,35 @@ describe('the cards below a close are held by one close at a time, and nothing i
     expect(copies[0]!.isConnected).toBe(true)
     await endOne(copies[0]!)
     clean()
+    run.stop()
+  })
+})
+
+describe('a card folded to its line (thread-fold.tsx)', () => {
+  it('the fold plays nothing; when its thread then goes, the line closes as a card does', async () => {
+    const ul = list(4, 'fold-')
+    const run = motion.attachLeaveMotion(ul)
+    // His x: React draws the folded line in place of the card, in one commit.
+    const card = ul.children[1]!
+    const line = document.createElement('li')
+    line.setAttribute('data-testid', 'org-thread')
+    line.setAttribute('data-thread-id', 'fold-1')
+    line.className = 'org-thread-folded'
+    ul.insertBefore(line, card)
+    card.remove()
+    await flush()
+    await frames(2)
+    expect(ul.querySelectorAll('[data-leaving]').length, 'a fold is no leave').toBe(0)
+    expect(rows()).toEqual([])
+    // Its thread closes elsewhere: the line goes, and holds as a grey box as a card does.
+    line.remove()
+    await flush()
+    const copy = copyOf(ul, 'fold-1')
+    expect(copy?.classList.contains('org-thread-folded')).toBe(true)
+    expect(copy.querySelector(':scope > .thread-leaving-fill'), 'its grey box').toBeTruthy()
+    await endOne(copy)
+    clean()
+    expect(rows()).toEqual([expect.objectContaining({ played: true, ended: 'done' })])
     run.stop()
   })
 })

@@ -57,6 +57,9 @@ const CARD_KINDS: Record<string, { why: string; leaves: boolean }> = {
   // and nothing about it calls for another way out, so it plays the same close.
   'web/src/components/org/PoppedThreadCard.tsx': { leaves: true, why: 'drawn only in OrgThreads\' root, its row carries CARD_ROWS, its answer and Acknowledge go through useLeaveCard' },
   'web/src/components/org/MergedThreadRow.tsx': { leaves: false, why: 'a merged record drawn in the Threads lists: it leaves with the list\'s close' },
+  // A folded card has no Acknowledge of its own: its fold is no leave (the thread is still drawn, as its
+  // line), and when its thread closes elsewhere the line holds and goes as a card does
+  // (thread-close-motion.spec.ts, the card folded to one line).
   'web/src/components/org/thread-fold.tsx': { leaves: false, why: 'a folded card (ThreadFoldedItem), one line in the list: it leaves with the list\'s close' },
 }
 /**

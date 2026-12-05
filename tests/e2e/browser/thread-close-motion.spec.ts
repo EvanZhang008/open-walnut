@@ -20,6 +20,8 @@
  * 11. Stills of one close (grey at 1 s, mid fade, after) for a person to look at.
  * 12. A card with a part of a pixel in its height: the cards below drawn the same before his click and
  *     in the hold, and before and after it leaves the flow (pixel for pixel in Chromium).
+ * 13. A card folded to one line (thread-fold.tsx): the fold plays nothing; when its thread closes the
+ *     line holds as a grey box, the card below still, then it goes and the card below takes its place.
  * A task with Threads on, its Threads pane beside its chat (the flat list), Threads leave at once on.
  * Each is judged on frames only where they are dense enough to show it (denseSample, in the steps that
  * move: movingWindows): a sparse sample is taken again on fresh cards, and the test fails as "could
@@ -675,13 +677,13 @@ test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page,
 
 /**
  * Two stills of the cards below compared pixel for pixel, and a device pixel up and down (what a shift
- * of the cards would look like). Chromium draws them the same: no pixel more than one level apart,
- * and at most RASTER_NOISE one level apart (a part of the page drawn again rounds the corners of a
- * button a level apart now and then: 2026-12-05, 2 pixels in 2 of 5 runs, 0 in the others; a row
- * moved by a device pixel differs on about 14,000, a row put on a layer of its own on 122, up to 40
- * levels apart). Linux WebKit draws a line of words on a layer with its own smoothing (2026-12-05:
- * 0.16 percent of the pixels, one bold title line), so there nothing moved, which a shift by a device
- * pixel would show.
+ * of the cards would look like). In Chromium no pixel may be more than one level apart, and at most
+ * RASTER_NOISE one level apart. The bound is chosen between what each fault measured on this card
+ * (2026-12-05): the cards below moved by a device pixel differ on about 14,000 pixels; put on a layer
+ * of their own, on 122, up to 40 levels apart; drawn the same, on 0, or on 2 one level apart (a part
+ * of the page drawn again rounds the corners of a button a level apart, 3 runs of 7). Linux WebKit
+ * draws a line of words on a layer with its own smoothing (0.16 percent of the pixels, one bold title
+ * line), so there nothing moved, which a shift by a device pixel would show.
  */
 const RASTER_NOISE = 20
 async function drawnSame(name: string, a0: Buffer, b0: Buffer, region: object): Promise<void> {
@@ -764,4 +766,37 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   await page.evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused') a.play() })
   await untilGone(page)
   await expect(keeper).toHaveCount(0)
+})
+
+test('a card folded to one line: the fold plays nothing; when its thread closes, the line holds as a grey box as a card does, then goes', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await fresh(request, 'Fold', 4)
+  await openPane(page, ON, 'full')
+  const [, target, next] = await cardIds(page, 4)
+  const card = page.locator(CARD(target!))
+  await card.hover()
+  // His x folds the card to its line (thread-fold.tsx): the thread stays as it is, so nothing leaves.
+  await card.getByTestId('org-thread-close').click()
+  await expect(card.getByTestId('org-thread-folded')).toBeVisible()
+  await afterRest(page, 6)
+  const copy = page.locator(`${PANE} [data-testid="thread-leaving"]`)
+  await expect(copy, 'a fold is no leave').toHaveCount(0)
+  // The line has no Acknowledge of its own: its thread closes elsewhere (the agent, another of his views).
+  await page.mouse.move(4, 450)
+  await startFrames(page, [target!, next!])
+  await page.evaluate(() => { (window as unknown as { __cm: Rec }).__cm.t0 = performance.now() })
+  await call(request, 'patch', `${threadsUrl()}/${target}`, { close: 'acked' })
+  await expect(copy).toHaveCount(1, { timeout: 15_000 })
+  expect(await copy.evaluate((el) => el.classList.contains('org-thread-folded')), 'the copy is the folded line').toBe(true)
+  const r = await untilClosed(page)
+  expectHeld(r, 2_500)
+  // The card below stands still through the grey box's hold, then takes the line's place.
+  const held = r.frames.filter((f) => { const c = f.ghosts[0]?.clock; return c != null && c >= GREY_MS && c <= FADE_AT_MS - 50 })
+  expect(held.length).toBeGreaterThan(0)
+  const at0 = held[0]!.cards[next!]!
+  for (const f of held) expect(Math.abs(f.cards[next!]! - at0), `the card below at ${Math.round(f.ghosts[0]!.clock!)} ms`).toBeLessThanOrEqual(1)
+  expect(r.frames.at(-1)!.ghosts.length).toBe(0)
+  expect(r.frames.at(-1)!.cards[next!]!).toBeLessThan(at0 - 10)
+  expect(errors).toEqual([])
 })
