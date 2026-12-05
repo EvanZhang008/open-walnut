@@ -40,6 +40,8 @@
 :root .session-history .process-fold--hidden > .tool-run-toggle { max-width: calc(100% + 4px); }
 :root .process-fold--hidden > .process-fold-body { margin-top: 4px; }
 .process-fold--hidden > .process-fold-body > .chat-hidden-marks { margin: 0; }
+/* Opened above a reply's words, its last item is 8 px from them, as any hidden line is. */
+.session-msg-content > .process-fold--hidden[data-open="true"] { margin-bottom: 8px; }
 
 /* The hints Walnut sent with his message: under his bubble, ending at its edge, 16 px above the reply. */
 .chat-hidden-hints {

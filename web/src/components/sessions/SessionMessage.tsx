@@ -358,7 +358,7 @@ function FoldLine({ label, open, onToggle, testId, live, after, afterIds, hidden
       <button type="button" data-choice-exempt="transcript fold row: the whole row is the button, drawn by the one step-row rule (step-rows.css)" className="tool-run-toggle" aria-expanded={open} onClick={onToggle}>
         <DisclosureChevron open={open} className="tool-run-chevron process-fold-chevron" />
         <span className="tool-run-label">{label}</span>
-        {after && <span className={`process-fold-after${afterIds ? ' process-fold-after--ids' : ''}`} title={after}>{after}</span>}
+        {after && <span className={`process-fold-after${afterIds ? ' process-fold-after--ids' : ''}`} title={after}>{!afterIds && <span className="tool-run-sep" aria-hidden="true">{'\u00b7 '}</span>}{after}</span>}
         {live && <span className="tool-run-live-dot" />}
       </button>
       {open && <div className="process-fold-body">{children}</div>}
@@ -389,16 +389,29 @@ export function HiddenLinesFold({ text, disclosureId }: { text: string; disclosu
  * carries a few thousand characters of them, so they are one line until asked for.
  */
 export function HiddenHintsFold({ hints, disclosureId }: { hints: readonly { kind: string; arg?: string; text: string }[]; disclosureId?: string }) {
-  const [open, setOpen] = useRowDisclosure(disclosureId, false);
   const sent = useMemo(() => hints.map((h) => `Walnut (${h.arg ? `${h.kind} ${h.arg}` : h.kind}): ${h.text}`), [hints]);
   if (!hints.length) return null;
   return (
     <div className="chat-hidden-hints" data-testid="hidden-hints" data-find-skip="">
-      <FoldLine label={`Walnut added ${hints.length} ${hints.length === 1 ? 'hint' : 'hints'}`} after={hints.map((h) => h.kind).join(', ')} afterIds hiddenTone
-        open={open} onToggle={() => setOpen((p) => !p)} testId="hidden-hints-fold">
-        <HiddenMarks whole={sent} />
-      </FoldLine>
+      <HiddenPartFold label={`Walnut added ${hints.length} ${hints.length === 1 ? 'hint' : 'hints'}`} after={hints.map((h) => h.kind).join(', ')} afterIds
+        items={sent} disclosureId={disclosureId} testId="hidden-hints-fold" />
     </div>
+  );
+}
+
+/**
+ * Something long that Walnut hides (the hints sent with a message, a reply sent back), with hidden
+ * parts shown: one fold line in the hidden-mark colour, closed at first, that opens in place to
+ * the items, each whole.
+ */
+export function HiddenPartFold({ label, after, afterIds, items, disclosureId, testId }: {
+  label: string; after?: string; afterIds?: boolean; items: readonly string[]; disclosureId?: string; testId: string;
+}) {
+  const [open, setOpen] = useRowDisclosure(disclosureId, false);
+  return (
+    <FoldLine label={label} after={after} afterIds={afterIds} hiddenTone open={open} onToggle={() => setOpen((p) => !p)} testId={testId}>
+      <HiddenMarks whole={items} />
+    </FoldLine>
   );
 }
 
@@ -1506,8 +1519,12 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     // Not before the chat's raw read answered: a line shown here first would jump into place after.
     if (!hiddenInPlace || !message.hidden || !inPlace.ready) return '';
     const has = written ?? '';
-    return message.hidden.split('\n').filter((l) => l.trim() && !has.includes(l.trim())).join('\n');
-  }, [hiddenInPlace, message.hidden, written, inPlace.ready]);
+    // A reply sent back rides in front of the lines (history-parse.ts): it has its own fold line.
+    const lines = message.sentBack && message.hidden.startsWith(message.sentBack) ? message.hidden.slice(message.sentBack.length) : message.hidden;
+    return lines.split('\n').filter((l) => l.trim() && !has.includes(l.trim())).join('\n');
+  }, [hiddenInPlace, message.hidden, message.sentBack, written, inPlace.ready]);
+  // The reply before this one, which the reply-language check sent back: one line above its rewrite.
+  const sentBackItems = useMemo(() => (hiddenInPlace && message.sentBack ? [message.sentBack] : null), [hiddenInPlace, message.sentBack]);
   // The attachments a person sent ride in front of their words as headers
   // naming the saved paths (`[Images attached …]`, `[Files attached …]`): drawn
   // as pictures and file cards above the words instead of as path lists.
@@ -1662,6 +1679,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     >
       <div className="session-msg-content" ref={contentRef} onClick={handleContentClick}>
         {thinking && !answerOnly && <SessionThinking text={thinking} disclosureId={disclosureIds.thinking(message.msgId)} />}
+        {sentBackItems && <HiddenPartFold label="Reply sent back" after="not in your language" items={sentBackItems} disclosureId={disclosureIds.sentBack(message.msgId)} testId="hidden-sent-back-fold" />}
         {/* Folded machine blocks first, then the human's words — the typed text
             stays the dominant part of the bubble. A turn that was ONLY banners
             drops the bubble chrome entirely (session-msg-envelope above): there is

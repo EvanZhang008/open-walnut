@@ -143,7 +143,9 @@ test('on: a reply the raw read holds no written copy of shows its hidden lines a
 
 test('on: the hints Walnut sent with his message are one line under his bubble that opens to them', async ({ page }) => {
   await pinExperiment(page, true);
-  const { hist, errors } = await openChat(page);
+  // A chat that fits its column: the timeline follows its own bottom, and a click on a row it
+  // scrolled away from lands on another.
+  const { hist, errors } = await openChat(page, ROWS.slice(0, 2));
   const fold = hist.getByTestId('hidden-hints-fold');
   await expect(fold).toHaveCount(1, { timeout: 30_000 });
   await expect(fold).toHaveAttribute('data-open', 'false');
@@ -225,6 +227,38 @@ test('on: a reply still being written shows a hidden line where it stands, and k
   await expect(saved).toHaveCount(1, { timeout: 30_000 });
   await expect.poll(() => sequence(saved), { timeout: 30_000 }).toEqual([`mark:${OPEN_B}`, 'words:HP_LIVE the ', `mark:${END_B}`, `mark:${ACK}`]);
   delete WRITTEN['hp-live'];
+  expect(errors).toEqual([]);
+});
+
+test('on: a reply sent back for its language is one line above its rewrite that opens to it', async ({ page }) => {
+  await pinExperiment(page, true);
+  const held = 'HP_HELD the deploy went out at ten.\nThe check passed.';
+  const rows = [
+    ...ROWS.slice(0, 2),
+    { role: 'user', text: 'HP_ASK6 and the deploy?', timestamp: at(2) },
+    // As the server's parse gives the rewrite: the reply sent back in `sentBack`, and first in `hidden`.
+    { role: 'assistant', timestamp: at(3), msgId: 'hp-rw', text: 'HP_REWRITE the rewritten answer.', sentBack: held, hidden: `${held}\n${END_B}` },
+  ];
+  WRITTEN['hp-rw'] = ['HP_REWRITE the rewritten answer.', END_B].join('\n');
+  const { hist, errors } = await openChat(page, rows);
+  const reply = hist.locator('.session-msg', { hasText: 'HP_REWRITE' });
+  const fold = reply.getByTestId('hidden-sent-back-fold');
+  await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await expect(fold.locator('.tool-run-label')).toHaveText('Reply sent back');
+  await expect(fold.locator('.process-fold-after')).toHaveText('\u00b7 not in your language');
+  expect(await fold.locator('.process-fold-after').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
+  // Closed, none of its words show; the reply's own hidden line stands after its words, once.
+  await expect(hist).not.toContainText('HP_HELD');
+  await expect(reply.getByTestId('hidden-mark')).toHaveText([END_B]);
+  // The line stands above the rewrite's words.
+  const order = await reply.locator('.session-msg-content').evaluate((el) => [...el.children].map((c) => (c.matches('[data-testid="hidden-sent-back-fold"]') ? 'fold' : c.matches('.markdown-body') ? 'words' : c.matches('[data-testid="hidden-marks"]') ? 'marks' : '')).filter(Boolean));
+  expect(order).toEqual(['fold', 'words', 'marks']);
+  await fold.getByRole('button', { name: /Reply sent back/ }).click();
+  // Opened: the reply whole, one item, its line break kept.
+  await expect(fold.getByTestId('hidden-mark')).toHaveText([held]);
+  await reply.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/hidden-sent-back-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  delete WRITTEN['hp-rw'];
   expect(errors).toEqual([]);
 });
 
