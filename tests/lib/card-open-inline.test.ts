@@ -209,10 +209,11 @@ describe('text stored with a raw opening tag reads back with none', () => {
  * whole, so these join its shared cases when its twin of card-open-inline.ts lands.
  */
 describe('the inline cases a twin of the rule runs (inline-opening-cases.json)', () => {
-  const cases: Array<{ label: string; text: string; streaming?: boolean; shown: string; mustShow?: boolean }> =
+  const cases: Array<{ label: string; text: string; streaming?: boolean; inline: string[]; shown: string; mustShow?: boolean }> =
     JSON.parse(fs.readFileSync(path.join(__dirname, '../fixtures/internal-lines/inline-opening-cases.json'), 'utf8'))
   it('has the shapes: the real one, mid-line, code, streaming', () => {
-    expect(cases.length).toBeGreaterThanOrEqual(15)
+    expect(cases.length).toBeGreaterThanOrEqual(22)
+    expect(cases.some((c) => c.text.includes('\r\n'))).toBe(true)
     expect(cases.filter((c) => c.streaming).length).toBeGreaterThanOrEqual(5)
     expect(cases.filter((c) => c.mustShow).length).toBeGreaterThanOrEqual(3)
     expect(fs.readFileSync(path.join(__dirname, '../fixtures/internal-lines/inline-opening-cases.json'), 'utf8')).toMatch(/^[\x00-\x7f]*$/)
@@ -220,7 +221,9 @@ describe('the inline cases a twin of the rule runs (inline-opening-cases.json)',
   it.each(cases.map((c) => [c.label, c] as const))('%s', (_label, c) => {
     expect(stripInternalLines(c.text, c.streaming ?? false)).toBe(c.shown)
     expect(stripTurnMarker(c.text, c.streaming ?? false)).toBe(c.shown)
+    // The ids of the openings read off a line that also held words, as the turn's log row counts them.
+    expect(openingsAlone(c.text).inline).toEqual(c.inline)
     if (c.mustShow) expect(c.shown).toBe(c.text)
-    else expect(c.shown).not.toContain('<w')
+    else if (!c.label.includes('stays code')) expect(c.shown).not.toContain('<w')
   })
 })

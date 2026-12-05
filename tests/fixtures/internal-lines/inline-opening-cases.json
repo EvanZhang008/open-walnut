@@ -2,53 +2,78 @@
   {
     "label": "inline: the tag, then Chinese words on its line (the real shape), the end line alone",
     "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\n\nTwo parts topsoil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
     "shown": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002\n\nTwo parts topsoil."
   },
   {
     "label": "inline: the tag, a space, then words",
     "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
     "shown": "Done: the fence is up."
   },
   {
     "label": "inline: at most three spaces before the tag",
     "text": "   <walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
     "shown": "Done: the fence is up."
   },
   {
     "label": "inline: mid-line, the words before it stay on their line",
     "text": "Quick update. <walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
     "shown": "Quick update.\nDone: the fence is up."
   },
   {
     "label": "inline: a list mark before it goes with the words after it",
     "text": "- <walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
     "shown": "- Done: the fence is up."
   },
   {
     "label": "inline: two on one line, for two threads",
     "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up. <walnut-card open=\"th-1b2c3d4e5f60\"/> Seeds arrive Friday.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"working\"/>",
+    "inline": [
+      "th-0a1b2c3d4e5f",
+      "th-1b2c3d4e5f60"
+    ],
     "shown": "Done: the fence is up.\nSeeds arrive Friday."
   },
   {
     "label": "inline: one naming no thread id still goes",
     "text": "<walnut-card open=\"none\"/> Done: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "inline": [
+      ""
+    ],
     "shown": "Done: the fence is up."
   },
   {
     "label": "inline must show: inside a code fence it is code",
     "text": "The line looks like this:\n```\n<walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.\n```",
+    "inline": [],
     "shown": "The line looks like this:\n```\n<walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.\n```",
     "mustShow": true
   },
   {
     "label": "inline must show: in inline code it is an example",
     "text": "Start each thread with `<walnut-card open=\"th-0a1b2c3d4e5f\"/>` and its words.",
+    "inline": [],
     "shown": "Start each thread with `<walnut-card open=\"th-0a1b2c3d4e5f\"/>` and its words.",
     "mustShow": true
   },
   {
     "label": "inline must show: in a block indented as code",
     "text": "Example:\n\n    <walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.",
+    "inline": [],
     "shown": "Example:\n\n    <walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.",
     "mustShow": true
   },
@@ -56,36 +81,89 @@
     "label": "inline streaming: the tag whole with words in the same piece shows the words",
     "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002",
     "streaming": true,
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
     "shown": "\u597d\u7684\uff0c\u82d7\u5e8a\u8981 40 \u5398\u7c73\u7684\u571f\u3002"
   },
   {
     "label": "inline streaming: mid-line, a tag half written stays out",
     "text": "Quick update. <walnut-card open=\"th-0a1",
     "streaming": true,
+    "inline": [],
     "shown": "Quick update."
   },
   {
     "label": "inline streaming: mid-line, the tag name half written stays out",
     "text": "Quick update. <walnut-ca",
     "streaming": true,
+    "inline": [],
     "shown": "Quick update."
   },
   {
     "label": "inline streaming: mid-line, a lone \"<\" stays out until the next piece",
     "text": "Quick update. <",
     "streaming": true,
+    "inline": [],
     "shown": "Quick update."
   },
   {
     "label": "inline streaming: mid-line, the tag closed but for its \">\" stays out",
     "text": "Quick update. <walnut-card open=\"th-0a1b2c3d4e5f\"/",
     "streaming": true,
+    "inline": [],
     "shown": "Quick update."
   },
   {
     "label": "inline streaming: mid-line, the tag whole and its first words",
     "text": "Quick update. <walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the",
     "streaming": true,
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
     "shown": "Quick update.\nDone: the"
+  },
+  {
+    "label": "inline: the tag alone with spaces after it is a line of its own (no inline id)",
+    "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/>   \nDone: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "inline": [],
+    "shown": "Done: the fence is up."
+  },
+  {
+    "label": "inline: Windows line ends, the tag then words",
+    "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.\r\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>\r\n",
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
+    "shown": "Done: the fence is up."
+  },
+  {
+    "label": "inline: Windows line ends, mid-line",
+    "text": "Quick update. <walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up.\r\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>",
+    "inline": [
+      "th-0a1b2c3d4e5f"
+    ],
+    "shown": "Quick update.\nDone: the fence is up."
+  },
+  {
+    "label": "inline: a list mark before two tags on one line",
+    "text": "- <walnut-card open=\"th-0a1b2c3d4e5f\"/> Done: the fence is up. <walnut-card open=\"th-1b2c3d4e5f60\"/> Seeds arrive Friday.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"working\"/>",
+    "inline": [
+      "th-0a1b2c3d4e5f",
+      "th-1b2c3d4e5f60"
+    ],
+    "shown": "- Done: the fence is up.\nSeeds arrive Friday."
+  },
+  {
+    "label": "inline: a tag alone indented four spaces beside a pair stays code",
+    "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nDone: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>\n\n    <walnut-card open=\"th-1b2c3d4e5f60\"/>",
+    "inline": [],
+    "shown": "Done: the fence is up.\n\n    <walnut-card open=\"th-1b2c3d4e5f60\"/>"
+  },
+  {
+    "label": "inline: a tag alone after a tab beside a pair stays code",
+    "text": "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nDone: the fence is up.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\"/>\n\n\t<walnut-card open=\"th-1b2c3d4e5f60\"/>",
+    "inline": [],
+    "shown": "Done: the fence is up.\n\n\t<walnut-card open=\"th-1b2c3d4e5f60\"/>"
   }
 ]
