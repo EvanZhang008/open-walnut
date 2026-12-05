@@ -262,7 +262,7 @@ export function askOwnerKept(before: Pick<OrgThread, 'ask' | 'title'>, next: Pic
 
 /**
  * The task `ref` (an id or a unique prefix of one) names for ask_owner: one of `around` (the node's
- * tree, same-ask-tree.ts treeAround), or for a task with Threads on that is no Org node any task
+ * tree, task-tree-index.ts treeAround), or for a task with Threads on that is no Org node any task
  * below it (2026-11-23: such a task naming its own subtask was refused). None when nothing or
  * several match. Pure.
  */

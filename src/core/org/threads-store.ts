@@ -134,9 +134,9 @@ export async function nodeView<T extends OrgThread>(taskId: string, threads: rea
   try {
     // The store's own rows, read only: a copy of every task per threads read was garbage the size of the board.
     const all = tasks ?? await (await import('../task-manager.js')).taskStoreSnapshot();
-    // Past `needs` the tree read builds the list's id map anyway: share it. Before, a scan builds nothing.
-    const { treeAround, tasksByIdOf } = needs ? await import('../same-ask-tree.js') : { treeAround: undefined, tasksByIdOf: undefined };
-    const node = tasksByIdOf ? tasksByIdOf(all).get(taskId) : all.find((t) => t.id === taskId);
+    // Past `needs` the tree read indexes the list anyway: find the node through it. Before, a scan builds nothing.
+    const { treeAround, taskByIdIn } = needs ? await import('../same-ask-tree.js') : { treeAround: undefined, taskByIdIn: undefined };
+    const node = taskByIdIn ? taskByIdIn(all, taskId) : all.find((t) => t.id === taskId);
     if (!node) return plain(threads);
     // The task's own ask reads on the thread that holds it (thread-report-ask.ts); a stored needs
     // thread is never one of those, so the pointers below read the same threads either way.

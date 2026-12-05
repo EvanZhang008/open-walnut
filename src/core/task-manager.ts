@@ -8338,7 +8338,7 @@ let storeSnapshot: { gen: number; tasks: readonly Task[] } | null = null;
 /**
  * The canonical rows as a list that is never edited: the same frozen list until the store changes,
  * then a new one (a copy of the row pointers, never of the rows). Read only. A memo keyed by a list
- * (same-ask-tree's tree index) holds for it, which taskStoreForReplica's list, patched in place,
+ * (task-tree-index.ts's tree index) holds for it, which taskStoreForReplica's list, patched in place,
  * cannot give. 2026-11-24: withTaskAsks copied every task (listTasks) on each threads read.
  */
 export async function taskStoreSnapshot(): Promise<readonly Task[]> {

@@ -1076,11 +1076,11 @@ function answeredAtOf(t: Task | undefined, ask: string, nowMs = Date.now()): str
   return (t && answerFor(answersOf(t), ask, nowMs, answerContextOf(t.status_report))?.at) ?? null;
 }
 
-/** Its subtasks by parent id, for statusOf (same-ask-tree.ts groupByParent). */
+/** Its subtasks by parent id, for statusOf (task-tree-index.ts groupByParent). */
 export const childrenByParent = groupByParent;
 
 /** One list per facts' task map, so the tree of every org node in a pass is read off one index
- *  (same-ask-tree.ts treeIndexOf) instead of a fresh copy of the board per node. */
+ *  (task-tree-index.ts treeIndexOf) instead of a fresh copy of the board per node. */
 const tasksLists = new WeakMap<ReadonlyMap<string, Task>, Task[]>();
 function tasksListOf(byId: ReadonlyMap<string, Task>): Task[] {
   let list = tasksLists.get(byId);
@@ -1316,7 +1316,7 @@ async function readPass(ids: ReadonlySet<string> | null): Promise<PassInputs | n
   const t0 = Date.now();
   // The store's own rows (a write replaces a row, never edits it), as the one frozen list every pass of
   // this generation of the store shares: what is worked out from the whole board is then worked out
-  // once, not per pass (board-status-facts.ts, same-ask-tree.ts treeIndexOf). A copy of the whole board
+  // once, not per pass (board-status-facts.ts, task-tree-index.ts treeIndexOf). A copy of the whole board
   // per pass was about 480 copies of 8k tasks in ten minutes after a restart (2026-11-24, the
   // taskCopiesBy note), and its indexes rebuilt per pass were most of the rest (2026-12-05).
   const board = await taskStoreSnapshot();

@@ -167,7 +167,7 @@ describe('one decision shows once across a team', () => {
   })
 
   it('every kind of team key teamKeysOf makes is in the fixture', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '../../src/core/same-ask-tree.ts'), 'utf8')
+    const src = fs.readFileSync(path.resolve(__dirname, '../../src/core/task-tree-index.ts'), 'utf8')
     const body = src.slice(src.indexOf('export function teamKeysOf'), src.indexOf('/** A task that is in a team'))
     const kinds = new Set([...body.matchAll(/`([a-z]+):\$\{/g)].map((m) => m[1]))
     const KNOWN: Record<string, string> = {

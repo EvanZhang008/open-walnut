@@ -62,7 +62,7 @@ export async function orgTasks(): Promise<Task[]> {
 
 /**
  * orgTasks for a reader that never edits or keeps a row: the store's own rows, the same list until
- * the store changes (taskStoreSnapshot), so a memo keyed by the list (same-ask-tree's tree index)
+ * the store changes (taskStoreSnapshot), so a memo keyed by the list (task-tree-index.ts's tree index)
  * holds across calls. 2026-11-24 on the Mac: the threads and status passes copied the whole board
  * (6.5k rows) about once a second through orgTasks. A test run's own request gets orgTasks' copies.
  */

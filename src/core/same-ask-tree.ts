@@ -15,170 +15,19 @@
  */
 import { log } from '../logging/index.js';
 import type { Task } from './types.js';
-import { briefTeam } from './user-status.js';
 import { sameTaskArea } from './router/same-area.js';
+import { taskIsOpen as open, teammatesIndex, treeAround } from './task-tree-index.js';
 import { askDecisionQuestion } from './ask-decision.js';
 import { askMatter, matterIndex, matterKeysInText, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
 import {
   FOLDABLE_SOURCES, askKey, outletVerb, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, findSameAsk, SameAskError, sameAskText, sameAskMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
 } from './same-ask.js';
 
-/** How far a leader chain is walked (subtask-limits.ts caps sessions at 3 levels below a top-level task). */
-const MAX_HOPS = 12;
+// The tree itself (who is above, below and beside a task) lives in task-tree-index.ts.
+export { TREE_SHAPE_FIELDS, groupByParent, taskByIdIn, tasksByIdOf, tasksByParentOf, teamKeysOf, teammatesIndex, treeAround, type TreeOptions } from './task-tree-index.js';
+
 /** At most this many asks ride the status question. */
 const QUESTION_ASKS_MAX = 8;
-
-const open = (t: Pick<Task, 'phase' | 'status'>): boolean => t.phase !== 'COMPLETE' && t.status !== 'done';
-const projectKey = (p: string | undefined) => (p ?? '').trim().toLowerCase();
-
-/**
- * The teams a task is in, as keys: `root:<id>`, the top-level task it is under (itself when it has
- * no leader; the walk stops below Main, a VP or a lead), and `lead:<id>` for each open lead or VP
- * that leads it: one it is under, or one whose projects (Task.project, org_leads) hold its project.
- * Two tasks share a team when they share a key. Main is no team: its org is every project. Pure.
- */
-export function teamKeysOf(task: Task, byId: ReadonlyMap<string, Task>, leads: readonly Task[], isOpen: (t: Task) => boolean = open): string[] {
-  let root = task;
-  const keys: string[] = [];
-  for (let hops = 0; root.parent_task_id && hops < MAX_HOPS; hops++) {
-    const up = byId.get(root.parent_task_id);
-    if (!up || up.id === task.id) break;
-    if (up.org_role) {
-      if (up.org_role === 'lead' && isOpen(up)) keys.push(`lead:${up.id}`);
-      break;
-    }
-    root = up;
-  }
-  keys.push(`root:${root.id}`);
-  // Its own project only: a subtask filed in another project is that project's, and its top-level
-  // task's tree (the root key) already holds it with its own family.
-  const own = projectKey(task.project);
-  for (const l of own ? leadsByProject(leads).get(own) ?? [] : []) {
-    if (!keys.includes(`lead:${l.id}`)) keys.push(`lead:${l.id}`);
-  }
-  return keys;
-}
-
-/**
- * The leads of each project key, in the order `leads` lists them, built once per `leads` array:
- * teamKeysOf runs for every task of the board, so a scan of every lead's projects per task made one
- * read of the board cost tasks x leads x projects (2026-11-20: 7,900 tasks held the event loop for
- * seconds at a time, every Threads read of every node). Callers never edit `leads` in place.
- */
-const leadIndexes = new WeakMap<readonly Task[], { size: number; byProject: Map<string, Task[]> }>();
-function leadsByProject(leads: readonly Task[]): ReadonlyMap<string, readonly Task[]> {
-  const cached = leadIndexes.get(leads);
-  if (cached && cached.size === leads.length) return cached.byProject;
-  const byProject = new Map<string, Task[]>();
-  for (const l of leads) {
-    for (const p of new Set([l.project, ...(l.org_leads ?? [])].map(projectKey).filter(Boolean))) {
-      (byProject.get(p) ?? byProject.set(p, []).get(p)!).push(l);
-    }
-  }
-  leadIndexes.set(leads, { size: leads.length, byProject });
-  return byProject;
-}
-
-/** A task that is in a team: open, not Main, a VP or a lead (never Needs you), not a plugin's own. */
-const member = (t: Task, isOpen: (t: Task) => boolean = open): boolean => isOpen(t) && !t.org_role && !t.plugin_only;
-
-/**
- * Membership options. `allOpen`: every task counts as open, for the readers that must still see a
- * finished task's answered decision (withTaskAsks, resolveDecisionOwner). They used to pass a copy
- * of every finished task marked open, about 7,000 object copies per call on a real board.
- */
-export interface TreeOptions { allOpen?: boolean }
-const everyOpen = (): boolean => true;
-
-/**
- * The id and children index of one task list, and its teammates index per openness, built once
- * per list: one pass over the board reads the tree of every node with the same list
- * (thread-popup.ts poppedIndex, user-status-sync.ts), and each read rebuilt them all
- * (2026-11-24: withTaskAsks was a quarter of the server's CPU in a memory burst after a restart).
- * Keyed by the array itself, like leadsByProject: callers never edit a task list in place.
- */
-interface TreeIndex {
-  byId: Map<string, Task>;
-  childrenOf?: Map<string, Task[]>;
-  teammates: Map<boolean, (task: Task) => Task[]>;
-  /** treeAround's answers for this list, by task id and allOpen (frozen rows). */
-  around: Map<string, ReadonlyArray<Readonly<{ task: Task; relation: TreeAsk['relation'] }>>>;
-}
-const treeIndexes = new WeakMap<readonly Task[], { size: number; index: TreeIndex }>();
-function treeIndexOf(everything: readonly Task[]): TreeIndex {
-  const hit = treeIndexes.get(everything);
-  if (hit && hit.size === everything.length) return hit.index;
-  // A loop, not `new Map(list.map(pair))`: the pair arrays were as large as the map itself, per fresh list.
-  const byId = new Map<string, Task>();
-  for (const t of everything) byId.set(t.id, t);
-  const index: TreeIndex = { byId, teammates: new Map(), around: new Map() };
-  treeIndexes.set(everything, { size: everything.length, index });
-  return index;
-}
-
-/** The list's tasks by id, shared with the tree reads of the same list. Never edit it. */
-export function tasksByIdOf(everything: readonly Task[]): ReadonlyMap<string, Task> {
-  return treeIndexOf(everything).byId;
-}
-
-/** The list's tasks by parent id, in list order, built fresh. Callers that read one list again use tasksByParentOf. */
-export function groupByParent(everything: readonly Task[]): Map<string, Task[]> {
-  const byParent = new Map<string, Task[]>();
-  for (const t of everything) if (t.parent_task_id) (byParent.get(t.parent_task_id) ?? byParent.set(t.parent_task_id, []).get(t.parent_task_id)!).push(t);
-  return byParent;
-}
-
-/** The list's tasks by parent id (list order), shared with the tree reads of the same list. Never edit it. */
-export function tasksByParentOf(everything: readonly Task[]): ReadonlyMap<string, readonly Task[]> {
-  const index = treeIndexOf(everything);
-  return index.childrenOf ??= groupByParent(everything);
-}
-
-/** Its leader chain, by id. */
-function ancestorsOf(task: Task, byId: ReadonlyMap<string, Task>): Set<string> {
-  const out = new Set<string>();
-  let cur = task.parent_task_id ? byId.get(task.parent_task_id) : undefined;
-  for (let hops = 0; cur && hops < MAX_HOPS && cur.id !== task.id; hops++) {
-    out.add(cur.id);
-    cur = cur.parent_task_id ? byId.get(cur.parent_task_id) : undefined;
-  }
-  return out;
-}
-
-/**
- * Every task's teammates beside it: in one of its teams, never itself, a task above it or one
- * below it (those are its leader chain and its subtasks, which fold by depth). `only` keeps the
- * members it is given (the ones that ask the user), the first made first. Pure.
- */
-export function teammatesIndex(everything: readonly Task[], only: (t: Task) => boolean = () => true, opts: TreeOptions = {}): (task: Task) => Task[] {
-  return buildTeammates(everything, only, opts.allOpen ? everyOpen : open, new Map(everything.map((t) => [t.id, t] as const)));
-}
-
-function buildTeammates(everything: readonly Task[], only: (t: Task) => boolean, isOpen: (t: Task) => boolean, byId: ReadonlyMap<string, Task>): (task: Task) => Task[] {
-  const leads = everything.filter((t) => t.org_role === 'lead' && isOpen(t));
-  const keysOf = new Map<string, string[]>();
-  const keys = (t: Task) => keysOf.get(t.id) ?? keysOf.set(t.id, teamKeysOf(t, byId, leads, isOpen)).get(t.id)!;
-  const byKey = new Map<string, Task[]>();
-  for (const t of everything) {
-    if (!member(t, isOpen) || !only(t)) continue;
-    for (const k of keys(t)) (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(t);
-  }
-  return (task) => {
-    if (!member(task, isOpen)) return [];
-    const above = ancestorsOf(task, byId);
-    const seen = new Map<string, Task>();
-    for (const k of keys(task)) {
-      for (const t of byKey.get(k) ?? []) {
-        if (t.id === task.id || above.has(t.id) || seen.has(t.id) || ancestorsOf(t, byId).has(task.id)) continue;
-        if (!sameTaskArea(task, t)) continue;
-        seen.set(t.id, t);
-      }
-    }
-    // The first made first (one with no time last), as same-ask.ts ranks them.
-    const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
-    return [...seen.values()].sort((a, b) => cmp(a.created_at || '\uffff', b.created_at || '\uffff') || cmp(a.id, b.id));
-  };
-}
 
 /** A task's own question shown to the user now, foldable (a session's question, a Board choice). */
 const shownAsk = (t: Task): boolean => {
@@ -213,47 +62,6 @@ export function relativeAsksOver(of: (task: Task) => Task[], onThreads?: (t: Tas
     ? [{ id: t.id, title: t.title, ask: t.user_status!.ask!, createdAt: t.created_at, ...(t.user_status!.decision ? { decision: t.user_status!.decision } : {}) }]
     : answeredAsk(t) ? [{ id: t.id, title: t.title, ask: t.user_status!.answeredFor!.ask, createdAt: t.created_at, answered: true as const }] : [];
   return (task) => of(task).flatMap((t) => (onThreads ? [...own(t), ...onThreads(t)] : own(t)));
-}
-
-/** The tasks around `taskId`, each with where it stands to it. Never the task itself. Pure. */
-export function treeAround(taskId: string, everything: readonly Task[], opts: TreeOptions = {}): Array<Readonly<{ task: Task; relation: TreeAsk['relation'] }>> {
-  // Pure in the list, the task and allOpen: one pass over the board asks the same trees again for
-  // every node it reads (2026-11-24: nodeView and treeAround were 10 to 20% of the server's CPU in
-  // the memory bursts after a restart, the whole org walked for Main on every call).
-  const index = treeIndexOf(everything);
-  const key = `${taskId}\u0000${opts.allOpen ? 1 : 0}`;
-  let rows = index.around.get(key);
-  if (!rows) index.around.set(key, rows = Object.freeze(treeAroundNow(taskId, everything, index, opts).map((r) => Object.freeze(r))));
-  return rows.slice();
-}
-
-function treeAroundNow(taskId: string, everything: readonly Task[], index: TreeIndex, opts: TreeOptions): Array<{ task: Task; relation: TreeAsk['relation'] }> {
-  const byId = index.byId;
-  const self = byId.get(taskId);
-  if (!self) return [];
-  const out = new Map<string, { task: Task; relation: TreeAsk['relation'] }>();
-  let cur = self.parent_task_id ? byId.get(self.parent_task_id) : undefined;
-  for (let hops = 0; cur && hops < MAX_HOPS && cur.id !== taskId; hops++) {
-    out.set(cur.id, { task: cur, relation: 'ancestor' });
-    cur = cur.parent_task_id ? byId.get(cur.parent_task_id) : undefined;
-  }
-  const childrenOf = tasksByParentOf(everything);
-  const queue = [...(childrenOf.get(taskId) ?? [])];
-  while (queue.length) {
-    const t = queue.shift()!;
-    if (t.id === taskId || out.has(t.id)) continue;
-    out.set(t.id, { task: t, relation: 'descendant' });
-    queue.push(...(childrenOf.get(t.id) ?? []));
-  }
-  if (self.org_role === 'main' || self.org_role === 'lead') {
-    for (const t of briefTeam(self, everything, byId)) if (!out.has(t.id)) out.set(t.id, { task: t, relation: 'team' });
-  } else {
-    const allOpen = !!opts.allOpen;
-    let teammates = index.teammates.get(allOpen);
-    if (!teammates) index.teammates.set(allOpen, teammates = buildTeammates(everything, () => true, allOpen ? everyOpen : open, byId));
-    for (const t of teammates(self)) if (!out.has(t.id)) out.set(t.id, { task: t, relation: 'team' });
-  }
-  return [...out.values()].filter((a) => sameTaskArea(self, a.task));
 }
 
 /** An open decision letter, as the tree reads it. */

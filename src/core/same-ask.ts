@@ -264,7 +264,7 @@ export function sameAskShape(a: AskShape, b: AskShape): boolean {
 export interface SameAskFold {
   /** The task that asks it (the deepest owner, or the teammate that asked first). */
   id: string;
-  /** That task is beside this one in its team (same-ask-tree.ts teamKeysOf), not below it. */
+  /** That task is beside this one in its team (task-tree-index.ts teamKeysOf), not below it. */
   team?: true;
   title: string;
   /** Its ask, as the user reads it there. */

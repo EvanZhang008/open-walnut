@@ -1,0 +1,350 @@
+/**
+ * The task tree of a task list: the tasks above a task (its leader chain), below it, and beside it
+ * (its teammates, teamKeysOf; for Main or a lead, its Brief team). same-ask-tree.ts reads the asks
+ * around a task from it; nodeView, the status pass and the Brief read it through that.
+ *
+ * Built once per list, and its shape kept across lists: the store hands out a new list after every
+ * task write (task-manager.ts taskStoreSnapshot, about a dozen a minute), and nearly none of those
+ * writes moves a task in the tree, yet each new list rebuilt every index (2026-12-04: 4 to 8 MB of
+ * garbage per cold tree read, most of a status pass's). The shape is held by position, never by
+ * row, so every answer is the new list's own rows; a list keeps the shape only while it has the
+ * same ids in the same order and every row's TREE_SHAPE_FIELDS hold the values the shape was built
+ * from. Every read below that decides the tree reads only those fields
+ * (tests/core/task-tree-shape-guard.test.ts fails on a new one).
+ */
+import type { Task } from './types.js';
+import type { TreeAsk } from './same-ask.js';
+import { briefTeam } from './user-status.js';
+import { sameTaskArea } from './router/same-area.js';
+
+/** How far a leader chain is walked (subtask-limits.ts caps sessions at 3 levels below a top-level task). */
+const MAX_HOPS = 12;
+
+/**
+ * Every task field the tree is built from (the ids, the leader links, roles, projects, openness,
+ * plugin-only, area, and the creation time teammates are ranked by). A write that changes any of
+ * them on any row builds the tree again; a write that changes only other fields keeps it.
+ */
+export const TREE_SHAPE_FIELDS = [
+  'id', 'parent_task_id', 'org_role', 'org_leads', 'project', 'phase', 'status', 'plugin_only', 'router_area_id', 'created_at',
+] as const satisfies ReadonlyArray<keyof Task>;
+
+/** Tasks by id: a Map, or the shape's positions read on one list (only `get` is used). */
+export type TasksById = Pick<ReadonlyMap<string, Task>, 'get'>;
+
+export const taskIsOpen = (t: Pick<Task, 'phase' | 'status'>): boolean => t.phase !== 'COMPLETE' && t.status !== 'done';
+const projectKey = (p: string | undefined) => (p ?? '').trim().toLowerCase();
+
+/**
+ * The teams a task is in, as keys: `root:<id>`, the top-level task it is under (itself when it has
+ * no leader; the walk stops below Main, a VP or a lead), and `lead:<id>` for each open lead or VP
+ * that leads it: one it is under, or one whose projects (Task.project, org_leads) hold its project.
+ * Two tasks share a team when they share a key. Main is no team: its org is every project. Pure.
+ */
+export function teamKeysOf(task: Task, byId: TasksById, leads: readonly Task[], isOpen: (t: Task) => boolean = taskIsOpen): string[] {
+  let root = task;
+  const keys: string[] = [];
+  for (let hops = 0; root.parent_task_id && hops < MAX_HOPS; hops++) {
+    const up = byId.get(root.parent_task_id);
+    if (!up || up.id === task.id) break;
+    if (up.org_role) {
+      if (up.org_role === 'lead' && isOpen(up)) keys.push(`lead:${up.id}`);
+      break;
+    }
+    root = up;
+  }
+  keys.push(`root:${root.id}`);
+  // Its own project only: a subtask filed in another project is that project's, and its top-level
+  // task's tree (the root key) already holds it with its own family.
+  const own = projectKey(task.project);
+  for (const l of own ? leadsByProject(leads).get(own) ?? [] : []) {
+    if (!keys.includes(`lead:${l.id}`)) keys.push(`lead:${l.id}`);
+  }
+  return keys;
+}
+
+/**
+ * The leads of each project key, in the order `leads` lists them, built once per `leads` array:
+ * teamKeysOf runs for every task of the board, so a scan of every lead's projects per task made one
+ * read of the board cost tasks x leads x projects (2026-11-20: 7,900 tasks held the event loop for
+ * seconds at a time, every Threads read of every node). Callers never edit `leads` in place.
+ */
+const leadIndexes = new WeakMap<readonly Task[], { size: number; byProject: Map<string, Task[]> }>();
+function leadsByProject(leads: readonly Task[]): ReadonlyMap<string, readonly Task[]> {
+  const cached = leadIndexes.get(leads);
+  if (cached && cached.size === leads.length) return cached.byProject;
+  const byProject = new Map<string, Task[]>();
+  for (const l of leads) {
+    for (const p of new Set([l.project, ...(l.org_leads ?? [])].map(projectKey).filter(Boolean))) {
+      (byProject.get(p) ?? byProject.set(p, []).get(p)!).push(l);
+    }
+  }
+  leadIndexes.set(leads, { size: leads.length, byProject });
+  return byProject;
+}
+
+/** A task that is in a team: open, not Main, a VP or a lead (never Needs you), not a plugin's own. */
+const member = (t: Task, isOpen: (t: Task) => boolean = taskIsOpen): boolean => isOpen(t) && !t.org_role && !t.plugin_only;
+
+/**
+ * Membership options. `allOpen`: every task counts as open, for the readers that must still see a
+ * finished task's answered decision (withTaskAsks, resolveDecisionOwner). They used to pass a copy
+ * of every finished task marked open, about 7,000 object copies per call on a real board.
+ */
+export interface TreeOptions { allOpen?: boolean }
+const everyOpen = (): boolean => true;
+
+type Relation = TreeAsk['relation'];
+/** A list's teammates read: positions in the list it is asked on (any list of the same shape). */
+type Teammates = (task: Task, rows: readonly Task[]) => number[];
+
+/** The tree of one shape, by position in the list; holds no row but its leads (teamKeysOf's `leads`). */
+interface TreeShape {
+  /** sig[f][i]: TREE_SHAPE_FIELDS[f] of row i when built (an array value copied), the next list is checked against it. */
+  sig: unknown[][];
+  pos: Map<string, number>;
+  childrenOf?: Map<string, number[]>;
+  teammates: Map<boolean, Teammates>;
+  /** treeAround's answers by task id and allOpen, as positions. */
+  around: Map<string, ReadonlyArray<{ at: number; relation: Relation }>>;
+}
+
+/** One list's index: the shape it has, and what is read on its own rows. */
+interface TreeIndex {
+  shape: TreeShape;
+  byId?: Map<string, Task>;
+  childrenOf?: Map<string, Task[]>;
+  /** treeAround's answers for this list (frozen rows of this list). */
+  around: Map<string, ReadonlyArray<Readonly<{ task: Task; relation: Relation }>>>;
+}
+
+/**
+ * Keyed by the list itself: callers never edit a task list in place (the size check catches a
+ * test's push). One pass over the board reads the tree of every node with the same list
+ * (thread-popup.ts poppedIndex, user-status-sync.ts), and each read rebuilt it all (2026-11-24).
+ */
+const treeIndexes = new WeakMap<readonly Task[], { size: number; index: TreeIndex }>();
+/** The shape the last new list had: the next new list keeps it when its rows hold the same shape. */
+let lastShape: TreeShape | null = null;
+
+function treeIndexOf(everything: readonly Task[]): TreeIndex {
+  const hit = treeIndexes.get(everything);
+  if (hit && hit.size === everything.length) return hit.index;
+  const shape = lastShape && shapeHolds(lastShape, everything) ? lastShape : (lastShape = shapeOf(everything));
+  const index: TreeIndex = { shape, around: new Map() };
+  treeIndexes.set(everything, { size: everything.length, index });
+  return index;
+}
+
+/**
+ * The shape a lazy read of `rows` may write into: the shared one only while the rows still hold it.
+ * A list's rows can change after its index was made (the store edits rows in place), and a read
+ * written into the shared shape from such a list would be kept by every later list of that shape.
+ * Such a list gets a shape of its own, built from its rows as they are now, shared with no other list.
+ */
+function writableShape(index: TreeIndex, rows: readonly Task[]): TreeShape {
+  if (!shapeHolds(index.shape, rows)) index.shape = shapeOf(rows);
+  return index.shape;
+}
+
+let shapeBuilds = 0;
+/** How many shapes were built so far (the guard test and the bench read it). */
+export function treeShapeBuilds(): number { return shapeBuilds; }
+
+function shapeOf(rows: readonly Task[]): TreeShape {
+  shapeBuilds++;
+  const sig: unknown[][] = TREE_SHAPE_FIELDS.map(() => new Array(rows.length));
+  const pos = new Map<string, number>();
+  for (let i = 0; i < rows.length; i++) {
+    const t = rows[i]!;
+    for (let f = 0; f < TREE_SHAPE_FIELDS.length; f++) {
+      const v = t[TREE_SHAPE_FIELDS[f]!];
+      // A copy: the store edits its rows in place, so the row's own array could change under us.
+      sig[f]![i] = Array.isArray(v) ? [...v] : v;
+    }
+    pos.set(t.id, i);
+  }
+  return { sig, pos, teammates: new Map(), around: new Map() };
+}
+
+/** The rows have the shape's ids in its order, and every tree field as it was. Reads only, no garbage. */
+function shapeHolds(shape: TreeShape, rows: readonly Task[]): boolean {
+  if (shape.sig[0]!.length !== rows.length) return false;
+  for (let i = 0; i < rows.length; i++) {
+    const t = rows[i]!;
+    for (let f = 0; f < TREE_SHAPE_FIELDS.length; f++) {
+      const now: unknown = t[TREE_SHAPE_FIELDS[f]!];
+      const was = shape.sig[f]![i];
+      if (now === was) continue;
+      if (!Array.isArray(now) || !Array.isArray(was) || now.length !== was.length) return false;
+      for (let k = 0; k < now.length; k++) if (now[k] !== was[k]) return false;
+    }
+  }
+  return true;
+}
+
+/** The list's own rows by id, through the shape's positions: no map of its own. */
+function rowsById(pos: ReadonlyMap<string, number>, rows: readonly Task[]): TasksById {
+  return { get: (id) => { const i = pos.get(id); return i === undefined ? undefined : rows[i]; } };
+}
+
+/** The list's tasks by id, shared with the tree reads of the same list. Never edit it. */
+export function tasksByIdOf(everything: readonly Task[]): ReadonlyMap<string, Task> {
+  const index = treeIndexOf(everything);
+  if (!index.byId) {
+    const byId = new Map<string, Task>();
+    for (const t of everything) byId.set(t.id, t);
+    index.byId = byId;
+  }
+  return index.byId;
+}
+
+/** One task of the list by id, read through the list's tree index (no id map of its own). */
+export function taskByIdIn(everything: readonly Task[], id: string): Task | undefined {
+  const i = treeIndexOf(everything).shape.pos.get(id);
+  return i === undefined ? undefined : everything[i];
+}
+
+/** The list's tasks by parent id, in list order, built fresh. Callers that read one list again use tasksByParentOf. */
+export function groupByParent(everything: readonly Task[]): Map<string, Task[]> {
+  return groupedByParent(everything, (t) => t);
+}
+
+/** The list's tasks by parent id (list order), shared with the tree reads of the same list. Never edit it. */
+export function tasksByParentOf(everything: readonly Task[]): ReadonlyMap<string, readonly Task[]> {
+  // The list's own rows, grouped from the list itself: no lazy write into the shared shape.
+  const index = treeIndexOf(everything);
+  return index.childrenOf ??= groupByParent(everything);
+}
+
+/** The shape's children by parent id, as positions. `shape` must hold `rows` now (writableShape). */
+function childrenAt(shape: TreeShape, rows: readonly Task[]): ReadonlyMap<string, readonly number[]> {
+  return shape.childrenOf ??= groupedByParent(rows, (_t, i) => i);
+}
+
+/** The one grouping by parent id, in list order: of rows (groupByParent) or of positions (the shape). */
+function groupedByParent<V>(rows: readonly Task[], value: (t: Task, i: number) => V): Map<string, V[]> {
+  const byParent = new Map<string, V[]>();
+  rows.forEach((t, i) => { if (t.parent_task_id) (byParent.get(t.parent_task_id) ?? byParent.set(t.parent_task_id, []).get(t.parent_task_id)!).push(value(t, i)); });
+  return byParent;
+}
+
+/** Its leader chain, by id. */
+function ancestorsOf(task: Task, byId: TasksById): Set<string> {
+  const out = new Set<string>();
+  let cur = task.parent_task_id ? byId.get(task.parent_task_id) : undefined;
+  for (let hops = 0; cur && hops < MAX_HOPS && cur.id !== task.id; hops++) {
+    out.add(cur.id);
+    cur = cur.parent_task_id ? byId.get(cur.parent_task_id) : undefined;
+  }
+  return out;
+}
+
+/**
+ * Every task's teammates beside it: in one of its teams, never itself, a task above it or one
+ * below it (those are its leader chain and its subtasks, which fold by depth). `only` keeps the
+ * members it is given (the ones that ask the user), the first made first. Pure.
+ */
+export function teammatesIndex(everything: readonly Task[], only: (t: Task) => boolean = () => true, opts: TreeOptions = {}): (task: Task) => Task[] {
+  const pos = new Map<string, number>();
+  everything.forEach((t, i) => pos.set(t.id, i));
+  const of = buildTeammates(everything, only, opts.allOpen ? everyOpen : taskIsOpen, pos);
+  return (task) => of(task, everything).map((i) => everything[i]!);
+}
+
+/**
+ * Built on `rows`, asked on any list of the same shape (its positions are the same rows there).
+ * The read it returns keeps no row of `rows` but its leads: a kept shape must not hold a stale board.
+ */
+function buildTeammates(rows: readonly Task[], only: (t: Task) => boolean, isOpen: (t: Task) => boolean, pos: ReadonlyMap<string, number>): Teammates {
+  const leads = rows.filter((t) => t.org_role === 'lead' && isOpen(t));
+  const keysOf = new Map<string, string[]>();
+  const keys = (t: Task, byId: TasksById) => keysOf.get(t.id) ?? keysOf.set(t.id, teamKeysOf(t, byId, leads, isOpen)).get(t.id)!;
+  const byKey = membersByKey(rows, pos, (t) => member(t, isOpen) && only(t), keys);
+  return (task, now) => {
+    if (!member(task, isOpen)) return [];
+    const byId = rowsById(pos, now);
+    const above = ancestorsOf(task, byId);
+    const seen = new Map<string, number>();
+    for (const k of keys(task, byId)) {
+      for (const i of byKey.get(k) ?? []) {
+        const t = now[i]!;
+        if (t.id === task.id || above.has(t.id) || seen.has(t.id) || ancestorsOf(t, byId).has(task.id)) continue;
+        if (!sameTaskArea(task, t)) continue;
+        seen.set(t.id, i);
+      }
+    }
+    // The first made first (one with no time last), as same-ask.ts ranks them.
+    const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+    return [...seen.values()].sort((a, b) => cmp(now[a]!.created_at || '\uffff', now[b]!.created_at || '\uffff') || cmp(now[a]!.id, now[b]!.id));
+  };
+}
+
+/** The positions of the members in each team key. Its own function, so the read above captures no `rows`. */
+function membersByKey(rows: readonly Task[], pos: ReadonlyMap<string, number>, isMember: (t: Task) => boolean, keys: (t: Task, byId: TasksById) => string[]): Map<string, number[]> {
+  const byId = rowsById(pos, rows);
+  const byKey = new Map<string, number[]>();
+  rows.forEach((t, i) => {
+    if (!isMember(t)) return;
+    for (const k of keys(t, byId)) (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(i);
+  });
+  return byKey;
+}
+
+/** The tasks around `taskId`, each with where it stands to it. Never the task itself. Pure. */
+export function treeAround(taskId: string, everything: readonly Task[], opts: TreeOptions = {}): Array<Readonly<{ task: Task; relation: Relation }>> {
+  // Pure in the list, the task and allOpen: one pass over the board asks the same trees again for
+  // every node it reads (2026-11-24: nodeView and treeAround were 10 to 20% of the server's CPU in
+  // the memory bursts after a restart, the whole org walked for Main on every call).
+  const index = treeIndexOf(everything);
+  const key = `${taskId}\u0000${opts.allOpen ? 1 : 0}`;
+  let rows = index.around.get(key);
+  if (!rows) {
+    let at = index.shape.around.get(key);
+    if (!at) {
+      const shape = writableShape(index, everything);
+      shape.around.set(key, at = treeAroundAt(taskId, everything, shape, opts));
+    }
+    index.around.set(key, rows = Object.freeze(at.map((r) => Object.freeze({ task: everything[r.at]!, relation: r.relation }))));
+  }
+  return rows.slice();
+}
+
+/** `shape` must hold `everything` now (writableShape): what it builds lazily is written into it. */
+function treeAroundAt(taskId: string, everything: readonly Task[], shape: TreeShape, opts: TreeOptions): Array<{ at: number; relation: Relation }> {
+  const { pos } = shape;
+  const selfAt = pos.get(taskId);
+  if (selfAt === undefined) return [];
+  const self = everything[selfAt]!;
+  const out = new Map<string, { at: number; relation: Relation }>();
+  const up = (t: Task) => (t.parent_task_id ? pos.get(t.parent_task_id) : undefined);
+  let cur = up(self);
+  for (let hops = 0; cur !== undefined && hops < MAX_HOPS && everything[cur]!.id !== taskId; hops++) {
+    out.set(everything[cur]!.id, { at: cur, relation: 'ancestor' });
+    cur = up(everything[cur]!);
+  }
+  const childrenOf = childrenAt(shape, everything);
+  const queue = [...(childrenOf.get(taskId) ?? [])];
+  for (let q = 0; q < queue.length; q++) {
+    const t = everything[queue[q]!]!;
+    if (t.id === taskId || out.has(t.id)) continue;
+    out.set(t.id, { at: queue[q]!, relation: 'descendant' });
+    queue.push(...(childrenOf.get(t.id) ?? []));
+  }
+  if (self.org_role === 'main' || self.org_role === 'lead') {
+    // briefTeam keeps list order and the rows themselves: walk the list beside it for each row's own
+    // position (with a duplicate id the first row stays, as before; pos would give the last).
+    const team = briefTeam(self, everything, rowsById(pos, everything));
+    for (let i = 0, j = 0; i < everything.length && j < team.length; i++) {
+      if (everything[i] !== team[j]) continue;
+      if (!out.has(team[j]!.id)) out.set(team[j]!.id, { at: i, relation: 'team' });
+      j++;
+    }
+  } else {
+    const allOpen = !!opts.allOpen;
+    let teammates = shape.teammates.get(allOpen);
+    if (!teammates) shape.teammates.set(allOpen, teammates = buildTeammates(everything, () => true, allOpen ? everyOpen : taskIsOpen, pos));
+    for (const i of teammates(self, everything)) if (!out.has(everything[i]!.id)) out.set(everything[i]!.id, { at: i, relation: 'team' });
+  }
+  return [...out.values()].filter((a) => sameTaskArea(self, everything[a.at]!));
+}

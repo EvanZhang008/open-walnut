@@ -1,5 +1,5 @@
 /**
- * The tree reads share one index per task list (same-ask-tree.ts treeIndexOf), and the readers that
+ * The tree reads share one index per task list (task-tree-index.ts treeIndexOf), and the readers that
  * must still see a finished task's decision ask for `allOpen` instead of copying every finished task.
  * 2026-11-24: withTaskAsks (once per node per pass) copied about 7,000 finished tasks and rebuilt
  * the id, children and team indexes each time; it was a quarter of the server's CPU in the memory
