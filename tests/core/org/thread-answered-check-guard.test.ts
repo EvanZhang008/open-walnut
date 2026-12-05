@@ -112,7 +112,7 @@ describe('the node\'s own line wins over the answered check for its reply', () =
     const src = read('src/core/org/thread-answered-check.ts')
     const body = src.slice(src.indexOf('async function checkOnce('), src.indexOf('export function checkTurnAnswers('))
     expect(body).toMatch(/readByNode\(turnCandidates\([^;]*linesSpokenSince\(taskId, replyMs\), turn, by\)/)
-    expect(body).toMatch(/markAnsweredGroup\(cur, ids, [^;]*linesSpokenSince\(taskId, replyMs\), turn, by\)/)
+    expect(body).toMatch(/markAnsweredGroup\(cur, ids, [^;]*linesSpokenSince\(taskId, replyMs\), turn, by, pick\)/)
     const group = src.slice(src.indexOf('export function markAnsweredGroup('), src.indexOf('export function markAnswered('))
     expect(group).toMatch(/turnCandidates\(file, answer\.at, Date\.parse\(at\), spoken, turn, by\)/)
   })
@@ -141,7 +141,8 @@ describe('the node\'s own line wins over the answered check for its reply', () =
       expect(c.at, c.args).toBeGreaterThan(gate)
       expect(c.args, c.args).toMatch(/, turn(, by)?$/)
     }
-    expect(body).toMatch(/const by: QuotedBy = \{ sid: sessionId, upTo: new Date\(turnEndedMs\)\.toISOString\(\) \};/)
+    // Only with the switch on (review 2026-12-04 round 2): a mark left from when it was on is never read with it off.
+    expect(body).toMatch(/const by: QuotedBy \| undefined = \(await handQuotedOn\(\)\) \? \{ sid: sessionId, upTo: new Date\(turnEndedMs\)\.toISOString\(\) \} : undefined;/)
     const tc = src.slice(src.indexOf('export function turnCandidates('), src.indexOf('function shownIds('))
     expect(tc).toMatch(/const asked = answerCandidates\(file, replyAt, nowMs, spoken, turn\);/)
     expect(body.indexOf('rowsSince(')).toBeGreaterThan(gate)

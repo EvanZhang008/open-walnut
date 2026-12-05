@@ -20,9 +20,10 @@ import { emptyThreads, fileMessage, setAnswers, updateThread, type ThreadsFile }
 import type { AnswerRow } from '../../../src/core/org/thread-answers.js'
 
 const NODE = 'mill-verdict-node'
-const state: { file: ThreadsFile; rows: AnswerRow[] } = { file: emptyThreads(NODE), rows: [] }
+const state: { file: ThreadsFile; rows: AnswerRow[]; quotedOn: boolean } = { file: emptyThreads(NODE), rows: [], quotedOn: true }
 
 vi.mock('../../../src/core/org/reply-card-switch.js', async (orig) => ({ ...(await orig<object>()), replyTagOn: async () => true, replyTagNow: () => true }))
+vi.mock('../../../src/core/org/thread-hand-quote.js', async (orig) => ({ ...(await orig<object>()), handQuotedOn: async () => state.quotedOn }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<object>()), isFollower: () => false }))
 vi.mock('../../../src/core/org/thread-question.js', async (orig) => ({ ...(await orig<object>()), eachQuestionOn: async () => true }))
 vi.mock('../../../src/core/task-manager.js', async (orig) => ({ ...(await orig<object>()), getTask: async () => ({ id: NODE, org_role: 'lead' }) }))
@@ -39,6 +40,7 @@ vi.mock('../../../src/core/org/thread-answers.js', async (orig) => ({
 
 const { checkTurnVerdict, setAnsweredJudgeOverride, __resetAnsweredCheck, __setCheckDeadline } = await import('../../../src/core/org/thread-answered-check.js')
 const { replyTurnOf, resetHeldCards } = await import('../../../src/core/org/reply-card.js')
+const { quoteSettleDecision } = await import('../../../src/core/org/thread-hand-quote.js')
 
 const SID = 'sid-verdict'
 const QUESTION = 'When does the old mill by the river open on Sundays?'
@@ -92,6 +94,7 @@ beforeEach(() => {
   __resetAnsweredCheck()
   resetHeldCards()
   state.rows = [{ role: 'assistant', text: REPLY, timestamp: new Date().toISOString() }]
+  state.quotedOn = true
 })
 afterEach(() => { setAnsweredJudgeOverride(null); __setCheckDeadline(null) })
 
@@ -228,6 +231,82 @@ describe('his words a quoted hand-off of this turn named are judged, whatever th
     quotedOn('Please sweep the flour loft above the mill stones today.', { markAgo: -60_000 })
     setAnsweredJudgeOverride(async () => 'NONE')
     expect((await checkTurn()).messages).toEqual([])
+  })
+
+  // Review 2026-12-04 round 2, R2-M1: marks made while the switch was on stay after it is turned off
+  // (nothing takes them then); with it off the check reads them never, as main.
+  it('the switch off, a mark left from when it was on: not read, no model call, nothing written', async () => {
+    const q = quotedOn(REQUEST)
+    state.quotedOn = false
+    let calls = 0
+    setAnsweredJudgeOverride(async () => { calls++; return 'ANSWERED: 1' }, async () => '"opens at ten on Sundays" => YES')
+    const before = JSON.stringify(state.file)
+    const v = await checkTurn()
+    expect(calls).toBe(0)
+    expect(v).toEqual({ marked: 0, read: [], messages: [] })
+    expect(JSON.stringify(state.file)).toBe(before)
+    expect(state.file.threads.find((t) => t.id === q.thread)!.state).toBe('working')
+  })
+
+  // Round 2, R2-S1: his question of the turn and a later quoted message on ONE thread are two
+  // candidates, each with its own verdict; before, only the question was asked about, and its
+  // verdict was credited to the quoted message too.
+  describe('his question and a later quoted request on one thread', () => {
+    const SIGN = 'Also please ask the miller to fix the broken sign at the gate.'
+    /** The thread: his question this turn, then the request he added, quoted to a helper. */
+    function both(): { thread: string; question: string; request: string } {
+      const at = (ms: number) => new Date(Date.now() - 200_000 + ms).toISOString()
+      const a = fileMessage(emptyThreads(NODE), { text: QUESTION, via: 'chat', at: at(0), sid: SID })
+      const b = fileMessage(a.file, { text: SIGN, via: 'chat', at: at(60_000), sid: SID, threadId: a.thread.id } as never)
+      const f = updateThread(b.file, a.thread.id, { state: 'working' }, `task:${NODE}`, at(70_000), undefined, { line: true }).file
+      const mark = { task: 'mill-helper', sid: SID, at: at(80_000), messages: [b.message.id] }
+      state.file = { ...f, threads: f.threads.map((t) => (t.id === a.thread.id ? { ...t, handQuoted: [mark] } : t)) }
+      state.rows = [{ role: 'user', text: QUESTION, timestamp: at(500) }, { role: 'user', text: SIGN, timestamp: at(60_500) }, state.rows.at(-1)!]
+      return { thread: a.thread.id, question: a.message.id, request: b.message.id }
+    }
+    /** The list call's stand-in: it names the entry whose "He asked" line holds `words`. */
+    const names = (words: string, inputs: string[]) => async (input: string) => {
+      inputs.push(input)
+      const n = [...input.matchAll(/^(\d+)\. Thread: [^\n]*\n {3}He asked: ([^\n]*)/gm)].find((m) => m[2]!.includes(words))?.[1]
+      return n ? `ANSWERED: ${n}` : 'NONE'
+    }
+    const answerOf = (id: string, msg: string) => state.file.threads.find((t) => t.id === id)!.messages.find((m) => m.id === msg)!.answer
+    const marks = (id: string) => state.file.threads.find((t) => t.id === id)!.handQuoted ?? []
+
+    it('the lead did the request in plain words and left the question open: the request answered, the question not; it stays', async () => {
+      const t = both()
+      const DID = 'I asked the miller myself and he fixed the broken sign at the gate this morning.'
+      state.rows[2] = { role: 'assistant', text: DID, timestamp: new Date().toISOString() }
+      const inputs: string[] = []
+      setAnsweredJudgeOverride(names('broken sign', inputs), async () => '"he fixed the broken sign at the gate" => YES')
+      const v = await checkTurn()
+      // Both read in one list, each its own entry.
+      expect(inputs).toHaveLength(1)
+      expect([...inputs[0]!.matchAll(/^\d+\. Thread: /gm)]).toHaveLength(2)
+      expect([...v.messages].sort()).toEqual([t.question, t.request].sort())
+      expect(answerOf(t.thread, t.request)).toMatchObject({ text: DID, judged: true })
+      expect(answerOf(t.thread, t.question)?.judged).toBeUndefined()
+      expect(quoteSettleDecision(state.file.threads.find((x) => x.id === t.thread), marks(t.thread))).toMatchObject({ move: false, stay: 'answered' })
+    })
+
+    it('the reverse: the question answered, the request only handed on: the question answered, the request not', async () => {
+      const t = both()
+      const inputs: string[] = []
+      setAnsweredJudgeOverride(names('old mill by the river', inputs), async () => '"opens at ten on Sundays" => YES')
+      const v = await checkTurn()
+      expect([...v.messages].sort()).toEqual([t.question, t.request].sort())
+      expect(answerOf(t.thread, t.question)).toMatchObject({ text: REPLY, judged: true })
+      expect(answerOf(t.thread, t.request)?.judged).toBeUndefined()
+    })
+
+    it('neither answered: both judged no answer, nothing written', async () => {
+      const t = both()
+      setAnsweredJudgeOverride(async () => 'NONE')
+      const v = await checkTurn()
+      expect([...v.messages].sort()).toEqual([t.question, t.request].sort())
+      expect(answerOf(t.thread, t.request)).toBeUndefined()
+      expect(answerOf(t.thread, t.question)).toBeUndefined()
+    })
   })
 
   it('no turn handed to the check (a restart): nothing judged, quoted or not', async () => {

@@ -245,9 +245,11 @@ export function quotedCandidates(file: ThreadsFile, replyAt: string, by: QuotedB
 }
 
 /**
- * Every thread one reply of the turn may answer: his questions (answerCandidates, as before) and,
- * with `by`, his quoted words on the threads no question of his already puts in the list
- * (quotedCandidates), those first. Pure.
+ * Every message of his one reply of the turn may answer: his questions (answerCandidates, as before)
+ * and, with `by`, his quoted words (quotedCandidates), those first. A thread's quoted message that is
+ * not the question already listed for it is a candidate of its own on that thread, so each gets its
+ * own verdict (review 2026-12-04 round 2: a later quoted request rode on the verdict about the
+ * question that opened its thread). Pure.
  */
 export function turnCandidates(file: ThreadsFile, replyAt: string, nowMs: number, spoken: ReadonlySet<string>, turn: ReplyTurn | undefined, by: QuotedBy | undefined): AnswerCandidate[] {
   const asked = answerCandidates(file, replyAt, nowMs, spoken, turn);
@@ -256,13 +258,15 @@ export function turnCandidates(file: ThreadsFile, replyAt: string, nowMs: number
   // A question of his the turn quoted is read as before, and known read by the node (it quoted it): the
   // chat row's match is not needed (a Walnut notice batched after his words there breaks it).
   const both = asked.map((a) => (quoted.some((c) => c.thread.id === a.thread.id) && quotedIds(a.thread, by).has(a.question.id) ? { ...a, quoted: true as const } : a));
-  return [...quoted.filter((c) => !asked.some((a) => a.thread.id === c.thread.id)), ...both];
+  return [...quoted.filter((c) => !asked.some((a) => a.thread.id === c.thread.id && a.question.id === c.question.id)), ...both];
 }
 
-/** His messages one candidate's read covers: its question, and the last later word of his the model read beside it. Pure. */
+/**
+ * His message one candidate's read is a verdict on: its question. His last later word there is shown
+ * beside it as context only, never credited (a quoted one is a candidate of its own). Pure.
+ */
 function shownIds(c: AnswerCandidate): string[] {
-  const later = [...c.thread.messages].reverse().find((m) => m.at > c.question.at && m.text.trim());
-  return later ? [c.question.id, later.id] : [c.question.id];
+  return [c.question.id];
 }
 
 /**
@@ -379,10 +383,10 @@ export interface AnsweredWrite { marked: string | null; merged: string[]; left: 
  * two threads. The kept thread is then titled by every question it holds (titledForAll). Nothing
  * changes when no thread is left to write. Pure.
  */
-export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[], answer: ThreadAnswer, at: string, since: string, spoken: ReadonlySet<string> = new Set(), turn?: ReplyTurn, by?: QuotedBy): { file: ThreadsFile; out: AnsweredWrite } {
+export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[], answer: ThreadAnswer, at: string, since: string, spoken: ReadonlySet<string> = new Set(), turn?: ReplyTurn, by?: QuotedBy, pick?: AnsweredPick): { file: ThreadsFile; out: AnsweredWrite } {
   const none: AnsweredWrite = { marked: null, merged: [], left: [] };
   const named = turnCandidates(file, answer.at, Date.parse(at), spoken, turn, by)
-    .filter((c) => threadIds.includes(c.thread.id) && !(c.thread.replyAt && c.thread.replyAt > since))
+    .filter((c) => threadIds.includes(c.thread.id) && (!pick || pick.questions.has(c.question.id)) && !(c.thread.replyAt && c.thread.replyAt > since))
     .sort((a, b) => a.question.at.localeCompare(b.question.at));
   if (!named.length) return { file, out: none };
   const waiting = named.filter((c) => !c.rejudge);
@@ -391,7 +395,11 @@ export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[
   let next = file;
   const merged: AnswerCandidate[] = [];
   const left: string[] = [];
+  // Two messages of one thread answered (his question, his quoted request): one thread, both under the answer.
+  const same = group.slice(1).filter((c) => c.thread.id === into.thread.id);
   for (const c of group.slice(1)) {
+    if (c.thread.id === into.thread.id) continue;
+    if (merged.some((x) => x.thread.id === c.thread.id)) { merged.push(c); continue; }
     try {
       next = mergeThreads(next, c.thread.id, into.thread.id, 'agent', at, { questionMoves: false }).file;
       merged.push(c);
@@ -404,9 +412,17 @@ export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[
   // Never one reply under two threads (thread-view.ts sharedAnswers reads that as misfiled and hides both).
   const carried = next.threads.some((t) => t.id !== into.thread.id && t.messages.some((m) => answerShareable(m.answer) && m.answer!.at === answer.at && m.answer!.text === answer.text));
   if (carried) return { file, out: { ...none, left: named.map((c) => c.thread.id) } };
-  const done = answerOne(next, into.thread.id, new Set([into, ...merged].map((c) => c.question.id)), answer, at, turn?.upTo);
-  return done ? { file: titledForAll(done, [into.thread, ...merged.map((c) => c.thread)]), out: { marked: into.thread.id, merged: merged.map((c) => c.thread.id), left } } : { file, out: none };
+  const done = answerOne(next, into.thread.id, new Set([into, ...same, ...merged].map((c) => c.question.id)), answer, at, turn?.upTo, pick?.notAnswered);
+  const mergedIds = [...new Set(merged.map((c) => c.thread.id))];
+  return done ? { file: titledForAll(done, [into.thread, ...merged.filter((c, i) => merged.findIndex((x) => x.thread.id === c.thread.id) === i).map((c) => c.thread)]), out: { marked: into.thread.id, merged: mergedIds, left } } : { file, out: none };
 }
+
+/**
+ * Which messages of his the check answers with the reply (`questions`: the confirmed ones), and which
+ * it judged NOT answered (`notAnswered`): the reply never goes under those, also when they sit on the
+ * thread after an answered one.
+ */
+export interface AnsweredPick { questions: ReadonlySet<string>; notAnswered: ReadonlySet<string> }
 
 /** One question's thread: markAnsweredGroup with it alone; `out` is whether it wrote. Pure. */
 export function markAnswered(file: ThreadsFile, threadId: string, answer: ThreadAnswer, at: string, since: string): { file: ThreadsFile; out: boolean } {
@@ -421,7 +437,7 @@ export function markAnswered(file: ThreadsFile, threadId: string, answer: Thread
  * The thread reads answered, its summary cleared, so the card's line is the answer's own. Null when
  * nothing would be written or the thread refuses. Pure.
  */
-function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<string>, answer: ThreadAnswer, at: string, upTo?: string): ThreadsFile | null {
+function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<string>, answer: ThreadAnswer, at: string, upTo?: string, notAnswered: ReadonlySet<string> = new Set()): ThreadsFile | null {
   const t = file.threads.find((x) => x.id === threadId);
   const first = t?.messages.find((m) => questions.has(m.id));
   if (!t || !first) return null;
@@ -429,7 +445,7 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   // Never under a message the node took this reply off (thread-answer-off.ts), nor over a reply's real
   // part; one whose holding words this reply may fill still waits for its answer (heldOpen, mayFillHeld:
   // never while a newer question of his there still waits, which takes the reply instead).
-  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || (heldOpen(t, m) && mayFillHeld(t, m)) || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
+  const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && !notAnswered.has(m.id) && (!m.answer || (heldOpen(t, m) && mayFillHeld(t, m)) || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
   if (!ids.length) return null;
   const judged: ThreadAnswer = { ...answer, judged: true };
   // Stamped with this write's time (ThreadAnswer.filedAt): the reply is on his card from now.
@@ -567,8 +583,11 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   if (tagged && !turn) return 0;
   // No question of his of that turn out of his sight: no transcript read, no call (most turns end here).
   const endedAt = new Date(turnEndedMs + END_SLACK_MS).toISOString();
-  // And his words a quoted hand-off of this turn named (threads_hand_quoted: none is marked with it off).
-  const by: QuotedBy = { sid: sessionId, upTo: new Date(turnEndedMs).toISOString() };
+  // And his words a quoted hand-off of this turn named, only with threads_hand_quoted on: marks made
+  // while it was on stay after it is turned off (nothing takes them then), and main never reads them
+  // (review 2026-12-04 round 2, R2-M1).
+  const { handQuotedOn } = await import('./thread-hand-quote.js');
+  const by: QuotedBy | undefined = (await handQuotedOn()) ? { sid: sessionId, upTo: new Date(turnEndedMs).toISOString() } : undefined;
   const open = turnCandidates(await store.readThreads(taskId), endedAt, Date.now(), new Set(), turn, by);
   if (!open.length) return 0;
   const earliest = open.reduce((a, c) => (c.question.at < a ? c.question.at : a), open[0].question.at);
@@ -600,10 +619,15 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const answer: ThreadAnswer = { ...answerOfRow(row), ...(await transcriptSource(sessionId)) };
   // One locked write for the reply: the questions it answers become one thread, marked answered.
   const ids = (sure?.yes ?? []).map((c) => c.thread.id);
+  // By message: the confirmed ones, and the ones judged not answered (the list call left them out, or the second read said NO).
+  const pick: AnsweredPick = {
+    questions: new Set((sure?.yes ?? []).map((c) => c.question.id)),
+    notAnswered: new Set([...(listRead ? listed.filter((_, i) => !named.includes(i + 1)) : []), ...(sure?.no ?? [])].map((c) => c.question.id)),
+  };
   const now = new Date().toISOString();
   // A summary the node wrote after its status answer was stored (its next turn's thread_update) stays.
   const done = ids.length && Date.now() <= deadline ? await store.writeThreadsFor(taskId, (cur) => {
-    const r = markAnsweredGroup(cur, ids, answer, now, new Date(storedAtMs).toISOString(), linesSpokenSince(taskId, replyMs), turn, by);
+    const r = markAnsweredGroup(cur, ids, answer, now, new Date(storedAtMs).toISOString(), linesSpokenSince(taskId, replyMs), turn, by, pick);
     const kind = r.out.merged.length ? 'merged' as const : 'updated' as const;
     return { file: r.file, out: r.out, ...(r.out.marked ? { changed: { kind, threadId: r.out.marked } } : {}) };
   }) : null;
