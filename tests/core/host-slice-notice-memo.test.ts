@@ -89,7 +89,8 @@ describe('the clock is still asked at every build', () => {
     // The user's profile gains a rule: due, but inside the gap after the notice just told.
     await fs.mkdir(path.dirname(USER_FILE), { recursive: true });
     await fs.writeFile(USER_FILE, '---\nname: User Profile\n---\n\n## Standing rules\n- A rule the user gave a minute ago, worded like a real one.\n');
-    await new Promise((r) => setTimeout(r, 15));
+    // A later mtime, set rather than waited for: the profile's cache keys on the file's stat.
+    { const edited = new Date(Date.now() + 5_000); await fs.utimes(USER_FILE, edited, edited); }
     await refreshUserProfile();
     expect(await row()).not.toHaveProperty('taskRoutingPolicy');
     const plans = _hostPlansComputedForTesting();
@@ -107,7 +108,8 @@ describe('a changed input gives the new notice at the next build', () => {
   const user = async (rules: string[]) => {
     await fs.mkdir(path.dirname(USER_FILE), { recursive: true });
     await fs.writeFile(USER_FILE, `---\nname: User Profile\n---\n\n## Standing rules\n${rules.map((r) => `- ${r}`).join('\n')}\n`);
-    await new Promise((r) => setTimeout(r, 15));
+    // A later mtime, set rather than waited for: the profile's cache keys on the file's stat.
+    { const edited = new Date(Date.now() + 5_000); await fs.utimes(USER_FILE, edited, edited); }
     await refreshUserProfile();
   };
 

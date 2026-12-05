@@ -244,6 +244,7 @@ const AUDITED_READERS: Readonly<Record<string, string>> = {
   'src/core/sessions/ask-profile-prefix.ts': 'built: the profile buildLaneProfile made',
   'src/core/sessions/cloud-chat-lane.ts': 'built: the profile it builds; single-row: getSessionByClaudeId for the seed check',
   'src/core/sessions/instruction-notice.ts': 'single-row (open-items, the writer transaction); withPromptFields (host-slice)',
+  'src/core/sessions/instruction-held.ts': 'the record dueFor hands it (instruction-notice.ts: single-row reads; withPromptFields in host-slice)',
   'src/core/sessions/lane-turn-catch-up.ts': 'single-row: lane-turn reads getSessionByClaudeId',
   'src/core/sessions/own-readback.ts': 'single-row: open-items reads getSessionByClaudeId',
   'src/core/sessions/personal-ai-lane.ts': 'built: the lane profile; single-row: the context checks read getSessionByClaudeId',
