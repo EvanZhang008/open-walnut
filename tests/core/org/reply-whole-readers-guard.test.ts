@@ -30,6 +30,7 @@ const NAMED: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, and the drop of one written beside another reply',
+  'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored whole on read, its words otherwise as written (read through descriptionOf as before)',
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
   'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, descriptionOf)',
   'web/src/components/org/thread-row-merge.ts': 'a field the server\'s record owns when it is laid over a listed row (withRecord): one it deleted goes with it',
@@ -133,6 +134,7 @@ describe('the readers of the description are listed, and no answer carries the w
 const EARLIER: Record<string, string> = {
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/threads-model.ts': 'its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, and the drop of one written beside another reply',
+  'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored note on read, its words otherwise as written',
   'src/core/org/thread-view.ts': 'the view thread type (cardView reads it through earlierNoteOf)',
   'src/core/org/thread-reply-view.ts': 'earlierNoteOf, the one reader, only beside its reply (replyKey); asideStale',
   'web/src/api/org-threads.ts': 'the web\'s copy of the thread type, read only through the shared view (cardView, earlierNoteOf)',

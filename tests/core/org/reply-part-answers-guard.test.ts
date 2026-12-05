@@ -71,6 +71,7 @@ const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answer-off.ts carryAnswer': 'one message from two copies of a thread: the answer either copy holds, never a new one',
   'src/core/org/thread-handed-on.ts heldAfterHandOff': 'a reply filed under his quoted message before a quoted hand-off settled, held as its words: handOffHold\'s rule and fields, never a judged answer',
   'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back with its source checked',
+  'src/core/org/thread-open-tags.ts cleanMessage': 'a read of a stored thread takes a raw opening tag off its words (before the readers took inline openings); nothing is written back',
   'src/core/org/reflection/candidates.ts languageStep': 'a reflection signal quotes the answer; it is never stored on a message',
   'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored; it keeps the part mark',
 }

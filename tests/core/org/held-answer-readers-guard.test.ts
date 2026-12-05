@@ -94,6 +94,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/threads-model.ts > markSeen': 'a read mark on what the node said',
   'src/core/org/threads-model.ts > nodeWordOf': 'the node\'s newest word before a message, for his reaction to it',
   'src/core/org/threads-model.ts > normalizeMessage': 'the stored shape of an answer',
+  'src/core/org/thread-open-tags.ts > cleanMessage': 'the stored words of an answer, a raw opening tag taken off on read',
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
   'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
