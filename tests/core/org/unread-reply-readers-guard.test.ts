@@ -97,6 +97,8 @@ const NOT_SIGHT: Record<string, string> = {
   'src/ops/org-answer-shapes.ts > messageView': 'the op\'s shape marks holding words as such',
   'web/src/components/org/OrgThreads.tsx > Exchange': 'the conversation draws holding words as holding words',
   'web/src/components/org/OrgThreads.tsx > ThreadCard': 'hands the held rows to the entries, whose key asks unreadReplyOf',
+  'web/src/components/org/card-stream-model.ts > answerSig': 'a signature of what the stored card answers with, read to tell when the turn\'s write replaced the live words: never what he sees or counts',
+  'web/src/components/org/card-stream-model.ts > answeredByLive': 'which of his messages a reply still being written is drawn under; once written, the stored card decides his sight',
 }
 
 /** The readers that decide his sight, the count, the group and the keys: each asks the predicate. */
