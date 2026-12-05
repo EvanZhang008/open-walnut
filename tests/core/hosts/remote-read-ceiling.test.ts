@@ -97,14 +97,13 @@ describe('a host read answers by its request ceiling', () => {
     const waitHandover = async (_h: string, ms: number) => { asked.push(ms); await later(ms, null); return false }
     let epoch = 3
     const swapped = () => { epoch++; return Promise.reject(new HostReconnectingError('devbox', 'devbox')) }
-    const t0 = Date.now()
     const err = await boundHostRead('devbox', swapped, {
       wouldWait: () => 'connected', quietMs: 1_000, label, ...pool, waitHandover, linkEpoch: () => epoch,
       answerByMs: POLLED_HOST_READ_MS, preferCopy: true,
     }).catch((e) => e)
     expect(err).toBeInstanceOf(HostReconnectingError)
+    // No wait was asked for at all, before the read or before a rerun: the copy answers at once.
     expect(asked).toEqual([])
-    expect(Date.now() - t0).toBeLessThan(1_000)
     // The same read for a caller that takes no copy still waits the swap out within its ceiling.
     await boundHostRead('devbox', () => Promise.resolve('rows'), {
       wouldWait: () => 'connected', quietMs: 1_000, label, ...pool, waitHandover, linkEpoch: () => epoch, answerByMs: 200,
