@@ -7,6 +7,7 @@ import { cardStreamParts } from '../../../../src/lib/card-stream';
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
+import { isInterim } from '@open-walnut/thread-view';
 
 /** One thread's words of the session's reply: `writing` while its end line has not come. */
 export interface LiveCard { thread: string; words: string; writing: boolean }
@@ -96,7 +97,7 @@ export function liveCardsOf(texts: readonly string[], ended: boolean): LiveCards
  */
 export function answerSig(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'replyKey' | 'latest_at'>): string {
   const desc = [t.replyAt ?? '', t.replyKey ?? '', t.latest_at ?? '', t.reply?.length ?? -1].join(',');
-  return [desc, ...t.messages.flatMap((m) => (m.answer ? [`${m.id}@${m.answer.at}${m.answer.interim ? '~' : ''}`] : []))].join('|');
+  return [desc, ...t.messages.flatMap((m) => (m.answer ? [`${m.id}@${m.answer.at}${isInterim(m) ? '~' : ''}`] : []))].join('|');
 }
 
 /**
@@ -160,7 +161,7 @@ export function answeredByLive(t: Pick<OrgThread, 'messages'>): { m: OrgThread['
   for (let i = t.messages.length - 1; i >= 0; i--) {
     const m = t.messages[i];
     if (m.via === 'letter') continue;
-    if (!m.answer || m.answer.interim) return { m, n: i + 1 };
+    if (!m.answer || isInterim(m)) return { m, n: i + 1 };
     return null;
   }
   return null;
