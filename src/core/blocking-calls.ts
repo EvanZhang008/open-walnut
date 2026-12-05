@@ -263,9 +263,40 @@ const startsByCommand = new Map<string, { n: number; ms: number; maxMs: number }
 export const CHILD_STARTS_REPORT_MS = 10 * 60_000;
 let startsTimer: ReturnType<typeof setInterval> | null = null;
 
+/** Wrappers whose own name says nothing: the command they run names the start. */
+const WRAPPERS = new Set(['taskpolicy', 'nice', 'sh', 'bash', 'zsh', 'env', 'caffeinate']);
+const WORD = /^[a-z][a-z0-9_-]{0,23}$/;
+
+/**
+ * A start's name for the tally: the program and its first word ("git status", "gh api"), through a
+ * wrapper to the program it runs ("taskpolicy -c utility git status" is "git status", "sh -c 'git log
+ * ...'" is "sh git"). Only plain words: a path or a value never makes a name of its own.
+ */
+export function startName(options: unknown): string {
+  const o = options as { file?: unknown; args?: unknown } | undefined;
+  const base = (p: string) => p.split('/').pop() || p;
+  const file = typeof o?.file === 'string' ? base(o.file) : '?';
+  const args = Array.isArray(o?.args) ? (o.args as unknown[]).slice(1).map(String) : [];
+  let i = 0;
+  let prog = file;
+  if (WRAPPERS.has(file)) {
+    if (file === 'sh' || file === 'bash' || file === 'zsh') {
+      const script = args[args.indexOf('-c') + 1] ?? '';
+      const first = base(script.trim().split(/\s+/)[0] ?? '');
+      return WORD.test(first) ? `${file} ${first}` : file;
+    }
+    // taskpolicy -c utility CMD, nice -n 10 CMD, env A=B CMD: the first word that is no flag, flag value or assignment.
+    while (i < args.length && (args[i]!.startsWith('-') || args[i]!.includes('=') || (i > 0 && args[i - 1]!.startsWith('-') && args[i - 1]!.length === 2))) i++;
+    if (i >= args.length) return file;
+    prog = base(args[i]!);
+    i++;
+  }
+  const sub = args[i];
+  return (sub && WORD.test(sub) ? `${prog} ${sub}` : prog).slice(0, 48);
+}
+
 function tallyStart(options: unknown, ms: number): void {
-  const file = (options as { file?: unknown } | undefined)?.file;
-  const name = typeof file === 'string' ? (file.split('/').pop() || file).slice(0, 40) : '?';
+  const name = startName(options);
   let row = startsByCommand.get(name);
   if (!row) {
     // Bounded: a command per name, never per argument.

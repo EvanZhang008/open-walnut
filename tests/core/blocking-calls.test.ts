@@ -13,6 +13,7 @@ import { performance } from 'node:perf_hooks'
 import Database from '../../src/lib/sqlite.js'
 import {
   takeChildStarts,
+  startName,
   BLOCKING_MIN_MS,
   blockingCallsWithin,
   callerSite,
@@ -110,7 +111,7 @@ describe('blocking-call ledger', () => {
     expect(spawn?.site).toMatch(/pollsGitStatus/)
   })
 
-  it('counts every child start by command, fast ones too, for the hourly child starts line', async () => {
+  it('counts every child start by command, fast ones too, for the child starts line', async () => {
     installBlockingCallTiming()
     takeChildStarts()
     const run = (args: string[]) => new Promise<void>((resolve) => { execFile('git', args, () => resolve()) })
@@ -118,9 +119,20 @@ describe('blocking-call ledger', () => {
     await run(['--version'])
     await run(['--help'])
     const starts = takeChildStarts()
+    // A flag is no name of its own: both are `git`.
     expect(starts.find((r) => r.command === 'git')?.n).toBe(3)
     // Taken once: the next report starts from zero.
     expect(takeChildStarts()).toEqual([])
+  })
+
+  it('names a start by its program and first word, through a wrapper, never by a path or value', () => {
+    const name = (file: string, ...args: string[]) => startName({ file, args: [file, ...args] })
+    expect(name('/usr/bin/taskpolicy', '-c', 'utility', 'git', 'status', '--porcelain')).toBe('git status')
+    expect(name('/bin/sh', '-c', 'git log -1 --format=%H')).toBe('sh git')
+    expect(name('gh', 'api', 'repos/x/y/pulls')).toBe('gh api')
+    expect(name('git', '-C', '/Users/me/repo', 'status')).toBe('git')
+    expect(name('/usr/sbin/sysctl', 'kern.memorystatus_vm_pressure_level')).toBe('sysctl')
+    expect(name('/bin/sh', '-c', '/Users/me/bin/thing --x')).toBe('sh thing')
   })
 
   it('leaves calls outside the span out and keeps nothing under the threshold', () => {
