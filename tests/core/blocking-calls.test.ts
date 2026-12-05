@@ -12,6 +12,7 @@ import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import Database from '../../src/lib/sqlite.js'
 import {
+  takeChildStarts,
   BLOCKING_MIN_MS,
   blockingCallsWithin,
   callerSite,
@@ -107,6 +108,19 @@ describe('blocking-call ledger', () => {
     const spawn = got?.calls.find((c) => c.kind === 'spawn')
     expect(spawn?.what).toBe('git --version')
     expect(spawn?.site).toMatch(/pollsGitStatus/)
+  })
+
+  it('counts every child start by command, fast ones too, for the hourly child starts line', async () => {
+    installBlockingCallTiming()
+    takeChildStarts()
+    const run = (args: string[]) => new Promise<void>((resolve) => { execFile('git', args, () => resolve()) })
+    await run(['--version'])
+    await run(['--version'])
+    await run(['--help'])
+    const starts = takeChildStarts()
+    expect(starts.find((r) => r.command === 'git')?.n).toBe(3)
+    // Taken once: the next report starts from zero.
+    expect(takeChildStarts()).toEqual([])
   })
 
   it('leaves calls outside the span out and keeps nothing under the threshold', () => {

@@ -252,6 +252,40 @@ let installed = false;
 let originalSpawn: ((...args: unknown[]) => unknown) | null = null;
 
 /**
+ * Every child start on this thread, by command (its file's name), for the hourly "child starts"
+ * line: how many, their summed and longest start. The ring keeps only the slow ones, which said
+ * where a stall came from (2026-12-05: git, sysctl, ssh-add and vm_stat starts of 200 to 390 ms in
+ * a day's stall windows) but not how often each command starts, the count that decides which
+ * poll to slow or drop.
+ */
+const startsByCommand = new Map<string, { n: number; ms: number; maxMs: number }>();
+export const CHILD_STARTS_REPORT_MS = 60 * 60_000;
+let startsTimer: ReturnType<typeof setInterval> | null = null;
+
+function tallyStart(options: unknown, ms: number): void {
+  const file = (options as { file?: unknown } | undefined)?.file;
+  const name = typeof file === 'string' ? (file.split('/').pop() || file).slice(0, 40) : '?';
+  let row = startsByCommand.get(name);
+  if (!row) {
+    // Bounded: a command per name, never per argument.
+    if (startsByCommand.size >= 100) return;
+    row = { n: 0, ms: 0, maxMs: 0 };
+    startsByCommand.set(name, row);
+  }
+  row.n++;
+  row.ms += ms;
+  if (ms > row.maxMs) row.maxMs = ms;
+}
+
+/** The starts since the last report, most frequent first, and the tally emptied. */
+export function takeChildStarts(): Array<{ command: string; n: number; ms: number; maxMs: number }> {
+  const out = [...startsByCommand].map(([command, r]) => ({ command, n: r.n, ms: Math.round(r.ms), maxMs: Math.round(r.maxMs) }))
+    .sort((a, b) => b.n - a.n);
+  startsByCommand.clear();
+  return out;
+}
+
+/**
  * Time SQLite calls and child process starts on this thread (idempotent). The
  * server calls this at boot next to the event-loop monitor.
  */
@@ -282,10 +316,20 @@ export function installBlockingCallTiming(): void {
         return orig.apply(this, args);
       } finally {
         callEnds();
-        try { noteTimed('spawn', () => spawnLabel(args[0]), start, before); } catch { /* timing never changes the start */ }
+        try {
+          tallyStart(args[0], performance.now() - start);
+          noteTimed('spawn', () => spawnLabel(args[0]), start, before);
+        } catch { /* timing never changes the start */ }
       }
     };
   }
+  startsTimer = setInterval(() => {
+    const starts = takeChildStarts();
+    if (starts.length === 0) return;
+    const total = starts.reduce((a, r) => a + r.n, 0);
+    log.web.info('child starts', { perMs: CHILD_STARTS_REPORT_MS, total, ms: starts.reduce((a, r) => a + r.ms, 0), commands: starts.slice(0, 12) });
+  }, CHILD_STARTS_REPORT_MS);
+  startsTimer.unref?.();
 }
 
 function spawnLabel(options: unknown): string {
@@ -316,5 +360,8 @@ export function _resetBlockingCallsForTesting(): void {
   }
   originalSpawn = null;
   installed = false;
+  if (startsTimer) clearInterval(startsTimer);
+  startsTimer = null;
+  startsByCommand.clear();
   _setBlockingThresholdsForTesting(null);
 }
