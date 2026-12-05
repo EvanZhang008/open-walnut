@@ -67,12 +67,17 @@ enum UITestLaunch {
     /// its copies (the cold offline tests read them there).
     static let cacheGenerationArgument = "-walnut.uiTestCacheGeneration"
 
+    /// A paired launch sends its log lines every 2 s, uncompressed (`AppLog`), to the server the
+    /// test pairs it to; `ChatPlaceFixtureServer` keeps them for the failure evidence.
+    static let appLogArguments = ["-walnut.logUploadInterval", "2", "-walnut.logCompressionDisabled", "YES"]
+
     /// An app configured to reach nothing, plus whatever this test asked for.
     ///
     /// Not launched yet: a caller may still want to set `launchEnvironment` or take a
     /// reference before the app comes up.
     static func app(_ arguments: [String] = []) -> XCUIApplication {
         FailureEvidence.install()
+        _ = UITestAppLog.shared
         let app = XCUIApplication()
         // An explicit pairing wins. Prepending unconditionally would leave two values
         // for one key in the argument domain and make the winner an ordering detail.
@@ -80,9 +85,14 @@ enum UITestLaunch {
         let keepsViews = arguments.contains(keepViewsArgument)
         let keepsLogins = arguments.contains(keepSavedLoginsArgument)
         let generation: [String] = [cacheGenerationArgument, TestCacheGeneration.current]
+        // A paired app sends its log lines to the test's server often and plain, so a failure's
+        // evidence holds them (`UITestAppLog`); a key the test set itself stays its own.
+        let appLog = stride(from: 0, to: appLogArguments.count, by: 2)
+            .filter { !arguments.contains(appLogArguments[$0]) }
+            .flatMap { [appLogArguments[$0], appLogArguments[$0 + 1]] }
         app.launchArguments =
             (pinsItsOwnServer ? [] : [serverURLArgument, blackholeURL]) + (keepsViews ? [] : freshViewsArguments)
-            + (keepsLogins ? [] : freshSavedLoginsArguments) + generation
+            + (keepsLogins ? [] : freshSavedLoginsArguments) + generation + (pinsItsOwnServer ? appLog : [])
             + freshDraftArguments + keychainArguments + silentAudioArguments + arguments
         return app
     }
@@ -165,10 +175,86 @@ final class FailureEvidence: NSObject, XCTestObservation {
         screen.lifetime = .keepAlways
         testCase.add(screen)
         let app = XCUIApplication()
+        attachAppLog(testCase)
         guard app.state == .runningForeground else { return }
         let tree = XCTAttachment(string: app.debugDescription)
         tree.name = "failure-hierarchy"
         tree.lifetime = .keepAlways
         testCase.add(tree)
+    }
+
+    /// The app's own lines up to the failure, when it sent them to a fixture server here: they
+    /// tell a tap the app never got from one it acted on and then undid (CI 2026-12-05: a Back
+    /// tap that left the page up, a push that never came).
+    private func attachAppLog(_ testCase: XCTestCase) {
+        guard UITestAppLog.shared.heard else { return }
+        // The app moves lines to disk every 5 s and sends them every `appLogArguments` interval.
+        _ = UITestAppLog.shared.waitForBatch(after: Date(), timeout: 9)
+        let log = XCTAttachment(string: UITestAppLog.shared.text())
+        log.name = "failure-app-log"
+        log.lifetime = .keepAlways
+        testCase.add(log)
+    }
+}
+
+/// The app's own log lines as it sent them (`POST /api/v1/client-logs`) to a fixture server this
+/// runner hosts (`ChatPlaceFixtureServer`), for `FailureEvidence`. Emptied as each test starts.
+final class UITestAppLog: NSObject, XCTestObservation, @unchecked Sendable {
+    static let shared: UITestAppLog = {
+        let log = UITestAppLog()
+        XCTestObservationCenter.shared.addTestObserver(log)
+        return log
+    }()
+    private let lock = NSLock()
+    private var started = Date()
+    private var lines: [(at: Date, text: String)] = []
+    private var lastBatchAt: Date?
+
+    func testCaseWillStart(_ testCase: XCTestCase) {
+        lock.lock(); defer { lock.unlock() }
+        started = Date()
+        lines.removeAll()
+        lastBatchAt = nil
+    }
+
+    /// Whether this test's app sent any lines here.
+    var heard: Bool { lock.lock(); defer { lock.unlock() }; return lastBatchAt != nil }
+
+    /// One uploaded batch (ClientLogWire's JSON: `lines` of ts, subsystem, message, m_ fields).
+    func note(_ body: Data) {
+        let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let parse = ISO8601DateFormatter()
+        parse.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var batch: [(at: Date, text: String)] = []
+        for line in (object?["lines"] as? [[String: Any]]) ?? [] {
+            guard let ts = line["ts"] as? String, let at = parse.date(from: ts) else { continue }
+            let meta = line.filter { $0.key.hasPrefix("m_") }
+                .sorted { $0.key < $1.key }
+                .map { "\($0.key.dropFirst(2))=\(String(describing: $0.value).prefix(300))" }
+                .joined(separator: " ")
+            batch.append((at, "\(line["level"] as? String ?? "") \(line["subsystem"] as? String ?? "?"): \(line["message"] as? String ?? "") \(meta)"))
+        }
+        lock.lock(); defer { lock.unlock() }
+        lines.append(contentsOf: batch)
+        lastBatchAt = Date()
+    }
+
+    /// Waits until a batch arrives after `after`, or `timeout` passes; whether one did.
+    func waitForBatch(after: Date, timeout: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            lock.lock(); let last = lastBatchAt; lock.unlock()
+            if let last, last > after { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        return false
+    }
+
+    /// The last 400 lines, oldest first, each at its seconds since the test began.
+    func text() -> String {
+        lock.lock(); defer { lock.unlock() }
+        let shown = lines.sorted { $0.at < $1.at }.suffix(400)
+        let rows = shown.map { String(format: "%+8.2fs ", $0.at.timeIntervalSince(started)) + $0.text }
+        return rows.isEmpty ? "(no lines)" : rows.joined(separator: "\n")
     }
 }

@@ -276,7 +276,12 @@ final class ChatPlaceFixtureServer {
             connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
             return
         }
-        let (status, body) = extraRoutes?(method, target, requestBody) ?? route(method: method, path: path, query: query)
+        // The app's own log lines, kept for a failure's evidence and taken (a 2xx drops them from
+        // the app's queue, so each line comes once).
+        let appLog = method == "POST" && path == "/api/v1/client-logs"
+        if appLog { UITestAppLog.shared.note(requestBody) }
+        let (status, body) = extraRoutes?(method, target, requestBody)
+            ?? (appLog ? (200, ["ok": true] as Any) : route(method: method, path: path, query: query))
         let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data("{}".utf8)
         let reason = [200: "OK", 201: "Created", 400: "Bad Request", 409: "Conflict", 500: "Internal Server Error"][status] ?? "Not Found"
         let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\n"

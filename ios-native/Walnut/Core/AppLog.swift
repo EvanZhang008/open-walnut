@@ -111,8 +111,13 @@ final class AppLog: @unchecked Sendable {
     /// Staging → disk cadence (also: every `stagedFlushLines` lines).
     private static let flushInterval: TimeInterval = 5
     private static let stagedFlushLines = 64
-    /// Disk → server cadence, and the line count that beats the timer to it.
-    private static let uploadInterval: TimeInterval = 45
+    /// Disk → server cadence, and the line count that beats the timer to it. A UI test paired to
+    /// a fixture server sets `walnut.logUploadInterval` (UITestLaunch) so the lines written just
+    /// before a failure reach its evidence; no install sets it.
+    private static let uploadInterval: TimeInterval = {
+        let seconds = UserDefaults.standard.double(forKey: "walnut.logUploadInterval")
+        return seconds > 0 ? max(1, seconds) : 45
+    }()
     private static let uploadThresholdLines = 200
     /// Per-request bounds. The server accepts 5000 lines / 20 MB per device-day
     /// file, so keep a batch well inside one request while still draining a
