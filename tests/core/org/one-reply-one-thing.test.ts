@@ -111,6 +111,33 @@ describe('the reported card: acknowledged everything, and it stayed in To review
   })
 })
 
+describe('a summary that is an answer plus the earlier note a write carried into it is that answer', () => {
+  const NOTE = 'The old plan had the beds in two rows along the fence.'
+  const carried = (read?: string): T => ({
+    id: 'th-cccccccccccc', state: 'answered', updatedAt: '2026-12-05T10:05:00.000Z', replyIs: 'reply',
+    reply: `${PAGE}\n\n**Earlier on this card:** ${NOTE}`, replyAt: '2026-12-05T10:05:00.000Z', lineReplyAt: '2026-12-05T10:05:00.000Z',
+    messages: [{ id: 'tm-c1', at: '2026-12-05T10:00:00.000Z', text: 'where is the planting page?', via: 'chat', ...(read ? { readAt: read } : {}), answer: { text: PAGE, at: '2026-12-05T10:06:00.000Z', part: true } }],
+  } as T)
+  it('every compare reads the summary without the note: drawn once, the note riding on that answer\'s entry', () => {
+    const t = carried()
+    expect(summaryHost(t, exchangesOf(t))?.messages[0]?.id).toBe('tm-c1')
+    const entries = cardView(t, new Set(), { reply: true }).entries ?? []
+    expect(entries.map((e) => e.kind)).toEqual(['exchange'])
+    // The note is the only copy of the earlier result: it is not lost, it goes with the entry he acknowledges.
+    expect(entries[0]!.earlier).toBe(NOTE)
+    // The answer written a moment after the summary is still that summary: the card's summary keeps its note (it read as the bare answer and dropped it).
+    const card = cardView(t, new Set(), { reply: true })
+    expect(card.summary.exchange?.messages[0]?.id).toBe('tm-c1')
+    expect(card.summary.text).toContain(NOTE)
+  })
+  it('read once: when he read that answer, the summary with its note is read and the card leaves', () => {
+    const t = carried('2026-12-05T10:07:00.000Z')
+    expect(summaryUnread(t)).toBe(false)
+    expect(cardView(t, new Set(), { reply: true }).entries).toEqual([])
+    expect(listed(t)).toBe(false)
+  })
+})
+
 describe('holding words stay owed until the node, after he read its result, says it is answered (M3 kept)', () => {
   const held = (over: Partial<T> = {}): T => ({
     id: 'th-bbbbbbbbbbbb', state: 'answered', updatedAt: '2026-12-03T09:10:00.000Z',
