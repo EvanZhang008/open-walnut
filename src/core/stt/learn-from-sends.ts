@@ -20,7 +20,7 @@
 import { join } from 'node:path'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { log } from '../../logging/index.js'
-import { STOP } from './user-terms.js'
+import { STOP } from './stop-words.js'
 import { dictationOf, type SentDictation } from './dictation-ids.js'
 
 const WINDOW_MS = 15 * 60_000

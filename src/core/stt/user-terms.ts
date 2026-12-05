@@ -20,6 +20,7 @@
 import { log } from '../../logging/index.js'
 import type { Config } from '../types.js'
 import { learnedTerms } from './learn-from-sends.js'
+import { STOP } from './stop-words.js'
 
 export const MAX_TERMS = 40
 export const TITLE_TERMS = 30
@@ -32,12 +33,6 @@ const CJK_TITLE_SHARE = 0.1
 
 const CJK = /[一-鿿]/
 const WORD = /[A-Za-z][A-Za-z0-9.+-]*[A-Za-z0-9]/g
-// Words that carry no term of their own; a technical word is kept even when it is common.
-export const STOP: ReadonlySet<string> = new Set(('the a an and or of to in on for with is are was were be been by at as it its this that these those ' +
-  'from not no via vs into out up all one two can how why what when which who will would should could may might must do does ' +
-  'did done have has had i you he she we they me my your our their them us if then than so but also only just more most less ' +
-  'very any some each every other such same new old here there now get got make made use used using see let like need want ' +
-  'know think go going come back over under about after before again still even yes ok okay please thanks http https www com').split(' '))
 
 /** English words of the mixed zh/en titles, most used first (each title counts a word once). */
 export function termsFromTitles(titles: Iterable<string>, max = TITLE_TERMS): string[] {
