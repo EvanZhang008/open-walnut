@@ -351,8 +351,12 @@ async function acrossHandover<T>(host: string | null | undefined, deps: Partial<
   if (!isRemoteHost(host) || isSelfHost(host)) return run(Infinity)
   const wait = deps.waitHandover ?? defaultWaitHandover
   const epochOf = deps.linkEpoch ?? await defaultLinkEpoch()
-  const cap = Math.min(HOST_READ_HANDOVER_CAP_MS, answerByAt - startedAt)
-  await wait(host, cap)
+  // A page's read that takes a stale answer (preferCopy) never waits on a swap: the route answers
+  // it from the copy it keeps (or empty, "reconnecting") at once and the page reads again. A swap
+  // keeps the link down 13 to 18 s, so a wait inside the 4.5 s ceiling only spent it before the same
+  // stale answer (12-05: a page read during a clouddev swap waited 4.5 s for that).
+  const cap = deps.preferCopy === true ? 0 : Math.min(HOST_READ_HANDOVER_CAP_MS, answerByAt - startedAt)
+  if (cap > 0) await wait(host, cap)
   const epoch = epochOf(host)
   try {
     return await asked()
