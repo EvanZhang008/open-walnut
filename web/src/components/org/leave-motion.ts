@@ -48,10 +48,10 @@ import { closeFrames, closePlan } from './close-motion';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import {
-  CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf, hideAround,
+  CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf, hideAround,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
-import { armFlip, closeUp, dropHolds, fade, giveWayToCard, keepBefore, leftFlow, place, reportClose, settle as settleOf, stopCount, type Ghost } from './leave-motion-run';
+import { armFlip, closeUp, dropHolds, fade, giveWayToCard, hide, keepBefore, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -121,11 +121,14 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   const liveCards = (): HTMLElement[] =>
     Array.from(root.querySelectorAll<HTMLElement>(CARD_ROWS)).filter((c) => !c.closest(`[${LEAVING_ATTR}]`));
 
-  const live = (sel: string): boolean => Array.from(root.querySelectorAll(sel)).some((el) => !el.closest(`[${LEAVING_ATTR}]`));
-  /** It is drawn in this list still: a card's thread as a card or its move's line (drawnAs), an answer in its card (a write refused). */
-  const drawnAgain = (g: Ghost): boolean => g.entry
+  const live = (sel: string): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(sel)).filter((el) => !el.closest(`[${LEAVING_ATTR}]`));
+  /** Where it is drawn in this list still: a card's thread as a card or one of its lines (drawnAs), an answer in its card (a write refused). */
+  const drawnOf = (g: Ghost): HTMLElement[] => g.entry
     ? live(entryDrawnAs(CSS.escape(g.entry.threadId), CSS.escape(g.entry.ackId)))
-    : g.ids.some((id) => live(drawnAs(CSS.escape(id))));
+    : g.ids.flatMap((id) => live(drawnAs(CSS.escape(id))));
+  const drawnAgain = (g: Ghost): boolean => drawnOf(g).length > 0;
+  /** Drawn again only as lines his own leave drew: they wait unseen, the copy plays (leave-motion-run.ts keepsOwnLines). */
+  const ownLines = (g: Ghost): boolean => keepsOwnLines(g, g.own && !g.entry ? drawnOf(g) : []);
 
   /**
    * The pointer rests on a card below this one. `still`: at the end of a hold, the pointer really is
@@ -172,9 +175,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const marked = markLeaving(node, entry ? 'thread-entry-leaving' : undefined);
     const ids = entry ? [entry.threadId] : from?.ids.length ? from.ids : marked;
     const now = performance.now();
-    const his = entry ? entryLeftByHimAt(entry.threadId, entry.ackId) : leftByHimAt(ids);
+    const his = entry ? entryLeftByHimAt(entry.threadId, entry.ackId) : leftByHimAt(ids) ?? answersLeftByHimAt(ids);
     const g: Ghost = {
-      el: node, card, ids, acted: his !== null || !!focus, focus, typing: !!focus && isTypingField(focus), swap, wrap: null, entry,
+      el: node, card, ids, acted: his !== null || !!focus, own: his !== null, focus, typing: !!focus && isTypingField(focus), swap, wrap: null, entry,
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
       // (or on from where the close it takes over had come).
       // Never in the future: a fade started there would wait, a grey box left standing.
@@ -233,7 +236,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       rec.removedNodes.forEach((n) => { if (n instanceof HTMLElement && !n.hasAttribute(LEAVING_ATTR)) removed.push({ node: n, parent: rec.target, prev: rec.previousSibling, next: rec.nextSibling }); });
     }
     // A card drawn again (a write that failed brings it back, or news on it), or its thread in another look, takes its copy away at once.
-    if (arrivals.size || others.length) for (const g of [...ghosts]) if (g.state !== 'new' && drawnAgain(g)) cancel(g);
+    if (arrivals.size || others.length) for (const g of [...ghosts]) if (g.state !== 'new' && drawnAgain(g) && !ownLines(g)) cancel(g);
     // A card drawn beside one already holding (the next thread above a chat, a frame after his action) waits unseen too.
     holdBeside([...arrivals] as HTMLElement[], true);
     // A hidden page plays nothing: its frames never come, so the card leaves as with the switch off.
@@ -284,16 +287,12 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       if (g) hide(g, n);
     }
   }
-  function hide(g: Ghost, n: HTMLElement): void {
-    g.hid.push({ el: n, display: n.style.display });
-    n.style.display = 'none';
-  }
 
   function decide(): void {
     for (const g of [...ghosts]) {
       if (g.state !== 'new') continue;
       if (!(g.wrap ?? g.el).isConnected) { g.why = 'gone before it began'; finish(g); continue; }
-      const again = !surface && drawnAgain(g);
+      const again = !surface && drawnAgain(g) && !ownLines(g);
       if (again) {
         // His own card's other copy (Watching) follows a frame later: look once more then.
         if (g.acted && !g.deferred) { g.deferred = true; requestAnimationFrame(decide); continue; }

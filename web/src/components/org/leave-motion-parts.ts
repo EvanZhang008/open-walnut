@@ -77,6 +77,21 @@ export function noteOwnEntryAcks(threadId: string, ackIds: readonly string[], on
   for (const id of ackIds) ownEntries.set(entryKey(threadId, id), input && now - input.at < INPUT_MS ? input.at : now);
 }
 
+/**
+ * When he last acknowledged answers of one of these threads (one alone, or all of a card), or null:
+ * a card his Acknowledge of its answers takes away (a Working card drawn for him for an unread
+ * answer, back in Working once it is read) is his own leave of it too.
+ */
+export function answersLeftByHimAt(ids: readonly string[]): number | null {
+  const now = performance.now();
+  let at: number | null = null;
+  for (const [k, t] of ownEntries) if (now - t <= OWN_LEAVE_MS && ids.includes(k.slice(0, k.indexOf('\n')))) at = Math.max(at ?? 0, t);
+  return at;
+}
+
+/** A look of a thread in a list that is no card of it: its move's line ("Moved to"), its folded line. */
+export const LINE_LOOKS = '[data-testid="org-thread-move-note"], [data-user-folded]';
+
 /** When he acknowledged this answer of the thread alone, or null. */
 export function entryLeftByHimAt(threadId: string, ackId: string): number | null {
   const at = ownEntries.get(entryKey(threadId, ackId));

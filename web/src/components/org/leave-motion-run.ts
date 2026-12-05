@@ -11,7 +11,7 @@ import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { waitedMs } from './leave-motion-settle';
-import { LEAVING_ATTR, LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, holdStill, letGo, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
+import { LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, followersOf, gapOf, holdBox, holdStill, letGo, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -20,6 +20,8 @@ export interface Ghost {
   ids: string[];
   /** He took it away himself (or the focus was in it). */
   acted: boolean;
+  /** His own leave of it, told by his action (noteOwnLeave, or his Acknowledge of its answers): not only the focus. */
+  own: boolean;
   /** The element that held the focus as it went, and whether he was typing there. */
   focus: Element | null;
   typing: boolean;
@@ -206,6 +208,24 @@ export function keepBefore(g: Ghost, now = false): void {
   k.style.setProperty('margin', `${-gapOf(at)}px 0 0 0`, 'important');
   at.insertBefore(k, out);
   g.keeper = k;
+}
+
+/** What React drew beside it waits unseen until it leaves the flow (showAgain). */
+export function hide(g: Ghost, n: HTMLElement): void {
+  g.hid.push({ el: n, display: n.style.display });
+  n.style.display = 'none';
+}
+
+/**
+ * Its thread drawn again only as lines his own leave drew (`drawn`: its move's line, its folded line
+ * by the card's word): the copy wins, the lines waiting unseen until it leaves the flow (2026-12-05:
+ * a Working card whose answer he acknowledged turned into its move's line, and no grey hold played).
+ * A card drawn again (a refusal, news) still takes the copy away.
+ */
+export function keepsOwnLines(g: Ghost, drawn: readonly HTMLElement[]): boolean {
+  if (!drawn.length || !drawn.every((el) => el.matches(LINE_LOOKS))) return false;
+  for (const el of drawn) if (!g.hid.some((h) => h.el === el)) hide(g, el);
+  return true;
 }
 
 /** The page learns the copy no longer holds its room (a surface's own keeper of it lets the room go: SessionActionStrip). */

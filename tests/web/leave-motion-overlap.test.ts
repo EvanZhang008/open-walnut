@@ -10,7 +10,9 @@
  *    again a frame on, never in the same task, and ends cut short at its bound;
  *  - a card of a height with a part of a pixel keeps that height at the click, and as it leaves the
  *    flow a keeper holds the part of a pixel, so the cards below move by whole pixels;
- *  - a card folded to its line: the fold plays nothing, and the line leaves with a card's close.
+ *  - a card folded to its line: the fold plays nothing, and the line leaves with a card's close;
+ *  - his own leave redrawn as a line of its thread (its move's line): the copy plays, the line waits
+ *    unseen until it leaves the flow; a line of no leave of his takes the copy away as before.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FADE_AT_MS, FLIP_AHEAD_MS } from '../../web/src/components/org/close-motion'
@@ -217,6 +219,46 @@ describe('a card folded to its line (thread-fold.tsx)', () => {
     await endOne(copy)
     clean()
     expect(rows()).toEqual([expect.objectContaining({ played: true, ended: 'done' })])
+    run.stop()
+  })
+})
+
+describe('his own leave redrawn as a line of its thread', () => {
+  it('his Acknowledge of a card\'s answer moves it to its line in another group: the copy holds, the line waits unseen until it leaves the flow', async () => {
+    const ul = list(4, 'moved-')
+    const run = motion.attachLeaveMotion(ul)
+    parts.noteOwnEntryAcks('moved-1', ['m1'], true)
+    // The card goes, and its move's line ("Moved to Working") is drawn in its place, in one commit.
+    const card = ul.children[1]!
+    const note = document.createElement('li')
+    note.setAttribute('data-testid', 'org-thread-move-note')
+    note.setAttribute('data-moved-id', 'moved-1')
+    ul.insertBefore(note, card)
+    card.remove()
+    await flush()
+    await frames(2)
+    const copy = copyOf(ul, 'moved-1')
+    expect(copy, 'his leave plays its close').toBeTruthy()
+    expect(note.style.display, 'the line waits unseen').toBe('none')
+    await endOne(copy)
+    expect(note.style.display || '', 'shown again once the copy left the flow').toBe('')
+    expect(rows()).toEqual([expect.objectContaining({ played: true, kind: 'his', ended: 'done' })])
+    run.stop()
+  })
+
+  it('a line that is not his own leave\'s (an agent move) still takes the copy away', async () => {
+    const ul = list(4, 'agentmove-')
+    const run = motion.attachLeaveMotion(ul)
+    const card = ul.children[1]!
+    const note = document.createElement('li')
+    note.setAttribute('data-testid', 'org-thread-move-note')
+    note.setAttribute('data-moved-id', 'agentmove-1')
+    ul.insertBefore(note, card)
+    card.remove()
+    await flush()
+    await frames(2)
+    expect(ul.querySelectorAll('[data-leaving]').length).toBe(0)
+    expect(note.style.display || '').toBe('')
     run.stop()
   })
 })
