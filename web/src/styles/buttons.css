@@ -36,10 +36,16 @@
   --btn-off-text-dark: #AEAEB2;
   --btn-off-text: #5E5E62;
   --btn-off-fill: color-mix(in srgb, var(--fg) var(--btn-off-strength), transparent);
+  /* How much of the accent a solid key's fill keeps (the rest is --btn-shade), at rest and under
+     the pointer: its white words read 4.5:1 or more on every accent a surface gives the key. The
+     dark theme's accents are lighter, so its fill keeps less (2026-12-05: at 86% the chat's dark
+     grey #8E8E93 read 4.27:1). tests/web/solid-key-contrast-guard.test.ts measures each accent. */
+  --btn-primary-share: 86%;
+  --btn-primary-share-hover: 74%;
 }
-:root[data-theme='dark'] { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); }
+:root[data-theme='dark'] { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); --btn-primary-share: 80%; --btn-primary-share-hover: 68%; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); }
+  :root:not([data-theme]) { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); --btn-primary-share: 80%; --btn-primary-share-hover: 68%; }
 }
 .btn {
   /* Declared on the key itself, so a surface that sets its own --fg (a dark sheet) tints it right. */
@@ -52,8 +58,8 @@
   --btn-fill-press: color-mix(in srgb, var(--fg) calc(var(--btn-strength) + 8%), var(--btn-under, transparent));
   /* Labels on a solid key read at 4.5:1 or more in both themes: the accent and the error red are
      taken a little darker for a fill, and the red a little toward the text colour for a label. */
-  --btn-primary-fill: color-mix(in srgb, var(--accent) 86%, var(--btn-shade));
-  --btn-primary-fill-hover: color-mix(in srgb, var(--accent) 74%, var(--btn-shade));
+  --btn-primary-fill: color-mix(in srgb, var(--accent) var(--btn-primary-share), var(--btn-shade));
+  --btn-primary-fill-hover: color-mix(in srgb, var(--accent) var(--btn-primary-share-hover), var(--btn-shade));
   --btn-danger-fill: color-mix(in srgb, var(--error) 84%, var(--btn-shade));
   --btn-danger-fill-hover: color-mix(in srgb, var(--error) 72%, var(--btn-shade));
   --btn-danger-text: color-mix(in srgb, var(--error) 70%, var(--fg));

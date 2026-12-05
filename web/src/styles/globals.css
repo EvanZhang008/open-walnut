@@ -4259,10 +4259,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   margin-left: 12px;
 }
 
-.memory-save-btn:hover {
-  background: color-mix(in srgb, var(--accent) 85%, #000);
-}
-
 .memory-cancel-btn:hover {
   border-color: var(--fg-muted);
 }
