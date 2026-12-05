@@ -168,7 +168,7 @@ describe('the boxes of a card', () => {
 })
 
 describe('Show in chat finds his message in the session history', () => {
-  it('his words, nearest in time, within ten minutes; another message never', async () => {
+  it('exactly his words, nearest in time, within ten minutes; a prefix or another message never', async () => {
     const { chatIndexOf } = await import('../../web/src/components/org/thread-chat-jump')
     const rows = [
       { role: 'user' as const, text: 'Paint the gate', timestamp: at(30) },
@@ -178,8 +178,14 @@ describe('Show in chat finds his message in the session history', () => {
     ]
     expect(chatIndexOf(rows, { text: 'Paint the gate', at: at(3) })).toBe(2)
     expect(chatIndexOf(rows, { text: 'Paint the gate', at: at(31) })).toBe(0)
-    // His words begin a longer row (a picture's line after them).
-    expect(chatIndexOf(rows.slice(3), { text: 'Paint the gate', at: at(1) })).toBe(0)
+    // Exactly his words, never a prefix either way (review round 1, S4): a longer row of the chat
+    // that begins with them, or a short earlier row ("ok") his longer message begins with, is not it.
+    expect(chatIndexOf(rows.slice(3), { text: 'Paint the gate', at: at(1) })).toBeNull()
+    expect(chatIndexOf([{ role: 'user' as const, text: 'ok', timestamp: at(2) }], { text: 'ok, and the fence too', at: at(2) })).toBeNull()
+    // Spacing is the chat's own normalisation: the same words still match.
+    expect(chatIndexOf(rows, { text: '  Paint   the\ngate ', at: at(3) })).toBe(2)
+    // No time to tell rows of the same words apart: not found, never the first one.
+    expect(chatIndexOf(rows, { text: 'Paint the gate', at: 'not a time' })).toBeNull()
     expect(chatIndexOf(rows, { text: 'Paint the fence', at: at(3) })).toBeNull()
     expect(chatIndexOf(rows, { text: 'Paint the gate', at: at(60) })).toBeNull()
     expect(chatIndexOf(rows, { text: '  ', at: at(3) })).toBeNull()

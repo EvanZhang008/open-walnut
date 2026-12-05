@@ -15,15 +15,18 @@
  *   opener    the node's first post on a thread it opened, with its own Acknowledge while unread
  *   decision  on a card waiting on his decision: the first box, the question and its choices
  *
- * Open boxes are oldest first. Everything else of the thread (what he acknowledged or reacted to,
- * an old message no answer was found for, one reply shared with another thread) goes behind the
- * one "Earlier · N" row, oldest first; a box with an Acknowledge is never put there.
+ * Open boxes are oldest first. Behind the one "Earlier · N" row goes only what he already read
+ * (acknowledged or reacted to, the server's `known`), oldest first (review round 1, S3): anything
+ * else of the thread (one reply shared with another thread, an old message of his the card no longer
+ * counts as waiting) is an open box, with the Acknowledge the server takes for it, if any.
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
 import { cardMessages, exchangesOf, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
 import { answerIsDescription, descriptionOf, splitEarlier, type Described } from '../../../../src/core/org/thread-reply-view';
 
-export type BoxKind = 'answer' | 'holding' | 'waiting' | 'update' | 'opener' | 'decision';
+/** Every kind of box, for the guards that enumerate them (tests/web/thread-card-boxes.test.ts). */
+export const BOX_KINDS = ['answer', 'holding', 'waiting', 'update', 'opener', 'decision'] as const;
+export type BoxKind = typeof BOX_KINDS[number];
 
 export interface CardBox<M extends ViewMessage = ViewMessage> {
   /** Stable within the card (data-entry): its first message's id, `opener`, `description` or `decision`. */
@@ -95,14 +98,21 @@ function earlierSummaryOf(e: CardEntry, skip?: string): CardBox['earlierSummary'
   return { text: parts.join('\n\n'), ...(previous?.at ? { at: previous.at } : {}) };
 }
 
-/** An exchange of his messages as a box with no Acknowledge (Earlier, or a question still waiting). */
-function plainBox<M extends ViewMessage>(x: ThreadExchange<M>, shared: boolean): CardBox<M> {
+/**
+ * An exchange of his messages as a box. `open`: drawn among the open boxes of an open card: a real
+ * answer he has not read gets its Acknowledge, and holding words with words for him he has not read
+ * (unreadReplyOf) are marked seen once on his screen; else (Earlier, a closed card) neither.
+ */
+function plainBox<M extends ViewMessage>(x: ThreadExchange<M>, shared: boolean, open = false): CardBox<M> {
   const asked = x.messages[0]?.at ?? '';
   if (x.opener) return { key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: x.opener.text, at: x.opener.at, ack: null, exchange: x };
   const ans = x.answer;
   const kind: BoxKind = !ans ? 'waiting' : isInterim(x) ? 'holding' : 'answer';
+  const id = lastId(x);
   return {
-    key: keyOf(x), ackId: lastId(x) ?? keyOf(x), kind, messages: x.messages, at: ans?.at ?? asked, asked, ack: null, exchange: x,
+    key: keyOf(x), ackId: id ?? keyOf(x), kind, messages: x.messages, at: ans?.at ?? asked, asked, exchange: x,
+    ack: open && kind === 'answer' && ans && id ? { id, at: ans.at } : null,
+    ...(open && kind === 'holding' && ans && unreadReplyOf(x) ? { seen: { id: id ?? keyOf(x), at: ans.at, text: ans.text } } : {}),
     ...(ans ? { text: ans.text.trim() } : {}),
     ...(ans?.handedTo?.length ? { handedTo: ans.handedTo } : {}),
     ...(shared ? { shared: true } : {}),
@@ -151,10 +161,9 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     const k = keyOf(w);
     if (drawn.has(k)) continue;
     drawn.add(k);
-    const box = plainBox(w, false);
-    // Holding words with words for him he has not read: counted as seen once the box was on his screen.
-    if (box.kind === 'holding' && !x.closed && unreadReplyOf(w) && w.answer) box.seen = { id: lastId(w) ?? k, at: w.answer.at, text: w.answer.text };
-    open.push(box);
+    // A question still waiting has no Acknowledge; holding words for him are marked seen once on his screen.
+    const box = plainBox(w, false, !x.closed);
+    open.push(box.kind === 'answer' ? { ...box, ack: null } : box);
   }
   if (x.decision && !decision) {
     const d = x.decisionText;
@@ -164,10 +173,46 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
   for (const ex of x.exchanges) {
     if (drawn.has(keyOf(ex))) continue;
     if (!ex.opener && !ex.messages.length) continue;
-    earlier.push(plainBox(ex, ex.messages.some((m) => x.shared.has(m.id))));
+    const shared = ex.messages.some((m) => x.shared.has(m.id));
+    // Only what he read goes behind Earlier; the rest stays a box of its own, open.
+    if (ex.known) earlier.push(plainBox(ex, shared));
+    else if (!ex.opener) open.push(plainBox(ex, shared, !x.closed));
   }
   if (x.readUpdate?.text.trim() && !x.decision) earlier.push({ key: 'description', ackId: 'description', kind: 'update', messages: [], text: x.readUpdate.text.trim(), at: x.readUpdate.at, ack: null });
   return { decision, open: byTime(open), earlier: byTime(earlier) };
+}
+
+/** A box's Split out: his messages in it, each named by its first words when there are several. Pure. */
+export function splitItemsOf<M extends ViewMessage>(b: Pick<CardBox<M>, 'messages'>): Array<{ id: string; label: string }> {
+  if (b.messages.length <= 1) return b.messages.map((m) => ({ id: m.id, label: 'Split out' }));
+  return b.messages.map((m) => {
+    const words = flat(m.text);
+    const head = words.length > 32 ? `${words.slice(0, 32).replace(/\s+\S*$/, '')}...` : words;
+    return { id: m.id, label: `Split out "${head}"` };
+  });
+}
+
+/** Some box of the card carries its own Acknowledge (the card then draws no card-wide one). Pure. */
+export function hasBoxAck(b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
+  return !!b.decision?.ack || b.open.some((x) => !!x.ack);
+}
+
+/**
+ * The boxes of a card whose own Acknowledge reads them all (a result a task below carries for his
+ * thread here: that key closes it on its task, as without boxes): no box carries one. Pure.
+ */
+export function readByCard<M extends ViewMessage>(b: CardBoxes<M>): CardBoxes<M> {
+  const off = (x: CardBox<M>): CardBox<M> => (x.ack ? { ...x, ack: null } : x);
+  return { decision: b.decision && off(b.decision), open: b.open.map(off), earlier: b.earlier };
+}
+
+/**
+ * The card keeps its own one Acknowledge (review round 1, M2): always without boxes; with boxes only
+ * while no box carries one, so a card never loses its only Acknowledge and never shows both kinds.
+ * The caller draws it where the card without boxes does, when that card would (its own gates). Pure.
+ */
+export function cardAckKept(boxed: boolean, b: Pick<CardBoxes, 'decision' | 'open'>): boolean {
+  return !boxed || !hasBoxAck(b);
 }
 
 /** The box whose answer slot the words being written belong in (threads_card_stream): the one of his message they answer, if drawn. Pure. */

@@ -3,13 +3,17 @@
  * thread-card-boxes.tsx): every way he uses the card, in the Threads-only page and in the Threads
  * pane beside the chat, on invented garden content.
  *
- *  1. Holding words for him are marked seen once their box was on screen for their reading time
- *     (the ack_answers write of their old Acknowledge); a real answer is never marked by itself.
- *  2. Stills of states A to I at 1440 and 800, light and dark (CARDBOX_STILLS), for the picture review.
+ *  1. Holding words for him: under automation nothing is ever marked seen; with the spec's opt-in
+ *     (SEEN_AUTOMATION_OPT_IN) they are, once their box was in front of him for their reading time
+ *     and then left the screen (the ack_answers write of their old Acknowledge); a real answer is
+ *     never marked by itself. The page's clock jumps the reading time (page.clock), no sleep.
+ *  2. Stills of states A to J at 1440 and 800, light and dark (CARDBOX_STILLS), for the picture review;
+ *     the bubble's tip opens above it, never over the answer.
  *  3. Switch off: today's card (the numbered entries, no box), its DOM saved for the A/B with the base.
  *  4. A click on his bubble shows that message in the chat beside the Threads pane.
  *  5. The "..." menu: Show in chat and Split out on his box, Show in chat alone on an update box;
- *     Split out takes that message to its own thread.
+ *     at 800 it stays in the window and off its own button; Split out takes that message to its own
+ *     thread. A click on a bubble with no chat row of his says so where he clicked.
  *  6. Earlier opens and closes, writes nothing, and its boxes have no Acknowledge.
  *  7. A long answer is whole, nothing scrolls inside, and the list scrolls as one; resized from
  *     1440 to 800 nothing runs out sideways.
@@ -31,10 +35,11 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Orchard boxes ${STAMP}`
 const STILLS = process.env.CARDBOX_STILLS ?? 'test-results/cardbox-stills'
-const BASE_ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'brief_off']
+// threads_layers: the card's own "..." (ThreadLayerMenu, beside Snooze) shows only with it on and the list's layers context.
+const BASE_ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'threads_layers', 'brief_off']
 const ON = [...BASE_ON, 'threads_card_boxes']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
-const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007' }
+const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009' }
 const made: string[] = []
 const lead = { task: '', sid: '', chip: '' }
 let releaseServer: RestoreServerFlags | undefined
@@ -45,7 +50,8 @@ const ORDERED = 'Ordered two heavy hinges for the barn door from the farm shop; 
 const UPDATE = '**The hinges came early.** They are in the barn by the door, with the screws in a bag on the shelf.'
 const EARLIER_NOTE = 'Hinges ordered; the shop said Thursday.'
 const LADDER = 'Yes, the long ladder hangs on the back wall of the shed, and its feet are sound.'
-const HANDED = 'The top rung is cracked. I have asked the repair task to fit a new rung today; it has the timber and the glue, and it writes here when the ladder is safe again.'
+const RUNG = '**The top rung is cracked, so not today by me.** The rest of the ladder is sound.\n\nI asked the repair task to fit a new rung; it has the timber and the glue.'
+const HANDED = 'Handed to the repair task: it has the timber and the glue for the rung, and it writes here when the ladder is safe again. Nothing more from me until then.'
 const HOLD_G = 'Still looking at the saws in the shed: the bow saw is too short for the old trees, and I am checking whether the long pruning saw on the top shelf still has a sharp blade before I answer.'
 const ROWS = Array.from({ length: 12 }, (_, i) => `| Tree ${i + 1} | ${i % 3 ? 'light cut' : 'hard cut'} | ${i % 2 ? 'north row' : 'south row'} |`).join('\n')
 const LONG_G = ['**The pruning plan, tree by tree.**', '', ...Array.from({ length: 8 }, (_, i) => `${i + 1}. Step ${i + 1}: cut the dead wood first, then open the middle of the tree so the light reaches the fruit.`), '', '| Tree | Cut | Where |', '| --- | --- | --- |', ROWS, '', 'The last line of the long plan: burn nothing, the cuttings go on the compost heap by the wall.'].join('\n')
@@ -57,6 +63,8 @@ const OPTIONS = [
 ]
 const JUMP_WORDS = 'Is the barn roof dry after the rain?'
 const START = 'snapshot-clean-turn:Started.'
+/** thread-seen-write.ts SEEN_AUTOMATION_OPT_IN: a spec about the seen write opts this browser in. */
+const SEEN_OPT_IN = 'walnut.threads.seen.allowAutomation'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
@@ -90,7 +98,8 @@ test.beforeAll(async ({ request }) => {
     ] },
     { ...base(T.c, 'A ladder for the orchard', 'working', 10), tasks: [lead.chip], messages: [
       m('tm-00000000b0c1', 50, 'Is the long ladder still in the shed?', { text: LADDER, minAgo: 48 }),
-      m('tm-00000000b0c2', 40, 'Can someone fix its top rung today?', { text: HANDED, minAgo: 38, interim: true, handedTo: [lead.chip] }),
+      // A real answer that also hands a part on: its words, the task's chip, its time and its Acknowledge.
+      m('tm-00000000b0c2', 40, 'Can someone fix its top rung today?', { text: RUNG, minAgo: 38, handedTo: [lead.chip] }),
       m('tm-00000000b0c3', 10, 'And is the short ladder safe to use?'),
     ] },
     { ...base(T.d, 'When do we paint the fence?', 'needs', 13), reply: DECIDE, replyAt: at(25), options: OPTIONS, messages: [
@@ -101,6 +110,14 @@ test.beforeAll(async ({ request }) => {
       m('tm-00000000b0e1', 70, 'Do we have a pruning saw that fits the old trees?', { text: HOLD_G, minAgo: 68, interim: true }),
       m('tm-00000000b0e2', 50, 'Then write me the whole plan.', { text: LONG_G, minAgo: 48 }),
       m('tm-00000000b0e3', 5, 'Which saw do we buy?'),
+    ] },
+    // J: a reply that only hands his request on: "No answer yet", the chip, no Acknowledge.
+    { ...base(T.h, 'New handle for the spade', 'working', 6), tasks: [lead.chip], messages: [
+      m('tm-00000000b081', 7, 'Can the spade get a new handle this week?', { text: HANDED, minAgo: 6, interim: true, handedTo: [lead.chip] }),
+    ] },
+    // The no-write test's own card: its Acknowledge is the write that comes after.
+    { ...base(T.m, 'Rake for the leaves', 'answered', 95), messages: [
+      m('tm-00000000b099', 100, 'Where is the leaf rake?', { text: 'On the hook by the shed door.', minAgo: 95 }),
     ] },
     { ...base(T.k, 'Compost and the wall', 'answered', 3), messages: [
       m('tm-00000000b0f1', 9, 'Is the compost heap ready to spread?', { text: 'Not yet: two more weeks.', minAgo: 8 }),
@@ -136,6 +153,19 @@ async function openThreadsOnly(page: Page, request: Parameters<typeof send>[0], 
   return view
 }
 
+/** The box menu is inside the window and leaves its own "..." button uncovered. */
+async function expectMenuPlaced(page: Page, menu: Locator, button: Locator): Promise<void> {
+  const box = (await menu.boundingBox())!
+  const btn = (await button.boundingBox())!
+  const win = page.viewportSize()!
+  expect(box.x, 'menu left edge').toBeGreaterThanOrEqual(0)
+  expect(box.y, 'menu top edge').toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width, 'menu right edge').toBeLessThanOrEqual(win.width)
+  expect(box.y + box.height, 'menu bottom edge').toBeLessThanOrEqual(win.height)
+  const apart = box.x + box.width <= btn.x + 1 || btn.x + btn.width <= box.x + 1 || box.y + box.height <= btn.y + 1 || btn.y + btn.height <= box.y + 1
+  expect(apart, 'the menu leaves its button uncovered').toBe(true)
+}
+
 /** What inside the card hides words below its end (a cut or a scroll of its own). */
 async function cutsIn(card: Locator): Promise<string[]> {
   return card.evaluate((root) => [...root.querySelectorAll<HTMLElement>('*')].filter((el) => {
@@ -152,31 +182,63 @@ const listTopOf = (el: Locator) => el.evaluate((node) => {
   return -1
 })
 
-test('holding words for him are marked seen once on screen; a real answer never is', async ({ page, request }) => {
-  const writes: Array<{ url: string; body: unknown }> = []
-  page.on('request', (r) => { if (r.method() === 'PATCH' && /\/threads\//.test(r.url())) writes.push({ url: r.url(), body: r.postDataJSON() }) })
-  const view = await openThreadsOnly(page, request, 1440)
-  await page.bringToFront()
-  const g = cardIn(view, T.g)
-  const held = g.locator('[data-testid="org-thread-entry"][data-entry="tm-00000000b0e1"]')
+/** G's box of holding words for him, after the reading time in front of him (the page's clock jumps it), then off the screen. */
+async function readThenLeave(page: Page, view: Locator): Promise<Locator> {
+  const held = cardIn(view, T.g).locator('[data-testid="org-thread-entry"][data-entry="tm-00000000b0e1"]')
   await held.scrollIntoViewIfNeeded()
+  await expect(held).toBeInViewport({ ratio: 0.5 })
   await expect(held).toHaveAttribute('data-kind', 'holding')
   await expect(held.getByTestId('org-thread-entry-ack')).toHaveCount(0)
   await expect(held.locator('.org-thread-entry-by')).toContainText('No answer yet')
-  // Its reading time (about 8 s for these words), then one write: the message, as of the time of those words.
+  // About 8 s of reading for these words: the clock jumps past it with the box in front of him.
+  await page.clock.fastForward(30_000)
+  await cardIn(view, T.a).scrollIntoViewIfNeeded()
+  await expect(held).not.toBeInViewport()
+  return held
+}
+
+const seenWrites = (page: Page) => {
+  const writes: Array<{ url: string; body: unknown }> = []
+  page.on('request', (r) => { if (r.method() === 'PATCH' && /\/threads\//.test(r.url())) writes.push({ url: r.url(), body: r.postDataJSON() }) })
+  return writes
+}
+
+test('under automation holding words are never marked seen', async ({ page, request }) => {
+  const writes = seenWrites(page)
+  await page.clock.install()
+  const view = await openThreadsOnly(page, request, 1440)
+  await page.bringToFront()
+  await readThenLeave(page, view)
+  // A write of his own after it (an Acknowledge on its own card) goes; the seen mark never went before it.
+  const rake = cardIn(view, T.m)
+  await rake.scrollIntoViewIfNeeded()
+  const acked = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(T.m))
+  await boxesOf(rake).first().getByTestId('org-thread-entry-ack').click()
+  await acked
+  expect(writes.filter((w) => JSON.stringify(w.body).includes('tm-00000000b0e1'))).toEqual([])
+})
+
+test('with the opt-in, holding words are marked seen once they leave the screen; a real answer never is', async ({ page, request }) => {
+  const writes = seenWrites(page)
+  await page.addInitScript((key) => window.localStorage.setItem(key, '1'), SEEN_OPT_IN)
+  await page.clock.install()
+  const view = await openThreadsOnly(page, request, 1440)
+  await page.bringToFront()
+  const held = await readThenLeave(page, view)
   await expect.poll(() => writes.filter((w) => JSON.stringify(w.body).includes('tm-00000000b0e1')).length, { timeout: 30_000 }).toBe(1)
   const body = writes.find((w) => JSON.stringify(w.body).includes('tm-00000000b0e1'))!.body as { ack_answers: Array<{ id: string; at: string }> }
   expect(body.ack_answers).toHaveLength(1)
   expect(body.ack_answers[0].id).toBe('tm-00000000b0e1')
   // Its box stays: his question still waits for its answer.
+  await held.scrollIntoViewIfNeeded()
   await expect(held).toBeVisible()
   // No real answer was marked by itself.
-  for (const w of writes) expect(JSON.stringify(w.body), w.url).not.toMatch(/tm-00000000b0(a|b|c|d|e2|f)/)
+  for (const w of writes) expect(JSON.stringify(w.body), w.url).not.toMatch(/tm-00000000b0(a|b|c|d|e2|f)|tm-00000000b099/)
 })
 
 for (const width of [1440, 800]) {
   for (const theme of ['light', 'dark'] as const) {
-    test(`stills A to I at ${width}, ${theme}`, async ({ page, request }) => {
+    test(`stills A to J at ${width}, ${theme}`, async ({ page, request }) => {
       const errors: string[] = []
       page.on('pageerror', (e) => errors.push(e.message))
       fs.mkdirSync(STILLS, { recursive: true })
@@ -190,7 +252,9 @@ for (const width of [1440, 800]) {
         await card.screenshot({ path: `${STILLS}/${letter}-${width}-${theme}.png`, animations: 'disabled' })
         if (tall > 700) await page.setViewportSize({ width, height: 900 })
       }
-      for (const [letter, id] of [['A', T.a], ['B', T.b], ['C', T.c], ['D', T.d], ['E', T.c], ['G', T.g]] as const) {
+      // J asks nothing of him (its part went to a task): it is in the folded Working group, opened as he would.
+      await view.getByRole('button', { name: /^Working \d+$/ }).click()
+      for (const [letter, id] of [['A', T.a], ['B', T.b], ['C', T.c], ['D', T.d], ['E', T.c], ['G', T.g], ['J', T.h]] as const) {
         await expect(boxesOf(cardIn(view, id)).first()).toBeVisible()
         await still(cardIn(view, id), letter)
       }
@@ -200,16 +264,31 @@ for (const width of [1440, 800]) {
       await expect(a.getByTestId('org-thread-earlier-boxes')).toBeVisible()
       await still(a, 'F')
       await a.getByTestId('org-thread-history').click()
-      // H: the pointer on his first bubble of C, its hover tip under it.
+      // H: the pointer on his first bubble of C, its hover tip above it, never over the answer.
       const c = cardIn(view, T.c)
       await c.scrollIntoViewIfNeeded()
-      await boxesOf(c).first().getByTestId('org-thread-bubble').hover()
-      await expect(page.getByTestId('hover-tip')).toHaveText('Show this message in the chat')
+      const bubble = boxesOf(c).first().getByTestId('org-thread-bubble')
+      await bubble.hover()
+      const tip = page.getByTestId('hover-tip')
+      await expect(tip).toHaveText('Show this message in the chat')
+      const tipBox = (await tip.boundingBox())!
+      const bubbleBox = (await bubble.boundingBox())!
+      expect(tipBox.y + tipBox.height, 'the tip sits above the bubble').toBeLessThanOrEqual(bubbleBox.y + 1)
       await still(c, 'H')
       await page.mouse.move(2, 2)
-      // I: the "..." of C's second box open, upward into the box.
-      await boxesOf(c).nth(1).getByTestId('org-thread-box-more').click()
-      await expect(page.getByTestId('org-thread-box-menu')).toBeVisible()
+      // C, E, H, I: its second box a real answer that also hands a part on (chip, time, Acknowledge); J: hand-off only.
+      await expect(boxesOf(c).nth(1).getByTestId('org-thread-entry-ack')).toBeVisible()
+      await expect(boxesOf(c).nth(1).locator('.org-thread-box-handed')).toBeVisible()
+      await expect(boxesOf(cardIn(view, T.h)).first().getByTestId('org-thread-entry-ack')).toHaveCount(0)
+      await expect(boxesOf(cardIn(view, T.h)).first().locator('.org-thread-entry-by')).toContainText('No answer yet')
+      // The card's own "..." (threads_layers) beside Snooze.
+      await expect(c.locator('.org-thread-actions .ask-card-tools button[aria-haspopup]').last()).toBeVisible()
+      // I: the "..." of C's second box open, in the window, never over its own button.
+      const more = boxesOf(c).nth(1).getByTestId('org-thread-box-more')
+      await more.click()
+      const menu = page.getByTestId('org-thread-box-menu')
+      await expect(menu).toBeVisible()
+      await expectMenuPlaced(page, menu, more)
       await still(c, 'I')
       await page.keyboard.press('Escape')
       expect(errors).toEqual([])
@@ -256,6 +335,20 @@ test('the menu: Show in chat and Split out on his box, Show in chat alone on an 
   const mb = (await menu.boundingBox())!
   const kb = (await second.getByTestId('org-thread-box-more').boundingBox())!
   expect(mb.y + mb.height).toBeLessThanOrEqual(kb.y + 1)
+  await expectMenuPlaced(page, menu, second.getByTestId('org-thread-box-more'))
+  // At 800 too: in the window, never over its own button.
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 800, height: 900 })
+  await second.scrollIntoViewIfNeeded()
+  await second.getByTestId('org-thread-box-more').click()
+  await expectMenuPlaced(page, menu, second.getByTestId('org-thread-box-more'))
+  // His bubble here has no row in a chat on this screen (Threads only): it says so where he clicked.
+  await page.keyboard.press('Escape')
+  await second.getByTestId('org-thread-bubble').click()
+  await expect(page.getByText("Couldn't find this message in the chat.")).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await second.scrollIntoViewIfNeeded()
+  await second.getByTestId('org-thread-box-more').click()
   await menu.getByRole('menuitem', { name: 'Split out' }).click()
   await expect(boxesOf(k)).toHaveCount(1, { timeout: 15_000 })
   await expect(k.locator('[data-entry="tm-00000000b0f2"]')).toHaveCount(0)
@@ -364,6 +457,10 @@ test('Follow up typed in the box below comes back as a new box with his words', 
   await input.click()
   await page.keyboard.type('Bring the long ladder to the barn')
   await page.keyboard.press('Enter')
+  // His Follow up read what the card showed (its one unread answer): it goes back to work, in the folded Working group.
+  const working = view.getByRole('button', { name: /^Working \d+$/ })
+  await expect(c).toHaveCount(0, { timeout: 30_000 })
+  await working.click()
   await expect(c.getByTestId('org-thread-bubble').filter({ hasText: 'Bring the long ladder to the barn' })).toBeVisible({ timeout: 30_000 })
 })
 

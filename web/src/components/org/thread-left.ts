@@ -69,7 +69,9 @@ export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string
   const acked = ackAnswersOn(t, seen, at, shared);
   if (!acked.ok) return null;
   if (ackClosesCard(t, acked)) return { ...t, messages: acked.messages, closed: { how: 'acked', at, by: 'human' }, updatedAt: at };
-  return ackLeavesOwed(t, acked) ? { ...t, messages: acked.messages, state: 'working', updatedAt: at } : { ...t, messages: acked.messages };
+  // A node entry read on its own (a boxed card's box) keeps its read mark, as the server stores it.
+  const read = acked.entriesRead ? { entriesRead: acked.entriesRead } : {};
+  return ackLeavesOwed(t, acked) ? { ...t, messages: acked.messages, ...read, state: 'working', updatedAt: at } : { ...t, messages: acked.messages, ...read };
 }
 
 /** The group `t` is drawn in among `rows` (Done holds the finished kind unless its own group is shown: drawnGroups). Pure but for the switches. */

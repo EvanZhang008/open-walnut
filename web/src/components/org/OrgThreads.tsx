@@ -95,7 +95,8 @@ import { closedReason, type Writers } from './closed-reason';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords } from './thread-card-text';
 import { AskedIn, DecisionChoices, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
-import { ThreadCardBoxes } from './thread-card-boxes';
+import { ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
+import { cardAckKept } from './thread-card-boxes-model';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { FOLDED_GROUPS, backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
@@ -271,6 +272,14 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     : entries.length > 1 ? { ack_answers: entries.map(ackSeenOfEntry) } : { close: 'acked' };
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
   const cardAck = !needs && !choice && !closed && !letter && !known && showsAcknowledge(t) && !!ackPatch;
+  // Boxed (threads_card_boxes): its follow-ups as boxes; a card whose body is its ask or its
+  // acknowledgement keeps it, its words behind Earlier. Worked out once: the footer asks them too.
+  const boxCard = useMemo(() => (asked || held || known ? { ...card, entries: [], waiting: [] } : card), [card, asked, held, known]);
+  const boxes = useCardBoxes(t, boxCard, shared, needs && !heldItem && !letter && !choice, now);
+  // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
+  // footer keeps one plain Acknowledge where the card without boxes has its own (all answers read, a
+  // done card's quiet one), sending the same patch; never beside a box's, never "all" or a count.
+  const footAck = cardAckKept(boxed, boxes);
   const onEntries = useMemo(() => new Set([...messagesOnEntries(entries), ...holding.flatMap((x) => x.messages.map((m) => m.id))]), [entries, holding]);
   // The words its session writes for it now (threads_card_stream, card-stream.ts), until the stored card holds them.
   const liveNow = useLiveFor(t);
@@ -296,9 +305,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     const named = new Set([...renderMarkdownWithRefs((desc ? desc.text : t.reply) ?? '').matchAll(/data-task-id="([^"]+)"/g)].map((m) => m[1]));
     // A task a handed-on row shows as its chip is named there, once (thread-reply-entries.tsx HandedTo).
     for (const x of holding) for (const id of x.answer?.handedTo ?? []) named.add(id);
+    // Boxed: every box that shows its handed-to chips (a real answer that hands a part on, too).
+    if (boxed) for (const b of [...boxes.open, ...boxes.earlier]) for (const id of b.handedTo ?? []) named.add(id);
     return t.tasks.filter((id) => !named.has(id) && id !== t.askedIn?.task);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `labels` is the renderer's own input
-  }, [t.tasks, t.reply, desc, t.askedIn?.task, labels, holding]);
+  }, [t.tasks, t.reply, desc, t.askedIn?.task, labels, holding, boxed, boxes]);
   const everyExchange = useMemo(() => exchangesOf(t), [t]);
   // With entries drawn the conversation folds only what they do not show (Earlier).
   const exchanges = useMemo(() => (drawn ? everyExchange.filter((x) => (x.opener ? !entries.some((e) => e.kind === 'opener') : !x.messages.some((m) => onEntries.has(m.id)))) : everyExchange), [everyExchange, drawn, entries, onEntries]);
@@ -372,8 +383,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {known && !deciding && <KnownBlock t={t} tasks={tasks} name={name} />}
       {!boxed && youAsked && <ThreadYouAsked ask={youAsked} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {boxed ? (
-        // Its follow-ups as boxes; a card whose body is its ask or its acknowledgement keeps it, its words behind Earlier.
-        <ThreadCardBoxes t={t} card={asked || held || known ? { ...card, entries: [], waiting: [] } : card} shared={shared} name={name} now={now} state={state} leave={leave} tasks={tasks} decision={needs && !heldItem && !letter && !choice} choices={<DecisionChoices t={t} onFollowUp={onFollowUp} state={state} />} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(compact ? { compact } : {})} />
+        // Its follow-ups as boxes (boxes above).
+        <ThreadCardBoxes t={t} boxes={boxes} name={name} now={now} state={state} leave={leave} tasks={tasks} choices={<DecisionChoices t={t} onFollowUp={onFollowUp} state={state} />} chatSid={owner ? resolveTaskSessionId(owner) : null} {...(compact ? { compact } : {})} />
       ) : replyCard && (drawn || (desc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries, or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={desc} name={name} now={now} state={state} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
@@ -454,7 +465,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             {/* A done thread (thread-done-kind.ts) asks nothing of him: its Acknowledge is the quiet one. */}
             {/* Only a card whose result is in (thread-card-actions.ts): one still on its way has Follow up alone. */}
             {/* A question of his still on holding words keeps the card open (review round 3, M3): Acknowledge reads the answers drawn, never closes. */}
-            {!boxed && cardAck && showsAcknowledge(t) && ackPatch && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
+            {footAck && cardAck && showsAcknowledge(t) && ackPatch && <button type="button" className={quietAck ? 'btn btn-sm' : 'btn btn-sm btn-primary'} {...(quietAck ? {} : { 'data-primary': '' })} data-testid="org-thread-ack" onClick={() => void leave.patch(ackPatch)}>{!boxed && entries.length > 1 ? `Acknowledge all \u00b7 ${entries.length}` : 'Acknowledge'}</button>}
             {onFollowUp && !letter ? (
               <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={(text, images) => leave.words('follow-up', text, () => onFollowUp(t.id, text, images))} />
             ) : null}

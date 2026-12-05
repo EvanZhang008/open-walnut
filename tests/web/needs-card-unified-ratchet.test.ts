@@ -161,6 +161,6 @@ describe('every source of choices keeps its buttons on a thread card', () => {
     expect(popped.match(/data-testid="org-thread-ack"/g) ?? []).toHaveLength(1);
     // Never on a card drawn for him only for an unread reply while its work goes on (`stands`): nothing on it is a result to close.
     // With threads_card_boxes on the card has no card-wide Acknowledge (`!boxed`): each box has its own.
-    expect(popped).toMatch(/\{(!boxed && )?t\.carries && group === 'read' && !badge\.stands && <button[^>]*data-testid="org-thread-ack"/);
+    expect(popped).toMatch(/\{(cardAckKept\(boxed, boxes\) && )?t\.carries && group === 'read' && !badge\.stands && <button[^>]*data-testid="org-thread-ack"/);
   });
 });

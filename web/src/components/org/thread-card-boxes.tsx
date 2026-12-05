@@ -16,12 +16,13 @@
  *
  * Each box carries what the close motion reads (leave-motion-parts.ts ENTRY_ROWS: `data-entry` and
  * `data-ack-id`, the id its Acknowledge sends), so a box he acknowledges leaves as a card does.
- * Holding words for him are marked seen once the box was on his screen long enough to read them
- * (useSeenOnScreen): the same write as their Acknowledge, which they no longer have.
+ * Holding words for him are marked seen once the box was in front of him long enough to read them,
+ * when it is no longer (thread-seen-write.ts): the same write as their Acknowledge, which they no
+ * longer have; never under automation, and a failed write shows him nothing.
  * The words being written (threads_card_stream, `live`) go in the answer slot of the box of the
  * message they answer, else in a box of their own at the end.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
 import { readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -37,8 +38,10 @@ import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { CardBoxMenu } from './thread-card-box-menu';
 import { showInChat } from './thread-chat-jump';
+import { sendSeen, useSeenOnScreen } from './thread-seen-write';
+import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
 import { installHoverTip } from '@/components/common/hover-tip';
-import { boxesOfCard, liveBoxOf, type CardBox } from './thread-card-boxes-model';
+import { boxesOfCard, liveBoxOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import '@/styles/thread-card-boxes.css';
 
 type Box = CardBox<OrgThreadMessage>;
@@ -46,58 +49,20 @@ type Box = CardBox<OrgThreadMessage>;
 /** The words a session writes for the thread now (threads_card_stream): `answers`, his message they answer when known. */
 export interface BoxLive { words: string; writing: boolean; sid?: string; answers?: string | null }
 
-/** Writes already sent this page, so two surfaces of one card (the pane and the top) write once. */
-const seenSent = new Set<string>();
-
-/**
- * Once `ref` has been at least half on screen (or filled half the window), with the tab visible and
- * the window focused, for `ms` without a break, `onSeen` runs, once per mount. A break restarts the clock.
- */
-export function useSeenOnScreen(ref: RefObject<HTMLElement | null>, enabled: boolean, ms: number, onSeen: () => void): void {
-  const fn = useRef(onSeen);
-  fn.current = onSeen;
-  useEffect(() => {
-    const el = ref.current;
-    if (!enabled || !el || typeof IntersectionObserver === 'undefined') return;
-    let inView = false;
-    let timer = 0;
-    let done = false;
-    const ready = () => inView && document.visibilityState === 'visible' && (typeof document.hasFocus !== 'function' || document.hasFocus());
-    const check = () => {
-      if (done) return;
-      if (!ready()) { if (timer) { window.clearTimeout(timer); timer = 0; } return; }
-      if (timer) return;
-      timer = window.setTimeout(() => { timer = 0; if (!ready()) return; done = true; fn.current(); }, ms);
-    };
-    const io = new IntersectionObserver((es) => {
-      const e = es[es.length - 1];
-      inView = !!e && e.isIntersecting && (e.intersectionRatio >= 0.5 || e.intersectionRect.height >= window.innerHeight / 2);
-      check();
-    }, { threshold: [0, 0.25, 0.5, 0.75, 1] });
-    io.observe(el);
-    document.addEventListener('visibilitychange', check);
-    window.addEventListener('focus', check);
-    window.addEventListener('blur', check);
-    return () => {
-      io.disconnect();
-      if (timer) window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('focus', check);
-      window.removeEventListener('blur', check);
-    };
-  }, [ref, enabled, ms]);
-}
+/** Said where he clicked when the chat on screen holds no row of his message (the panel's toast, as useThreadLanding's jump). */
+export const CHAT_ROW_GONE_TEXT = "Couldn't find this message in the chat.";
 
 /** His words, as the chat's own bubble; a click shows that message in the chat. */
 function Bubble({ m, onShow }: { m: OrgThreadMessage; onShow: (m: OrgThreadMessage) => void }) {
-  const show = () => {
-    // A selection made in the bubble is his, not a click on it.
+  const show = (e: MouseEvent) => {
+    // A selection made in the bubble is his, not a click on it; a link in his words opens the link.
     if ((window.getSelection?.()?.toString() ?? '').trim()) return;
+    if (e.target instanceof Element && e.target.closest('a')) return;
     onShow(m);
   };
   return (
     <div className="org-thread-q">
-      <div className="session-msg session-msg-user org-thread-bubble" role="button" tabIndex={0} data-hover-tip="Show this message in the chat" data-hover-tip-side="below" data-testid="org-thread-bubble" data-message-id={m.id}
+      <div className="session-msg session-msg-user org-thread-bubble" role="button" tabIndex={0} data-hover-tip="Show this message in the chat" data-testid="org-thread-bubble" data-message-id={m.id}
         onClick={show} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onShow(m); } }}>
         <Words m={m} />
       </div>
@@ -129,26 +94,26 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   const ref = useRef<HTMLLIElement>(null);
   const label = labelOf(b, t, name);
   const ack = !earlier ? b.ack : null;
-  // Holding words for him: seen once on his screen for as long as reading them takes (thread-view.ts readMsFor).
+  const toast = useThreadToast();
+  // Holding words for him: seen once in front of him for as long as reading them takes (thread-view.ts readMsFor).
   const seen = !earlier && !live ? b.seen : undefined;
-  useSeenOnScreen(ref, !!seen, readMsFor(seen?.text), () => {
-    if (!seen) return;
-    const key = `${t.id}\n${seen.id}\n${seen.at}`;
-    if (seenSent.has(key)) return;
-    seenSent.add(key);
-    void state.update(t.id, { ack_answers: [{ id: seen.id, at: seen.at }] });
+  const mark = seen ? { key: `${t.id}\n${seen.id}\n${seen.at}`, value: seen } : null;
+  useSeenOnScreen(ref, mark, readMsFor(seen?.text), (v) => {
+    void sendSeen(`${t.id}\n${v.id}\n${v.at}`, () => state.update(t.id, { ack_answers: [{ id: v.id, at: v.at }] }, undefined, { quiet: true }), { threadId: t.id, messageId: v.id });
   });
   const show = (m: OrgThreadMessage | undefined) => {
-    const sid = m?.answer?.sid ?? chatSid;
-    if (m && showInChat(sid, m)) return;
-    ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // The session that answered his messages here, else the card's own.
+    if (m && showInChat(b.exchange?.answer?.sid ?? chatSid, m, ref.current)) return;
+    toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 });
   };
   const his = b.messages[b.messages.length - 1];
-  const split = his && (t.messages.length > 1 || !!t.opener) && !t.closed ? () => void state.split(t.id, his.id) : null;
+  const splits = (t.messages.length > 1 || !!t.opener) && !t.closed
+    ? splitItemsOf(b).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
+    : [];
   const noAnswer = b.kind === 'waiting' || b.kind === 'holding';
   const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
   return (
-    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={b.ackId} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
+    <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} {...(ack ? { 'data-ack-id': b.ackId } : {})} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
       {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
       {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={show} />)}
       {live ? (
@@ -172,7 +137,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
           </span>
           <span className="org-thread-box-end">
             {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] })}>Acknowledge</button>}
-            <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={() => show(his)} onSplit={split} />
+            <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={() => show(his)} splits={splits} />
           </span>
         </div>
       )}
@@ -180,11 +145,26 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   );
 }
 
-export function ThreadCardBoxes({ t, card, shared, name, now, state, leave, tasks = [], decision = false, choices, compact, live, chatSid = null }: {
-  t: OrgThread; card: CardView<OrgThreadMessage>; shared: ReadonlySet<string>; name: string; now: number; state: OrgThreadsState; leave: CardLeave;
+const NO_BOXES: CardBoxes<OrgThreadMessage> = { decision: null, open: [], earlier: [] };
+
+/**
+ * The card's boxes, worked out once for every caller of one card (its footer asks cardAckKept of
+ * them); none without a card view. `cardReads`: the card's own Acknowledge reads them all (readByCard).
+ */
+export function useCardBoxes(t: OrgThread, card: CardView<OrgThreadMessage> | null, shared: ReadonlySet<string>, decision: boolean, now: number, cardReads = false): CardBoxes<OrgThreadMessage> {
+  return useMemo(() => {
+    if (!card) return NO_BOXES;
+    const b = boxesOfCard(t, card, shared, decision, now);
+    return cardReads ? readByCard(b) : b;
+  }, [t, card, shared, decision, now, cardReads]);
+}
+
+export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [], choices, compact, live, chatSid = null }: {
+  t: OrgThread;
+  /** The card's boxes (useCardBoxes). */
+  boxes: CardBoxes<OrgThreadMessage>;
+  name: string; now: number; state: OrgThreadsState; leave: CardLeave;
   tasks?: readonly Task[];
-  /** The card waits on his decision: its question is the first box. */
-  decision?: boolean;
   /** The decision's choices, drawn in its box (a card whose answer row draws them passes none). */
   choices?: ReactNode;
   /** Drawn compact (the card above a chat): the newest box alone, and a line that opens the card whole. */
@@ -193,7 +173,7 @@ export function ThreadCardBoxes({ t, card, shared, name, now, state, leave, task
   /** The session his messages went to, where Show in chat looks first. */
   chatSid?: string | null;
 }) {
-  const boxes = useMemo(() => boxesOfCard(t, card, shared, decision, now), [t, card, shared, decision, now]);
+  const earlierId = useId();
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
   useEffect(installHoverTip, []);
   // Opened for one look: a card drawn again starts with them folded (as the conversation's fold).
@@ -222,11 +202,11 @@ export function ThreadCardBoxes({ t, card, shared, name, now, state, leave, task
       </ol>
       {boxes.earlier.length > 0 && !compact && (<>
         <div className="org-thread-boxes-earlier-row">
-          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" onClick={() => setEarlierOpen(!earlierOpen)}>
+          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} onClick={() => setEarlierOpen(!earlierOpen)}>
             Earlier {'·'} <span data-testid="org-thread-count">{boxes.earlier.length}</span>
           </DisclosureButton>
         </div>
-        {earlierOpen && <ol className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
+        {earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
       </>)}
     </div>
   );

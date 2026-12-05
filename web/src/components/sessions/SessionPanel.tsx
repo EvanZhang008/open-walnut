@@ -39,6 +39,7 @@ import { usePanelThreads } from '@/hooks/useSessionThreads';
 import { SessionThreadsContext } from '@/contexts/SessionThreadsContext';
 import { releaseSelectionHold, requestSelectionHold } from '@/utils/selection-hold';
 import { useLatestUpdateEntry } from './useLatestUpdateEntry';
+import { showChatRow } from '@/utils/chat-row-jump';
 import { ThreadToastProvider } from './ThreadPanelToast';
 import { ThreadToastBridge } from './ThreadStackFrame';
 import { ThreadModePill } from './ThreadModePill';
@@ -876,18 +877,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   // Scroll-to-message handler for UserMessagesSummary
   const handleMessageClick = useCallback((messageIndex: number) => {
     const container = bodyRef.current?.querySelector('.session-history');
-    if (!container) return;
-    const target = container.querySelector(`[data-msg-index="${messageIndex}"]`);
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      target.classList.add('user-messages-highlight');
-      setTimeout(() => target.classList.remove('user-messages-highlight'), 1500);
-    } else {
-      // Message is truncated — ask SessionChatHistory to expand and scroll to it
-      container.dispatchEvent(new CustomEvent('expand-to-message', {
-        detail: { messageIndex }, bubbles: false,
-      }));
-    }
+    if (container) showChatRow(container, messageIndex);
   }, []);
 
   // The linked task. The shared task store is the truth inside this browser:

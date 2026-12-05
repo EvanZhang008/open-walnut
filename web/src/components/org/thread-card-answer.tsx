@@ -147,11 +147,13 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
 }) {
   const choice = useThreadChoice(t, onFollowUp, state);
   const { leave } = choice;
+  // Its choices in the decision box: a failed click is said there, once (review round 1, S6); this row says only its own reply went.
+  const status = options ? choice : { failed: false, sent: choice.sent };
   return (
     <AskCardFrame
       testId="org-thread-ask"
       className="org-thread-ask"
-      status={choice.failed || choice.sent ? <ChoiceStatus c={choice} /> : undefined}
+      status={status.failed || status.sent ? <ChoiceStatus c={status} /> : undefined}
       answer={onFollowUp ? (<>
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
         {/* The thread's one box, the same on every open card. */}

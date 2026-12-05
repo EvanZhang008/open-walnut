@@ -2,7 +2,9 @@
  * A thread card box's "..." at the bottom right of the box (threads_card_boxes, thread-card-boxes.tsx):
  * the app's shared menu (ContextMenu under its button, placed by useMenuPlacement, opening upward into
  * the box's free space when there is room), with Show in chat and, for a box of his words, Split out
- * (today's Split out, moved here). A box of the node's own words has Show in chat only.
+ * (today's Split out, moved here): one row per message of his in the box, named by its first words
+ * when there are two or more (the split op takes one message; thread-card-boxes-model.ts splitItemsOf).
+ * A box of the node's own words has Show in chat only.
  */
 import { useMemo, useRef } from 'react';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
@@ -13,19 +15,21 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 const ICON_CHAT = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 2.5h11v8.5H6l-3.5 3V2.5z" /></svg>;
 const ICON_SPLIT = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 12.5V3.5" /><polyline points="4.5 7 8 3.5 11.5 7" /><path d="M3 13.5h10" /></svg>;
 
+export interface BoxSplit { key: string; label: string; onSelect: () => void }
+
 /** The menu's rows. Pure. */
-export function boxMenuItems(onShow: () => void, onSplit: (() => void) | null): ContextMenuItem[] {
+export function boxMenuItems(onShow: () => void, splits: readonly BoxSplit[]): ContextMenuItem[] {
   return [
     { key: 'show-in-chat', label: 'Show in chat', icon: ICON_CHAT, title: 'Show this message in the chat', onSelect: onShow },
-    ...(onSplit ? [{ key: 'split-out', label: 'Split out', icon: ICON_SPLIT, title: 'This message is about something else: make it its own thread', onSelect: onSplit }] : []),
+    ...splits.map((x) => ({ key: `split-out-${x.key}`, label: x.label, icon: ICON_SPLIT, title: 'This message is about something else: make it its own thread', onSelect: x.onSelect })),
   ];
 }
 
-export function CardBoxMenu({ label, onShow, onSplit }: { label: string; onShow: () => void; onSplit: (() => void) | null }) {
+export function CardBoxMenu({ label, onShow, splits }: { label: string; onShow: () => void; splits: readonly BoxSplit[] }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const button = useLeanCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
   const { menu, buttonProps, close } = useMenuButton(button);
-  const items = useMemo(() => (menu ? boxMenuItems(onShow, onSplit) : []), [menu, onShow, onSplit]);
+  const items = useMemo(() => (menu ? boxMenuItems(onShow, splits) : []), [menu, onShow, splits]);
   return (
     <span ref={anchor} className="org-thread-box-menu" onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" className="btn btn-sm btn-ghost btn-icon org-thread-box-more" aria-label={label} title="More" data-testid="org-thread-box-more" {...buttonProps}>

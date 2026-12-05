@@ -26,7 +26,8 @@ export interface OrgThreadsState {
   threads: OrgThread[] | null;
   error: string | null;
   /** `card`: the card he acted on (useLeaveCard.ts), which an Acknowledge or a Snooze takes away in this frame. */
-  update: (threadId: string, patch: OrgThreadPatch, card?: string) => Promise<boolean>;
+  /** `quiet`: a write he did not make himself (a passive read mark): a refusal is logged, never shown to him. */
+  update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: { quiet?: boolean }) => Promise<boolean>;
   split: (threadId: string, messageId: string) => Promise<boolean>;
   /**
    * His reply on a thread went (a card's box, a choice, a Follow up): the thread is drawn as the
@@ -434,7 +435,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     return () => { gone = true; window.clearTimeout(id); };
   }, [threads, enabled, load]);
 
-  const update = useCallback(async (threadId: string, patch: OrgThreadPatch, card?: string): Promise<boolean> => {
+  const update = useCallback(async (threadId: string, patch: OrgThreadPatch, card?: string, opts?: { quiet?: boolean }): Promise<boolean> => {
     if (!taskId) return false;
     // Only this thread changes, so a refused write undoes only itself (never another card's).
     const node = nodeOf(taskId);
@@ -465,7 +466,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       if (node.pending.get(threadId) === patch && node.read) node.read = node.read.map((t) => (t.id === threadId ? (kept ? keptOpen(t, kept) : optimistic(t, patch, node.read!)) : t));
       done();
       redraw(taskId);
-      setWriteError(null);
+      if (!opts?.quiet) setWriteError(null);
       void load('write');
       return true;
     } catch (err) {
@@ -478,7 +479,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // again from the list as it is drawn now, without the refused change.
       predict();
       void load('failed');
-      setWriteError(`That did not save: ${err instanceof Error ? err.message : String(err)}`);
+      if (!opts?.quiet) setWriteError(`That did not save: ${err instanceof Error ? err.message : String(err)}`);
       return false;
     } finally {
       landed();

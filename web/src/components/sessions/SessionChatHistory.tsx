@@ -128,6 +128,7 @@ import { blockTagKeys, headsBySeq, isQuestionRow, keysBySeq, parseQuestionTag, q
 import { liveAskKeyOf, strictAsksOf } from '@/utils/ask-answer';
 import { splitIndexOf, splitTaggedReplies } from '@/utils/tagged-reply-split';
 import { ThreadResolvedStrip } from './ThreadResolvedStrip';
+import { flashChatRow } from '@/utils/chat-row-jump';
 import { useThreadToast } from './ThreadPanelToast';
 import { useThreadLanding } from '@/hooks/useThreadLanding';
 import { markFlagsOf, useAnsweringKeys, useThreadMarks } from '@/hooks/useThreadMarks';
@@ -1770,11 +1771,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           const target = el.querySelector(`[data-msg-index="${messageIndex}"]`);
-          if (target) {
-            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            target.classList.add('user-messages-highlight');
-            setTimeout(() => target.classList.remove('user-messages-highlight'), 1500);
-          }
+          if (target) flashChatRow(target);
         });
       });
     };

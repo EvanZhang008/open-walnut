@@ -21,6 +21,7 @@ import { visibleInterval } from './page-visibility';
 import { subscribeVoiceStatus } from './voice-status';
 import { log } from './log';
 import { getDeviceToken } from '../api/device-token';
+import { passiveWritesAllowed } from '../api/test-run';
 
 // ── Pure state machine ──
 
@@ -194,13 +195,7 @@ export function installTimeTracker(deps: TrackerDeps): () => void {
   // and would grant leases like anyone's. Overnight verification runs against
   // the live console banked hours of fake "your day" (2026-08-30). A UI test
   // that wants to exercise tracking opts back in via localStorage.
-  let automated = false;
-  try { automated = navigator.webdriver === true; } catch { /* no navigator — not a browser at all */ }
-  if (automated) {
-    let optIn = false;
-    try { optIn = localStorage.getItem('walnut.time.allowAutomation') === '1'; } catch { /* storage unavailable */ }
-    if (!optIn) return () => { /* automation: tracker deliberately not installed */ };
-  }
+  if (!passiveWritesAllowed('walnut.time.allowAutomation')) return () => { /* automation: tracker deliberately not installed */ };
   installed = true;
 
   const clock = deps.now ?? (() => Date.now());

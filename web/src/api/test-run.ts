@@ -101,3 +101,14 @@ export const AUTOMATED_PARAM = 'automated';
 export function automatedWindow(): boolean {
   return typeof navigator !== 'undefined' && navigator.webdriver === true;
 }
+
+/**
+ * Whether this window may write what the person did without a click of his (the time he spends on a
+ * page, a read mark of words his card showed him): never under automation, whose looks are an
+ * agent's (2026-08-30: overnight checks banked hours of fake time on the live console), unless a
+ * spec about that write opts in with `optInKey` set to "1" in localStorage.
+ */
+export function passiveWritesAllowed(optInKey: string): boolean {
+  if (!automatedWindow()) return true;
+  try { return localStorage.getItem(optInKey) === '1'; } catch { return false; }
+}
