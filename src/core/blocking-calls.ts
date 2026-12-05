@@ -264,7 +264,7 @@ export const CHILD_STARTS_REPORT_MS = 10 * 60_000;
 let startsTimer: ReturnType<typeof setInterval> | null = null;
 
 /** Wrappers whose own name says nothing: the command they run names the start. */
-const WRAPPERS = new Set(['taskpolicy', 'nice', 'sh', 'bash', 'zsh', 'env', 'caffeinate']);
+const WRAPPERS = new Set(['taskpolicy', 'nice', 'env', 'caffeinate']);
 const WORD = /^[a-z][a-z0-9_-]{0,23}$/;
 
 /**
@@ -274,25 +274,45 @@ const WORD = /^[a-z][a-z0-9_-]{0,23}$/;
  */
 export function startName(options: unknown): string {
   const o = options as { file?: unknown; args?: unknown } | undefined;
-  const base = (p: string) => p.split('/').pop() || p;
-  const file = typeof o?.file === 'string' ? base(o.file) : '?';
+  const file = typeof o?.file === 'string' ? o.file : '?';
   const args = Array.isArray(o?.args) ? (o.args as unknown[]).slice(1).map(String) : [];
-  let i = 0;
-  let prog = file;
-  if (WRAPPERS.has(file)) {
-    if (file === 'sh' || file === 'bash' || file === 'zsh') {
-      const script = args[args.indexOf('-c') + 1] ?? '';
-      const first = base(script.trim().split(/\s+/)[0] ?? '');
-      return WORD.test(first) ? `${file} ${first}` : file;
+  return nameOf(file, args, 0).slice(0, 48);
+}
+
+const SHELLS = new Set(['sh', 'bash', 'zsh']);
+/** Flags of git that take the next word as their value (a path, a setting): never a subcommand. */
+const GIT_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
+const baseOf = (p: string): string => p.split('/').pop() || p;
+
+function nameOf(file: string, args: readonly string[], depth: number): string {
+  const prog = baseOf(file);
+  if (depth > 3) return prog;
+  if (SHELLS.has(prog)) {
+    const at = args.indexOf('-c');
+    if (at < 0) return prog;
+    // The script's first command, past `cd DIR &&`, `exec` and VAR=value: "sh git", "sh python3".
+    const words = (args[at + 1] ?? '').replace(/["']/g, ' ').trim().split(/\s+/);
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i]!;
+      if (w === 'cd') { i++; continue; }
+      if (w === '&&' || w === ';' || w === 'exec' || w === 'set' || w.startsWith('-') || w.includes('=')) continue;
+      const head = baseOf(w);
+      if (!WORD.test(head)) return prog;
+      return `${prog} ${nameOf(head, words.slice(i + 1), depth + 1)}`;
     }
+    return prog;
+  }
+  let i = 0;
+  if (WRAPPERS.has(prog)) {
     // taskpolicy -c utility CMD, nice -n 10 CMD, env A=B CMD: the first word that is no flag, flag value or assignment.
     while (i < args.length && (args[i]!.startsWith('-') || args[i]!.includes('=') || (i > 0 && args[i - 1]!.startsWith('-') && args[i - 1]!.length === 2))) i++;
-    if (i >= args.length) return file;
-    prog = base(args[i]!);
-    i++;
+    return i < args.length ? nameOf(args[i]!, args.slice(i + 1), depth + 1) : prog;
+  }
+  if (prog === 'git') {
+    while (i < args.length && args[i]!.startsWith('-')) i += GIT_VALUE_FLAGS.has(args[i]!) ? 2 : 1;
   }
   const sub = args[i];
-  return (sub && WORD.test(sub) ? `${prog} ${sub}` : prog).slice(0, 48);
+  return sub && WORD.test(sub) ? `${prog} ${sub}` : prog;
 }
 
 function tallyStart(options: unknown, ms: number): void {

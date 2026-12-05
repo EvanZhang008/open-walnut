@@ -128,9 +128,13 @@ describe('blocking-call ledger', () => {
   it('names a start by its program and first word, through a wrapper, never by a path or value', () => {
     const name = (file: string, ...args: string[]) => startName({ file, args: [file, ...args] })
     expect(name('/usr/bin/taskpolicy', '-c', 'utility', 'git', 'status', '--porcelain')).toBe('git status')
-    expect(name('/bin/sh', '-c', 'git log -1 --format=%H')).toBe('sh git')
+    expect(name('/bin/sh', '-c', 'git log -1 --format=%H')).toBe('sh git log')
     expect(name('gh', 'api', 'repos/x/y/pulls')).toBe('gh api')
-    expect(name('git', '-C', '/Users/me/repo', 'status')).toBe('git')
+    expect(name('git', '-C', '/Users/me/repo', 'status')).toBe('git status')
+    expect(name('git', '-c', 'core.quotepath=off', '--no-pager', 'diff-files', '-q')).toBe('git diff-files')
+    // The git children's own shape (git-sync.ts execGitGroup): a clamp around sh around git.
+    expect(name('/usr/sbin/taskpolicy', '-c', 'utility', '/bin/sh', '-c', 'git status --porcelain')).toBe('sh git status')
+    expect(name('/bin/sh', '-c', 'cd "/Users/me/repo" && git log -1')).toBe('sh git log')
     expect(name('/usr/sbin/sysctl', 'kern.memorystatus_vm_pressure_level')).toBe('sysctl')
     expect(name('/bin/sh', '-c', '/Users/me/bin/thing --x')).toBe('sh thing')
   })
