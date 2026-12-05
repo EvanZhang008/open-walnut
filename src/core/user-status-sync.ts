@@ -32,7 +32,7 @@ import { deriveUserStatus, fallbackUserState, reportIsCurrent, rollUpAsks, TURN_
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { isSignInAsk, readSignInState, signInStateStamp, signInWaitWords, type SignInState } from './sign-in-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
-import { boardFactsOf, boardIdsOf, childrenInPass, LayeredTasks, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
+import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
 import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
 import { ownerChain, resolveDecisionOwner } from './decision-owner.js';
@@ -923,7 +923,7 @@ export function completeStatusFacts(facts: StatusFacts, everything: readonly Tas
   facts.boardTitles = board.titles;
   facts.board = snapshot ? everything : undefined;
   facts.tasksById = !snapshot ? new Map(everything.map((t) => [t.id, t] as const))
-    : overlay.size ? new LayeredTasks(tasksByIdOf(everything), overlay) : tasksByIdOf(everything);
+    : overlay.size ? layeredTasksById(tasksByIdOf(everything), overlay) : tasksByIdOf(everything);
   // threads_reply_tag: a decision a needs thread of a teammate carries is a fold target too (org/thread-held-decision.ts).
   const mates = board.teammates(replyTagNow());
   facts.relativeAsks = relativeAsksOver(overlay.size ? (t) => mates(t).map(seen) : mates, replyTagNow() ? (t) => threadRelatives(t, facts.holderThreads?.get(t.id)) : undefined);

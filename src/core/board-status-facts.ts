@@ -113,17 +113,16 @@ export type PassOverlay = ReadonlyMap<string, Task>;
 /** The row as the pass sees it: its copy while it has one. */
 export const seenInPass = (overlay: PassOverlay) => (t: Task): Task => overlay.get(t.id) ?? t;
 
-/** The board's tasks by id (the snapshot's shared map) with the pass's copies in place of their rows. Never edit it. */
-export class LayeredTasks implements ReadonlyMap<string, Task> {
-  constructor(private readonly base: ReadonlyMap<string, Task>, private readonly overlay: PassOverlay) {}
-  get size(): number { return this.base.size; }
-  get(id: string): Task | undefined { return this.overlay.get(id) ?? this.base.get(id); }
-  has(id: string): boolean { return this.base.has(id); }
-  *values(): IterableIterator<Task> { for (const t of this.base.values()) yield this.overlay.get(t.id) ?? t; }
-  *entries(): IterableIterator<[string, Task]> { for (const [id, t] of this.base) yield [id, this.overlay.get(id) ?? t]; }
-  keys(): IterableIterator<string> { return this.base.keys(); }
-  [Symbol.iterator](): IterableIterator<[string, Task]> { return this.entries(); }
-  forEach(fn: (t: Task, id: string, map: ReadonlyMap<string, Task>) => void): void { for (const [id, t] of this.entries()) fn(t, id, this); }
+/**
+ * The board's tasks by id with the pass's copies in place of their rows: a new Map of the snapshot's
+ * shared one (references only, ~0.5 MB for 8.6k tasks), built only when the pass holds copies. A
+ * wrapper class that answered ReadonlyMap was tried and refused by the web type check (its newer lib
+ * wants MapIterator from values/entries/keys), so it is a plain Map.
+ */
+export function layeredTasksById(base: ReadonlyMap<string, Task>, overlay: PassOverlay): ReadonlyMap<string, Task> {
+  const out = new Map(base);
+  for (const [id, t] of overlay) if (out.has(id)) out.set(id, t);
+  return out;
 }
 
 /** What a status reads of a task's subtasks: their rows by parent id. */
