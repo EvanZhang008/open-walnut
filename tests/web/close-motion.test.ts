@@ -8,15 +8,15 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, GLIDE_MIN_MS, GLIDE_MS_PER_PX, GREY_MS, HOLD_MS, OUT_MS, REDUCED_FADE_MS, SETTLE_GUARD_MS, SETTLE_MAX_MS, WORDS_OPACITY, FLIP_AHEAD_MS,
+  COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, GLIDE_MIN_MS, GLIDE_MS_PER_PX, GREY_MS, HOLD_MS, OUT_MS, REDUCED_FADE_MS, SETTLE_GUARD_MS, SETTLE_MAX_MS, FLIP_AHEAD_MS,
   bezierOf, boxOpacityAt, closeFrames, closePlan, coverMs, cubicBezier, glideMs, peakStepPx,
 } from '../../web/src/components/org/close-motion'
 import { EASE, MOTION_MS } from '../../web/src/utils/motion'
 
 describe('the constants, each pinned once', () => {
   it('are the plan the user asked for', () => {
-    expect({ GREY_MS, HOLD_MS, OUT_MS, COVER_OPACITY, WORDS_OPACITY, GLIDE_MS_PER_PX, GLIDE_MIN_MS, REDUCED_FADE_MS, SETTLE_GUARD_MS, SETTLE_MAX_MS }).toEqual({
-      GREY_MS: 80, HOLD_MS: 3_000, OUT_MS: 230, COVER_OPACITY: 0.15, WORDS_OPACITY: 0.33, GLIDE_MS_PER_PX: 1.35, GLIDE_MIN_MS: 220, REDUCED_FADE_MS: MOTION_MS.fast, SETTLE_GUARD_MS: 500, SETTLE_MAX_MS: 2_000,
+    expect({ GREY_MS, HOLD_MS, OUT_MS, COVER_OPACITY, GLIDE_MS_PER_PX, GLIDE_MIN_MS, REDUCED_FADE_MS, SETTLE_GUARD_MS, SETTLE_MAX_MS }).toEqual({
+      GREY_MS: 80, HOLD_MS: 3_000, OUT_MS: 230, COVER_OPACITY: 0.15, GLIDE_MS_PER_PX: 1.35, GLIDE_MIN_MS: 220, REDUCED_FADE_MS: MOTION_MS.fast, SETTLE_GUARD_MS: 500, SETTLE_MAX_MS: 2_000,
     })
     expect(FADE_AT_MS).toBe(GREY_MS + HOLD_MS)
     expect(FADE_MS).toBe(FADE_AT_MS + OUT_MS)
@@ -82,15 +82,15 @@ describe('the plan of one close', () => {
 })
 
 describe('the keyframes', () => {
-  it('a grey box with its words at a third by 80 ms, standing still until the fade, then fading out whole', () => {
+  it('a solid grey box over the card by 80 ms, standing still until the fade, then fading out whole', () => {
     const plan = closePlan(237, 'full')!
     const f = closeFrames(plan)
     const k = GREY_MS / FADE_MS
     const h = FADE_AT_MS / FADE_MS
     expect(f.grey).toEqual([{ opacity: 0 }, { offset: k, opacity: 1 }, { opacity: 1 }])
-    expect(f.words).toEqual([{ opacity: 1 }, { offset: k, opacity: WORDS_OPACITY }, { opacity: WORDS_OPACITY }])
+    // The box is solid: nothing of the card fades under it (2026-12-05, his pick no. 5).
+    expect(Object.keys(f).sort()).toEqual(['box', 'grey'])
     expect(f.box).toEqual([{ opacity: 1 }, { offset: h, opacity: 1 }, { opacity: 0 }])
-    expect(WORDS_OPACITY).toBeCloseTo(1 / 3, 1)
   })
 
   it('Reduce Motion: the same grey box and hold, only its fade is shorter', () => {
@@ -103,7 +103,7 @@ describe('the keyframes', () => {
   it('animates opacity only: nothing the compositor cannot run alone', () => {
     for (const mode of ['full', 'reduced'] as const) {
       const f = closeFrames(closePlan(237, mode)!)
-      for (const k of [...f.box, ...f.grey, ...f.words]) for (const p of Object.keys(k)) expect(['offset', 'opacity']).toContain(p)
+      for (const k of [...f.box, ...f.grey]) for (const p of Object.keys(k)) expect(['offset', 'opacity']).toContain(p)
     }
   })
 })

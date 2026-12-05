@@ -1,6 +1,6 @@
 /**
- * One card's close, step by step, for the run of its surface (leave-motion.ts): the fade (a grey box
- * under its words, the copy fading as a whole), its placing out of the flow, the closing-up of
+ * One card's close, step by step, for the run of its surface (leave-motion.ts): the fade (a solid
+ * striped grey box over it, ack-box.ts, the copy fading as a whole), its placing out of the flow, the closing-up of
  * what follows it (leave-glide.ts), and what it says when it ends (leave-motion-report.ts).
  */
 import { FADE_MS, FLIP_AHEAD_MS, GREY_MS, SETTLE_MAX_MS, closeFrames, glideMs, type ClosePlan } from './close-motion';
@@ -12,7 +12,8 @@ import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { onCopyClock, waitedMs } from './leave-motion-settle';
-import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
+import { ACK_BOX_CLASS, ackBox, ackLabel, ackedTitleOf } from './ack-box';
+import { COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, entryLeftByHimAt, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -78,16 +79,17 @@ export function fade(g: Ghost, plan: ClosePlan): void {
   // commit's task ended) draws the first keyframe, never the grey layer's own full grey (2026-12-05, a
   // live recording in dark: the grey box drawn whole in its first frame, then 83 %, then whole again).
   const opts: KeyframeAnimationOptions = { duration: plan.fadeMs, easing: 'linear', fill: 'both' };
-  // A close taken over from the root that went (handoff): its grey box and words fade on as they were.
-  if (plan.grey && !g.card.querySelector(':scope > .thread-leaving-fill')) {
-    // The grey box under its words: its own layer in the card, under every child (close-motion.css).
+  // A close taken over from the root that went (handoff): its grey box fades on as it was.
+  if (plan.grey && !g.card.querySelector(`:scope > .${ACK_BOX_CLASS}`)) {
+    // The solid striped box over the whole card, its label saying what he did (ack-box.ts,
+    // thread-close-motion.css): nothing of the card shows through it.
     const card = g.card;
     if (getComputedStyle(card).position === 'static') card.style.position = 'relative';
     card.style.isolation = 'isolate';
-    for (const child of Array.from(card.children)) g.fades.push(child.animate(frames.words, opts));
-    const layer = document.createElement('div');
-    layer.className = 'thread-leaving-fill';
-    card.prepend(layer);
+    const title = g.entry ? null : ackedTitleOf(g.ids);
+    const his = g.entry ? entryLeftByHimAt(g.entry.threadId, g.entry.ackId) !== null : title !== null;
+    const layer = ackBox(card.ownerDocument, ackLabel(his, !!g.entry, title));
+    card.appendChild(layer);
     g.fades.push(layer.animate(frames.grey, opts));
   }
   g.boxFade = g.el.animate(frames.box, opts);
@@ -150,9 +152,8 @@ export function dropHolds(g: Ghost): void {
 
 /**
  * An answer whose card leaves while it holds (his Acknowledge all, the card's last answer): its own
- * grey layer and faint words give way to the card's in the card's grey time (GREY_MS), so one grey
- * box is drawn, the card's, and from then on the answer's words stand as the card's other words do,
- * never fading on its own older clock (2026-12-05 review: two greys, its words gone before the card's).
+ * grey box gives way to the card's in the card's grey time (GREY_MS), so one grey box is drawn, the
+ * card's, never fading on its own older clock (2026-12-05 review: two greys, one gone before the other).
  */
 export function giveWayToCard(g: Ghost): void {
   for (const a of g.fades.splice(0)) {
@@ -160,7 +161,7 @@ export function giveWayToCard(g: Ghost): void {
     const from = el instanceof HTMLElement ? Number(getComputedStyle(el).opacity) : NaN;
     a.cancel();
     if (!(el instanceof HTMLElement) || Number.isNaN(from)) continue;
-    const layer = el.classList.contains('thread-leaving-fill');
+    const layer = el.classList.contains(ACK_BOX_CLASS);
     const to = layer ? 0 : 1;
     if (Math.abs(from - to) < 0.01) { if (layer) el.remove(); continue; }
     const w = el.animate([{ opacity: from }, { opacity: to }], { duration: GREY_MS, easing: 'linear', fill: 'forwards' });

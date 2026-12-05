@@ -5,7 +5,8 @@
  * the flow; and one that played the flip clock and waited a frame to see the copy out of the flow saw
  * it gone, its 336 ms close-up over between two frames).
  *
- * holdCopyClocks, before his click: every clock of the copy (`[data-testid="thread-leaving"]`) stops
+ * holdCopyClocks, before his click: every clock of the copy (`[data-testid="thread-leaving"]`, or an
+ * answer's copy by its own test id) stops
  * the moment it exists, in the same task (a MutationObserver), and any started on it later stops at
  * the next frame. From then on the copy moves only when the spec moves it: seekCopy to a moment,
  * flipNow to its leaving the flow, releaseCopyClocks to let the rest play.
@@ -14,7 +15,7 @@ import type { Locator, Page } from '@playwright/test'
 
 type Hold = { off: boolean; seen: number }
 
-export async function holdCopyClocks(page: Page, scope: string): Promise<void> {
+export async function holdCopyClocks(page: Page, scope: string, testid = 'thread-leaving'): Promise<void> {
   await page.evaluate((sel) => {
     const w = window as unknown as { __copyHold?: Hold }
     const hold: Hold = { off: false, seen: 0 }
@@ -35,7 +36,7 @@ export async function holdCopyClocks(page: Page, scope: string): Promise<void> {
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
-  }, `${scope} [data-testid="thread-leaving"]`)
+  }, `${scope} [data-testid="${testid}"]`)
 }
 
 /** Every clock of the copy at `ms` from his click, still held. */

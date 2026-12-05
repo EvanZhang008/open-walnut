@@ -17,6 +17,7 @@ import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { patchLeaves, type LeaveHow } from './thread-left';
 import { noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
+import { noteAcked } from './ack-box';
 
 /** What a send of his words came back with: taken or not, and the thread's record when the server answered with it. */
 export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string };
@@ -48,6 +49,7 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
     words: async (how, words, send) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
       noteOwnLeave(threadId, motion);
+      noteAcked(threadId, null, motion);
       const settle = on ? state.leave!(threadId, how, words, card) : null;
       // The send re-renders the chat (its bubble): after the frame that shows the card gone.
       if (settle) await afterPaint();
@@ -60,13 +62,20 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
       return ok;
     },
     patch: (patch) => {
-      if (patchLeaves(patch, state.threads?.find((t) => t.id === threadId), state.threads ?? undefined)) noteOwnLeave(threadId, motion);
+      const row = state.threads?.find((t) => t.id === threadId);
+      const how = patchLeaves(patch, row, state.threads ?? undefined);
+      if (how) {
+        noteOwnLeave(threadId, motion);
+        // His Acknowledge: its grey box says so, with the card's title (ack-box.ts); a drop or a snooze does not.
+        noteAcked(threadId, how === 'ack' && patch.close !== 'dropped' ? row?.title ?? '' : null, motion);
+      }
       // One answer read alone, the card staying: that answer leaves the card with the close motion.
       else if (patch.ack_answers) noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
       return state.update(threadId, patch, card);
     },
     answer: (said) => {
       noteOwnLeave(threadId, motion);
+      noteAcked(threadId, null, motion);
       if (!on) return noSettle;
       const settle = state.leave!(threadId, 'answer', said ?? '', card);
       return (f) => settle(!f, undefined, f?.message);

@@ -111,7 +111,10 @@ its session (below).
 `threads_reply_is_card` (2026-12-02, its own switch too): the chat reply is the thread's card,
 whole, under two titles, the subject and one line of what is newest (below).
 `threads_close_motion` (2026-12-01, its own switch too; the hold 2026-12-04): a card that leaves a
-list, or one answer he acknowledged alone inside a card, turns into a grey box at once, stands still
+list, or one answer he acknowledged alone inside a card, turns into a grey box at once (since
+2026-12-05 his pick no. 5: solid grey with still diagonal stripes, nothing of the card showing through,
+and after his Acknowledge a one-line label "Acknowledged · <title>" at its top left, "Acknowledged"
+alone inside a card: `web/src/components/org/ack-box.ts`), stands still
 in its place for 3 s (no clicks, no focus; a refusal or news on it brings it back as it was), then
 fades and what is below glides up, about 3.6 s in all; the redraws his action brings land in that
 still hold, and a fade about to start while the page still reads or writes threads waits until that

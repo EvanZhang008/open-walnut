@@ -258,7 +258,12 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(code.match(/noteOwnLeave\(/g)?.length).toBe(3)
     // The card's row and the node's rows go with the patch: answers read leave only when they take the
     // card from where it is drawn (thread-left.ts patchLeaves, answersTakeCard).
-    expect(code).toMatch(/if \(patchLeaves\(patch, state\.threads\?\.find\(\(t\) => t\.id === threadId\), state\.threads \?\? undefined\)\) noteOwnLeave\(threadId, motion\)/)
+    expect(code).toMatch(/const row = state\.threads\?\.find\(\(t\) => t\.id === threadId\);\s*const how = patchLeaves\(patch, row, state\.threads \?\? undefined\);\s*if \(how\) \{\s*noteOwnLeave\(threadId, motion\);/)
+    // Each own leave says whether it was his Acknowledge, for its grey box's label (ack-box.ts): only
+    // an Acknowledge carries the card's title; a drop, a snooze and his words carry none.
+    expect(code.match(/noteAcked\(threadId, /g)?.length).toBe(3)
+    expect(code).toContain("noteAcked(threadId, how === 'ack' && patch.close !== 'dropped' ? row?.title ?? '' : null, motion);")
+    expect(code.match(/noteAcked\(threadId, null, motion\)/g)?.length).toBe(2)
   })
 
   // 2026-12-04, the user: one answer acknowledged inside a card turns grey for a while too, like a card.

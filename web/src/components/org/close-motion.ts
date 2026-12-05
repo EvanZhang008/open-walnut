@@ -4,7 +4,8 @@
  * grey box fades away; only then do the cards below glide up into its place. On 2026-12-04 he asked
  * for the grey box to stay as a placeholder for about three seconds before it fades:
  *
- *  - within GREY_MS the whole card is a clearly grey box, its words down to a third under the grey;
+ *  - within GREY_MS the whole card is a solid grey box with still diagonal stripes, nothing of it
+ *    showing through, a short label at its top left (2026-12-05, his pick: ack-box.ts);
  *  - the grey box stands still for HOLD_MS, keeping the card's size and place: nothing moves;
  *  - it then fades out steadily over OUT_MS, never standing still;
  *  - once it is as faint as COVER_OPACITY, the cards below start to glide up, slow start and slow
@@ -34,8 +35,6 @@ export const FADE_AT_MS = GREY_MS + HOLD_MS;
 export const OUT_MS = 230;
 /** The card's whole look, from the close until it is gone (ms). */
 export const FADE_MS = FADE_AT_MS + OUT_MS;
-/** The card's words under the grey: a third of their strength. */
-export const WORDS_OPACITY = 0.33;
 /** The cards below start to glide once the grey box is this faint. */
 export const COVER_OPACITY = 0.15;
 /** The glide's length per pixel it covers, and its least length (ms). */
@@ -102,13 +101,12 @@ export function closePlan(distance: number, mode: MotionMode): ClosePlan | null 
   return { ...base, fadeMs: FADE_MS, coverMs: cover, glideMs: glide, totalMs: Math.max(FADE_MS, cover + glide) };
 }
 
-/** The keyframes of one close: the card as a whole, the grey layer under its words, its words. Pure. */
-export function closeFrames(plan: ClosePlan): { box: Keyframe[]; grey: Keyframe[]; words: Keyframe[] } {
+/** The keyframes of one close: the card as a whole, and the grey box over it (ack-box.ts). Pure. */
+export function closeFrames(plan: ClosePlan): { box: Keyframe[]; grey: Keyframe[] } {
   const k = GREY_MS / plan.fadeMs;
   return {
     box: [{ opacity: 1 }, { offset: plan.fadeAtMs / plan.fadeMs, opacity: 1 }, { opacity: 0 }],
     grey: [{ opacity: 0 }, { offset: k, opacity: 1 }, { opacity: 1 }],
-    words: [{ opacity: 1 }, { offset: k, opacity: WORDS_OPACITY }, { opacity: WORDS_OPACITY }],
   };
 }
 
