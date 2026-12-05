@@ -33,7 +33,7 @@ import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../../src/core/leader/
 import { witnessHoldMs } from '../../src/core/leader/permit/rules.js'
 import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version-check.js'
 import { ioAt } from './machine-io.js'
-import { waitOldServerGone, type OldServerGone } from './old-server-gone.js'
+import { waitOldHomeClosed, type OldHomeClosed } from './old-home-closed.js'
 import { clockGap, clockReport } from './clocks.js'
 import { commitAfterServerGone, mintAfterOwnCommit } from './own-commit.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
@@ -2081,16 +2081,16 @@ async function homeSessions(x: Ctx): Promise<void> {
   let atMark: HomeSnapshot | null = null
   let markSeenAt = ''
   let snapshotDoneAt = ''
-  let serverGone: OldServerGone | null = null
+  let homeClosed: OldHomeClosed | null = null
   let watching = true
   const watcher = (async () => {
     while (watching && !atMark) {
       const now = (await w.io(O).op('ls', markDir).catch(() => null)) ?? []
       if (now.some((n) => n.endsWith('.final.json') && !marksBefore.has(n))) {
         markSeenAt = new Date().toISOString()
-        // The old server exits within tens of ms of the mark and its closing databases rewrite files of the old home
-        // (old-server-gone.ts): the read of "the old home at the mark" waits for it to be gone.
-        serverGone = await waitOldServerGone(async () => ((await w.api(L, 'GET', '/api/leader/status').catch(() => null))?.json as { state?: string } | null) ?? null)
+        // The old server closes its stores within 200 ms of the mark and that rewrites files of the old home
+        // (old-home-closed.ts): the read of "the old home at the mark" waits for their -wal files to be gone.
+        homeClosed = await waitOldHomeClosed(async () => [...(await snapshot(L.home)).keys()])
         // A file a stopping process removes while the walk reads (a database's -wal): read it again.
         for (let i = 0; i < 5 && !atMark; i++) atMark = await snapshot(L.home).catch(() => null)
         snapshotDoneAt = new Date().toISOString()
@@ -2164,7 +2164,7 @@ async function homeSessions(x: Ctx): Promise<void> {
     const own = (p: string) => p.startsWith('local/leader-switch/')
     const other = fromMark.changed.filter((ch) => !own(ch.path))
     c.add(`${label}: from the final mark on, the old home changed only in the switch's own records`, other.length === 0,
-      other.length ? `${describeKept({ ...fromMark, ok: false, changed: other }, 8, L.home)}; the final mark was seen at ${markSeenAt}, the old server was ${serverGone ? (serverGone.gone ? `gone (${serverGone.via}) after ${serverGone.waitedMs} ms` : `still up after ${serverGone.waitedMs} ms`) : 'not waited for'}, the old home read by ${snapshotDoneAt}` : `the switch's own: ${fromMark.changed.map((ch) => ch.path).join(', ') || 'none'} (the final mark was seen at ${markSeenAt}, the old server was ${serverGone ? (serverGone.gone ? `gone (${serverGone.via}) after ${serverGone.waitedMs} ms` : `still up after ${serverGone.waitedMs} ms`) : 'not waited for'}, the old home read by ${snapshotDoneAt})`)
+      other.length ? `${describeKept({ ...fromMark, ok: false, changed: other }, 8, L.home)}; the final mark was seen at ${markSeenAt}, the old home's stores were ${homeClosed ? (homeClosed.closed ? `closed after ${homeClosed.waitedMs} ms` : `still open after ${homeClosed.waitedMs} ms: ${homeClosed.open.join(', ')}`) : 'not waited for'}, the old home read by ${snapshotDoneAt}` : `the switch's own: ${fromMark.changed.map((ch) => ch.path).join(', ') || 'none'} (the final mark was seen at ${markSeenAt}, the old home's stores were ${homeClosed ? (homeClosed.closed ? `closed after ${homeClosed.waitedMs} ms` : `still open after ${homeClosed.waitedMs} ms: ${homeClosed.open.join(', ')}`) : 'not waited for'}, the old home read by ${snapshotDoneAt})`)
   }
 
   // ---- 3. back: they move again, and go on where they started ----
