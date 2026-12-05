@@ -1199,6 +1199,35 @@ describe('host server manager: a server that runs already reads as running befor
     expect(readies).toEqual(['devbox restarted'])
   })
 
+  it('a connect while a reconcile already waits on the settings reads running at once, and the older pass never reads it away', async () => {
+    // 2026-12-05: a config write's soft pass began before clouddev connected and waited for the plugins;
+    // the connect's reconcile queued behind it, so its first look ran 9 s after the connect.
+    seedRecord()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const phases: string[] = []
+    const m = createHostServerManager(deps({ settingsOf: async () => { await gate; return settings }, changed: (v) => { if (phases.at(-1) !== v.phase) phases.push(v.phase) } }))
+    const before = m.reconcile('devbox', { soft: true }) // no link yet: it holds none
+    const host = fakeHost()
+    host.daemonState = 'running'
+    host.installState = 'ready'
+    const run = m.connected(host)
+    await vi.waitFor(() => expect(m.view('devbox').phase).toBe('running'))
+    release()
+    await Promise.all([before, run])
+    expect(m.view('devbox').phase).toBe('running')
+    // Neither the older pass (no link: "waiting for the host") nor the queued one (checking, starting) read it away.
+    expect(phases).toEqual(['running'])
+    expect(readies).toEqual(['devbox restarted'])
+  })
+
+  it('a pass begun with no link still says it waits for the host when no link came up meanwhile', async () => {
+    seedRecord()
+    const m = createHostServerManager(deps())
+    await m.reconcile('devbox', { soft: true })
+    expect(m.view('devbox').phase).toBe('waiting-for-host')
+  })
+
   it('a link that drops while the settings wait leaves no running view behind', async () => {
     seedRecord()
     let release!: () => void
