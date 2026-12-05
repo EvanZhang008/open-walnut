@@ -926,7 +926,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;
   // Hidden parts in place (experiment chat_hidden_parts): each shown reply as it was written.
-  const writtenReplies = useWrittenReplies(sessionId, history.messages.length);
+  const writtenReplies = useWrittenReplies(sessionId, history.messages);
   const { messages: historyRows, loading, phase2Pending, firstCheckPending, olderLoading, error, stale, loadingFrom, forkBoundaryIndex: loadedForkBoundary, olderHidden, olderWindowed, olderUnavailable, olderUnavailableWhy, olderPageSeq, loadFullHistory, gaps, gapStatus, fillHistoryGap } = history;
   // Rows still in Claude Code's queue have no place yet (stream/chat-order.ts):
   // the bubbles show them, after the live output, until the CLI takes them.
@@ -5250,7 +5250,7 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
               : noActionSet.has(globalIndex) ? <NoActionMark /> : null}
           </>
         ) : (
-          <SessionMessage message={m} assistantLabel={assistantLabel} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} suppressTools={part.suppressTools} {...(thinkingFolded.has(globalIndex) ? { answerOnly: true } : {})} {...(ridersFolded.has(globalIndex) ? { ridersFolded: true } : {})} {...(trailingFolded.has(globalIndex) ? { trailingFolded: true } : {})} showCopyActions={stream ? stream.showCopy : globalIndex === lastAssistantTextIndex && !part.toolsAfter} {...(part.toolsAfter ? { noActions: true } : {})} {...(answerThreadAt?.has(globalIndex) ? { replyThread: answerThreadAt.get(globalIndex) } : {})} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
+          <SessionMessage message={m} assistantLabel={assistantLabel} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} suppressTools={part.suppressTools} {...(thinkingFolded.has(globalIndex) ? { answerOnly: true } : {})} {...(ridersFolded.has(globalIndex) ? { ridersFolded: true } : {})} {...(trailingFolded.has(globalIndex) ? { trailingFolded: true } : {})} showCopyActions={stream ? stream.showCopy : globalIndex === lastAssistantTextIndex && !part.toolsAfter} {...(part.toolsAfter ? { noActions: true, noHiddenLines: true } : {})} {...(answerThreadAt?.has(globalIndex) ? { replyThread: answerThreadAt.get(globalIndex) } : {})} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />
         )}
       </div>
     );

@@ -1,4 +1,4 @@
-import { Fragment, useState, useCallback, useContext, useLayoutEffect, useMemo, useRef, memo, type ReactNode } from 'react';
+import { Fragment, useState, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, memo, type ReactNode } from 'react';
 import { holdImageBoxesIn } from '@/utils/image-size-hold';
 import type { SessionHistoryMessage, SessionHistoryTool } from '@/types/session';
 import type { StreamingBlock } from '@/stream/stream-reducer';
@@ -59,6 +59,7 @@ import { CLI_ERROR_VARIANT, COMPACTION_PENDING_RUN_ID, envelopeSteps, foldStepsP
 import { IdleCompactLine } from './IdleCompactLine';
 import { isIdleCompactLine } from '../../../../src/core/sessions/prompt-cache';
 import { QUESTION_BANNER_RE, stripQuestionTag } from '@/utils/question-tag';
+import { isLaterReplyPart } from '@/utils/tagged-reply-split';
 import { useShowWalnutAdditions } from '@/hooks/useShowWalnutAdditions';
 import { showHintTagsAsTyped } from '@/utils/hint-display';
 import { hiddenLinesOf, replyPartsOf, stripTurnMarker } from '@/utils/turn-end-marker';
@@ -269,7 +270,8 @@ interface SessionMessageProps {
   /** The words alone, as a question's comment card shows its answer: no tools
    *  and no thinking (whose part of the turn it was is not knowable there). */
   answerOnly?: boolean;
-  /** No fold of the lines Walnut hid (a thread card: it already reads those lines as its state). */
+  /** No fold of the lines Walnut hid, and none drawn in place (a thread card: it already reads those
+   *  lines as its state; the calls split off a row's words: the words' row draws them). */
   noHiddenLines?: boolean;
   /** The notes Walnut put in front of the person's words are drawn by the fold
    *  right above this row (SessionChatHistory), so this row draws the words alone. */
@@ -1503,28 +1505,6 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     const body = framing ? framing.words : bannerSplit ? bannerSplit.body : ownText;
     return isUser && body ? shortenFileAboutLine(body, sessionCwd) : body;
   }, [framing, bannerSplit, ownText, isUser, sessionCwd]);
-  // Hidden parts in place (experiment chat_hidden_parts): the reply cut where Walnut hides
-  // something, each run where it was written. Null with the experiment off (the reply is drawn
-  // whole, as ever). Blank shown runs are not drawn; the first shown run keeps the reply's scope.
-  const replyParts = useMemo(() => {
-    if (!hiddenInPlace || !bodyText) return null;
-    let words = 0;
-    return replyPartsOf(written ?? rawText ?? bodyText, bodyText).filter((p) => p.hidden || p.text.trim()).map((p, i) => (p.hidden
-      ? { ...p, key: `h${i}`, scope: undefined }
-      : { ...p, key: `w${words}`, scope: words++ === 0 ? message.msgId : `${message.msgId ?? ''}:w${words - 1}` }));
-  }, [hiddenInPlace, bodyText, written, rawText, message.msgId]);
-  // The lines the server's parse took out that the written reply at hand does not hold (no raw
-  // read covers this row, or a later message's card lines joined it since): after the words.
-  const hiddenAfter = useMemo(() => {
-    // Not before the chat's raw read answered: a line shown here first would jump into place after.
-    if (!hiddenInPlace || !message.hidden || !inPlace.ready) return '';
-    const has = written ?? '';
-    // A reply sent back rides in front of the lines (history-parse.ts): it has its own fold line.
-    const lines = message.sentBack && message.hidden.startsWith(message.sentBack) ? message.hidden.slice(message.sentBack.length) : message.hidden;
-    return lines.split('\n').filter((l) => l.trim() && !has.includes(l.trim())).join('\n');
-  }, [hiddenInPlace, message.hidden, message.sentBack, written, inPlace.ready]);
-  // The reply before this one, which the reply-language check sent back: one line above its rewrite.
-  const sentBackItems = useMemo(() => (hiddenInPlace && message.sentBack ? [message.sentBack] : null), [hiddenInPlace, message.sentBack]);
   // The attachments a person sent ride in front of their words as headers
   // naming the saved paths (`[Images attached …]`, `[Files attached …]`): drawn
   // as pictures and file cards above the words instead of as path lists.
@@ -1590,6 +1570,69 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // stream deltas, so a card's receipt key is identical mid-turn and after a
   // reload. User text never parses cards (it renders verbatim).
   const { segments, useSegments } = useSuggestSegments(isUser ? '' : text, message.msgId);
+
+  // ── Hidden parts in place (experiment chat_hidden_parts) ──
+  // A later part of a reply cut per question (tagged-reply-split.ts) carries the whole reply's
+  // hidden lines again: they are drawn once, with its first part.
+  const laterPart = isLaterReplyPart(message.msgId);
+  // The lines Walnut is known to have hidden from this row: what the server's parse took out
+  // (less a reply sent back, which rides in front and has its own line) and what this view takes
+  // out of the text. Null with the experiment off.
+  const knownHidden = useMemo(() => {
+    if (!hiddenInPlace) return null;
+    const taken = message.sentBack && message.hidden?.startsWith(message.sentBack) ? message.hidden.slice(message.sentBack.length) : message.hidden ?? '';
+    return `${taken}\n${hiddenLinesOf(rawText ?? '', text ?? '')}`.split('\n').map((l) => l.trim()).filter(Boolean);
+  }, [hiddenInPlace, message.hidden, message.sentBack, rawText, text]);
+  // The reply cut where Walnut hides something, each run where it was written. A reply still
+  // arriving is its own text with Walnut's lines taken out, so every line left out is one, but its
+  // last line while that is still being written (a held-back "<" is no hidden line yet). A saved
+  // row's words can differ from the written reply in other ways (a path rewritten for a remote
+  // host, one part of a reply cut per question): there only a line known hidden, or one Walnut's
+  // own stripping takes out when it stands alone, is drawn as hidden.
+  const hiddenParts = useMemo(() => {
+    if (!knownHidden || laterPart) return null;
+    const soloHidden = (line: string) => !stripTurnMarker(stripQuestionTag(line)).trim();
+    if (message.rawText !== undefined) {
+      let raw = written ?? message.rawText;
+      const shown = bodyText ?? '';
+      // Its last line, when the words do not end with it and it is no whole hidden line: still being written.
+      const cut = raw.lastIndexOf('\n');
+      const last = raw.slice(cut + 1);
+      if (last.trim() && !shown.trimEnd().endsWith(last.trimEnd()) && !soloHidden(last)) raw = raw.slice(0, Math.max(0, cut));
+      return replyPartsOf(raw, shown);
+    }
+    const known = new Set(knownHidden);
+    return replyPartsOf(written ?? rawText ?? bodyText ?? '', bodyText ?? '', (line) => known.has(line.trim()) || soloHidden(line));
+  }, [knownHidden, laterPart, message.rawText, written, rawText, bodyText]);
+  // Drawn in place only where the reply is plain words (the branch below that draws RichMarkdown):
+  // blank shown runs are not drawn; the first shown run keeps the reply's scope.
+  const plainReply = !isUser && !!bodyText && !searchAnswer && !useSegments;
+  const replyParts = useMemo(() => {
+    if (!hiddenParts || !plainReply) return null;
+    let words = 0;
+    return hiddenParts.filter((p) => p.hidden || p.text.trim()).map((p, i) => (p.hidden
+      ? { ...p, key: `h${i}`, scope: undefined }
+      : { ...p, key: `w${words}`, scope: words++ === 0 ? message.msgId : `${message.msgId ?? ''}:w${words - 1}` }));
+  }, [hiddenParts, plainReply, message.msgId]);
+  // Every hidden line not drawn in place goes after the words, once: the row is no plain reply
+  // (a suggest card, a search answer, no words at all), no written reply places it yet, or a later
+  // message's card lines joined the row since it was read. Lines only the row knows (no written
+  // reply holds them) wait for the chat's raw read: shown here first they would jump into place.
+  const hiddenAfter = useMemo(() => {
+    if (!hiddenParts || !knownHidden) return '';
+    const drawn = new Set((replyParts ?? []).flatMap((p) => (p.hidden ? p.text.split('\n').map((l) => l.trim()) : [])));
+    const placed = hiddenParts.flatMap((p) => (p.hidden ? p.text.split('\n').map((l) => l.trim()).filter(Boolean) : []));
+    const rest = message.rawText !== undefined || inPlace.ready ? knownHidden.filter((l) => !placed.includes(l)) : [];
+    return [...new Set([...placed, ...rest])].filter((l) => !drawn.has(l)).join('\n');
+  }, [hiddenParts, knownHidden, replyParts, message.rawText, inPlace.ready]);
+  // The reply before this one, which the reply-language check sent back: one line above its rewrite.
+  const sentBackItems = useMemo(() => (hiddenInPlace && !laterPart && message.sentBack ? [message.sentBack] : null), [hiddenInPlace, laterPart, message.sentBack]);
+  // A reply still arriving hands its written text to its saved row, which then needs no read to
+  // keep its hidden lines where they stand (written-replies.tsx).
+  const rememberWritten = inPlace.remember;
+  useEffect(() => {
+    if (hiddenInPlace && message.msgId && message.rawText !== undefined) rememberWritten?.(message.msgId, message.rawText);
+  }, [hiddenInPlace, rememberWritten, message.msgId, message.rawText]);
 
   // Unified click handler for entity ref links + file links in message content
   const handleContentClick = useEntityClickHandler(onSessionClick, onFileOpen, sessionHost, sessionId);

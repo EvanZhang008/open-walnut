@@ -487,16 +487,30 @@ function replySteps(raw: string, shown: string): ReplyStep[] {
   const midB = b.slice(head, b.length - tail);
   const steps: ReplyStep[] = [];
   for (let j = 0; j < head; j++) steps.push(kept(j));
+  // A shown line stands for a raw line that ends with it: the hiding cut only its start.
+  const stands = (r: string, sh: string) => r === sh || (!!sh.trim() && r.endsWith(sh));
   if (midB.length === 0) for (const l of midA) steps.push(left(l));
   else if (midA.length * midB.length > DIFF_CELLS_MAX) {
-    // Too long for the exact walk: the kept lines, then what no kept line equals.
-    const have = new Set(midB);
-    for (let j = 0; j < midB.length; j++) steps.push(kept(head + j));
-    for (const l of midA) if (!have.has(l)) steps.push(left(l));
+    // Too long for the exact walk. Hiding only takes lines out, so the kept lines are raw's own
+    // in order: one walk places every hidden line. Only when they are not (a long rewrite) do the
+    // kept lines come first, then what no kept line equals.
+    const walked: ReplyStep[] = [];
+    let j = 0;
+    for (const l of midA) {
+      if (j < midB.length && stands(l, midB[j])) {
+        const cut = l.slice(0, l.length - midB[j].length).trim();
+        if (cut) walked.push(left(cut));
+        walked.push(kept(head + j++));
+      } else walked.push(left(l));
+    }
+    if (j === midB.length) steps.push(...walked);
+    else {
+      const have = new Set(midB);
+      for (let k = 0; k < midB.length; k++) steps.push(kept(head + k));
+      for (const l of midA) if (!have.has(l)) steps.push(left(l));
+    }
   } else {
     // The longest common run of lines (classic table, from the end), then one walk from the start.
-    // A shown line stands for a raw line that ends with it: the hiding cut only its start.
-    const stands = (r: string, sh: string) => r === sh || (!!sh.trim() && r.endsWith(sh));
     const n = midA.length, m = midB.length, w = m + 1;
     const len = new Uint32Array((n + 1) * w);
     for (let i = n - 1; i >= 0; i--) {
@@ -544,8 +558,14 @@ export interface ReplyPart { hidden: boolean; text: string }
  * where they were written). The shown runs, joined by a line break, are `shown` again, so the reply
  * reads the same with the hidden runs taken out. A hidden run keeps the blank lines inside it and
  * loses the ones at its ends; one that is only blank lines is no run. Pure.
+ *
+ * `isHidden`: which of the lines `shown` leaves out Walnut hid. A row's words are not always the
+ * written reply less its hidden lines: a path in them is rewritten for a remote host, a reply cut
+ * per question shows one part of it. A line of `raw` that is neither in `shown` nor hidden is then
+ * no run at all, so a changed line is never drawn as a hidden one. Without it every line left out
+ * counts (a reply still streaming: its words are its text with Walnut's lines taken out).
  */
-export function replyPartsOf(raw: string, shown: string): ReplyPart[] {
+export function replyPartsOf(raw: string, shown: string, isHidden?: (line: string) => boolean): ReplyPart[] {
   if (raw === shown) return shown ? [{ hidden: false, text: shown }] : [];
   const parts: ReplyPart[] = [];
   let run: ReplyStep[] = [];
@@ -566,6 +586,8 @@ export function replyPartsOf(raw: string, shown: string): ReplyPart[] {
     run = [];
   };
   for (const step of replySteps(raw, shown)) {
+    // A blank line between two hidden lines stays in their run; any other left-out line must be hidden.
+    if (step.hidden && isHidden && step.line.trim() && !isHidden(step.line)) continue;
     if (run.length && run[0].hidden !== step.hidden) flush();
     run.push(step);
   }

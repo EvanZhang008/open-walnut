@@ -309,6 +309,16 @@ export function fileStrictAnswers<M extends SplitRow>(rows: M[]): M[] {
 }
 
 /**
+ * Whether a row is a later part of a reply cut per question: both cuts keep the row's id on the
+ * first part and give the others `<id>~<n>` (splitTaggedReplies) or `<id>~a<n>` (fileStrictAnswers).
+ * A part is a copy of its row, so what belongs to the whole reply (the lines Walnut hid from it,
+ * a reply sent back before it) is drawn with the first part only.
+ */
+export function isLaterReplyPart(msgId: string | undefined): boolean {
+  return !!msgId && /~a?\d+$/.test(msgId);
+}
+
+/**
  * Where a transcript row sits in the split rows: the row itself, else its first
  * part (a cut or owner-stamped copy keeps the row's msgId), else null. An index
  * that names a transcript row (the fork boundary) follows it this way.

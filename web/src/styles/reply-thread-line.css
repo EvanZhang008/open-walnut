@@ -55,5 +55,5 @@
    older line under a message (experiment reply_thread_line) keeps its own size. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :is(.app-shell-navigation, .is-phone-layer) .msg-filed-thread .msg-reply-thread-link:not([data-plain]),
-  :is(.app-shell-navigation, .is-phone-layer) .chat-hidden-lines .msg-reply-thread-link[data-bare]:not(:disabled) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; vertical-align: middle; }
+  :is(.app-shell-navigation, .is-phone-layer) :is(.chat-hidden-lines, .chat-hidden-mark) .msg-reply-thread-link[data-bare]:not(:disabled) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; vertical-align: middle; }
 }

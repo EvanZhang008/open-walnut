@@ -108,6 +108,40 @@ describe('replyPartsOf: a reply cut where Walnut hides something, each run in it
   })
 })
 
+// Review 2026-12-05: a row's words are not always the written reply less its hidden lines, and a
+// line that only changed, or belongs to another part, was drawn as one Walnut hid.
+describe('replyPartsOf with the lines Walnut hid named', () => {
+  const END = '<walnut-card thread="th-0a1b2c3d4e5f" state="answered"/>'
+  const hid = (line: string) => line.trim() === END
+
+  it('a path rewritten for a remote host is no hidden line, and its code block stays whole', () => {
+    const raw = ['Saved the screenshots:', '```', '/tmp/shots/a.png', '/tmp/shots/b.png', '```', 'All good.', END].join('\n')
+    const shown = ['Saved the screenshots:', '```', '/mirror/s1/a.png', '/mirror/s1/b.png', '```', 'All good.'].join('\n')
+    expect(replyPartsOf(raw, shown, hid)).toEqual([{ hidden: false, text: shown }, { hidden: true, text: END }])
+    // Unnamed, every line left out counts: the reason the saved rows name theirs.
+    expect(replyPartsOf(raw, shown).filter((p) => p.hidden).map((p) => p.text)).toContain('/tmp/shots/a.png\n/tmp/shots/b.png')
+  })
+
+  it('the first part of a reply cut per question never shows the other parts\' words as hidden', () => {
+    const raw = ['Main answer.', '[Q6]', 'Answer to question six.', 'More of it.', END].join('\n')
+    expect(replyPartsOf(raw, 'Main answer.', hid)).toEqual([{ hidden: false, text: 'Main answer.' }, { hidden: true, text: END }])
+  })
+
+  it('nothing shown: only the hidden lines', () => {
+    expect(replyPartsOf(`words of another part\n${END}`, '', hid)).toEqual([{ hidden: true, text: END }])
+  })
+
+  it('a reply too long for the exact walk still places a hidden line at its start and at its end', () => {
+    const OPEN = '<walnut-card open="th-0a1b2c3d4e5f"/>'
+    const words = Array.from({ length: 700 }, (_, i) => `line ${i} of a long reply`)
+    const parts = replyPartsOf([OPEN, ...words, END].join('\n'), words.join('\n'))
+    expect(parts.map((p) => p.hidden)).toEqual([true, false, true])
+    expect(parts[0]!.text).toBe(OPEN)
+    expect(parts[1]!.text).toBe(words.join('\n'))
+    expect(parts[2]!.text).toBe(END)
+  })
+})
+
 describe('every parse that hides Walnut\'s lines from a chat row keeps them beside it', () => {
   const base = { sessionId: 's-1', cwd: '/w', version: '2.1.0' }
   const viaHistory = (t: string) => {
