@@ -3,7 +3,7 @@
  * defaultInstructions, parsed by instruction-diff.ts), for the notice diff (instruction-notice.ts).
  */
 import { parseInstructions, type Parsed } from './instruction-diff.js'
-import { defaultInstructions, type InstructionTask } from './session-context.js'
+import { defaultInstructions, INSTRUCTION_TASK_FIELDS, type InstructionTask } from './session-context.js'
 import { promptInputsKey } from './prompt-inputs.js'
 
 /**
@@ -14,18 +14,30 @@ import { promptInputsKey } from './prompt-inputs.js'
  * for 105 sessions). Only for a row the caller never edits (the store's own: a write replaces a
  * row, never edits one), as the slice's other per-row memos (host-slice.ts heavyOf).
  */
-const memo = new WeakMap<InstructionTask, { key: string; parsed: Parsed }>()
+const memo = new WeakMap<InstructionTask, { key: string; stamp: Stamp; parsed: Parsed }>()
 /** Prompts built and parsed (memo misses), for tests: a build of an unchanged slice builds none. */
 let built = 0
 export function _currentInstructionsBuiltForTesting(): number { return built }
 
+/**
+ * The values of some fields of a row, to find that a row a memo trusted nobody edits was edited in
+ * place after all: the memo is then not used (a nested value is compared by identity: a write replaces it).
+ */
+export type Stamp = readonly unknown[]
+export const stampOf = <T extends object>(row: T, fields: readonly (keyof T)[]): Stamp => fields.map((f) => row[f])
+export const sameStamp = (a: Stamp, b: Stamp): boolean => a.length === b.length && a.every((v, i) => v === b[i])
+
+/**
+ * `rowIsReadOnly`: `task` is a row nobody edits. Trusted only so far as its fields still read as they did.
+ */
 export function currentInstructionsOf(task: InstructionTask, rowIsReadOnly: boolean): Parsed {
   if (!rowIsReadOnly) return parseInstructions(defaultInstructions(task), true)
   const key = promptInputsKey()
+  const stamp = stampOf(task, INSTRUCTION_TASK_FIELDS)
   const hit = memo.get(task)
-  if (hit?.key === key) return hit.parsed
+  if (hit && hit.key === key && sameStamp(hit.stamp, stamp)) return hit.parsed
   built += 1
   const parsed = parseInstructions(defaultInstructions(task), true)
-  memo.set(task, { key, parsed })
+  memo.set(task, { key, stamp, parsed })
   return parsed
 }

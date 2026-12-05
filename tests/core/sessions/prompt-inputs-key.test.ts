@@ -17,11 +17,12 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-prompt-inputs-key'));
 import { WALNUT_HOME, USER_FILE } from '../../../src/constants.js';
 import { updateConfig } from '../../../src/core/config-manager.js';
-import { defaultInstructions, type InstructionTask } from '../../../src/core/sessions/session-context.js';
+import { INSTRUCTION_TASK_FIELDS, defaultInstructions, type InstructionTask } from '../../../src/core/sessions/session-context.js';
 import { promptInputsKey, refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js';
 import type { Config } from '../../../src/core/types.js';
 
 const ROOT = path.resolve(__dirname, '../../..');
+const fs0 = (file: string): string => fsSync.readFileSync(file, 'utf8');
 const read = (rel: string): string => fsSync.readFileSync(path.join(ROOT, rel), 'utf8');
 
 /** The key function's own text: what it reads. */
@@ -30,19 +31,37 @@ const keyBody = (): string => {
   return src.slice(src.indexOf('export function promptInputsKey'));
 };
 
-/** Every sync reader of module state session-context.ts calls beside the task row. */
-function readers(): string[] {
-  const src = read('src/core/sessions/session-context.ts');
-  const names = new Set<string>();
-  for (const m of src.matchAll(/^import \{([^}]+)\} from '\.\.\/org\/[\w-]+\.js'/gm)) {
+/** The relative imports of a source file: each imported name with the module it comes from. */
+function importsOf(src: string): Array<{ name: string; from: string }> {
+  const out: Array<{ name: string; from: string }> = [];
+  for (const m of src.matchAll(/^import (?:type )?\{([^}]+)\} from '(\.[^']+)'/gm)) {
     for (const raw of m[1]!.split(',')) {
-      const name = raw.trim().split(/\s+as\s+/)[0]!.replace(/^type\s+/, '');
-      if (/^[a-z]\w*Now$/.test(name) && new RegExp(`\\b${name}\\(\\)`).test(src)) names.add(name);
+      const name = raw.trim().split(/\s+as\s+/).pop()!.trim();
+      if (name && !name.startsWith('type ')) out.push({ name, from: m[2]! });
     }
   }
-  for (const m of src.matchAll(/\b(current[A-Z]\w+|promptRollback|ownReadbackEnabled)\(/g)) names.add(m[1]!);
-  return [...names];
+  return out;
 }
+
+/** Imported functions that are no input of the prompt: they refresh the inputs, they do not read one. */
+const NOT_READERS = new Set(['refreshPromptInputs']);
+
+/**
+ * Every sync reader of module state session-context.ts calls beside the task row: any imported function
+ * it calls with no arguments (a function of nothing but module state), whatever its name or module.
+ */
+function readers(): string[] {
+  const src = read('src/core/sessions/session-context.ts');
+  return importsOf(src).filter((i) => !NOT_READERS.has(i.name) && new RegExp(`\\b${i.name}\\(\\)`).test(src)).map((i) => i.name);
+}
+
+/** Modules the prompt builder imports that keep state they never read through a no-argument call, and why that is no input. */
+const STATE_NOT_AN_INPUT: Record<string, string> = {
+  '../../lib/turn-end-marker.js': 'a constant set of tool names',
+  '../org/thread-done-kind.js': 'withDoneKinds takes its switch as an argument (settleNow, which the key reads)',
+  './instruction-diff.js': 'constant word lists of the parser',
+  './prompt-inputs.js': 'the key itself',
+};
 
 describe('promptInputsKey reads what the prompt builder reads', () => {
   const body = keyBody();
@@ -53,9 +72,32 @@ describe('promptInputsKey reads what the prompt builder reads', () => {
     // A new reader in the prompt builder: read it in promptInputsKey (the key of every kept prompt).
     expect(body, `${name} is read by session-context.ts and not by promptInputsKey`).toMatch(new RegExp(`\\b${name}\\(`));
   });
+  it('every module the prompt builder imports that keeps state is read by the key, or is no input', () => {
+    const dir = path.join(ROOT, 'src/core/sessions');
+    const keyImports = importsOf(read('src/core/sessions/prompt-inputs.ts')).map((i) => i.from);
+    const stateful = [...new Set(importsOf(read('src/core/sessions/session-context.ts')).map((i) => i.from))].filter((from) => {
+      const file = path.join(dir, from.replace(/\.js$/, '.ts'));
+      return fsSync.existsSync(file) && /^(?:let|var) |^const \w+ = (?:new (?:Map|Set|WeakMap)|experimentCache)/m.test(fs0(file));
+    });
+    expect(stateful.length).toBeGreaterThan(8);
+    for (const from of stateful) {
+      if (STATE_NOT_AN_INPUT[from]) continue;
+      // A new module with state in the prompt builder: read it in promptInputsKey (and import it there), or say why it is no input.
+      expect(keyImports, `${from} keeps state and promptInputsKey does not read it`).toContain(from);
+    }
+  });
   it('covers the switches the prompt reads through keepsThreads and threadsOnlyFor', () => {
     expect(body).toContain('threadsForEveryTask()');
     expect(body).toContain('threadsModesOn()');
+  });
+});
+
+describe('INSTRUCTION_TASK_FIELDS names every field of InstructionTask', () => {
+  it('the list and the type agree', () => {
+    const src = read('src/core/sessions/session-context.ts');
+    const type = src.slice(src.indexOf('export type InstructionTask = {'), src.indexOf('\n}', src.indexOf('export type InstructionTask = {')));
+    const declared = [...type.matchAll(/(?:^|[;{]\s*)(\w+)\??:/gm)].map((m) => m[1]!).filter((n) => n !== 'text' && n !== 'at' && n !== 'by' && n !== 'by_name' && n !== 'for_user');
+    expect([...INSTRUCTION_TASK_FIELDS].sort()).toEqual([...new Set(declared)].sort());
   });
 });
 

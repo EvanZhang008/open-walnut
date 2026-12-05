@@ -100,8 +100,18 @@ const DUE_MEMO_PER_PAIR = 8;
 /** Diffs worked out (memo misses), for tests: a build of an unchanged slice computes none. */
 let dueComputed = 0;
 export function _dueComputedForTesting(): number { return dueComputed; }
+/**
+ * Every record field heldNoted reads (told-copies.ts counts the leader's copy only while a host judges
+ * the row; sameBase reads the boundary; hook-statement.ts reads lastCompactAt). The prompt itself is
+ * the memo's other key (its parse). tests/core/sessions/instruction-held-key.test.ts moves each one.
+ */
+export const HELD_FIELDS = ['taskRoutingNoted', 'taskRoutingNotedByLeader', 'judge', 'lastCompactUuid', 'lastCompactAt'] as const satisfies readonly (keyof NoticeRecord)[];
+
+/** Every field of a record the notice reads (what a memo of a plan checks has not been edited in place, current-instructions.ts stampOf). */
+export const NOTICE_RECORD_FIELDS = ['appliedAppendSystemPrompt', 'engine', 'judge', 'taskRoutingNoted', 'taskRoutingNotedByLeader', 'lastCompactUuid', 'lastCompactAt'] as const satisfies readonly (keyof NoticeRecord)[];
+
 export function heldAndDue(record: NoticeRecord, current: Parsed, prompt: Parsed, ignoreTold: boolean | undefined, cut: readonly string[] | undefined): HeldAndDue {
-  const key = JSON.stringify([record.taskRoutingNoted ?? null, record.taskRoutingNotedByLeader ?? null, record.lastCompactUuid ?? null, record.lastCompactAt ?? null, !!ignoreTold, cut ?? null]);
+  const key = JSON.stringify([...HELD_FIELDS.map((f) => record[f] ?? null), !!ignoreTold, cut ?? null]);
   let byPrompt = dueMemo.get(current);
   if (!byPrompt) dueMemo.set(current, byPrompt = new WeakMap());
   let byKey = byPrompt.get(prompt);

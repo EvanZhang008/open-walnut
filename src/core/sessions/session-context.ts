@@ -781,6 +781,8 @@ export type InstructionTask = {
   org_instructions?: { text: string; at?: string; by?: string; by_name?: string; for_user?: boolean }; org_vp_only?: boolean; org_name?: string;
   threads_on?: boolean; threads_only?: boolean;
 }
+/** Every field of InstructionTask (a test keeps the list whole): what a memo of a prompt checks has not been edited in place (current-instructions.ts). */
+export const INSTRUCTION_TASK_FIELDS = ['id', 'org_role', 'project', 'org_leads', 'walnut_agent', 'org_instructions', 'org_vp_only', 'org_name', 'threads_on', 'threads_only'] as const satisfies readonly (keyof InstructionTask)[]
 
 /**
  * The core instructions for Main or a lead, after its role line: Walnut's default for the role
