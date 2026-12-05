@@ -56,7 +56,7 @@ describe('deploy queue gaps', () => {
       fs.rmSync(home, { recursive: true, force: true })
     }
     // The runner's gap reads it beside last-restart, and never a time still to come.
-    expect(SRC).toMatch(/last="\$\(dq_num "\$q\/last-restart"\)"\n\s+at="\$\(dq_last_start\)"; \(\( at > last && at <= \$\(date \+%s\) \)\) && last=\$at/)
+    expect(SRC).toMatch(/last="\$\(dq_num "\$q\/last-restart"\)"\n\s+at="\$\(dq_last_start "\$\(date \+%s\)"\)"; \(\( at > last \)\) && last=\$at/)
     // And the wait before the stop reads it again each poll.
     const hold = SRC.slice(SRC.indexOf('dq_hold_gap() {'), SRC.indexOf('\n}\n', SRC.indexOf('dq_hold_gap() {')))
     expect(hold.match(/dq_planned_stop_at "\$at" "\$now"/g)).toHaveLength(2)
@@ -80,11 +80,23 @@ describe('deploy queue gaps', () => {
       expect(call('dq_server_started'), 'a test queue names its port or reads none').toBe('0')
       const started = Number(call('dq_server_started', { WALNUT_DEPLOY_PORT_TEST: String(port) }))
       expect(Math.abs(started - ownStart), 'the listener\'s own start, from its age').toBeLessThanOrEqual(3)
-      expect(Number(call('dq_last_start', { WALNUT_DEPLOY_PORT_TEST: String(port) }))).toBe(started)
-      // A stop time written before that start moves to a whole gap after it.
-      const gap = defaultOf('DQ_GAP', 'WALNUT_DEPLOY_MIN_GAP_SECS')
+      // The listener here started at `started`; a gap long enough that it is still inside it.
+      const env = { WALNUT_DEPLOY_PORT_TEST: String(port), WALNUT_DEPLOY_MIN_GAP_SECS: String(Math.floor(Date.now() / 1000) - started + 600) }
       const now = Math.floor(Date.now() / 1000)
-      expect(Number(call(`dq_planned_stop_at ${started - 10} ${now}`, { WALNUT_DEPLOY_PORT_TEST: String(port) }))).toBe(now - started < gap ? started + gap : started - 10)
+      // ps reports an age in whole seconds, so two reads may differ by one.
+      const near = (got: string, want: number) => expect(Math.abs(Number(got) - want)).toBeLessThanOrEqual(1)
+      near(call(`dq_last_start ${now}`, env), started)
+      // A stop time written before that start moves to a whole gap after it.
+      const gap = Number(env.WALNUT_DEPLOY_MIN_GAP_SECS)
+      near(call(`dq_planned_stop_at ${started - 10} ${now}`, env), started + gap)
+      // A start "after now" (a clock the caller passed earlier) is not counted, and hides no planned stop.
+      expect(Number(call(`dq_last_start ${started - 5}`, env))).toBe(0)
+      // A server that keeps restarting holds deploys for one gap at most from when it first did.
+      fs.writeFileSync(path.join(q, 'start-hold-since'), String(now - gap))
+      expect(Number(call(`dq_last_start ${now}`, env)), 'past its one gap, a crash start holds nothing').toBe(0)
+      // Once that start is outside the gap, the hold mark goes.
+      call(`dq_last_start ${started + gap + 1}`, env)
+      expect(fs.existsSync(path.join(q, 'start-hold-since'))).toBe(false)
     } finally {
       server.close()
       fs.rmSync(q, { recursive: true, force: true })

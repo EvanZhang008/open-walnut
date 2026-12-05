@@ -216,9 +216,10 @@ dq_hold_moves() {
 # time the runner wrote to stop-at. A time already past, or one further off than a whole gap (a
 # stale file), holds nothing. WALNUT_DEPLOY_GAP_POLL_SECS (5) is how often it looks. Portable to
 # bash 3.2.
-# The stop time `$1` moved past a planned stop that came after it was written (`$2` is now).
+# The stop time `$1` moved past a server start that came after it was written (`$2` is now): a
+# planned stop or a start of the running server (a crash the launcher restarted).
 dq_planned_stop_at() {
-  local p; p="$(dq_last_start)"
+  local p; p="$(dq_last_start "$2")"
   if (( p > 0 && p <= $2 && p + DQ_GAP > $1 )); then printf '%s' "$(( p + DQ_GAP ))"; else printf '%s' "$1"; fi
 }
 dq_hold_gap() {
@@ -468,30 +469,47 @@ dq_last_planned_stop() {
   [[ "$ms" =~ ^[0-9]{10,16}$ ]] && printf '%s' "$(( ms / 1000 ))" || printf '0'
 }
 # When the server listening on production's port now started, in epoch seconds (its age from ps), or
-# 0 when none listens or this machine has no lsof. Every start counts, not only planned ones: a crash
-# the launcher restarts writes no record (2026-12-05: SIGBUS at 00:33Z and 05:09Z, and a deploy
-# restarted production again 2.5 and 3.5 minutes later, as the gap counted only from deploys and
-# planned stops). A test's own queue reads only the port it names (WALNUT_DEPLOY_PORT_TEST).
+# 0 when none listens or no probe is here. Every start counts, not only planned ones: a crash the
+# launcher restarts writes no record (2026-12-05: SIGBUS at 00:33Z and 05:09Z, and a deploy restarted
+# production again 2.5 and 3.5 minutes later, as the gap counted only from deploys and planned stops).
+# The port is dev-prod.sh's (WALNUT_DEVPROD_PORT for a rehearsal, else 3456). A test's own queue or
+# data dir reads only the port it names (WALNUT_DEPLOY_PORT_TEST). Inside dev-prod.sh its
+# listener_pids (lsof, ss or fuser) is used; elsewhere lsof, else ss.
 dq_server_started() {
   local port pid etime d=0 h=0 m=0 sec=0
-  if [[ -n "${WALNUT_DEPLOY_QUEUE_DIR:-}" ]]; then port="${WALNUT_DEPLOY_PORT_TEST:-}"; else port="${WALNUT_DEPLOY_PORT:-3456}"; fi
-  [[ "$port" =~ ^[0-9]+$ ]] && command -v lsof >/dev/null 2>&1 || { printf '0'; return 0; }
-  pid="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -1)"
+  if [[ -n "${WALNUT_DEPLOY_QUEUE_DIR:-}${WALNUT_DEPLOY_DATA_DIR_TEST:-}" ]]; then port="${WALNUT_DEPLOY_PORT_TEST:-}"
+  else port="${WALNUT_DEVPROD_PORT:-3456}"; fi
+  [[ "$port" =~ ^[0-9]+$ ]] || { printf '0'; return 0; }
+  if declare -F listener_pids >/dev/null && [[ "${PORT:-}" == "$port" ]]; then pid="$(listener_pids | sort -n | head -1)"
+  elif command -v lsof >/dev/null 2>&1; then pid="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null | sort -n | head -1)"
+  elif command -v ss >/dev/null 2>&1; then pid="$(ss -ltnp "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -n | head -1)"
+  fi
   [[ "$pid" =~ ^[0-9]+$ ]] || { printf '0'; return 0; }
   etime="$(ps -o etime= -p "$pid" 2>/dev/null | tr -d '[:space:]')"
-  # [[DD-]HH:]MM:SS
+  # [[DD-]HH:]MM:SS, or SS alone
   if [[ "$etime" =~ ^(([0-9]+)-)?(([0-9]+):)?([0-9]+):([0-9]+)$ ]]; then
     d="${BASH_REMATCH[2]:-0}"; h="${BASH_REMATCH[4]:-0}"; m="${BASH_REMATCH[5]}"; sec="${BASH_REMATCH[6]}"
-    printf '%s' "$(( $(date +%s) - (10#$d * 86400 + 10#$h * 3600 + 10#$m * 60 + 10#$sec) ))"
-  else
-    printf '0'
-  fi
+  elif [[ "$etime" =~ ^[0-9]+$ ]]; then sec="$etime"
+  else printf '0'; return 0; fi
+  printf '%s' "$(( $(date +%s) - (10#$d * 86400 + 10#$h * 3600 + 10#$m * 60 + 10#$sec) ))"
 }
-# The latest server start the gap counts from besides last-restart: a planned stop's record or the
-# running server's own start, whichever is later.
+# The latest server start at or before `$1` (now) that the gap counts from besides last-restart: a
+# planned stop's record or the running server's own start. A start of the running server holds deploys
+# for one gap at most from when it first did (start-hold-since): a server that crashes every few
+# minutes would otherwise hold every deploy, the one with its fix too. A deploy clears it.
 dq_last_start() {
-  local a b; a="$(dq_last_planned_stop)"; b="$(dq_server_started)"
-  (( b > a )) && printf '%s' "$b" || printf '%s' "$a"
+  local now="$1" a b since f
+  f="$(dq_dir)/start-hold-since"
+  a="$(dq_last_planned_stop)"; (( a <= now )) || a=0
+  b="$(dq_server_started)"; (( b <= now )) || b=0
+  if (( b > a && b + DQ_GAP > now )); then
+    since="$(dq_num "$f")"
+    if (( since == 0 || since > now )); then dq_put "$f" "$now"; since=$now; fi
+    (( now - since < DQ_GAP )) && { printf '%s' "$b"; return 0; }
+  else
+    rm -f "$f" 2>/dev/null || true
+  fi
+  printf '%s' "$a"
 }
 dq_clock() { date -r "$1" '+%H:%M:%S' 2>/dev/null || date -d "@$1" '+%H:%M:%S' 2>/dev/null || printf '%s' "$1"; }
 
@@ -630,7 +648,7 @@ dq_runner() {
     fi
     # The gap since the last restart, and since the last attempt (dev-prod.sh's cooldown).
     last="$(dq_num "$q/last-restart")"
-    at="$(dq_last_start)"; (( at > last && at <= $(date +%s) )) && last=$at
+    at="$(dq_last_start "$(date +%s)")"; (( at > last )) && last=$at
     at="$(dq_num "$(dq_devprod_tmp)/open-walnut-dev-prod.last-success")"; (( at > last )) && last=$at
     [[ "$built" =~ ^[0-9]+$ ]] && (( built > last )) && last=$built
     at="$(dq_num "$(dq_devprod_tmp)/open-walnut-dev-prod.last-attempt")"
@@ -761,7 +779,7 @@ dq_runner() {
     fi
     if (( code == 0 )); then
       # A restart is a new build (its built-at); a skip that changed nothing production runs is none.
-      [[ "$built" != "$before" ]] && dq_put "$q/last-restart" "$(date +%s)"
+      [[ "$built" != "$before" ]] && { dq_put "$q/last-restart" "$(date +%s)"; rm -f "$q/start-hold-since"; }
       dq_log "deployed ${target:0:12} (production serves ${served_sha:0:12})"
     else
       dq_log "deploy of ${target:0:12} failed (exit $code)"
