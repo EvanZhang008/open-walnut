@@ -8,8 +8,10 @@
  * of box fails until it is given a card here and its Acknowledge, if any, is proven the same way.
  *
  * Also: what the card puts outside Earlier because he never read it (one reply shared with another
- * thread, an old message of his the card no longer counts as waiting) is an open box, with the
- * Acknowledge the server takes for it, or none; and a real answer that also hands a part on keeps
+ * thread) is an open box, with the Acknowledge the server takes for it; a message of his that waits
+ * for nothing (a plain "ok, thanks", an old question the summary answered since) is history behind
+ * Earlier, and only what the server still counts as asking (cardView `asks`) is an open "No answer
+ * yet" (review round 2, R2-1); and a real answer that also hands a part on keeps
  * its Acknowledge, while a reply that only hands it on is "No answer yet" with none. Invented data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -101,22 +103,60 @@ describe('nothing he never read waits behind Earlier', () => {
     expect(boxesOf(after(t, a), shared).open.map((x) => x.key)).not.toContain('tm-0001a1')
   })
 
-  it('an old message of his the card no longer counts as waiting is an open box with no Acknowledge', () => {
-    // No reply ever came for the first; the node answered a later one.
+  it('an old question the summary answered since is history: behind Earlier, never an open "No answer yet"', () => {
+    // No reply was ever filed under the first; the node answered a later one, and its summary since.
     const t = thread({
-      reply: 'Rehung this morning.', replyAt: at(1),
+      reply: 'Rehung this morning; the orchard is mowed on Fridays.', replyAt: at(1),
       messages: [msg('tm-0001b1', 40, 'Who mows the orchard?'), msg('tm-0001b2', 3, 'And the barn door?', { text: 'Rehung this morning.', minAgo: 1 })],
     })
     const b = boxesOf(t)
-    expect(b.earlier.map((x) => x.key)).not.toContain('tm-0001b1')
-    const old = b.open.find((x) => x.key === 'tm-0001b1')!
-    expect(old.kind).toBe('waiting')
-    expect(old.ack).toBeNull()
+    expect(b.open.map((x) => x.key)).not.toContain('tm-0001b1')
+    const old = b.earlier.find((x) => x.key === 'tm-0001b1')!
+    expect(old).toMatchObject({ kind: 'waiting', ack: null })
   })
 
-  it('every exchange behind Earlier is one he read (known)', () => {
-    for (const { t, decision } of Object.values(CARDS)) {
-      for (const x of boxesOf(t, new Set(), decision).earlier) expect(x.exchange?.known ?? true, x.key).toBe(true)
+  // Review round 2, R2-1: a plain reaction of his waits for nothing.
+  const reactions = (extra: Partial<T> = {}) => thread({
+    messages: [
+      msg('tm-0001c1', 50, 'Which hinge for the gate?', { text: 'The heavy strap hinge.', minAgo: 49 }, { readAt: at(48) }),
+      msg('tm-0001c2', 45, 'ok, thanks'),
+      msg('tm-0001c3', 40, 'And the paint?', { text: 'Oil paint, two coats.', minAgo: 39 }, { readAt: at(38) }),
+      msg('tm-0001c4', 30, 'great, thanks'),
+    ],
+    ...extra,
+  })
+  for (const closed of [false, true]) {
+    it(`two answers read, each followed by "thanks": no open "No answer yet", both reactions behind Earlier${closed ? ' (a closed card)' : ''}`, () => {
+      const t = reactions(closed ? { closed: { how: 'acked', at: at(20), by: 'human' } } : {})
+      const b = boxesOf(t)
+      expect(b.open.filter((x) => x.kind === 'waiting')).toEqual([])
+      expect(b.earlier.map((x) => x.key)).toEqual(expect.arrayContaining(['tm-0001c2', 'tm-0001c4']))
+      for (const x of b.earlier) expect(x.ack, x.key).toBeNull()
+    })
+
+    it(`a real question with no answer yet, which the server counts as waiting, is an open "No answer yet" box${closed ? ' (a closed card)' : ''}`, () => {
+      const base = reactions()
+      const t = { ...base, state: 'working', messages: [...base.messages, msg('tm-0001c5', 5, 'Can the hinges go on today?')], ...(closed ? { closed: { how: 'acked', at: at(1), by: 'human' } } : {}) } as T
+      // His messages since the last answer are one exchange (exchangesOf): the reaction and the question asked after it.
+      const card = cardView(t, new Set(), { reply: true })
+      expect(card.asks?.map((x) => x.messages.map((m) => m.id))).toEqual([['tm-0001c4', 'tm-0001c5']])
+      const waiting = boxesOf(t).open.filter((x) => x.kind === 'waiting')
+      expect(waiting.map((x) => [x.key, x.ack])).toEqual([['tm-0001c4', null]])
+      expect(waiting[0].messages.map((m) => m.id)).toEqual(['tm-0001c4', 'tm-0001c5'])
+      expect(boxesOf(t).earlier.map((x) => x.key)).toContain('tm-0001c2')
+    })
+  }
+
+  it('behind Earlier is only what he read, or what waits for nothing: never an answer he has not read, never what still asks', () => {
+    const states = [...Object.values(CARDS), { t: reactions() }, { t: reactions({ state: 'working', messages: [...reactions().messages, msg('tm-0001c5', 5, 'Can the hinges go on today?')] }) }]
+    for (const { t, decision } of states as Array<{ t: T; decision?: boolean }>) {
+      const asks = new Set((cardView(t, new Set(), { reply: true }).asks ?? []).flatMap((x) => x.messages.map((m) => m.id)))
+      for (const x of boxesOf(t, new Set(), decision).earlier) {
+        // A no-answer exchange reads as history here: it holds nothing to acknowledge, and the server no longer waits on it.
+        expect(x.exchange?.known || !x.exchange?.answer, x.key).toBe(true)
+        expect(x.ack, x.key).toBeNull()
+        expect(x.messages.some((m) => asks.has(m.id)), x.key).toBe(false)
+      }
     }
   })
 })

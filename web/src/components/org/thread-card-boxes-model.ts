@@ -15,10 +15,12 @@
  *   opener    the node's first post on a thread it opened, with its own Acknowledge while unread
  *   decision  on a card waiting on his decision: the first box, the question and its choices
  *
- * Open boxes are oldest first. Behind the one "Earlier · N" row goes only what he already read
- * (acknowledged or reacted to, the server's `known`), oldest first (review round 1, S3): anything
- * else of the thread (one reply shared with another thread, an old message of his the card no longer
- * counts as waiting) is an open box, with the Acknowledge the server takes for it, if any.
+ * Open boxes are oldest first. "No answer yet" is drawn only for what the server says still asks the
+ * node for an answer (cardView `asks`: in its `waiting`, and asking one, asksAnswer; review round 2,
+ * R2-1). Behind the one "Earlier · N" row goes what he already read (the server's `known`) and his
+ * messages that wait for nothing (a plain "ok, thanks", an old question the summary answered since):
+ * nothing there is his to acknowledge. An answer he has not read (one reply shared with another thread)
+ * is an open box, with the Acknowledge the server takes for it (review round 1, S3).
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
 import { cardMessages, exchangesOf, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
@@ -63,7 +65,7 @@ export interface BoxesInput<M extends ViewMessage> {
   exchanges: readonly ThreadExchange<M>[];
   /** The card's unread entries (cardView `entries`, reply option). */
   entries: readonly CardEntry<M>[];
-  /** His messages still waiting: on holding words or with no answer (cardView `waiting`, reply option). */
+  /** His messages still asking the node for an answer: on holding words or with none yet (cardView `asks`, reply option). */
   waiting: readonly ThreadExchange<M>[];
   /** His messages whose answer is one reply shared with another thread (thread-view.ts sharedAnswers). */
   shared: ReadonlySet<string>;
@@ -174,9 +176,10 @@ export function cardBoxesOf<M extends ViewMessage>(x: BoxesInput<M>): CardBoxes<
     if (drawn.has(keyOf(ex))) continue;
     if (!ex.opener && !ex.messages.length) continue;
     const shared = ex.messages.some((m) => x.shared.has(m.id));
-    // Only what he read goes behind Earlier; the rest stays a box of its own, open.
-    if (ex.known) earlier.push(plainBox(ex, shared));
-    else if (!ex.opener) open.push(plainBox(ex, shared, !x.closed));
+    // An answer he has not read stays a box of its own, open; what he read, and his messages that wait
+    // for nothing (no answer, and not among the ones still asking), go behind Earlier.
+    if (!ex.known && ex.answer) open.push(plainBox(ex, shared, !x.closed));
+    else if (ex.known || !ex.opener) earlier.push(plainBox(ex, shared));
   }
   if (x.readUpdate?.text.trim() && !x.decision) earlier.push({ key: 'description', ackId: 'description', kind: 'update', messages: [], text: x.readUpdate.text.trim(), at: x.readUpdate.at, ack: null });
   return { decision, open: byTime(open), earlier: byTime(earlier) };
@@ -231,5 +234,5 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
   const desc = stored ? { text: stored, ...(at ? { at } : {}) } : card.summary.whole ? { text: card.summary.text, ...(card.summary.at ? { at: card.summary.at } : {}) } : null;
   const hosted = !!stored && exchanges.some((x) => !!x.answer && answerIsDescription(x.answer.text, stored, t.replyIs === 'reply'));
   const readUpdate = stored && at && !hosted && !summaryUnread(t) ? { text: stored, at } : null;
-  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.waiting, shared, decision, decisionText: desc, readUpdate, closed: !!t.closed });
+  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, decision, decisionText: desc, readUpdate, closed: !!t.closed });
 }

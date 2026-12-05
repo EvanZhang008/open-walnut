@@ -22,7 +22,7 @@ import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-
 import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
-import { heldOpen, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
+import { asksAnswer, heldOpen, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
 import { readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
@@ -371,6 +371,13 @@ export interface CardView<M extends ViewMessage = ViewMessage> {
    * the counts and every other reader.
    */
   entries?: CardEntry<M>[];
+  /**
+   * With the `reply` option only: the exchanges of `waiting` that still ask the node for an answer:
+   * one on holding words, or his messages with none yet of which one asks an answer (asksAnswer: a
+   * plain reaction, "ok, thanks", or a letter's message asks none). The boxed card draws only these
+   * as "No answer yet" (threads_card_boxes, review round 2, R2-1); the rest of his messages is history.
+   */
+  asks?: ThreadExchange<M>[];
 }
 
 /**
@@ -456,7 +463,8 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
     exchanges, shared, description: descriptionOf(t)?.trim() ?? '', ...(describedAt ? { describedAt } : {}),
     isReply: t.replyIs === 'reply', descriptionUnread: unreadNow, ...(note ? { earlier: note } : {}),
   });
-  return { summary, unread, waiting, entries };
+  const asks = waiting.filter((x) => !!x.answer || x.messages.some(asksAnswer));
+  return { summary, unread, waiting, entries, asks };
 }
 
 /** The node's words he has not reacted to that no summary superseded (the stand-in line not counted). */
