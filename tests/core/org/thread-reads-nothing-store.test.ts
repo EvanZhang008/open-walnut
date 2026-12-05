@@ -52,7 +52,8 @@ async function askThenFollowUp() {
   const q1 = await store.fileThreadMessage(NODE, { text: 'Which gates need new hinges?', via: 'chat', at: ago(10) })
   await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'The north gate and the barn gate.', at: ago(9) }]]))
   // Typed in the chat and filed under this thread (a Follow up typed on the card is his receipt: thread-follow-up-receipt.test.ts).
-  const q2 = await store.fileThreadMessage(NODE, { text: 'Where do we get them?', via: 'chat', at: ago(7), threadId: q1.thread.id })
+  // Five seconds after the store filed the answer (its stamp, ThreadAnswer.filedAt, is now): long enough to have read it.
+  const q2 = await store.fileThreadMessage(NODE, { text: 'Where do we get them?', via: 'chat', at: ago(-5 / 60), threadId: q1.thread.id })
   const t = (await store.readThreads(NODE)).threads.find((x) => x.id === q1.thread.id)!
   return { t, q1: q1.message.id, q2: q2.message.id }
 }
