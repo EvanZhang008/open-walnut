@@ -224,6 +224,25 @@ describe('the read\'s own deadline', () => {
     expect(rows.some((r) => r.msg === 'card full: no session to tell')).toBe(false)
   }, 10_000)
 
+  it('a vote already running when the call stops waiting is left to finish on the cap it started with, and its answer is used', async () => {
+    // 2026-12-05 review: the call answers at ANSWER_READ_MS while the votes run; they are not cut there, nor asked again.
+    let finishVotes!: () => void
+    const votesGate = new Promise<void>((r) => { finishVotes = r })
+    const answers = ['NEEDED: REFERENCE', 'NEEDED: COUNT_MEMBERS']
+    let n = 0
+    confirmSays(async () => { const i = n++; await votesGate; return answers[i]! })
+    const t = answered(`${THIN} Running.`)
+    expect(await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: undefined, after: t, door: 'thread_update' })).toEqual({})
+    expect(n).toBe(2)
+    finishVotes()
+    await cardFullSettled()
+    expect(n).toBe(2)
+    // Started while the call still waited: no `alone`, and the answers of both votes decide (out of scope here).
+    expect(confirmRows()[0]?.data).toMatchObject({ verdict: 'needed', label: 'COUNT_MEMBERS', called: true })
+    expect(confirmRows()[0]?.data).not.toHaveProperty('alone')
+    expect(rows.find((r) => r.msg === 'card full: read')?.data).toMatchObject({ verdict: 'whole', outOfScope: true })
+  }, 10_000)
+
   it('a caller still waiting keeps its deadline: under CONFIRM_MIN_MS left of it, no vote is asked', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
@@ -424,6 +443,24 @@ describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every
       const r = await cardNotWholeRefusal({ ...ASK, summary: `${THIN} ${label}.` }, door as never, TASK, `ref-${door}-${label}`)
       expect(r.refusal, `${door} ${label}`).toMatch(new RegExp(GAP))
     }
+  })
+
+  it('a card that asks him asks ONE vote at every ask door and in the owed read: a second vote saying COUNT_MEMBERS never reaches it', async () => {
+    // 2026-12-05 review: the ask tests fed one answer to every call and never counted the calls; with two votes there,
+    // a card he must decide on would lose its gap to any COUNT_MEMBERS vote. The stub answers REFERENCE, then COUNT_MEMBERS.
+    const twoAnswers = () => { let n = 0; confirmSays(async () => (n++ === 0 ? 'NEEDED: REFERENCE' : 'NEEDED: COUNT_MEMBERS')) }
+    for (const door of ASK_DOORS) {
+      clearWholeVerdicts(); confirmInputs = []
+      twoAnswers()
+      const r = await cardNotWholeRefusal({ ...ASK, summary: `${THIN} one vote ${door}.` }, door as never, TASK, `ref-one-${door}`)
+      expect(confirmInputs, door).toHaveLength(1)
+      expect(r.refusal, door).toMatch(new RegExp(GAP))
+    }
+    clearWholeVerdicts(); confirmInputs = []
+    twoAnswers()
+    const j = await judgeCardWhole({ ...ASK, summary: `${THIN} owed one vote.` }, TASK, Date.now(), { ...(await askReadNow())!, background: true })
+    expect(confirmInputs).toHaveLength(1)
+    expect(j).toMatchObject({ verdict: 'missing', confirm: 'needed', label: 'REFERENCE' })
   })
 
   it('the owed read of a card that asks him, in the background: MISSING for every label', async () => {
