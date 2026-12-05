@@ -657,10 +657,13 @@ test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page,
   const copy = page.locator(`${PANE} [data-testid="thread-leaving"]`)
   await expect(copy).toHaveCount(1)
   await page.mouse.move(4, 450)
+  // Mid fade, held still for the picture: the copy's own animations stopped at that time, then played
+  // on. Armed now, so a slow screenshot of the 1 s still never makes it miss the fade.
+  const midFade = freezeMidFade(copy)
+  midFade.catch(() => {})
   await untilClock(copy, 1_000)
   await still(page, 'list-1-grey-at-1s')
-  // Mid fade, held still for the picture: the copy's own animations stopped at that time, then played on.
-  const frozen = await freezeMidFade(copy)
+  const frozen = await midFade
   await still(page, 'list-2-mid-fade')
   await frozen.play()
   await untilGone(page)

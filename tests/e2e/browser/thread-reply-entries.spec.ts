@@ -757,13 +757,16 @@ test('with the close motion: the answer he acknowledged alone holds as a grey bo
   await ack.click()
   await page.mouse.move(4, 450)
   const copy = page.getByTestId('thread-entry-leaving')
+  // Armed now: the mid-fade still is taken at its time, however long the stills before it take.
+  const midFade = freezeMidFade(copy)
+  midFade.catch(() => {})
   await untilClock(copy, 1_000)
   await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s.png` })
   // The same moment in the dark theme (the grey box is a mix of the theme's own colours).
   await page.emulateMedia({ colorScheme: 'dark' })
   await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s-dark.png` })
   await page.emulateMedia({ colorScheme: 'light' })
-  const frozen = await freezeMidFade(copy)
+  const frozen = await midFade
   await card.screenshot({ path: `${STILLS}/entry-2-mid-fade.png` })
   await frozen.play()
   await expect(copy).toHaveCount(0, { timeout: 10_000 })
