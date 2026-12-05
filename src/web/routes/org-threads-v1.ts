@@ -63,7 +63,8 @@ import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
-import { cardView, listedForHim, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
+import { cardMessages, cardView, exchangesOf, listedForHim, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
+import { summaryHost } from '../../core/org/thread-reply-view.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
 import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
 import { doneKind, doneKindCounts, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
@@ -328,7 +329,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const out = [
     ...threads.map((t) => ({
       ...(parents?.has(t.id) ? { parent: parents.get(t.id) } : {}),
-      ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax, replyIsCard), shared),
+      ...markShared(answerMax === undefined ? t : clipAnswers(t, shared, answerMax, replyIsCard), shared, t),
       // A done thread (thread-done-kind.ts) counts for nothing, so a client that lists by `shown` (the
       // phone groups by state and has no Done group of its own) lists it out of his open cards too:
       // its count and its list agree. The web draws it in its own group from the thread itself.
@@ -342,7 +343,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
     // offer a stored thread's buttons on them); counted where they already are (its status and
     // Action needed), never in shown_count.
     // threads_pop_up: what waits on him below this node, the owner's own records, outside `limit`.
-    ...below.map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true, counted: forHim.has(t), ...fieldsOf(t) })),
+    ...below.map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), ...replyOfField(t), shown: true, counted: forHim.has(t), ...fieldsOf(t) })),
     ...(closedOnly || askOnly || !flag(req.query.lines) ? [] : ownLineThreads(task, all)).map((t) => ({ ...(answerMax === undefined ? t : withoutWhole(t)), shown: true })),
   ]
   // Answers still missing are read from the node's chat meanwhile; a kept one says so (org-threads:changed).
@@ -381,7 +382,10 @@ function withoutWhole<T extends { replyWhole?: string }>(t: T): Omit<T, 'replyWh
 function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number, reply = false): OrgThread {
   // threads_reply_is_card: the answer that is the card's description is on the card too, whole.
   const card = cardView(t, shared, { reply })
-  const onCard = new Set([...card.unread, ...(reply && card.summary.exchange ? [card.summary.exchange] : [])].flatMap((x) => x.messages.map((m) => m.id)))
+  // The answer the summary is (summaryHost, holding words included) is never cut: a client that reads
+  // a cut copy would draw the summary beside it as words of its own (2026-12-05, the phone).
+  const host = hostOf(t)
+  const onCard = new Set([...card.unread, ...(reply && card.summary.exchange ? [card.summary.exchange] : []), ...(host ? [host] : [])].flatMap((x) => x.messages.map((m) => m.id)))
   return {
     ...withoutWhole(t),
     messages: t.messages.map((m) => (m.answer && !onCard.has(m.id) && Array.from(m.answer.text).length > max
@@ -404,10 +408,28 @@ async function layerParents(mine: readonly OrgThread[]) {
   return threadParents(branchesDrawn(mine, await layersAutoFlag.on()))
 }
 
-function markShared(t: OrgThread, shared: ReadonlySet<string>): OrgThread {
-  if (!t.messages.some((m) => shared.has(m.id))) return t
-  return { ...t, messages: t.messages.map((m) => (shared.has(m.id) ? { ...m, shared: true as const } : m)) }
+function markShared(t: OrgThread, shared: ReadonlySet<string>, whole: OrgThread = t): OrgThread & { reply_of?: string } {
+  const replyOf = replyOfFor(whole)
+  const marked = !t.messages.some((m) => shared.has(m.id)) ? t : { ...t, messages: t.messages.map((m) => (shared.has(m.id) ? { ...m, shared: true as const } : m)) }
+  return replyOf ? { ...marked, reply_of: replyOf } : marked
 }
+
+/** The exchange of `t` whose answer its summary is (thread-reply-view.ts summaryHost), over the messages its card shows. */
+function hostOf(t: OrgThread) {
+  return t.reply?.trim() ? summaryHost(t, exchangesOf({ ...t, messages: cardMessages(t) }), new Set(), true) : undefined
+}
+
+/**
+ * `reply_of` (additive, 2026-12-05): the id of his first message of the exchange whose answer the
+ * summary is, judged here on the whole texts, so a client never decides it by comparing the copies a
+ * cut read carries: that answer and the summary are one entry, drawn once. Absent when the summary is
+ * words of its own.
+ */
+function replyOfFor(t: OrgThread): string | undefined {
+  return hostOf(t)?.messages[0]?.id
+}
+
+const replyOfField = (t: OrgThread): { reply_of?: string } => { const id = replyOfFor(t); return id ? { reply_of: id } : {} }
 
 /** One thread whole: what a phone opens a thread's Conversation with after a cut list read. */
 orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
@@ -438,7 +460,7 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
       const groupOne = await threadGroupFields(task, Date.now())
-      res.json({ task_id: task.id, ...mergedFrom, thread: { ...one, shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedForHim([one]).includes(one)) : {}) } })
+      res.json({ task_id: task.id, ...mergedFrom, thread: { ...one, ...replyOfField(one), shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one), ...(groupOne ? groupOne(one, listedForHim([one]).includes(one)) : {}) } })
       return
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)

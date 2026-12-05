@@ -82,6 +82,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-one-matter.ts > earlierResultOf': 'an earlier result is not kept twice when an answer already shows its words',
   'src/core/org/thread-reply-standing.ts > replyStanding': 'the time of the node\'s newest word for "his last message has a reply": cardView and threadOverdue add the held fact beside it',
   'src/core/org/thread-reply-view.ts > replyDescription': 'the newest words the node said, as the description candidate; cardView keeps a holding part out of the entries',
+  'src/core/org/thread-reply-view.ts > summaryHost': 'which answer the summary is, by its words: holding words too (one reply is one thing); whether a question is owed is not its call',
   'src/core/org/thread-seen-check.ts > nodeWordTimes': 'the times the node spoke, for the seen check',
   'src/core/org/thread-seen-check.ts > timingOnlyWords': 'the words the seen check asks about: what the node said, holding words included',
   'src/core/org/thread-settle-run.ts > newestAnswerAt': 'the time of the newest thing the node said, for the sweep\'s bound',
@@ -102,7 +103,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
   'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
   'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: holding words are words he could read',
-  'web/src/components/org/thread-card-boxes-model.ts > boxesOfCard': 'whether an answer of his hosts the stored description (that update is drawn in his box, not again behind Earlier): holding words can host it too',
   'web/src/components/org/thread-triage.ts > awaitsTriage': 'the node said something since: the card is no longer pending triage',
 }
 

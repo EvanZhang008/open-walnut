@@ -91,7 +91,8 @@ describe('reading time', () => {
 
   it('a summary he could not have read yet stays news on his card', () => {
     const base = answered(10).threads[0]!;
-    const summary = { ...base, reply: LONG, replyAt: at(100), messages: base.messages.map((m) => ({ ...m, readAt: at(60) })), known: { through: 'tm-aaaaaa', by: 'human' as const, at: at(60) } };
+    // A summary in words of its own (one that is the answer he read is that answer, read once: summaryHost).
+    const summary = { ...base, reply: `${LONG} (rewritten)`, replyAt: at(100), messages: base.messages.map((m) => ({ ...m, readAt: at(60) })), known: { through: 'tm-aaaaaa', by: 'human' as const, at: at(60) } };
     // His message elsewhere a second after the summary: not a reading of it.
     expect(hasThreadNews({ ...summary, reactedAt: at(101) })).toBe(true);
     expect(hasThreadNews({ ...summary, reactedAt: at(200) })).toBe(false);

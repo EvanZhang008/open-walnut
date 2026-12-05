@@ -141,7 +141,10 @@ describe('a reaction is durable news provenance, not a state', () => {
   });
 
   it('an agent known prefix based on another subject never reads this summary', () => {
-    const r = model.fileMessage(base(), { text: 'Reply elsewhere.', via: 'chat', at: at(3), newThreadId: 'th-bbbbbb' });
+    // A summary in words of its own: one that is the answer the mark read is that answer, read once (summaryHost).
+    const own = base();
+    own.threads[0].reply = 'The explanation, written as the summary.';
+    const r = model.fileMessage(own, { text: 'Reply elsewhere.', via: 'chat', at: at(3), newThreadId: 'th-bbbbbb' });
     const marked = model.updateThread(r.file, 'th-aaaaaa', { known: 'all' }, by, at(5));
     expect(marked.thread.reactedAt).toBeUndefined();
     expect(shownToHim(marked.thread)).toBe(true);

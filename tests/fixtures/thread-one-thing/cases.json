@@ -1,0 +1,572 @@
+{
+ "now": "2026-12-05T21:30:00.000Z",
+ "cases": [
+  {
+   "name": "reported, before his presses",
+   "thread": {
+    "id": "th-0000000c0001",
+    "title": "Planting page",
+    "state": "answered",
+    "createdAt": "2026-12-04T23:31:07.953Z",
+    "updatedAt": "2026-12-05T20:35:10.000Z",
+    "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+    "replyAt": "2026-12-05T00:01:42.879Z",
+    "lineReplyAt": "2026-12-05T00:01:42.879Z",
+    "replyIs": "reply",
+    "lineState": "2026-12-05T20:35:10.000Z",
+    "messages": [
+     {
+      "id": "tm-0000000c0011",
+      "at": "2026-12-04T23:31:07.953Z",
+      "text": "make the planting page",
+      "via": "chat",
+      "answer": {
+       "text": "Still looking: I will come back with the planting page shortly, once the beds are counted.",
+       "at": "2026-12-04T23:31:25.874Z",
+       "part": true,
+       "interim": true
+      },
+      "readAt": "2026-12-04T23:31:25.874Z"
+     },
+     {
+      "id": "tm-0000000c0012",
+      "at": "2026-12-04T23:31:10.792Z",
+      "text": "for this season",
+      "via": "chat",
+      "answer": {
+       "text": "Still looking: I will come back with the planting page shortly, once the beds are counted.",
+       "at": "2026-12-04T23:31:25.874Z",
+       "part": true,
+       "interim": true
+      },
+      "readAt": "2026-12-04T23:31:25.874Z"
+     },
+     {
+      "id": "tm-0000000c0013",
+      "at": "2026-12-04T23:31:55.782Z",
+      "text": "and list every bed with who looks after it please",
+      "via": "chat",
+      "answer": {
+       "text": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+       "at": "2026-12-05T00:01:42.855Z",
+       "part": true
+      }
+     },
+     {
+      "id": "tm-0000000c0014",
+      "at": "2026-12-04T23:31:57.506Z",
+      "text": "thanks",
+      "via": "chat",
+      "answer": {
+       "text": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+       "at": "2026-12-05T00:01:42.855Z",
+       "part": true
+      }
+     },
+     {
+      "id": "tm-0000000c0015",
+      "at": "2026-12-04T23:34:13.856Z",
+      "text": "how did you make it",
+      "via": "chat",
+      "answer": {
+       "text": "Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board.",
+       "at": "2026-12-04T23:46:47.725Z",
+       "part": true
+      }
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0013",
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-0000000c0015",
+      "ackId": "tm-0000000c0015"
+     },
+     {
+      "kind": "exchange",
+      "key": "tm-0000000c0013",
+      "ackId": "tm-0000000c0014"
+     }
+    ],
+    "heldOpen": [
+     true,
+     true,
+     false,
+     false,
+     false
+    ],
+    "known": [
+     true,
+     false,
+     false
+    ]
+   }
+  },
+  {
+   "name": "reported, read, the line said answered before his reads (held still owed)",
+   "thread": {
+    "id": "th-0000000c0001",
+    "title": "Planting page",
+    "state": "answered",
+    "createdAt": "2026-12-04T23:31:07.953Z",
+    "updatedAt": "2026-12-05T20:35:10.000Z",
+    "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+    "replyAt": "2026-12-05T00:01:42.879Z",
+    "lineReplyAt": "2026-12-05T00:01:42.879Z",
+    "replyIs": "reply",
+    "lineState": "2026-12-05T20:35:10.000Z",
+    "messages": [
+     {
+      "id": "tm-0000000c0011",
+      "at": "2026-12-04T23:31:07.953Z",
+      "text": "make the planting page",
+      "via": "chat",
+      "answer": {
+       "text": "Still looking: I will come back with the planting page shortly, once the beds are counted.",
+       "at": "2026-12-04T23:31:25.874Z",
+       "part": true,
+       "interim": true
+      },
+      "readAt": "2026-12-04T23:31:25.874Z"
+     },
+     {
+      "id": "tm-0000000c0012",
+      "at": "2026-12-04T23:31:10.792Z",
+      "text": "for this season",
+      "via": "chat",
+      "answer": {
+       "text": "Still looking: I will come back with the planting page shortly, once the beds are counted.",
+       "at": "2026-12-04T23:31:25.874Z",
+       "part": true,
+       "interim": true
+      },
+      "readAt": "2026-12-04T23:31:25.874Z"
+     },
+     {
+      "id": "tm-0000000c0013",
+      "at": "2026-12-04T23:31:55.782Z",
+      "text": "and list every bed with who looks after it please",
+      "via": "chat",
+      "answer": {
+       "text": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+       "at": "2026-12-05T00:01:42.855Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:36:55.553Z"
+     },
+     {
+      "id": "tm-0000000c0014",
+      "at": "2026-12-04T23:31:57.506Z",
+      "text": "thanks",
+      "via": "chat",
+      "answer": {
+       "text": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+       "at": "2026-12-05T00:01:42.855Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:36:55.553Z"
+     },
+     {
+      "id": "tm-0000000c0015",
+      "at": "2026-12-04T23:34:13.856Z",
+      "text": "how did you make it",
+      "via": "chat",
+      "answer": {
+       "text": "Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board.",
+       "at": "2026-12-04T23:46:47.725Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:36:57.261Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0013",
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     true,
+     true,
+     false,
+     false,
+     false
+    ],
+    "known": [
+     true,
+     true,
+     true
+    ]
+   }
+  },
+  {
+   "name": "reported, read, the line said answered after his reads (holding words are history)",
+   "thread": {
+    "id": "th-0000000c0001",
+    "title": "Planting page",
+    "state": "answered",
+    "createdAt": "2026-12-04T23:31:07.953Z",
+    "updatedAt": "2026-12-05T20:38:33.526Z",
+    "reply": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+    "replyAt": "2026-12-05T00:01:42.879Z",
+    "lineReplyAt": "2026-12-05T00:01:42.879Z",
+    "replyIs": "reply",
+    "lineState": "2026-12-05T20:38:33.526Z",
+    "messages": [
+     {
+      "id": "tm-0000000c0011",
+      "at": "2026-12-04T23:31:07.953Z",
+      "text": "make the planting page",
+      "via": "chat",
+      "answer": {
+       "text": "Still looking: I will come back with the planting page shortly, once the beds are counted.",
+       "at": "2026-12-04T23:31:25.874Z",
+       "part": true,
+       "interim": true
+      },
+      "readAt": "2026-12-04T23:31:25.874Z"
+     },
+     {
+      "id": "tm-0000000c0012",
+      "at": "2026-12-04T23:31:10.792Z",
+      "text": "for this season",
+      "via": "chat",
+      "answer": {
+       "text": "Still looking: I will come back with the planting page shortly, once the beds are counted.",
+       "at": "2026-12-04T23:31:25.874Z",
+       "part": true,
+       "interim": true
+      },
+      "readAt": "2026-12-04T23:31:25.874Z"
+     },
+     {
+      "id": "tm-0000000c0013",
+      "at": "2026-12-04T23:31:55.782Z",
+      "text": "and list every bed with who looks after it please",
+      "via": "chat",
+      "answer": {
+       "text": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+       "at": "2026-12-05T00:01:42.855Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:36:55.553Z"
+     },
+     {
+      "id": "tm-0000000c0014",
+      "at": "2026-12-04T23:31:57.506Z",
+      "text": "thanks",
+      "via": "chat",
+      "answer": {
+       "text": "The planting page is up on the shed door. It lists every bed of the season with who looks after it.",
+       "at": "2026-12-05T00:01:42.855Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:36:55.553Z"
+     },
+     {
+      "id": "tm-0000000c0015",
+      "at": "2026-12-04T23:34:13.856Z",
+      "text": "how did you make it",
+      "via": "chat",
+      "answer": {
+       "text": "Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board. Longer words about how the page was made, which pens and which board.",
+       "at": "2026-12-04T23:46:47.725Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:36:57.261Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0013",
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "known": [
+     true,
+     true,
+     true
+    ]
+   }
+  },
+  {
+   "name": "one question, one answer, the summary is it, unread",
+   "thread": {
+    "id": "th-0000000c0002",
+    "title": "Gate paint",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:40:00.000Z",
+    "updatedAt": "2026-12-05T20:50:00.000Z",
+    "reply": "Use the dark green for the gate.",
+    "replyAt": "2026-12-05T20:50:00.020Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0021",
+      "at": "2026-12-05T20:45:00.000Z",
+      "text": "which green for the gate?",
+      "via": "chat",
+      "answer": {
+       "text": "Use the dark green for the gate.",
+       "at": "2026-12-05T20:50:00.000Z",
+       "part": true
+      }
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0021",
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-0000000c0021",
+      "ackId": "tm-0000000c0021"
+     }
+    ],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     false
+    ]
+   }
+  },
+  {
+   "name": "one question, one answer, the summary is it, read",
+   "thread": {
+    "id": "th-0000000c0002",
+    "title": "Gate paint",
+    "state": "answered",
+    "createdAt": "2026-12-05T20:40:00.000Z",
+    "updatedAt": "2026-12-05T20:50:00.000Z",
+    "reply": "Use the dark green for the gate.",
+    "replyAt": "2026-12-05T20:50:00.020Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0021",
+      "at": "2026-12-05T20:45:00.000Z",
+      "text": "which green for the gate?",
+      "via": "chat",
+      "answer": {
+       "text": "Use the dark green for the gate.",
+       "at": "2026-12-05T20:50:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-05T20:55:00.000Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": "tm-0000000c0021",
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ]
+   }
+  },
+  {
+   "name": "held question, another answered, no line since his read (M3)",
+   "thread": {
+    "id": "th-0000000c0003",
+    "title": "Fence and gate",
+    "state": "answered",
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z",
+    "lineState": "2026-12-03T09:10:00.000Z",
+    "messages": [
+     {
+      "id": "tm-0000000c0031",
+      "at": "2026-12-03T09:01:00.000Z",
+      "text": "how tall should the fence be?",
+      "via": "chat",
+      "answer": {
+       "text": "Looking into the fence height.",
+       "at": "2026-12-03T09:02:00.000Z",
+       "part": true,
+       "interim": true
+      }
+     },
+     {
+      "id": "tm-0000000c0032",
+      "at": "2026-12-03T09:05:00.000Z",
+      "text": "what colour should the gate be?",
+      "via": "chat",
+      "answer": {
+       "text": "Paint the gate green.",
+       "at": "2026-12-03T09:10:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-03T09:30:00.000Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     true,
+     false
+    ],
+    "known": [
+     true,
+     true
+    ]
+   }
+  },
+  {
+   "name": "held question, another answered and read, the line said answered after",
+   "thread": {
+    "id": "th-0000000c0003",
+    "title": "Fence and gate",
+    "state": "answered",
+    "createdAt": "2026-12-03T09:00:00.000Z",
+    "updatedAt": "2026-12-03T09:10:00.000Z",
+    "lineState": "2026-12-03T10:00:00.000Z",
+    "messages": [
+     {
+      "id": "tm-0000000c0031",
+      "at": "2026-12-03T09:01:00.000Z",
+      "text": "how tall should the fence be?",
+      "via": "chat",
+      "answer": {
+       "text": "Looking into the fence height.",
+       "at": "2026-12-03T09:02:00.000Z",
+       "part": true,
+       "interim": true
+      }
+     },
+     {
+      "id": "tm-0000000c0032",
+      "at": "2026-12-03T09:05:00.000Z",
+      "text": "what colour should the gate be?",
+      "via": "chat",
+      "answer": {
+       "text": "Paint the gate green.",
+       "at": "2026-12-03T09:10:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-03T09:30:00.000Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     false,
+     false
+    ],
+    "known": [
+     true,
+     true
+    ]
+   }
+  },
+  {
+   "name": "a summary older than the answer, the answer unread",
+   "thread": {
+    "id": "th-0000000c0004",
+    "title": "Hose",
+    "state": "answered",
+    "createdAt": "2026-12-04T10:00:00.000Z",
+    "updatedAt": "2026-12-04T11:40:00.000Z",
+    "reply": "A summary in words of its own.",
+    "replyAt": "2026-12-04T10:42:00.000Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0041",
+      "at": "2026-12-04T10:00:00.000Z",
+      "text": "does the hose reach?",
+      "via": "chat",
+      "answer": {
+       "text": "The hose reaches the far row now.",
+       "at": "2026-12-04T11:03:00.000Z",
+       "part": true
+      }
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": true,
+    "listed": true,
+    "entries": [
+     {
+      "kind": "exchange",
+      "key": "tm-0000000c0041",
+      "ackId": "tm-0000000c0041"
+     }
+    ],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     false
+    ]
+   }
+  },
+  {
+   "name": "a summary older than the answer, the answer read",
+   "thread": {
+    "id": "th-0000000c0004",
+    "title": "Hose",
+    "state": "answered",
+    "createdAt": "2026-12-04T10:00:00.000Z",
+    "updatedAt": "2026-12-04T11:40:00.000Z",
+    "reply": "A summary in words of its own.",
+    "replyAt": "2026-12-04T10:42:00.000Z",
+    "replyIs": "reply",
+    "messages": [
+     {
+      "id": "tm-0000000c0041",
+      "at": "2026-12-04T10:00:00.000Z",
+      "text": "does the hose reach?",
+      "via": "chat",
+      "answer": {
+       "text": "The hose reaches the far row now.",
+       "at": "2026-12-04T11:03:00.000Z",
+       "part": true
+      },
+      "readAt": "2026-12-04T13:00:00.000Z"
+     }
+    ]
+   },
+   "expected": {
+    "reply_of": null,
+    "summaryUnread": false,
+    "listed": false,
+    "entries": [],
+    "heldOpen": [
+     false
+    ],
+    "known": [
+     true
+    ]
+   }
+  }
+ ]
+}

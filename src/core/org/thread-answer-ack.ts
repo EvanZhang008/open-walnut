@@ -152,14 +152,31 @@ export function ackAnswersOn<M extends ViewMessage>(t: ViewThread<M> & { id?: st
   const readAll = left.every((e) => nodeSeen.some((s) => s.id === e.kind && s.at === e.at));
   const held = after.waiting.some(isInterim);
   const last = !held && readAll;
+  // Nothing left on it for him and his press named only what he read already (a client that still
+  // drew it): his Acknowledge of the card (2026-12-05, the user, of a card that stayed after he
+  // acknowledged it three times: "it has no action left").
+  if (!answers.length && t.state === 'answered' && !t.closed && nothingLeft(left, held, skipped)) return { ok: true, messages: cur.messages, answers, last: true, skipped };
   if (!answers.length && !(nodeSeen.length && last)) return first ?? { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no answer he can read now: list his messages whose answers he read (tm-...).' };
-  return { ok: true, messages: cur.messages, answers, last, ...(readAll && held ? { owed: true } : {}), skipped };
+  // Owed: the card is worked on again, so the node entries he read beside the answers keep their read
+  // mark (read once: a summary he read never comes back as unread when the card is answered again).
+  const kept = readAll && held && nodeSeen.length ? nodeEntriesOn(cur, nodeSeen, shared).read : {};
+  const entriesRead = Object.keys(kept).length ? { entriesRead: { ...cur.entriesRead, ...kept } } : {};
+  return { ok: true, messages: cur.messages, answers, last, ...(readAll && held ? { owed: true } : {}), skipped, ...entriesRead };
+}
+
+/** An answered card draws nothing for him to read, no question of his is on holding words, and every refusal is of what he read already: his press closes it (ackClosesCard). Pure. */
+function nothingLeft(left: readonly unknown[], held: boolean, refused: ReadonlyArray<{ code: AckRefusal }>): boolean {
+  return !left.length && !held && refused.length > 0 && refused.every((r) => r.code === 'already_read');
 }
 
 /** ackAnswersOn of node entries alone: each read on its own; refused only when none could be read. Pure. */
 function nodeEntriesAck<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared: ReadonlySet<string>): AnswersAck<M> {
   const { read, refused } = nodeEntriesOn(t, seen, shared);
   const first = refused[0];
+  if (!Object.keys(read).length) {
+    const now = cardView(t, shared, { reply: true });
+    if (t.state === 'answered' && !t.closed && nothingLeft(now.entries ?? [], now.waiting.some(isInterim), refused)) return { ok: true, messages: t.messages, answers: [], last: true, skipped: refused.map(({ id, code }) => ({ id, code })) };
+  }
   if (!Object.keys(read).length) return first ? { ok: false, code: first.code, status: 409, message: first.message } : { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no entry he can read now.' };
   const entriesRead = { ...t.entriesRead, ...read };
   const after = cardView({ ...t, entriesRead }, shared, { reply: true });

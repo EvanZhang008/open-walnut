@@ -66,6 +66,8 @@ export interface EntriesInput<M extends ViewMessage> {
   descriptionUnread: boolean;
   /** The earlier note the description keeps, while unread (cardView's summary.earlier). */
   earlier?: string;
+  /** The exchange whose answer the description is (thread-reply-view.ts summaryHost, the one rule); left out, found here the same way. */
+  host?: ThreadExchange<M> | null;
 }
 
 /**
@@ -82,8 +84,8 @@ export function cardEntriesOf<M extends ViewMessage>(x: EntriesInput<M>): CardEn
   const { exchanges, shared, isReply } = x;
   // A note the older writers left inside the description is its earlier note, never its words.
   const { head: description, note: inlineNote } = splitEarlier(x.description);
-  // The exchange whose answer the description is: the newest one.
-  const host = description ? [...exchanges].reverse().find((e) => !!e.answer && answerIsDescription(e.answer.text, description, isReply)) : undefined;
+  // The exchange whose answer the description is: the newest one, under any message of his (summaryHost).
+  const host = x.host !== undefined ? x.host ?? undefined : description ? [...exchanges].reverse().find((e) => !!e.answer && answerIsDescription(e.answer.text, description, isReply)) : undefined;
   const out: CardEntry<M>[] = [];
   for (const e of exchanges) {
     if (e.known || !(e.answer || e.opener) || isInterim(e)) continue;

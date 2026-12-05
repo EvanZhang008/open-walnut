@@ -23,7 +23,7 @@
 import { log } from '../../logging/index.js';
 import { cardFullOn } from './card-full-switch.js';
 import { cardKey, judgeCardWhole, WHOLE_RULE_LINES, wholeSig, withExtras, type CardFace, type WholeJudgement } from './card-whole.js';
-import { cardView } from './thread-view.js';
+import { cardView, hasThreadNews, hasUnreadReply } from './thread-view.js';
 import { hisRowsOnCard, movedFromWords, relatedTitles, type RelatedTitles } from './card-face.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardWordsOf } from './thread-one-matter.js';
@@ -254,9 +254,16 @@ function stoodBefore(x: { messages: readonly { id: string }[]; answer?: { text: 
   return !!text && x.messages.some((m) => before.messages.find((b) => b.id === m.id)?.answer?.text.trim() === text);
 }
 
-/** The write put a summary in his sight: answered and open now, and newly so or with new words. Pure. */
+/**
+ * The write put a summary in his sight: answered and open now, newly so or with new words, and with
+ * something on it he has not read (hasThreadNews, hasUnreadReply). A line that only repeats a state on
+ * a card he read whole tells nothing and changes nothing: its gap waits for the node's next new words
+ * there (2026-12-05: 100 s after he acknowledged everything on a card, a repeated state was read, a
+ * gap told, and the rewrite brought the card back). Pure but for the reply-card switch.
+ */
 export function putsInSight(before: OrgThread | undefined, after: OrgThread): boolean {
   if (after.state !== 'answered' || after.closed) return false;
+  if (!hasThreadNews(after) && !hasUnreadReply(after)) return false;
   return !before || before.state !== 'answered' || !!before.closed || (before.reply ?? '') !== (after.reply ?? '');
 }
 

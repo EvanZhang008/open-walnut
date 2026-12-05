@@ -79,7 +79,7 @@ describe('a reply whole is read only through descriptionOf', () => {
  * small model, an agent's answer or a push would grow it eight times.
  */
 const CALLERS: Record<string, [number, string]> = {
-  'src/core/org/thread-reply-view.ts descriptionOf': [1, 'replyDescription: the card view\'s description (cardView with the reply option)'],
+  'src/core/org/thread-reply-view.ts descriptionOf': [2, 'replyDescription: the card view\'s description (cardView with the reply option); summaryHost: which answer the description is, compared whole'],
   'src/core/org/reply-is-card-switch.ts descriptionOf': [1, 'descriptionNow itself'],
   'src/core/org/reply-earlier.ts descriptionOf': [1, 'the earlier part itself, one level only, as the note it keeps (bounded to EARLIER_MAX)'],
   'web/src/components/org/thread-card-boxes-model.ts descriptionOf': [1, 'a boxed card\'s read update and its decision\'s question: the description\'s head (splitEarlier), as the card view reads it'],
@@ -92,7 +92,7 @@ const CALLERS: Record<string, [number, string]> = {
 /** Where threads are spread whole into an answer: each row a read with answer_max lists leaves the whole out. */
 const ROW_SPREADS: Array<[RegExp, string]> = [
   [/markShared\(answerMax === undefined \? t : clipAnswers\(t, /, 'his own threads: clipAnswers leaves the whole out'],
-  [/\(answerMax === undefined \? t : withoutWhole\(t\)\), shown: true, counted/, 'the rows that pop up from below'],
+  [/\(answerMax === undefined \? t : withoutWhole\(t\)\), \.\.\.replyOfField\(t\), shown: true, counted/, 'the rows that pop up from below'],
   [/\(answerMax === undefined \? t : withoutWhole\(t\)\), shown: true \}/, 'a task\'s own line rows'],
   [/out\.map\(\(t\) => \(\{ \.\.\.t, one_card: true \}\)\)/, 'the rows above, already cut'],
 ]

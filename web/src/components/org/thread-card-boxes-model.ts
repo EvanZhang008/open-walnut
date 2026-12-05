@@ -24,7 +24,7 @@
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from '@open-walnut/thread-view';
 import { cardMessages, exchangesOf, isInterim, summaryAt, summaryUnread, unreadReplyOf } from '@open-walnut/thread-view';
-import { answerIsDescription, descriptionOf, splitEarlier, type Described } from '../../../../src/core/org/thread-reply-view';
+import { descriptionOf, splitEarlier, summaryHost, type Described } from '../../../../src/core/org/thread-reply-view';
 
 /** Every kind of box, for the guards that enumerate them (tests/web/thread-card-boxes.test.ts). */
 export const BOX_KINDS = ['answer', 'holding', 'waiting', 'update', 'opener', 'decision'] as const;
@@ -241,7 +241,8 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
   const at = summaryAt(t);
   // On a decision card its question: the stored description, else the card's own words.
   const desc = stored ? { text: stored, ...(at ? { at } : {}) } : card.summary.whole ? { text: card.summary.text, ...(card.summary.at ? { at: card.summary.at } : {}) } : null;
-  const hosted = !!stored && exchanges.some((x) => !!x.answer && answerIsDescription(x.answer.text, stored, t.replyIs === 'reply'));
+  // The answer the description is, by the one rule (summaryHost): then it is that answer's box, never an update of its own.
+  const hosted = !!stored && !!summaryHost(t, exchanges, new Set(), true);
   const readUpdate = stored && at && !hosted && !summaryUnread(t) ? { text: stored, at } : null;
   return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, decision, decisionText: desc, readUpdate, closed: !!t.closed });
 }

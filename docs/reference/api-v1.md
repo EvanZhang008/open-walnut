@@ -1875,6 +1875,13 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   absent. A new description, or a new state, with no `latest` of its own removes the old one. A
   read with `answer_max` (the phone's) leaves `replyWhole` out of every row it lists. An older
   client ignores all of them and shows `reply` as the summary it always was.
+  Additive, 2026-12-05: a thread whose summary is one of its answers (the same words, or the part
+  of a reply that answer holds; any exchange, not only the newest) carries `reply_of`, the id of
+  the first message of that exchange, judged on the whole texts (`src/core/org/thread-reply-view.ts`
+  summaryHost), in the list read and the single read. The summary and that answer are one entry:
+  draw it once, in that answer's box, read when that answer is read. A read with `answer_max`
+  never cuts that answer (holding words included), so a client that compares texts still finds it.
+  An older client ignores the field.
   Additive, 2026-12-03 (the same experiment): a thread may carry `titleTaken`, when a session's own
   title was taken (later titles from a session are not written; `PATCH` answers `title_kept` with
   why, beside the thread). A message may carry `readsNothing: true`: a follow-up of his that is no

@@ -46,6 +46,8 @@ export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
   exchange?: ThreadExchange<M>;
   /** When its words were written: the answer's time, or the stored description's (summaryAt). */
   at?: string;
+  /** The words are the stored description (with `exchange`: the answer it is, summaryHost). */
+  stored?: true;
 }
 
 /** Words with every run of white space as one space: how a description and an answer are compared (the one copy). */
@@ -114,12 +116,34 @@ export function earlierNoteOf(t: Described): string | undefined {
 }
 
 /**
+ * The exchange whose answer the stored description is (answerIsDescription: the same words, or the
+ * part of a reply the answer holds whole), the newest such, under ANY message of his (answers are not
+ * filed in the order of his messages: 2026-12-05, a summary that was the answer of the second of three
+ * exchanges was drawn and counted as an update of its own). One reply is one thing: every reader that
+ * draws, counts or reads the summary beside the answers asks this, never its own compare
+ * (tests/core/org/summary-host-readers-guard.test.ts). `shared`: answers of one reply shared with
+ * another thread are left out (a part the description is still counts: `sharedToo`). Pure.
+ */
+export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set(), sharedToo = false): ThreadExchange<M> | undefined {
+  const { head: stored } = splitEarlier(descriptionOf(t)?.trim() ?? '');
+  if (!stored) return undefined;
+  const isReply = t.replyIs === 'reply';
+  for (let i = exchanges.length - 1; i >= 0; i--) {
+    const x = exchanges[i]!;
+    if (!x.answer?.text.trim() || (!sharedToo && x.messages.some((m) => shared.has(m.id)))) continue;
+    if (answerIsDescription(x.answer.text, stored, isReply)) return x;
+  }
+  return undefined;
+}
+
+/**
  * The description: the newest answer under a message of his (never one reply shared with another
  * thread, `shared`) when no stored description is newer than it, else the stored one; undefined
- * when neither holds words. A stored part of a reply (`replyIs`) wins over the newer answer it is a
- * part of, whatever the two times say: of a reply in two parts where only one thread holds his
- * message, that thread shows its own part, not both. `storedAt`: when the stored one was written
- * (thread-reply-standing.ts summaryAt). Pure.
+ * when neither holds words. A stored description that is an answer there (summaryHost, any exchange)
+ * is that answer's: its exchange goes with it, so no reader draws it beside that answer. A stored
+ * part of a reply (`replyIs`) wins over the newer answer it is a part of, whatever the two times say:
+ * of a reply in two parts where only one thread holds his message, that thread shows its own part,
+ * not both. `storedAt`: when the stored one was written (thread-reply-standing.ts summaryAt). Pure.
  */
 export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply' | 'replyIs'> & Described, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string>, storedAt: string | undefined): ReplyDescription<M> | undefined {
   const stored = descriptionOf(t)?.trim() ?? '';
@@ -129,7 +153,9 @@ export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, '
   if (newest && !partOfIt && (!stored || (!!storedAt && newest.answer!.at > storedAt && flat(newest.answer!.text) !== flat(stored)))) {
     return { text: newest.answer!.text.trim(), exchange: newest, at: newest.answer!.at };
   }
-  return stored ? { text: stored, ...(storedAt ? { at: storedAt } : {}) } : undefined;
+  if (!stored) return undefined;
+  const host = summaryHost(t, exchanges, shared);
+  return { text: stored, stored: true, ...(host ? { exchange: host } : {}), ...(storedAt ? { at: storedAt } : host ? { at: host.answer!.at } : {}) };
 }
 
 /** The answer is the description: the same words, or the reply the description is a part of (`isReply`: OrgThread.replyIs). Pure. */
