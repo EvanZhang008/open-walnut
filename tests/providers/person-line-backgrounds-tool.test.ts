@@ -72,6 +72,10 @@ function runningProcess(sid: string) {
   let msgSeq = 0
   return {
     internals, session, writes, raw, advance,
+    toolResult: (id: string) => line({
+      type: 'user', session_id: sid, parent_tool_use_id: null,
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
+    }),
     toolUse: (id: string, name: string, input: Record<string, unknown>, parent?: string) => line({
       type: 'assistant', session_id: sid, parent_tool_use_id: parent ?? null,
       message: { id: `msg-${++msgSeq}`, role: 'assistant', model: 'test', content: [{ type: 'tool_use', id, name, input }] },
@@ -169,6 +173,18 @@ describe('a person line behind a foreground call', () => {
     await p.internals.injectMidTurn(SID)
     p.advance(PERSON_LINE_GRACE_MS / 2)
     p.lifecycle(p.writes[0].uuid!, 'started')
+    p.advance(10 * 60_000)
+    await flush()
+    expect(bgRequests(p.raw)).toHaveLength(0)
+  })
+
+  it('a call whose result came before the grace moves nothing', async () => {
+    const p = runningProcess(SID)
+    p.toolUse('toolu-ls', 'Bash', { command: 'ls' })
+    await enqueueMessage(SID, 'quick question', { sentBy: 'person' })
+    await p.internals.injectMidTurn(SID)
+    p.advance(PERSON_LINE_GRACE_MS / 2)
+    p.toolResult('toolu-ls')
     p.advance(10 * 60_000)
     await flush()
     expect(bgRequests(p.raw)).toHaveLength(0)

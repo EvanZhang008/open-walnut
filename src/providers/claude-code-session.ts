@@ -1221,8 +1221,9 @@ export class ClaudeCodeSession {
       const answer = await this.readControlPayloadWithRequest(
         `bgt-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
         { subtype: 'background_tasks', tool_use_id: toolUseId }, 10_000, true)
-      return answer?.backgrounded !== false
+      return answer?.backgrounded === true
     },
+    lineAwaited: (uuid) => isLineAwaited(this.claudeSessionId, uuid),
     log: (level, msg, fields) => log.session[level](msg, { sessionId: this.claudeSessionId, taskId: this.taskId, ...fields }),
   })
   /** `origin.kind` of the last result the CLI emitted (see lastResultOrigin). */
@@ -5296,6 +5297,8 @@ export class ClaudeCodeSession {
       this._lastEmittedText = new Map()
       this._currentStreamMsgId = null
       this._warnedUnknownTypes = new Set()
+      // No call of the turn before is open in the one this write starts (person-line-wait.ts).
+      this._personLineWait.turnReset()
       // TTFT anchor: this FIFO write is the earliest turn-start evidence.
       this._turnStartTs = Date.now()
       this._firstThinkingTs = undefined
