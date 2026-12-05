@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import XCTest
 
 /// The server `ChatPlaceUITests` pair the app to: a loopback `/api/v1` the test
 /// runner hosts itself, so the tests need no Walnut anywhere (CI runs with none) and
@@ -55,7 +56,28 @@ final class ChatPlaceFixtureServer {
     /// Answers kept back until `releaseHeld()`: a slow read the test ends itself, not a clock, so
     /// a slow runner's queries can never outlast it (CI, 2026-11-10: a 5 s read landed before Back).
     private var holdMatch: ((_ method: String, _ path: String) -> Bool)?
-    private var heldAnswers: [() -> Void] = []
+    private var heldAnswers: [HeldAnswer] = []
+    /// Held answers the app gave up on before `releaseHeld()` ("<method> <path>"), read there.
+    private var heldCut: [String] = []
+    /// A held answer's head goes out at once, then a space of its body every this many seconds:
+    /// the app's request timeout (`WalnutAPI`, 30 s) counts from the last byte it read, so it never
+    /// ends a hold the test still keeps. CI 2026-12-05 (run 47499510226): a hold kept 31 s on a
+    /// slow runner timed the write out, and the refused write took back the count the test read.
+    static let heldDrip: TimeInterval = 10
+
+    /// One answer kept back until `releaseHeld()`. On the server's queue only.
+    private final class HeldAnswer {
+        let connection: NWConnection
+        let body: Data
+        let what: String
+        /// Its last bytes went (released or stopped): a close from here on is ours.
+        var finished = false
+        init(connection: NWConnection, body: Data, what: String) {
+            self.connection = connection
+            self.body = body
+            self.what = what
+        }
+    }
     /// More routes a test serves on top of these (asked first, on the server's queue),
     /// with the request's target (its path and query) and body: `RoutinesUITests` serves
     /// its routines and its task search here and records what the app sent. Nil answers
@@ -122,19 +144,31 @@ final class ChatPlaceFixtureServer {
         queue.sync { holdMatch = match }
     }
 
-    /// Sends every held answer now and holds no more.
-    func releaseHeld() {
-        queue.sync {
+    /// Sends every held answer now and holds no more. Fails the test when the app closed a held
+    /// answer before this: what the test read during the hold was then the app giving up, not
+    /// the app waiting for the server.
+    func releaseHeld(file: StaticString = #filePath, line: UInt = #line) {
+        let cut: [String] = queue.sync {
             holdMatch = nil
             let answers = heldAnswers
             heldAnswers.removeAll()
-            for send in answers { send() }
+            for held in answers where !held.finished {
+                held.finished = true
+                let connection = held.connection
+                connection.send(content: Self.chunk(held.body) + Data("0\r\n\r\n".utf8),
+                                completion: .contentProcessed { _ in connection.cancel() })
+            }
+            defer { heldCut.removeAll() }
+            return heldCut
         }
+        XCTAssertTrue(cut.isEmpty, "the app gave up on a held answer before the test let it go: \(cut)",
+                      file: file, line: line)
     }
 
     func stop() {
         queue.sync {
             holdMatch = nil
+            for held in heldAnswers { held.finished = true }
             heldAnswers.removeAll()
             ping?.cancel()
             ping = nil
@@ -248,9 +282,7 @@ final class ChatPlaceFixtureServer {
         let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\n"
             + "Content-Length: \(data.count)\r\nConnection: close\r\n\r\n"
         if let holdMatch, holdMatch(method, path) {
-            heldAnswers.append {
-                connection.send(content: Data(head.utf8) + data, completion: .contentProcessed { _ in connection.cancel() })
-            }
+            hold(connection, status: status, reason: reason, body: data, what: "\(method) \(path)")
             return
         }
         let wait = answerDelay?(method, path) ?? 0
@@ -261,6 +293,44 @@ final class ChatPlaceFixtureServer {
         queue.asyncAfter(deadline: .now() + wait) {
             connection.send(content: Data(head.utf8) + data, completion: .contentProcessed { _ in connection.cancel() })
         }
+    }
+
+    /// On the server's queue. The head and a first chunk go now, a space every `heldDrip`, the
+    /// body at `releaseHeld()` (JSON reads past leading spaces). A close the app makes meanwhile
+    /// (its end of the stream, or a drip it refuses) is recorded for `releaseHeld()`.
+    private func hold(_ connection: NWConnection, status: Int, reason: String, body: Data, what: String) {
+        let held = HeldAnswer(connection: connection, body: body, what: what)
+        heldAnswers.append(held)
+        let cut = { [weak self, weak held] in
+            guard let self, let held, !held.finished else { return }
+            held.finished = true
+            self.heldCut.append(held.what)
+            held.connection.cancel()
+        }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, done, error in
+            if done || error != nil { cut() }
+        }
+        let head = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: application/json\r\n"
+            + "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+        let space = Self.chunk(Data(" ".utf8))
+        connection.send(content: Data(head.utf8) + space, completion: .contentProcessed { error in
+            if error != nil { cut() }
+        })
+        func drip() {
+            queue.asyncAfter(deadline: .now() + Self.heldDrip) { [weak held] in
+                guard let held, !held.finished else { return }
+                held.connection.send(content: space, completion: .contentProcessed { error in
+                    if error != nil { cut() }
+                })
+                drip()
+            }
+        }
+        drip()
+    }
+
+    /// One HTTP/1.1 chunk of `data`.
+    private static func chunk(_ data: Data) -> Data {
+        Data((String(data.count, radix: 16) + "\r\n").utf8) + data + Data("\r\n".utf8)
     }
 
     private static func isStream(_ path: String) -> Bool {
