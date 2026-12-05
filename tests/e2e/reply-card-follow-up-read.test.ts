@@ -114,18 +114,19 @@ describe('a Follow up typed on the card reads what the card showed', () => {
 
 describe('questions typed on the card before he could read an answer: none reads one', () => {
   it('one in the chat, one on its card before any answer, one on its card a moment after the first answer: no answer is read', async () => {
-    const answers = ['Forty loaves for Saturday.', 'Sixty rolls, in four trays.', 'The seeded mix came on Monday.']
-    const said = (thread: string, a: string) => `${a}\n\n<walnut-card thread="${thread}" state="answered" summary="${a}"/>`
+    // The first answer takes over two minutes to read (thread-view.ts readMsFor), longer than this test may
+    // run: whatever he types here comes before he could read it, however slow the machine is.
+    const answers = [`Forty loaves for Saturday. ${'The dough rests overnight in the cold room. '.repeat(80)}`.trim(), 'Sixty rolls, in four trays.', 'The seeded mix came on Monday.']
+    const said = (thread: string, a: string) => `${a}\n\n<walnut-card thread="${thread}" state="answered" summary="${a.split('. ')[0]}"/>`
     await say('How many loaves for Saturday?')
     const r1 = await cliTakes()
     const oven = filedUnder(r1[0])
     // Typed on its card while the first answer is still being written: it waits in the queue.
     await say('And how many rolls?', oven)
-    const ended = await turnEnds(r1, said(oven, answers[0]!))
+    await turnEnds(r1, said(oven, answers[0]!))
     const r2 = await cliTakes()
-    // Typed the moment the first answer came, before he could read it (thread-view.ts readAfter: two seconds at least).
+    // Typed after the first answer came, before he could have read it.
     await say('And is the seeded mix in?', oven)
-    expect(Date.now() - ended).toBeLessThan(1_500)
     // Each turn's words are filed at its end; the status question after each is not this test's (one per session at a time).
     const filed = async (n: number) => vi.waitFor(async () => { expect((await listed(oven)).messages.filter((m) => m.answer).length).toBeGreaterThanOrEqual(n) }, { timeout: 15_000, interval: 200 })
     await filed(1)
