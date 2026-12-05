@@ -245,7 +245,8 @@ describe('a long restatement rides the hooks of its own, right after the compact
   it('a lead\'s core instructions still lead the main hook; the changed rules go to the parts', async () => {
     const { sid } = await oldSession('lead');
     const main = await collectOpenItems(sid, Date.now(), { afterCompaction: true, parts: INSTRUCTION_HOOK_PARTS });
-    expect(main.text.startsWith('Restated after the compaction, first because they are your role\'s first rules.')).toBe(true);
+    // Only the one line on tools to load again stands ahead of them (loaded-tools.ts).
+        expect(main.text.replace(/^Tools: [^\n]*\n\n/, '').startsWith('Restated after the compaction, first because they are your role\'s first rules.')).toBe(true);
     expect(main.text).not.toContain(RELAY);
     expect(main.text.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
   });

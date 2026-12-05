@@ -42,7 +42,8 @@ describe('the compaction readback of an org node', () => {
         const { sid } = await node(role, prompt);
         const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
         expect(hook.text.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
-        expect(hook.text.startsWith('Restated after the compaction, first because they are your role\'s first rules.')).toBe(true);
+        // Only the one line on tools to load again stands ahead of them (loaded-tools.ts).
+        expect(hook.text.replace(/^Tools: [^\n]*\n\n/, '').startsWith('Restated after the compaction, first because they are your role\'s first rules.')).toBe(true);
         expect(hook.text).toContain(orgSelfWorkRule(role));
         // 2026-11-17: a team's conclusion is no fact until checked at its source, read back after a compaction too.
         expect(hook.text).toContain(SOURCE_CHECK_RULE);

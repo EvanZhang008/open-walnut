@@ -47,7 +47,9 @@ describe('the tools a session called, read back after a compaction', () => {
     noteMcpToolCall('s1', 'task_get', 3);
     expect(mcpToolsCalledBy('s1')).toEqual(['task_get', 'host_exec']);
     expect(reloadToolsLine('s1')).toContain('ToolSearch "select:mcp__walnut__task_get,mcp__walnut__host_exec"');
-    expect(reloadToolsLine('another')).toBe('');
+    // A session the server noted no call of still reads that the schemas are gone, with the way to load one.
+    expect(reloadToolsLine('another')).toContain('ToolSearch "select:mcp__walnut__<tool>"');
+    expect(reloadToolsLine('s1')).toContain('any other one the same way');
   });
 
   it('names at most RELOAD_TOOLS_MAX tools, and stays a short line', () => {
@@ -57,9 +59,10 @@ describe('the tools a session called, read back after a compaction', () => {
     expect(reloadToolsLine('s1').length).toBeLessThan(900);
   });
 
-  it('the compaction readback carries the line; a read outside a compaction and a session that called none do not', async () => {
+  it('the compaction readback carries the line, named or not; a read outside a compaction does not', async () => {
     const { sid } = await session();
-    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).not.toContain('ToolSearch');
+    // 2026-12-05: 9 refused calls followed a readback with no line at all.
+    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).toContain('ToolSearch "select:mcp__walnut__<tool>"');
     noteMcpToolCall(sid, 'task_send');
     noteMcpToolCall(sid, 'thread_update');
     const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
@@ -78,12 +81,17 @@ describe('the tools a session called, read back after a compaction', () => {
     expect(hook.text.indexOf('Restated after the compaction')).toBeGreaterThan(hook.text.indexOf('select:mcp__walnut__task_send'));
   });
 
-  it('a `full` read and a completed task get no line: an engine with no ToolSearch reads `full` too', async () => {
+  it('a `full` read gets no line (an engine with no ToolSearch reads `full` too); a completed task\'s session, which may go on, gets it', async () => {
     const { sid, task } = await session();
     noteMcpToolCall(sid, 'task_send');
     expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true, full: true })).text).not.toContain('ToolSearch');
     await updateTaskRaw(task.id, { phase: 'COMPLETE' });
-    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).not.toContain('ToolSearch');
+    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).toContain('select:mcp__walnut__task_send');
+  });
+
+  it('the session prompt says a tool listed by name only is loaded before its first call', async () => {
+    const { task } = await session();
+    expect((await buildSessionContext(task.id)).systemPrompt).toContain('one listed by name only is loaded before its first call: ToolSearch "select:mcp__walnut__<op>"');
   });
 
   it('a request marked as a session\'s MCP tool call is noted; one with no session or no tool name is not', () => {

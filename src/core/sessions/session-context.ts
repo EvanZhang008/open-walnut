@@ -914,7 +914,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     // more complex. The MCP tools and the CLI are the same ops; the CLI is the stand-in.
     + 'Walnut\'s ops reach the layer above: read and update your task, search the '
     + 'user\'s tasks, memory and past conversations, message another task '
-    + '(`task_send`). Use the MCP tools `mcp__walnut__<op>` whenever listed; the `walnut` '
+    + '(`task_send`). Use the MCP tools `mcp__walnut__<op>` whenever listed (one listed by name only is loaded before its first call: ToolSearch "select:mcp__walnut__<op>"); the `walnut` '
     + 'CLI on your PATH runs the same ops (`walnut tools call <op> \'<json>\'`), only where '
     + 'they are missing or for a scripted chain of calls. '
     + '`walnut tools list` names every operation; '

@@ -98,12 +98,19 @@ export function noteMcpToolRequest(headers: Record<string, string | string[] | u
   if (typeof tool === 'string' && typeof sid === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(tool)) noteMcpToolCall(sid.trim(), tool, now);
 }
 
-/** The line a compaction's restatement carries; '' when the session called none. */
+/** What every compaction's restatement says of on-demand tools, whether or not the server knows which the session used. */
+const DROPPED = 'Tools: the compaction dropped the schemas of the on-demand tools you had loaded, and a call before its schema is loaded fails.';
+
+/**
+ * The line a compaction's restatement carries: the tools the session called, as one query, and that
+ * any other one is loaded before its call. A session the server noted no call of (its calls were
+ * before a restart that lost them, or it used none) still reads that the schemas are gone
+ * (2026-12-05: 9 of 39 refused calls came after a readback with no line, 5 on a tool it did not name).
+ */
 export function reloadToolsLine(sid: string): string {
   const ops = mcpToolsCalledBy(sid);
-  if (!ops.length) return '';
-  return 'Tools: the compaction dropped the schemas of the on-demand tools you had loaded, and a call before its schema is loaded fails. '
-    + `Before you next need one of those you used, load them in one call: ToolSearch "select:${ops.map((op) => TOOL_PREFIX + op).join(',')}".`;
+  if (!ops.length) return `${DROPPED} Load each one again before you next call it: ToolSearch "select:${TOOL_PREFIX}<tool>".`;
+  return `${DROPPED} Before you next need one of those you used, load them in one call: ToolSearch "select:${ops.map((op) => TOOL_PREFIX + op).join(',')}"; any other one the same way before its first call.`;
 }
 
 export function _resetLoadedToolsForTesting(): void {
