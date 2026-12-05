@@ -18,7 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
-import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
+import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { OUTWARD_KINDS } from '../../src/lib/readback-kinds.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
@@ -36,6 +36,13 @@ const ZH_UNREAD = '\u5df2\u66f4\u65b0\uff0c\u4f46\u8fd8\u6ca1\u8bfb\u56de\u3002'
 const ZH_LIKELY_CAUSE = '\u6700\u53ef\u80fd\u7684\u539f\u56e0\u662f\u65e7\u7f13\u5b58\u3002'
 const ZH_SHARE = '\u5927\u7ea6\u4e09\u5206\u4e4b\u4e00\u7684\u7528\u6237\u4f1a\u5173\u6389\u5b83\uff0c\u8fd9\u662f\u6211\u51ed\u5370\u8c61\u8bf4\u7684\u3002'
 const ZH_PRICE = '\u6258\u7ba1\u7248\u53ea\u8981 $44.25\uff0c\u53ef\u80fd\u6bd4\u81ea\u5efa\u4fbf\u5b9c\u3002'
+// Guesses and prices with no cause word or currency sign, as \u escapes: "the old cache is the most
+// likely"; "the hosted plan is forty-four yuan a month"; "about 59 dollars"; and no price: "two screens".
+const ZH_LIKELIEST = '\u65e7\u7f13\u5b58\u7684\u53ef\u80fd\u6027\u6700\u5927\u3002'
+const ZH_WORDED_PRICE = '\u6258\u7ba1\u7248\u6bcf\u6708\u56db\u5341\u56db\u5143\u3002'
+const ZH_DIGIT_PRICE = '\u5927\u7ea6 59 \u7f8e\u5143\u3002'
+const ZH_PIECES = '\u684c\u4e0a\u6709\u4e24\u5757\u5c4f\u5e55\u3002'
+const ZH_TWO_PIECES = '\u684c\u4e0a\u6709 2 \u5757\u5c4f\u5e55\u3002'
 // "it is finished" (yi wan cheng de): a byte of its characters is no number.
 const ZH_FINISHED = '\u8fd9\u4e2a\u662f\u5df2\u5b8c\u6210\u7684\u3002'
 
@@ -50,7 +57,7 @@ function session(shell = SHELLS[0], opts: { warm?: boolean } = {}) {
     if (opts.ascii) input = input.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
     // The PostToolUse command carries the program and writes it; the other two run the file it wrote.
     const ev = event.hook_event_name
-    const command = ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : READBACK_PRE_COMMAND
+    const command = ev === 'PostToolUse' || ev === 'Warm' ? READBACK_GUARD_COMMAND : ev === 'Stop' ? READBACK_CHECK_COMMAND : ev === 'UserPromptSubmit' ? READBACK_PROMPT_COMMAND : READBACK_PRE_COMMAND
     const r = spawnSync(shell, ['-c', command], { input, encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: '/home/u', TMPDIR: tmp } })
     expect(r.status).toBe(0)
     expect(r.stderr).toBe('')
@@ -330,6 +337,129 @@ describe('readback check: a cause or a phone number told with nothing read', () 
     for (const text of ["Use awk '{print $1}' on it.", 'Version 1.2 is out of scope.', ZH_FINISHED, 'Step 2 of the plan.']) expect(session().stop(text), text).toBeNull()
   })
 
+  it('a likeliest guess or a price in words is held like a cause or a number (2026-12-05)', () => {
+    for (const text of [ZH_LIKELIEST, ZH_WORDED_PRICE, ZH_DIGIT_PRICE, 'The stale cache is the most likely one.', 'It is forty dollars a month.', 'It costs 59 dollars.']) {
+      const s = session()
+      s.ask('why, and what does it cost?')
+      expect(s.stop(text)?.reason, text).toMatch(/gives a (cause|number)/)
+      const t = session()
+      t.ask('why, and what does it cost?')
+      t.post('Read', { file_path: '/notes/pricing.md' })
+      expect(t.stop(text), text).toBeNull()
+    }
+    for (const text of ['five dollars a month.', 'It is forty-five dollars.']) expect(session().stop(text)?.reason, text).toMatch(/gives a number/)
+    for (const text of [ZH_PIECES, ZH_TWO_PIECES, 'Option B is most likely to be easier to scan.']) expect(session().stop(text), text).toBeNull()
+  })
+
+  it('a turn only notices started relays the numbers they carried; one they did not carry is held (2026-12-05)', () => {
+    const s = session()
+    s.ask('<walnut-message kind="peer-note" from="x">The vendor quote: $30 a visit, or 59.00 without the plan.</walnut-message>')
+    expect(s.stop('The vendor says $30 a visit, $59 without the plan.')).toBeNull()
+    s.ask('<walnut-message kind="peer-note" from="x">The vendor quote: $30 a visit.</walnut-message>')
+    expect(s.stop('The vendor says $30 a visit, and about 40% less than last year.')?.reason).toMatch(/gives a number \("40%"\) the message it answers did not carry/)
+    expect(s.stop('The vendor says $30 a visit, and about 40% less than last year.')).toBeNull()
+    // A read after the notice is a source for the rest.
+    const t = session()
+    t.ask('<walnut-message kind="peer-note" from="x">The vendor quote: $30 a visit.</walnut-message>')
+    t.post('Read', { file_path: '/notes/pricing.md' })
+    expect(t.stop('The vendor says $30 a visit, 40% less than last year.')).toBeNull()
+    // The same to a report op, and after another Stop hook held the turn first.
+    const v = session()
+    v.ask('<walnut-message kind="peer-note" from="x">The vendor quote: $30 a visit.</walnut-message>')
+    expect(v.pre('mcp__walnut__task_send', { to: 'Main', text: 'Quote: $30 a visit, $59 without the plan.' })?.permissionDecision).toBe('deny')
+    const w = session()
+    w.ask('<walnut-message kind="trigger" from="x">The quote came: $30.</walnut-message>')
+    expect(w.stop('Noted.')).toBeNull()
+    expect(w.stop('It is $59 now.', { active: true })?.decision).toBe('block')
+    // A notice turn after a turn of his is not his: the earlier message stays out of it.
+    const x = session()
+    x.ask('what does it cost?')
+    x.post('Read', { file_path: '/notes/pricing.md' })
+    expect(x.stop('It is $30.')).toBeNull()
+    x.ask('<walnut-message kind="peer-note" from="x">The quote: $30.</walnut-message>')
+    expect(x.stop('Noted.')).toBeNull()
+    expect(x.stop('Still $30.', { active: true })).toBeNull()
+  })
+
+  it('a number the notice carried is the same kind of number: a share is no price, a ratio keeps both sides (2026-12-05 review)', () => {
+    const cases: Array<[string, string, boolean]> = [
+      ['It is 40% off.', 'It costs $40.', true],
+      ['3 in 10 users see it.', '3 in 99 users see it.', true],
+      ['It costs one hundred dollars.', 'It costs two hundred dollars.', true],
+      ['The copay is 30 a visit.', 'The copay is $30.', false],
+      ['It costs $59.00.', 'It costs $59.', false],
+      ['3 in 10 users see it.', 'About 3 in 10 users see it.', false],
+    ]
+    for (const [notice, reply, held] of cases) {
+      const s = session()
+      s.ask(`<walnut-message kind="peer-note" from="x">${notice}</walnut-message>`)
+      expect(s.stop(reply)?.decision ?? null, `${notice} -> ${reply}`).toBe(held ? 'block' : null)
+    }
+    // A date in Walnut's own lines around the notice is no source for a share.
+    const d = session()
+    d.ask('<walnut-message kind="peer-note" from="x">done</walnut-message>\n<system-reminder>Today is 2026-12-05.</system-reminder>')
+    expect(d.stop('About 12% fail.')?.decision).toBe('block')
+  })
+
+  it('a turn another Stop hook held goes on as the same turn: a report op after it, and a second ask, are judged as it (2026-12-05 review)', () => {
+    const s = session()
+    s.ask('<walnut-message kind="peer-note" from="x">The quote: $30.</walnut-message>')
+    expect(s.stop('Noted.')).toBeNull()
+    expect(s.pre('mcp__walnut__task_send', { to: 'Main', text: 'Quote: $59.' })?.permissionDecision).toBe('deny')
+    const t = session()
+    t.ask('<walnut-message kind="peer-note" from="x">The quote: $30.</walnut-message>')
+    expect(t.stop('It is $59.')?.decision).toBe('block')
+    expect(t.stop('Fine.', { active: true })).toBeNull()
+    expect(t.stop('It is $59.', { active: true })).toBeNull()
+    // And a person's turn the same.
+    const u = session()
+    u.ask('what does it cost?')
+    expect(u.stop('Probably $59.')?.decision).toBe('block')
+    expect(u.stop('Fine.', { active: true })).toBeNull()
+    expect(u.stop('Probably $59.', { active: true })).toBeNull()
+  })
+
+  it('a first message before any tool call on a new build waits for the program, and is read at its own time (2026-12-05)', () => {
+    for (const shell of SHELLS) {
+      const s = session(shell, { warm: false })
+      s.ask('What does it cost?')
+      const dir = fs.readdirSync(s.tmp).find((d) => d.startsWith('walnut-readback-'))!
+      expect(fs.readdirSync(path.join(s.tmp, dir)).filter((f) => f.endsWith('.ups')), shell).toHaveLength(1)
+      // The turn's first tool call writes the program and reads the waiting message before its own call.
+      s.post('Write', { file_path: '/tmp/draft.md', content: 'x' })
+      expect(fs.readdirSync(path.join(s.tmp, dir)).filter((f) => f.includes('.ups')), shell).toEqual([])
+      expect(s.state(), shell).toMatch(/^U\t[0-9]+$/m)
+      expect(s.stop('Probably $59.')?.reason, shell).toMatch(/since the person's last message/)
+      // A notice that came first is noted as a notice, with its numbers.
+      const t = session(shell, { warm: false })
+      t.ask('<walnut-message kind="peer-note" from="x">The quote: $30.</walnut-message>')
+      t.post('Write', { file_path: '/tmp/draft.md', content: 'x' })
+      expect(t.state(), shell).toMatch(/^V\t[0-9]+\t.*[$]:30( |$)/m)
+    }
+  })
+
+  it('prompts read late keep their turns apart and their own time (2026-12-05 review)', () => {
+    // Two turns before any tool call: the second one's reply is judged by its own notice only.
+    const s = session(SHELLS[0], { warm: false })
+    s.ask('<walnut-message kind="peer-note" from="x">The old quote: $59.</walnut-message>')
+    expect(s.stop('Noted.')).toBeNull()
+    s.ask('<walnut-message kind="peer-note" from="x">The new quote: $30.</walnut-message>')
+    s.post('Write', { file_path: '/tmp/draft.md', content: 'x' })
+    expect(s.stop('It is $59.')?.decision).toBe('block')
+    // A read another call noted before the late prompt was read, but after its time, counts after it.
+    for (const [readAt, held] of [[2000, false], [500, true]] as const) {
+      const t = session(SHELLS[0], { warm: false })
+      t.ask('What does it cost?')
+      const dir = path.join(t.tmp, fs.readdirSync(t.tmp).find((d) => d.startsWith('walnut-readback-'))!)
+      const q = fs.readdirSync(dir).find((f) => f.endsWith('.ups'))!
+      fs.renameSync(path.join(dir, q), path.join(dir, 'q-1000-1.ups'))
+      fs.writeFileSync(path.join(dir, t.sid), `t\t${readAt}\n`)
+      t.post('Write', { file_path: '/tmp/draft.md', content: 'x' })
+      expect(t.state()).toMatch(/^U\t1000$/m)
+      expect(t.stop('Probably $59.')?.decision ?? null, String(readAt)).toBe(held ? 'block' : null)
+    }
+  })
+
   it('holds a phone number given from memory', () => {
     expect(session().stop('Call the lab at (206) 555-0142 to book.')?.reason).toMatch(/gives a phone number/)
     const s = session()
@@ -435,7 +565,7 @@ describe('readback check: its settings', () => {
     expect(readbackGuardHooks({ WALNUT_READBACK_GUARD: '0' })).toBeNull()
     for (const opts of [{}, { subagent: true }]) {
       const all = sessionSettingsHooks({}, opts) as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
-      for (const [ev, command] of [['PreToolUse', READBACK_PRE_COMMAND], ['PostToolUse', READBACK_GUARD_COMMAND], ['Stop', READBACK_CHECK_COMMAND], ['UserPromptSubmit', READBACK_PRE_COMMAND]]) {
+      for (const [ev, command] of [['PreToolUse', READBACK_PRE_COMMAND], ['PostToolUse', READBACK_GUARD_COMMAND], ['Stop', READBACK_CHECK_COMMAND], ['UserPromptSubmit', READBACK_PROMPT_COMMAND]]) {
         expect(all[ev].some((g) => g.hooks.some((h) => h.command === command)), ev).toBe(true)
       }
     }
@@ -445,6 +575,7 @@ describe('readback check: its settings', () => {
     // Under the hook-file size (hook-files.ts HOOK_FILE_MIN_CHARS): they stay inline in the settings.
     expect(READBACK_CHECK_COMMAND.length).toBeLessThan(512)
     expect(READBACK_PRE_COMMAND.length).toBeLessThan(512)
+    expect(READBACK_PROMPT_COMMAND.length).toBeLessThan(512)
     expect(READBACK_GUARD_COMMAND).toContain('awk -f "$p"')
     // Before any tool call wrote the program, a turn's end checks nothing.
     const cold = session(SHELLS[0], { warm: false })

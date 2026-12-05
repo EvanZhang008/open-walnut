@@ -16,6 +16,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-resend', { CLOUD_MODE: false }))
@@ -152,6 +154,31 @@ describe('a respawn on the current prompt waits for the leader', () => {
     const away = leaderPromptRunner(runner, async () => false)
     expect(await away.respawnOnCurrentPrompt(OWN, () => true)).toBe('gave-way')
     expect(calls).toEqual([OWN])
+  })
+
+  it('every runner that respawns on the current prompt takes the one RespawnOpts type (2026-12-05)', () => {
+    // The host's wrapper once declared its own { folder } and so could not say "hooks": a runner with
+    // an options type of its own fails here.
+    const root = path.resolve(import.meta.dirname, '../../../src')
+    const files = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts') && fs.readFileSync(path.join(root, f), 'utf8').includes('respawnOnCurrentPrompt('))
+    const own: string[] = []
+    for (const f of files) {
+      const src = fs.readFileSync(path.join(root, f), 'utf8')
+      for (const m of src.matchAll(/stillWanted: \(\) => boolean, opts\??:\s*([^=)]+?)\s*(?:=|\))/g)) if (!/\bRespawnOpts\b/.test(m[1])) own.push(`${f}: ${m[1].trim()}`)
+    }
+    expect(files.length).toBeGreaterThanOrEqual(3)
+    expect(files.join(' ')).toContain('host-resend.ts')
+    expect(own).toEqual([])
+  })
+
+  it('a respawn for this build\'s hooks reaches the host\'s runner with its reason whole (2026-12-05)', async () => {
+    // A host judges its own sessions' respawns: one whose CLI runs an older build's hooks is moved onto
+    // this build's here, so the wrapper must pass the reason on, not only the prompt's.
+    const seen: unknown[] = []
+    const runner = { respawnOnCurrentPrompt: async (_id: string, _w: () => boolean, opts?: unknown) => { seen.push(opts); return 'respawned' as const } }
+    const gated = leaderPromptRunner(runner, async () => true)
+    expect(await gated.respawnOnCurrentPrompt(OWN, () => true, { folder: false, hooks: true })).toBe('respawned')
+    expect(seen).toEqual([{ folder: false, hooks: true }])
   })
 
   it('the host role reads its leader\'s presence', async () => {

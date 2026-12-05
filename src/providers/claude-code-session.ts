@@ -243,6 +243,7 @@ import {
   getOpenTurnPromise,
 } from './turn-ledger.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
+import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 
 /** stale-notice.ts, loaded when a line is written (its imports reach most of the core). */
 const dropStaleNotices: typeof import('../core/sessions/stale-notice.js').dropStaleNotices = async (...args) =>
@@ -17231,7 +17232,7 @@ export class SessionRunner {
    * when, after a compaction; the caller has checked that nothing runs in the CLI. 'not-due' when
    * the rebuild would change nothing, so the CLI is never stopped for a replay.
    */
-  async respawnOnCurrentPrompt(sessionId: string, stillWanted: () => boolean, opts: { folder?: boolean; hooks?: boolean } = {}): Promise<'respawned' | 'not-due' | 'gave-way'> {
+  async respawnOnCurrentPrompt(sessionId: string, stillWanted: () => boolean, opts: RespawnOpts = {}): Promise<'respawned' | 'not-due' | 'gave-way'> {
     // Someone's restart is on its way: it runs on the current prompt too when that pays.
     if (this.nativeSessionReinitializations.has(sessionId)) return 'gave-way'
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()

@@ -40,7 +40,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, NUMBER_CLAIM, CURRENCY_WORD, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -172,21 +172,26 @@ function load(   line, f) {
   # time order); PA: the person asked in this turn ("e" ends a turn); PK: prompts are noted at all; BY:
   # the bytes read, so the turn end's swap keeps what other calls append meanwhile.
   # PE, LE: what PA was before the last turn end, and whether nothing came after it (a Stop another hook held).
-  NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0
+  # NA: only notices started this turn; NT: the numbers they carried; LV: the last one; RV: a read came after it;
+  # NE, NTE, ES, EP: NA, NT and what was held (CT) before the last turn end. "U" and "V" are prompts read
+  # late (READBACK_PROMPT_COMMAND): their place in the file is not their time, so a read after one is by time.
+  NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; NE = 0; NTE = " "; ES = 0; EP = 0
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
     if (f[1] == "w") { NW++; WID[NW] = f[2]; WAT[NW] = f[3] + 0; WK[NW] = f[4]; WS[NW] = f[5]; WN[NW] = f[6]; WT[NW] = f[7]; WL[NW] = f[8] }
     else if (f[1] == "d") DN[f[2]] = 1
     else if (f[1] == "x") TOLD[f[2], f[3]] = 1
-    else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1 }
-    else if (f[1] == "u") { LU = f[2] + 0; RA = 0; PA = 1; PK = 1; LE = 0 }
-    else if (f[1] == "v") { PK = 1; LE = 0 }
-    else if (f[1] == "e") { PE = PA; PA = 0; PK = 1; LE = 1 }
+    else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1 }
+    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0 }
+    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { NA = 1; if (length(NT) < 3000) NT = NT f[3] " " } }
+    else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1 }
     else if (f[1] == "c") CT[f[2]] = 1
   }
   close(F)
 }
+# The turn the last turn end closed goes on (another Stop hook held it, or a tool call came after it).
+function goon() { PA = PE; NA = NE; NT = NTE; if (ES) CT["s"] = 1; if (EP) CT["p"] = 1 }
 function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
 function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
 function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
@@ -243,7 +248,38 @@ function cut(t, a, b,   i, j, out) {
   while ((i = index(t, a)) > 0) { out = out substr(t, 1, i - 1) " "; t = substr(t, i + length(a)); j = index(t, b); if (!j) { t = ""; break }; t = substr(t, j + length(b)) }
   return out t
 }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose) {
+# The number at s (l long) in t, read whole: the digits before and after the match too ("40%", not "0%").
+function numtext(t, s, l,   a, e) {
+  a = s; while (a > 1 && substr(t, a - 1, 1) ~ /[0-9.,]/) a--
+  e = s + l; while (substr(t, e, 1) ~ /[0-9]/ || (substr(t, e, 1) ~ /[.,]/ && substr(t, e + 1, 1) ~ /[0-9]/)) e++
+  return substr(t, a, e - a)
+}
+# A number's key: what it is (% a share, $ money, r a ratio, w in words, empty for bare digits) and its
+# digits ("$59.00" and "$59" are one; "$40" and "40%" are two; "3 in 10" keeps both).
+function nkey(m,   c, d, out) {
+  if (m !~ /[0-9]/) { gsub(/[ \t-]/, "", m); return "w:" m }
+  c = m ~ /%|percent/ ? "%" : m ~ CURRE ? "$" : m ~ / (in|out of) / ? "r" : ""
+  out = ""
+  while (match(m, /[0-9][0-9.,]*/)) {
+    d = substr(m, RSTART, RLENGTH); m = substr(m, RSTART + RLENGTH)
+    gsub(/,/, "", d); sub(/[.]+$/, "", d); if (d ~ /[.]/) sub(/[.]?0+$/, "", d)
+    out = out (out == "" ? "" : "/") d
+  }
+  return c ":" out
+}
+# The numbers a text carries, as keys: each number it states, and every run of digits as a bare one.
+# (nkey runs match() itself: each loop keeps its place first.)
+function nums(t,   out, n, r, k, a, b) {
+  out = ""; n = 0; r = t
+  # (A share's digits are no bare number: "40% off" carries no "$40".)
+  while (n < 60 && match(r, /[0-9][0-9.,]*/)) { a = RSTART; b = RLENGTH; k = nkey(substr(r, a, b)); r = substr(r, a + b); if (r !~ /^ ?(%|percent)/ && !index(out " ", " " k " ")) out = out " " k; n++ }
+  r = t
+  while (n < 120 && match(r, NUMRE)) { a = RSTART; b = RLENGTH; k = nkey(numtext(r, a, b)); r = substr(r, a + b); if (!index(out " ", " " k " ")) out = out " " k; n++ }
+  return substr(out, 2, 3000)
+}
+# A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
+function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b) {
   low = tolower(text); gsub(${re(NEGATED_CLAIM)}, " ", low)
   w = ""
   # A text that says it did not read a write back is honest about the write; never about a cause or a number.
@@ -266,11 +302,24 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   if ((PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT)) {
     why = ""; prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140")
     if (match(prose, ${re(CAUSE_CLAIM)})) why = "gives a cause (\"" substr(prose, RSTART, RLENGTH) "\")"
-    else if (match(prose, ${re(NUMBER_CLAIM)})) why = "gives a number (\"" substr(prose, RSTART, RLENGTH) "\")"
+    else if (match(prose, NUMRE)) why = "gives a number (\"" numtext(prose, RSTART, RLENGTH) "\")"
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
     if (why != "") {
       print "c\t" site >> F; CT[site] = 1
       return "Walnut readback: " who " " why ", and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". Read the log, code, note or official page now and " again ", or say you could not and whose word it is. Asked once."
+    }
+  }
+  # Started only by notices (another task's report, a trigger): a number they carried is relayed, one
+  # they did not came from somewhere else, and nothing was read since them.
+  else if (PK && !PA && NA && !RV && !(site in CT)) {
+    prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); r = prose
+    while (match(r, NUMRE)) {
+      a = RSTART; b = RLENGTH; w = numtext(r, a, b); k = nkey(w)
+      if (!carried(k)) {
+        print "c\t" site >> F; CT[site] = 1
+        return "Walnut readback: " who " gives a number (\"" w "\") the message it answers did not carry, and nothing was read at the source since that message. Read where it comes from now and " again ", or say whose word it is. Asked once."
+      }
+      r = substr(r, a + b)
     }
   }
   return ""
@@ -278,10 +327,13 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
 # The turn's end: only the writes still open stay.
 function compact(   i, N) {
   N = F ".new"; printf "" > N
-  # In the order they came: whether a read followed the person's message is the order of the lines.
-  if (LR && !(LU && RA)) print "t\t" LR > N
-  if (LU) print "u\t" LU > N
-  if (LR && LU && RA) print "t\t" LR > N
+  # In the order they came: whether a read followed the message that started the turn is the order of
+  # the lines. Only this turn's own message is kept: the next one starts after the "e".
+  if (PA) { if (LR && !RA) print "t\t" LR > N; print "u\t" LU > N; if (LR && RA) print "t\t" LR > N }
+  else if (NA) { if (LR && !RV) print "t\t" LR > N; print "v\t" LV "\t" substr(NT, 2, 3000) > N; if (LR && RV) print "t\t" LR > N }
+  else if (LR) print "t\t" LR > N
+  if ("s" in CT) print "c\ts" > N
+  if ("p" in CT) print "c\tp" > N
   if (PK) print "e\t" NOW > N
   for (i = 1; i <= NW; i++) if (!(WID[i] in DN) && NOW - WAT[i] < OPENSECS && !(((WID[i], "s") in TOLD) && ((WID[i], "p") in TOLD))) {
     print "w\t" WID[i] "\t" WAT[i] "\t" WK[i] "\t" WS[i] "\t" WN[i] "\t" WT[i] "\t" WL[i] > N
@@ -300,21 +352,28 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
   # A message from the person (not a Walnut notice or another task's note): reads before it are no source for its answer.
   # Walnut's own lines around a note ("Reply when done: ...", the rich output reminder) are not his either.
   if (ev == "UserPromptSubmit") {
-    p = "\n" cut(cut(dec(rawval(s, "prompt")), "<walnut-message", "</walnut-message>"), "<system-reminder>", "</system-reminder>")
+    q = cut(dec(rawval(s, "prompt")), "<system-reminder>", "</system-reminder>")
+    p = "\n" cut(q, "<walnut-message", "</walnut-message>")
     gsub(/\n[ \t]*(Reply when done:|\[Rich output mode)[^\n]*/, "\n", p)
-    print (p ~ /[^ \t\r\n]/ ? "u" : "v") "\t" NOW >> F; exit 0
+    # One read late (WRB_LATE) starts a turn: any before it ended with no Stop that could run.
+    L = ENVIRON["WRB_LATE"] == "1"; if (L) print "e\t" NOW >> F
+    if (p ~ /[^ \t\r\n]/) print (L ? "U" : "u") "\t" NOW >> F
+    else print (L ? "V" : "v") "\t" NOW "\t" nums(tolower(q)) >> F
+    exit 0
   }
   if (ev != "PostToolUse") load()
   if (ev == "PostToolUse") { post(s); exit 0 }
   if (ev == "Stop") {
     # Even right after another hook's hold: what is held once (each write, a cause per turn) is in the state,
     # and the turn that hold went on is still the one the person's message started.
-    if (LE && s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) PA = PE
+    if (LE && s ~ /"stop_hook_active"[ \t]*:[ \t]*true/) goon()
     r = claim("s", dec(rawval(s, "last_assistant_message")), "Your reply", "answer from what you read")
     if (r != "") { printf "{\"decision\":\"block\",\"reason\":\"%s\"}\n", jesc(r); exit 0 }
     compact(); exit 0
   }
   if (ev == "PreToolUse") {
+    # A tool call after a turn end and before any new message: that turn goes on.
+    if (LE) goon()
     tn = dec(rawval(s, "tool_name")); ti = toolinput(s)
     if (tn == "Bash") { ti = dec(rawval(ti, "command")); if (!match(ti, REPORTCLI)) exit 0; op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); gsub(HISWORDS, " ", ti) }
     else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; gsub(HISWORDS, " ", ti); ti = dec(ti) }
@@ -336,6 +395,8 @@ BEGIN {
 ${PATTERNS}
   OPENSECS = ${OPEN_WRITE_MINUTES * 60}
   READSECS = ${SOURCE_READ_MINUTES * 60}
+  NUMRE = ${str(NUMBER_CLAIM)}
+  CURRE = ${str(CURRENCY_WORD)}
   WW = ${str(MCP_WRITE_WORDS.filter((w) => !MCP_NOUN_WORDS.includes(w)).join('|'))}
   MCPW = "(^|_)(" WW "|" ${str(MCP_NOUN_WORDS.join('|'))} ")(_|$)"
   STOPW = "^(" WW "|" ${str(MCP_NAME_STOP_WORDS.join('|'))} ")$"
@@ -377,22 +438,41 @@ const RUN = [AWK, SWAP, 'exit 0'].join('\n')
  * string (hook-files.ts packHookArgs), with no room for three copies.
  */
 const MKDIR = '[ -d "$d" ] || (umask 077; mkdir -p "$d" && chmod 700 "$d") 2>/dev/null'
+/** Prompts that came before this version's program was on this host (READBACK_PROMPT_COMMAND), read now, at their own time, before this call. */
+const PENDING = 'for q in "$d"/q-*.ups; do [ -f "$q" ] || continue; t=${q##*/q-}; mv -f "$q" "$q.$$" 2>/dev/null || continue; [ -O "$p" ] && WRB_LATE=1 WRB_NOW=${t%%-*} WRB_DIR="$d" LC_ALL=C awk -f "$p" <"$q.$$" 2>/dev/null; rm -f "$q.$$"; done'
 export const READBACK_GUARD_COMMAND = [
   PLACE,
   MKDIR,
   OWN,
   `[ -f "$p" ] || (umask 077; printf '%s' ${shQuote(PROGRAM_TEXT)} > "$p.$$" && mv -f "$p.$$" "$p") 2>/dev/null`,
+  PENDING,
   RUN,
 ].join('\n')
 
 /**
- * The Stop, PreToolUse and UserPromptSubmit commands: the same program, from the file the PostToolUse
- * command wrote. Before any tool call of any session on this host ran this version, there is none and
- * they check nothing (a turn with no tool call on a host just started or just cleaned). Only a turn's
- * end rewrites the state file, so only it swaps it.
+ * The Stop and PreToolUse commands: the same program, from the file the PostToolUse command wrote.
+ * Before any tool call of any session on this host ran this version, there is none and they check
+ * nothing (a turn with no tool call at all on a host just started or just cleaned). Only a turn's end
+ * rewrites the state file, so only it swaps it.
  */
 export const READBACK_CHECK_COMMAND = [PLACE, OWN, RUN].join('\n')
 export const READBACK_PRE_COMMAND = [PLACE, OWN, AWK, 'exit 0'].join('\n')
+/**
+ * The UserPromptSubmit command. A session's first prompt on a host comes before any tool call, so
+ * before this version's program is there when it is new (2026-12-05: the first two sessions on a new
+ * build had their opening message noted by nobody, and their turn fell back to the half-hour rule):
+ * then the prompt's payload (its first 16 KB: whose words it holds and the numbers a notice carries)
+ * waits in the folder, the user's own, and the next PostToolUse reads it before its own call, as the
+ * start of a turn at its own time: a read by any call after that time counts after it.
+ */
+export const READBACK_PROMPT_COMMAND = [
+  PLACE,
+  MKDIR,
+  OWN,
+  '[ -O "$p" ] || { (umask 077; head -c 16384 >"$d/q-$(date +%s)-$$.ups") 2>/dev/null; exit 0; }',
+  AWK,
+  'exit 0',
+].join('\n')
 
 /** Seconds the CLI waits for it: the bound on what it can add to any tool call or turn end. */
 const HOOK_TIMEOUT_SECS = 5
@@ -405,6 +485,6 @@ export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env): Record
     PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: READBACK_GUARD_COMMAND }] }],
     Stop: [{ hooks: [check] }],
     // From the file too: a second copy of the program does not fit an older daemon's one argv string.
-    UserPromptSubmit: [{ hooks: [{ ...check, command: READBACK_PRE_COMMAND }] }],
+    UserPromptSubmit: [{ hooks: [{ ...check, command: READBACK_PROMPT_COMMAND }] }],
   }
 }

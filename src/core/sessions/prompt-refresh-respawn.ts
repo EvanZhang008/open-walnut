@@ -66,7 +66,7 @@ export interface PromptRefreshRespawnDeps {
   /** Respawn on the current prompt; `stillWanted` is asked right before the old CLI is stopped.
    *  `folder`: respawn even with the prompt current, so the spawn moves it to its own folder.
    *  `hooks`: respawn even with the prompt current, so the new CLI runs this build's hooks. */
-  respawn: (sessionId: string, stillWanted: () => boolean, opts: { folder: boolean; hooks: boolean }) => Promise<'respawned' | 'not-due' | 'gave-way'>;
+  respawn: (sessionId: string, stillWanted: () => boolean, opts: Required<RespawnOpts>) => Promise<'respawned' | 'not-due' | 'gave-way'>;
   /** The session's CLI runs another build's hooks (or one from before they were recorded): it reads them once, at start. */
   hooksBehind: (rec: SessionRecord) => boolean;
   /** A VP's or lead's session outside its own folder: its next spawn moves it (org-own-folder.ts). */
@@ -78,12 +78,15 @@ export interface PromptRefreshRespawnDeps {
   debtBytes: (rec: SessionRecord, task: Task) => number;
 }
 
+/** What a respawn is for beyond a stale prompt: one type for every runner that takes it (a host's wrapper too). */
+export type RespawnOpts = { folder?: boolean; hooks?: boolean };
+
 type RunnerView = {
   promptCacheOf(id: string): PromptCacheFacts | undefined;
   isInTurn(id: string): boolean | null;
   outlivingWorkOf(id: string): readonly string[];
   controlRequestsPendingOf(id: string): number;
-  respawnOnCurrentPrompt(id: string, stillWanted: () => boolean, opts?: { folder?: boolean; hooks?: boolean }): Promise<'respawned' | 'not-due' | 'gave-way'>;
+  respawnOnCurrentPrompt(id: string, stillWanted: () => boolean, opts?: RespawnOpts): Promise<'respawned' | 'not-due' | 'gave-way'>;
 };
 
 function defaultDeps(runner: RunnerView, idleArmed: (id: string) => boolean): PromptRefreshRespawnDeps {

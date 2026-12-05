@@ -220,7 +220,18 @@ export const CAUSE_CLAIM = alt([
   // de yuan yin (zui ke neng de / chang jian de / geng ke neng de yuan yin), zhu yao yuan yin, yuan yin you, yuan yin: , shi you yu
   // (not yin wei, "because", alone: in a replay of ten sessions it held a turn in ten for an explanation of one's own steps)
   '\u7684\u539f\u56e0', '\u4e3b\u8981\u539f\u56e0', '\u539f\u56e0\u6709', '\u539f\u56e0(:|\uff1a)', '\u662f\u7531\u4e8e',
+  // The likeliest of several explanations is a cause told as a guess, with no cause word (2026-12-04:
+  // "X is the most likely" reached the user from a turn that read nothing).
+  // most likely, likeliest; ke neng xing zui da, zui ke neng, zui you ke neng, da gai lv, duo ban shi
+  'most likely (cause|reason|explanation|culprit|because|due to)', '(is|was) the most likely( one| candidate| culprit)?([.,;]|$)', 'likeliest',
+  '\u53ef\u80fd\u6027\u6700\u5927', '\u6700\u53ef\u80fd', '\u6700\u6709\u53ef\u80fd', '\u5927\u6982\u7387', '\u591a\u534a\u662f',
 ])
+
+// ling yi er liang san si wu liu qi ba jiu shi bai qian wan: an alternation, never a bracket (bytes).
+const ZH_NUMERALS = ['\u96f6', '\u4e00', '\u4e8c', '\u4e24', '\u4e09', '\u56db', '\u4e94', '\u516d', '\u4e03', '\u516b', '\u4e5d', '\u5341', '\u767e', '\u5343', '\u4e07']
+const EN_NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety', 'hundred', 'thousand', 'million']
+// yuan, kuai qian, mei yuan, mei jin, ou yuan, ying bang, ri yuan, gang yuan
+const ZH_MONEY = ['\u5143', '\u5757\u94b1', '\u7f8e\u5143', '\u7f8e\u91d1', '\u6b27\u5143', '\u82f1\u9551', '\u65e5\u5143', '\u6e2f\u5143']
 
 /**
  * A number about the world a reader acts on: a price, a percentage, a share of people. A session's
@@ -232,10 +243,19 @@ export const NUMBER_CLAIM = alt([
   '(\\$|\u00a5|\u20ac|\u00a3) ?[0-9]([0-9]|[.][0-9])',
   '[0-9] ?(%|percent)',
   '(one|two|a) (third|quarter|fifth|tenth)s? of', '[0-9] (in|out of) [0-9]',
-  // bai fen zhi, fen zhi (san fen zhi yi: one third). No bracket of Chinese characters: the hook's awk
-  // reads bytes, and one would match a byte of any character.
-  '\u767e\u5206\u4e4b', '\u5206\u4e4b',
+  // (bai) fen zhi with its numerals (san fen zhi yi: one third; bai fen zhi san shi: 30%). No bracket of
+  // Chinese characters: the hook's awk reads bytes, and one would match a byte of any character.
+  `${alt(ZH_NUMERALS)}*\u5206\u4e4b${alt(ZH_NUMERALS)}*`,
+  // A price in words or with a currency word after it: 59 dollars, forty-five bucks, 59 yuan (yuan,
+  // kuai qian, mei yuan, mei jin, ou yuan, ying bang, ri yuan, gang yuan; dao after digits only), si shi
+  // si yuan (Chinese numerals). Not kuai alone: "2 kuai" is two pieces as often as two yuan.
+  `[0-9] ?${alt(['dollars?', 'usd', 'bucks', 'cents', ...ZH_MONEY, '\u5200'])}`,
+  `${alt(EN_NUMBER_WORDS)}([ -]${alt(EN_NUMBER_WORDS)})* (dollars?|bucks)`,
+  `${alt(ZH_NUMERALS)}+ ?${alt(ZH_MONEY)}`,
 ])
+
+/** What makes a number money, for telling "$40" from "40%" (the readback check's number keys). */
+export const CURRENCY_WORD = alt(['\\$', '\u00a5', '\u20ac', '\u00a3', 'dollar', 'usd', 'buck', 'cent', ...ZH_MONEY, '\u5200'])
 
 /** A phone number: 3-3-4 digits (US style) or an 11-digit mobile number. */
 export const PHONE_NUMBER = alt([

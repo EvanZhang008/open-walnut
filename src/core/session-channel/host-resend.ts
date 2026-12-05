@@ -30,6 +30,7 @@
  * took it before the emitter stamps the end with their answer.
  */
 import type { SessionRecord } from '../types.js'
+import type { RespawnOpts } from '../sessions/prompt-refresh-respawn.js'
 
 type Say = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 
@@ -54,7 +55,7 @@ export async function whenLeaderAnswers(stillWanted: () => boolean, o: { answers
 }
 
 type RespawnRunner = {
-  respawnOnCurrentPrompt(id: string, stillWanted: () => boolean, opts?: { folder?: boolean }): Promise<'respawned' | 'not-due' | 'gave-way'>
+  respawnOnCurrentPrompt(id: string, stillWanted: () => boolean, opts?: RespawnOpts): Promise<'respawned' | 'not-due' | 'gave-way'>
 }
 
 /**
@@ -67,7 +68,7 @@ export function leaderPromptRunner<R extends RespawnRunner>(runner: R, wait: typ
   return new Proxy(runner, {
     get(target, prop, receiver) {
       if (prop === 'respawnOnCurrentPrompt') {
-        return async (id: string, stillWanted: () => boolean, opts?: { folder?: boolean }) => {
+        return async (id: string, stillWanted: () => boolean, opts?: RespawnOpts) => {
           if (!(await wait(stillWanted))) return 'gave-way' as const
           return target.respawnOnCurrentPrompt(id, stillWanted, opts)
         }
