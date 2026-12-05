@@ -12,7 +12,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-privacy-memo', { CLOUD_MODE: false }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { addTask, setTaskSyncHold } from '../../../src/core/task-manager.js'
+import { addTask, setTaskSyncHold, taskStoreForReplica } from '../../../src/core/task-manager.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { hostPrivacyNow, _resetHostPrivacyMemoForTesting } from '../../../src/core/replication/host-private.js'
 
@@ -51,5 +51,32 @@ describe('hostPrivacyNow follows the stores', () => {
     _resetHostPrivacyMemoForTesting()
     expect(memoed).not.toContain(kept.id)
     expect(memoed).toEqual([...(await hostPrivacyNow()).tasks])
+  })
+})
+
+describe('hostPrivacyNow(rows), the replica round\'s form', () => {
+  // 2026-12-05: every task replica round asked with its own copy of the list, about 5 MB each.
+  it('the same row objects give the same answer; a changed row, a new session or a released hold is read at once', async () => {
+    const kept = (await addTask({ title: 'Appraisal notes', project: 'Work' })).task
+    await addTask({ title: 'Open worker', project: 'Work' })
+    await setTaskSyncHold(kept.id, HOLD)
+    const rows = async () => [...(await taskStoreForReplica()).tasks]
+    const a = await hostPrivacyNow(await rows())
+    const b = await hostPrivacyNow(await rows())
+    expect([...a.tasks]).toEqual([kept.id])
+    expect(b.tasks).toBe(a.tasks) // worked out once for the same rows
+    expect(b.derived).not.toBe(a.derived)
+
+    const sid = randomUUID()
+    await createSessionRecord(sid, kept.id, 'Work', WALNUT_HOME)
+    expect((await hostPrivacyNow(await rows())).sessions.has(sid)).toBe(true)
+
+    const child = (await addTask({ title: 'Appraisal follow-up', project: 'Work', parent_task_id: kept.id })).task
+    expect((await hostPrivacyNow(await rows())).tasks.has(child.id)).toBe(true)
+
+    await setTaskSyncHold(kept.id, null)
+    await setTaskSyncHold(child.id, null)
+    // Nothing kept now: no answer from before stands.
+    expect((await hostPrivacyNow(await rows())).tasks.size).toBe(0)
   })
 })

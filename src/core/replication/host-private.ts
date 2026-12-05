@@ -197,7 +197,15 @@ export function nothingKept(): HostPrivacy {
 export async function hostPrivacyNow(tasks?: ReadonlyArray<PrivacyTask>): Promise<HostPrivacy> {
   if (tasks) {
     if (!tasks.some((t) => keptFromHosts(t))) return nothingKept()
-    return hostPrivacyOf(tasks, await (await import('../session-tracker.js')).sessionRowsForReplica())
+    const sessions = await (await import('../session-tracker.js')).sessionRowsForReplica()
+    // The same row objects as the last call's (the stores replace a row on a write, never change
+    // it): the same answer, worked out once. Every task replica round asked with its own copy of
+    // the list, about 5 MB each over the Mac's 8,600 tasks (2026-12-05, measured on a copy).
+    const last = rowsMemo
+    if (last && sameRows(last.tasks, tasks) && sameRows(last.sessions, sessions)) return { ...last.value, derived: new Map() }
+    const value = hostPrivacyOf(tasks, sessions)
+    rowsMemo = { tasks: [...tasks], sessions: [...sessions], value }
+    return { ...value, derived: new Map() }
   }
   const tm = await import('../task-manager.js')
   const rows = (await tm.taskStoreForReplica()).tasks
@@ -224,8 +232,16 @@ export async function hostPrivacyNow(tasks?: ReadonlyArray<PrivacyTask>): Promis
 }
 
 let privacyMemo: { taskGen: number; sessionGen: number | null; value: HostPrivacy } | null = null
+/** The last answer for rows the caller read, with copies of the two lists it was for. */
+let rowsMemo: { tasks: readonly unknown[]; sessions: readonly unknown[]; value: HostPrivacy } | null = null
+/** The same objects in the same places. */
+function sameRows(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
 /** Tests: forget the memo. */
-export function _resetHostPrivacyMemoForTesting(): void { privacyMemo = null }
+export function _resetHostPrivacyMemoForTesting(): void { privacyMemo = null; rowsMemo = null }
 
 /** A task change is read for a new kept set this long after it (a burst is one read). */
 export const PRIVACY_WATCH_MS = 2_000
