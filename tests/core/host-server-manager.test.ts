@@ -1219,6 +1219,72 @@ describe('host server manager: a server that runs already reads as running befor
     // Neither the older pass (no link: "waiting for the host") nor the queued one (checking, starting) read it away.
     expect(phases).toEqual(['running'])
     expect(readies).toEqual(['devbox restarted'])
+    // The queued pass did the host's steps: its configure went out.
+    expect(host.calls).toContain('send server.configure')
+  })
+
+  it('a connect while the running pass is past its settings (a configure, an upload) asks nothing outside it', async () => {
+    seedRecord()
+    const m = createHostServerManager(deps())
+    const old = fakeHost() // no server there yet: the pass goes on to its configure
+    let releaseConfigure!: () => void
+    const configureGate = new Promise<void>((r) => { releaseConfigure = r })
+    const send = old.send.bind(old)
+    let configuring = false
+    old.send = async (cmd, params, timeoutMs) => {
+      if (cmd === 'server.configure') { configuring = true; await configureGate }
+      return send(cmd, params, timeoutMs)
+    }
+    const first = m.connected(old)
+    await vi.waitFor(() => expect(configuring).toBe(true))
+    const next = fakeHost()
+    next.daemonState = 'running' // its report would read running
+    const second = m.connected(next)
+    await new Promise((r) => setTimeout(r, 20))
+    // The configure owns the view: no look over the new link reads it running in the middle of it.
+    expect(next.calls).not.toContain('send server.status')
+    releaseConfigure()
+    await Promise.all([first, second])
+  })
+
+  it('an early look that answers after its pass ended counts for no later pass: a Retry queued then still cycles', async () => {
+    seedRecord()
+    let releaseSettings!: () => void
+    const settingsGate = new Promise<void>((r) => { releaseSettings = r })
+    let reads = 0
+    const phases: string[] = []
+    const m = createHostServerManager(deps({
+      settingsOf: async () => { if (reads++ === 0) await settingsGate; return settings },
+      changed: (v) => { if (phases.at(-1) !== v.phase) phases.push(v.phase) },
+    }))
+    const before = m.reconcile('devbox', { soft: true }) // waits on the settings, no link
+    const host = fakeHost()
+    host.daemonState = 'running'
+    host.installState = 'ready'
+    let releaseStatus!: () => void
+    const statusGate = new Promise<void>((r) => { releaseStatus = r })
+    let releaseConfigure!: () => void
+    const configureGate = new Promise<void>((r) => { releaseConfigure = r })
+    let statusAsks = 0
+    const send = host.send.bind(host)
+    host.send = async (cmd, params, timeoutMs) => {
+      if (cmd === 'server.status' && statusAsks++ === 0) await statusGate // the early look's ask is slow
+      if (cmd === 'server.configure') { configuring = true; await configureGate }
+      return send(cmd, params, timeoutMs)
+    }
+    let configuring = false
+    const run = m.connected(host)
+    await vi.waitFor(() => expect(statusAsks).toBe(1))
+    releaseSettings() // the older pass ends; the connect's pass runs its own look and goes on
+    await vi.waitFor(() => expect(configuring).toBe(true))
+    releaseStatus() // the early look answers now, its pass long gone
+    await new Promise((r) => setTimeout(r, 20))
+    const retry = m.reconcile('devbox', { retry: true })
+    phases.length = 0
+    releaseConfigure()
+    await Promise.all([before, run, retry])
+    // The Retry's pass shows its steps (stepPatch keeps running only for a pass whose own first look ran).
+    expect(phases).toContain('checking')
   })
 
   it('a pass begun with no link still says it waits for the host when no link came up meanwhile', async () => {

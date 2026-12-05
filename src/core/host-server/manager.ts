@@ -122,8 +122,14 @@ export function createHostServerManager(deps: ManagerDeps) {
   const views = new Map<string, HostServerView>()
   /** Hosts whose current reconcile's first look found the server running (stepPatch). */
   const firstLookRan = new Set<string>()
-  /** Hosts whose first look ran outside the queue, at a connect that found a reconcile running (lookEarly). */
-  const lookedEarly = new Set<string>()
+  /** Each host's reconcile pass, counted (the passes of one reconcile run share its promise). */
+  const passes = new Map<string, number>()
+  /** Hosts whose current pass waits for its settings now, and nothing else (lookEarly). */
+  const awaitingSettings = new Set<string>()
+  /** A connect's first look waits for the running pass to reach its settings wait (lookEarly). */
+  const earlyWanted = new Map<string, HostServerHost>()
+  /** The pass a connect's early first look ran during: it counts for the pass after it (lookEarly). */
+  const lookedEarly = new Map<string, number>()
   const hosts = new Map<string, HostServerHost>()
   const running = new Map<string, Promise<void>>()
   const rerun = new Set<string>()
@@ -447,7 +453,7 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   /** The daemon's supervision of the server and the server's last report. */
-  async function refreshStatus(host: HostServerHost, opts: { onlyRunning?: boolean } = {}): Promise<HostServerStatus | undefined> {
+  async function refreshStatus(host: HostServerHost, opts: { onlyRunning?: boolean; still?: () => boolean } = {}): Promise<HostServerStatus | undefined> {
     const asked = deps.now()
     const daemonEpoch = host.connectionEpoch
     const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch(() => null)
@@ -455,6 +461,8 @@ export function createHostServerManager(deps: ManagerDeps) {
     const server = reportFresh(status) ? (status!.report as HostServerView['server']) : null
     // A look that only tells a server already running (reconcileOnce's first look): anything else waits for the reconcile.
     if (opts.onlyRunning && !server) return status
+    // An early look whose moment passed while it asked (lookEarly): the pass now running owns the view.
+    if (opts.still && !opts.still()) return status
     // Kept and off on purpose (host-server-core.ts `held`): that machine's service still leads this Walnut (a leader
     // switch's old machine until its hand-off restarts the service as the follower). Waiting, never an error.
     const held = !server && status?.held === 'leads'
@@ -473,28 +481,31 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   /** The first look: a fresh report of a server running there sets the view running (stepPatch keeps it so). */
-  async function lookRunning(host: HostServerHost): Promise<void> {
-    await refreshStatus(host, { onlyRunning: true })
-    if (view(host.hostKey).phase === 'running') firstLookRan.add(host.hostKey)
+  async function lookRunning(host: HostServerHost, still?: () => boolean): Promise<void> {
+    await refreshStatus(host, { onlyRunning: true, ...(still ? { still } : {}) })
+    if (view(host.hostKey).phase === 'running' && (!still || still())) firstLookRan.add(host.hostKey)
   }
 
   /**
    * A connect that finds a reconcile running (at a restart, a config write's soft pass that waits for the
-   * plugins): the first look runs now, not after that pass. 2026-12-05: queued behind it, clouddev read as
-   * away 9 s past its connect, and each history read of its sessions waited 4 s and answered from the cache.
+   * plugins): the first look runs during that pass's settings wait, not after it. 2026-12-05: queued behind
+   * it, clouddev read as away 9 s past its connect, and each history read of its sessions waited 4 s and
+   * answered from the cache. Only during that wait (any other step owns the view: an upload's progress, a
+   * configure) and only for that pass, whose end hands the look to the pass the connect queued.
    */
   async function lookEarly(host: HostServerHost): Promise<void> {
     const hostKey = host.hostKey
-    if (view(hostKey).phase === 'running' || !readState()[hostKey]?.working) return
+    const pass = passes.get(hostKey)
+    const current = () => hosts.get(hostKey) === host && host.connected && passes.get(hostKey) === pass && awaitingSettings.has(hostKey)
+    if (pass === undefined || !current() || view(hostKey).phase === 'running' || !readState()[hostKey]?.working) return
     if (await deps.frozen?.()) return
     // Only the name the machine's server goes by (reconcileOnce's keeper rule).
     const answered = host.daemonKeeper ? await host.daemonKeeper().then((k) => k, () => null) : null
     const keeper = answered ?? hostKey
     if (keeper !== hostKey && keeper !== '__local__') return
-    const current = () => hosts.get(hostKey) === host && host.connected && running.has(hostKey)
     if (!current()) return
-    await lookRunning(host)
-    if (current() && firstLookRan.has(hostKey)) lookedEarly.add(hostKey)
+    await lookRunning(host, current)
+    if (current() && firstLookRan.has(hostKey)) lookedEarly.set(hostKey, pass)
   }
 
   function dropLink(hostKey: string): void {
@@ -755,6 +766,7 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   async function reconcileOnce(hostKey: string, retry = false, soft = false): Promise<void> {
+    const pass = passes.get(hostKey) ?? 0
     let host = hosts.get(hostKey)
     if (await deps.frozen?.()) return
     // A daemon reached by several aliases keeps ONE server per Walnut: only the name it goes by
@@ -785,10 +797,18 @@ export function createHostServerManager(deps: ManagerDeps) {
     const settingsAt = deps.now()
     const settingsRead = deps.settingsOf(hostKey)
     settingsRead.catch(() => {}) // awaited below; not an unhandled rejection while the look runs
-    // A look the connect made while the pass before this one still ran (lookEarly) counts for this pass.
-    if (!lookedEarly.delete(hostKey)) firstLookRan.delete(hostKey)
+    // A look the connect made during the pass just before this one (lookEarly) counts for this pass.
+    const early = lookedEarly.get(hostKey)
+    lookedEarly.delete(hostKey)
+    if (early === undefined || early !== pass - 1) firstLookRan.delete(hostKey)
     if (!soft && host?.connected && view(hostKey).phase !== 'running' && readState()[hostKey]?.working) await lookRunning(host)
-    const settings = await settingsRead
+    // A connect during this pass's earlier steps looks now, while it waits (lookEarly).
+    awaitingSettings.add(hostKey)
+    const wanted = earlyWanted.get(hostKey)
+    earlyWanted.delete(hostKey)
+    if (wanted && wanted !== host) void lookEarly(wanted).catch(() => {})
+    let settings: Awaited<typeof settingsRead>
+    try { settings = await settingsRead } finally { awaitingSettings.delete(hostKey) }
     // Read while this server began to stop (its plugins going): what they say is not the person's.
     if (await deps.frozen?.()) return
     // A link that came up while this pass waited (a config write's soft pass begun before the connect, as at a
@@ -1305,6 +1325,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         const retry = retries.delete(hostKey)
         const soft = !hard.delete(hostKey)
         failedNow.delete(hostKey)
+        passes.set(hostKey, (passes.get(hostKey) ?? 0) + 1)
         await reconcileOnce(hostKey, retry, soft)
         const { phase } = view(hostKey)
         // A setup that runs, or is off, waits no more (an error, a gate or an open question keeps its wait).
@@ -1325,6 +1346,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     })().finally(() => {
       running.delete(hostKey)
       lookedEarly.delete(hostKey)
+      earlyWanted.delete(hostKey)
       // Ended while the link was down (stopping, frozen, left as configured): no step will
       // say so, and the next disconnect must not be read as the same drop.
       if (resumeView.delete(hostKey) && !hosts.get(hostKey)?.connected) {
@@ -1349,7 +1371,8 @@ export function createHostServerManager(deps: ManagerDeps) {
         void deps.ownRows?.().then((own) => { for (const key of own) void reconcile(key).catch(() => {}) }, () => {})
       }
       // The connect's reconcile waits for the one running; its first look does not.
-      if (running.has(host.hostKey)) void lookEarly(host).catch(() => {})
+      if (running.has(host.hostKey) && awaitingSettings.has(host.hostKey)) void lookEarly(host).catch(() => {})
+      else if (running.has(host.hostKey)) earlyWanted.set(host.hostKey, host)
       return reconcile(host.hostKey)
     },
     disconnected(hostKey: string): void {
