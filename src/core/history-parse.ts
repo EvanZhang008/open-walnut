@@ -35,7 +35,7 @@ import { commandTagLine, isWalnutCommandNotice, settingChangeNotice, walnutComma
 import { messageAbout, readAboutTag } from './org/message-about.js';
 import { splitInternalLines } from '../lib/internal-lines.js';
 import { hasCardLine } from '../lib/card-tag.js';
-import { keepRaw, rawFields, rawTextOf } from '../lib/raw-reply.js';
+import { keepRaw, rawFields, rawTextOf, withoutRawFields } from '../lib/raw-reply.js';
 import { CLI_ERROR_PREFIX, isCliErrorReply } from './sessions/cli-error-reply.js';
 import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions/side-thread-digest.js';
 
@@ -568,8 +568,7 @@ function withCardOnlyMessage(row: SessionHistoryMessage, gift: CardOnlyGift): Se
   const had = row.hidden;
   const raw = rawTextOf(row);
   if ((had === gift.hidden || had?.endsWith(`\n\n${gift.hidden}`)) && raw?.endsWith(`\n\n${gift.raw}`)) return row;
-  const { rawText: _text, rawTail: _tail, ...rest } = row;
-  return keepRaw({ ...rest, hidden: joinLines(had, gift.hidden) }, joinLines(raw ?? row.text, gift.raw));
+  return keepRaw({ ...withoutRawFields(row), hidden: joinLines(had, gift.hidden) }, joinLines(raw ?? row.text, gift.raw));
 }
 
 /**

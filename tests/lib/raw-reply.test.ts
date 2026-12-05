@@ -5,7 +5,8 @@
  * to the parsed rows, never the whole reply again.
  */
 import { describe, expect, it } from 'vitest'
-import { rawFields, rawTextOf } from '../../src/lib/raw-reply.js'
+import { rawFields, rawTextOf, withWholeAssistantRawText, withoutRawFields } from '../../src/lib/raw-reply.js'
+import { AI_ONLY_PLACEHOLDER } from '../../src/lib/ai-only-envelope.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 
 describe('rawFields and rawTextOf', () => {
@@ -24,6 +25,33 @@ describe('rawFields and rawTextOf', () => {
   })
   it('a row that shows nothing keeps the whole reply as its tail', () => {
     expect(rawTextOf({ text: '', ...rawFields('', 'only a line') })).toBe('only a line')
+  })
+})
+
+describe('the raw view is a person\'s view: no AI-only body reaches it', () => {
+  const brief = '<walnut-message kind="app-brief" ai-only="true">\nthe hinge stock is in crate nine\n</walnut-message>'
+  const reply = `${brief}\n\nThe gate is oiled.`
+
+  it('a whole reply kept for the raw view holds the placeholder, never the body', () => {
+    const kept = rawFields('The gate is oiled.', reply)
+    expect(kept.rawText).toContain(AI_ONLY_PLACEHOLDER)
+    expect(kept.rawText).not.toContain('crate nine')
+  })
+
+  it('the raw read redacts a reply whose shown text starts with the envelope (kept as a tail)', () => {
+    const row = { role: 'assistant', text: reply, ...rawFields(reply, `${reply}\n<walnut-card thread="th-0001" state="answered"/>`) }
+    expect(row.rawTail).toBeDefined()
+    const [out] = withWholeAssistantRawText([row]) as Array<{ rawText?: string; rawTail?: string }>
+    expect(out.rawTail).toBeUndefined()
+    expect(out.rawText).toContain(AI_ONLY_PLACEHOLDER)
+    expect(out.rawText).toContain('<walnut-card thread="th-0001"')
+    expect(out.rawText).not.toContain('crate nine')
+  })
+
+  it('a reply with no envelope is handed over as written, and the copy without raw fields keeps the rest', () => {
+    const row = { role: 'assistant', text: 'Done.', rawTail: '\n<walnut-card thread="th-0002" state="done"/>' }
+    expect((withWholeAssistantRawText([row])[0] as { rawText?: string }).rawText).toBe('Done.\n<walnut-card thread="th-0002" state="done"/>')
+    expect(withoutRawFields(row)).toEqual({ role: 'assistant', text: 'Done.' })
   })
 })
 

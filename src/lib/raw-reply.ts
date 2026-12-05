@@ -7,7 +7,10 @@
  * ends with a status report: the whole text per row added 76% to the parse's JSON, the tail adds
  * about 4% (tests/lib/raw-reply.test.ts holds the shape). The history route gives the raw view
  * the whole text (`rawTextOf`) and every other reader neither field (web/routes/raw-text-json.ts).
+ * The raw view is a person's view too: a whole `rawText` never holds the body of an AI-only
+ * envelope (lib/ai-only-envelope.ts), neither as stored nor as handed to the view.
  */
+import { redactAiOnly } from './ai-only-envelope.js';
 
 export interface RawFields { rawText?: string; rawTail?: string }
 
@@ -18,7 +21,7 @@ const own = (s: string): string => (s.length < 13 ? s : Buffer.from(s, 'utf8').t
 export function rawFields(shown: string, raw: string): RawFields {
   if (raw === shown) return {};
   if (raw.startsWith(shown)) return { rawTail: own(raw.slice(shown.length)) };
-  return { rawText: raw };
+  return { rawText: redactAiOnly(raw) };
 }
 
 /** The reply as written, or undefined when it is what the row shows. */
@@ -34,6 +37,13 @@ export function keepRaw<T extends { text: string } & RawFields>(row: T, raw: str
   return Object.assign(row, rawFields(row.text, raw));
 }
 
+/** A copy of the row without its raw fields. */
+export function withoutRawFields<T extends RawFields>(row: T): Omit<T, 'rawText' | 'rawTail'> {
+  const { rawText, rawTail, ...rest } = row;
+  void rawText; void rawTail;
+  return rest;
+}
+
 type Row = { role?: unknown; text?: string; rawText?: string; rawTail?: string };
 
 const isAssistantWithRaw = (r: unknown): r is Row =>
@@ -43,9 +53,7 @@ const isAssistantWithRaw = (r: unknown): r is Row =>
 export function withoutAssistantRawText<T>(rows: readonly T[]): T[] {
   if (!rows.some(isAssistantWithRaw)) return rows as T[];
   return rows.map((r) => {
-    if (!isAssistantWithRaw(r)) return r;
-    const { rawText: _raw, rawTail: _tail, ...rest } = r as Row & Record<string, unknown>;
-    return rest as T;
+    return isAssistantWithRaw(r) ? (withoutRawFields(r as Row & Record<string, unknown>) as T) : r;
   });
 }
 
@@ -54,8 +62,7 @@ export function withWholeAssistantRawText<T>(rows: readonly T[]): T[] {
   if (!rows.some(isAssistantWithRaw)) return rows as T[];
   return rows.map((r) => {
     if (!isAssistantWithRaw(r)) return r;
-    const { rawText: _raw, rawTail: _tail, ...rest } = r as Row & Record<string, unknown>;
-    return { ...rest, rawText: rawTextOf(r as { text?: string } & RawFields) } as T;
+    return { ...withoutRawFields(r as Row & Record<string, unknown>), rawText: redactAiOnly(rawTextOf(r) ?? '') } as T;
   });
 }
 
