@@ -454,9 +454,12 @@ describe('class guard: every server path that settles a taken line goes through 
     ].sort())
     // Cancellation's atomic deletion returns the stored rows; the ordinary release only settles delivered rows.
     expect(callsOf('removeTaken')).toEqual([
-      "removeTaken(sid, ids, { ran: why !== 'cancelled' && why !== 'stopped', rows })",
+      "removeTaken(sid, ids, { ran, rows })",
       "removeTaken(this.claudeSessionId, queued.map((r) => r.id), { ran: false, rows: queued, preserveParked: scope?.preserveParked, confirmedCancelled: why === 'cancelled' })",
     ])
+    // The ordinary release's `ran`: a cancel or a stop never ran its rows. Only rows that ran are
+    // vouched as taken while their removal is under way (line-consumption.ts noteReleasing).
+    expect(src).toMatch(/const ran = why !== 'cancelled' && why !== 'stopped'\n\s*\/\/[^\n]*\n\s*if \(ran\) noteReleasing\(sid, ids\)/)
     // settleTakenLine's `answered` is only ever the CLI's or the daemon's proof of an answer.
     expect(callsOf('this.settleTakenLine').sort()).toEqual([
       "this.settleTakenLine(uuid, rows, known.state ?? 'ran', known.state !== 'started' || known.answer === 'yes')",

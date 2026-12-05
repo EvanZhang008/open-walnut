@@ -154,6 +154,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
     'src/core/org/thread-answer-off.ts carryAnswer': 'keeps the answer one of two copies of the same message holds, never new words',
     'src/core/org/thread-handed-on.ts heldAfterHandOff': 'reshapes the answer being filed before the rule files it (handOffHold), never one stored',
     'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back, its source checked',
+    'src/core/org/thread-open-tags.ts cleanMessage': 'takes a raw opening tag off the stored words as it reads them, never new words and nothing written back',
     'src/core/org/reflection/candidates.ts languageStep': 'quotes the answer in a signal, never stored',
     'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored',
   }
