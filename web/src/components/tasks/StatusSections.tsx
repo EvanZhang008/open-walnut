@@ -59,8 +59,8 @@ import { ApprovalRows, usePendingApprovals } from '../approvals/ApprovalRow';
 import { FOLD_KEY_ATTR } from './section-fold-rule';
 import { useTaskStatusLines } from './useTaskStatusLines';
 import { limitedLine, limitTimeWords } from '@open-walnut/user-status';
-import { LimitTag, TaskLimitPill, useLimitNow } from './limit-row';
-import { LIMIT_HEAD, limitOwnWords, limitRowWords, type LimitRowLine } from './limit-row-words';
+import { LimitLine, LimitTag, TaskLimitPill, useLimitNow } from './limit-row';
+import { LIMIT_HEAD, limitOwnWords, type LimitRowLine } from './limit-row-words';
 import { TaskFallbackTag } from './fallback-row';
 import { FoldBackButton, FoldSummaryLine, FoldTree, type WorkerFoldCtl } from './WorkerFoldTree';
 import { stateSectionKey } from './worker-fold';
@@ -226,7 +226,7 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
   const reasonText = isDone ? '' : limitWaitOwn ? `${limitWaitOwn.tag} ${limitWaitOwn.text}`
     : sectionKey === 'waiting' ? limitWaitLine ?? waitingReason(task, formatWaitUntil)
     : sectionKey === 'notstarted' ? notStartedReason(task)
-    : limitOwn ? `${limitOwn.tag ? `${limitOwn.tag} ` : ''}${limitOwn.text}`
+    : limitOwn ? `${limitOwn.tag} ${limitOwn.text}`
     : need ? [need.label, need.text].filter(Boolean).join(': ') : '';
   // Flat: the sentence of what it waits on is a third line under the title, so the top line
   // keeps only the project, its tags and the wake time (2026-11-02, the user: the sentence cut
@@ -235,13 +235,13 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
   const override = handlers.filterOverride?.id === task.id ? handlers.filterOverride : undefined;
   const overrideLine = override ? <FilterOverrideReasons reasons={override.reasons} created={override.created} onShow={override.onShow} /> : null;
   const reason = !showStatusLines && reasonText !== 'Snoozed' ? null : need ? (
-    <span className={`status-card-reason status-card-needs-line${reasonBelow ? ' status-card-wait-line' : ''}${limitOwn ? ' is-limit' : ''}`} data-testid="status-card-needs-line" data-category={need.category} title={reasonText}>
+    <span className={`status-card-reason status-card-needs-line${reasonBelow ? ' status-card-wait-line' : ''}`} data-testid="status-card-needs-line" data-category={need.category} title={reasonText}>
       {limitOwn ? null : <span className={`needs-category needs-category-${need.category}`}>{need.label}{need.text || limitOwn ? ':' : ''}</span>}
       {/* A usage-limit wait that is the user's: a tag saying why, then when it resets, on one
           line (status-sections.css). Else an agent's words (its ask, what it left to read): a path,
           link, task or letter in it opens that thing alone; AgentText keeps the click and Enter off the row. */}
       {limitOwn ? (
-        <span className="needs-line-text needs-line-limit">{limitOwn.tag ? <LimitTag tag={limitOwn.tag} tone={limitOwn.tone} /> : null}{limitOwn.text}</span>
+        <LimitLine line={limitOwn} className="needs-line-text" />
       ) : need.text ? <AgentText compact inline className="needs-line-text" {...taskTextSource(task, 'needs')} text={need.text} /> : null}
       {need.category === 'close' && handlers.onSetPhase ? (
         <button
@@ -256,11 +256,13 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
     </span>
   ) : reasonText ? (
     limitWaitOwn || (limitWaitLine && LIMIT_HEAD.test(reasonText)) ? (
-      <span className={`status-card-reason${reasonBelow ? ' status-card-wait-line' : ''}`} data-testid="status-card-reason" title={sectionKey === 'waiting' ? waitingHover(task, formatWaitUntil) : reasonText}>
-        {/* "Limited" wears the session banner's tag, so a limit stop stands out among the waits. */}
-        {limitWaitOwn ? <><LimitTag tag={limitWaitOwn.tag!} tone={limitWaitOwn.tone} /> {limitWaitOwn.text}</>
-          : <><LimitTag tag={reasonText.match(LIMIT_HEAD)![1]} />{limitRowWords(reasonText)}</>}
-      </span>
+      // "Limited" wears the session banner's tag, so a limit stop stands out among the waits.
+      <LimitLine
+        line={limitWaitOwn ?? { tag: reasonText.match(LIMIT_HEAD)![1], text: reasonText.replace(LIMIT_HEAD, '') }}
+        className={`status-card-reason${reasonBelow ? ' status-card-wait-line' : ''}`}
+        data-testid="status-card-reason"
+        title={sectionKey === 'waiting' ? waitingHover(task, formatWaitUntil) : reasonText}
+      />
     ) : (
       <AgentText compact inline {...taskTextSource(task, 'waiting')} className={`status-card-reason${reasonBelow ? ' status-card-wait-line' : ''}`} testId="status-card-reason" title={sectionKey === 'waiting' ? waitingHover(task, formatWaitUntil) : reasonText} text={reasonText} />
     )

@@ -73,6 +73,87 @@ async function seedColumns(page: Page, sids: string[]): Promise<void> {
   }, { key: COLUMNS_KEY, ids: sids })
 }
 
+/** Seconds to a reset that is always after midnight (1:30 AM tomorrow), whatever hour the run
+ *  starts: the reset then reads "tomorrow 1:30 AM", its longest everyday form. Half a minute past,
+ *  so a second lost between this clock and the session's start never makes it 1:29. */
+function untilTomorrow(): number {
+  const now = new Date()
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 1, 30, 30)
+  return Math.round((next.getTime() - now.getTime()) / 1000)
+}
+
+/**
+ * The other way round for words that say no time ("Reset · Continue it when you want"): in a
+ * narrow row the tag stays whole and the sentence gives way. Drawn from the row's own line, a copy
+ * with those words in its place, so the rules of the page lay it out.
+ */
+async function expectSentenceGivesWay(row: Locator, line: Locator, width: number): Promise<void> {
+  const fit = await line.evaluate((el, w) => {
+    const rowEl = el.closest<HTMLElement>('[data-task-id]')!
+    const copy = el.cloneNode(true) as HTMLElement
+    copy.classList.remove('limit-line-time')
+    copy.querySelector<HTMLElement>('.status-card-limit-tag > span')!.textContent = 'Reset'
+    copy.querySelector<HTMLElement>('.limit-line-words')!.textContent = 'Continue it when you want'
+    el.replaceWith(copy)
+    rowEl.style.boxSizing = 'border-box'; rowEl.style.width = `${w}px`; rowEl.style.maxWidth = `${w}px`
+    const label = copy.querySelector<HTMLElement>('.status-card-limit-tag > span')!
+    const words = copy.querySelector<HTMLElement>('.limit-line-words')!
+    const out = { tagCut: label.scrollWidth > label.clientWidth + 1, wordsCut: words.scrollWidth > words.clientWidth + 1, wordsWidth: Math.round(words.getBoundingClientRect().width) }
+    rowEl.style.boxSizing = ''; rowEl.style.width = ''; rowEl.style.maxWidth = ''
+    copy.replaceWith(el)
+    return out
+  }, width)
+  expect(fit, `a sentence in a row ${width}px wide`).toMatchObject({ tagCut: false, wordsCut: true })
+  expect(fit.wordsWidth, 'the sentence keeps a start').toBeGreaterThan(8)
+  await expect(row.getByTestId('task-row-limit')).toHaveCount(1)
+}
+
+type LineFit = { cut: number; clipped: string[]; tagOver: number; tagWidth: number; tagCut: boolean }
+
+/**
+ * A limit row's line (limit-row.tsx LimitLine) shows its reset time whole, in every view: when the
+ * row is narrower than the line, the tag's label is what gives way. 2026-12-04: "Auto-continue
+ * off resets tomorrow 1:16 AM" was cut at its end, the time, whenever the reset fell past midnight.
+ */
+async function expectResetWhole(line: Locator, what: string): Promise<LineFit> {
+  await expect(line, what).toHaveClass(/(^|\s)limit-line-time(\s|$)/)
+  await expect(line.locator('.limit-line-words'), what).toHaveText(/^resets (about )?(tomorrow\s)?\d{1,2}:\d{2}\s[AP]M$/)
+  const fit = await line.evaluate((el): LineFit => {
+    const words = el.querySelector<HTMLElement>('.limit-line-words')!
+    const tag = el.querySelector<HTMLElement>('.status-card-limit-tag')
+    const label = tag?.firstElementChild as HTMLElement | null
+    const wb = words.getBoundingClientRect()
+    // Every box that clips, up to the panel and the panel itself: the words lie inside each.
+    const clipped: string[] = []
+    for (let a: HTMLElement | null = el; a; a = a.parentElement) {
+      const ab = a.getBoundingClientRect()
+      if (getComputedStyle(a).overflowX !== 'visible' && (wb.right > ab.right + 1 || wb.left < ab.left - 1)) clipped.push(a.className.slice(0, 60))
+      if (a.classList.contains('todo-panel')) break
+    }
+    const tb = tag?.getBoundingClientRect()
+    return {
+      cut: words.scrollWidth - words.clientWidth, clipped,
+      tagOver: tb ? Math.round(tb.right - wb.left) : 0, tagWidth: tb ? Math.round(tb.width) : 0,
+      tagCut: !!label && label.scrollWidth > label.clientWidth + 1,
+    }
+  })
+  expect(fit.cut, `${what}: the reset time is cut (${JSON.stringify(fit)})`).toBeLessThanOrEqual(1)
+  expect(fit.clipped, `${what}: the reset time runs out of a box that clips it`).toEqual([])
+  expect(fit.tagOver, `${what}: the tag ends before the words start`).toBeLessThanOrEqual(1)
+  // The tag never shrinks to an empty box: its first letters stay.
+  expect(fit.tagWidth, `${what}: the tag keeps its first letters`).toBeGreaterThanOrEqual(24)
+  return fit
+}
+
+/** The same line with its row cut to `width` px, as in a panel dragged narrow: the time is still
+ *  whole, and what gave way is the tag's label. */
+async function expectResetWholeWhenNarrow(row: Locator, line: Locator, width: number, what: string): Promise<void> {
+  await row.evaluate((el, w) => { el.style.boxSizing = 'border-box'; el.style.width = `${w}px`; el.style.maxWidth = `${w}px` }, width)
+  const fit = await expectResetWhole(line, `${what}, its row ${width}px wide`)
+  expect(fit.tagCut, `${what}, its row ${width}px wide: the tag's label gave way (${JSON.stringify(fit)})`).toBe(true)
+  await row.evaluate((el) => { el.style.boxSizing = ''; el.style.width = ''; el.style.maxWidth = '' })
+}
+
 const columnFor = (page: Page, sid: string): Locator =>
   page.locator('.main-page-sessions-area > .main-page-session-column').filter({ has: page.locator(`.session-panel[data-session-id="${sid}"]`) })
 
@@ -175,6 +256,7 @@ test('a limited session: the banner, the Limited row, and its three buttons', as
   expect(bannerReset).toBeTruthy()
   await expect(card.getByTestId('status-card-reason')).toHaveText(`Limited resets ${bannerReset}`)
   await expect(card.locator('.status-card-limit-tag')).toHaveText('Limited')
+  await expectResetWhole(card.getByTestId('status-card-reason'), 'the Waiting line')
   // Its line says the reset, so the time slot does not say it again.
   await expect(card.getByTestId('task-row-wait-until')).toHaveCount(0)
   await card.scrollIntoViewIfNeeded()
@@ -205,6 +287,7 @@ test('a limited session: the banner, the Limited row, and its three buttons', as
   await expect(needsLine.locator('.status-card-limit-tag')).toHaveClass(/is-off/)
   // The whole line shows, the reset included, never cut.
   expect(await needsLine.locator('.needs-line-text').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expectResetWhole(needsLine.locator('.limit-line'), 'the Needs you line')
   // The reset is on the line, in the banner's words, so the time slot does not say it again.
   await expect(offCard.getByTestId('task-row-limit-reset')).toHaveCount(0)
   await expect(offCard.getByTestId('task-row-wait-until')).toHaveCount(0)
@@ -405,16 +488,92 @@ test('By project, the default view: a limited row wears the Limited tag and its 
   await expect(row.getByTestId('task-row-wait-until')).toHaveCount(0)
   // On the title's line, whole.
   expect(await pill.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expectResetWhole(pill, 'the By project row')
   await shot(page, row, '7-row-by-project', 8)
 
   await banner.getByRole('button', { name: "Don't auto-continue" }).click()
   await expect(pill.locator('.status-card-limit-tag.is-off')).toHaveText('Auto-continue off', { timeout: 3_000 })
   await expect(pill).toContainText(`resets ${bannerReset}`)
+  await expectResetWhole(pill, 'the By project row, auto-continue off')
   await shot(page, row, '7-row-by-project-off', 8)
 })
 
+// 2026-12-04: a reset past midnight reads "tomorrow 1:16 AM", and with the longer tag of a row whose
+// auto-continue is off the line was longer than its row: its end, the time, was cut in every view.
+// This reset is always tomorrow, so the widest line is on screen at any hour the run starts.
+test('a reset past midnight: every view shows the reset time whole, the tag gives way first', async ({ page, request }) => {
+  const toMidnight = new Date().setHours(24, 0, 0, 0) - Date.now()
+  test.skip(toMidnight < 6 * 60_000, 'midnight falls inside this run: the reset would stop being tomorrow halfway')
+  const project = `Limit rows tomorrow ${test.info().project.name}`
+  const { taskId, sid } = await limitedSession(request, 'Usage limit past midnight', untilTomorrow(), project)
+
+  // By project, the default view: the pill after the title.
+  await presetPanelDesign(page, 'project')
+  await seedColumns(page, [sid])
+  await page.goto('/')
+  const banner = columnFor(page, sid).getByTestId('usage-limit-banner')
+  await expect(banner).toHaveAttribute('data-state', 'waiting', { timeout: 30_000 })
+  // The banner's own words for the reset, as every row says it.
+  const bannerReset = ((await banner.locator('.usage-limit-banner-head').textContent()) ?? '').match(/resets (.+)$/)?.[1] ?? ''
+  expect(bannerReset).toMatch(/^tomorrow\s\d{1,2}:\d{2}\sAM$/)
+  const reset = `resets ${bannerReset}`
+  const row = page.locator(`.todo-panel [data-task-id="${taskId}"]`).first()
+  if (!(await row.isVisible().catch(() => false))) {
+    await page.locator('.todo-panel .todo-group-project-header').filter({ hasText: project }).first().click()
+  }
+  const pill = row.getByTestId('task-row-limit')
+  await expect(pill.locator('.limit-line-words')).toHaveText(reset, { timeout: 30_000 })
+  await expectResetWhole(pill, 'By project, Limited')
+  await banner.getByRole('button', { name: "Don't auto-continue" }).click()
+  await expect(pill.locator('.status-card-limit-tag.is-off')).toHaveText('Auto-continue off', { timeout: 3_000 })
+  await expect(pill.locator('.limit-line-words')).toHaveText(reset)
+  await expectResetWhole(pill, 'By project, auto-continue off')
+  await shot(page, row, '9-tomorrow-by-project-off', 8)
+  await expectResetWholeWhenNarrow(row, pill, 230, 'By project, auto-continue off')
+  await expectSentenceGivesWay(row, pill, 150)
+  await expect.poll(async () => (await sessionOf(request, sid)).usageLimit?.state, { timeout: 15_000 }).toBe('off')
+
+  // Flat, status sentences off (the default): the same pill on the Needs you card.
+  await presetPanelDesign(page, 'status')
+  await page.reload()
+  await setStatusSectionOpen(page, 'needs', true)
+  const offCard = statusSectionCard(page, 'needs', taskId)
+  await expect(offCard).toBeVisible({ timeout: 30_000 })
+  const flatPill = offCard.getByTestId('task-row-limit')
+  await expect(flatPill.locator('.status-card-limit-tag.is-off')).toHaveText('Auto-continue off', { timeout: 30_000 })
+  await expect(flatPill.locator('.limit-line-words')).toHaveText(reset)
+  await expectResetWhole(flatPill, 'Flat, sentences off, auto-continue off')
+  await offCard.scrollIntoViewIfNeeded()
+  await shot(page, offCard, '9-tomorrow-flat-pill-off', 8)
+  await expectResetWholeWhenNarrow(offCard, flatPill, 230, 'Flat, sentences off, auto-continue off')
+
+  // Flat, status sentences on: the Needs you line, one line, and the Waiting line after it.
+  await showStatusLines(page)
+  await page.reload()
+  await setStatusSectionOpen(page, 'needs', true)
+  const needsCard = statusSectionCard(page, 'needs', taskId)
+  const needsLine = needsCard.getByTestId('status-card-needs-line')
+  await expect(needsLine.locator('.limit-line-words')).toHaveText(reset, { timeout: 30_000 })
+  await expectResetWhole(needsLine.locator('.limit-line'), 'Flat, the Needs you line')
+  expect((await needsLine.boundingBox())!.height, 'one line').toBeLessThan(24)
+  await needsCard.scrollIntoViewIfNeeded()
+  await shot(page, needsCard, '9-tomorrow-needs-line', 8)
+  await expectResetWholeWhenNarrow(needsCard, needsLine.locator('.limit-line'), 230, 'Flat, the Needs you line')
+  expect((await needsLine.boundingBox())!.height, 'one line when narrow too').toBeLessThan(24)
+  await banner.getByRole('button', { name: 'Continue after reset' }).click()
+  await expect(banner).toHaveAttribute('data-state', 'waiting', { timeout: 15_000 })
+  await setStatusSectionOpen(page, 'waiting', true)
+  const waitCard = await showSectionCard(page, 'waiting', taskId)
+  const waitLine = waitCard.getByTestId('status-card-reason')
+  await expect(waitLine).toHaveText(`Limited ${reset}`, { timeout: 30_000 })
+  await expectResetWhole(waitLine, 'Flat, the Waiting line')
+  await waitCard.scrollIntoViewIfNeeded()
+  await shot(page, waitCard, '9-tomorrow-waiting-line', 8)
+})
+
 test('a Focus card wears the Limited tag and its reset ahead of its title, which a long title never hides', async ({ page, request }) => {
-  const { taskId, sid } = await limitedSession(request, 'Usage limit on a Focus card with a title long enough to be cut at the end of the card', 3 * 3600, undefined, true)
+  // Its reset is always tomorrow: the card's widest line (see expectResetWhole).
+  const { taskId, sid } = await limitedSession(request, 'Usage limit on a Focus card with a title long enough to be cut at the end of the card', untilTomorrow(), undefined, true)
 
   await seedColumns(page, [sid])
   await page.goto('/')
@@ -440,7 +599,9 @@ test('a Focus card wears the Limited tag and its reset ahead of its title, which
 
   await banner.getByRole('button', { name: "Don't auto-continue" }).click()
   await expect(pill.locator('.status-card-limit-tag.is-off')).toHaveText('Auto-continue off', { timeout: 3_000 })
+  await expectResetWhole(pill, 'the Focus card, auto-continue off')
   await shot(page, card, '8-focus-card-off', 8)
+  await expectResetWholeWhenNarrow(card, pill, 230, 'the Focus card, auto-continue off')
 })
 
 test('a Codex session the usage limit stopped: the same calm banner, never the error banner', async ({ page, request }) => {

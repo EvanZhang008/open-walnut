@@ -52,7 +52,7 @@ describe('every Home row view draws the limit', () => {
   // this list: a limited task drawn without its tag reads as any other task.
   const RENDERERS: Record<string, RegExp> = {
     'web/src/components/tasks/TodoPanel.tsx': /<TaskLimitPill task=\{task\} \/>/,
-    'web/src/components/tasks/StatusSections.tsx': /limitOwnWords\(|<LimitTag /,
+    'web/src/components/tasks/StatusSections.tsx': /<LimitLine line=\{limitOwn\} /,
     'web/src/components/tasks/FocusSatelliteCards.tsx': /<TaskLimitPill task=\{task\} \/>/,
   }
   it('each one shows it', () => {

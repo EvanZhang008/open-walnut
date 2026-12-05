@@ -11,19 +11,18 @@ type Limit = NonNullable<NonNullable<Task['user_status']>['limit']>;
  *  once the reset passed). */
 export const LIMIT_HEAD = /^(Limited|Continuing) · /;
 
-/** A waiting limit row's words after its tag: "resets 9:08 PM", the banner's own words; past the
- *  reset, when it goes on ("at 5:31 PM"). */
-export function limitRowWords(line: string): string {
-  return ` ${line.replace(LIMIT_HEAD, '')}`;
-}
-
 export type LimitTone = 'off' | 'refused' | undefined;
-export type LimitRowLine = { tag: string | null; tone?: LimitTone; text: string };
+export type LimitRowLine = { tag: string; tone?: LimitTone; text: string };
 
 /** "resets 6:36 AM", "resets about 6:36 AM": the banner's own words for the reset. */
 export function limitResetWords(l: Limit, now: number): string {
   return l.resetsAt ? `resets ${l.estimate ? 'about ' : ''}${limitTimeWords(l.resetsAt, now)}` : '';
 }
+
+/** Whether a line's words say a clock time ("resets tomorrow 1:16 AM", "at 5:31 PM"). A time is
+ *  never cut (the standard, "Text that does not fit"), so such a line gives up its tag's label
+ *  first; any other words ("Continue it when you want") give way before the tag does. */
+export const limitWordsSayTime = (text: string): boolean => /\d{1,2}:\d{2}/.test(text);
 
 /** The line of a limit row that is the user's (auto-continue off, or every continue refused): its
  *  tag says why, in the banner's colour (grey when off), then when it resets, on one line. Past the

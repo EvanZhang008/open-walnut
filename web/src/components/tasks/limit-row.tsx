@@ -4,9 +4,9 @@
  * rows (TodoPanel.tsx), so a limited task reads the same wherever it is drawn (2026-11-07: By project
  * became the default view and drew a limited task like any other).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type HTMLAttributes } from 'react';
 import type { Task } from '@open-walnut/core';
-import { limitRowLine, type LimitTone } from './limit-row-words';
+import { limitRowLine, limitWordsSayTime, type LimitRowLine, type LimitTone } from './limit-row-words';
 import { useEvent } from '@/hooks/useWebSocket';
 import '@/styles/status-sections.css';
 
@@ -33,7 +33,24 @@ export function useLimitNow(limit: Limit | undefined): number {
  *  choice, nothing acts) dashed, refused again amber. */
 const LIMIT_BADGE: Record<NonNullable<LimitTone> | 'live', string> = { live: 'badge badge-accent', off: 'badge badge-paused', refused: 'badge badge-warning' };
 export function LimitTag({ tag, tone }: { tag: string; tone?: LimitTone }) {
-  return <span className={`${LIMIT_BADGE[tone ?? 'live']} status-card-limit-tag${tone ? ` is-${tone}` : ''}`}>{tag}</span>;
+  // The label is a child, so a tag that gives way in a narrow row cuts with an ellipsis (badge.css).
+  return <span className={`${LIMIT_BADGE[tone ?? 'live']} status-card-limit-tag${tone ? ` is-${tone}` : ''}`}><span>{tag}</span></span>;
+}
+
+/** A limit row's line, the same in every view: its tag, then its words (when it resets), in an
+ *  element of its own that wears `limit-line` beside the classes of the place it is drawn in.
+ *  Words that say a time are never cut: the line is never narrower than the tag's first letters
+ *  and those words whole, and down to there the tag's label gives way (status-sections.css;
+ *  2026-12-04: a reset past midnight reads "tomorrow 1:16 AM", the line was longer than its row,
+ *  and its end, the time, was cut). Any other words give way themselves, and the tag stays whole. */
+export function LimitLine({ line, className, ...host }: { line: LimitRowLine; className: string } & Omit<HTMLAttributes<HTMLSpanElement>, 'className' | 'children'>) {
+  return (
+    <span {...host} className={`${className} limit-line${limitWordsSayTime(line.text) ? ' limit-line-time' : ''}`}>
+      <LimitTag tag={line.tag} tone={line.tone} />
+      {' '}
+      <span className="limit-line-words">{line.text}</span>
+    </span>
+  );
 }
 
 /** One task's usage-limit wait as last announced (`gone` once it closed), ahead of its stored
@@ -61,11 +78,5 @@ export function TaskLimitPill({ task }: { task: Task }) {
   if (!limit) return null;
   const line = limitRowLine(task, task.user_status?.ask ?? '', now, live);
   if (!line) return null;
-  const words = `${line.tag ? `${line.tag} ` : ''}${line.text}`;
-  return (
-    <span className="todo-item-limit-pill" data-testid="task-row-limit" title={`Usage limit: ${words}`}>
-      {line.tag ? <LimitTag tag={line.tag} tone={line.tone} /> : null}
-      <span className="todo-item-limit-pill-words">{line.text}</span>
-    </span>
-  );
+  return <LimitLine line={line} className="todo-item-limit-pill" data-testid="task-row-limit" title={`Usage limit: ${line.tag} ${line.text}`} />;
 }

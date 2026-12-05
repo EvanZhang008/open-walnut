@@ -173,17 +173,32 @@
 /* The rows a count led to, marked a moment. */
 .status-section-card.is-limit-flash { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--radius-sm); transition: box-shadow 0.3s; }
 
-/* A limit row that is the user's: "[Auto-continue off] resets 5:44 AM", why in its tag, then the
-   reset, one line like every needs line. */
-.status-card-needs-line.is-limit .status-card-limit-tag { margin-right: 5px; }
+/* A limit row's line (limit-row.tsx LimitLine), the same in every view: "[Auto-continue off]
+   resets 5:44 AM", why in its tag, then the reset, one line like every needs line. It is a grid,
+   so its narrowest width is one CSS can say (min-content): three columns, the "·" a line of
+   words puts before it (a ::before), the tag, the words.
+   Words that say a time (.limit-line-time) are never cut (the standard's "Text that does not
+   fit"; 2026-12-04: past midnight the reset reads "tomorrow 1:16 AM", the line was longer than
+   its row, and its end, the time, was cut). Their column is as wide as they are, the tag's goes
+   down to its first letters, and the line is never narrower than those two, so what stands
+   beside it in the row gives way next. Any other words ("Continue it when you want") give way
+   themselves, and the tag stays whole. */
+.limit-line { display: inline-grid; grid-template-columns: auto max-content minmax(0, auto); justify-content: start; align-items: center; }
+.status-card-reason.limit-line, .needs-line-text.limit-line { display: grid; text-overflow: clip; }
+.limit-line > .status-card-limit-tag { grid-area: 1 / 2; }
+.limit-line > .limit-line-words { grid-area: 1 / 3; min-width: 0; margin-left: 5px; overflow: hidden; text-overflow: ellipsis; }
+.limit-line.limit-line-time { grid-template-columns: auto minmax(calc(3ch + 12px), auto) max-content; }
+.status-card-reason.limit-line.limit-line-time, .needs-line-text.limit-line.limit-line-time, .todo-item-limit-pill.limit-line.limit-line-time { min-width: min-content; }
+/* The Needs you line that holds one is as wide as it at least (on a one-line card it is capped). */
+.status-card-reason.status-card-needs-line:has(> .limit-line-time) { min-width: min-content; }
 
 /* A By project / In one list row a usage limit holds (limit-row.tsx TaskLimitPill): the Flat view's
-   tag and words after the title, one line; the words give way before the title does. */
+   tag and words after the title, one line; the pill gives way before the title does, its tag
+   first (.limit-line above). */
 .todo-item-limit-pill {
-  display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0;
+  flex: 0 1 auto; min-width: 0;
   font-size: var(--font-size-xs); color: var(--fg-secondary); white-space: nowrap;
 }
-.todo-item-limit-pill-words { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* Watching's rows drag to the user's own order (StatusSections WatchingRows): the row being moved
    lifts over its neighbours. */
 .status-section-card.status-card-draggable.is-dragging {
