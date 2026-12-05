@@ -832,9 +832,9 @@
     "shown": "Done: the fence"
   },
   {
-    "label": "must show: an opening line named in a sentence",
-    "text": "Write <walnut-card open=\"th-0a1b2c3d4e5f\"/> before the words.",
-    "shown": "Write <walnut-card open=\"th-0a1b2c3d4e5f\"/> before the words.",
+    "label": "must show: an opening line named in a sentence, in inline code (bare, it is an opening there: tests/lib/card-open-inline.test.ts)",
+    "text": "Write `<walnut-card open=\"th-0a1b2c3d4e5f\"/>` before the words.",
+    "shown": "Write `<walnut-card open=\"th-0a1b2c3d4e5f\"/>` before the words.",
     "mustShow": true
   }
 ]

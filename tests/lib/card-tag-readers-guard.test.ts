@@ -26,7 +26,12 @@
  *   7. the opening line (`<walnut-card open="th-..."/>`, threads_card_stream) is one more card tag:
  *      every reply above holds opening lines too, so every reader of parts 1 to 5 is proved to drop
  *      it, and which words belong to which thread is decided by one function (card-pairs.ts cardPairs),
- *      called by the reader and the live card only; a new caller fails here.
+ *      called by the reader and the live card only; a new caller fails here;
+ *   8. an opening written inline (2026-12-05 14:37Z, the first real turn: the tag, then its first
+ *      sentence on the same line; or mid-sentence) is an opening too: the replies above hold those
+ *      shapes, so every reader of parts 1 to 5 is proved to drop them, and every file that reads card
+ *      lines line by line moves them to lines of their own first (card-open-inline.ts), or is listed
+ *      with why it needs not.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -70,6 +75,11 @@ const REPLIES = [
   ['Quick update.', '', cardOpenLine(FENCE), WORDS, '', cardTagLine(FENCE), cardOpenLine('th-1b2c3d4e5f60'), 'Seeds: Friday.', cardTagLine('th-1b2c3d4e5f60', 'working'), ABOUT],
   [cardOpenLine(FENCE), WORDS],
   ['<walnut-card', `  open="${FENCE}"`, '/>', WORDS, cardTagLine(FENCE), NO_ACTION_TAG],
+  // Part 8: openings written inline: the real shape (no space), Latin words after a space, mid-line, two on one line.
+  [`${cardOpenLine(FENCE)}${WORDS}`, cardTagLine(FENCE)],
+  ['Quick update.', `${cardOpenLine(FENCE)} ${WORDS}`, cardTagLine(FENCE), ABOUT],
+  [`Quick update. ${cardOpenLine(FENCE)} ${WORDS}`, cardTagLine(FENCE), NO_ACTION_TAG],
+  [`${cardOpenLine(FENCE)} ${WORDS} ${cardOpenLine('th-1b2c3d4e5f60')} Seeds: Friday.`, cardTagLine(FENCE), cardTagLine('th-1b2c3d4e5f60', 'working')],
   ['<walnut-card open="none"/>', WORDS, cardTagLine(FENCE)],
 ].map((l) => l.join('\n'))
 
@@ -108,6 +118,10 @@ const NOT_A_READER: Record<string, string> = {
   'card-tag.ts hasCardLine': 'answers yes or no',
   'card-tag.ts cardLinesOf': 'says which lines are card lines, shows none',
   'card-tag.ts cardSpans': 'says which lines each card tag holds, shows none',
+  'card-open-inline.ts openingsAlone': 'puts each opening written inline on a line of its own, for the readers that read it (part 8)',
+  'card-open-inline.ts openingsIn': 'says where one line\'s openings stand, for a reader that keeps each line\'s place (the Brief)',
+  'card-open-inline.ts openingStartsAt': 'says where an opening still being written starts, for the streaming strip',
+  'card-open-inline.ts withoutOpeningTags': 'takes opening tags off text a thread stored (core/org/thread-open-tags.ts), never a reply',
   'internal-lines.ts sentenceCount': 'counts sentences of lines already split',
   'internal-lines.ts isThreadStatusLine': 'judges one line',
   'internal-lines.ts isStatusReportLine': 'judges one line',
@@ -124,7 +138,7 @@ const NOT_A_READER: Record<string, string> = {
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
 }
-const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-pairs.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
+const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
 
 describe('1. every reader of the shared text modules drops the card line, or is a raw tasks-line reader', () => {
   it('every exported function of those modules is classified', () => {
@@ -419,7 +433,7 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
  * pattern or a string test, and every call of the card line's reader.
  */
 describe('6. every reader of card lines goes through the one span rule: a tag may run over lines', () => {
-  const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)].filter((f) => f !== 'src/lib/card-tag.ts' && f !== 'src/lib/card-pairs.ts')
+  const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)].filter((f) => !['src/lib/card-tag.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts'].includes(f))
   /**
    * A code line that looks for the card tag by a pattern of its own: a regex, an awk match, a string
    * test, naming the tag or any Walnut tag by its prefix alone ("<walnut-": a card tag is one of them).
@@ -527,5 +541,50 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
   it('the developer\'s fold links the thread an opening line names', async () => {
     const { hiddenPieces } = await import('../../web/src/components/sessions/hidden-card-lines-model.js')
     expect(hiddenPieces(cardOpenLine(FENCE)).filter((p) => p.kind === 'id')).toEqual([{ kind: 'id', id: FENCE, attr: 'open' }])
+  })
+})
+
+/**
+ * Part 8. An opening written inline (2026-12-05 14:37Z): the replies above hold its shapes, so parts 1
+ * to 5 prove each reader drops it. Here: the core reader and the streaming strip move it first, and
+ * every other file that reads card lines line by line (cardSpans, cardLinesOf) moves it first too, or
+ * is listed with why it needs not. A new such file fails until someone looks.
+ */
+describe('8. an opening written inline is read as one by every reader of card lines', () => {
+  const files = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)].filter((f) => !MODULES.includes(f) || f === 'src/lib/card-stream.ts' || f === 'src/lib/walnut-control-text.ts')
+  const MOVES_IT = /\b(?:openingsAlone|openingsIn)\(/
+  const NEEDS_NOT: Record<string, string> = {
+    'src/lib/walnut-control-text.ts': 'its self-closing pattern takes any one-line Walnut tag out wherever it stands (DROPS above runs it on every inline shape)',
+    'src/core/sessions/reply-language-count.ts': 'counts words only, never shows text: a line naming a Walnut tag is skipped, as its awk twin on the host does',
+    'web/src/components/sessions/hidden-card-lines-model.ts': 'the developer\'s fold shows the hidden text as written; its tags come from hiddenLinesOf, which a moved opening reaches whole',
+  }
+  const lineReaders = files.filter((f) => codeLines(f).some(([, l]) => /\b(?:cardSpans|cardLinesOf)\(/.test(l)))
+
+  it('the core reader and the streaming strip move it first', () => {
+    const src = read('src/lib/card-tag.ts')
+    const reader = src.slice(src.indexOf('export function readCardTags('))
+    expect(reader.indexOf('openingsAlone(text ?? \'\')')).toBeGreaterThan(0)
+    expect(reader.indexOf('openingsAlone(text ?? \'\')')).toBeLessThan(reader.indexOf('cardSpans(lines)'))
+    const strip = src.slice(src.indexOf('export function stripCardTags('))
+    expect(strip.indexOf('text = openingsAlone(text).text;')).toBeGreaterThan(0)
+    expect(strip.indexOf('text = openingsAlone(text).text;')).toBeLessThan(strip.indexOf('cardSpans(lines)'))
+  })
+
+  it('every other line-by-line reader moves it first, or is listed with why it needs not', () => {
+    expect(lineReaders.length).toBeGreaterThanOrEqual(4)
+    const missing = lineReaders.filter((f) => !MOVES_IT.test(read(f)) && !NEEDS_NOT[f])
+    expect(missing).toEqual([])
+    for (const f of Object.keys(NEEDS_NOT)) expect(lineReaders, f).toContain(f)
+  })
+
+  it('every inline shape is read as an opening and its words kept on its card', () => {
+    const inline = REPLIES.filter((r) => r.split('\n').some((l) => /\S.*<walnut-card open=|<walnut-card open="[^"]*"\/>\S|\/> \S/.test(l) && l.includes('open=')))
+    expect(inline.length).toBeGreaterThanOrEqual(4)
+    for (const r of inline) {
+      const read1 = readCardTags(r, { reply: true })
+      expect(read1.inline?.length, r).toBeGreaterThanOrEqual(1)
+      expect(read1.cards.find((c) => c.thread === FENCE)?.part, r).toBe(WORDS)
+      expect(cardStreamParts([r]).find((p) => p.thread === FENCE)?.words, r).toBe(WORDS)
+    }
   })
 })

@@ -249,6 +249,7 @@ SOURCES=(
   src/lib/internal-lines.ts
   src/lib/card-tag.ts
   src/lib/card-pairs.ts
+  src/lib/card-open-inline.ts
   src/lib/raw-reply.ts
   src/lib/history-walnut-riders.ts
   src/lib/turn-end-marker.ts

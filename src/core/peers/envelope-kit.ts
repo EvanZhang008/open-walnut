@@ -364,10 +364,12 @@ export function createEnvelopeKit(): EnvelopeKit {
     // may run over lines: it ends at the first ">" that ends a line outside its quoted values.
     // A message that opens its threads (<walnut-card open="th-..."/> before each thread's words) puts
     // each line under its words, mid-message: there every card tag on a line of its own goes.
-    const opens = /(?:^|\n)[ \t]{0,3}<walnut-card\s+open="/.test(text);
+    // An opening written inline, or mid-sentence, goes as well (lib/card-open-inline.ts): the words after it stay.
+    const inlineOpen = /[ \t]{0,3}<walnut-card\s+open="[^"\n]*"\s*\/>[ \t]*/g;
+    const opens = /<walnut-card\s+open="/.test(text);
     const card = /(?:^|\n)[ \t]{0,3}<walnut-card(?![A-Za-z0-9_-])(?:"[^"]*"|>(?![ \t\r]*(?:\n|$))|[^"\n>]|\n)*>[ \t\r]*/g;
     const cardAtEnd = /(?:^|\n)[ \t]{0,3}<walnut-card(?![A-Za-z0-9_-])(?:"[^"]*"|>(?![ \t\r]*(?:\n|$))|[^"\n>]|\n)*>[ \t\r]*(?=(?:\n[ \t]{0,3}(?:<walnut-[a-z-]+(?![A-Za-z0-9_-])[^\n\r]*>)?[ \t\r]*)*$)/g;
-    const trimmed = text
+    const trimmed = text.replace(inlineOpen, '\n')
       .replace(opens ? card : cardAtEnd, '')
       .replace(/(?:^|\n)[ \t]{0,3}<walnut-about\s+tasks="[^"]*"\s*\/>[ \t]*(?=(?:\s*\n[ \t]{0,3}<walnut-turn status="(?:agent-ack|no-action)"\/>)?\s*$)/, '')
       .replace(/(?:^|\n)[ \t]{0,3}<walnut-turn status="(?:agent-ack|no-action)"\/>\s*$/, '').trim();

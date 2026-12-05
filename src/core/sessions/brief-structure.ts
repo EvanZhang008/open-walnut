@@ -15,8 +15,9 @@
  *   - a section left empty gets one "nothing" line in the Brief's language, and a task's line
  *     written bare becomes a list item.
  */
-import { ABOUT_TAG_NAME } from '../org/message-about.js';
+import { ABOUT_TAG_NAME, outsideFence } from '../org/message-about.js';
 import { cardLinesOf } from '../../lib/card-tag.js';
+import { openingsIn } from '../../lib/card-open-inline.js';
 import { ANSWER_TO_READ, BRIEF_SECTIONS, MARKED_ASK, NEEDS_CATEGORY_LABELS, RESULT_TO_READ, TURN_TO_READ, briefTeam, fallbackUserState, lastWordsOfStatus, needsLineOf, shownState, storedUserState, type BriefSectionTask, type BriefTask, type NeedsCategory, type UserState } from '../user-status.js';
 import { pickLead } from '../org/org-tree.js';
 import { sameAreaTasks } from '../router/same-area.js';
@@ -355,9 +356,18 @@ export function structureBrief(
   const rawLines = text.split('\n').map((l) => { const at = offset; offset += l.length + 1; return { l, at }; });
   // Nor is a thread's card line (lib/card-tag.ts); one shown in a code block is the Brief's own text.
   const card = cardLinesOf(rawLines.map(({ l }) => l));
-  for (const { l: raw, at: rawAt } of rawLines.filter(({ l }, i) => !aboutLine.test(l) && !card[i])) {
+  // An opening tag a pasted reply wrote inline (lib/card-open-inline.ts) leaves its line, the words kept.
+  const outside = outsideFence(rawLines.map(({ l }) => l.replace(/\r$/u, '')));
+  for (const { l: raw, at: rawAt, i } of rawLines.map((r, i) => ({ ...r, i })).filter(({ l, i }) => !aboutLine.test(l) && !card[i])) {
     const kept = raw.trimEnd();
     let line: Ln = { text: kept, pieces: kept ? [{ text: kept, src: rawAt }] : [] };
+    for (const o of outside[i] ? openingsIn(kept).reverse() : []) {
+      let end = o.end;
+      while (line.text[end] === ' ') end++;
+      const head = sliceLn(line, 0, o.start), rest = sliceLn(line, end, line.text.length);
+      line = { text: head.text + rest.text, pieces: [...head.pieces, ...rest.pieces] };
+    }
+    if (kept && !line.text.trim()) continue;
     // Walnut's own count of the asks past the cap is made again below, from the live state.
     if (opts.live && ADDED_MORE_RE.test(line.text.trim())) { last = null; continue; }
     // So is a line Walnut wrote before, still as it wrote it, whose task the writer names now or

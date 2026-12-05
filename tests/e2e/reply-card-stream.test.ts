@@ -12,6 +12,10 @@
  *   R2. an unclosed pair, its line alone in the turn's next message (the Stop check's send-back):
  *      the line takes the pair's words, no fault told;
  *   a pair split by a tool call: one thread's words, from its opening to its line;
+ *   5. the opening written inline (2026-12-05 14:37Z, the first real turn: the tag, then its first
+ *      sentence on the same line; lib/card-open-inline.ts), streamed in pieces, beside one alone: each
+ *      card holds its own words, no stored text or client read holds the tag, and the turn's row in
+ *      the log counts the inline one;
  *   4. the switch decides only the rule: on, the prompt names the opening line; off, it is today's
  *      prompt, and the reader still hides and reads the line.
  * Invented garden data.
@@ -183,6 +187,49 @@ describe('a reply that opens its threads', () => {
     expect(t.state).toBe(JSON.parse(before).state)
     expect(await shownHistory()).not.toContain('walnut-card')
   }, 60_000)
+
+  it('5. the opening written inline, its first sentence on its line, beside one alone: each card its own words, the tag nowhere', async () => {
+    const { log } = await import('../../src/logging/index.js')
+    const info = vi.spyOn(log.task, 'info')
+    try {
+      await say('How much compost does the raised bed need?')
+      const first = await cliTakes()
+      const compost = filedUnder(first[0])
+      await say('Separately: when should the onions go in?')
+      const second = await cliTakes()
+      const onion = filedUnder(second[0])
+      expect(onion).not.toBe(compost)
+      // "OK: one part compost to two of topsoil." in Chinese, right after the tag, as the first real turn wrote it.
+      const COMPOST = '\u597d\u7684\uff1a\u4e00\u4efd\u5806\u80a5\u914d\u4e24\u4efd\u8868\u571f\u3002'
+      const ONION = 'Onion sets go in during March, 10 cm apart.'
+      flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
+      const reply = [HELLO, `${cardOpenLine(compost)}${COMPOST}`, cardTagLine(compost), cardOpenLine(onion), ONION, cardTagLine(onion), BYE].join('\n')
+      await streamPieces(piecesOf(reply, 7), [...first, ...second])
+      await questionAfter(await resultEnds([...first, ...second], reply))
+      await vi.waitFor(async () => {
+        const file = await readThreads(flow.taskId)
+        expect(of(file.threads, compost)!.messages.map((m) => m.answer?.text)).toEqual([COMPOST])
+        expect(of(file.threads, onion)!.messages.map((m) => m.answer?.text)).toEqual([ONION])
+      }, { timeout: 10_000, interval: 200 })
+      const file = await readThreads(flow.taskId)
+      for (const id of [compost, onion]) {
+        const all = JSON.stringify(of(file.threads, id))
+        expect(all, id).not.toContain('walnut-card')
+        expect(all, id).not.toContain(HELLO)
+      }
+      expect(of(file.threads, compost)!.reply).toBe(COMPOST)
+      const shown = await shownHistory()
+      expect(shown).toContain(COMPOST)
+      expect(shown).not.toContain('walnut-card')
+      const body = await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)).text()
+      expect(body).not.toContain('open=')
+      const applied = info.mock.calls.filter((c) => c[0] === 'reply card lines applied').map((c) => c[1] as Record<string, unknown>)
+      expect(applied.at(-1)).toMatchObject({ inline: 1, inlineIds: [compost], errors: [] })
+      expect(ridingKeys(SID).filter((k) => k.includes(':opening'))).toEqual([])
+    } finally {
+      info.mockRestore()
+    }
+  }, 90_000)
 
   it('the switch decides the rule only: on, the prompt names the opening line; off, today\'s prompt', async () => {
     const task = (await getTask(flow.taskId))!

@@ -213,6 +213,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   let cards: CardTag[] = [];
   let error: string | undefined;
   let answered: CardRefusal[] = [];
+  let inline: string[] = [];
   try {
     const { isFollower } = await import('../server-role.js');
     const { replyTagOn } = await import('./reply-card-switch.js');
@@ -224,6 +225,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // threads_reply_is_card: every message of the turn is read, oldest first, the reply last; an opening line's words may end in a later one (card-turn.ts).
     const reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), { under: underNow(), reply: replyIsCardNow() });
     read = reads[reads.length - 1];
+    inline = reads.flatMap((r) => r.inline ?? []);
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
     if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
     // Lines that could not be read, and lines with a placeholder where the thread id belongs.
@@ -275,10 +277,10 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       // `late`: the session's status question went on before this write ended, so it never named these (status-thread-carded.ts).
       const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, turnEnd, written: wrote.applied, ...(input.questionWentOn ? { late: input.questionWentOn } : {}), ...(input.now !== undefined ? { now: input.now } : {}) });
       answered = refusalsAnswered(told);
-      // `named`: every thread the lines named, written or not (`applied` holds only those that changed).
+      // `named`: every thread the lines named, written or not (`applied` holds only those that changed); `inline`: openings written inline (lib/card-open-inline.ts).
       // threads_card_stream: the pages' live words of this turn wait for this (turn-cards-read.ts).
       if (cardStreamNow()) noteTurnCardsRead(task.id, sessionId);
-      if (cards.length || error) log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied: wrote.applied, refused: answered, opened: wrote.opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))], ...(unwritten.length ? { unwritten } : {}), ...(error ? { error } : {}) });
+      if (cards.length || error) log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied: wrote.applied, refused: answered, opened: wrote.opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))], ...(inline.length ? { inline: inline.length, inlineIds: inline.filter(Boolean) } : {}), ...(unwritten.length ? { unwritten } : {}), ...(error ? { error } : {}) });
     }
   }
   return { ...wrote, refused: answered };

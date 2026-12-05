@@ -36,7 +36,7 @@ const ANSWER = 'The north fence leans because two posts rotted at the base; the 
 const POND = 'The pond is a metre deep at the middle, shallow at the reeds.'
 
 const judge = async (input: string): Promise<string> => (input.includes('two posts rotted') ? 'ANSWERED: 1' : 'NONE')
-const confirm = async (input: string): Promise<string> => (input.includes('two posts rotted') ? '"two posts rotted at the base" => YES' : '"-" => NO')
+const confirm = async (input: string): Promise<string> => (input.includes('two posts rotted at the base') ? '"two posts rotted at the base" => YES' : input.includes('two posts rotted under its hinge') ? '"two posts rotted under its hinge" => YES' : '"-" => NO')
 
 let helper = ''
 
@@ -85,5 +85,31 @@ describe('a quoted thread answered outside the pairs of a turn that opened anoth
     expect(t.closed).toBeFalsy()
     expect(t.messages[0]!.answer?.text).not.toContain(POND)
     expect(file.threads.find((x) => x.id === pond)!.messages[0]!.answer?.text).toBe(POND)
+  }, 60_000)
+
+  // 2026-12-05 14:37Z: the first real turn wrote its opening inline, the first sentence on the tag's line.
+  it('the other thread\'s opening written inline, and the answer mid-reply: the same, and no tag stored anywhere', async () => {
+    const GATE = 'Why does the south gate stick? Have the helper fix it.'
+    const GATE_ANSWER = 'The south gate sticks because two posts rotted under its hinge; the helper resets them on Friday.'
+    const WELL = 'The well is six metres deep, with a metre of water after rain.'
+    await say(GATE)
+    const first = await cliTakes()
+    const gate = filedUnder(first[0])
+    expect((await handOn(`Your part: fix the gate. He wrote: "${GATE}"`))?.linked).toEqual([expect.objectContaining({ id: gate, quoted: true })])
+    await say('Separately: how deep is the well?')
+    const second = await cliTakes()
+    const well = filedUnder(second[0])
+    expect(well).not.toBe(gate)
+    flow.statusAnswer = STATUS
+    const reply = [`${cardOpenLine(well)} ${WELL}`, cardTagLine(well, 'answered'), '', GATE_ANSWER].join('\n')
+    await questionAfter(await turnEnds([...first, ...second], reply))
+    await vi.waitFor(async () => {
+      const t = (await readThreads(flow.taskId)).threads.find((x) => x.id === gate)!
+      expect(t.messages[0]!.answer).toMatchObject({ text: GATE_ANSWER, judged: true })
+    }, { timeout: 15_000, interval: 100 })
+    const file = await readThreads(flow.taskId)
+    expect(file.threads.find((x) => x.id === gate)!.messages[0]!.answer?.text).not.toContain(WELL)
+    expect(file.threads.find((x) => x.id === well)!.messages[0]!.answer?.text).toBe(WELL)
+    expect(JSON.stringify(file)).not.toContain('walnut-card')
   }, 60_000)
 })

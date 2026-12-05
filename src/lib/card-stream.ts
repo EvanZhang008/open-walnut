@@ -7,6 +7,7 @@
  */
 import { cardSpans, stripCardTags } from './card-tag.js';
 import { segText } from './card-pairs.js';
+import { openingsAlone } from './card-open-inline.js';
 import { readCardTurn } from './card-turn.js';
 
 const HEAD = '<walnut-card';
@@ -23,7 +24,8 @@ export interface CardStreamPart { thread: string; words: string; closed: boolean
  */
 export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
   if (!texts.some((t) => t.includes(HEAD))) return [];
-  const msgs = [...texts];
+  // An opening written inline goes on a line of its own first, as the reader reads it (card-open-inline.ts).
+  const msgs = texts.map((t) => openingsAlone(t).text);
   const lines = (msgs[msgs.length - 1] ?? '').split('\n');
   const cutAt = cardSpans(lines).find((s) => s.open);
   if (cutAt) msgs[msgs.length - 1] = lines.slice(0, cutAt.start).join('\n');
@@ -32,6 +34,17 @@ export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
   if (!carry) return [];
   return carry.segs.map((seg, i) => {
     const words = segText(seg);
-    return { thread: seg.thread, words: i === carry.current ? stripCardTags(words, true).trim() : words, closed: seg.taken };
+    return { thread: seg.thread, words: i === carry.current ? soFar(words) : words, closed: seg.taken };
   });
+}
+
+/**
+ * The words still being written: no step of a tag, a line that so far is any start of one ("<",
+ * "<walnut-") too, which the chat's other layers hold and the card has none of. Pure.
+ */
+function soFar(words: string): string {
+  const shown = stripCardTags(words, true);
+  const cut = shown.lastIndexOf('\n');
+  const last = shown.slice(cut + 1).trim();
+  return (last && HEAD.startsWith(last) ? shown.slice(0, Math.max(0, cut)) : shown).trim();
 }

@@ -66,6 +66,7 @@
  */
 import { outsideFence } from '../core/org/message-about.js';
 import { openingOf, cardPairs, carryActive, type PairCarry } from './card-pairs.js';
+import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 
 export const CARD_TAG_NAME = 'walnut-card';
 export const CARD_STATES = ['working', 'waiting', 'answered', 'done', 'needs'] as const;
@@ -192,6 +193,8 @@ export interface CardRead {
   outside?: string;
   /** With CardReadOptions `carry`: the state for the turn's next message. */
   carry?: PairCarry;
+  /** The opening tags written inline, moved to lines of their own first (card-open-inline.ts): their ids, '' for one naming none. Absent when none. */
+  inline?: string[];
 }
 
 /** A pair that went wrong: the thread it opened when that much can be read, and what to tell the session. */
@@ -379,14 +382,17 @@ function withoutCards(lines: readonly string[], card: readonly boolean[]): strin
  * streams. Pure.
  */
 export function readCardTags(text: string | undefined, opts: CardReadOptions = {}): CardRead {
-  const src = text ?? '';
+  // An opening written inline goes on a line of its own first: the one rule (card-open-inline.ts).
+  const alone = openingsAlone(text ?? '');
+  const src = alone.text;
+  const moved = alone.inline.length ? { inline: alone.inline } : {};
   const lines = src.split('\n');
   const spans = src.includes(HEAD) ? cardSpans(lines) : [];
   const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
   if (!spans.length) {
     // A message with no tag still goes on the words a thread opened in an earlier one (card-pairs.ts).
     const p = opts.reply && opts.carry ? cardPairs(lines, [], [], tagOf, opts.carry, opts.last ?? true) : null;
-    return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false, ...(p ? { carry: p.carry, outside: p.outside } : {}), ...(p?.faults.length ? { faults: p.faults } : {}) };
+    return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false, ...moved, ...(p ? { carry: p.carry, outside: p.outside } : {}), ...(p?.faults.length ? { faults: p.faults } : {}) };
   }
   // Opening lines (threads_card_stream): hidden like every tag, never a card line (card-pairs.ts).
   const opening = spans.map((s) => (s.closed ? openingOf(tagOf(s)) : null));
@@ -454,7 +460,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   });
   const card = owner.map((n) => n >= 0);
   const opens = [...new Set(opening.flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */
@@ -475,6 +481,7 @@ export function hasCardLine(text: string | undefined): boolean {
  * closed yet, so no part of the tag flashes up.
  */
 export function stripCardTags(text: string, streaming = false): string {
+  text = openingsAlone(text).text;
   // A tag that started and may still close as more comes: nothing from its start line on shows yet.
   if (streaming && text.includes(HEAD)) {
     const lines = text.split('\n');
@@ -486,6 +493,9 @@ export function stripCardTags(text: string, streaming = false): string {
   if (!streaming) return out;
   const cut = out.lastIndexOf('\n');
   const last = out.slice(cut + 1);
+  // An opening still being written after words on its line: the words show, never a step of the tag.
+  const mid = openingStartsAt(last);
+  if (mid > 0 && outsideFence(out.split('\n').map(bare)).pop()) return (out.slice(0, cut + 1) + last.slice(0, mid)).replace(/[ \t]+$/u, '');
   // A line indented further than a card line may be (four spaces, a tab) is code: it shows as it comes.
   if (!CARD_LEAD.test(last)) return out;
   const tail = last.trim();
