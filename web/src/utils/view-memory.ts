@@ -30,6 +30,7 @@
  * component state; tests/web/view-memory-tabs.test.ts pins the one-tab rule.
  */
 import { useCallback, useMemo, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 
 export const VIEW_PREFIX = 'open-walnut-view:';
 /** A view kept per node or per board holds at most this many, the last written kept. */
@@ -215,7 +216,7 @@ function useView<T>(key: string, id: string | null, initial: T | (() => T), acce
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `initial` and `accept` are fixed per call site
   }, [key, id]);
   // An id's view back to `initial` by removing its pair, so it holds none of the key's room.
-  const clear = useCallback(() => { if (id !== null) writeView(key, id, undefined); }, [key, id]);
+  const clear = useLeanCallback(() => { if (id !== null) writeView(key, id, undefined); }, [key, id]);
   return [value, set, clear];
 }
 
