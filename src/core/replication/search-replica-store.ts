@@ -42,6 +42,13 @@ const STATE_FILE = () => path.join(WALNUT_HOME, 'cache', 'search-replica.json')
 /** From this many docs on, a manifest that would remove more than half of them is refused. */
 const MASS_REMOVE_FLOOR = 200
 const SCAN_SLICE = 500
+/**
+ * The full pass after open reads this many stamps per slice, yielding between them. It runs at a
+ * host server's boot, when the copy's pages are cold and the box is busy: on 2026-12-05 a clouddev
+ * swap's pass read 500 per slice at 150 to 217 ms each, held its loop 3.4 s of every 5 s for 10 s,
+ * and a history read in that window took 4.5 s. Fifty keeps one slice to a few ms there.
+ */
+export const FULL_PASS_SLICE = 50
 /** While the Mac is away, the query worker is kept loaded: re-warmed this often (its idle reap is 10 min). */
 const WARM_EVERY_MS = 4 * 60_000
 const TICK_MS = 30_000
@@ -116,7 +123,7 @@ async function refreshMap(index: SearchIndex): Promise<void> {
     dirty.clear()
     map.clear()
     for (let after = 0; ;) {
-      const rows = index.replica.tags(after, SCAN_SLICE)
+      const rows = index.replica.tags(after, FULL_PASS_SLICE)
       if (rows.length === 0) break
       for (const r of rows) {
         const key = replicaKey(r.kind, r.ref, WALNUT_HOME)

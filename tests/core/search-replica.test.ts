@@ -331,6 +331,21 @@ describe('the companion copy of the search index', () => {
     }
   })
 
+  it('the full pass after open reads the stamps in small slices, so a host server at boot keeps answering', async () => {
+    // 2026-12-05: at a clouddev swap the pass read 500 stamps per slice, 150 to 217 ms each on cold
+    // pages, and a history read waiting between slices took 4.5 s.
+    await round()
+    store._resetSearchReplicaStoreForTesting({ totalMb: () => totalMb, macAway: async () => macAway, model: () => companionModel })
+    const limits: number[] = []
+    const replica = copy().replica
+    const tags = replica.tags.bind(replica)
+    vi.spyOn(replica, 'tags').mockImplementation((after: number, limit: number) => { limits.push(limit); return tags(after, limit) })
+    await round()
+    expect(limits.length).toBeGreaterThan(0)
+    expect(Math.max(...limits)).toBeLessThanOrEqual(store.FULL_PASS_SLICE)
+    expect(store.FULL_PASS_SLICE).toBeLessThanOrEqual(64)
+  })
+
   it('a task written here while the Mac is away goes into the copy; the Mac\'s own version replaces it later', async () => {
     await round()
     macAway = true
