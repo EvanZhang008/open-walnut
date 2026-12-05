@@ -12,6 +12,7 @@ import { beginShutdownSteps, shutdownStep } from './shutdown-steps.js'
 export { shutdownStepSuffix } from './shutdown-steps.js'
 import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } from '../providers/daemon-dial-gate.js'
 import { reopenInProcessDaemon } from '../providers/in-process-daemon.js'
+import { decideLauncherEnd } from '../providers/launcher-leaving.js'
 import { serverBindAddress } from './bind-address.js'
 import { ownRowsOf, withoutOwnRows } from '../core/hosts/this-machine-row.js'
 import { createServer, type Server as HttpServer } from 'node:http'
@@ -1022,6 +1023,8 @@ function installExitDiagnostics(): void {
   }
 
   const fatalSignal = (name: NodeJS.Signals, reason: string, card = true) => {
+    // A stop signal always ends this process: from here on it writes no launcher ready mark (launcher-leaving.ts).
+    decideLauncherEnd()
     exitLog(reason, undefined, { card })
     if (signalExitArmed) return // owner runs stopServer() then exits
     // No owner (still booting, or embedded without a handler): honour the signal.

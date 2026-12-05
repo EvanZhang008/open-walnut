@@ -23,6 +23,7 @@
  */
 import fs from 'node:fs'
 import { stopOldFollowers, type StopFollowerDeps } from '../providers/stop-followers.js'
+import { decideLauncherEnd } from '../providers/launcher-leaving.js'
 import path from 'node:path'
 import { absolute, followerSpecsFor, followerSpecsOfWalnut, noFollowerSpecWhy, readServiceMode, readServiceRoleFallback, serviceRoleOf, type FsLike, type ServiceMode } from './service-mode.js'
 
@@ -183,6 +184,8 @@ export function pinRuntimePlace(serverEnv: Record<string, string>, runtimeRoot: 
  * stop (the server's SIGTERM handler runs its stopServer), and 15 s later at the latest.
  */
 export function endServicePlanned(): void {
+  // From here on no ready mark: the launcher must never read a process on its way out as serving.
+  decideLauncherEnd()
   setTimeout(() => process.exit(1), 15_000).unref()
   process.kill(process.pid, 'SIGTERM')
 }

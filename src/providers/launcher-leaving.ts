@@ -11,6 +11,19 @@ export function leavingText(pid: number, reason: string, nowS = Math.floor(Date.
   return `pid=${pid}\nreason=${reason.replace(/[\r\n]+/g, ' ')}\nat=${nowS}\n`
 }
 
+let endDecided = false
+/**
+ * This process decided to end the planned way (service-entry.ts endServicePlanned: a leading or following service
+ * not ready in time, a trial's lifetime): from now on it writes no ready mark (service-launcher-beat.ts ready). A
+ * ready mark of a process on its way out tells the launcher it serves, and on CI the late leader's own boot wrote one
+ * between its ready watch giving up and its SIGTERM handler running (2026-12-05).
+ */
+export function decideLauncherEnd(): void { endDecided = true }
+/** Whether this process decided to end the planned way (decideLauncherEnd). */
+export function launcherEndDecided(): boolean { return endDecided }
+/** Tests only. */
+export function _resetLauncherEndForTest(): void { endDecided = false }
+
 /** Sync on purpose: the exit follows the call, so an async write might never land. Throws when it did not land. */
 export function writeLeavingMarkSync(dir: string, pid: number, reason: string): void {
   const file = path.join(dir, 'leaving')

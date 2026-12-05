@@ -13,6 +13,7 @@ import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { WebSocket, WebSocketServer } from 'ws'
 import { askOwnPort, daemonServesCheck, launcherKeeps, startLauncherBeat } from '../../src/providers/service-launcher-beat.js'
+import { _resetLauncherEndForTest, decideLauncherEnd } from '../../src/providers/launcher-leaving.js'
 
 const dirs: string[] = []
 const servers: WebSocketServer[] = []
@@ -74,6 +75,24 @@ describe('ready only after the core flow answers', () => {
     await beat.ready({ exe: '/x/daemon', instance: 'inst-1' }, () => daemonServesCheck(ask, { instanceId: 'inst-1', sid: 'adopted-1' }))
     expect(fs.readFileSync(path.join(dir, 'ready'), 'utf8')).toMatch(new RegExp(`^pid=${process.pid}\\nexe=/x/daemon\\ninstance=inst-1\\n`))
     beat.stop()
+  })
+
+  // 2026-12-05, CI: a leader not ready within its deadline decided to end, and its boot, a moment from
+  // ready, still wrote the ready mark before its SIGTERM handler ran (one-service-lead-e2e.test.ts step 4).
+  it('a process that decided to end writes no ready mark, even when its check passes after the decision', async () => {
+    const dir = tmp()
+    const beat = startLauncherBeat({ dir, everyMs: 50 })!
+    try {
+      await beat.ready({ exe: '/x/daemon', instance: 'inst-1' }, async () => { decideLauncherEnd(); return null })
+      expect(fs.existsSync(path.join(dir, 'ready'))).toBe(false)
+      // Another process's mark is never this one's to take back.
+      fs.writeFileSync(path.join(dir, 'ready'), 'pid=1\nexe=/x/other\n')
+      await beat.ready({ exe: '/x/daemon' }, async () => null)
+      expect(fs.readFileSync(path.join(dir, 'ready'), 'utf8')).toBe('pid=1\nexe=/x/other\n')
+    } finally {
+      beat.stop()
+      _resetLauncherEndForTest()
+    }
   })
 })
 

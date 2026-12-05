@@ -25,7 +25,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pruneDaemonServiceVersions, type ExecFileLike } from './daemon-service-artifact.js'
-import { leavingText, writeLeavingMarkSync } from './launcher-leaving.js'
+import { launcherEndDecided, leavingText, writeLeavingMarkSync } from './launcher-leaving.js'
 import { serviceRolesFrom } from './service-roles.js'
 import { parseServiceRoleFallback, SERVICE_ROLE_FALLBACK_FILE, type ServiceRole } from '../binary/service-mode.js'
 
@@ -250,11 +250,20 @@ export function startLauncherBeat(opts: {
         warnedWhy = why
         await new Promise<void>((resolve) => { const t = setTimeout(resolve, READY_RETRY_MS); t.unref?.() })
       }
-      if (stopped) return
+      // A process that decided to end (launcher-leaving.ts decideLauncherEnd) never says it serves.
+      const ending = () => stopped || launcherEndDecided()
+      if (ending()) return
+      const readyFile = path.join(dir, 'ready')
       try {
         // `serves`: what the process runs as, when it is not the session daemon (the boot proof's check, daemon-boot-proof.ts).
-        await writeWhole(path.join(dir, 'ready'), `pid=${pid}\nexe=${info.exe}\ninstance=${info.instance ?? ''}\n${info.serves ? `serves=${info.serves}\n` : ''}at=${Math.floor(Date.now() / 1000)}\n`)
+        await writeWhole(readyFile, `pid=${pid}\nexe=${info.exe}\ninstance=${info.instance ?? ''}\n${info.serves ? `serves=${info.serves}\n` : ''}at=${Math.floor(Date.now() / 1000)}\n`)
       } catch (err) { warn(`launcher ready mark not written: ${(err as Error).message}`) }
+      // The end was decided while the mark was being written: take it back while it is still this process's.
+      if (ending()) {
+        const text = await fs.promises.readFile(readyFile, 'utf8').catch(() => '')
+        if (text.split('\n').includes(`pid=${pid}`)) await fs.promises.rm(readyFile, { force: true }).catch(() => {})
+        return
+      }
       // The launcher commits within a tick: read its state again soon after.
       setTimeout(() => void refresh(), 2_000).unref?.()
     },

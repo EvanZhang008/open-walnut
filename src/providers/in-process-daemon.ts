@@ -15,6 +15,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { DaemonRuntime, DaemonRuntimeOptions } from './daemon-runtime-types.js'
 import { IN_PROCESS_DAEMON_URL, type InProcessConnect } from './in-process-daemon-socket.js'
+import { decideLauncherEnd } from './launcher-leaving.js'
 import { DAEMON_BINARIES_DIR, WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import os from 'node:os'
@@ -171,7 +172,7 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
         entry.ended = true
         if (held === entry) held = null
         log.session.warn('in-process daemon ended itself', { dir: opts.dir, code, ...(service ? { service: true } : {}) })
-        if (service) process.kill(process.pid, 'SIGTERM')
+        if (service) { decideLauncherEnd(); process.kill(process.pid, 'SIGTERM') }
       },
     })
     let started: Awaited<ReturnType<DaemonRuntime['start']>>
