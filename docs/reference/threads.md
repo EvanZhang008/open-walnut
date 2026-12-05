@@ -110,6 +110,14 @@ card above the result he has not read, and every line with new words that wrote 
 its session (below).
 `threads_reply_is_card` (2026-12-02, its own switch too): the chat reply is the thread's card,
 whole, under two titles, the subject and one line of what is newest (below).
+`threads_close_motion` (2026-12-01, its own switch too; the hold 2026-12-04): a card that leaves a
+list, or one answer he acknowledged alone inside a card, turns into a grey box at once, stands still
+in its place for 3 s (no clicks, no focus; a refusal or news on it brings it back as it was), then
+fades and what is below glides up, about 3.6 s in all; the redraws his action brings land in that
+still hold, and a fade about to start while the page still reads or writes threads waits until that
+landed, at most 2 s more. Its plan: `web/src/components/org/close-motion.ts`; each play logs "card
+left with the close motion" with the phase of its longest gap between frames and its longest gap
+in the fade and glide alone.
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,
 read by a fast model at every door and by the thread check (`offcard`; the row of 11-30 under
 "Known problems and their state").

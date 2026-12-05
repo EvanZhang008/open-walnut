@@ -1,5 +1,5 @@
 /* A thread card on its way out (experiment threads_close_motion, components/org/leave-motion.ts):
-   the grey box drawn under its words while it fades. Only its opacity moves (close-motion.ts). */
+   the grey box drawn under its words while it holds and fades. Only its opacity moves (close-motion.ts). */
 .thread-leaving-fill {
   position: absolute;
   inset: 0;
@@ -7,4 +7,10 @@
   border-radius: inherit;
   pointer-events: none;
   background: color-mix(in srgb, var(--fg) 12%, var(--bg));
+}
+
+/* A copy that holds as a grey box over the card that took its place (leave-motion.ts COVERS_ATTR):
+   what it covers takes no click until the copy is gone, so no press lands on a card he cannot see. */
+[data-leaving][data-covers] ~ * {
+  pointer-events: none;
 }

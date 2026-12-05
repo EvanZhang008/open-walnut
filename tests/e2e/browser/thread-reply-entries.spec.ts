@@ -27,6 +27,9 @@
  *     the card is no finished one, and its Acknowledge reads the answer and leaves the card open
  *     with the held question. Seeded as the write side stores it
  *     (`answer: { text, at, part: true, interim: true }`).
+ * 10. With the close motion (threads_close_motion): the answer he acknowledged alone turns into a grey
+ *     box at once, holds whole in its place for 3 s, then fades and the rest of the card closes up; when
+ *     the card leaves inside that hold, only the card's close plays, the answer's grey box going with it.
  *  9. The card above the chat at 1440, 1100 and 800 wide and in a short top (review round 2, S2):
  *     no button cut at an edge, and a list with more below its end fades and offers Show all; no
  *     word block faded over its first line, three lines of the answer clear in a full room
@@ -64,7 +67,7 @@ const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, thread
 let releaseServer: RestoreServerFlags | undefined
 const made: string[] = []
 const lead = { task: '', sid: '' }
-const T = { five: 'th-00000000e010', work: 'th-00000000e011', pre: 'th-00000000e012', note: 'th-00000000e013', three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009', asked: 'th-00000000e014', ackedThen: 'th-00000000e015', workWords: 'th-00000000e016' }
+const T = { five: 'th-00000000e010', work: 'th-00000000e011', pre: 'th-00000000e012', note: 'th-00000000e013', three: 'th-00000000e001', gates: 'th-00000000e002', paint: 'th-00000000e003', needs: 'th-00000000e004', again: 'th-00000000e005', before: 'th-00000000e006', real: 'th-00000000e007', holding: 'th-00000000e008', heldDone: 'th-00000000e009', asked: 'th-00000000e014', ackedThen: 'th-00000000e015', workWords: 'th-00000000e016', motion: 'th-00000000e017', motionAll: 'th-00000000e018' }
 const HOLD = 'Checking the farm shop\'s stock of latches now; back with it shortly.'
 const R1 = 'The north gate and the barn gate need new hinges.'
 const R2 = 'The farm shop has them; it delivers on Thursdays.'
@@ -193,6 +196,15 @@ test.beforeAll(async ({ request }) => {
     { id: T.pre, title: `Gate order before ${STAMP}`, titled: true, state: 'answered', createdAt: at(40), updatedAt: at(34), reply: OLD_SUMMARY, replyAt: at(37), messages: [m('tm-00000000e301', 38, 'Is the order in?', [NEWER, 34])] },
     // A reply with its earlier note written into its end (U3 b).
     { id: T.note, title: `Gate order note ${STAMP}`, titled: true, state: 'answered', createdAt: at(32), updatedAt: at(30), reply: `${NEWER}\n\n**Earlier on this card:** ${EARLIER_NOTE}`, replyAt: at(30), messages: [m('tm-00000000e401', 31, 'And the barn gate?', [NEWER, 30])] },
+    // With the close motion (case 10): three answers, the middle one acknowledged alone; two, the first alone, then the card.
+    {
+      id: T.motion, title: `Hinges for the sheds ${STAMP}`, titled: true, state: 'answered', createdAt: at(40), updatedAt: at(31), reply: R2, replyAt: at(31), replyIs: 'reply',
+      messages: [m('tm-00000000e811', 40, 'Which sheds need new hinges?', [A1, 35]), m('tm-00000000e812', 39, 'Where do we get them?', [A2, 33]), m('tm-00000000e813', 38, 'And when can they come?', [R2, 31])],
+    },
+    {
+      id: T.motionAll, title: `Latches for the sheds ${STAMP}`, titled: true, state: 'answered', createdAt: at(27), updatedAt: at(22), reply: R2, replyAt: at(22), replyIs: 'reply',
+      messages: [m('tm-00000000e821', 27, 'Which sheds need latches?', [R1, 24]), m('tm-00000000e822', 26, 'Where do we get them?', [R2, 22])],
+    },
     { id: T.real, title: `Field gate hinges ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(89), reply: R1, replyAt: at(89), replyIs: 'reply', messages: [m('tm-00000000e071', 90, 'Which field gates need hinges?', [R1, 89])] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
@@ -206,9 +218,11 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-async function openLead(page: Page): Promise<Locator> {
+async function openLead(page: Page, flags: readonly string[] = ON): Promise<Locator> {
   await isolateUiPrefs(page)
-  await pinPageFlags(page, ON)
+  // The close motion plays under automation only when the page asks for it (motion.ts).
+  if (flags.includes('threads_close_motion')) await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
+  await pinPageFlags(page, flags)
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
@@ -666,4 +680,109 @@ test('a Follow up typed on the card reads the answer the card showed: that answe
   } finally {
     await release(request)
   }
+})
+
+const MOTION = [...ON, 'threads_close_motion', 'threads_leave_at_once']
+interface EntryFrame { at: number; ghost: { top: number; bottom: number; opacity: number; fill: number | null } | null; below: number | null; cards: number }
+/** Every frame from his press: the answer's grey copy, the answer below it (`below`, its data-entry), how many card copies. */
+async function watchEntry(page: Page, below: string): Promise<void> {
+  await page.evaluate((below) => {
+    const rec = { t0: 0, frames: [] as EntryFrame[], stop: false }
+    ;(window as unknown as { __en: typeof rec }).__en = rec
+    document.addEventListener('click', (e) => { const now = performance.now(); if (!rec.t0) rec.t0 = e.timeStamp > 0 && e.timeStamp <= now ? e.timeStamp : now }, true)
+    const tick = (ts: number) => {
+      if (rec.stop) return
+      const g = document.querySelector<HTMLElement>('[data-testid="thread-entry-leaving"]')
+      const r = g?.getBoundingClientRect()
+      const fill = g?.querySelector(':scope > .thread-leaving-fill') ?? null
+      const b = Array.from(document.querySelectorAll(`[data-entry="${below}"]`)).find((e) => !e.closest('[data-leaving]'))
+      rec.frames.push({
+        at: ts, ghost: g && r ? { top: r.top, bottom: r.bottom, opacity: Number(getComputedStyle(g).opacity), fill: fill ? Number(getComputedStyle(fill).opacity) : null } : null,
+        below: b ? b.getBoundingClientRect().top : null, cards: document.querySelectorAll('[data-testid="thread-leaving"]').length,
+      })
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, below)
+}
+const stopEntry = (page: Page) => page.evaluate(() => { const x = (window as unknown as { __en: { stop: boolean; t0: number; frames: EntryFrame[] } }).__en; x.stop = true; return x })
+const STILLS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/ackhold/stills`
+
+test('with the close motion: the answer he acknowledged alone holds as a grey box, then fades and the card closes up', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  const rows: Array<Record<string, unknown>> = []
+  page.on('console', (msg) => { if (msg.text().includes('card left with the close motion')) void msg.args()[1]?.jsonValue().then((v) => rows.push(v as Record<string, unknown>), () => {}) })
+  const rail = await openLead(page, MOTION)
+  const card = cardIn(rail, T.motion)
+  await expect(entriesOf(card)).toHaveCount(3, { timeout: 30_000 })
+  await expect(entriesOf(card).nth(1).getByTestId('org-thread-entry-ack')).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  const mid = entriesOf(card).nth(1)
+  const was = (await mid.boundingBox())!
+  fs.mkdirSync(STILLS, { recursive: true })
+  await card.screenshot({ path: `${STILLS}/entry-0-before.png` })
+  const ack = mid.getByTestId('org-thread-entry-ack')
+  await ack.hover()
+  await watchEntry(page, 'tm-00000000e813')
+  await ack.click()
+  await page.mouse.move(4, 450)
+  await page.waitForTimeout(1_000)
+  await card.screenshot({ path: `${STILLS}/entry-1-grey-at-1s.png` })
+  const copy = page.getByTestId('thread-entry-leaving')
+  await expect.poll(() => copy.evaluate((el) => Number(el.getAnimations({ subtree: true })[0]?.currentTime ?? 0)), { timeout: 5_000 }).toBeGreaterThan(2_600)
+  await copy.evaluate((el) => { for (const a of el.getAnimations({ subtree: true })) { a.pause(); a.currentTime = 3_195 } })
+  await card.screenshot({ path: `${STILLS}/entry-2-mid-fade.png` })
+  await copy.evaluate((el) => { for (const a of el.getAnimations({ subtree: true })) a.play() })
+  await expect(copy).toHaveCount(0, { timeout: 10_000 })
+  await page.waitForTimeout(450)
+  const r = await stopEntry(page)
+  await card.screenshot({ path: `${STILLS}/entry-3-after.png` })
+  const since = (f: EntryFrame) => f.at - r.t0
+  // A grey box at once, in the answer's place and size.
+  const first = r.frames.find((f) => since(f) > 0 && (f.ghost?.fill ?? 0) >= 0.95)
+  expect(first, 'the answer turns grey').toBeTruthy()
+  expect(since(first!), 'within about 100 ms of his press').toBeLessThan(200)
+  expect(Math.abs(first!.ghost!.top - was.y)).toBeLessThanOrEqual(1)
+  expect(Math.abs(first!.ghost!.bottom - first!.ghost!.top - was.height)).toBeLessThanOrEqual(1)
+  // Whole and still through the hold (the paused frames for the still picture come after it).
+  for (const f of r.frames.filter((x) => since(x) > 300 && since(x) < 2_500)) {
+    expect(f.ghost, `at ${Math.round(since(f))} ms`).not.toBeNull()
+    expect(Math.abs(f.ghost!.top - first!.ghost!.top)).toBeLessThanOrEqual(1)
+    expect(f.ghost!.opacity).toBeGreaterThanOrEqual(0.99)
+  }
+  // The answer below stays until the box is faint, then takes its place; the card stays, with two answers.
+  const below0 = r.frames.find((f) => f.below !== null)!.below!
+  for (const f of r.frames.filter((x) => x.ghost && x.ghost.opacity > 0.15)) expect(Math.abs((f.below ?? below0) - below0)).toBeLessThanOrEqual(2)
+  expect(Math.abs(r.frames.at(-1)!.below! - was.y), 'the answer below in its place').toBeLessThanOrEqual(2)
+  expect(r.frames.every((f) => f.cards === 0), 'the card itself never leaves').toBe(true)
+  await expect(entriesOf(card)).toHaveCount(2)
+  await expect(card).toHaveAttribute('data-state', 'answered')
+  await expect.poll(() => rows.find((x) => x.part === 'entry'), { timeout: 10_000 }).toMatchObject({ played: true, kind: 'his', part: 'entry', threadId: T.motion, ended: 'done' })
+  console.log('close motion, one answer', JSON.stringify({ greyAtMs: Math.round(since(first!)), row: rows.find((x) => x.part === 'entry') }))
+  expect(errors).toEqual([])
+})
+
+test('with the close motion: when the card leaves inside its answer\'s hold, only the card\'s close plays', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  const rail = await openLead(page, MOTION)
+  const card = cardIn(rail, T.motionAll)
+  await expect(entriesOf(card)).toHaveCount(2, { timeout: 30_000 })
+  await card.scrollIntoViewIfNeeded()
+  await watchEntry(page, 'tm-00000000e822')
+  await entriesOf(card).nth(0).getByTestId('org-thread-entry-ack').click()
+  await expect(page.getByTestId('thread-entry-leaving')).toHaveCount(1)
+  await page.waitForTimeout(500)
+  // His Acknowledge of the card (its last answer left) inside the answer's hold.
+  await card.getByTestId('org-thread-ack').click()
+  await expect(page.getByTestId('thread-leaving')).toHaveCount(1)
+  // One copy: the card's, the answer's grey box inside it as it stood; none of its own beside it.
+  expect(await page.getByTestId('thread-leaving').evaluate((el) => !!el.querySelector('[data-leaving]'))).toBe(true)
+  await expect(page.locator('[data-leaving]:not([data-testid="thread-leaving"]):not([data-testid="thread-leaving"] *)')).toHaveCount(0)
+  await expect(page.getByTestId('thread-leaving')).toHaveCount(0, { timeout: 10_000 })
+  const r = await stopEntry(page)
+  expect(Math.max(...r.frames.map((f) => f.cards)), 'one card copy at most').toBe(1)
+  await expect(cardIn(rail, T.motionAll)).toHaveCount(0)
+  expect(errors).toEqual([])
 })

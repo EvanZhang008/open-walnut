@@ -1,8 +1,8 @@
 /**
  * What the thread close motion costs when nothing closes, and what it leaves alone
- * (web/src/components/org/leave-motion.ts, experiment threads_close_motion). Run on linkedom with
- * a small layout of its own: each card of a list is 50 px tall with a 10 px gap, a card placed out of
- * the flow (position absolute) takes no room, and every animation is recorded instead of played.
+ * (web/src/components/org/leave-motion.ts, experiment threads_close_motion). Run on linkedom
+ * (tests/web/leave-motion-dom.ts: each card of a list 50 px tall with a 10 px gap, every animation
+ * recorded instead of played).
  *
  *  - the switch off: his own leaves are not written down at all;
  *  - a hundred task rows, each with its own run: attaching reads no style (no scroll box looked up,
@@ -19,121 +19,27 @@
  *    lifted finger), and at once on his scroll (in the first close after a mount too) or once the
  *    keyboard's focus leaves the list.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-// linkedom is in the repo root's node_modules (a transitive dependency), as dom-setup.ts reads it.
-import { parseHTML } from '../../node_modules/linkedom/esm/index.js'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { coverMs } from '../../web/src/components/org/close-motion'
+import { CARD_H, GAP, VIEW_H, dom, flush, glides, installPage, list, page, runTimers } from './leave-motion-dom'
 
 const logged = vi.hoisted(() => [] as Array<{ msg: string; data: Record<string, unknown> }>)
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: (_s: string, msg: string, data: Record<string, unknown>) => { logged.push({ msg, data }) }, warn: () => {}, error: () => {} } }))
 vi.mock('@/utils/motion', async (orig) => ({ ...(await orig<Record<string, unknown>>()), motionMode: () => 'full' }))
 
-const { window, document } = parseHTML('<!DOCTYPE html><html><head></head><body><main id="app"></main></body></html>')
-const CARD_H = 50
-const GAP = 10
-const VIEW_H = 800
-let hidden = false
-/** Frames held back: requestAnimationFrame's callbacks wait here until the test lets them run. */
-let heldFrames: FrameRequestCallback[] | null = null
-let styleReads = 0
-let pointAt: Element | null = null
-/** The card the browser says is hovered (`:hover`). */
-let hoverOn: Element | null = null
-
-interface Played { el: Element; frames: Keyframe[]; duration: number; done: () => void; cancelled: boolean; anim: { startTime: number | null } }
-let played: Played[] = []
-
-const saved: Record<string, unknown> = {}
-const setGlobal = (name: string, value: unknown) => {
-  saved[name] = (globalThis as Record<string, unknown>)[name]
-  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
-}
-
-/** The style the code reads: every box in the flow, nothing scrolls (but a box marked data-scrolls), nothing is a flex list. */
-function styleOf(el: HTMLElement): Record<string, string> {
-  styleReads += 1
-  return { overflowY: el.hasAttribute('data-scrolls') ? 'auto' : 'visible', display: el.style.display || 'block', position: el.style.position || 'static', rowGap: '0', flexGrow: '0', opacity: '1', paddingBottom: '0' }
-}
-
-/** A card's place: 10 px under the card before it in the flow (50 px tall, or its data-h); out of the flow, where it was put. */
-function rectOf(el: HTMLElement): DOMRect {
-  const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 400, width: 400, height, x: 0, y: top, toJSON() {} }) as DOMRect
-  const h = (e: HTMLElement) => Number(e.getAttribute('data-h')) || CARD_H
-  if (el.tagName !== 'LI') return box(0, 100_000)
-  if (el.style.display === 'none') return box(0, 0)
-  if (el.style.position === 'absolute') return box(parseFloat(el.style.top) || 0, h(el))
-  let top = 0
-  for (let s = el.previousElementSibling as HTMLElement | null; s; s = s.previousElementSibling as HTMLElement | null) {
-    if (s.style.position !== 'absolute' && s.style.display !== 'none') top += h(s) + GAP
-  }
-  return box(top, h(el))
-}
-
-function list(n: number, prefix = 't'): HTMLElement {
-  const ul = document.createElement('ul')
-  for (let i = 0; i < n; i++) {
-    const li = document.createElement('li')
-    li.setAttribute('data-testid', 'org-thread')
-    li.setAttribute('data-thread-id', `${prefix}${i}`)
-    li.textContent = `card ${i}`
-    ul.appendChild(li)
-  }
-  document.getElementById('app')!.appendChild(ul)
-  return ul as unknown as HTMLElement
-}
-
-const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
-const glides = () => played.filter((a) => !a.cancelled && a.frames.some((k) => 'translate' in k))
-/** End every empty timer animation of this length (the close's own clock). */
-async function runTimers(duration: (ms: number) => boolean) {
-  for (const a of played) if (!a.frames.length && duration(a.duration)) a.done()
-  await flush()
-}
+const { window, document } = dom
+/** The close's clock to closing up: its grey box held and faded to faint (close-motion.ts). */
+const COVER = coverMs()
 
 let parts: typeof import('../../web/src/components/org/leave-motion-parts')
 let motion: typeof import('../../web/src/components/org/leave-motion')
 
+installPage()
 beforeAll(async () => {
-  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
-  Object.defineProperty(window, 'innerHeight', { configurable: true, value: VIEW_H })
-  const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>
-  proto.getBoundingClientRect = function (this: HTMLElement) { return rectOf(this) }
-  proto.getClientRects = function (this: HTMLElement) { return [rectOf(this)] }
-  proto.animate = function (this: Element, frames: Keyframe[], o: KeyframeAnimationOptions | number) {
-    let done = () => {}
-    const finished = new Promise<void>((resolve) => { done = resolve })
-    const anim = { finished, startTime: null as number | null, currentTime: 0, cancel() { rec.cancelled = true } }
-    const rec: Played = { el: this, frames, duration: typeof o === 'number' ? o : Number(o?.duration ?? 0), done: () => done(), cancelled: false, anim }
-    played.push(rec)
-    return anim
-  }
-  document.elementFromPoint = () => pointAt
-  const matches = proto.matches as (this: Element, sel: string) => boolean
-  proto.matches = function (this: Element, sel: string) { return sel === ':hover' ? !!hoverOn && this.contains(hoverOn) : matches.call(this, sel) }
-  setGlobal('window', window)
-  setGlobal('document', document)
-  for (const k of ['HTMLElement', 'Element', 'Node', 'Event', 'MutationObserver']) setGlobal(k, (window as unknown as Record<string, unknown>)[k])
-  // linkedom compares positions but has no names for the bits.
-  Object.assign(window.Node, { DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4 })
-  setGlobal('CSS', { escape: (s: string) => s })
-  setGlobal('getComputedStyle', styleOf)
-  setGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { if (heldFrames) heldFrames.push(cb); else void Promise.resolve().then(() => cb(performance.now())); return 1 })
-  setGlobal('cancelAnimationFrame', () => {})
   parts = await import('../../web/src/components/org/leave-motion-parts')
   motion = await import('../../web/src/components/org/leave-motion')
 })
-afterAll(() => {
-  for (const [name, value] of Object.entries(saved)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
-})
-beforeEach(() => {
-  document.getElementById('app')!.innerHTML = ''
-  played = []
-  logged.length = 0
-  hidden = false
-  heldFrames = null
-  pointAt = null
-  hoverOn = null
-  styleReads = 0
-})
+beforeEach(() => { logged.length = 0 })
 
 describe('the switch off', () => {
   it('writes none of his own leaves down', () => {
@@ -150,14 +56,14 @@ describe('the switch off', () => {
 describe('a hundred task rows, each with its own run', () => {
   it('reads no style when they mount, only once a card of one goes', async () => {
     const rows = Array.from({ length: 100 }, (_, i) => list(1, `row${i}-`))
-    styleReads = 0
+    page.styleReads = 0
     const runs = rows.map((r) => motion.attachLeaveMotion(r))
-    const atMount = styleReads
+    const atMount = page.styleReads
     console.log('leave motion costs, 100 rows mounted', JSON.stringify({ styleReads: atMount }))
     expect(atMount).toBe(0)
     rows[3]!.firstElementChild!.remove()
     await flush()
-    expect(styleReads).toBeGreaterThan(0)
+    expect(page.styleReads).toBeGreaterThan(0)
     for (const r of runs) r.stop()
   })
 })
@@ -169,7 +75,7 @@ describe('a close in a list of 200 cards', () => {
     ul.firstElementChild!.remove()
     await flush()
     expect(ul.querySelector('[data-leaving]')).not.toBeNull()
-    await runTimers((ms) => ms > 200 && ms < 400)
+    await runTimers((ms) => ms === COVER)
     const moved = new Set(glides().map((a) => a.el))
     const near = Math.floor((2 * VIEW_H) / (CARD_H + GAP))
     console.log('leave motion costs, 200 cards', JSON.stringify({ cardsBelow: 199, glides: moved.size }))
@@ -187,7 +93,7 @@ describe('a close in a list of 200 cards', () => {
     const run = motion.attachLeaveMotion(ul)
     ul.firstElementChild!.remove()
     await flush()
-    await runTimers((ms) => ms > 200 && ms < 400)
+    await runTimers((ms) => ms === COVER)
     const moved = new Set(glides().map((a) => a.el))
     // The cards after it sit from TALL + GAP down; those within the window, the tall card's room and
     // one screen more (2 * VIEW_H + TALL) slide up into view; with two screens only, none would.
@@ -211,7 +117,7 @@ describe('a thread still drawn after the change', () => {
     card.remove()
     await flush()
     expect(ul.querySelector('[data-leaving]')).toBeNull()
-    expect(played).toEqual([])
+    expect(page.played).toEqual([])
     run.stop()
   })
 })
@@ -220,11 +126,11 @@ describe('a hidden page', () => {
   it('lets a card leave at once while hidden', async () => {
     const ul = list(5)
     const run = motion.attachLeaveMotion(ul)
-    hidden = true
+    page.hidden = true
     ul.firstElementChild!.remove()
     await flush()
     expect(ul.querySelector('[data-leaving]')).toBeNull()
-    expect(played).toEqual([])
+    expect(page.played).toEqual([])
     run.stop()
   })
 
@@ -234,9 +140,9 @@ describe('a hidden page', () => {
     ul.firstElementChild!.remove()
     await flush()
     expect(ul.querySelector('[data-leaving]')).not.toBeNull()
-    hidden = true
+    page.hidden = true
     document.dispatchEvent(new window.Event('visibilitychange'))
-    hidden = false
+    page.hidden = false
     document.dispatchEvent(new window.Event('visibilitychange'))
     await flush()
     expect(ul.querySelector('[data-leaving]')).toBeNull()
@@ -251,12 +157,12 @@ describe('a card held for the pointer', () => {
     scrolls?.appendChild(ul)
     const run = motion.attachLeaveMotion(ul)
     // The pointer rests on the fourth card; the server closes the second.
-    pointAt = ul.children[3]!
-    hoverOn = pointAt
+    page.pointAt = ul.children[3]!
+    page.hoverOn = page.pointAt
     document.dispatchEvent(Object.assign(new window.Event('pointermove'), { clientX: 10, clientY: 200, pointerType }))
     ul.children[1]!.remove()
     await flush()
-    await runTimers((ms) => ms > 200 && ms < 400)
+    await runTimers((ms) => ms === COVER)
     expect(ul.querySelector('[data-leaving]')).not.toBeNull()
     expect(glides()).toEqual([])
     return { ul, run }
@@ -265,7 +171,7 @@ describe('a card held for the pointer', () => {
   /** Past the cap and its rest of the fade (no clock runs here: never faint yet in this layout). */
   async function pastCap(ms = parts.HELD_MS) {
     await runTimers((d) => d === ms)
-    await runTimers((d) => d > 0 && d < 400)
+    await runTimers((d) => d === COVER)
   }
 
   it('stays while the pointer rests on the card he reads, past the cap too; goes once it is off the card', async () => {
@@ -275,7 +181,7 @@ describe('a card held for the pointer', () => {
     await pastCap(parts.HELD_AGAIN_MS)
     expect(glides()).toEqual([])
     // The pointer gone with no leave: the next look lets it go.
-    hoverOn = null
+    page.hoverOn = null
     await pastCap(parts.HELD_AGAIN_MS)
     expect(glides().length).toBeGreaterThan(0)
     run.stop()
@@ -296,7 +202,7 @@ describe('a card held for the pointer', () => {
     const { run } = await heldClose('mouse', box)
     box.dispatchEvent(new window.Event('scroll'))
     await flush()
-    await runTimers((ms) => ms > 0 && ms < 400)
+    await runTimers((ms) => ms === COVER)
     expect(glides().length).toBeGreaterThan(0)
     run.stop()
   })
@@ -307,21 +213,21 @@ describe('a card held for the pointer', () => {
     const { run } = await heldClose()
     document.dispatchEvent(new window.Event('keydown'))
     await flush()
-    await runTimers((ms) => ms > 0 && ms < 400)
+    await runTimers((ms) => ms === COVER)
     expect(glides().length).toBeGreaterThan(0)
     run.stop()
   })
 
   it('counts its frames only from its closing up: a hold draws nothing that moves', async () => {
     const { run } = await heldClose()
-    heldFrames = []
+    page.heldFrames = []
     await flush()
-    expect(heldFrames, 'no frame counted while it is held').toHaveLength(0)
+    expect(page.heldFrames, 'no frame counted while it is held').toHaveLength(0)
     document.dispatchEvent(new window.Event('keydown'))
     await flush()
-    await runTimers((ms) => ms > 0 && ms < 400)
-    expect(heldFrames.length, 'counted from its closing up').toBeGreaterThan(0)
-    heldFrames = null
+    await runTimers((ms) => ms === COVER)
+    expect(page.heldFrames.length, 'counted from its closing up').toBeGreaterThan(0)
+    page.heldFrames = null
     run.stop()
   })
 
@@ -331,7 +237,7 @@ describe('a card held for the pointer', () => {
     document.body.appendChild(outside)
     ul.dispatchEvent(Object.assign(new window.Event('focusout'), { relatedTarget: outside }))
     await flush()
-    await runTimers((ms) => ms > 0 && ms < 400)
+    await runTimers((ms) => ms === COVER)
     expect(glides().length).toBeGreaterThan(0)
     outside.remove()
     run.stop()
@@ -341,7 +247,7 @@ describe('a card held for the pointer', () => {
 describe('what a close says in real use (leave-motion-report.ts)', () => {
   /** Ends every animation played so far, the close's own clocks and glides alike, and lets what follows run. */
   async function endAll() {
-    for (let i = 0; i < 4; i++) { for (const a of played) a.done(); await flush() }
+    for (let i = 0; i < 4; i++) { for (const a of page.played) a.done(); await flush() }
   }
   let report: typeof import('../../web/src/components/org/leave-motion-report')
   beforeAll(async () => { report = await import('../../web/src/components/org/leave-motion-report') })
@@ -374,7 +280,7 @@ describe('what a close says in real use (leave-motion-report.ts)', () => {
     // Its row is his leave's own: the motion writes none beside it.
     expect(logged.filter((r) => r.msg === 'card left with the close motion')).toEqual([])
     report.whenMotionReports('ownlog-2', (r) => got.push(r))
-    hidden = true
+    page.hidden = true
     ul.querySelector('[data-thread-id="ownlog-2"]')!.remove()
     await flush()
     expect(got[1]).toEqual({ played: false, why: 'page hidden' })
@@ -392,7 +298,7 @@ describe('what a close says in real use (leave-motion-report.ts)', () => {
     expect(parts.leftByHimAt(['clock-1'])!).toBeLessThanOrEqual(performance.now())
     card.remove()
     await flush()
-    const starts = played.map((a) => a.anim.startTime).filter((t): t is number => t !== null)
+    const starts = page.played.map((a) => a.anim.startTime).filter((t): t is number => t !== null)
     expect(starts.length).toBeGreaterThan(0)
     for (const t of starts) expect(t).toBeLessThanOrEqual(performance.now())
     run.stop()

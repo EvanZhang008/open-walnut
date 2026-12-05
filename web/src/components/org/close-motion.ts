@@ -1,28 +1,39 @@
 /**
- * The plan of one thread card's close (experiment threads_close_motion), as the user picked it from
- * a clickable prototype of two motions (2026-12-01): the card first becomes a grey box, and the grey
- * box slowly fades away; only then do the cards below glide up into its place.
+ * The plan of one thread card's close (experiment threads_close_motion). The user picked the look
+ * from a clickable prototype of two motions (2026-12-01): the card first becomes a grey box, and the
+ * grey box fades away; only then do the cards below glide up into its place. On 2026-12-04 he asked
+ * for the grey box to stay as a placeholder for about three seconds before it fades:
  *
  *  - within GREY_MS the whole card is a clearly grey box, its words down to a third under the grey;
- *  - the grey box then fades out steadily over OUT_MS, never standing still;
+ *  - the grey box stands still for HOLD_MS, keeping the card's size and place: nothing moves;
+ *  - it then fades out steadily over OUT_MS, never standing still;
  *  - once it is as faint as COVER_OPACITY, the cards below start to glide up, slow start and slow
  *    end (motion.css --ease-glide), for a time that grows with the distance (GLIDE_MS_PER_PX, at
- *    least GLIDE_MIN_MS), so no frame moves a card more than about 20 px: about 0.59 s in all for
+ *    least GLIDE_MIN_MS), so no frame moves a card more than about 20 px: about 3.6 s in all for
  *    a card of 237 px;
- *  - with Reduce Motion the card only fades where it is (MOTION_MS.fast), and the cards below take
- *    their place at once: nothing slides (motion.css: the fades stay, every slide goes);
+ *  - the redraws his action brings (the server's answer, the read after it) land in the hold, where a
+ *    late frame shows nothing: a fade about to start while the page's work on threads is out
+ *    (SETTLE_GUARD_MS before it) waits until that work has landed and was painted, at most
+ *    SETTLE_MAX_MS more (threads-work.ts);
+ *  - with Reduce Motion the grey box and its hold stay (they are no motion), then the card fades
+ *    where it is (MOTION_MS.fast) and the cards below take their place at once: nothing slides;
  *  - with motion off (a browser under automation) nothing plays: the card is gone in one frame.
  *
- * Pure: the page side (leave-motion.ts) runs the plan.
+ * Only opacity is animated here and only translate in the glide (leave-glide.ts): what the compositor
+ * runs by itself. Pure: the page side (leave-motion.ts) runs the plan.
  */
 import { EASE, MOTION_MS, type MotionMode } from '@/utils/motion';
 
 /** The card is a grey box by then (ms). */
 export const GREY_MS = 80;
-/** The grey box fades out over this long after that (ms). */
+/** The grey box stands still this long once it is grey (ms): his placeholder. */
+export const HOLD_MS = 3_000;
+/** When the grey box starts to fade, from the close (ms). */
+export const FADE_AT_MS = GREY_MS + HOLD_MS;
+/** The grey box fades out over this long (ms). */
 export const OUT_MS = 230;
-/** The whole fade of the card (ms). */
-export const FADE_MS = GREY_MS + OUT_MS;
+/** The card's whole look, from the close until it is gone (ms). */
+export const FADE_MS = FADE_AT_MS + OUT_MS;
 /** The card's words under the grey: a third of their strength. */
 export const WORDS_OPACITY = 0.33;
 /** The cards below start to glide once the grey box is this faint. */
@@ -30,31 +41,39 @@ export const COVER_OPACITY = 0.15;
 /** The glide's length per pixel it covers, and its least length (ms). */
 export const GLIDE_MS_PER_PX = 1.35;
 export const GLIDE_MIN_MS = 220;
-/** Reduce Motion: the fade alone, never slowed. */
+/** Reduce Motion: the fade, never slowed. */
 export const REDUCED_FADE_MS = MOTION_MS.fast;
 /** The glide's curve (motion.css --ease-glide). */
 export const GLIDE_EASE = EASE.glide;
+/** Work on threads out this long before the fade holds the fade until it landed and was painted (ms). */
+export const SETTLE_GUARD_MS = 500;
+/** The most the fade waits for that, past the hold (ms). */
+export const SETTLE_MAX_MS = 2_000;
 
 /** How long the cards below take to cover `distance` px. Pure. */
 export function glideMs(distance: number): number {
   return Math.max(GLIDE_MIN_MS, Math.abs(distance) * GLIDE_MS_PER_PX);
 }
 
-/** When the fade has made the box COVER_OPACITY faint: it is opaque until GREY_MS, then fades linearly. Pure. */
+/** When the fade has made the box COVER_OPACITY faint: it is opaque until FADE_AT_MS, then fades linearly. Pure. */
 export function coverMs(): number {
-  return GREY_MS + OUT_MS * (1 - COVER_OPACITY);
+  return FADE_AT_MS + OUT_MS * (1 - COVER_OPACITY);
 }
 
-/** The opacity of the grey box `at` ms into its fade (the keyframes below). Pure. */
+/** The opacity of the grey box `at` ms from the close (the keyframes below). Pure. */
 export function boxOpacityAt(at: number): number {
-  if (at <= GREY_MS) return 1;
-  return Math.max(0, 1 - (at - GREY_MS) / OUT_MS);
+  if (at <= FADE_AT_MS) return 1;
+  return Math.max(0, 1 - (at - FADE_AT_MS) / OUT_MS);
 }
 
 export interface ClosePlan {
-  /** The card turns grey (full motion) or only fades (Reduce Motion). */
+  /** The card turns into a grey box (every mode that plays). */
   grey: boolean;
-  /** The card's fade, from the close (ms). */
+  /** How long the grey box stands still (ms). */
+  holdMs: number;
+  /** When it starts to fade, from the close (ms). */
+  fadeAtMs: number;
+  /** The card's whole look, from the close until it is gone (ms). */
   fadeMs: number;
   /** When the cards below start to move (ms): to glide, or to take their place at once. */
   coverMs: number;
@@ -66,28 +85,26 @@ export interface ClosePlan {
 
 /**
  * The plan for a card whose leaving moves the cards below by `distance` px, in the app's motion
- * mode. Null: nothing plays (motion off). `held`: the card fades in its place and keeps it while
- * the person reads a card below it; the cards below move only once he leaves, so the plan starts
- * there, with no wait. Pure.
+ * mode. Null: nothing plays (motion off). A card held for his pointer (leave-motion.ts) plays the same
+ * plan; it only closes up later. Pure.
  */
-export function closePlan(distance: number, mode: MotionMode, held = false): ClosePlan | null {
+export function closePlan(distance: number, mode: MotionMode): ClosePlan | null {
   if (mode === 'off') return null;
-  const moves = Math.abs(distance) >= 0.5;
+  const base = { grey: true, holdMs: HOLD_MS, fadeAtMs: FADE_AT_MS };
   if (mode === 'reduced') {
-    const cover = held ? 0 : REDUCED_FADE_MS;
-    return { grey: false, fadeMs: REDUCED_FADE_MS, coverMs: cover, glideMs: 0, totalMs: Math.max(REDUCED_FADE_MS, cover) };
+    const fade = FADE_AT_MS + REDUCED_FADE_MS;
+    return { ...base, fadeMs: fade, coverMs: fade, glideMs: 0, totalMs: fade };
   }
-  const cover = held ? 0 : coverMs();
-  const glide = moves ? glideMs(distance) : 0;
-  return { grey: true, fadeMs: FADE_MS, coverMs: cover, glideMs: glide, totalMs: Math.max(held ? 0 : FADE_MS, cover + glide) };
+  const cover = coverMs();
+  const glide = Math.abs(distance) >= 0.5 ? glideMs(distance) : 0;
+  return { ...base, fadeMs: FADE_MS, coverMs: cover, glideMs: glide, totalMs: Math.max(FADE_MS, cover + glide) };
 }
 
 /** The keyframes of one close: the card as a whole, the grey layer under its words, its words. Pure. */
 export function closeFrames(plan: ClosePlan): { box: Keyframe[]; grey: Keyframe[]; words: Keyframe[] } {
-  if (!plan.grey) return { box: [{ opacity: 1 }, { opacity: 0 }], grey: [], words: [] };
-  const k = GREY_MS / FADE_MS;
+  const k = GREY_MS / plan.fadeMs;
   return {
-    box: [{ opacity: 1 }, { offset: k, opacity: 1 }, { opacity: 0 }],
+    box: [{ opacity: 1 }, { offset: plan.fadeAtMs / plan.fadeMs, opacity: 1 }, { opacity: 0 }],
     grey: [{ opacity: 0 }, { offset: k, opacity: 1 }, { opacity: 1 }],
     words: [{ opacity: 1 }, { offset: k, opacity: WORDS_OPACITY }, { opacity: WORDS_OPACITY }],
   };

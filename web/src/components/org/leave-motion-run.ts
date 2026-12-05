@@ -1,15 +1,16 @@
 /**
  * One card's close, step by step, for the run of its surface (leave-motion.ts): the fade (a grey box
- * under its words, the copy fading as a whole), its placing out of the flow, and the closing-up of
- * what follows it (leave-glide.ts).
+ * under its words, the copy fading as a whole), its placing out of the flow, the closing-up of
+ * what follows it (leave-glide.ts), and what it says when it ends (leave-motion-report.ts).
  */
-import { closeFrames, type ClosePlan } from './close-motion';
+import { GREY_MS, closeFrames, type ClosePlan } from './close-motion';
 import { glideFrom, spotsOf } from './leave-glide';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
-import type { LeaveKind } from './leave-motion-report';
+import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
+import { waitedMs } from './leave-motion-settle';
 import { LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
 
 export interface Ghost {
@@ -26,9 +27,12 @@ export interface Ghost {
   swap: boolean;
   /** What React removed around it a commit later (its group, now empty), put back with it: it leaves the flow in its place. */
   wrap: HTMLElement | null;
+  /** One answer of a card leaving it (the card stays): its thread and the id its Acknowledge sent; null for a card. */
+  entry: { threadId: string; ackId: string } | null;
   /** When React took it out (performance.now()): its fade runs from there, however late the next frame is drawn. */
   at: number;
-  state: 'hold' | 'fade' | 'held' | 'out' | 'done';
+  /** 'new': put back, not decided yet; 'fade': grey, holding, fading (until it closes up); 'held': kept for his pointer; 'out': out of the flow. */
+  state: 'new' | 'fade' | 'held' | 'out' | 'done';
   deferred: boolean;
   plan: ClosePlan | null;
   fades: Animation[];
@@ -42,9 +46,16 @@ export interface Ghost {
   left: boolean;
   /** What React drew beside it while it held its room, unseen until it leaves the flow (holdBeside). */
   hid: Array<{ el: HTMLElement; display: string }>;
+  /** How long its fade waited past the hold for the page's work to land (leave-motion-settle.ts), and since when it waits now. */
+  extra: number;
+  pausedAt: number | null;
+  /** What stops the listeners and clocks of that wait. */
+  stops: Array<() => void>;
+  /** When it left the flow and the cards below started to move (null: not yet). */
+  coverAt: number | null;
   /** Its motion as it plays (leave-motion-report.ts): what kind of leave, the frames counted from `countAt`, cut short. */
   kind: LeaveKind | null;
-  count: (() => { frames: number; longestGapMs: number }) | null;
+  count: ((p: PlayedPhases) => FrameCount) | null;
   /** When its frames are counted from: his action, or a held card's closing up. */
   countAt: number;
   cut: boolean;
@@ -113,7 +124,7 @@ export function leftFlow(g: Ghost): void {
  * or near enough below to be seen gliding (nearView); the rest takes its place as it is. `b`: the box the list
  * scrolls in, held still meanwhile, with room enough at its bottom that its scroll never moves.
  */
-export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean, wasHeld: boolean): void {
+export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean): void {
   const out = g.wrap ?? g.el;
   const height = out.getBoundingClientRect().height;
   const followers = followersOf(out, b ?? document.body, nearView(height));
@@ -132,15 +143,33 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
     if (Math.abs(b.scrollTop - st0) >= 0.5) { markProgrammaticScroll(); b.scrollTop = st0; }
   }
   if (motionMode() !== 'full') return;
-  // On the close's own timeline (from his action), so a busy frame that ran this late shows the glide
-  // as far as it has come; a held card's starts now, when he left.
-  const start = wasHeld || !g.plan ? null : g.at + g.plan.coverMs;
+  // From now, never from when it was due: a close that runs late (a busy page) starts its glide where
+  // the cards stand, a moment later, and never jumps a part of the way at once. The grey box is all
+  // but gone by then, so the wait shows nothing.
   followers.forEach((f, i) => {
     const a = glideFrom(f, before[i]!);
     if (!a) return;
-    if (start !== null && start < performance.now()) a.startTime = start;
     slides.set(f, a);
     g.slides.push(a);
     a.finished.then(() => { if (slides.get(f) === a) slides.delete(f); }, () => {});
   });
+}
+
+/** What the motion did, said once (leave-motion-report.ts), by the phases as they played; its frame count stops. */
+export function reportClose(g: Ghost, surface: boolean): void {
+  const count = g.count;
+  g.count = null;
+  if (!count || !g.plan) { reportLeave(g.ids, { played: false, why: g.why ?? 'ended before it began' }, !!g.entry); return; }
+  const waited = waitedMs(g);
+  const frames = count({ greyEnd: g.at + GREY_MS, fadeAt: g.at + g.plan.fadeAtMs + waited, coverAt: g.coverAt });
+  reportLeave(g.ids, {
+    played: true, kind: g.kind!, ...(g.entry ? { part: 'entry' as const } : {}), ms: Math.round(performance.now() - g.countAt), ...frames,
+    holdMs: Math.round(g.plan.holdMs + waited), mode: motionMode(), surface, ended: g.cut ? 'cut short' : 'done',
+  }, !!g.entry);
+}
+
+/** Its frames are counted no longer, nothing said (the run that takes it over counts its own). */
+export function stopCount(g: Ghost): void {
+  g.count?.({ greyEnd: 0, fadeAt: 0, coverAt: null });
+  g.count = null;
 }

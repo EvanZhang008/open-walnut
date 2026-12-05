@@ -18,6 +18,18 @@ export const drawnAs = (q: string): string => [
   `${CARD_ROWS}[data-thread-id="${q}"]:not([data-copy])`,
   `[data-testid="org-thread-move-note"][data-moved-id="${q}"]`,
 ].join(', ');
+/**
+ * One answer of a card he can acknowledge alone (thread-reply-entries.tsx), by the id its Acknowledge
+ * sends (`data-ack-id`, the thread's ack_answers): when he acknowledges it and the card stays, the
+ * entry leaves the card with the same close as a card (leave-motion.ts). Any row that carries its own
+ * Acknowledge of one part of a thread carries these two attributes
+ * (tests/web/thread-close-motion-guard.test.ts reads every such button from the source).
+ */
+export const ENTRY_ROWS = '[data-entry][data-ack-id]';
+/** The entry `ack` of thread `t` (both escaped) drawn live in a card, its copies too. */
+export const entryDrawnAs = (t: string, ack: string): string => `${CARD_ROWS}[data-thread-id="${t}"] [data-ack-id="${ack}"]`;
+/** A copy that holds over the card that took its place (a swap): what follows it takes no click while it covers it (thread-close-motion.css). */
+export const COVERS_ATTR = 'data-covers';
 /** Marks a card on its way out (and keeps it out of every query for a live card). */
 export const LEAVING_ATTR = 'data-leaving';
 /** Tells the page a card's copy (or the surface around it) no longer holds its room: it is out of the flow, or gone. */
@@ -51,7 +63,25 @@ function pruneOwnLeaves(now: number): void {
 }
 
 /** How many of his own leaves are kept now (tests/web/leave-motion-costs.test.ts). */
-export const ownLeaveCount = (): number => ownLeaves.size;
+export const ownLeaveCount = (): number => ownLeaves.size + ownEntries.size;
+
+/** Each answer of a card he acknowledged alone, by thread and the id its Acknowledge sent: when. */
+const ownEntries = new Map<string, number>();
+const entryKey = (threadId: string, ackId: string) => `${threadId}\n${ackId}`;
+
+/** He acknowledged these answers of the card alone (the card stays): each leaves with the close motion. Off: nothing is written. */
+export function noteOwnEntryAcks(threadId: string, ackIds: readonly string[], on: boolean): void {
+  if (!on) return;
+  const now = performance.now();
+  for (const [k, at] of ownEntries) if (now - at > OWN_LEAVE_MS) ownEntries.delete(k);
+  for (const id of ackIds) ownEntries.set(entryKey(threadId, id), input && now - input.at < INPUT_MS ? input.at : now);
+}
+
+/** When he acknowledged this answer of the thread alone, or null. */
+export function entryLeftByHimAt(threadId: string, ackId: string): number | null {
+  const at = ownEntries.get(entryKey(threadId, ackId));
+  return at !== undefined && performance.now() - at <= OWN_LEAVE_MS ? at : null;
+}
 
 /** His last press (a click, a key): when, and whether it was a click outside every card (his own change of the view). */
 let input: { at: number; outside: boolean } | null = null;
@@ -247,8 +277,8 @@ export function followersOf(el: HTMLElement, scope: Element, near: Near): HTMLEl
   return out;
 }
 
-/** The copy reads as no card to anything that looks for one (a test, the scroll keeper, a focus). */
-export function markLeaving(el: HTMLElement): string[] {
+/** The copy reads as no card to anything that looks for one (a test, the scroll keeper, a focus); an answer's copy reads as `testid`. */
+export function markLeaving(el: HTMLElement, testid = 'thread-leaving'): string[] {
   const ids = cardsIn(el).map((c) => c.dataset.threadId!).filter(Boolean);
   for (const n of [el, ...Array.from(el.querySelectorAll<HTMLElement>('[data-testid], [id], [data-thread-id], [data-peek-row]'))]) {
     n.removeAttribute('id');
@@ -258,7 +288,7 @@ export function markLeaving(el: HTMLElement): string[] {
   }
   el.setAttribute(LEAVING_ATTR, '');
   el.setAttribute('aria-hidden', 'true');
-  el.dataset.testid = 'thread-leaving';
+  el.dataset.testid = testid;
   el.inert = true;
   el.style.pointerEvents = 'none';
   return ids;
@@ -336,7 +366,8 @@ export function focusNearest(root: HTMLElement, el: HTMLElement, live: readonly 
   for (let k = 0; k < Math.max(below.length, above.length); k++) {
     for (const [card, dy] of [[below[k], shift], [above[k], 0]] as const) {
       if (!card) continue;
-      const ctrls = Array.from(card.querySelectorAll<HTMLElement>(FOCUS_TARGETS)).filter((c) => c.getClientRects().length > 0);
+      // Never a control of what is on its way out inside it (an answer leaving its card): it takes no focus.
+      const ctrls = Array.from(card.querySelectorAll<HTMLElement>(FOCUS_TARGETS)).filter((c) => c.getClientRects().length > 0 && !c.closest(`[${LEAVING_ATTR}]`));
       // A card below from its top: its head first, never its x, which a second Enter would press to fold it.
       const rank = (c: Element) => (c.matches(CARD_HEAD) ? 0 : c.matches(CARD_FOLD) ? 2 : 1);
       if (dy) ctrls.sort((a, b) => rank(a) - rank(b));

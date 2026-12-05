@@ -18,6 +18,8 @@ import { leftByHimAt } from './leave-motion-parts';
 import { withRecord } from './thread-row-merge';
 import { ackAnswerOn, ackAnswersOn, ackClosesCard, ackLeavesOwed } from '../../../../src/core/org/thread-answer-ack';
 import { whenMotionReports, type MotionReport } from './leave-motion-report';
+import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
+import { threadsWorkBegin } from './threads-work';
 
 export interface OrgThreadsState {
   threads: OrgThread[] | null;
@@ -205,8 +207,8 @@ function dropLeft(n: NodeThreads, threadId: string, only?: LeftMark): void {
   notifyLeft();
 }
 
-/** How long his leave's row waits for the close motion's report (it plays in about 0.6 s). */
-const MOTION_REPORT_WAIT_MS = 5_000;
+/** How long his leave's row waits for the close motion's report: its whole plan, a fade held for the page's work, and a long glide. */
+const MOTION_REPORT_WAIT_MS = FADE_MS + SETTLE_MAX_MS + 5_000;
 
 /** He took the card out of his sight: drawn through `view` until a read shows his action, at most LEFT_HOLD_MS. Returns the mark, so his action's failure takes away only its own. */
 function markLeft(taskId: string, threadId: string, how: LeaveHow, view: LeftMark['view'], card?: string): LeftMark {
@@ -288,6 +290,8 @@ function readNode(taskId: string, why: string): Promise<boolean | 'stale'> {
 
 function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>): Promise<boolean | 'stale'> {
   const mine = ++node.seq;
+  // Out until its answer is drawn (threads-work.ts: a close's fade waits for it).
+  const landed = threadsWorkBegin();
   const catchUp = [...whys].some((w) => CATCH_UP_READS.has(w));
   const p: Promise<boolean | 'stale'> = fetchOrgThreads(taskId).then((next) => {
     // A later read of this node wins: an answer that comes back late is dropped.
@@ -306,6 +310,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     redraw(taskId);
     return false;
   }).finally(() => {
+    landed();
     if (node.inFlight !== p) return;
     node.inFlight = undefined;
     const next = node.trailing;
@@ -455,6 +460,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }, { live: () => node.pending.size > 0 || performance.now() - node.settledAt < SETTLE_MS }) : undefined);
     const unpredict = drawn ? predict() : undefined;
     const done = () => { node.settledAt = performance.now(); if (node.pending.get(threadId) === patch) node.pending.delete(threadId); };
+    // Out until its answer is drawn (threads-work.ts); the read after it is out on its own before this ends.
+    const landed = threadsWorkBegin();
     try {
       const saved = await patchOrgThread(taskId, threadId, patch);
       // Saved: the change is part of the list now, so nothing draws back while the read is out. An
@@ -478,6 +485,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       void load('failed');
       setWriteError(`That did not save: ${err instanceof Error ? err.message : String(err)}`);
       return false;
+    } finally {
+      landed();
     }
   }, [taskId, tasks, load, leaveAtOnce]);
 
@@ -512,10 +521,13 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     // the node's lists, counts and dots a frame later, so nothing heavy runs before that frame.
     const mark = markLeft(taskId, threadId, how, (t) => heardOn(t, undefined, words), card);
     void afterPaint().then(() => { if (nodes.get(taskId) === node) redraw(taskId); });
+    // His words out until the server's answer is drawn (threads-work.ts).
+    const landed = threadsWorkBegin();
     let settled = false;
     return (ok, saved, why) => {
-      if (settled || nodes.get(taskId) !== node) return;
+      if (settled || nodes.get(taskId) !== node) { landed(); return; }
       settled = true;
+      queueMicrotask(landed);
       if (!ok) {
         // A newer action of his on the card keeps it away: only this action's mark goes, and its reason shows only with it.
         if (node.left.get(threadId) !== mark) { log.info('org-threads', 'an earlier action on the card failed; a newer one keeps it away', { taskId, threadId, how }); return; }

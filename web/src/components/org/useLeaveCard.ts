@@ -16,7 +16,7 @@ import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { patchLeaves, type LeaveHow } from './thread-left';
-import { noteOwnLeave } from './leave-motion-parts';
+import { noteOwnEntryAcks, noteOwnLeave } from './leave-motion-parts';
 
 /** What a send of his words came back with: taken or not, and the thread's record when the server answered with it. */
 export type WordsSent = boolean | { ok: boolean; saved?: OrgThread; why?: string };
@@ -61,6 +61,8 @@ export function useLeaveCard(state: OrgThreadsState, threadId: string): CardLeav
     },
     patch: (patch) => {
       if (patchLeaves(patch, state.threads?.find((t) => t.id === threadId))) noteOwnLeave(threadId, motion);
+      // One answer read alone, the card staying: that answer leaves the card with the close motion.
+      else if (patch.ack_answers) noteOwnEntryAcks(threadId, patch.ack_answers.map((a) => a.id), motion);
       return state.update(threadId, patch, card);
     },
     answer: (said) => {

@@ -26,7 +26,9 @@
  * at work, whose card has no Acknowledge (U1). It reads that one answer (the thread's
  * `ack_answer`) through the card's one leave path (useLeaveCard.ts), and the entry goes to the
  * conversation's Earlier fold in place; the card's own Acknowledge reads "Acknowledge all" then. A
- * node entry has no message to name, so the card's Acknowledge takes it. Mounted by OrgThreads.tsx
+ * node entry has no message to name, so the card's Acknowledge takes it. Each row carries the id its
+ * Acknowledge sends (`data-ack-id`): with the close motion on, the answer he read alone leaves the
+ * card as a card leaves its list (leave-motion-parts.ts ENTRY_ROWS). Mounted by OrgThreads.tsx
  * only with the switch in force; the message row is the conversation's own (ThreadMessageRow).
  *
  * Compact (the card above a chat, `compact`): only the newest entry, under one quiet line for the
@@ -166,7 +168,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
           const holdAck = holdAckOf(h);
           const ackId = h.messages[h.messages.length - 1]?.id;
           return (
-            <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} {...(handed ? { 'data-handed': '' } : {})}>
+            <li key={h.messages[0]?.id ?? `n${h.n}`} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
               {h.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={h.n + i} t={t} state={state} />)}
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
               <ThreadReplyDescription text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} />
@@ -186,7 +188,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, state,
         const e = row.entry;
         const entryAck = entryAckOf(e);
         return (
-          <li key={e.key} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key}>
+          <li key={e.key} className={`org-thread-entry is-${e.kind}`} data-testid="org-thread-entry" data-kind={e.kind} data-entry={e.key} data-ack-id={ackSeenOfEntry(e).id}>
             {e.kind === 'exchange'
               ? e.exchange!.messages.map((m, i) => <ThreadMessageRow key={m.id} m={m} n={e.exchange!.n + i} t={t} state={state} />)
               : <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{headOf(e, t, name, decision)}</div>}

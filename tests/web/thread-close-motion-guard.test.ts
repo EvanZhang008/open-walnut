@@ -23,7 +23,9 @@
  *  - every row it puts back in its place is told to the box's scroll keeper (SCROLL_PUTBACK_EVENT),
  *    which puts back what WebKit pulled as the row went out and in again;
  *  - the Threads lists run it before their scroll keeper (useThreadsHold), and his own actions
- *    (useLeaveCard: words, a patch that takes the card away, an answer) tell it the close is his.
+ *    (useLeaveCard: words, a patch that takes the card away, an answer) tell it the close is his;
+ *  - every row with an Acknowledge of one answer alone carries the answer's ENTRY_ROWS attributes,
+ *    so that answer leaves its card with the same close (a new such row fails with its file).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -218,8 +220,8 @@ describe('every surface that draws thread cards runs the shared close motion', (
     // Told after all of the commit is in place (what React drew beside it hidden), on every way out.
     expect(code.match(/holdBeside\(others\);\s*putBackTold\(back\);/g)).toHaveLength(2)
     expect(code).toMatch(/reinsert\(r, root\)\) \{[\s\S]{0,700}hide\(g, n\);\s*putBackTold\(\[g\]\);/)
-    // His own press only (leftByHimAt): a focus inside a card an agent closed is no press of his.
-    expect(code).toMatch(/dispatchEvent\(putBackEvent\(gs\.some\(\(g\) => leftByHimAt\(g\.ids\) !== null\)\)\)/)
+    // His own press only (leftByHimAt, or an answer he read alone): a focus inside a card an agent closed is no press of his.
+    expect(code).toMatch(/dispatchEvent\(putBackEvent\(gs\.some\(\(g\) => !!g\.entry \|\| leftByHimAt\(g\.ids\) !== null\)\)\)/)
     const hook = codeOf('web/src/hooks/useScrollAnchor.ts')
     expect(hook).toMatch(/box\.addEventListener\(SCROLL_PUTBACK_EVENT, onPutBack\);/)
     expect(hook).toMatch(/const onPutBack = \(e: Event\) => keep\(box, 'putback', putBackByHim\(e\)\);/)
@@ -240,6 +242,22 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(code.match(/noteOwnLeave\(/g)?.length).toBe(3)
     // The card's row goes with the patch: "Acknowledge all" leaves only when it reads every entry left (thread-left.ts patchLeaves).
     expect(code).toMatch(/if \(patchLeaves\(patch, state\.threads\?\.find\(\(t\) => t\.id === threadId\)\)\) noteOwnLeave\(threadId, motion\)/)
+  })
+
+  // 2026-12-04, the user: one answer acknowledged inside a card turns grey for a while too, like a card.
+  it('every row with an Acknowledge of one answer alone carries what the motion reads to play its close', async () => {
+    const { ENTRY_ROWS } = await import('../../web/src/components/org/leave-motion-parts')
+    expect(ENTRY_ROWS).toBe('[data-entry][data-ack-id]')
+    // Found from the source: a control that reads one answer alone sends an ack_answers list written out.
+    const files = FILES.filter((f) => /ack_answers:\s*\[/.test(codeOf(f)))
+    expect(files, 'a new file with an Acknowledge of one answer: its rows carry data-entry and data-ack-id (ENTRY_ROWS), then list it here').toEqual(['web/src/components/org/thread-reply-entries.tsx'])
+    for (const f of files) {
+      const rows = threadElements(codeOf(f)).filter((e) => /^org-thread-entry(-holding)?$/.test(e.testid))
+      expect(rows.length, f).toBeGreaterThan(0)
+      for (const r of rows) expect(r.tag, `${f}: ${r.testid}`).toMatch(/\sdata-entry=[\s\S]*\sdata-ack-id=|\sdata-ack-id=[\s\S]*\sdata-entry=/)
+    }
+    // His press tells it the answer is his (the card staying): through the card's one leave path.
+    expect(codeOf('web/src/components/org/useLeaveCard.ts')).toMatch(/else if \(patch\.ack_answers\) noteOwnEntryAcks\(threadId, patch\.ack_answers\.map\(\(a\) => a\.id\), motion\)/)
   })
 
   it('stays behind its own switch, off by default and never turned on by every experiment', () => {

@@ -40,7 +40,7 @@ export default defineConfig({
     'agent-text-entries.spec.ts', 'agent-text-paths.spec.ts', 'agent-text-source.spec.ts', 'agent-text-mail-group.spec.ts',
     'agent-text-referrer.spec.ts', 'agent-status-source.spec.ts', 'agent-thread-source.spec.ts', 'agent-unknown-source.spec.ts',
     'board-kanban-text-source.spec.ts', 'agent-session-writer-source.spec.ts', 'real-press.spec.ts',
-    'thread-close-motion.spec.ts', 'thread-close-motion-surfaces.spec.ts',
+    'thread-close-motion.spec.ts', 'thread-close-motion-surfaces.spec.ts', 'thread-close-motion-density.spec.ts',
   ],
   fullyParallel: false,
   workers: 1,

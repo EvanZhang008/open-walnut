@@ -6,7 +6,7 @@
 import os from 'node:os'
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { cssColorToRgba } from './css-color'
-import { GLIDE_EASE, bezierOf, cubicBezier, glideMs } from '../../../web/src/components/org/close-motion'
+import { FADE_AT_MS, FADE_MS, GLIDE_EASE, GREY_MS, bezierOf, coverMs, cubicBezier, glideMs } from '../../../web/src/components/org/close-motion'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 export const OUT = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/scratch/closemotion`
@@ -218,16 +218,60 @@ export function greyAt80(r: Rec): { frame: Frame; ghost: Ghost; painted: number[
 }
 
 /**
- * When a close is over at the latest: about 0.6 s for a card of the usual height; a taller one glides
- * further, at about 20 px a frame (close-motion.ts glideMs: 1.35 ms a px from 220 ms), so that much later.
+ * When a close is over at the latest: about 3.7 s for a card of the usual height (a grey box by 80 ms
+ * held for 3 s, its fade, the glide: close-motion.ts); a taller one glides further, at about 20 px a
+ * frame (glideMs: 1.35 ms a px from 220 ms), so that much later.
  */
-export const closeEnd = (r: Rec, below: readonly string[]) => Math.max(700, 275.5 + 1.35 * Math.max(0, ...below.map((id) => maxMove(r, id))) + 120)
+export const closeEnd = (r: Rec, below: readonly string[]) => Math.max(FADE_MS + 390, coverMs() + 1.35 * Math.max(0, ...below.map((id) => maxMove(r, id))) + 120)
+
+/** Where a frame's sample must be dense (frameGap): the grey's first frames, and from just before the fade to `end`; the still hold between shows nothing that moves. */
+export const movingWindows = (r: Rec, end: number): Array<[Timed, number, number]> => [[r, 0, GREY_MS + 120], [r, FADE_AT_MS - 40, end]]
 
 /**
- * The rule a sample must meet to be judged: from the press until its close is over, no two frames drawn
- * more than this far apart. 100 ms is six frames at 60 a second: every step of a close (the grey by
- * 80 ms, its fade to 310 ms, the glide after) is then seen in at least one frame, and a step a frame
- * moved is read over at most that long.
+ * The grey box holds: from its first grey frame on, the copy's frames up to `until` (about 2.5 s after
+ * the close) keep that frame's place and size and stay whole and grey. Returns what was read.
+ */
+export function expectHeld(r: Rec, until = 2_500): { frames: number; movedPx: number; resizedPx: number; minOpacity: number; minFill: number } {
+  const first = r.frames.find((f) => since(r, f) >= GREY_MS && f.ghosts.some((g) => (g.fill ?? 0) >= 0.95))
+  expect(first, 'a grey box by its first frames').toBeTruthy()
+  const g0 = first!.ghosts.find((g) => (g.fill ?? 0) >= 0.95)!
+  // Timed from the close: his press, or a close the page learnt of later (a read), at its first grey frame.
+  const from = Math.max(since(r, first!) - GREY_MS, 0)
+  const held = r.frames.filter((f) => since(r, f) >= from + 300 && since(r, f) <= from + until)
+  expect(held.length, `frames of the hold up to ${until} ms`).toBeGreaterThan(0)
+  expect(since(r, held.at(-1)!) - from, 'the hold seen at its end').toBeGreaterThan(until - 400)
+  let moved = 0, resized = 0, minOpacity = 1, minFill = 1
+  for (const f of held) {
+    const g = f.ghosts.find((x) => x.id === g0.id) ?? null
+    expect(g, `the grey box still there at ${Math.round(since(r, f))} ms`).toBeTruthy()
+    moved = Math.max(moved, Math.abs(g!.top - g0.top))
+    resized = Math.max(resized, Math.abs((g!.bottom - g!.top) - (g0.bottom - g0.top)))
+    minOpacity = Math.min(minOpacity, g!.opacity)
+    minFill = Math.min(minFill, g!.fill ?? 0)
+  }
+  expect(moved, 'the grey box keeps its place').toBeLessThanOrEqual(1)
+  expect(resized, 'and its size').toBeLessThanOrEqual(1)
+  expect(minOpacity, 'whole, never fading in the hold').toBeGreaterThanOrEqual(0.99)
+  expect(minFill, 'and grey').toBeGreaterThanOrEqual(0.95)
+  return { frames: held.length, movedPx: +moved.toFixed(1), resizedPx: +resized.toFixed(1), minOpacity, minFill }
+}
+
+/** When the first frame drew the grey box whole (its grey layer at 0.95 or more), from the press (ms). */
+export function greyAt(r: Rec): number {
+  const f = r.frames.find((x) => since(r, x) > 0 && x.ghosts.some((g) => (g.fill ?? 0) >= 0.95))
+  return f ? since(r, f) : Infinity
+}
+
+/** Until the page draws no card on its way out (or `ms` runs out): what a close waits for in place of a fixed sleep. */
+export async function untilGone(page: Page, ms = 8_000, testid = 'thread-leaving'): Promise<void> {
+  await expect(page.locator(`[data-testid="${testid}"]`)).toHaveCount(0, { timeout: ms })
+}
+
+/**
+ * The rule a sample must meet to be judged: in each step of its close that moves (the grey's first
+ * frames, the fade and the glide after the hold: movingWindows), no two frames drawn more than this far
+ * apart. 100 ms is six frames at 60 a second: every step is then seen in at least one frame, and a
+ * step a frame moved is read over at most that long. The still hold between is not judged: it moves nothing.
  */
 export const DENSE_FRAME_MS = 100
 /** How many times a sample too sparse to judge is taken again (the action on a fresh card). */
@@ -282,14 +326,14 @@ export function framesJudged(): boolean {
   return judged.get(test.info().testId) ?? true
 }
 
-interface Timed { t0: number; frames: ReadonlyArray<{ at: number }> }
-/** The longest the page went without a frame from the press (`t0`) until `until` ms after it, the press itself counting as the start. */
-export function frameGap(r: Timed, until: number): number {
-  let prev = 0
+export interface Timed { t0: number; frames: ReadonlyArray<{ at: number }> }
+/** The longest the page went without a frame from `from` ms after the press (`t0`) until `until` ms after it, `from` counting as the start. */
+export function frameGap(r: Timed, until: number, from = 0): number {
+  let prev = from
   let worst = 0
   for (const f of r.frames) {
     const t = f.at - r.t0
-    if (t <= 0) continue
+    if (t <= from) continue
     worst = Math.max(worst, t - prev)
     prev = t
     if (t >= until) return worst
@@ -304,11 +348,12 @@ export function frameGap(r: Timed, until: number): number {
  * the test fails with what it saw, never passing blind. The sample returned is then judged as before.
  * Where the file's control (frameControl) is not dense, one sample is taken and the test says so, with both numbers.
  */
-export async function denseSample<S>(what: string, take: (n: number) => Promise<S>, windows: (s: S) => Array<[Timed, number]>): Promise<S> {
+export async function denseSample<S>(what: string, take: (n: number) => Promise<S>, windows: (s: S) => Array<[Timed, number] | [Timed, number, number]>): Promise<S> {
   const info = test.info()
   const off = controls.get(info.file)
   if (off === undefined) throw new Error(`${what}: no frame control for ${info.file} (frameControl in its beforeAll)`)
-  const gapOf = (s: S) => Math.round(Math.max(...windows(s).map(([r, until]) => frameGap(r, until))))
+  // [record, until] or [record, from, until]: dense from `from` (the press) until `until`.
+  const gapOf = (s: S) => Math.round(Math.max(...windows(s).map((w) => (w.length === 3 ? frameGap(w[0], w[2], w[1]) : frameGap(w[0], w[1])))))
   if (softwarePaint() || off > DENSE_FRAME_MS) {
     judged.set(info.testId, false)
     const s = await take(0)
