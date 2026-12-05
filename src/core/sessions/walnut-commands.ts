@@ -155,6 +155,9 @@ export const CONTROL_REQUESTS: Readonly<Record<string, ControlRequestKind>> = {
   set_permission_mode: { rows: [], why: 'the CLI answers with a status event, no transcript line' },
   interrupt: { rows: [], why: 'its "[Request interrupted ...]" marker is already the CLI\'s own line' },
   stop_task: { rows: [], why: 'the stopped task reports through a task notification, hidden' },
+  // Claude Code 2.1.322, probed 2026-12-05: the moved call's own tool_result ("Command was manually
+  // backgrounded ...", a tool result, never a person's line) and later its task notification, hidden.
+  background_tasks: { rows: [], why: 'the moved call answers with its own tool result, then reports through a task notification, hidden' },
   get_settings: { rows: [], why: 'a read' },
   side_question: { rows: [], why: 'answered beside the conversation, never filed in it' },
   rewind_files: { rows: [], why: 'restores files, files no line' },
