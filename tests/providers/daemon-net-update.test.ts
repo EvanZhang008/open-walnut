@@ -19,7 +19,7 @@ import {
 import { hostUpdateGap, MAX_FORCED_TRIES } from '../../src/providers/daemon-update-gap.js'
 import { OVER_BUSY_GOES_OVER } from '../../src/providers/daemon-over-busy.js'
 import { NetUpdateHeldError } from '../../src/providers/daemon-net-update-io.js'
-import { claimDaemonUpdate, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
+import { claimDaemonUpdate, daemonUpdateUnderWay, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
 import { ACP_UPGRADE_HOLD_MAX_MS, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import { noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
@@ -1483,6 +1483,9 @@ describe('an update whose answer never came back over the link', () => {
     // A read the link could not answer is no answer: nothing is concluded from it.
     flaky = true
     expect(await u.request()).toMatchObject({ phase: 'postponed', message: 'waiting: the previous daemon update is still running on the host' })
+    // That runner swaps the daemon soon: a link lost meanwhile is judged when it is back.
+    expect(daemonUpdateUnderWay([(conn as { host: string }).host])).toBe((conn as { host: string }).host)
+    resetDaemonUpdateClaims()
     flaky = false
     // Its script is there and its done line is not: still at work, so no second update.
     expect(await u.request()).toMatchObject({ phase: 'postponed' })

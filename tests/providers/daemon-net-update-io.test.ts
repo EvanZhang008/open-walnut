@@ -224,6 +224,8 @@ describe('the host network update io', () => {
     const err = await updateRemoteDaemonService({ binary: fakeDaemon() }, VERSION, createNetUpdateIo(host, fast({ latestMarker })), 'user').then(() => null, (e: unknown) => e)
     expect(err).toBeInstanceOf(NetUpdateHeldError)
     expect(String(err)).toContain('another daemon update is still running on the host')
+    // That runner swaps the daemon soon: a link lost meanwhile is judged when it is back (daemon-update-claim.ts).
+    expect((err as NetUpdateHeldError).runnerAtWork).toBe(true)
     expect(calls()).toEqual([])
     // A dead one in the marker is no runner: the next launch goes ahead.
     fs.writeFileSync(latestMarker, `${laterRunner('dead')}\n`)

@@ -24,7 +24,7 @@ import { log } from '../../src/logging/index.js'
 import { startSilentLinkProxy } from '../helpers/silent-link-proxy.js'
 import { resetMetrics, snapshot } from '../../src/core/observability/metrics.js'
 import { LINK_LOST_METRIC } from '../../src/providers/link-lost-metric.js'
-import { claimDaemonUpdate, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
+import { claimDaemonUpdate, daemonUpdateUnderWay, noteUpdateRunnerAtWork, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
 
 let daemon: MockDaemon
 beforeAll(async () => { daemon = await createMockDaemon() })
@@ -617,6 +617,36 @@ describe('which link losses the alarm counts', () => {
       } finally {
         for (const h of ['lossbox-net', 'lossbox-ssh']) setPooledConnectionForTest(h, null)
         await net.done(); await ssh.done()
+      }
+    }, 30_000)
+  }
+
+  // 2026-12-05 05:12Z: the name's last try was told an earlier try's runner was still at work on the
+  // host, and released its claim; that runner switched builds a moment later.
+  for (const swapped of [true, false]) {
+    it(swapped
+      ? 'a link lost just after its name met an update runner at work on the host, back on a new daemon process, was that swap: not counted'
+      : 'a link lost just after its name met an update runner at work on the host, back on the same daemon process, counts once it is back', async () => {
+      const net = await linked('lossbox-run', true)
+      setPooledConnectionForTest('lossbox-run', net.conn)
+      try {
+        await wireQuiet(net.conn)
+        noteUpdateRunnerAtWork('lossbox-run')
+        const info = vi.spyOn(log.session, 'info')
+        await blackhole(net.proxy)
+        expect(await net.conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
+        expect(lostFor('lossbox-run')).toBe(0)
+        const lost = info.mock.calls.find(([m, meta]) => m === 'DaemonConnection: connection lost, scheduling reconnect' && (meta as { host?: string })?.host === 'lossbox-run')?.[1]
+        expect(lost).toMatchObject({ notCounted: 'held-for-update', updatedBy: 'lossbox-run' })
+        if (swapped) daemon.newProcess()
+        net.proxy.setMode('pass')
+        await net.conn.connectDirect(`ws://127.0.0.1:${net.proxy.port}`)
+        expect(lostFor('lossbox-run')).toBe(swapped ? 0 : 1)
+        // The swap seen spends the note: a later restart of the new daemon counts.
+        expect(daemonUpdateUnderWay(['lossbox-run'])).toBe(swapped ? null : 'lossbox-run')
+      } finally {
+        setPooledConnectionForTest('lossbox-run', null)
+        await net.done()
       }
     }, 30_000)
   }

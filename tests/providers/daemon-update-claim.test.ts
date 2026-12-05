@@ -10,7 +10,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import {
-  UPDATE_CLAIM_MAX_MS, UPDATE_CLAIM_SETTLE_MS, UPDATE_CLAIM_TURN_MS, claimDaemonUpdate, daemonUpdateHeldBy, daemonUpdateUnderWay, peerUpdatingWhy, resetDaemonUpdateClaims,
+  UPDATE_CLAIM_MAX_MS, UPDATE_CLAIM_SETTLE_MS, UPDATE_CLAIM_TURN_MS, claimDaemonUpdate, daemonUpdateHeldBy, daemonUpdateUnderWay, endUpdateRunnerNotes, noteUpdateRunnerAtWork, peerUpdatingWhy, resetDaemonUpdateClaims,
 } from '../../src/providers/daemon-update-claim.js'
 
 afterEach(() => resetDaemonUpdateClaims())
@@ -190,5 +190,32 @@ describe('daemonUpdateUnderWay', () => {
     if ('heldBy' in refused) throw new Error('expected a claim')
     refused.release('held')                                                          // the host refused it: nothing changed there
     expect(daemonUpdateUnderWay(['clouddev', 'newdev'], Date.now() + 1)).toBeNull()
+  })
+
+  // 2026-12-05 05:12Z: both names had just been told an earlier try's runner was still at work on
+  // the host (one try refused, the other postponed, neither holding a claim) when it switched builds.
+  it('a name whose try met an update runner at work on the host names it, for the claim bound, with no claim held', async () => {
+    const now = Date.now()
+    noteUpdateRunnerAtWork('newdev', now)
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], now + 1)).toBe('newdev')
+    expect(daemonUpdateUnderWay(['olddev'], now + 1)).toBeNull()                     // another daemon
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], now + UPDATE_CLAIM_MAX_MS - 1)).toBe('newdev')
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], now + UPDATE_CLAIM_MAX_MS + 1)).toBeNull()
+    // It holds no update back (no claim is made): the note is for counting losses only.
+    expect(await daemonUpdateHeldBy('clouddev', names('clouddev', 'newdev'), now + 2)).toBeNull()
+    noteUpdateRunnerAtWork('clouddev', now)
+    resetDaemonUpdateClaims()
+    expect(daemonUpdateUnderWay(['clouddev', 'newdev'], now + 1)).toBeNull()
+  })
+
+  it('tries meeting the same runner do not stretch the note, and a swap seen spends it', () => {
+    const now = Date.now()
+    noteUpdateRunnerAtWork('newdev', now)
+    noteUpdateRunnerAtWork('newdev', now + UPDATE_CLAIM_MAX_MS - 60_000)            // a try a minute before the bound
+    expect(daemonUpdateUnderWay(['newdev'], now + UPDATE_CLAIM_MAX_MS + 1)).toBeNull()
+    noteUpdateRunnerAtWork('newdev', now + UPDATE_CLAIM_MAX_MS + 2)                 // a new runner after it: a new note
+    expect(daemonUpdateUnderWay(['newdev'], now + UPDATE_CLAIM_MAX_MS + 3)).toBe('newdev')
+    endUpdateRunnerNotes(['clouddev', 'newdev'])
+    expect(daemonUpdateUnderWay(['newdev'], now + UPDATE_CLAIM_MAX_MS + 4)).toBeNull()
   })
 })

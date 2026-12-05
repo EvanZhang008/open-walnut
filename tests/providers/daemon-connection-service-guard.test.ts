@@ -51,6 +51,7 @@ import { buildBackoffSettled } from '../../src/providers/daemon-build-backoff.js
 import { holdAndRecord, recordStoreWrites } from '../helpers/store-write-order.js'
 import type { SshTarget } from '../../src/providers/session-io.js'
 import { PROBING_WORD } from '../../src/providers/daemon-update-probation.js'
+import { daemonUpdateUnderWay, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
 
 const TARGET: SshTarget = { hostname: 'devbox.example.com', user: 'tester' }
 const EXPECTED_VERSION = 'walnut-daemon-expected00'
@@ -413,9 +414,13 @@ describe('DaemonConnection: a managed update over SSH that did not go through', 
 
   it("another update's runner still at work on the host: served as it is, asked again in a minute", async () => {
     const { conn, postpone } = managedOnOld()
-    managedUpdate.mockRejectedValue(Object.assign(new Error('another daemon update is still running on the host'), { name: 'NetUpdateHeldError' }))
+    managedUpdate.mockRejectedValue(Object.assign(new Error('another daemon update is still running on the host'), { name: 'NetUpdateHeldError', runnerAtWork: true }))
     await expect(priv(conn).checkDaemonRunning()).resolves.toBe(32100)
     expect(postpone.mock.calls[0][3]).toEqual({ steady: true })
+    // That runner swaps the daemon soon: a link lost meanwhile is judged when it is back.
+    const host = (conn as unknown as { hostKey: string }).hostKey
+    expect(daemonUpdateUnderWay([host])).toBe(host)
+    resetDaemonUpdateClaims()
     expect(state(conn)._lastUpgradeAttempt).toBeNull()
     expect(state(conn)._updateFailure).toBeNull()
   })
@@ -514,6 +519,9 @@ describe('DaemonConnection: a managed update over SSH that did not go through', 
       await expect(priv(restarted).checkDaemonRunning()).resolves.toBe(32100)
       expect(postpone.mock.calls.at(-1)?.[0]).toBe('the previous daemon update is still running on the host')
       expect(managedUpdate).toHaveBeenCalledTimes(1)
+      const host = (restarted as unknown as { hostKey: string }).hostKey
+      expect(daemonUpdateUnderWay([host])).toBe(host)
+      resetDaemonUpdateClaims()
       // The runner finished: the new daemon never answered after the old one stopped, and the old one is back.
       record.set(`${DIR}/update.done`, 'rc=1 tries=1 tail=serving\n')
       record.set(`${DIR}/update.out`, JSON.stringify({ ok: false, failure: { code: 'notReady', stopped: true, message: 'the new daemon never answered as ready', rollback: 'the previous daemon was started again' } }))

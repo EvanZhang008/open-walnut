@@ -55,7 +55,7 @@ import type { DaemonLinkKind } from './daemon-update-paths.js'
 import type { ServesAs, ServiceModeAsk } from './one-service-mode.js'
 import { netDaemonSource, type NetUpdateSource } from './daemon-net-update-source.js'
 import { macosOneServiceWanted, serveSlotWhy } from './one-service-targets.js'
-import { claimDaemonUpdate, daemonUpdateHeldBy, peerUpdatingWhy, type ClaimEnd } from './daemon-update-claim.js'
+import { claimDaemonUpdate, daemonUpdateHeldBy, noteUpdateRunnerAtWork, peerUpdatingWhy, type ClaimEnd } from './daemon-update-claim.js'
 import { serviceSetWords, setWordsDue, type LinkStanding, type SetAsk } from './service-set-leader.js'
 import { provisionServiceSet, type ProvisionServe, type SetProvision } from './service-set-provision.js'
 import { endUpdateWait, noteUpdateWait, waitKindOf, type DaemonUpdateWait } from './daemon-update-wait.js'
@@ -455,7 +455,7 @@ export class NetDaemonUpdater {
     const lineAsk = setWordsDue(setAsk, standing, set) ? setAsk : null
     const words = serviceSetWords(lineAsk)
     // Its runner may still be in its check; a second update would swap the service under it.
-    if (this.launched.unread) return this.postpone('the previous daemon update is still running on the host')
+    if (this.launched.unread) { noteUpdateRunnerAtWork(c.host); return this.postpone('the previous daemon update is still running on the host') }
     // Another host name of this daemon is updating it (daemon-update-claim.ts): nothing goes up from here.
     const peer = await daemonUpdateHeldBy(c.host, () => this.sameDaemonNames(), Date.now(), { overdue: behind.overdue })
     if (peer) return this.postpone(peerUpdatingWhy(peer))
@@ -561,6 +561,7 @@ export class NetDaemonUpdater {
       // The upload was paid for: the next try waits a cooldown, it is not a failure.
       // Read from its record after the launch too (a probation, the install lock): answered, and no failure.
       if (err instanceof NetUpdateHeldError) {
+        if (err.runnerAtWork) noteUpdateRunnerAtWork(c.host)
         claimKept = 'held'
         if (forced) this.gap.forcedTryUndone(expected)
         this.lastAttempt = null

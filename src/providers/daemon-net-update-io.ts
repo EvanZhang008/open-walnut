@@ -101,6 +101,12 @@ export const PROBATION_BUSY = 'the last daemon update\'s probation still watches
 export class NetUpdateHeldError extends Error {
   // By name too: daemon-connection.ts matches it so, as tests replace this module with a double.
   override name = 'NetUpdateHeldError'
+  /** An update runner (or its probation) is at work on the host: it swaps the daemon soon (noteUpdateRunnerAtWork). */
+  readonly runnerAtWork: boolean
+  constructor(message: string, opts: { runnerAtWork?: boolean } = {}) {
+    super(message)
+    this.runnerAtWork = opts.runnerAtWork === true
+  }
 }
 
 /**
@@ -362,7 +368,7 @@ export async function runDetachedUpdate(
   }
   if (held) throw new NetUpdateHeldError(held)
   const said = await run(launcherScript(directory, opts.latestMarker, set ?? ''), 30_000).catch((err: Error) => `${err.message}`)
-  if (said.includes(RUNNER_BUSY)) throw new NetUpdateHeldError(said.includes(`${RUNNER_BUSY} probation`) ? PROBATION_BUSY : 'another daemon update is still running on the host')
+  if (said.includes(RUNNER_BUSY)) throw new NetUpdateHeldError(said.includes(`${RUNNER_BUSY} probation`) ? PROBATION_BUSY : 'another daemon update is still running on the host', { runnerAtWork: true })
   if (!said.includes(LAUNCHED)) throw new Error(`the update did not start detached from the daemon: ${said.slice(-300)}`)
   opts.onLaunched?.(directory)
   // The old daemon exits during the handover: reads fail until the link is back on the new one.
@@ -393,11 +399,12 @@ export async function readNetUpdateRecord(read: (path: string) => Promise<string
 export function answerOfRecord(record: NetUpdateRecord): { output: string; tail: UpdateTail | null; head?: string } {
   if (record.done.includes(SUPERSEDED)) throw new Error('a later update on the host took over before this one ran')
   // Nothing changed (the last update's probation was at work): a hold, asked again later.
-  if (record.done.includes(PROBING_RC)) throw new NetUpdateHeldError(PROBATION_BUSY)
+  if (record.done.includes(PROBING_RC)) throw new NetUpdateHeldError(PROBATION_BUSY, { runnerAtWork: true })
   const at = record.out.indexOf('{')
   // The CLI gave up on the install lock another `walnut daemon` held (its last try): it changed
   // nothing, so a hold asked again later, not a failure with a cooldown (2026-11-04 review).
   if (at < 0 && /File lock timeout/.test(record.err ?? '') && !tailSteppedIn(record.tail)) {
+    // Not a runner at work: that command may be an install, not a swap (noteUpdateRunnerAtWork).
     throw new NetUpdateHeldError('another `walnut daemon` command held the service install lock on the host, so nothing was changed')
   }
   if (at < 0) {

@@ -77,7 +77,7 @@ import { daemonLinkKind, daemonUpdateHowSentence, type DaemonLinkKind } from './
 import { NetDaemonUpdater, type NetUpdateState } from './daemon-net-update.js'
 import { RequestedUpdate } from './daemon-update-request.js'
 import { needCapability } from './daemon-capability-need.js'
-import { claimDaemonUpdate, daemonUpdateHeldBy, daemonUpdateUnderWay, peerUpdatingWhy, type NothingChanged, type UpdateClaim } from './daemon-update-claim.js'
+import { claimDaemonUpdate, daemonUpdateHeldBy, daemonUpdateUnderWay, endUpdateRunnerNotes, noteUpdateRunnerAtWork, peerUpdatingWhy, type NothingChanged, type UpdateClaim } from './daemon-update-claim.js'
 import { mismatchEnded, mismatchLasted } from './same-daemon-mismatch.js'
 import { helloServiceSet, movedAwayFrom, setServiceConfigPaths, type SetAsk } from './service-set-leader.js'
 import { LEAVING_COMMANDS, offParamsFor } from './daemon-leave.js'
@@ -6853,6 +6853,7 @@ export class DaemonConnection {
     // An earlier update whose answer did not come in time left its record on the host: judged
     // first, so a build it says did not stay serving is held the day before it is tried again.
     if ((await this.readBackUnreadUpdate()) === 'running') {
+      noteUpdateRunnerAtWork(this.hostKey)
       this.postponeUpgrade('the previous daemon update is still running on the host', expected, remoteVersion, { steady: true })
       return 'held'
     }
@@ -6976,6 +6977,7 @@ export class DaemonConnection {
       // Another update's runner still works on the host (daemon-net-update-io.ts), or a hold:
       // nothing was changed, asked again in a minute.
       if (error instanceof Error && error.name === 'NetUpdateHeldError') {
+        if ((error as { runnerAtWork?: unknown }).runnerAtWork === true) noteUpdateRunnerAtWork(this.hostKey)
         this._lastUpgradeAttempt = null
         if (counted) this.uncountForcedTry(expected)
         this.postponeUpgrade(said, expected, remoteVersion, { steady: true })
@@ -7305,6 +7307,7 @@ export class DaemonConnection {
         const held = this._heldLoss
         this._heldLoss = null
         const replaced = judgeHeldLoss(this.hostKey, held, newInstanceId)
+        if (replaced) endUpdateRunnerNotes([...this.daemonNamesKnownNow(), held.by])
         log.session.info('DaemonConnection: a link loss during a daemon update, judged on reconnect', {
           host: this.hostKey, updatedBy: held.by, replaced, counted: !replaced,
         })

@@ -123,15 +123,49 @@ export async function daemonUpdateHeldBy(host: string, names: DaemonNames, now =
 }
 
 /**
+ * Names whose last try met an update runner still at work on the host (an earlier try's runner, of
+ * this name or another, or its probation), until when. Such a try changed nothing itself and
+ * released its claim as 'held' or never took one, but the runner it met swaps the daemon a moment
+ * later. 2026-12-05 05:12Z: both names of clouddev's daemon had just been told "still running on
+ * the host" when that runner switched builds, and each link's loss was counted as a fault.
+ */
+const runnersSeen = new Map<string, number>()
+
+/**
+ * `name`'s try met an update runner at work on the host (module doc of runnersSeen). The first
+ * note bounds it: tries every minute meeting the same runner do not stretch it past
+ * UPDATE_CLAIM_MAX_MS, so a daemon that keeps dying meanwhile is hidden for that long at most.
+ */
+export function noteUpdateRunnerAtWork(name: string, now = Date.now()): void {
+  const until = runnersSeen.get(name)
+  if (until === undefined || until <= now) runnersSeen.set(name, now + UPDATE_CLAIM_MAX_MS)
+}
+
+/**
+ * The swap those names' runner was making was seen (a held loss came back on a new daemon
+ * process): the note is spent, so a later restart of the new daemon (a build that keeps dying)
+ * counts.
+ */
+export function endUpdateRunnerNotes(names: readonly string[]): void {
+  for (const name of names) runnersSeen.delete(name)
+}
+
+/**
  * The name among `names` (every name of one daemon) whose update of it is under way or just went
- * through, or null; read with no I/O. A try the host refused ('held') changed nothing there, so it
- * is not one. A link lost meanwhile is held, and judged when it is back: a new daemon process there
- * was that update's swap (link-lost-metric.ts).
+ * through, or that just met an update runner at work there, or null; read with no I/O. A try the
+ * host refused ('held') changed nothing there, so it is not one. A link lost meanwhile is held, and
+ * judged when it is back: a new daemon process there was that update's swap (link-lost-metric.ts).
  */
 export function daemonUpdateUnderWay(names: readonly string[], now = Date.now()): string | null {
   for (const name of names) {
     const c = claims.get(name)
     if (c && c.until > now && c.state !== 'held') return c.by
+  }
+  for (const name of names) {
+    const until = runnersSeen.get(name)
+    if (until === undefined) continue
+    if (until > now) return name
+    runnersSeen.delete(name)
   }
   return null
 }
@@ -175,5 +209,6 @@ export function peerUpdatingWhy(heldBy: string): string {
 /** Tests only. `restart`: forget the claims as a leader restart does, and keep the turns on disk. */
 export function resetDaemonUpdateClaims(opts: { restart?: boolean } = {}): void {
   claims.clear()
+  runnersSeen.clear()
   if (!opts.restart) dropHoldClocks(TURN_PREFIX, '')
 }
