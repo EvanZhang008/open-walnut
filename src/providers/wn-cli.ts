@@ -43,7 +43,7 @@ import {
 import { SKILL_POINTER, formatOpHelp, formatToolsTable, inGroup, type ToolGroupRow, type ToolRow } from '../ops/op-help.js'
 import { failureOnStdout, gatewayFailureCode, renderToolCallFailure, splitToolsJsonFlag, toolCallFailure } from './tool-call-output.js'
 import { CLIENT_REFUSAL_CODES, reportRefusedCheckCall } from './check-call-report.js'
-import { awayLines, callerRunId, catalogAwayLines, dropRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
+import { awayLines, callerRunId, catalogAwayLines, dropRunId, idempotentByRunId, linesOnSignal, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { AFTER_WAKE_CALLER_GRACE_MS, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -1143,7 +1143,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       unarmRun()
       unarmRun = linesOnSignal(lostRunNotes())
       const end = await recoverLostCall({
-        callId, startedAt, rerun: callIdNamed, readOnly, waitMs: wait, followMs,
+        callId, startedAt, rerun: callIdNamed, readOnly, idempotent: idempotentByRunId(parsed.name, callArgs), waitMs: wait, followMs,
         read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: 'cli' }, ms)),
         // Its own wait is mostly spent by then: an op_result that gets no answer either ends the follow.
         stopOnNoAnswer: true,

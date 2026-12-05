@@ -28,6 +28,26 @@ const RUN_OPS: Record<string, { field: string; prefix: string; read: string; cop
   host_copy: { field: 'copy_id', prefix: 'hc-', read: 'host_copy_result', copy: true },
 }
 
+/**
+ * A write the caller made idempotent by its own run id: host_exec and host_exec_pinned with a
+ * `job_id` set. The server answers a repeated id with the run it already has, and a target daemon
+ * refuses a duplicate id with `job_exists` (its on-disk recall) after a restart, so the same call
+ * under the same id may go to a later server run, or be sent again after a lost answer, without a
+ * second run. Never a copy (`copy`): its id lives only in the server's memory.
+ * The one place both sides read: the daemon's relay (gateway-core.ts relayMayResendTo) and the
+ * session clients' lost-call rule (lost-call-follow.ts recoverLostCall).
+ */
+export function idempotentByRunId(name: string | undefined, args: Record<string, unknown> | undefined): boolean {
+  if (typeof name !== 'string' || !Object.hasOwn(RUN_OPS, name)) return false
+  const op = RUN_OPS[name]
+  if (op.copy) return false
+  const given = args?.[op.field]
+  return typeof given === 'string' && given.length > 0
+}
+
+/** The ops `idempotentByRunId` may say yes for (the guard test reads this list). */
+export const RUN_ID_IDEMPOTENT_OPS: readonly string[] = Object.entries(RUN_OPS).filter(([, o]) => !o.copy).map(([n]) => n)
+
 /** The run's id for this call (the caller's own when it gave one), written into `args`; null for an op with none. */
 export function callerRunId(name: string, args: Record<string, unknown>, newId: () => string = randomUUID): string | null {
   const op = Object.hasOwn(RUN_OPS, name) ? RUN_OPS[name] : undefined

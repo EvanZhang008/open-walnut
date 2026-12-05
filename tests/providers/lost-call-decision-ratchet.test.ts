@@ -7,6 +7,10 @@
  *    wrote or when op_result got no answer.
  * The server's own lost answer (core/peers/lost-answer.ts lostSelfCallError) is faked for each op and
  * carried the way a relay carries it (gateway-core.ts gatewayErrorReplyFields, gatewayReadOnlyOf).
+ *  - a write its caller made idempotent by its own run id (host_exec and host_exec_pinned under their
+ *    `job_id`, host-exec-run-id.ts idempotentByRunId) is sent again after any ended op_result read, and
+ *    its relay goes to the next server run (relayMayResendTo). Every op that runs commands or takes a
+ *    caller-chosen id sits in RESENT_BY_OWN_ID or NEVER_RESENT_BY_OWN_ID below.
  * A new op runs through the same loop; a new hub_timeout producer fails PRODUCERS below until it
  * says how its client decides.
  */
@@ -16,7 +20,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import '../../src/ops/index.js'
 import { getOpOwner, listOps } from '../../src/ops/registry.js'
 import { lostSelfCallError } from '../../src/core/peers/lost-answer.js'
-import { gatewayErrorReplyFields, gatewayReadOnlyOf, type GatewayErrorCode, type GatewayResponse } from '../../src/providers/gateway-core.js'
+import { gatewayErrorReplyFields, gatewayReadOnlyOf, relayMayResendTo, relayWaitsOutServerStop, type GatewayErrorCode, type GatewayResponse } from '../../src/providers/gateway-core.js'
+import { idempotentByRunId, RUN_ID_IDEMPOTENT_OPS } from '../../src/providers/host-exec-run-id.js'
 import { createWalnutMcpHandler } from '../../src/providers/walnut-mcp-stdio.js'
 import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 import { armAwakeForTest, recoverLostCall } from './lost-call-test-kit.js'
@@ -31,11 +36,45 @@ function lostAnswerOf(op: { name: string; tags: { readonly: boolean } }, owner =
   return { ok: false, error: { code: wire.errorCode as GatewayErrorCode, message: wire.error, ...gatewayReadOnlyOf(wire.readOnly) } }
 }
 
+/** What op_result may say. `unknownLater`: a server run that booted after the call left (a restart under it). */
 const OP_RESULT: Record<string, GatewayResponse> = {
   wroteNothing: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 0, writes_unanswered: 0 } },
   wrote: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 } },
+  lostUnanswered: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 1 } },
+  unknownEarlier: { ok: true, result: { call_id: 'x', state: 'unknown', held_since: new Date(T0 - 60_000).toISOString() } },
+  unknownLater: { ok: true, result: { call_id: 'x', state: 'unknown', held_since: new Date(T0 + 5_000).toISOString() } },
   noAnswer: { ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } },
 }
+/** The reads that say the call ended with no answer kept, and what op_result's own rule sends again. */
+const ENDED = new Set(['wroteNothing', 'wrote', 'lostUnanswered', 'unknownEarlier', 'unknownLater'])
+const NOTHING_APPLIED = new Set(['wroteNothing', 'unknownEarlier'])
+
+/**
+ * Every non-readonly op that runs commands or takes a caller-chosen run, copy, job, request or
+ * attempt id, by where a lost call of it goes. A new such op in neither list fails below: say
+ * which, and why (a resend by its own id needs a second run to be impossible, in the server and
+ * after its restart, and a test for it).
+ */
+const RESENT_BY_OWN_ID: Record<string, string> = {
+  host_exec: 'job_id: the server answers a repeated id with its run; after a restart the target daemon refuses a duplicate (job_exists) and the server reads the run',
+  host_exec_pinned: 'the same job_id rule, under an approval grant',
+}
+const NEVER_RESENT_BY_OWN_ID: Record<string, string> = {
+  host_copy: 'copy_id lives in the server\'s memory only: a restart forgets the copy, so a second one would start',
+  host_exec_stop: 'names a job to stop, not a run to start',
+  task_start: 'start_attempt_id dedupes within the task\'s own store, not across a lost relay',
+  session_start: 'start_attempt_id dedupes within the task\'s own store, not across a lost relay',
+  task_create: 'start_attempt_id (the same dedupe) with a task to create',
+  approval_request: 'a command to approve: a second request is a second card',
+  password_use: 'a command run with a secret: never twice',
+  browser: 'request_id names one page action: a second one acts again',
+  trigger_create: 'its `run` script is the trigger\'s check, not a call to execute once',
+  trigger_update: 'its `run` script is the trigger\'s check, not a call to execute once',
+  trigger_test: 'runs the trigger\'s check: its result is read, never replayed',
+  thread_audit: 'its `run` flag starts an audit pass',
+}
+const COMMAND_KEYS = /^(command|argv|script|run)$/
+const CALLER_CHOSEN_ID_KEYS = /^(job|copy|run|request|start_attempt|idempotency|dedupe)_id$/
 
 /** How many times the MCP server sent `name` for one tools/call whose first answer was `lost`. */
 async function mcpSends(name: string, lost: GatewayResponse, opResult: GatewayResponse): Promise<{ sends: number; sameId: boolean }> {
@@ -54,13 +93,13 @@ async function mcpSends(name: string, lost: GatewayResponse, opResult: GatewayRe
 }
 
 /** The CLI's decision for the same answer: it reads `readOnly` off the lost answer alone (wn-cli.ts). */
-async function cliResends(lost: GatewayResponse, opResult: GatewayResponse): Promise<number> {
+async function cliResends(lost: GatewayResponse, opResult: GatewayResponse, idempotent = false): Promise<number> {
   const c = armAwakeForTest(T0)
   const startedAt = c.mark()
   c.awake(18_000)
   let resends = 0
   await recoverLostCall({
-    callId: 'oc-0123456789abcdef', startedAt, rerun: false, waitMs: 90_000, followMs: 1, pauseMs: () => 0, stopOnNoAnswer: true,
+    callId: 'oc-0123456789abcdef', startedAt, rerun: false, idempotent, waitMs: 90_000, followMs: 1, pauseMs: () => 0, stopOnNoAnswer: true,
     readOnly: !lost.ok && lost.error.readOnly === true,
     read: async () => opResult, resend: async () => { resends++; return { ok: true, result: {} } },
   })
@@ -76,16 +115,17 @@ describe('a lost call on an awake machine, for every op', () => {
     expect(ops.some((op) => !op.tags.readonly)).toBe(true)
   })
 
-  it('a read is sent again once under its id; a write only when op_result says it wrote nothing', async () => {
+  it('a read is sent again once under its id; a write when op_result says it wrote nothing, or when its own run id makes a second run impossible', async () => {
     const wrong: string[] = []
     for (const op of ops) {
       const lost = lostAnswerOf(op)
+      const own = idempotentByRunId(op.name, { job_id: 'hx-1', copy_id: 'hc-1' })
       for (const [scenario, opResult] of Object.entries(OP_RESULT)) {
         const read = op.tags.readonly && getOpOwner(op.name) === 'core'
-        const want = read || scenario === 'wroteNothing' ? 2 : 1
+        const want = read || NOTHING_APPLIED.has(scenario) || (own && ENDED.has(scenario)) ? 2 : 1
         const mcp = await mcpSends(op.name, lost, opResult)
         if (mcp.sends !== want || !mcp.sameId) wrong.push(`mcp ${op.name} (${scenario}): ${mcp.sends} sends${mcp.sameId ? '' : ', another id'}`)
-        const cli = await cliResends(lost, opResult)
+        const cli = await cliResends(lost, opResult, own)
         if (cli !== want - 1) wrong.push(`cli ${op.name} (${scenario}): ${cli} resends`)
       }
     }
@@ -97,6 +137,71 @@ describe('a lost call on an awake machine, for every op', () => {
     expect(!lost.ok && lost.error.readOnly).toBeFalsy()
     expect((await mcpSends('acme_read', lost, OP_RESULT.noAnswer)).sends).toBe(1)
     expect(await cliResends(lost, OP_RESULT.noAnswer)).toBe(0)
+  })
+})
+
+describe('a write its caller made idempotent by its own run id', () => {
+  const ops = listOps({ includeDeprecated: true })
+  const inScope = ops.filter((op) => !op.tags.readonly
+    && Object.keys(op.input).some((k) => COMMAND_KEYS.test(k) || CALLER_CHOSEN_ID_KEYS.test(k))).map((op) => op.name)
+
+  it('every op that runs commands or takes a caller-chosen id is in exactly one of the two lists', () => {
+    const listed = [...Object.keys(RESENT_BY_OWN_ID), ...Object.keys(NEVER_RESENT_BY_OWN_ID)]
+    expect(inScope.filter((n) => !listed.includes(n)), 'name each new op in RESENT_BY_OWN_ID or NEVER_RESENT_BY_OWN_ID').toEqual([])
+    expect(listed.filter((n) => !inScope.includes(n)), 'a listed op that no longer matches').toEqual([])
+    expect(Object.keys(RESENT_BY_OWN_ID).filter((n) => n in NEVER_RESENT_BY_OWN_ID)).toEqual([])
+  })
+
+  it('the clients\' predicate says yes for exactly the first list, and only with its id set', () => {
+    expect([...RUN_ID_IDEMPOTENT_OPS].sort()).toEqual(Object.keys(RESENT_BY_OWN_ID).sort())
+    for (const name of Object.keys(RESENT_BY_OWN_ID)) {
+      expect(idempotentByRunId(name, { job_id: 'hx-1' }), name).toBe(true)
+      expect(idempotentByRunId(name, {}), name).toBe(false)
+      expect(idempotentByRunId(name, { job_id: '' }), name).toBe(false)
+    }
+    for (const name of Object.keys(NEVER_RESENT_BY_OWN_ID)) {
+      expect(idempotentByRunId(name, { job_id: 'hx-1', copy_id: 'hc-1', start_attempt_id: 'a-1' }), name).toBe(false)
+    }
+    expect(idempotentByRunId(undefined, { job_id: 'hx-1' })).toBe(false)
+  })
+
+  it('its relay goes to a different server run, and waits out a stopping one; any other write does not', () => {
+    const relay = { run: 'r1', readable: false }
+    for (const name of Object.keys(RESENT_BY_OWN_ID)) {
+      const idempotent = idempotentByRunId(name, { job_id: 'hx-1' })
+      expect(relayMayResendTo({ ...relay, idempotent }, 'r2'), name).toBe(true)
+      expect(relayMayResendTo({ ...relay, idempotent }, undefined), name).toBe(true)
+      expect(relayWaitsOutServerStop({ apiCode: 'server_restarting', readable: false, readOnly: false, idempotent, leftMs: 10_000, minMs: 2_000 }), name).toBe(true)
+    }
+    for (const name of Object.keys(NEVER_RESENT_BY_OWN_ID)) {
+      const idempotent = idempotentByRunId(name, { job_id: 'hx-1', copy_id: 'hc-1' })
+      expect(relayMayResendTo({ ...relay, idempotent }, 'r2'), name).toBe(false)
+      expect(relayWaitsOutServerStop({ apiCode: 'server_restarting', readable: false, readOnly: false, idempotent, leftMs: 10_000, minMs: 2_000 }), name).toBe(false)
+    }
+  })
+
+  it('is sent again after op_result says unknown since a later server start, or lost with a write unanswered', async () => {
+    const wrong: string[] = []
+    for (const name of Object.keys(RESENT_BY_OWN_ID)) {
+      const lost = lostAnswerOf({ name, tags: { readonly: false } })
+      for (const scenario of ['unknownLater', 'lostUnanswered', 'wrote']) {
+        const mcp = await mcpSends(name, lost, OP_RESULT[scenario])
+        if (mcp.sends !== 2 || !mcp.sameId) wrong.push(`mcp ${name} (${scenario}): ${mcp.sends} sends`)
+        if ((await cliResends(lost, OP_RESULT[scenario], true)) !== 1) wrong.push(`cli ${name} (${scenario})`)
+      }
+      // Not when op_result got no answer, or the call is still running: nothing says it ended.
+      if ((await mcpSends(name, lost, OP_RESULT.noAnswer)).sends !== 1) wrong.push(`mcp ${name} (noAnswer)`)
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it('host_copy is never sent again: its copy id is in the server\'s memory only', async () => {
+    const lost = lostAnswerOf({ name: 'host_copy', tags: { readonly: false } })
+    for (const scenario of ['wrote', 'lostUnanswered', 'unknownLater']) {
+      expect((await mcpSends('host_copy', lost, OP_RESULT[scenario])).sends, scenario).toBe(1)
+      expect(await cliResends(lost, OP_RESULT[scenario], idempotentByRunId('host_copy', { copy_id: 'hc-1' })), scenario).toBe(0)
+    }
+    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: idempotentByRunId('host_copy', { copy_id: 'hc-1' }) }, 'r2')).toBe(false)
   })
 })
 

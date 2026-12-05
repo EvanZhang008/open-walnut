@@ -105,7 +105,7 @@ function rpc(ws: WebSocket, cmd: Record<string, unknown>, timeoutMs = 10_000): P
  * newer CLI sends it. With `lingerMs` the socket stays open that long after the first
  * answer, and `lines` counts every answer line the daemon wrote by then.
  */
-function externalCall(waitMs?: number, lingerMs = 0, op = 'task_send'): Promise<{ resp: Record<string, unknown>; ms: number; lines: number }> {
+function externalCall(waitMs?: number, lingerMs = 0, op = 'task_send', callArgs: Record<string, unknown> = {}): Promise<{ resp: Record<string, unknown>; ms: number; lines: number }> {
   const t0 = Date.now()
   return new Promise((resolve, reject) => {
     const sock = net.connect(path.join(daemonDir, 'agent-gateway.sock'))
@@ -114,7 +114,7 @@ function externalCall(waitMs?: number, lingerMs = 0, op = 'task_send'): Promise<
     const timer = setTimeout(() => { sock.destroy(); reject(new Error('gateway timeout')) }, 60_000)
     const done = () => { sock.destroy(); resolve({ ...first!, lines: buf.split('\n').filter(Boolean).length }) }
     sock.on('connect', () => sock.write(JSON.stringify({
-      v: 1, op: 'tools.call', sid: 'external', args: { name: op, args: {} }, ...(waitMs ? { waitMs } : {}),
+      v: 1, op: 'tools.call', sid: 'external', args: { name: op, args: callArgs }, ...(waitMs ? { waitMs } : {}),
     }) + '\n'))
     sock.on('data', (c) => {
       buf += c.toString('utf-8')
@@ -236,6 +236,39 @@ describe.skipIf(!BUN)('a walnut call across a server restart and a broken link, 
     const { resp } = await call
     expect(restarted.requests).toEqual([])
     expect(resp).toMatchObject({ ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } })
+  }, 90_000)
+
+  // 2026-12-05: three host_exec calls ended hub_timeout after their server run stopped under them: a
+  // run the caller named by its own job_id may go to the next run, which answers a repeated id with
+  // the job it holds (or reads it from the target daemon), never starting a second one.
+  it('a write its caller made idempotent by its own job_id goes to the next run under the same relay id', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a')
+    const call = externalCall(20_000, 1_500, 'host_exec', { host: 'devbox', command: 'true', job_id: 'hx-test-1' })
+    expect(await waitFor(() => first.requests.length === 1)).toBe(true)
+    const relayId = first.requests[0].relayId
+    first.ws.terminate()
+    const restarted = await connect(port, 'run-b')
+    expect(await waitFor(() => restarted.requests.length === 1)).toBe(true)
+    expect(restarted.requests[0].relayId).toBe(relayId)
+    expect((await answer(restarted.ws, relayId, { job_id: 'hx-test-1' })).ok).toBe(true)
+    const { resp, lines } = await call
+    expect(resp).toEqual({ ok: true, result: { job_id: 'hx-test-1' } })
+    expect(lines).toBe(1)
+  }, 90_000)
+
+  it('the same host_exec without a job_id, and a host_copy, never go to the next run', async () => {
+    const port = await boot()
+    const first = await connect(port, 'run-a')
+    const calls = [
+      externalCall(6_000, 0, 'host_exec', { host: 'devbox', command: 'true' }),
+      externalCall(6_000, 0, 'host_copy', { copy_id: 'hc-test-1' }),
+    ]
+    expect(await waitFor(() => first.requests.length === 2)).toBe(true)
+    first.ws.terminate()
+    const restarted = await connect(port, 'run-b')
+    for (const { resp } of await Promise.all(calls)) expect(resp).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+    expect(restarted.requests).toEqual([])
   }, 90_000)
 
   it('a read the next run names read-only goes to it, and that answer counts', async () => {

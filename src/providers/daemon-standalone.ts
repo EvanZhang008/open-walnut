@@ -149,6 +149,7 @@ import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from '
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
+import { idempotentByRunId } from './host-exec-run-id.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
 import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
 import { createHostMcp } from './host-mcp-core.js'
@@ -2305,6 +2306,8 @@ let gatewayRelayCounter = 0
 type GatewayRelayCall = {
   home: string | undefined; capability: string; callerSid: string; payload: Record<string, unknown>
   readable: boolean
+  /** A write its caller made idempotent by its own run id (host_exec under its job_id): any server run may take it again. */
+  idempotent?: boolean
   /** When the caller stops listening (its `waitMs`, else the legacy budget). */
   deadline: number
   /** The socket the last attempt went out on (null once it closed), and the server run of the first. */
@@ -4818,9 +4821,16 @@ function relayToPrimary(
   const relayId = ++gatewayRelayCounter
   // A schemas tools.list names the catalogs held for its Walnut (held-catalogs-core.ts).
   payload = heldCatalogs.ask(home, capability, payload)
-  const call: GatewayRelayCall = { home, capability, callerSid, payload, readable, deadline, sentOn: null, attempts: 0, pinned: walnutPinned(home), armedAt: armAwake(), ...(caller ? { caller } : {}) }
+  const call: GatewayRelayCall = { home, capability, callerSid, payload, readable, deadline, ...(relayIsIdempotent(capability, payload) ? { idempotent: true as const } : {}), sentOn: null, attempts: 0, pinned: walnutPinned(home), armedAt: armAwake(), ...(caller ? { caller } : {}) }
   gatewayRelayPending.set(relayId, { respond, timer: undefined, call })
   sendRelayAttempt(relayId, target)
+}
+
+/** A tools.call whose op the caller made idempotent by its own run id (host-exec-run-id.ts). */
+function relayIsIdempotent(capability: string, payload: Record<string, unknown>): boolean {
+  const args = payload.args
+  return capability === 'tools.call' && idempotentByRunId(typeof payload.name === 'string' ? payload.name : undefined,
+    args && typeof args === 'object' ? args as Record<string, unknown> : undefined)
 }
 
 /** Send relay `relayId` to `target` and time this attempt (relayAttemptEnded). */
@@ -4831,9 +4841,9 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
   clearTimeout(entry.timer)
   if (call.attempts === 0) {
     call.run = target.data?.serverRun
-    // A server that names no run (an older one) is never sent a relay twice: its call ends
-    // when it always did, not at the end of the time the CLI gave it.
-    if (!call.run && !call.readable) call.deadline = Math.min(call.deadline, Date.now() + gatewayHubTimeoutMs())
+    // A server that names no run (an older one) is never sent a relay twice, except a call its caller
+    // made idempotent: its call ends when it always did, not at the end of the time the CLI gave it.
+    if (!call.run && !call.readable && !call.idempotent) call.deadline = Math.min(call.deadline, Date.now() + gatewayHubTimeoutMs())
     if (call.armedAt !== undefined) call.budgetMs = Math.max(0, call.deadline - call.armedAt.wall)
   }
   call.sentOn = target
@@ -4986,7 +4996,7 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   // server (wakeGatewayCalls sends it on its hello, gatewayRelaysSocketGone when the stopping one
   // closes) instead of answering "restarting", and never goes back to the stopping run.
   const stopped = pending.call
-  if (error && stopped && relayWaitsOutServerStop({ apiCode: api?.code, errorCode, readable: stopped.readable, readOnly: !!stopped.readOnly, leftMs: stopped.deadline - Date.now(), minMs: GATEWAY_STOP_WAIT_MIN_MS })) {
+  if (error && stopped && relayWaitsOutServerStop({ apiCode: api?.code, errorCode, readable: stopped.readable, readOnly: !!stopped.readOnly, idempotent: !!stopped.idempotent, leftMs: stopped.deadline - Date.now(), minMs: GATEWAY_STOP_WAIT_MIN_MS })) {
     stopped.sentOn = null
     stopped.stoppedRun = ws.data?.serverRun ?? ''
     stopped.stoppedAnswer = { ok: false, error: { code: (errorCode as GatewayErrorCode) || 'internal', message: error, ...(api ? { api } : {}), ...(detail !== undefined ? { detail } : {}) } }

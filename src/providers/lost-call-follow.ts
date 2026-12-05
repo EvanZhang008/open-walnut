@@ -17,6 +17,14 @@
  *  - op_result says `unknown` with `held_since` earlier than the call left (less RESEND_SKEW_MS for
  *    another host's clock): every call that reached that server since then is held, so this one
  *    never ran there.
+ *  - the call is a write its caller made idempotent by its own run id (host_exec under its `job_id`,
+ *    host-exec-run-id.ts idempotentByRunId) and op_result says it ended with no answer kept, `lost`
+ *    with any writes or `unknown` after the call left: a copy under the same call id and `job_id`
+ *    answers the run the first one started (the server answers a repeated id with the run it has;
+ *    after a restart the target daemon refuses a duplicate id, `job_exists`, and the server reads
+ *    that run), never a second run. 2026-12-05: three host_exec calls came back hub_timeout, one
+ *    after op_result said `lost` with a write sent, with 51 s of their wait left. Never a host_copy:
+ *    its copy id lives in the server's memory only.
  * Nothing else: not `running`, not `applied` (a restart forgot the call, and which of its writes were
  * sent), and never on a server that does not say so (an older one, which has neither field). A
  * re-run the caller named by id is never followed.
@@ -134,8 +142,8 @@ export function followWithinWaitMs(startedAt: AwakeMark, waitMs: number): number
   return Math.min(LOST_FOLLOW_MS, resendWaitMs(startedAt, waitMs) + LOST_FOLLOW_GRACE_MS)
 }
 
-/** What made a resend safe: the op only reads, or op_result says nothing of the call can apply twice. */
-export type ResendWhy = 'read' | 'nothing_applied'
+/** What made a resend safe: the op only reads, op_result says nothing of the call can apply twice, or its caller's own run id makes a second run impossible. */
+export type ResendWhy = 'read' | 'nothing_applied' | 'own_run_id'
 
 /** How the one rule ended a lost call: what op_result read it answered, or the answer of its copy. */
 export type LostCallEnd =
@@ -150,6 +158,8 @@ export interface LostCallInput extends LostFollowDeps {
   rerun: boolean
   /** The server names the op read-only (its catalog's row, or the lost answer's `readOnly`). */
   readOnly: boolean
+  /** A write its caller made idempotent by its own run id (idempotentByRunId on the call's name and arguments). */
+  idempotent?: boolean
   /** How long the caller waits for the call in all (its gateway wait). */
   waitMs: number
   /**
@@ -164,29 +174,39 @@ export interface LostCallInput extends LostFollowDeps {
   note?: (line: string) => void
 }
 
+const RESEND_REASON: Record<ResendWhy, string> = {
+  read: 'it only reads',
+  nothing_applied: 'op_result says nothing of it applied',
+  own_run_id: 'its own run id makes a second run impossible',
+}
+
 /**
  * The one rule for a call whose answer was lost (`hub_timeout`), for the MCP server and the CLI.
  * A read is sent again at once under its id: running it twice changes nothing, and op_result holds
  * no read. Any other call is followed through op_result: its answer when it ended, else sent again
- * only when resendIsSafe. Either way once, and only with LOST_RESEND_MIN_MS of the caller's wait
+ * only when resendIsSafe, or, for a write its caller made idempotent by its own run id, whenever op_result
+ * says it ended with no answer kept. Either way once, and only with LOST_RESEND_MIN_MS of the caller's wait
  * left (resendWaitMs). Awake or across a sleep alike: the sleep is only why the loss came, noted.
  * Null: the loss is told as before.
  */
 export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | null> {
   if (c.rerun) return null
   const slept = sleptSince(c.startedAt)
+  let why: ResendWhy = 'read'
   if (!c.readOnly) {
     const read = await followLostCall(c.callId, c)
     if (read?.kind === 'done') return { kind: 'answered', resp: read.resp }
-    if (!resendIsSafe(read, c.startedAt)) return null
+    // An idempotent write also goes after any ended read: its own id answers the run it started.
+    if (resendIsSafe(read, c.startedAt)) why = 'nothing_applied'
+    else if (c.idempotent && read?.kind === 'ended') why = 'own_run_id'
+    else return null
   } else if (resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) {
     // A moment first, spread: the reads a starved server lost together do not all come back at once.
     await (c.sleep ?? pause)((c.pauseMs ?? readResendPauseMs)())
   }
   const leftMs = resendWaitMs(c.startedAt, c.waitMs, slept)
   if (leftMs < LOST_RESEND_MIN_MS) return null
-  const why: ResendWhy = c.readOnly ? 'read' : 'nothing_applied'
-  c.note?.(`a lost call sent again under its id ${c.callId} (${why === 'read' ? 'it only reads' : 'op_result says nothing of it applied'}; ${slept ? 'the machine slept under it' : 'awake'}; waits ${Math.round(leftMs / 1000)}s)`)
+  c.note?.(`a lost call sent again under its id ${c.callId} (${RESEND_REASON[why]}; ${slept ? 'the machine slept under it' : 'awake'}; waits ${Math.round(leftMs / 1000)}s)`)
   try { return { kind: 'resent', resp: await c.resend(leftMs, c.waitMs - leftMs), why, slept } } catch { return null }
 }
 

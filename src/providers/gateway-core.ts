@@ -238,11 +238,15 @@ export function gatewayIdentifyPlan<P extends GatewayCallPlan>(plan: P, hubTimeo
  * again only to the run it first went to; one this host could answer from its
  * copy (a read) may go anywhere, and so may one the target server itself names
  * read-only in its hello (`targetReadsIt`, helloReadOps): running a read again
- * changes nothing. An older server names no run and no reads: nothing is sent
- * to it twice.
+ * changes nothing. So may a write its caller made idempotent by its own run id
+ * (`idempotent`, host-exec-run-id.ts idempotentByRunId: a host_exec under its `job_id`): the next
+ * run answers a repeated id with the run it has or reads it from the target daemon's disk, never
+ * starts a second one (2026-12-05: three host_exec calls came back hub_timeout because their
+ * server run stopped under them and nothing was sent to the next). An older server names no run
+ * and no reads: nothing else is sent to it twice.
  */
-export function relayMayResendTo(relay: { run?: string; readable: boolean }, targetRun: string | undefined, targetReadsIt = false): boolean {
-  if (relay.readable || targetReadsIt) return true;
+export function relayMayResendTo(relay: { run?: string; readable: boolean; idempotent?: boolean }, targetRun: string | undefined, targetReadsIt = false): boolean {
+  if (relay.readable || targetReadsIt || relay.idempotent) return true;
   return typeof relay.run === 'string' && relay.run.length > 0 && relay.run === targetRun;
 }
 
@@ -250,14 +254,14 @@ export function relayMayResendTo(relay: { run?: string; readable: boolean }, tar
  * The server answered a relay that it is stopping (`server_restarting`, src/core/hosts/host-exec-target.ts
  * hostAwayError: a deploy cut the call short, and the host it reached is fine): the relay waits for
  * the next server and goes to it instead of passing that answer on, when that server may run it again
- * (relayMayResendTo: a call readable from a copy, or one its server names read-only) and time is
- * left for it. A call that may change something is answered as it was: the next run would run it a
- * second time. 2026-11-30: 34 reads of clouddev jobs came back "Walnut lost clouddev" at the
+ * (relayMayResendTo: a call readable from a copy, one its server names read-only, or a write its
+ * caller made idempotent by its own run id) and time is left for it. A call that may change
+ * something is answered as it was: the next run would run it a second time. 2026-11-30: 34 reads of clouddev jobs came back "Walnut lost clouddev" at the
  * morning's 7 deploys, each read the moment its deploy began.
  */
-export function relayWaitsOutServerStop(o: { apiCode?: string; errorCode?: string; readable: boolean; readOnly: boolean; leftMs: number; minMs: number }): boolean {
+export function relayWaitsOutServerStop(o: { apiCode?: string; errorCode?: string; readable: boolean; readOnly: boolean; idempotent?: boolean; leftMs: number; minMs: number }): boolean {
   if (o.apiCode !== 'server_restarting' && o.errorCode !== 'server_restarting') return false;
-  return (o.readable || o.readOnly) && o.leftMs >= o.minMs;
+  return (o.readable || o.readOnly || !!o.idempotent) && o.leftMs >= o.minMs;
 }
 
 /**

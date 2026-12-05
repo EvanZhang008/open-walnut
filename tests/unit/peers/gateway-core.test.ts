@@ -294,6 +294,10 @@ describe('a call\'s time budget and resends', () => {
     // So may one the target server names read-only in its hello, to any run of it.
     expect(relayMayResendTo({ run: 'r1', readable: false }, 'r2', true)).toBe(true);
     expect(relayMayResendTo({ run: 'r1', readable: false }, 'r2', false)).toBe(false);
+    // a write its caller made idempotent by its own run id may go to any run, or one that names none
+    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: true }, 'r2')).toBe(true);
+    expect(relayMayResendTo({ run: undefined, readable: false, idempotent: true }, undefined)).toBe(true);
+    expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: false }, 'r2')).toBe(false);
   });
 
   it('a hello\'s read-only list: names only, bounded, and anything else is no list', () => {

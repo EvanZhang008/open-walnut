@@ -29,7 +29,7 @@ import { GATEWAY_WAIT_NOTICE_MS, MCP_CALL_WAIT_MS, waitNoticeText } from './gate
 import { GATEWAY_INLINE_ARGS_MAX_BYTES } from './tool-args-source.js'
 import { walnutMcpInstructions } from '../mcp/instructions.js'
 import { toolAnswerContent } from '../lib/tool-answer-fit.js'
-import { awayLines, callerRunId, dropRunId, lostRunLines, neverSent, refusedRunId } from './host-exec-run-id.js'
+import { awayLines, callerRunId, dropRunId, idempotentByRunId, lostRunLines, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
@@ -534,7 +534,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         // can apply twice, the same call again under its id (lost-call-follow.ts, the one rule).
         const readOnly = resp.error.readOnly === true || lostReads.has(name)
         const end = await recoverLostCall({
-          callId, startedAt, rerun, readOnly,
+          callId, startedAt, rerun, readOnly, idempotent: idempotentByRunId(name, args),
           waitMs: deps.callWaitMs ?? MCP_CALL_WAIT_MS,
           read: (_id, ms) => deps.request('tools.call', { name: 'op_result', args: { call_id: callId }, callId: newCallId(), client: 'mcp' }, ms),
           ...(deps.lostFollowMs !== undefined ? { followMs: deps.lostFollowMs } : {}),
