@@ -230,11 +230,12 @@ export async function writeHintState(
   }
 }
 
-async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[]): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; task?: Task }> {
+async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; task?: Task }> {
   if (!record?.taskId || !needsTaskForAudience(hints)) return { target: { sessionId }, away: null };
   try {
     const { listTasksByIds } = await import('../task-manager.js');
     const task = (await listTasksByIds([record.taskId]))[0];
+    clock?.mark('hints.task');
     const target = hintTargetOf(sessionId, task);
     // The org is off (org/org-enabled.ts): Main and the VPs get none of the org's own hints (away,
     // Brief, threads tidy); a person's message is still filed under its thread.
@@ -245,10 +246,15 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
     // Only a task that keeps Threads (Main, a lead, one with Threads on) hears whether the user is in its chat (hint user-away).
     const wantsAway = hearsAway(task) && hints.some((h) => h.kind === 'user-away' && h.enabled);
     const away = wantsAway ? await import('../org/user-away.js').then((m) => m.userAwayFrom(task)).catch(() => null) : null;
+    clock?.mark('hints.away');
     const focus = await userFocusFor(target, hints);
+    clock?.mark('hints.focus');
     const brief = await briefFor(task, target, hints);
+    clock?.mark('hints.brief');
     const threadsTidy = await threadsTidyFor(task, target, hints);
+    clock?.mark('hints.tidy');
     const threadsHeld = await threadsHeldOf(task, hints);
+    clock?.mark('hints.held');
     const teamGuidance = await teamGuidanceOf(task, hints);
     return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, ...(task ? { task } : {}) };
   } catch {
@@ -441,8 +447,9 @@ export async function prepareHintedSend(
     const config = opts.config !== undefined ? opts.config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
     const hints = effectiveHints(config);
     opts.clock?.mark('hints.config')
-    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, task } = await targetFor(sessionId, record, hints);
-    opts.clock?.mark('hints.target')
+    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, task } = await targetFor(sessionId, record, hints, opts.clock);
+    // What is left after the last of targetFor's own marks: the team guidance read.
+    opts.clock?.mark('hints.guidance')
     // A message composed upstream (the companion's voice hint) keeps those blocks.
     const upstream = opts.upstreamBlocks?.length ? splitHinted(message, opts.upstreamBlocks) : null;
     const words = upstream ? upstream.text : message;
@@ -480,6 +487,7 @@ export async function prepareHintedSend(
         const sid = intoSessionId ?? sessionId;
         const at = now();
         if (thread) await thread.commit({ told: !!plan.told.threads });
+        opts.clock?.mark('commit.thread');
         // Not awaited: the send's own bookkeeping goes first; the ask's write is locked and deduped.
         if (userAsk) void userAsk.commit();
         // An Ask here question is kept for the Stop hook (sessions/ask-unanswered.ts) under the

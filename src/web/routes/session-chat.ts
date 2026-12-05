@@ -444,6 +444,7 @@ export function registerSessionChatRpc(): void {
       interrupt: data.interrupt === true ? true : undefined,
       enqueueMessage: augmentedMessage,
       hinted: true,
+      clock,
       // The queue row carries the uuid; the drain hands it to the CLI (one uuid
       // per batch — see providers/batch-uuid.ts).
       ...(userUuid ? { userUuid } : {}),

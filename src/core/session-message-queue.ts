@@ -379,6 +379,8 @@ export async function sendMessageToSession(
     endsWait?: boolean;
     /** The text already went through the hint pipeline (hints/hint-send.ts prepareHintedSend): enqueued as it is. */
     hinted?: boolean;
+    /** The send's step clock (lib/step-clock.ts): its slow line names which part of the enqueue held it. */
+    clock?: import('../lib/step-clock.js').StepClock;
     /** Asked right before the row is stored: false drops the send (SendNoLongerWantedError). */
     stillWanted?: () => boolean;
     /** A person's send: the recordings dictated into it and the box's text (stt/dictation-ids.ts), kept on its row. */
@@ -423,6 +425,7 @@ export async function sendMessageToSession(
   sessionId = await activeSessionFor(sessionId, opts?.messageId);
   const { getSessionByClaudeId } = await import('./session-tracker.js');
   const areaRecord = await getSessionByClaudeId(sessionId);
+  opts?.clock?.mark('enqueue.record');
   // Something went into the task's session: a stop after it is news to its lead (sessions/task-input-clock.ts).
   // Taken back, with the lead traffic stamp below, when the send then stores nothing (dropMarks).
   const unnoteInput = noteTaskInput(areaRecord?.taskId ?? opts?.taskId);
@@ -456,6 +459,7 @@ export async function sendMessageToSession(
       ? AFTER_TURN_REASON : undefined;
     // A task that moved since its session was told rides a place note on this
     // message, in the same row, so it never costs a turn (sessions/place-notice.ts).
+    opts?.clock?.mark('enqueue.holds');
     const { pendingPlaceNotice } = await import('./sessions/place-notice.js');
     const place = scopedArea ? null : await pendingPlaceNotice(sessionId);
     // A restart that killed the session's process rides the same way, on
@@ -499,6 +503,7 @@ export async function sendMessageToSession(
     const { pendingWithdrawnNote } = await import('./sessions/ask-withdraw.js');
     const withdrawn = await pendingWithdrawnNote(sessionId);
     // Whatever a person did not type is framed here, so the transcript says who sent it (sessions/send-frame.ts).
+    opts?.clock?.mark('enqueue.notes');
     const framedBody = frameForSource(rawBody, opts?.source);
     const outputMode = opts?.hinted ? null : await prepareQueuedHintedSend(sessionId, opts?.source, framedBody);
     const body = outputMode?.enqueueText ?? framedBody;
@@ -582,6 +587,7 @@ export async function sendMessageToSession(
     // Not in front of a slash command (it must start its line), nor for a move or a running turn's
     // hold: those rows wait for the next line that goes, or the sweep sends them.
     const released = heldCold || heldForMove || heldForTurn || bare ? null : await coldHold.releaseColdHolds(sessionId, 'a message that goes now');
+    opts?.clock?.mark('enqueue.cold');
     let msg: QueuedMessage;
     try {
       if (opts?.stillWanted && !opts.stillWanted()) throw new SendNoLongerWantedError();
@@ -607,6 +613,7 @@ export async function sendMessageToSession(
       if (released?.count) coldHold.sendReleased(sessionId, released);
       throw err;
     }
+    opts?.clock?.mark('enqueue.store');
     if (ranAlreadyRows.has(msg)) {
       // Taken once already (it ran, or went): nothing is stored and nothing is told; the notes this send would have carried wait.
       await tellCarried('');
@@ -646,6 +653,7 @@ export async function sendMessageToSession(
       const { refreshWalnutSessionProfile } = await import('./sessions/personal-ai-lane.js');
       await refreshWalnutSessionProfile(sessionId);
     } catch { /* stale persona until next attempt */ }
+    opts?.clock?.mark('enqueue.told');
 
     // Again at the edge itself: a quiet turn begun while this send was on its way is no longer quiet
     // when any reader of this edge asks.
