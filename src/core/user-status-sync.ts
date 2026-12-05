@@ -31,9 +31,10 @@ import { createLateGather } from './session-channel/late-gather.js';
 import { deriveUserStatus, fallbackUserState, reportIsCurrent, rollUpAsks, TURN_TO_READ, type UserStatus, type UserStatusInput } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
 import { isSignInAsk, readSignInState, signInStateStamp, signInWaitWords, type SignInState } from './sign-in-ask.js';
-import { relativeAsksIndex, treeAround } from './same-ask-tree.js';
+import { relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
+import { boardFactsOf, boardIdsOf, childrenInPass, LayeredTasks, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
-import { askMatter, matterIndex, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
+import { askMatter, matterNamedIn, sharedMatter, type MatterIndex } from './ask-matter.js';
 import { ownerChain, resolveDecisionOwner } from './decision-owner.js';
 import { isReportPending, onReportPendingChange } from './sessions/report-pending.js';
 import { isProgramRunTask, type Task } from './types.js';
@@ -162,22 +163,26 @@ export interface StatusFacts {
   /** Task id -> when an armed trigger of it last ran its check (ISO, to CHECK_STAMP_MS), absent
    *  while none has. Optional: an older caller's facts carry none. */
   checks?: Map<string, string>;
-  /** Task id -> title, for naming the tasks a reply is awaited from. */
+  /** Task id -> title, for naming the tasks a reply is awaited from (the pass's own tasks; boardTitles has the rest). */
   titles: Map<string, string>;
+  /** Every task's title (completeStatusFacts), for a task named that is not in this pass. */
+  boardTitles?: ReadonlyMap<string, string>;
   /** Task id -> the ids of the sessions linked to it (its slot, its history, records naming it). */
   sessionsOf: Map<string, string[]>;
   /** Task id -> how many of its direct subtasks are open (filled by syncUserStatuses). */
-  openWorkers?: Map<string, number>;
+  openWorkers?: ReadonlyMap<string, number>;
   /** Task id -> the titles of its direct subtasks at work (in progress or parked on a wait of their own). */
-  workersAtWork?: Map<string, string[]>;
+  workersAtWork?: ReadonlyMap<string, readonly string[]>;
   /** Task id -> when the team stop that holds it was made (Task.team_stop members, filled by syncUserStatuses). */
-  teamStopped?: Map<string, string>;
+  teamStopped?: ReadonlyMap<string, string>;
   /** Project keys (trimmed, lower case) that have an open lead (filled by syncUserStatuses). */
-  projectLeads?: Set<string>;
+  projectLeads?: ReadonlySet<string>;
   /** The org is on and has an open Main, who takes a failure with no lead and no VP above it. */
   hasMain?: boolean;
   /** Every task by id, for what a task takes from its ancestors (a snooze, snooze.ts). */
   tasksById?: ReadonlyMap<string, Task>;
+  /** The list tasksById was made from, for the tree reads that keep an index per list (completeStatusFacts). */
+  board?: readonly Task[];
   /** A task's teammates' open asks beside it (same-ask-tree.ts relativeAsksIndex), for a same-ask fold. */
   relativeAsks?: (task: Task) => RelativeAsk[];
   /** Task id -> when a person last wrote to its sessions (ISO), for the tasks a same-ask fold names (readFoldEvidence). */
@@ -186,7 +191,7 @@ export interface StatusFacts {
   signInAsks?: RelativeAsk[];
   /** Every task's matter (ask-matter.ts) and the asks shown now, for a fold across teams by matter. */
   matter?: MatterIndex;
-  shownAsks?: Task[];
+  shownAsks?: readonly Task[];
   /** The user's login command words (config ssh_login_hint), and the live sign-in state (readFoldEvidence). */
   loginWords?: string[];
   signIn?: SignInState;
@@ -796,7 +801,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     : undefined;
   const waitingOnTasks = own.flatMap(([sid]) => facts.requestsFrom.get(sid) ?? [])
     .filter((id) => id !== task.id)
-    .map((id) => facts.titles.get(id) ?? 'another task');
+    .map((id) => facts.titles.get(id) ?? facts.boardTitles?.get(id) ?? 'another task');
   const liveTriggers = standingTriggers(task, facts.triggers.get(task.id) ?? [], anyRunning);
   return {
     phase: task.phase,
@@ -906,42 +911,31 @@ function recheckAt(taskId: string, atMs: number): void {
 
 /** The facts a pass derives from the whole task list, beside the ones readStatusFacts reads:
  *  the tasks by id, their open workers, team stops and project leads. Exported for the standing
- *  check (status-consistency.ts), which derives exactly as a pass does. */
-export function completeStatusFacts(facts: StatusFacts, everything: readonly Task[]): void {
+ *  check (status-consistency.ts), which derives exactly as a pass does. `everything` is the store's
+ *  snapshot (task-manager.ts taskStoreSnapshot) when `snapshot` says so: the facts that depend on
+ *  its rows alone are then worked out once per snapshot, for every pass (board-status-facts.ts). */
+export function completeStatusFacts(facts: StatusFacts, everything: readonly Task[], opts: { snapshot?: boolean; overlay?: PassOverlay } = {}): void {
+  const snapshot = !!opts.snapshot && Object.isFrozen(everything);
+  const overlay = snapshot ? opts.overlay ?? NO_COPIES : NO_COPIES;
+  const board = boardFactsOf(everything, orgEnabledCached(), snapshot);
+  const seen = seenInPass(overlay);
   // Name the task a reply is awaited from even when it is not in this pass.
-  for (const t of everything) if (!facts.titles.has(t.id)) facts.titles.set(t.id, t.title);
-  facts.tasksById = new Map(everything.map((t) => [t.id, t] as const));
+  facts.boardTitles = board.titles;
+  facts.board = snapshot ? everything : undefined;
+  facts.tasksById = !snapshot ? new Map(everything.map((t) => [t.id, t] as const))
+    : overlay.size ? new LayeredTasks(tasksByIdOf(everything), overlay) : tasksByIdOf(everything);
   // threads_reply_tag: a decision a needs thread of a teammate carries is a fold target too (org/thread-held-decision.ts).
-  facts.relativeAsks = relativeAsksIndex(everything, replyTagNow() ? (t) => threadRelatives(t, facts.holderThreads?.get(t.id)) : undefined);
-  facts.matter = matterIndex(everything);
-  facts.shownAsks = everything.filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done' && !t.plugin_only && !t.org_role
-    && t.user_status?.state === 'needs' && !!t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice'));
-  facts.openWorkers = new Map();
-  facts.workersAtWork = new Map();
-  for (const t of everything) {
-    if (!t.parent_task_id || t.phase === 'COMPLETE' || t.status === 'done') continue;
-    facts.openWorkers.set(t.parent_task_id, (facts.openWorkers.get(t.parent_task_id) ?? 0) + 1);
-    // At work: running its own turn or parked on a wait of its own. One handed back (NEED_ACTION)
-    // or not started (TODO) is its parent's to look at, never a wait of the parent's.
-    if (t.phase === 'IN_PROGRESS' || t.phase === 'WAITING') {
-      facts.workersAtWork.set(t.parent_task_id, [...(facts.workersAtWork.get(t.parent_task_id) ?? []), t.title]);
-    }
-  }
-  facts.teamStopped = new Map();
-  // A pause of the wake sources only (sessions:"keep") leaves the sessions running: not a stop to show.
-  for (const t of everything) if (!t.team_stop?.keptSessions) for (const m of t.team_stop?.members ?? []) facts.teamStopped.set(m.id, t.team_stop!.at);
-  facts.projectLeads = new Set();
-  // With the org off no VP or Main hears a task (status-push.ts followContext), so none takes its failure.
-  const orgOn = orgEnabledCached();
-  facts.hasMain = orgOn && everything.some((t) => t.org_role === 'main' && t.phase !== 'COMPLETE' && t.status !== 'done');
-  for (const t of everything) {
-    if (!orgOn || t.org_role !== 'lead' || t.phase === 'COMPLETE' || t.status === 'done') continue;
-    for (const p of [t.project, ...(t.org_leads ?? [])]) {
-      const key = (p ?? '').trim().toLowerCase();
-      if (key) facts.projectLeads.add(key);
-    }
-  }
+  const mates = board.teammates(replyTagNow());
+  facts.relativeAsks = relativeAsksOver(overlay.size ? (t) => mates(t).map(seen) : mates, replyTagNow() ? (t) => threadRelatives(t, facts.holderThreads?.get(t.id)) : undefined);
+  facts.matter = board.matter;
+  facts.shownAsks = overlay.size ? board.shownAsks.map(seen) : board.shownAsks;
+  facts.openWorkers = board.openWorkers;
+  facts.workersAtWork = board.workersAtWork;
+  facts.teamStopped = board.teamStopped;
+  facts.projectLeads = board.projectLeads;
+  facts.hasMain = board.hasMain;
 }
+const NO_COPIES: PassOverlay = new Map();
 
 /**
  * The sign-in state, kept SIGN_IN_KEEP_MS: reading it opens the inbox index and three files, the
@@ -1089,7 +1083,7 @@ export function childrenByParent(everything: readonly Task[]): Map<string, Task[
   return childrenOf;
 }
 
-/** One list per pass's task map, so the tree of every org node in the pass is read off one index
+/** One list per facts' task map, so the tree of every org node in a pass is read off one index
  *  (same-ask-tree.ts treeIndexOf) instead of a fresh copy of the board per node. */
 const tasksLists = new WeakMap<ReadonlyMap<string, Task>, Task[]>();
 function tasksListOf(byId: ReadonlyMap<string, Task>): Task[] {
@@ -1097,6 +1091,8 @@ function tasksListOf(byId: ReadonlyMap<string, Task>): Task[] {
   if (!list || list.length !== byId.size) tasksLists.set(byId, list = [...byId.values()]);
   return list;
 }
+/** The list for the tree reads: the snapshot a pass shares (its index is kept for every pass of the generation), else the facts' tasks. */
+const boardOf = (facts: StatusFacts): readonly Task[] => facts.board ?? tasksListOf(facts.tasksById ?? new Map());
 
 /**
  * The status one task shows: derived from its facts, with the questions its subtasks ask carried
@@ -1107,7 +1103,7 @@ function tasksListOf(byId: ReadonlyMap<string, Task>): Task[] {
  * status is made: the sync writes it, the consistency check compares against it.
  */
 export function statusOf(
-  task: Task, facts: StatusFacts, childrenOf: ReadonlyMap<string, readonly Task[]>, nowMs = Date.now(),
+  task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs = Date.now(),
 ): { input: UserStatusInput; status: UserStatus; own?: UserStatus } {
   const input = statusInputOf(task, facts, nowMs);
   const derived = deriveUserStatus(input, nowMs);
@@ -1119,7 +1115,7 @@ export function statusOf(
   const forFold: UserStatus = task.org_role && derived.chatAsk && !derived.chatAskFrom
     ? { ...withAsks, state: 'needs', source: 'session', ask: derived.chatAsk } : withAsks;
   const nodeAsks = task.org_role && facts.tasksById
-    ? treeAround(task.id, tasksListOf(facts.tasksById)).flatMap(({ task: t }) => t.user_status?.state === 'needs' && t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')
+    ? treeAround(task.id, boardOf(facts)).map(({ task: t }) => facts.tasksById!.get(t.id) ?? t).flatMap((t) => t.user_status?.state === 'needs' && t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')
       ? [{ id: t.id, title: t.title, ask: t.user_status.ask, ...(t.user_status.decision ? { decision: t.user_status.decision } : {}) }] : []) : asks;
   const foldedChat = foldSameAsk(task.id, forFold, nodeAsks, {
     report: reportIsCurrent(input) ? task.status_report?.decision_owner && !explicitDecisionOwner(task, facts)
@@ -1197,7 +1193,7 @@ function explicitDecisionOwner(task: Task, facts: StatusFacts): RelativeAsk | un
   const ref = task.status_report?.decision_owner;
   if (!reportIsCurrent({ report: task.status_report, phaseChangedAt: task.phase_changed_at })) return undefined;
   if (!ref || !facts.tasksById) return undefined;
-  return resolveDecisionOwner(task, ref.taskId, tasksListOf(facts.tasksById), ref, (id) => facts.holderThreads?.get(id));
+  return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), undefined, facts.tasksById);
 }
 
 /** Every task's sign-in asks beside its teammates', when its own ask is one (one sign-in is one ask). */
@@ -1262,7 +1258,7 @@ function withAncestors(ids: ReadonlySet<string>, tasks: readonly Task[]): Set<st
 }
 
 /** Children before parents, once each, even when imported data contains a cycle. */
-function childrenFirst(tasks: readonly Task[], children: ReadonlyMap<string, readonly Task[]>): Task[] {
+function childrenFirst(tasks: readonly Task[], children: ChildrenOf): Task[] {
   const wanted = new Set(tasks.map((t) => t.id));
   const seen = new Set<string>();
   const out: Task[] = [];
@@ -1313,35 +1309,41 @@ export async function syncUserStatuses(
 
 /** What one pass derives from: every task, the ones it derives, and their facts read once. */
 interface PassInputs {
-  everything: Task[]; targets: Task[]; facts: StatusFacts; childrenOf: Map<string, Task[]>;
+  /** Every task as the pass sees it (its copies in place of their rows). */
+  everything: ReadonlyMap<string, Task>; targets: Task[]; facts: StatusFacts; childrenOf: ChildrenOf;
   ms: { t0: number; t1: number; t2: number; t2b: number; t3: number };
 }
 
 /** Read what a pass derives `ids` (null: every open task) from; null when none is open. */
 async function readPass(ids: ReadonlySet<string> | null): Promise<PassInputs | null> {
-  const { taskStoreForReplica } = await import('./task-manager.js');
+  const { taskStoreSnapshot } = await import('./task-manager.js');
   const t0 = Date.now();
-  // The store's own rows (a write replaces a row, never edits it): the pass copies only the tasks
-  // it derives, which it may write a status onto. A copy of the whole board per pass was about 480
-  // copies of 8k tasks in ten minutes after a restart (2026-11-24, the taskCopiesBy note).
-  const view = (await taskStoreForReplica()).tasks;
+  // The store's own rows (a write replaces a row, never edits it), as the one frozen list every pass of
+  // this generation of the store shares: what is worked out from the whole board is then worked out
+  // once, not per pass (board-status-facts.ts, same-ask-tree.ts treeIndexOf). A copy of the whole board
+  // per pass was about 480 copies of 8k tasks in ten minutes after a restart (2026-11-24, the
+  // taskCopiesBy note), and its indexes rebuilt per pass were most of the rest (2026-12-05).
+  const board = await taskStoreSnapshot();
   const { getConfig } = await import('./config-manager.js');
   const followWorkers = experimentalEnabled((await getConfig()).experimental, 'leader_status_follows_workers');
   // While the experiment is on, a changed task's open ancestors are derived in the same pass,
   // children first (childrenFirst below), so a nested change reaches the top in one pass.
-  const wanted = ids && followWorkers ? withAncestors(ids, view) : ids;
-  const targetIds = new Set(view.filter((t) => (wanted ? wanted.has(t.id) : true) && openLeader(t)).map((t) => t.id));
-  if (!targetIds.size) return null;
-  const everything: Task[] = view.map((t) => (targetIds.has(t.id) ? { ...t } : t));
-  const targets = everything.filter((t) => targetIds.has(t.id));
+  const wanted = ids && followWorkers ? withAncestors(ids, board) : ids;
+  const rows = board.filter((t) => (wanted ? wanted.has(t.id) : true) && openLeader(t));
+  if (!rows.length) return null;
+  // Only that experiment writes onto a task during the pass (a parent reads the status its worker was
+  // just given): its pass copies the tasks it derives, and every read of the pass sees the copies
+  // (PassOverlay). With it off the pass derives the rows themselves.
+  const overlay: PassOverlay = followWorkers ? new Map(rows.map((t) => [t.id, { ...t }] as const)) : new Map();
+  const targets = followWorkers ? rows.map((t) => overlay.get(t.id)!) : rows;
   const t1 = Date.now();
-  const facts = await readStatusFacts(targets, everything.map((t) => t.id), followWorkers, everything);
+  const facts = await readStatusFacts(targets, boardIdsOf(board), followWorkers, board);
   const t2 = Date.now();
-  completeStatusFacts(facts, everything);
+  completeStatusFacts(facts, board, { snapshot: true, overlay });
   const t2b = Date.now();
   await readFoldEvidence(facts, targets);
   const t3 = Date.now();
-  return { everything, targets, facts, childrenOf: childrenByParent(everything), ms: { t0, t1, t2, t2b, t3 } };
+  return { everything: facts.tasksById!, targets, facts, childrenOf: childrenInPass(tasksByParentOf(board), overlay), ms: { t0, t1, t2, t2b, t3 } };
 }
 
 /**
@@ -1418,7 +1420,7 @@ async function derivePass(
       // Its leader carries its questions (rollUpAsks): re-derived in the next pass, one level each.
       if (task.parent_task_id) follow(task.parent_task_id);
       // The tasks whose same ask waits on it (same-ask.ts) read its new status in the next pass.
-      for (const t of everything) if (t.user_status?.sameAsk?.id === task.id) follow(t.id);
+      for (const t of everything.values()) if (t.user_status?.sameAsk?.id === task.id) follow(t.id);
       // A teammate folded under another whose ask was just answered there is told once.
       if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
         void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});

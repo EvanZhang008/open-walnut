@@ -31,8 +31,9 @@ const threadAsk = (owner: Task, d: ThreadDecision): RelativeAsk => ({ id: owner.
  * `hint`: the asking task's own words, for a pointer that names no decision yet (same_as): of the
  * owner's needs threads, the one asking that in other words is the decision it names.
  */
-export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly Task[], binding?: Ref, threadsOf?: HolderThreadsOf, hint?: string): RelativeAsk | undefined {
-  const byId = tasksByIdOf(all);
+export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly Task[], binding?: Ref, threadsOf?: HolderThreadsOf, hint?: string, tasksById?: ReadonlyMap<string, Task>): RelativeAsk | undefined {
+  // `tasksById`: the tasks as the caller reads them now (a pass that wrote onto copies of some of `all`'s rows); `all` is for the tree.
+  const byId = tasksById ?? tasksByIdOf(all);
   // A completed root can still hold an answered decision. Include it only for team membership.
   const allowed = new Set(treeAround(task.id, all, { allOpen: true }).map((row) => row.task.id));
   const seen = new Set([task.id]);

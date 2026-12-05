@@ -194,7 +194,19 @@ const answeredAsk = (t: Task): boolean => !!t.user_status?.answeredFor?.ask;
  * (org/thread-held-decision.ts threadRelatives), read when asked. Pure.
  */
 export function relativeAsksIndex(everything: readonly Task[], onThreads?: (t: Task) => RelativeAsk[]): (task: Task) => RelativeAsk[] {
-  const of = teammatesIndex(everything, (t) => shownAsk(t) || answeredAsk(t) || (!!onThreads && t.user_status?.state === 'needs'));
+  return relativeAsksOver(relativeAsksTeammates(everything, !!onThreads), onThreads);
+}
+
+/**
+ * The teammates index relativeAsksIndex reads (the members that hold an ask now, or with `onThreads`
+ * every one waiting on the user), apart from its answers so a caller can keep it for one board.
+ */
+export function relativeAsksTeammates(everything: readonly Task[], withThreads: boolean): (task: Task) => Task[] {
+  return teammatesIndex(everything, (t) => shownAsk(t) || answeredAsk(t) || (withThreads && t.user_status?.state === 'needs'));
+}
+
+/** relativeAsksIndex over a teammates index (relativeAsksTeammates): the asks each teammate holds, read when asked. */
+export function relativeAsksOver(of: (task: Task) => Task[], onThreads?: (t: Task) => RelativeAsk[]): (task: Task) => RelativeAsk[] {
   const own = (t: Task): RelativeAsk[] => shownAsk(t)
     ? [{ id: t.id, title: t.title, ask: t.user_status!.ask!, createdAt: t.created_at, ...(t.user_status!.decision ? { decision: t.user_status!.decision } : {}) }]
     : answeredAsk(t) ? [{ id: t.id, title: t.title, ask: t.user_status!.answeredFor!.ask, createdAt: t.created_at, answered: true as const }] : [];

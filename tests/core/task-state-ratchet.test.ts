@@ -145,7 +145,7 @@ const PHASE_READERS: Record<string, number> = {
   // the park rule itself: a park of a task that asks the user becomes NEED_ACTION, or stays there
   'src/core/user-ask-park.ts': 2,
   // the deriver's own fact: a subtask in progress or parked on its own wait is one its parent waits on (workersAtWork)
-  'src/core/user-status-sync.ts': 1,
+  'src/core/board-status-facts.ts': 1,
   'src/ops/tasks.ts': 2,
   // + one: a person's NEED_ACTION write is marked as their ask (core/sessions/person-needs.ts)
   'src/web/routes/api-v1.ts': 6,
