@@ -500,32 +500,45 @@ test('the row by keyboard, and the send arrow: Tab reaches Where, Enter opens it
   expect(errors).toEqual([])
 })
 
-test('one machine\'s own recent folders under it, a typed piece keeps the names starting with it, the columns stay put', async ({ page, request }) => {
+test('Recent follows the machine picked on the left, a typed piece keeps the names starting with it, the columns stay put', async ({ page, request }) => {
   await setFlag(request, true)
+  await loadFixture(request, fixtureFile({ [DEVBOX.key]: { label: DEVBOX.label, hostname: 'dev.example.com', phase: 'connected', claude: HEALTHY } }))
   const errors = watchErrors(page)
+  await withDirs(page, [
+    { cwd: '/srv/devbox-only', host: DEVBOX.key, hostLabel: DEVBOX.label, count: 3, lastUsed: new Date(Date.now() - 60_000).toISOString() },
+  ])
   await openHome(page)
   const panel = await openDraft(page)
   const menu = await openWhere(page, panel)
   // Recent, whatever the page kept from an earlier test (Recent | Most used is a page view).
   await menu.getByTestId('draft-v6-where-list').getByText('Recent').click()
-  // Every machine's recent folders first (the fixture's include one on its remote host)...
   const rows = menu.getByTestId('draft-v6-folder-row')
+  const hostsShown = async () => [...new Set(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-host'))))]
+  // Evan, 2026-12-05: once a machine is picked, its Recent is that machine's. The picker opens on
+  // the draft's machine, so its list holds this machine's folders only...
+  const recent = menu.getByTestId('draft-v6-side-recent')
+  await expect(recent).toHaveText(`Recent on ${LOCAL_NAME}`)
   await expect(rows.first()).toBeVisible()
-  const everyHost = new Set(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-host'))))
-  expect(everyHost.size).toBeGreaterThan(1)
-  // ...then "Used on This Mac", first under its places, lists that machine's only, Recent and Most used.
-  const here = menu.getByTestId('draft-v6-side-recent-here')
-  await expect(here).toHaveText(`Used on ${LOCAL_NAME}`)
-  await here.click()
-  await expect(here).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(hostsShown).toEqual(['__local__'])
   await expect(menu.getByTestId('draft-v6-where-line')).toHaveText(`Last used on ${LOCAL_NAME}`)
-  await expect.poll(async () => [...new Set(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-host'))))]).toEqual(['__local__'])
+  // ...another machine picked on the left, then its Recent: that machine's folders, Recent and Most used.
+  await menu.getByTestId(`draft-v6-side-host-${DEVBOX.key}`).click()
+  await expect(recent).toHaveText(`Recent on ${DEVBOX.label}`)
+  await recent.click()
+  await expect(recent).toHaveAttribute('aria-selected', 'true')
+  await expect(menu.getByTestId('draft-v6-where-line')).toHaveText(`Last used on ${DEVBOX.label}`)
+  await expect.poll(hostsShown).toEqual([DEVBOX.key])
+  await expect(menu.locator('[data-testid="draft-v6-folder-row"][data-name="devbox-only"]')).toHaveCount(1)
   await menu.getByTestId('draft-v6-where-list').getByText('Most used').click()
+  await expect(menu.getByTestId('draft-v6-where-line')).toHaveText(`Most tasks started on ${DEVBOX.label}`)
+  await expect.poll(hostsShown).toEqual([DEVBOX.key])
+  await shot(page, 'v6-where-recent-follows-host')
+  // Back on this machine: its own list again.
+  await menu.getByTestId('draft-v6-side-host-__local__').click()
+  await recent.click()
   await expect(menu.getByTestId('draft-v6-where-line')).toHaveText(`Most tasks started on ${LOCAL_NAME}`)
-  await expect.poll(async () => [...new Set(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-host'))))]).toEqual(['__local__'])
-  await menu.getByTestId('draft-v6-side-recent').click()
-  await expect(menu.getByTestId('draft-v6-where-line')).toHaveText('Most tasks started, every machine')
-  await shot(page, 'v6-where-used-here')
+  await expect.poll(hostsShown).toEqual(['__local__'])
+  await menu.getByTestId('draft-v6-where-list').getByText('Recent').click()
 
   // `~/p`: the home's folders that start with "p", none that only hold it (2026-12-03: `~/work`
   // still listed every name with "work" in it, and the columns had slid up over "matching").

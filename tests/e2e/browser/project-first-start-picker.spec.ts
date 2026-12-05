@@ -90,7 +90,7 @@ test('the draft lists five places under the composer, Recent or Most used; a cli
   expect(errors).toEqual([])
 })
 
-test('Recent and Most used on every machine; a cleared search keeps the saved folder', async ({ page, request }) => {
+test('Recent and Most used on the picked machine; a search spans every machine; a cleared search keeps the saved folder', async ({ page, request }) => {
   await setFlag(request, true)
   const errors = watchErrors(page)
   const ws = path.join(fx.home, 'ws-fixture')
@@ -105,7 +105,9 @@ test('Recent and Most used on every machine; a cleared search keeps the saved fo
   // The order is one choice with the draft's own list (another test may have left Most used).
   await menu.getByTestId('draft-v6-where-list').getByText('Recent').click()
   await expect(rows(menu).first()).toHaveAttribute('data-name', 'recent-one')
-  await expect(rows(menu).filter({ hasText: DEVBOX.label })).toHaveCount(1)
+  // The list is the picked machine's own (Evan, 2026-12-05): another machine's folder waits for a search.
+  await expect(menu.getByTestId('draft-v6-where-line')).toHaveText(`Last used on ${LOCAL_NAME}`)
+  await expect(rows(menu).filter({ hasText: DEVBOX.label })).toHaveCount(0)
   // Nothing picked at open: the button keeps what the draft has.
   await expect(footer(menu).use).not.toHaveText('Use this folder')
   await menu.getByTestId('draft-v6-where-list').getByText('Most used').click()

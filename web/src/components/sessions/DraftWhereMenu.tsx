@@ -3,7 +3,7 @@
  *
  *   [● clouddev | search your folders, or type ~/ or /                 ×]
  *   Saved · clouddev  ~ › code › walnut           (a level cuts the path back to it)
- *   ┌ Recent and most used ┐ ┌ Auto, then Recent (10) or Most used (10) on every machine ┐
+ *   ┌ Recent on clouddev   ┐ ┌ Auto, then Recent (10) or Most used (10) on that machine  ┐
  *   │ Machines             │ │ or Finder columns from ~ or / on the browsed machine     │
  *   │ Places on clouddev   │ └──────────────────────────────────────────────────────────┘
  *   ↑↓ move  → open  ⌫ up a level        clouddev: ~/code/walnut   [Cancel] [Use this folder]
@@ -74,9 +74,6 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
   const [sel, setSel] = useState(-1);
   const [keyed, setKeyed] = useState('');
   const [listKind, setListKind] = usePlaceOrder();
-  // Recent and most used on every machine, or on the browsed one only (its "Used on" row on the
-  // left: Evan, 2026-12-03, a button for one machine's recent and frequent folders under it).
-  const [listHere, setListHere] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   // Whole rows under the list's last shown one, said in its title (more to scroll to).
@@ -97,10 +94,12 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
       const listed = homeFolders.dirs.map((cwd) => ({ host, cwd }));
       return searchFolders(query, used, listed, homeOf).map((h) => ({ host: h.host, cwd: h.cwd, shown: h.shown, match: h.match, ...(h.used ? { used: h.used } : {}) }));
     }
-    const shown = listHere ? used.filter((u) => u.host === host) : used;
+    // The machine picked on the left: its own recent and most used folders only (Evan, 2026-12-05:
+    // "你选择了那个 host 之后 ... 我就知道这个 host 的 recent"). The search still spans every machine.
+    const shown = used.filter((u) => u.host === host);
     return (listKind === 'most' ? mostUsedFolders(shown) : recentFolders(shown)).map((u) => ({ host: u.host, cwd: u.cwd, shown: tildePath(u.cwd, homeOf(u.host)), used: u }));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- homeOf reads a module cache
-  }, [searching, query, used, homeFolders, host, listKind, listHere]);
+  }, [searching, query, used, homeFolders, host, listKind]);
   const showAuto = !browsing && !searching && !!where.project && where.verdict.ok;
   const autoShown = !browsing && !searching;
   const rows: Array<'auto' | ListItem> = browsing ? [] : [...(showAuto ? ['auto' as const] : []), ...items];
@@ -115,7 +114,7 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
   }, []);
   useEffect(() => { listRef.current?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' }); }, [sel]);
   // Another list (Recent, Most used, a new search) starts at its top row.
-  useLayoutEffect(() => { if (listRef.current) listRef.current.scrollTop = 0; }, [listKind, query, listHere, host]);
+  useLayoutEffect(() => { if (listRef.current) listRef.current.scrollTop = 0; }, [listKind, query, host]);
 
   const focusEnd = () => requestAnimationFrame(() => {
     const el = inputRef.current;
@@ -124,12 +123,10 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
     el.setSelectionRange(el.value.length, el.value.length);
   });
   const goBrowse = (dir: string, onHost = host) => {
-    // Another machine: its list goes back to every machine's until its own row is picked.
-    if (onHost !== host) setListHere(false);
     setHost(onHost); setQuery(dir === '/' ? '/' : `${dir}/`); setKeyed(''); setSel(-1);
     focusEnd();
   };
-  const toList = (here = false) => { setListHere(here); setQuery(''); setKeyed(''); setSel(-1); focusEnd(); };
+  const toList = () => { setQuery(''); setKeyed(''); setSel(-1); focusEnd(); };
   const onType = (v: string) => {
     setQuery(v); setKeyed('');
     const tb = typedBrowse(v);
@@ -245,8 +242,8 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
       </div>
       {levels && <DraftWhereLevels label={levels.label} path={levels.path} onLevel={(dir) => goBrowse(dir, browsing ? host : savedHost)} />}
       <div className="draft-v6-wp-body">
-        <DraftWhereSide hosts={where.hosts} host={host} hostName={where.hostName} listOn={!browsing && !searching} listHere={listHere}
-          browsing={browsing ?? ''} places={places} onList={() => toList(false)} onListHere={() => toList(true)}
+        <DraftWhereSide hosts={where.hosts} host={host} hostName={where.hostName} listOn={!browsing && !searching}
+          browsing={browsing ?? ''} places={places} onList={toList}
           onHost={(k) => goBrowse('~', k)} onPlace={(p) => goBrowse(p)} />
         <div className="draft-v6-wp-main" data-testid="draft-v6-where-main">
           {browsing ? (
@@ -262,7 +259,7 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
                   ? homeFolders.status === 'loading' ? `Your folders; still looking through ${hostName}…`
                     : homeFolders.status === 'partial' ? `Your folders; ${hostName} could be read only in part`
                       : `Folders you used first, by use; then the rest on ${hostName}`
-                  : `${listKind === 'most' ? 'Most tasks started' : 'Last used'}${listHere ? ` on ${hostName}` : ', every machine'}`}</span>
+                  : `${listKind === 'most' ? 'Most tasks started' : 'Last used'} on ${hostName}`}</span>
                 {!searching && (
                   <SegmentedControl size="sm" horizontalKeys aria-label="Which folders" value={listKind} data-testid="draft-v6-where-list"
                     options={[{ value: 'recent', label: 'Recent' }, { value: 'most', label: 'Most used' }]}
@@ -283,9 +280,7 @@ export function DraftWhereMenu({ draft, where, initialQuery, onClose, onPicked, 
                 ))}
                 {!items.length && (searching
                   ? <EmptyState size="row" role="presentation" title={`No folder matches “${query.trim()}”`} hint="Type ~/ or / to go to a path" />
-                  : listHere
-                    ? <EmptyState size="row" role="presentation" title={`No folder used on ${hostName} yet`} hint="Pick a place on the left, or type ~/ or /" />
-                    : <EmptyState size="row" role="presentation" title="No folder used yet" hint="Pick a machine on the left, or type ~/ or /" />)}
+                  : <EmptyState size="row" role="presentation" title={`No folder used on ${hostName} yet`} hint="Pick a place or another machine on the left, or type ~/ or /" />)}
               </WholeRows>
             </>
           )}

@@ -1,8 +1,8 @@
 /**
- * The Where picker's left side (experiment `project_first_start`, design A): Recent and most used,
- * the machines (a click browses that machine from its home, nothing saved until "Use this
- * folder"), and the places on the browsed machine (its home, the root, and the top folders the
- * person used outside the home), the first of them that machine's own recent and most used folders.
+ * The Where picker's left side (experiment `project_first_start`, design A): the browsed machine's
+ * own recent and most used folders, the places on it (its home, the root, and the top folders the
+ * person used outside the home), and the machines (a click browses that machine from its home and
+ * its Recent then lists that machine's folders; nothing saved until "Use this folder").
  * A narrow picker lays the same items out in one row above the list.
  */
 import { Fragment, type ReactNode } from 'react';
@@ -10,40 +10,31 @@ import { HostStatusDot } from './path-selector/HostStatusDot';
 import { WhereIcon } from './DraftWhereIcons';
 import type { WhereHost } from './useDraftWhere';
 
-export function DraftWhereSide({ hosts, host, hostName, listOn, listHere, browsing, places, onList, onListHere, onHost, onPlace }: {
+export function DraftWhereSide({ hosts, host, hostName, listOn, browsing, places, onList, onHost, onPlace }: {
   hosts: readonly WhereHost[];
   /** The machine being browsed (or shown). */
   host: string;
   hostName: (key: string) => string;
-  /** The Recent / Most used list shows. */
+  /** The Recent / Most used list (of the folders used on `host`) shows. */
   listOn: boolean;
-  /** That list holds only the folders used on `host`. */
-  listHere: boolean;
   /** The folder being browsed, as shown ('' when the list shows). */
   browsing: string;
   /** The places on `host`, as shown (`~`, `/`, `/srv/data`). */
   places: readonly string[];
   onList: () => void;
-  /** Show the folders used on `host` only, Recent or Most used. */
-  onListHere: () => void;
   onHost: (key: string) => void;
   onPlace: (dir: string) => void;
 }) {
   return (
     <div className="draft-v6-ws" data-testid="draft-v6-where-side">
       <div role="listbox" aria-label="Lists" className="draft-v6-ws-sec">
-      <button type="button" role="option" aria-selected={listOn && !listHere} className="draft-v6-ws-item wn-pick-row" data-testid="draft-v6-side-recent"
-        onMouseDown={(e) => e.preventDefault()} onClick={onList}>
-        <WhereIcon kind="clock" size={14} /><span className="draft-v6-ws-name wn-title wn-pick-name">Recent and most used</span>
+      <button type="button" role="option" aria-selected={listOn} className="draft-v6-ws-item wn-pick-row" data-testid="draft-v6-side-recent"
+        title={`The folders used on ${hostName(host)}, Recent or Most used`} onMouseDown={(e) => e.preventDefault()} onClick={onList}>
+        <WhereIcon kind="clock" size={14} /><span className="draft-v6-ws-name wn-title wn-pick-name">Recent on {hostName(host)}</span>
       </button>
       </div>
       <div className="draft-v6-ws-group wn-meta">Places on {hostName(host)}</div>
       <div role="listbox" aria-label={`Places on ${hostName(host)}`} className="draft-v6-ws-sec">
-      {/* The browsed machine's own recent and most used folders, first under it. */}
-      <button type="button" role="option" aria-selected={listOn && listHere} className="draft-v6-ws-item wn-pick-row" data-testid="draft-v6-side-recent-here"
-        title={`The folders used on ${hostName(host)}, Recent or Most used`} onMouseDown={(e) => e.preventDefault()} onClick={onListHere}>
-        <WhereIcon kind="clock" size={14} /><span className="draft-v6-ws-name wn-title wn-pick-name">Used on {hostName(host)}</span>
-      </button>
       {places.map((p) => (
         <button key={p} type="button" role="option" aria-selected={!listOn && browsing === p}
           className="draft-v6-ws-item wn-pick-row" data-testid="draft-v6-side-place" data-path={p} title={`Browse ${p}`}
