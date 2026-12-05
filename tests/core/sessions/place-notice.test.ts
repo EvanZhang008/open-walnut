@@ -375,12 +375,13 @@ describe('sendMessageToSession carries the note (real store and queue)', () => {
       expect((await rows(sid)).at(-1)).toBe(`${peerText('after')}\n\n${RICH_ON}`)
     })
 
-    it('a direct open_items call and a markdown session restate nothing', async () => {
+    it('a direct open_items call restates nothing, and a markdown session only the tools line', async () => {
       const { sid } = await spawned('acme', { outputMode: 'rich' })
       expect((await collectOpenItems(sid)).text).not.toContain(RICH_OUTPUT_MODE_ON_INSTRUCTION)
       expect((await getSessionByClaudeId(sid))?.outputModeHookAt).toBeUndefined()
       const md = await spawned('acme')
-      expect((await hook(md.sid)).text).toBe('')
+      // Only the line on the tool schemas a compaction drops (loaded-tools.ts): no instruction, no hint.
+      expect((await hook(md.sid)).text).toMatch(/^Tools: [^\n]*$/)
     })
 
     it('a reply language set after the start comes as a changed default instruction, never a hint block', async () => {

@@ -13,7 +13,7 @@
  *   - a caller with no task (no header, an unknown id) gets nothing, so the hook
  *     injects nothing;
  *   - the op's hook mode prints exactly the JSON a SessionStart hook reads, and
- *     `{}` when nothing is open;
+ *     only the line on tools to load again when nothing is open;
  *   - the list stays a few lines however many subtasks there are.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -33,6 +33,7 @@ import { orgHandOnHint } from '../../../src/core/org/core-instructions.js'
 import { createSessionRequest, settleReplied } from '../../../src/core/session-requests.js'
 import { executeOp } from '../../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
+import { reloadToolsLine } from '../../../src/core/sessions/loaded-tools.js'
 import '../../../src/ops/index.js'
 
 let server: HttpServer
@@ -164,7 +165,7 @@ describe('GET /api/v1/me/open', () => {
 })
 
 describe('open_items op', () => {
-  it('hook mode prints the SessionStart hook JSON, and {} when nothing is open', async () => {
+  it('hook mode prints the SessionStart hook JSON, and only the tools line when nothing is open', async () => {
     // Markdown: a rich session's hook also restates the reply-style instruction (next test).
     const parent = await seedSession('Hooked parent', undefined, 'markdown')
     const child = await seedSession('Hooked child', parent.id)
@@ -179,7 +180,8 @@ describe('open_items op', () => {
     await completeTask(child.id)
     const none = await executeOp('open_items', { hook: 'compact' }, { apiBase, callerSid: parent.sid, origin: LOCAL_ORIGIN })
     expect(none.ok).toBe(true)
-    expect((none as { result: unknown }).result).toEqual({})
+    // Nothing open: only the line on the tool schemas the compaction dropped (core/sessions/loaded-tools.ts).
+    expect((none as { result: any }).result.hookSpecificOutput.additionalContext).toBe(reloadToolsLine(parent.sid))
   })
 
   // The summary drops the rich instruction, so the hook puts it back for this
@@ -195,7 +197,7 @@ describe('open_items op', () => {
     expect(r.ok, JSON.stringify(r)).toBe(true)
     const ctx = (r as { result: any }).result.hookSpecificOutput.additionalContext as string
     // The message hints a compaction may have dropped, as blocks (hints/hint-send.ts).
-    expect(ctx).toBe(renderHintBlock('rich-output', RICH_OUTPUT_MODE_ON_INSTRUCTION))
+    expect(ctx).toBe(`${reloadToolsLine(quiet.sid)}\n\n${renderHintBlock('rich-output', RICH_OUTPUT_MODE_ON_INSTRUCTION)}`)
     const record = await getSessionByClaudeId(quiet.sid)
     expect(record?.output_mode_injected).toBe('rich')
     expect(record?.hintState?.told['rich-output']).toMatchObject({ hash: 'rich', byHookAt: expect.any(String) })
