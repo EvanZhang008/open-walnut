@@ -23,8 +23,7 @@ export function beforeFade(g: Ghost): boolean {
 
 /** What runs on the close's clock and waits with it: its fades, and its clock to closing up while it fades. */
 function clocks(g: Ghost): Animation[] {
-  // Out of the flow already at the end of the hold (leave-motion.ts flipEarly): its glides wait with it.
-  return g.state === 'fade' && g.timer ? [...g.fades, g.timer] : g.state === 'out' ? [...g.fades, ...g.slides] : [...g.fades];
+  return g.state === 'fade' && g.timer ? [...g.fades, g.timer] : [...g.fades];
 }
 
 /** From SETTLE_GUARD_MS before the fade on, work out on threads holds it (see above). */
@@ -36,7 +35,9 @@ export function guardFade(g: Ghost): void {
   g.stops.push(() => at.cancel());
   at.finished.then(() => {
     if (g.state === 'done' || !beforeFade(g)) return;
-    g.stops.push(onThreadsWorkStart(() => { if (g.state !== 'done' && beforeFade(g)) waitForWork(g); }));
+    // Not once it left the flow at the end of its hold (leave-motion-run.ts armFlip): its glide is set
+    // to its time then, and work that starts in the last moment of the hold lands as it may.
+    g.stops.push(onThreadsWorkStart(() => { if (g.state !== 'done' && beforeFade(g) && !(g.state === 'out' && g.slides.length)) waitForWork(g); }));
     if (threadsWorkOut() > 0) waitForWork(g);
   }, () => {});
 }
