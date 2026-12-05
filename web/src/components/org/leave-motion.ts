@@ -330,9 +330,16 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     settle(g);
   }
 
-  /** Done once its fade and every glide it started ended (or were cut short by a later close). */
+  /**
+   * Done once its fade and every glide it started ended (or were cut short by a later close). Read
+   * again after each: WebKit gives a paused animation a new `finished` (a wait for the page's work).
+   */
   function settle(g: Ghost): void {
-    void Promise.allSettled([...g.fades, ...g.slides].map((a) => a.finished)).then(() => finish(g));
+    const all = () => [...g.fades, ...g.slides];
+    void Promise.allSettled(all().map((a) => a.finished)).then(() => {
+      if (g.state === 'done') return;
+      if (all().some((a) => a.playState === 'running' || a.playState === 'paused')) settle(g); else finish(g);
+    });
   }
 
   /**
