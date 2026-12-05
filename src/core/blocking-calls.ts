@@ -252,14 +252,15 @@ let installed = false;
 let originalSpawn: ((...args: unknown[]) => unknown) | null = null;
 
 /**
- * Every child start on this thread, by command (its file's name), for the hourly "child starts"
- * line: how many, their summed and longest start. The ring keeps only the slow ones, which said
+ * Every child start on this thread, by command (its file's name), for the "child starts"
+ * line every 10 min: how many, their summed and longest start. The ring keeps only the slow ones, which said
  * where a stall came from (2026-12-05: git, sysctl, ssh-add and vm_stat starts of 200 to 390 ms in
  * a day's stall windows) but not how often each command starts, the count that decides which
  * poll to slow or drop.
  */
 const startsByCommand = new Map<string, { n: number; ms: number; maxMs: number }>();
-export const CHILD_STARTS_REPORT_MS = 60 * 60_000;
+/** Ten minutes: deploys restart the Mac server every 20 to 40 minutes, so an hourly line never came (2026-12-05). */
+export const CHILD_STARTS_REPORT_MS = 10 * 60_000;
 let startsTimer: ReturnType<typeof setInterval> | null = null;
 
 function tallyStart(options: unknown, ms: number): void {
