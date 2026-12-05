@@ -119,6 +119,11 @@ interface ContextMenuProps {
    * highlighted at once, so Enter runs it (2026-11-04 Remote Hosts review: nothing was).
    */
   highlightFirst?: boolean;
+  /**
+   * A button-opened menu (`anchorRef`) that should open above its button when there is room there,
+   * into the free space of the box it sits in (a thread card's box menu at the box's foot). Default down.
+   */
+  preferSide?: 'up' | 'down';
 }
 
 /**
@@ -276,7 +281,7 @@ function contentUnder(holder: HTMLElement, pane: HTMLElement): HTMLElement | nul
 }
 
 export function ContextMenu({
-  point, items, onClose, ariaLabel, testId, className, returnFocus, align = 'left', anchorRef, highlightFirst,
+  point, items, onClose, ariaLabel, testId, className, returnFocus, align = 'left', anchorRef, highlightFirst, preferSide,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const baseId = useId();
@@ -288,7 +293,7 @@ export function ContextMenu({
   // align 'left' = the menu's LEFT edge sits at the cursor and it opens
   // rightward, which is the platform convention (and never covers the row the
   // click landed on). The hook still flips/clamps at the viewport edges.
-  const placement = useMenuPlacement(true, anchorRef ?? noTrigger, menuRef, anchorRef ? { align: 'right', gap: 4 } : { anchorPoint: point, align, gap: 2 });
+  const placement = useMenuPlacement(true, anchorRef ?? noTrigger, menuRef, anchorRef ? { align: 'right', gap: 4, ...(preferSide ? { preferSide } : {}) } : { anchorPoint: point, align, gap: 2 });
 
   // Held in a ref so the Escape handler below does not have to be rebuilt when the prop identity moves.
   const back = useRef<HTMLElement | null>(returnFocus ?? null);

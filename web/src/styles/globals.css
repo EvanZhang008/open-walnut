@@ -2227,7 +2227,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 
 .session-msg {
   padding: 10px 14px;
-  border-radius: 18px;
+  border-radius: 18px; /* shape: a chat message bubble, also where a thread card box shows his words as the key to that message (thread-card-boxes.tsx) */
   font-size: 14px;
   line-height: 1.6;
   /* NO content-visibility here (removed 2026-08-13, inc-1786603990062).

@@ -66,6 +66,9 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         if (file.endsWith('thread-reply-entries.tsx') && /\{entryAck && <button/.test(line)) return
         // A holding row's key: gated by its caller's ackEach and by words for him he has not read (unreadReplyOf).
         if (file.endsWith('thread-reply-entries.tsx') && /\{holdAck && ackId && <button/.test(line)) return
+        // A box's own key (threads_card_boxes): the box model gives it only a real answer of an open card,
+        // never holding words or a decision (thread-card-boxes-model.ts cardBoxesOf; tests/web/thread-card-boxes.test.ts).
+        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && <button/.test(line)) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1}`)
       })
     }

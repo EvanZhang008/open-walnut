@@ -721,6 +721,14 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When you write to a session while it waits on one long command or helper agent, Walnut asks the session after a few seconds to let that step run on in the background. The session reads your message at once instead of after the step, and hears when the step ends. Messages from other tasks wait as before.',
     default: false,
   },
+  {
+    id: 'threads_card_boxes',
+    name: 'A thread card is a stack of boxes, one per follow-up',
+    summary: 'Each follow-up of yours is its own box: your words as a chat bubble, its answer under it, its own Acknowledge.',
+    description: 'An open thread card keeps its header and its Follow up box, and between them shows one box per follow-up of yours on a light grey ground, oldest first: your words as the chat\'s own grey bubble on the right (a click shows that message in the chat), the answer whole under it, its time, its own Acknowledge for a real answer and a small menu with Show in chat and Split out. A follow-up with no answer yet says so; holding words ("still looking") carry no Acknowledge and count as seen once the card was on your screen long enough to read them. A decision is the first box, with its buttons. What you acknowledged goes behind one "Earlier" line; nothing is numbered, folded or scrolls inside. Needs the reply as the card (threads_reply_is_card). "Every experiment on" does not turn this on: it changes how every card reads, so it keeps its own switch. Off: the card as before.',
+    default: false,
+    ownSwitchOnly: true,
+  },
 ] as const;
 
 /**

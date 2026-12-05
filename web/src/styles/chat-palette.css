@@ -100,11 +100,12 @@
 }
 
 /* An ask that waits on the person keeps the theme's colours: it is where his eye must go (a live
-   prompt's card, the Action needed strip under a session's title bar, and the first thread above
-   the chat, which reads as the same card as in Threads). */
+   prompt's card, the Action needed strip under a session's title bar, the first thread above
+   the chat, which reads as the same card as in Threads, and a boxed card's decision box). */
 .permission-request-card.is-pending,
 .action-needed.is-strip,
-.top-thread {
+.top-thread,
+.org-thread-box.is-decision {
   --accent: var(--chat-hue-accent);
   --accent-subtle: var(--chat-hue-accent-subtle);
   --warning: var(--chat-hue-warning);

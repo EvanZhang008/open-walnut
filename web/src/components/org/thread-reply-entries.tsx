@@ -41,18 +41,16 @@
  * draws it already), the words in the same reply box, one quiet "Writing" mark while the thread's end
  * line has not come. When the stored card holds the words (storedHolds) it takes their place.
  */
-import { useMemo } from 'react';
 import type { Task } from '@open-walnut/core';
-import { userStateOf } from '@open-walnut/org-tree';
 import { unreadReplyOf, type CardEntry, type ThreadExchange } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
-import { clockTime, fullTime, pointInTime } from '@/utils/time';
-import { TaskChip } from './ThreadTaskChips';
+import { fullTime } from '@/utils/time';
+import { HandedTo } from './thread-handed-to';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import { PreviousSummary, ThreadReplyDescription } from './thread-reply-card';
-import { Words } from './thread-card-text';
+import { Words, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { answeredByLive } from './card-stream-model';
 import { useLiveWords } from './card-stream';
@@ -89,10 +87,7 @@ export function ThreadMessageRow({ m, n, t, state }: { m: OrgThreadMessage; n: n
   );
 }
 
-const when = (at: string, now: number): string => {
-  const words = pointInTime(at, { now });
-  return words.startsWith('today ') ? clockTime(at) : words;
-};
+const when = clock;
 
 /** A node entry's quiet head: its first post, the question of a decision waiting on him, or an update. */
 function headOf(e: CardEntry<OrgThreadMessage>, t: OrgThread, name: string, decision: boolean): string {
@@ -100,8 +95,8 @@ function headOf(e: CardEntry<OrgThreadMessage>, t: OrgThread, name: string, deci
   return decision ? `${name} asks` : `${name}'s update`;
 }
 
-/** The words of an entry, read from the machine of whoever wrote them (./thread-text-source.ts). */
-function sourceOf(e: CardEntry<OrgThreadMessage>, t: OrgThread) {
+/** The words of an entry, read from the machine of whoever wrote them (./thread-text-source.ts); the boxed card reads it too. */
+export function sourceOf(e: CardEntry<OrgThreadMessage>, t: OrgThread) {
   if (e.kind === 'opener' && t.opener) return threadOpenerSource(t.opener);
   if (e.described || !e.exchange?.answer) return threadSummarySource(t);
   return threadAnswerSource(e.exchange.answer);
@@ -114,24 +109,6 @@ type Row = { entry: CardEntry<OrgThreadMessage>; at: string } | { holding: Threa
 function rowsOf(entries: readonly CardEntry<OrgThreadMessage>[], holding: readonly ThreadExchange<OrgThreadMessage>[]): Row[] {
   const rows: Row[] = [...entries.map((entry) => ({ entry, at: entry.at })), ...holding.map((h) => ({ holding: h, at: h.answer?.at ?? h.messages[0]?.at ?? '' }))];
   return rows.map((r, i) => ({ r, i })).sort((a, b) => (a.r.at && b.r.at && a.r.at !== b.r.at ? a.r.at.localeCompare(b.r.at) : a.i - b.i)).map(({ r }) => r);
-}
-
-/**
- * His message handed on: the row's words, then each task that has it as its own chip, inline (the
- * card's chip row leaves these out, OrgThreads.tsx: each task is named once). A task not loaded
- * here shows its chip by id. While one works, or none is known: "Waiting for the result from";
- * once none works, "Handed to ..., no longer working" (the reply clock runs again then, and the
- * card's overdue line says the node owes the answer: core/org/thread-view.ts threadOverdue).
- */
-function HandedTo({ ids, tasks }: { ids: readonly string[]; tasks: readonly Task[] }) {
-  const byId = useMemo(() => new Map(tasks.map((x) => [x.id, x] as const)), [tasks]);
-  const known = ids.map((id) => byId.get(id)).filter((x): x is Task => !!x);
-  const stopped = ids.length > 0 && known.length === ids.length && !known.some((x) => userStateOf(x) === 'working');
-  return (
-    <span className="org-thread-entry-handed" data-testid="org-thread-entry-handed" data-task-ids={ids.join(' ')} {...(stopped ? { 'data-stopped': '' } : {})}>
-      {!ids.length ? 'Waiting for the result' : <>{stopped ? 'Handed to' : 'Waiting for the result from'} {ids.map((id) => <TaskChip key={id} id={id} task={byId.get(id)} />)}{stopped ? ', no longer working' : null}</>}
-    </span>
-  );
 }
 
 export function ThreadReplyEntries({ t, entries, holding = [], name, now, state, leave, ackEach, cardAck = false, decision, compact, tasks = [] }: {

@@ -103,17 +103,20 @@ export function ThreadTools({ t, snoozed, state, watched }: { t: OrgThread; snoo
   </>);
 }
 
-/**
- * A thread waiting on him, answered in the one ask card's row (actions/AskCard.tsx): its choices
- * as buttons (OrgInlineAnswer AskOptions, the recommended one first), the box, always shown, then
- * Snooze. A click is his answer in words (the label), filed under the thread like a typed reply.
- */
-export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched }: {
-  t: OrgThread; owner: Task | undefined; onFollowUp: OnFollowUp; snoozed: boolean; state: OrgThreadsState; watched: boolean;
-}) {
+/** A click on one of a card's choices: his answer in words (the label), filed under the thread like a typed reply. */
+export interface ThreadChoice {
+  answer: (label: string) => Promise<boolean>;
   /** A click that did not go (a typed reply's failure is the box's own). */
-  const [failed, setFailed] = useState(false);
+  failed: boolean;
   /** His reply went (typed or clicked): the card says so at once, until the thread moves on. */
+  sent: boolean;
+  markSent: () => void;
+  leave: ReturnType<typeof useLeaveCard>;
+}
+
+/** The choices' send, one for the card's answer row and the decision box of a boxed card (thread-card-boxes.tsx). */
+export function useThreadChoice(t: OrgThread, onFollowUp: OnFollowUp, state: OrgThreadsState): ThreadChoice {
+  const [failed, setFailed] = useState(false);
   const [sentFor, setSentFor] = useState<string | null>(null);
   // His reply takes the card away (at once with threads_leave_at_once, else once it went): useLeaveCard.ts.
   const leave = useLeaveCard(state, t.id);
@@ -124,24 +127,54 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched }: {
     if (!ok) setFailed(true); else setSentFor(t.updatedAt);
     return ok;
   };
-  const sent = sentFor === t.updatedAt;
+  return { answer, failed: failed || leave.failure?.how === 'choice', sent: sentFor === t.updatedAt, markSent: () => setSentFor(t.updatedAt), leave };
+}
+
+/** Whether the choices went, in the words every card uses for it. */
+export function ChoiceStatus({ c }: { c: Pick<ThreadChoice, 'failed' | 'sent'> }) {
+  if (c.failed) return <p className="org-thread-error" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</p>;
+  return c.sent ? <p className="org-thread-stand-in-note" role="status" data-testid="org-thread-ask-sent">Your reply is sent.</p> : null;
+}
+
+/**
+ * A thread waiting on him, answered in the one ask card's row (actions/AskCard.tsx): its choices
+ * as buttons (OrgInlineAnswer AskOptions, the recommended one first), the box, always shown, then
+ * Snooze. A click is his answer in words (the label), filed under the thread like a typed reply.
+ * `options` false: the card draws its choices in its decision box instead (threads_card_boxes).
+ */
+export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, options = true }: {
+  t: OrgThread; owner: Task | undefined; onFollowUp: OnFollowUp; snoozed: boolean; state: OrgThreadsState; watched: boolean; options?: boolean;
+}) {
+  const choice = useThreadChoice(t, onFollowUp, state);
+  const { leave } = choice;
   return (
     <AskCardFrame
       testId="org-thread-ask"
       className="org-thread-ask"
-      status={failed || leave.failure?.how === 'choice'
-        ? <p className="org-thread-error" role="alert" data-testid="org-thread-ask-failed">Not sent. Try again.</p>
-        : sent ? <p className="org-thread-stand-in-note" role="status" data-testid="org-thread-ask-sent">Your reply is sent.</p> : undefined}
+      status={choice.failed || choice.sent ? <ChoiceStatus c={choice} /> : undefined}
       answer={onFollowUp ? (<>
-        <ThreadOptions thread={t} onAnswer={answer} />
+        {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
         {/* The thread's one box, the same on every open card. */}
         <FollowUp threadId={t.id} title={t.title} owner={owner} failure={leave.failure} onSend={async (text, images) => {
           const ok = await leave.words('reply', text, () => onFollowUp(t.id, text, images));
-          if (ok) setSentFor(t.updatedAt);
+          if (ok) choice.markSent();
           return ok;
         }} />
       </>) : undefined}
       tools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} />}
     />
+  );
+}
+
+/** The choices of a card waiting on his decision, in its decision box (threads_card_boxes): the same buttons and send as the answer row's. */
+export function DecisionChoices({ t, onFollowUp, state }: { t: OrgThread; onFollowUp: OnFollowUp; state: OrgThreadsState }) {
+  const choice = useThreadChoice(t, onFollowUp, state);
+  if (!onFollowUp) return null;
+  // The ask card's own answer row (actions/ask-card.css): one row per option, the recommended one blue.
+  return (
+    <div className="ask-card-answer org-thread-box-choices">
+      <ThreadOptions thread={t} onAnswer={choice.answer} />
+      <ChoiceStatus c={choice} />
+    </div>
   );
 }

@@ -22,8 +22,8 @@ import type { OrgThreadMessage } from '@/api/org-threads';
 import { clockTime, pointInTime } from '@/utils/time';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
 
-/** A clock time today, a day and time before: when an answer came, the way a chat shows it. */
-function clock(at: string, now: number): string {
+/** A clock time today, a day and time before: when an answer came, the way a chat shows it (every card part's one rule). */
+export function clock(at: string, now: number): string {
   const words = pointInTime(at, { now });
   return words.startsWith('today ') ? clockTime(at) : words;
 }

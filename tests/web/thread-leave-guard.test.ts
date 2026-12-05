@@ -28,6 +28,7 @@ const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/PoppedThreadCard.tsx': { n: 3, why: 'a task-below card\'s reply and choices (one words path), its Acknowledge and its Snooze' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { n: 1, why: 'the answer to the decision letter a card holds' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { n: 1, why: 'the answer to the Board choice a card holds' },
+  'web/src/components/org/thread-card-boxes.tsx': { n: 1, why: 'one box\'s own Acknowledge (threads_card_boxes): that answer or update read, the card stays' },
   'web/src/components/org/thread-reply-entries.tsx': { n: 2, why: 'one entry\'s own Acknowledge (threads_reply_is_card, phase 2): that answer read, the card stays; and a held row\'s, whose words for him he has not read (unreadReplyOf): read only, the question still waits' },
 }
 /** The path itself and the store under it. */

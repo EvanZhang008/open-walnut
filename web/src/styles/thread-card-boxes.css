@@ -1,0 +1,49 @@
+/* A thread card as a stack of boxes (experiment threads_card_boxes; components/org/thread-card-boxes.tsx).
+   The card is a light grey ground that groups its boxes; each box is the card family's white box (the
+   inner boxes' radius and padding: --ask-card-radius, --ask-card-pad). His words are the chat's own
+   user bubble (globals.css .session-msg-user); the answer is the reply box (thread-reply-card.css).
+   Nothing here folds, cuts or scrolls: every word shows and the list scrolls as one. */
+.org-thread.is-boxed { background: var(--bg-secondary); border-color: transparent; border-radius: var(--radius-lg); gap: 8px; padding: 10px 10px 8px; }
+.org-thread-boxes-ground { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.org-thread-boxes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.org-thread-box {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: var(--ask-card-pad); border: 1px solid var(--border); border-radius: var(--ask-card-radius); background: var(--card-bg);
+}
+
+/* His words: the chat's own bubble at the right; only its outer margin is the box's. A click shows it in the chat. */
+.org-thread-q { display: block; min-width: 0; }
+.org-thread-box .session-msg-user { margin: 0 0 0 auto; cursor: pointer; }
+.org-thread-box .session-msg-user:hover { background: color-mix(in srgb, var(--fg) 6%, var(--chat-user-bubble)); }
+.org-thread-box .session-msg-user .markdown-body > :first-child { margin-top: 0; }
+.org-thread-box .session-msg-user .markdown-body > :last-child { margin-bottom: 0; }
+
+/* The head of a box of the node's own words, and the earlier summary's. */
+.org-thread-box-label { font-size: var(--font-size-xs); line-height: 16px; color: var(--fg-muted); }
+
+/* The answer, whole, from the box's own edge. */
+.org-thread-box .org-thread-desc { padding-right: 0; }
+.org-thread-box .org-thread-summary .markdown-body > :first-child { margin-top: 0; }
+.org-thread-box .org-thread-summary .markdown-body > :last-child { margin-bottom: 0; }
+
+/* The box's last line: when, then its own Acknowledge and its small menu at the right. */
+.org-thread-box .org-thread-entry-meta { min-height: 28px; gap: 4px; }
+.org-thread-box-end { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.org-thread-box-end .org-thread-entry-ack { margin-left: 0; }
+.org-thread-box-menu { position: relative; display: inline-flex; }
+
+/* The task an answer handed his request to: its chip under that answer. */
+.org-thread-box-handed { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.org-thread-box-handed .org-thread-entry-handed .org-thread-task { margin-left: 6px; }
+/* The summary this box's words replaced, in the same box. */
+.org-thread-box-earlier { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px solid var(--border); }
+
+/* The decision on a card waiting on him: its choices under its words. */
+.org-thread-box.is-decision .org-thread-box-choices { margin-top: 2px; }
+.org-thread-box-choices:empty { display: none; }
+
+/* Earlier: one quiet row under the boxes. */
+.org-thread-boxes-earlier-row { display: flex; align-items: center; min-height: 24px; margin: -2px 0; }
+
+/* The card above a chat keeps its one bounded room (top-thread.css): the stack gives way there, as its entries did. */
+.top-thread-list > .org-thread > .org-thread-boxes-ground { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }

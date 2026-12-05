@@ -50,6 +50,7 @@ import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { ThreadReplyBody } from './thread-reply-body';
+import { ThreadCardBoxes } from './thread-card-boxes';
 import { cardView, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 
@@ -94,6 +95,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const replyCard = replyIsCardIn(useExperimentalFlags());
   const foldByState = useExperimental('threads_fold_by_state');
   const card = useMemo(() => (replyCard && !t.heldAsk ? cardView(t, NO_SHARED, { reply: true }) : null), [t, replyCard]);
+  // A stack of boxes, one per follow-up of his (threads_card_boxes): the body the node's own cards draw; its choices stay in its answer row.
+  const boxed = useExperimental('threads_card_boxes') && !!card;
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
   // holds it; then forgotten, so a message split or moved away later never comes back from here.
   const [sent, setSent] = useState<OrgThreadMessage | null>(null);
@@ -145,7 +148,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           <ThreadIdMark id={t.id} node={node} />
         </>)}
         question={<AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />}
-        detail={replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
+        detail={boxed && card
+          ? <ThreadCardBoxes t={t} card={card} shared={NO_SHARED} name={owner.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} decision={t.state === 'needs'} />
+          : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={owner.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={!!t.carries && group === 'read' && !badge.stands} decision={t.state === 'needs'} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
@@ -159,7 +164,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         answer={answersLetter(t) ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />
           {/* A result it holds for his thread here (core/org/thread-subject-pairs.ts): Acknowledge, as on his own cards, closes it on its task. */}
-          {t.carries && group === 'read' && !badge.stands && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
+          {!boxed && t.carries && group === 'read' && !badge.stands && <button type="button" className="btn btn-sm btn-primary" data-primary="" data-testid="org-thread-ack" onClick={() => void leave.patch({ close: 'acked' })}>Acknowledge</button>}
           <ReplyComposer
             placeholder={group === 'needs' ? `Answer ${owner.title}` : `Follow up with ${owner.title}`}
             draftKey={draftKey('thread-follow', t.id)}

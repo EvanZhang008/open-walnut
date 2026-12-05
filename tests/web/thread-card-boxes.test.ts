@@ -1,0 +1,187 @@
+/**
+ * A thread card as a stack of boxes (experiment threads_card_boxes; web/src/components/org/
+ * thread-card-boxes-model.ts): which of the card's messages become boxes, which go behind Earlier,
+ * which carry Acknowledge, holding words, an update with the summary it replaced, a decision first,
+ * and where words being written go. Read through the card's own view (thread-view.ts cardView with
+ * the reply option), as the drawing reads it.
+ *
+ * Fails when a box he must still read goes behind Earlier, a box without a real answer gets an
+ * Acknowledge, holding words lose their seen mark or gain an Acknowledge, an update loses its
+ * earlier summary, or a decision is not the first box.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
+import { boxesOfCard, cardBoxesOf, liveBoxOf } from '../../web/src/components/org/thread-card-boxes-model'
+
+const NOW = Date.parse('2026-11-10T12:00:00.000Z')
+const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
+type M = ViewMessage
+const msg = (id: string, minAgo: number, text: string, answer?: { text: string; minAgo: number; interim?: boolean; handedTo?: string[] }, extra: Partial<M> = {}): M => ({
+  id, at: at(minAgo), text, readsNothing: true,
+  ...(answer ? { answer: { text: answer.text, at: at(answer.minAgo), part: true, ...(answer.interim ? { interim: true } : {}), ...(answer.handedTo ? { handedTo: answer.handedTo } : {}) } } : {}),
+  ...extra,
+} as M)
+type T = ViewThread<M> & { closed?: unknown; replyIs?: string }
+const boxes = (t: T, decision = false) => boxesOfCard(t, cardView(t, new Set(), { reply: true }), new Set(), decision, NOW)
+
+beforeAll(() => setReadsNothingRead(() => true))
+afterAll(() => setReadsNothingRead(() => false))
+
+const HINGES = 'Two gates need new hinges: the north gate and the barn gate.'
+const SHOP = 'The farm shop has them and delivers on Thursdays.'
+const HOLD = 'Asking the timber yard about the fence posts now, and the price of the green paint for the shed door; back with both shortly, before the yard closes at five.'
+
+describe('the boxes of a card', () => {
+  it('each follow-up of his is its own box, oldest first; what he acknowledged goes behind Earlier', () => {
+    const t: T = {
+      state: 'answered', reply: SHOP, replyAt: at(20), replyIs: 'reply',
+      messages: [
+        msg('tm-0000000000a1', 60, 'Is the orchard fence still standing?', { text: 'Yes, all of it.', minAgo: 58 }, { readAt: at(50) }),
+        msg('tm-0000000000a2', 40, 'Which gates need hinges?', { text: HINGES, minAgo: 38 }),
+        msg('tm-0000000000a3', 25, 'Where do we get them?', { text: SHOP, minAgo: 20 }),
+      ],
+    }
+    const b = boxes(t)
+    expect(b.open.map((x) => x.key)).toEqual(['tm-0000000000a2', 'tm-0000000000a3'])
+    expect(b.open.map((x) => x.kind)).toEqual(['answer', 'answer'])
+    expect(b.open.map((x) => x.text)).toEqual([HINGES, SHOP])
+    // Each real answer has its own Acknowledge, of exactly that answer as the card drew it.
+    expect(b.open.map((x) => x.ack)).toEqual([{ id: 'tm-0000000000a2', at: at(38) }, { id: 'tm-0000000000a3', at: at(20) }])
+    // Earlier: only the one he acknowledged, with no Acknowledge.
+    expect(b.earlier.map((x) => [x.key, x.kind, x.ack])).toEqual([['tm-0000000000a1', 'answer', null]])
+    expect(b.decision).toBeNull()
+  })
+
+  it('a follow-up with no answer yet is a box saying so, with no Acknowledge, never behind Earlier', () => {
+    const t: T = {
+      state: 'working', reply: HINGES, replyAt: at(38), replyIs: 'reply',
+      messages: [msg('tm-0000000000b1', 40, 'Which gates need hinges?', { text: HINGES, minAgo: 38 }), msg('tm-0000000000b2', 5, 'Can the shop deliver today?')],
+    }
+    const b = boxes(t)
+    expect(b.open.map((x) => [x.key, x.kind])).toEqual([['tm-0000000000b1', 'answer'], ['tm-0000000000b2', 'waiting']])
+    const waiting = b.open[1]
+    expect(waiting.ack).toBeNull()
+    expect(waiting.text).toBeUndefined()
+    expect(waiting.asked).toBe(at(5))
+    expect(b.earlier).toEqual([])
+  })
+
+  it('holding words are the answer text with no Acknowledge, and are marked seen once on screen', () => {
+    const t: T = {
+      state: 'working', reply: HOLD, replyAt: at(9), replyIs: 'reply',
+      messages: [msg('tm-0000000000c1', 10, 'What do the posts and the paint cost?', { text: HOLD, minAgo: 9, interim: true })],
+    }
+    const [box] = boxes(t).open
+    expect(box.kind).toBe('holding')
+    expect(box.text).toBe(HOLD)
+    expect(box.ack).toBeNull()
+    // The same write as their old Acknowledge: the message, as of the time of those words.
+    expect(box.seen).toEqual({ id: 'tm-0000000000c1', at: at(9), text: HOLD })
+    // Read already (his ack_answers wrote readAt): no second write, and the box stays (his question still waits).
+    const read: T = { ...t, messages: [{ ...t.messages[0], readAt: at(9) }] }
+    const [again] = boxes(read).open
+    expect(again.kind).toBe('holding')
+    expect(again.seen).toBeUndefined()
+    // Bare holding words ("on it") are no words for him: nothing to mark.
+    const bare: T = { ...t, messages: [msg('tm-0000000000c2', 10, 'And the paint?', { text: 'On it, back shortly.', minAgo: 9, interim: true })] }
+    expect(boxes(bare).open[0].seen).toBeUndefined()
+  })
+
+  it('a reply that handed his request on shows the tasks under its words', () => {
+    const t: T = { state: 'working', messages: [msg('tm-0000000000d1', 10, 'Paint the shed door', { text: HOLD, minAgo: 9, interim: true, handedTo: ['task-shed-1'] })] }
+    expect(boxes(t).open[0].handedTo).toEqual(['task-shed-1'])
+  })
+
+  it('an update of the node\'s own is a box with its own Acknowledge, and the summary it replaced stays in it', () => {
+    const older = 'Looked at the gates; the order comes next.'
+    const entries = [
+      { key: 'description', kind: 'description' as const, text: 'The hinges are ordered for Thursday.', at: at(5), described: true as const, earlier: older },
+    ]
+    const b = cardBoxesOf({ exchanges: [], entries, waiting: [], shared: new Set(), decision: false, closed: false })
+    expect(b.open).toHaveLength(1)
+    expect(b.open[0]).toMatchObject({ kind: 'update', key: 'description', ackId: 'description', messages: [], ack: { id: 'description', at: at(5) }, earlierSummary: { text: older } })
+    // The description older than the newest answer goes with that answer as its earlier summary.
+    const t: T = {
+      state: 'answered', reply: older, replyAt: at(30),
+      messages: [msg('tm-0000000000e1', 31, 'Is the order in?', { text: 'The hinges are ordered.', minAgo: 20 })],
+    }
+    const [ans] = boxes(t).open
+    expect(ans.kind).toBe('answer')
+    expect(ans.earlierSummary).toEqual({ text: older, at: at(30) })
+  })
+
+  it('a description he read that no exchange answered goes behind Earlier as an update', () => {
+    const t: T = { state: 'answered', reply: 'The orchard is mowed.', replyAt: at(30), messages: [], reactedAt: at(10) } as T
+    const b = boxes(t)
+    expect(b.open).toEqual([])
+    expect(b.earlier.map((x) => [x.kind, x.text, x.ack])).toEqual([['update', 'The orchard is mowed.', null]])
+  })
+
+  it('a decision is the first box, with no Acknowledge, and the follow-ups after it', () => {
+    const t: T = {
+      state: 'needs', reply: 'Paint the fence this weekend or next?', replyAt: at(30),
+      messages: [msg('tm-0000000000f1', 20, 'Is the paint dry by Sunday?', { text: 'Yes, in a day.', minAgo: 18 })],
+    }
+    const b = boxes(t, true)
+    expect(b.decision).toMatchObject({ kind: 'decision', ack: null, text: 'Paint the fence this weekend or next?', messages: [] })
+    expect(b.open.map((x) => [x.key, x.kind])).toEqual([['tm-0000000000f1', 'answer']])
+    expect(b.open[0].ack).not.toBeNull()
+    // The question is in its own box, never again as the answer's earlier summary.
+    expect(b.open[0].earlierSummary).toBeUndefined()
+    // The node's reply that asks it, as the answer to his message: that box is the decision, no Acknowledge.
+    const asks: T = { state: 'needs', reply: 'Which green, dark or light?', replyAt: at(5), replyIs: 'reply', messages: [msg('tm-0000000000f2', 6, 'Paint the fence', { text: 'Which green, dark or light?', minAgo: 5 })] }
+    const d = boxes(asks, true)
+    expect(d.decision).toMatchObject({ kind: 'decision', key: 'tm-0000000000f2', ack: null })
+    expect(d.open).toEqual([])
+  })
+
+  it('a closed card has no Acknowledge on any box', () => {
+    const t: T = { state: 'answered', closed: { by: 'node' }, messages: [msg('tm-0000000000g1', 20, 'Done with the gate?', { text: 'Yes.', minAgo: 18 })] }
+    for (const b of [...boxes(t).open, ...boxes(t).earlier]) expect(b.ack).toBeNull()
+  })
+
+  it('no box with an Acknowledge is ever behind Earlier, and every message of his is in exactly one box', () => {
+    const t: T = {
+      state: 'working', reply: HOLD, replyAt: at(3), replyIs: 'reply',
+      messages: [
+        msg('tm-0000000000h1', 50, 'One?', { text: 'First.', minAgo: 49 }, { readAt: at(45) }),
+        msg('tm-0000000000h2', 40, 'Two?', { text: 'Second.', minAgo: 39 }),
+        msg('tm-0000000000h3', 4, 'Three?', { text: HOLD, minAgo: 3, interim: true }),
+        msg('tm-0000000000h4', 1, 'Four?'),
+      ],
+    }
+    const b = boxes(t)
+    expect(b.earlier.every((x) => x.ack === null)).toBe(true)
+    const ids = [...b.open, ...b.earlier].flatMap((x) => x.messages.map((m) => m.id))
+    expect(ids.sort()).toEqual(t.messages.map((m) => m.id).sort())
+    expect(b.open.map((x) => x.kind)).toEqual(['answer', 'holding', 'waiting'])
+  })
+
+  it('words being written go in the box of the message they answer, never another', () => {
+    const t: T = { state: 'working', messages: [msg('tm-0000000000i1', 30, 'Gates?', { text: HINGES, minAgo: 29 }), msg('tm-0000000000i2', 2, 'Posts?')] }
+    const { open } = boxes(t)
+    expect(liveBoxOf(open, 'tm-0000000000i2')?.key).toBe('tm-0000000000i2')
+    // A message whose box holds a real answer is not the one they answer; unknown: no box (the card adds one of their own).
+    expect(liveBoxOf(open, 'tm-0000000000i1')).toBeNull()
+    expect(liveBoxOf(open, null)).toBeNull()
+  })
+})
+
+describe('Show in chat finds his message in the session history', () => {
+  it('his words, nearest in time, within ten minutes; another message never', async () => {
+    const { chatIndexOf } = await import('../../web/src/components/org/thread-chat-jump')
+    const rows = [
+      { role: 'user' as const, text: 'Paint the gate', timestamp: at(30) },
+      { role: 'assistant' as const, text: 'Painted.', timestamp: at(29) },
+      { role: 'user' as const, text: 'Paint the gate', timestamp: at(3) },
+      { role: 'user' as const, text: 'Paint the gate\n\n/tmp/picture.png', timestamp: at(1) },
+    ]
+    expect(chatIndexOf(rows, { text: 'Paint the gate', at: at(3) })).toBe(2)
+    expect(chatIndexOf(rows, { text: 'Paint the gate', at: at(31) })).toBe(0)
+    // His words begin a longer row (a picture's line after them).
+    expect(chatIndexOf(rows.slice(3), { text: 'Paint the gate', at: at(1) })).toBe(0)
+    expect(chatIndexOf(rows, { text: 'Paint the fence', at: at(3) })).toBeNull()
+    expect(chatIndexOf(rows, { text: 'Paint the gate', at: at(60) })).toBeNull()
+    expect(chatIndexOf(rows, { text: '  ', at: at(3) })).toBeNull()
+  })
+})

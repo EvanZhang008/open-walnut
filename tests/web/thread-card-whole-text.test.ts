@@ -32,8 +32,8 @@ const sources = files.filter((f) => /\.tsx?$/.test(f))
 const styles = files.filter((f) => f.endsWith('.css'))
 
 /** The files that draw a thread card or its words: the card kinds and every file using the card's word parts. */
-const CARD_PARTS = /from '\.\/(thread-card-text|thread-reply-card|thread-reply-entries|thread-reply-body|PoppedThreadCard|MergedThreadRow)'|<ThreadItem\b|<ThreadCard\b|<PoppedThreadCard\b/
-const PART_FILES = ['thread-card-text.tsx', 'thread-reply-card.tsx', 'thread-reply-entries.tsx', 'thread-reply-body.tsx'].map((f) => `${ORG}/${f}`)
+const CARD_PARTS = /from '\.\/(thread-card-text|thread-reply-card|thread-reply-entries|thread-reply-body|thread-card-boxes|PoppedThreadCard|MergedThreadRow)'|<ThreadItem\b|<ThreadCard\b|<PoppedThreadCard\b/
+const PART_FILES = ['thread-card-text.tsx', 'thread-reply-card.tsx', 'thread-reply-entries.tsx', 'thread-reply-body.tsx', 'thread-card-boxes.tsx'].map((f) => `${ORG}/${f}`)
 const cardFiles = [...new Set([...PART_FILES, ...sources.filter((f) => CARD_PARTS.test(read(f)) || /data-testid="org-thread"/.test(read(f)))])]
 const FOLD_USE = /\b(TextFold|useTextFold|FoldToggle|useCutOff|useHiddenLines)\b/
 
@@ -101,7 +101,7 @@ describe('an open thread card shows its words whole', () => {
   })
 
   it('no CSS rule cuts a card\'s words outside the folding box or the card above a chat', () => {
-    const WORDS = /\.org-thread-(desc|summary|reply|answer-body|answer|words|words-fold|said|entries|entry|exchange|conversation|unread|message)\b/
+    const WORDS = /\.org-thread-(desc|summary|reply|answer-body|answer|words|words-fold|said|entries|entry|exchange|conversation|unread|message|boxes|boxes-ground|box|bubble|q)\b/
     const bad: string[] = []
     for (const f of styles) {
       for (const [sel, body] of rules(read(f))) {

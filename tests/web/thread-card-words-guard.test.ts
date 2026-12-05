@@ -75,7 +75,8 @@ function walkTsx(dir: string): string[] {
  * skipped; the attributes and templates in between keep their braces balanced).
  */
 function behindReplyCard(src: string, at: number): boolean {
-  for (const m of src.slice(0, at).matchAll(/\{replyCard &&/g)) {
+  // `{replyCard && ...}`, or its branch after the boxes' (threads_card_boxes): `{boxed ? <ThreadCardBoxes/> : replyCard && ...}`.
+  for (const m of src.slice(0, at).matchAll(/\{(?:boxed(?: && card)?\s*\?\s*\(?\s*(?:\/\/[^\n]*\n\s*)?<ThreadCardBoxes\b[\s\S]*?:\s*)?replyCard &&/g)) {
     let depth = 0
     for (let i = m.index!; i < src.length; i++) {
       const c = src[i]
@@ -211,13 +212,17 @@ describe('thread card words', () => {
     const boxes = mountsOf('ThreadReplyDescription')
     expect(boxes.map((m) => m.file), 'the scan found no mount: the matcher broke').toContain(BODY_FILE)
     expect(boxes.map((m) => m.file)).toContain(ENTRIES_FILE)
-    const parts = new Set([ENTRIES_FILE, BODY_FILE])
+    // The boxes (threads_card_boxes) are a reply-card part too: mounted only where `boxed` is on, which
+    // is the switch and replyCard both (thread-card-boxes-guard.test.ts checks every card kind).
+    const BOXES_FILE = 'components/org/thread-card-boxes.tsx'
+    expect(boxes.map((m) => m.file)).toContain(BOXES_FILE)
+    const parts = new Set([ENTRIES_FILE, BODY_FILE, BOXES_FILE])
     const mountsIn = [...boxes, ...mountsOf('ThreadReplyEntries'), ...mountsOf('ThreadReplyBody')].filter((m) => !parts.has(m.file))
     expect(mountsIn.map((m) => m.file), 'the body is mounted by the card').toContain('components/org/OrgThreads.tsx')
     expect(mountsIn.map((m) => m.file), 'and by a thread of a task below').toContain('components/org/PoppedThreadCard.tsx')
     // The rule itself, on made-up sources: inside the expression, after it, and with no switch at all.
     const mount = '<ThreadReplyDescription text={d} />'
-    for (const [src, ok] of [[`{replyCard && d ? (<>${mount}</>) : null}`, true], [`{replyCard && <p />}\n${mount}`, false], [`{d && ${mount}}`, false]] as const) {
+    for (const [src, ok] of [[`{replyCard && d ? (<>${mount}</>) : null}`, true], [`{boxed ? (<ThreadCardBoxes a={{ b }} />) : replyCard && d ? (<>${mount}</>) : null}`, true], [`<li c={\`x\${boxed ? ' y' : ''}\`}>{boxed ? (\n  // c\n  <ThreadCardBoxes />) : replyCard && d ? (<>${mount}</>) : null}`, true], [`{boxed ? (<ThreadCardBoxes>${mount}</ThreadCardBoxes>) : replyCard && <p />}`, false], [`{replyCard && <p />}\n${mount}`, false], [`{d && ${mount}}`, false]] as const) {
       expect(behindReplyCard(src, src.indexOf(mount)), src).toBe(ok)
     }
     const loose = mountsIn.filter(({ src, at }) => !behindReplyCard(src, at)).map(({ file, src, at }) => `${file}:${src.slice(0, at).split('\n').length}`)
@@ -273,6 +278,16 @@ describe('thread card words', () => {
     for (const file of walkTsx(WEB)) {
       const src = read(file)
       if (file.endsWith('thread-reply-card.tsx') || !tags(src, 'ThreadReplyDescription').length) continue
+      // A card drawn as boxes (threads_card_boxes, the approved design of 2026-12-05): every word shows,
+      // nothing folds, so the summary a box replaced stays whole in the same box, labelled, above its footer.
+      if (file.endsWith('thread-card-boxes.tsx')) {
+        expect(src).not.toMatch(/<PreviousSummary\b|<DisclosureButton[^>]*>\s*Previous summary/)
+        const earlier = src.indexOf('data-testid="org-thread-previous"')
+        expect(earlier, 'a box draws the summary it replaced').toBeGreaterThan(0)
+        expect(src.slice(earlier, earlier + 400)).toMatch(/>Earlier summary\{/)
+        expect(earlier, 'above the box footer').toBeLessThan(src.indexOf('className="org-thread-entry-meta"', earlier))
+        continue
+      }
       expect(src, `${path.relative(WEB, file)} mounts the reply box without the previous summary`).toMatch(/<PreviousSummary\b/)
     }
     // No stylesheet cuts it.
