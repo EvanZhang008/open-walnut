@@ -215,6 +215,12 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     expect(words([interim, block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')], new Set(), null)).toEqual(['The bed is forty centimetres deep.'])
   })
 
+  it('a later message with words and A\'s line but no opening: the words above the line are A\'s (review r5, F1)', () => {
+    const interim = block([cardOpenLine(A), 'Measuring the bed now.', cardTagLine(A, 'working')].join('\n'), 'm1')
+    expect(words([interim, block('The bed is forty', 'm2')], new Set(), null)).toEqual(['Measuring the bed now.'])
+    expect(words([interim, block(['The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')], new Set(), null)).toEqual(['The bed is forty centimetres deep.'])
+  })
+
   it('a reply the turn-end check sent back leaves the card, and its rewrite streams there', () => {
     expect(words([first], new Set(), null)).toEqual(['The bed is forty centimetres deep.'])
     expect(words([first], new Set(['m1']), null)).toEqual([])

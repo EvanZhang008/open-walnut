@@ -269,6 +269,28 @@ describe('a reply that opens its threads', () => {
     }
   }, 60_000)
 
+  // Review r5, F1: the final message gives its words and the thread's line with no opening of its own.
+  it('the final reply with words and the line but no opening, after an interim pair: the card holds the words above the line, nothing told', async () => {
+    await say('Has the compost heap warmed up?')
+    const rows = await cliTakes()
+    const heap = filedUnder(rows[0])
+    const INTERIM = 'Reading the compost thermometer now.'
+    const FINAL = 'The heap is at 55 degrees in the middle: it is working well.'
+    flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
+    await streamPieces(piecesOf([cardOpenLine(heap), INTERIM, cardTagLine(heap, 'working')].join('\n')), rows)
+    await toolCall('cat compost.txt')
+    const last = [FINAL, cardTagLine(heap, 'answered')].join('\n')
+    await streamPieces(piecesOf(last))
+    await questionAfter(await resultEnds(rows, last))
+    await vi.waitFor(async () => {
+      expect(of((await readThreads(flow.taskId)).threads, heap)!.messages.map((m) => m.answer?.text)).toEqual([FINAL])
+    }, { timeout: 10_000, interval: 200 })
+    const t = of((await readThreads(flow.taskId)).threads, heap)!
+    expect(JSON.stringify(t)).not.toContain(INTERIM)
+    expect(t.state).toBe('answered')
+    expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${heap}`))).toEqual([])
+  }, 60_000)
+
   it('the switch decides the rule only: on, the prompt names the opening line; off, today\'s prompt', async () => {
     const task = (await getTask(flow.taskId))!
     expect(defaultInstructions(task)).toContain(CARD_OPEN_FORM)

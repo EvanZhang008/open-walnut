@@ -180,6 +180,46 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     expect(three.flatMap((r) => r.faults ?? [])).toEqual([])
   })
 
+  // Review r5. M1: a double opening in the earlier message no longer drops the later message's line.
+  it('a double opening with no line in one message, then a full pair in the next: the later pair is the card, only the double opening told', () => {
+    const turn = readCardTurn([reply(cardOpenLine(A), 'w1', cardOpenLine(A), 'w2'), reply(cardOpenLine(A), 'w3', end(A))], { reply: true })
+    expect(turn[1].cards.map((c) => [c.thread, c.part])).toEqual([[A, 'w3']])
+    expect(turn[1].carry?.again).toEqual([])
+    expect(turn.flatMap((r) => r.faults ?? []).map((f) => f.error)).toEqual([expect.stringMatching(/opened twice in one reply/)])
+    expect(cardStreamParts([reply(cardOpenLine(A), 'w1', cardOpenLine(A), 'w2'), reply(cardOpenLine(A), 'w3', end(A))])).toEqual([{ thread: A, words: 'w3', closed: true }])
+  })
+
+  // Review r5, F1: a later message's line for a thread an earlier message's pair closed, with no opening there.
+  it('a later message with words and the line but no opening: the words above the line are the card, nothing told', async () => {
+    const msgs = [reply(cardOpenLine(A), 'Still looking.', end(A, 'working')), reply('Checked the gauge.', 'The fence is up.', end(A))]
+    const turn = readCardTurn(msgs, { reply: true })
+    expect(turn[1].cards.map((c) => [c.thread, c.state, c.part])).toEqual([[A, 'answered', 'Checked the gauge.\nThe fence is up.']])
+    expect(turn.flatMap((r) => r.faults ?? [])).toEqual([])
+    expect(turnTextOutsidePairs(turn)).toBe('')
+    const { partsFromTurn } = await import('../../src/core/org/reply-card-earlier.js')
+    expect(partsFromTurn([{ thread: A, state: 'answered' }], msgs)[0].part).toBe('Checked the gauge.\nThe fence is up.')
+    // The words after the previous tag only: a closed pair of another thread before them keeps its own.
+    const after = readCardTurn([msgs[0], reply(cardOpenLine(B), 'Tulips in November.', end(B), 'The fence is up.', end(A))], { reply: true })
+    expect(after[1].cards.map((c) => [c.thread, c.part])).toEqual([[B, 'Tulips in November.'], [A, 'The fence is up.']])
+    // In the same message as its pair, a second line is no start over (two lines name it, as before).
+    const same = readCardTags(reply(cardOpenLine(A), 'One.', end(A), 'Two.', end(A)), { reply: true })
+    expect(same.errors).toEqual([expect.stringMatching(/2 card lines name/)])
+    // Live: the earlier words until the line comes, then the words above it.
+    expect(cardStreamParts([msgs[0], 'Checked the gauge.'])).toEqual([{ thread: A, words: 'Still looking.', closed: true }])
+    expect(cardStreamParts(msgs)).toEqual([{ thread: A, words: 'Checked the gauge.\nThe fence is up.', closed: true }])
+  })
+
+  // Review r5, F2 (pinned, not changed): a later pair with no words keeps the words the thread had.
+  it('a later message opens and closes the thread with no words: the card keeps its words and takes the later line\'s state and latest', async () => {
+    const msgs = [reply(cardOpenLine(A), 'The posts are in.', end(A, 'working')), reply(cardOpenLine(A), `<walnut-card thread="${A}" state="answered" latest="Posts in, wire next"/>`)]
+    const turn = readCardTurn(msgs, { reply: true })
+    expect(turn[1].cards.map((c) => [c.thread, c.state, c.latest, c.part])).toEqual([[A, 'answered', 'Posts in, wire next', '']])
+    expect(turn.flatMap((r) => r.faults ?? [])).toEqual([])
+    const { partsFromTurn } = await import('../../src/core/org/reply-card-earlier.js')
+    expect(partsFromTurn(turn[1].cards, msgs)[0]).toMatchObject({ state: 'answered', latest: 'Posts in, wire next', part: 'The posts are in.' })
+    expect(cardStreamParts(msgs)).toEqual([{ thread: A, words: 'The posts are in.', closed: true }])
+  })
+
   it('the live card while a later message starts a thread over: the old words until new ones come, then only the new', () => {
     const first = reply(cardOpenLine(A), 'Checking now.', end(A, 'working'))
     expect(cardStreamParts([first, cardOpenLine(A)])).toEqual([{ thread: A, words: 'Checking now.', closed: false }])

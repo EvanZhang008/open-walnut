@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { boxesOfCard, cardBoxesOf, liveSlotOf } from '../../web/src/components/org/thread-card-boxes-model'
 import { answeredByLive, liveCardsOf } from '../../web/src/components/org/card-stream-model'
+import { LiveStore } from '../../web/src/components/org/card-stream'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag'
 
 const NOW = Date.parse('2026-11-10T12:00:00.000Z')
@@ -174,19 +175,29 @@ describe('the boxes of a card', () => {
 })
 
 describe('the live words meet the boxes (threads_card_boxes with threads_card_stream)', () => {
-  // 2026-12-05, real use: an interim message before the tool calls and the final reply each opened the thread.
-  it('a later message of the turn that opens the thread again: the box of his message shows the final reply, never the interim pair', () => {
-    const t: T = { state: 'working', messages: [msg('tm-0000000000l6', 4, 'Is the greenhouse warm enough?')] }
+  // 2026-12-05, real use: an interim message before the tool calls and the final reply each opened the
+  // thread (review r5, F3: the box's own slot, not only the live cards). The slot draws useLiveWords(t),
+  // which reads the session's LiveStore under the thread's id (card-stream.ts BoxLiveWords).
+  const slotWords = (t: T & { id: string }, msgs: string[]) => {
     const { open } = boxes(t)
-    const his = answeredByLive(t as never)!.m as M
-    expect(liveSlotOf(open, open, his).box?.key).toBe('tm-0000000000l6')
-    const id = (t as { id?: string }).id ?? 'th-0a1b2c3d4e5f'
-    const interim = [cardOpenLine(id), 'Checking the thermometer now.', cardTagLine(id, 'working')].join('\n')
-    const live = (msgs: string[]) => [...liveCardsOf(msgs, false).values()].map((c) => c.words)
-    expect(live([interim])).toEqual(['Checking the thermometer now.'])
-    // The final message opens it again: the box keeps the interim words until the new ones come, then only those.
-    expect(live([interim, cardOpenLine(id)])).toEqual(['Checking the thermometer now.'])
-    expect(live([interim, [cardOpenLine(id), 'It holds 14 degrees at night.', cardTagLine(id)].join('\n')])).toEqual(['It holds 14 degrees at night.'])
+    const slot = liveSlotOf(open, open, answeredByLive(t as never)!.m as M)
+    const store = new LiveStore()
+    store.put(liveCardsOf(msgs, false))
+    return { key: slot.box?.key, kind: slot.box?.kind, words: store.card(t.id)?.words }
+  }
+  const GLASS = 'th-0a1b2c3d4e5f'
+  const glass: T & { id: string } = { id: GLASS, state: 'working', messages: [msg('tm-0000000000l6', 4, 'Is the greenhouse warm enough?')] } as never
+  const interim = [cardOpenLine(GLASS), 'Checking the thermometer now.', cardTagLine(GLASS, 'working')].join('\n')
+
+  it('a later message of the turn that opens the thread again: the box of his message shows the interim words, then only the final reply', () => {
+    expect(slotWords(glass, [interim])).toEqual({ key: 'tm-0000000000l6', kind: 'waiting', words: 'Checking the thermometer now.' })
+    expect(slotWords(glass, [interim, cardOpenLine(GLASS)])).toEqual({ key: 'tm-0000000000l6', kind: 'waiting', words: 'Checking the thermometer now.' })
+    expect(slotWords(glass, [interim, [cardOpenLine(GLASS), 'It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'waiting', words: 'It holds 14 degrees at night.' })
+  })
+
+  it('a later message with words and the line but no opening: the box of his message shows the words above that line (review r5, F1)', () => {
+    expect(slotWords(glass, [interim, 'It holds 14 degrees at night.'])).toMatchObject({ key: 'tm-0000000000l6', words: 'Checking the thermometer now.' })
+    expect(slotWords(glass, [interim, ['It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'waiting', words: 'It holds 14 degrees at night.' })
   })
 
   it('holding words: the words being written take the answer slot of that box', () => {

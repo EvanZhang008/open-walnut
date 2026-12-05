@@ -20,7 +20,11 @@
  *    opening in a LATER message of the turn than its thread's last one starts that thread over
  *    (2026-12-05, real use: an interim message before the tool calls, then the final reply): its
  *    words and line are the card, as a later message's line wins for a thread two name, and nothing
- *    is told; left open, it is an opening left open as any other;
+ *    is told; left open, it is an opening left open as any other. A later message's line for a
+ *    thread an earlier message's pair closed, with no opening before it there (review r5, F1), starts
+ *    it over the same way: the words above it in that message, back to the tag before it, are its
+ *    card. A later pair, or such a line, with no words keeps the words the thread had and gives only
+ *    its state and latest (review r5, F2: reply-card-earlier.ts takes the newest words of the turn);
  *  - an opening that names no thread id, or carries other attributes;
  *  - a line of a thread the turn never opened where its words were lost or misplaced (review round
  *    2, L6), named with where they went, so the session can give them again: it stands in the words
@@ -121,6 +125,8 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   const faults: CardFault[] = [];
   // The threads this message opened: a second opening of one of them is a fault; of any other, a start over.
   const openedHere = new Set<string>();
+  // The threads whose words an end line of this message took: a second line for one is no start over.
+  const takenHere = new Set<string>();
   // This message's text goes on the thread open now, a chunk of its own.
   let chunk: string[] | null = null;
   const flush = () => { if (chunk && c.current >= 0) c.segs[c.current].chunks.push(chunk.join('\n')); chunk = null; };
@@ -132,6 +138,9 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   };
   let pos = 0;
   spans.forEach((s, n) => {
+    // Where this span's words start, and what of them went outside: a line that starts its thread over takes them (F1).
+    const from = pos;
+    const outAt = outside.length;
     onText(pos, s.start);
     pos = s.end + 1;
     const o = opening[n];
@@ -146,6 +155,8 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       if (prior >= 0 && !openedHere.has(o.thread)) {
         // Opened in an earlier message of the turn: it starts over here (the live card keeps the words it had until new ones come).
         openedHere.add(o.thread);
+        // A second opening in its earlier message no longer drops this message's line (review r5, M1).
+        if (c.again.includes(o.thread)) c.again = c.again.filter((t) => t !== o.thread);
         const had = segText(c.segs[prior]) || c.segs[prior].before;
         c.segs[prior] = { thread: o.thread, chunks: [], taken: false, ...(had ? { before: had } : {}) };
         c.current = prior;
@@ -166,6 +177,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     flush();
     const inside = c.current >= 0 ? c.segs[c.current].thread : '';
     const took = c.justTook;
+    const wasBroken = !!c.broken;
     c.current = -1;
     c.justTook = '';
     delete c.broken;
@@ -177,6 +189,18 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     const again = c.again.indexOf(named);
     if (again >= 0) { c.again.splice(again, 1); dropped.add(n); return; }
     const seg = c.segs.find((x) => x.thread === named && !x.taken);
+    const closed = seg ? undefined : c.segs.find((x) => x.thread === named && x.taken);
+    const words = lines.slice(from, s.start).map(bare).join('\n').trim();
+    if (closed && !inside && !wasBroken && !openedHere.has(named) && !takenHere.has(named) && words) {
+      // Its pair closed in an earlier message: this line starts it over with the words above it here (F1).
+      outside.splice(outAt);
+      const had = segText(closed) || closed.before;
+      Object.assign(closed, { chunks: [words], taken: true, ...(had ? { before: had } : {}) });
+      takenHere.add(named);
+      c.justTook = named;
+      parts[n] = segText(closed);
+      return;
+    }
     if (!seg) {
       // A thread this turn never opened (see the header): told at the turn's end, with where its words went.
       const unopened = !c.malformed && !c.segs.some((x) => x.thread === named) && !NO_WORDS.test(tag) && !c.unopened.some((u) => u.thread === named);
@@ -185,6 +209,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       return;
     }
     seg.taken = true;
+    takenHere.add(seg.thread);
     c.justTook = seg.thread;
     parts[n] = segText(seg);
   });
