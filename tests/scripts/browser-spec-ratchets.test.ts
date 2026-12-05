@@ -2083,3 +2083,31 @@ describe('a reply kept on its way by a long turn', () => {
     expect(offendersOf(spec.replace("'snapshot-long-turn:25000'", '`snapshot-long-turn:300000 until:${gate}`'))).toEqual([])
   })
 })
+
+describe('a cut read once before the top has settled', () => {
+  // thread-reply-entries read once whether the chat top's entries list ran over, then waited for
+  // its fade mark (data-clipped). The top fits its room in the frame after a resize and marks its
+  // cut blocks then (SessionActionStrip useTopRoom, TopThread useClippedWords): a read between saw
+  // the old room's list run over, the new room hid it and dropped the mark, and the wait failed
+  // (2026-12-05, red at 800 x 760 on a loaded host). Read the overflow and the mark together, in one
+  // poll, once the top has settled.
+  const onceThenMark = (text: string): number[] => {
+    const lines = text.split('\n')
+    return lines.flatMap((line, i) => (/\bif \(await [^\n]*\.evaluate\([^\n]*scrollHeight/.test(line)
+      && lines.slice(i + 1, i + 4).some((one) => /data-clipped|top-thread-whole/.test(one)) ? [i + 1] : []))
+  }
+
+  it('no spec gates a wait for the fade mark on one overflow read', () => {
+    expect(sources.flatMap(({ file, text }) => onceThenMark(text).map((line) => `${file}:${line}`))).toEqual([])
+  })
+
+  it('catches the shape it was written for', () => {
+    const spec = [
+      '    if (await list.evaluate((l) => l.scrollHeight - l.clientHeight > 1)) {',
+      "      await expect(list).toHaveAttribute('data-clipped', 'true')",
+      '    }',
+    ].join('\n')
+    expect(onceThenMark(spec)).toEqual([1])
+    expect(onceThenMark("    await expect.poll(async () => (words = await settledWords(top))).toMatch(/^(whole|faded|hidden)$/)")).toEqual([])
+  })
+})

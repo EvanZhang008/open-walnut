@@ -31,7 +31,8 @@
  *     box at once, holds whole in its place for 3 s, then fades and the rest of the card closes up; when
  *     the card leaves inside that hold, only the card's close plays, the answer's grey box going with it.
  *  9. The card above the chat at 1440, 1100 and 800 wide and in a short top (review round 2, S2):
- *     no button cut at an edge, and a list with more below its end fades and offers Show all; no
+ *     no button cut at an edge, read once the top has settled at that size; a list with more below
+ *     its end fades and offers Show all, and so does a list a short room hides whole; no
  *     word block faded over its first line, three lines of the answer clear in a full room
  *     (top-word-fade.ts), and the Earlier fold left to the "N earlier answers" line.
  *
@@ -235,6 +236,28 @@ async function openLead(page: Page, flags: readonly string[] = ON): Promise<Loca
 
 const entriesOf = (card: Locator) => card.getByTestId('org-thread-entry')
 
+/**
+ * How the top's entries list shows its words, read twice three frames apart: `moving` while the
+ * room or the read still changes, else `whole` (nothing below its end), `faded` (more below, marked
+ * data-clipped so it fades there), `hidden` (a short room hides it whole) or `cut` (more below with
+ * no mark: a hard cut, the bug the mark exists to prevent).
+ */
+function settledWords(top: Locator): Promise<string> {
+  return top.evaluate(async (el) => {
+    const read = () => {
+      const list = el.querySelector<HTMLElement>('[data-testid="org-thread-entries"]')
+      const room = el.closest<HTMLElement>('[data-room]')?.dataset.room ?? ''
+      if (!list || !list.getClientRects().length) return `${room}:hidden`
+      if (list.scrollHeight - list.clientHeight <= 1) return `${room}:whole`
+      return `${room}:${list.dataset.clipped === 'true' ? 'faded' : 'cut'}`
+    }
+    const before = read()
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+    const after = read()
+    return before === after ? after.split(':')[1]! : 'moving'
+  })
+}
+
 test('three questions asked apart: three entries in order, each answer whole, the description inside the last', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
@@ -360,6 +383,14 @@ test('the card above the chat draws the same entries', async ({ page }) => {
   for (const [width, height] of [[1440, 900], [1100, 900], [800, 900], [800, 760], [1100, 640]] as const) {
     await page.setViewportSize({ width, height })
     await expect(entriesOf(card)).toHaveCount(1)
+    // Read once the top has settled at this size: it fits its room in the frame after a resize
+    // (SessionActionStrip useTopRoom) and marks its cut blocks then (TopThread useClippedWords). A
+    // read in between saw the old room's list run over and, a moment later, the new room hide it and
+    // drop its mark (2026-12-05, red at 800 x 760 on a loaded host).
+    let words = ''
+    await expect.poll(async () => (words = await settledWords(top)), { message: `${width} x ${height}: the list's words cut with no fade` }).toMatch(/^(whole|faded|hidden)$/)
+    // Words it holds and does not show whole (faded at the list's end, or the list hidden by a short room): the bar offers Show all.
+    if (words !== 'whole') await expect(top.getByTestId('top-thread-whole')).toBeVisible()
     await expect.poll(() => top.evaluate((el) => {
       const cut: string[] = []
       for (const b of el.querySelectorAll<HTMLElement>('button')) {
@@ -379,11 +410,6 @@ test('the card above the chat draws the same entries', async ({ page }) => {
       }
       return cut
     }), { message: `${width} wide: a button cut at an edge` }).toEqual([])
-    const list = card.getByTestId('org-thread-entries')
-    if (await list.evaluate((l) => l.scrollHeight - l.clientHeight > 1)) {
-      await expect(list).toHaveAttribute('data-clipped', 'true')
-      await expect(top.getByTestId('top-thread-whole')).toBeVisible()
-    }
     // No word block is faded over its first line; with the room in full, three lines of the answer read clear.
     await expect.poll(() => fadedOverFirstLine(top), { message: `${width} x ${height}: a block faded over its first line` }).toEqual([])
     const room = await panel.getByTestId('session-top').getAttribute('data-room')
