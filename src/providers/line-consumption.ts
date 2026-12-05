@@ -276,6 +276,43 @@ export function takenRowIds(sessionId: string | null | undefined): Set<string> {
   return out
 }
 
+// Rows the CLI settled (it took or answered their line) whose removal from the
+// queue file is still on its way (ClaudeCodeSession.releaseLineRows, until its
+// removeTaken ends): the turn that took them saw them (review 2026-12-05 round 2,
+// L4). By session, by row id, at most RELEASING_MAX a session. Memory only.
+const releasing = new Map<string, Set<string>>()
+const RELEASING_MAX = 500
+
+/** The CLI settled these rows; their removal from the queue is on its way. */
+export function noteReleasing(sessionId: string | null | undefined, rowIds: readonly string[]): void {
+  if (!sessionId || rowIds.length === 0) return
+  let ids = releasing.get(sessionId)
+  if (!ids) { ids = new Set(); releasing.set(sessionId, ids) }
+  for (const id of rowIds) { ids.delete(id); ids.add(id) }
+  while (ids.size > RELEASING_MAX) ids.delete(ids.values().next().value!)
+}
+
+/** Their removal ended (or failed: the rows stay queued and are no longer vouched for). */
+export function forgetReleasing(sessionId: string | null | undefined, rowIds: readonly string[]): void {
+  const ids = sessionId ? releasing.get(sessionId) : undefined
+  if (!ids) return
+  for (const id of rowIds) ids.delete(id)
+  if (ids.size === 0) releasing.delete(sessionId!)
+}
+
+/**
+ * The ids of this session's queue rows the runner vouches its CLI took: the line
+ * started and its answer is pending (takenRowIds), or the CLI settled it and the
+ * row's removal is on its way. Memory only: after a restart it says none, and a
+ * row it does not name reads as waiting (org/reply-queued.ts queuedLines, as the
+ * queue card: sessions/queue-row-view.ts).
+ */
+export function vouchedTakenRowIds(sessionId: string | null | undefined): Set<string> {
+  const out = takenRowIds(sessionId)
+  for (const id of (sessionId ? releasing.get(sessionId) : undefined) ?? []) out.add(id)
+  return out
+}
+
 /**
  * The ids of this session's queue rows whose line is registered for the CLI's
  * word (written, or being written, into its stdin; not taken yet). Memory only.
@@ -417,5 +454,6 @@ export function resetLineConsumption(): void {
   told.clear()
   resumeHeld.clear()
   held.clear()
+  releasing.clear()
   reclaimListener = null
 }

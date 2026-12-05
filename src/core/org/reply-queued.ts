@@ -53,12 +53,15 @@ export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
  * rows that host still holds too (host-held-lines.ts): as at the turn end whose event had `trace`
  * (`opts.trace`, the turn-end write's own), else as now; ALL_THREADS when the leader cannot say.
  *
- * Whether the CLI took a row (the one rule; review 2026-12-05 round 3, H1 and L4, and M2): a row still
- * in line (`pending`, `parked`) waits. A row its CLI holds (`processing`) waits while the runner says
- * its line was only written into the CLI and not taken yet (providers/line-consumption.ts
- * awaitedRowIds: a line written while a turn ran sits in the CLI's own queue, unread by that turn);
- * any other is taken (the CLI started or answered it, and the row leaves the queue a moment after
- * its words). A host's held rows always wait: a row its host took leaves that ledger.
+ * Whether the CLI took a row (the one rule; review 2026-12-05 round 3, H1 and L4, M2, and R3-1): a row
+ * still in line (`pending`, `parked`) waits. A row its CLI holds (`processing`) whose line goes to a CLI
+ * that reports its queue (`lineTracked`, on the row in the queue file) is taken only on the runner's
+ * own word (providers/line-consumption.ts vouchedTakenRowIds: the CLI started it and its answer is
+ * pending, or it settled it and the row's removal is on its way); anything else waits, a row marked
+ * before its write is registered and every row after a restart included, as the queue card reads it
+ * (sessions/queue-row-view.ts). An untracked one (the write is the last word) waits while the runner
+ * says it was only written and not taken yet (awaitedRowIds), else it is taken. A host's held rows
+ * always wait: a row its host took leaves that ledger.
  * Never throws (the leader's queue unread: nothing is known to wait there).
  */
 export async function queuedLines(sessionId: string, opts: { trace?: string } = {}): Promise<Map<string, QueuedLine[]>> {
@@ -66,17 +69,18 @@ export async function queuedLines(sessionId: string, opts: { trace?: string } = 
   const host = judgingHostOf(sessionId);
   if (host) for (const [thread, lines] of heldOnHost(sessionId, host, opts.trace)) out.set(thread, [...lines]);
   try {
-    const [{ getQueue }, { parseHinted }, { threadOfHintText }, { awaitedRowIds }] = await Promise.all([
+    const [{ getQueue }, { parseHinted }, { threadOfHintText }, { awaitedRowIds, vouchedTakenRowIds }] = await Promise.all([
       import('../session-message-queue.js'), import('../hints/hint-format.js'), import('./reply-thread.js'), import('../../providers/line-consumption.js'),
     ]);
     const written = awaitedRowIds(sessionId);
+    const vouched = vouchedTakenRowIds(sessionId);
     for (const row of await getQueue(sessionId)) {
       const parsed = parseHinted(row.message);
       const hint = parsed.hints.find((h) => h.kind === 'threads');
       const id = hint ? threadOfHintText(hint.text)?.id : undefined;
       if (!id) continue;
       const lines = out.get(id) ?? [];
-      const taken = row.status === 'processing' && !written.has(row.id);
+      const taken = row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
       if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}) });
       out.set(id, lines);
     }

@@ -154,7 +154,7 @@ import { offerStartDeath, setUnreadFirstLineProbe, startRecoveryOwns, withdrawSt
 import { classifySessionError } from '../core/session-error-kind.js'
 import { lineUuidFor, noteTurnUserUuid, pickBatchUuid, rowsCarriedBy, turnUserUuid } from './batch-uuid.js'
 import {
-  announceReclaimed, answeredLines, awaitAnswer, awaitLine, orderAnswer, awaitedLines, dropLine, forgetLineState, hasAnsweringLines, heldRows, isLineAwaited, lineRows, markUnconfirmed, noteHeld, noteLineState, noteResumeLine, onLinesReclaimed, releaseHeld, PROMPT_HOLD_REASON,
+  announceReclaimed, answeredLines, awaitAnswer, awaitLine, orderAnswer, awaitedLines, dropLine, forgetLineState, forgetReleasing, hasAnsweringLines, noteReleasing, heldRows, isLineAwaited, lineRows, markUnconfirmed, noteHeld, noteLineState, noteResumeLine, onLinesReclaimed, releaseHeld, PROMPT_HOLD_REASON,
   takeAnswering, takeLine, takeUntold, unansweredLines, untakenLines, type LineState, type ReclaimReason, type UntakenLine,
 } from './line-consumption.js'
 import { lineAnswerFrame, type LineFate } from './line-fate-core.js'
@@ -5766,10 +5766,13 @@ export class ClaudeCodeSession {
       }
     }
     log.session.info('queued line settled by the CLI, rows leave the queue', { sessionId: sid, why, messageIds: ids })
-    const removed = removeTaken(sid, ids, { ran: why !== 'cancelled' && why !== 'stopped', rows }).then(() => true, (err) => {
+    const ran = why !== 'cancelled' && why !== 'stopped'
+    // Until the rows are gone from the queue file, the CLI's word on them is this (org/reply-queued.ts).
+    if (ran) noteReleasing(sid, ids)
+    const removed = removeTaken(sid, ids, { ran, rows }).then(() => true, (err) => {
       log.session.warn('removing taken queue rows failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
       return false
-    })
+    }).finally(() => { if (ran) forgetReleasing(sid, ids) })
     // The CLI's word is a proof of delivery: rows not reported yet (a write behind a
     // cut copy, a word that came before the write's answer, rows the user was told
     // were unconfirmed) are reported now, the rest stay quiet (r6 gate L1, L2).

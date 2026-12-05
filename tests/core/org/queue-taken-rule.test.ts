@@ -1,11 +1,12 @@
 /**
  * One rule for whether the CLI took his message's queue row (src/core/org/reply-queued.ts): the
  * fence (queuedUnread) and the live card's held-back words (queueFateOf) read the same placement of
- * the same queue read (queuedLines), so they never disagree. A row the CLI holds (`processing`) is
- * taken unless the runner says its line was only written into the CLI and not taken yet
- * (providers/line-consumption.ts awaitedRowIds): the live card's race (the row the turn took leaves
- * the queue a moment after its words, review round 2, L4) and a line written into a busy CLI (M2)
- * both read right. Real queue file and the runner's own line registry. Invented garden data.
+ * the same queue read (queuedLines), so they never disagree. A row the CLI holds (`processing`) for
+ * a CLI that reports its queue (`lineTracked`) is taken only on the runner's own word (the CLI
+ * started it, or settled it and its removal is on its way: the live card's race, round 2 L4); any
+ * other waits, a row marked before its write is registered and every row after a restart included
+ * (round 3, R3-1). An untracked one waits while the runner says it was only written (M2). Real queue
+ * file and the runner's own line registry. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -18,7 +19,8 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
-import { awaitLine, resetLineConsumption, takeLine } from '../../../src/providers/line-consumption.js'
+import { awaitAnswer, awaitLine, forgetReleasing, noteReleasing, resetLineConsumption, takeLine } from '../../../src/providers/line-consumption.js'
+import { parkMessages } from '../../../src/core/session-queue-park.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { queueFateOf, queuedLines, queuedUnread } from '../../../src/core/org/reply-queued.js'
@@ -79,3 +81,65 @@ describe('whether the CLI took his message\'s row: one rule, read by the fence a
     expect(await read(t)).toEqual({ unread: false, fate: 'unsure', taken: undefined, lineSaw: true })
   })
 })
+
+// Review 2026-12-05 round 3, R3-1: a tracked row the runner cannot vouch for waits, whatever its status says.
+describe('a row whose CLI reports its queue: taken only on the runner\'s own word', () => {
+  it('a row parked: waiting, unread', async () => {
+    const { t } = await oneQuestion()
+    const rows = await markProcessing(SID, null, { tracked: true })
+    await parkMessages(rows, 'The folder is gone.')
+    expect(await read(t)).toEqual({ unread: true, fate: 'waiting', taken: undefined, lineSaw: false })
+  })
+
+  it('Q1: marked processing for a write in the middle of a turn, its line not registered yet: waiting, unread', async () => {
+    const { t } = await oneQuestion()
+    await markProcessing(SID, null, { tracked: true, midTurn: true })
+    expect(await read(t)).toEqual({ unread: true, fate: 'waiting', taken: undefined, lineSaw: false })
+  })
+
+  it('Q2: written into a busy CLI and registered, then the leader restarts: still waiting, unread', async () => {
+    const { t } = await oneQuestion()
+    const rows = await markProcessing(SID, null, { tracked: true, midTurn: true })
+    awaitLine(SID, 'line-1', rows, 4242)
+    expect((await read(t)).unread).toBe(true)
+    resetLineConsumption()
+    expect(await read(t)).toEqual({ unread: true, fate: 'waiting', taken: undefined, lineSaw: false })
+  })
+
+  it('the CLI took its line, its answer pending: taken, and the line saw it', async () => {
+    const { t } = await oneQuestion()
+    const rows = await markProcessing(SID, null, { tracked: true })
+    awaitLine(SID, 'line-1', rows, 4242)
+    takeLine(SID, 'line-1')
+    awaitAnswer(SID, 'line-1', rows, 4242, 0)
+    expect(await read(t)).toEqual({ unread: false, fate: 'taken', taken: true, lineSaw: true })
+  })
+
+  it('the CLI answered it, the row\'s removal on its way (D1): taken; once that ends it says nothing more', async () => {
+    const { t, rowId } = await oneQuestion()
+    await markProcessing(SID, null, { tracked: true })
+    noteReleasing(SID, [rowId])
+    expect(await read(t)).toEqual({ unread: false, fate: 'taken', taken: true, lineSaw: true })
+    forgetReleasing(SID, [rowId])
+    expect(await read(t)).toEqual({ unread: true, fate: 'waiting', taken: undefined, lineSaw: false })
+  })
+})
+
+// The reviewer's probes, as written (review-r3/r3.probe.test.ts).
+describe('r3 probes: a processing row the runner cannot vouch for', () => {
+  it('Q1 marked processing for a mid-turn write, not yet registered (injectMidTurn awaits before writeMessage): what does the turn ending now read?', async () => {
+    const { t } = await oneQuestion()
+    await markProcessing(SID, null, { tracked: true, midTurn: true })
+    const r = await read(t)
+    expect(r.unread).toBe(true)
+  })
+  it('Q2 written into a busy CLI, then the leader restarts (registry is memory): what does the next turn end read?', async () => {
+    const { t } = await oneQuestion()
+    const rows = await markProcessing(SID, null, { tracked: true, midTurn: true })
+    awaitLine(SID, 'line-1', rows, 4242)
+    resetLineConsumption() // restart: the queue file keeps the row processing, the runner's memory is gone
+    const after = await read(t)
+    expect(after.unread).toBe(true)
+  })
+})
+

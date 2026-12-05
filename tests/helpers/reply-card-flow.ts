@@ -21,7 +21,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { markProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
-import { awaitLine, takeLine } from '../../src/providers/line-consumption.js'
+import { awaitAnswer, awaitLine, takeAnswering, takeLine } from '../../src/providers/line-consumption.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { readMsFor } from '../../src/core/org/thread-view.js'
@@ -103,13 +103,14 @@ export async function say(text: string, threadId?: string): Promise<void> {
 const lineOfRow = new Map<string, string>()
 
 /**
- * The runner writes what waits into the CLI (one line of every waiting row): the rows it now holds,
- * as it read them. The line is registered as written and not taken yet, as the runner's own registry
- * has it (providers/line-consumption.ts awaitLine), until the CLI answers it (cliAnswers): a line
- * written while a turn runs is unread by that turn (org/reply-queued.ts queuedLines).
+ * The runner writes what waits into the CLI (one line of every waiting row), a CLI that reports its
+ * queue (`lineTracked`, as a current Claude Code): the rows it now holds, as it read them. The line
+ * is registered as written and not taken yet, as the runner's own registry has it
+ * (providers/line-consumption.ts awaitLine), until the CLI takes it (cliStarts) or answers it
+ * (cliAnswers): a line written while a turn runs is unread by that turn (org/reply-queued.ts queuedLines).
  */
 export async function cliTakes(): Promise<QueuedMessage[]> {
-  const rows = await markProcessing(flow.sid)
+  const rows = await markProcessing(flow.sid, undefined, { tracked: true })
   expect(rows.length).toBeGreaterThan(0)
   const uuid = `line-${rows[0]!.id}`
   awaitLine(flow.sid, uuid, rows)
@@ -134,9 +135,10 @@ export async function cliTakesAndAnswers(): Promise<QueuedMessage[]> {
  * not taken yet, the rows still in the queue until its answer settles them (cliAnswers).
  */
 export function cliStarts(rows: QueuedMessage[]): void {
-  for (const r of rows) {
-    const uuid = lineOfRow.get(r.id)
-    if (uuid) takeLine(flow.sid, uuid)
+  for (const uuid of new Set(rows.map((r) => lineOfRow.get(r.id)).filter((u): u is string => !!u))) {
+    const line = takeLine(flow.sid, uuid)
+    // Its answer is pending: the runner's word that the CLI took it (line-consumption.ts takenRowIds).
+    if (line.length) awaitAnswer(flow.sid, uuid, line, null, 0)
   }
 }
 
@@ -181,7 +183,7 @@ async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string;
 export async function cliAnswers(rows: QueuedMessage[]): Promise<void> {
   for (const r of rows) {
     const uuid = lineOfRow.get(r.id)
-    if (uuid) { takeLine(flow.sid, uuid); lineOfRow.delete(r.id) }
+    if (uuid) { takeLine(flow.sid, uuid); takeAnswering(flow.sid, uuid); lineOfRow.delete(r.id) }
   }
   await removeProcessed(flow.sid, rows.map((r) => r.id))
 }
