@@ -23,13 +23,13 @@ import { answerIsDescription, descriptionOf, earlierNoteOf, replyDescription } f
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { heldOpen, isInterim, personsReply, unreadReplyOf } from './thread-answer-facts.js';
-import { readsNothing, replyCardRead } from './reads-nothing.js';
+import { readsNothingOnItsThread, replyCardRead } from './reads-nothing.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
 export { BARE_HOLD_MAX, answerForHim, heldOpen, isInterim, unreadReplyOf } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
-export { readsNothing, setReadsNothingRead } from './reads-nothing.js';
+export { readsNothing, readsNothingOnItsThread, setReadsNothingRead, typedOnItsCard } from './reads-nothing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
@@ -85,8 +85,10 @@ export interface ViewMessage {
   arrivedAt?: string;
   /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery); `by`: an agent sent it in his place. */
   delivery?: { state: string; seen?: string; by?: string };
-  /** Where it came from (threads-model.ts ThreadVia): a letter's answer is not words he typed (unreadReplyOf). */
+  /** Where it came from (threads-model.ts ThreadVia): a letter's answer is not words he typed (unreadReplyOf); a Follow up is his receipt on its card (reads-nothing.ts typedOnItsCard). */
   via?: string;
+  /** The thread a merge brought it from (threads-model.ts ThreadMessage.mergedFrom): typed on that card, not this one. */
+  mergedFrom?: string;
 }
 
 /** What the view reads of a thread. */
@@ -256,14 +258,17 @@ export function readsAsReaction(m: Pick<ViewMessage, 'joined'>): boolean {
 
 /**
  * A message of his that says he read what came before it in its thread (the answers, the first post,
- * the summary): his word there (readsAsReaction), and not one filed as reading nothing
- * (`readsNothing`, threads-model.ts readsNothingNow: with threads_reply_is_card in force, a follow-up
- * that is not a plain reaction; 2026-12-03, the user, paraphrased: q1, q2, q3 typed apart show a1, a2,
- * a3, each to acknowledge or act on, never only the last). The mark is read only while the switch is
- * in force (reads-nothing.ts): data written before it, or read with it off, reads as before. Pure.
+ * the summary): his word there (readsAsReaction), and not one that reads nothing there
+ * (reads-nothing.ts readsNothingOnItsThread: with threads_reply_is_card in force, a message typed in
+ * the chat that is not a plain reaction, filed `readsNothing`; 2026-12-03, the user, paraphrased: q1,
+ * q2, q3 show a1, a2, a3, each to acknowledge or act on). A Follow up he typed on this thread's card is
+ * his receipt for what the card showed then, its stored mark too (2026-12-04): the time rule
+ * (readAfter) still leaves an answer that came after it, or seconds before it, unread. The mark is
+ * read only while the switch is in force: data written before it, or read with it off, reads as
+ * before. The ONE per-thread reading of a receipt (tests/core/org/thread-reaction-readers-guard.test.ts). Pure.
  */
-export function readsWhatCameBefore(m: Pick<ViewMessage, 'joined' | 'readsNothing'>): boolean {
-  return readsAsReaction(m) && !readsNothing(m);
+export function readsWhatCameBefore(m: Pick<ViewMessage, 'joined' | 'readsNothing' | 'via' | 'delivery' | 'mergedFrom'>): boolean {
+  return readsAsReaction(m) && !readsNothingOnItsThread(m);
 }
 
 /** A join is checked within this time by the node's status answers; past it, his words show on the card unchecked (never as a reaction). */
@@ -618,8 +623,16 @@ export function shownToHim<M extends ViewMessage>(t: ViewThread<M> & { state: st
  * never. Pure but for the switch.
  */
 export function hasUnreadReply(t: ViewThread & { closed?: unknown }, opts: { onCard?: boolean } = {}, now: number = Date.now()): boolean {
-  if (!replyCardRead() || t.closed) return false;
-  return exchangesOf({ ...t, messages: cardMessages(t, now) }).some((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && personsReply(m))));
+  return unreadReplies(t, opts, now).length > 0;
+}
+
+/**
+ * The exchanges hasUnreadReply finds: each a reply for him under his words he has not read
+ * (unreadReplyOf), oldest first; none with the switch off or the thread closed. Pure but for the switch.
+ */
+export function unreadReplies<M extends ViewMessage>(t: ViewThread<M> & { closed?: unknown }, opts: { onCard?: boolean } = {}, now: number = Date.now()): ThreadExchange<M>[] {
+  if (!replyCardRead() || t.closed) return [];
+  return exchangesOf({ ...t, messages: cardMessages(t, now) }).filter((x) => unreadReplyOf(x) && (!opts.onCard || x.messages.some((m) => m.via === 'follow-up' && personsReply(m))));
 }
 
 /** The reaction receipt survives splitting out the follow-up; older files infer it from his messages. */

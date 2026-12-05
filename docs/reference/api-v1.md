@@ -1943,7 +1943,11 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   a card he acknowledged whose state is neither): the word its card reads, as the web draws it. A reply
   written after his Acknowledge of the card is unread too. Absent otherwise; a client that does not know
   `stands` draws the card by `group`. `GET /api/v1/thread-states` carries the same `stands` on a task's
-  `read` state, so a Board card's chip says that word. His Acknowledge of holding words that say more
+  `read` state, so a Board card's chip says that word. A Follow up he types on a card (2026-12-04) is
+  his receipt for the answers that card showed when he sent it (`reads-nothing.ts`
+  `readsNothingOnItsThread`), its stored `readsNothing` mark too, read so on every read (no rewrite);
+  a chat message Walnut files into a thread still reads nothing before it unless it is a plain
+  reaction. His Acknowledge of holding words that say more
   than that someone is on it (`ack_answers` naming that message) reads them like an answer: only their
   read mark is written, as of the time of those words (never the click's), so the result that replaces
   them is unread again; the question still waits for its result.

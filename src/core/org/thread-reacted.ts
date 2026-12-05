@@ -23,7 +23,10 @@ export function reactedSince(file: ThreadsFile, word: { at: string; text?: strin
   return readAfter(word, lastReactionAt(file));
 }
 
-/** lastUserAt without the messages filed as reading nothing (thread-view.ts readsWhatCameBefore). */
+/**
+ * lastUserAt without the messages filed as reading nothing (reads-nothing.ts readsNothing): node-wide,
+ * so a Follow up typed on one card, its own thread's receipt (readsNothingOnItsThread), is none here.
+ */
 export function lastReactionAt(file: ThreadsFile): string | null {
   let last: string | null = null;
   for (const t of file.threads) for (const m of t.messages) if (!readsNothing(m) && (!last || m.at > last)) last = m.at;

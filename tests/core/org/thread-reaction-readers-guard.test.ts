@@ -65,7 +65,7 @@ const READ_BEFORE: Record<string, string> = {
 
 /** He wrote again on the thread: his word, a receipt or not. */
 const WROTE_AGAIN: Record<string, string> = {
-  'src/core/org/thread-view.ts > readsWhatCameBefore': 'the receipt is his word first, and not a message filed as reading nothing',
+  'src/core/org/thread-view.ts > readsWhatCameBefore': 'the receipt is his word first, and not a message that reads nothing on its thread',
   'src/core/org/thread-view.ts > lineWordsSinceAck': 'a line\'s words since his Acknowledge are no news only while he wrote nothing on it since',
   'src/core/org/thread-known.ts > quietSinceAck': 'his Acknowledge holds the card in Acknowledged only while he wrote nothing on it since',
 }
@@ -145,6 +145,81 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     expect(code('src/core/org/reads-nothing.ts')).toMatch(/return m\.readsNothing === true && inForce\(\);/)
     // The server hands its switch in where the switch is defined.
     expect(code('src/core/org/reply-is-card-switch.ts')).toMatch(/setReadsNothingRead\(replyIsCardNow\)/)
+  })
+
+  /**
+   * Two questions, one place (reads-nothing.ts, 2026-12-04): on its own thread a Follow up he typed on
+   * that thread's card is his receipt, its stored mark too (readsNothingOnItsThread); on the node's other
+   * threads the mark holds (readsNothing). Every call of each, found from the source, is listed here
+   * with its side, so a new reader that asks the raw switch-gated mark on one thread fails.
+   */
+  const calls = (name: string): string[] => {
+    const out: string[] = []
+    for (const f of [...walk('src'), ...walk('web/src')]) {
+      const lines = code(f).split('\n')
+      lines.forEach((line, i) => {
+        if (!new RegExp(String.raw`(?<![.\w])${name}\(|\(${name}\)`).test(line) || new RegExp(String.raw`function ${name}\b`).test(line)) return
+        let fn = '(top level)'
+        for (let j = i; j >= 0; j--) {
+          const m = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/.exec(lines[j]!)
+          if (m) { fn = m[1] ?? m[2]!; break }
+        }
+        out.push(`${f} > ${fn}`)
+      })
+    }
+    return [...new Set(out)].sort()
+  }
+  const ON_ITS_THREAD: Record<string, string> = {
+    'src/core/org/thread-view.ts > readsWhatCameBefore': 'the one per-thread receipt every view reader asks (exchangesOf, threadReactionAt, preserveReaction, checkClose)',
+    'src/core/org/threads-model.ts > fileMessage': 'the write: a message that reads nothing on its thread writes no receipt there; a Follow up on its card does',
+  }
+  const ELSEWHERE: Record<string, string> = {
+    'src/core/org/reads-nothing.ts > readsNothingOnItsThread': 'the per-thread rule is the mark less a Follow up typed on its own card',
+    'src/core/org/thread-reacted.ts > lastReactionAt': 'node-wide: a Follow up on one card is no receipt for another thread\'s words',
+    'src/core/org/thread-answered-check.ts > answerCandidates': 'node-wide: his newest word in any thread, as a sign he read a judged answer elsewhere',
+  }
+  it('every call of the per-thread rule and of the node-wide mark is listed, with its side', () => {
+    expect(calls('readsNothingOnItsThread')).toEqual(Object.keys(ON_ITS_THREAD).sort())
+    expect(calls('readsNothing')).toEqual(Object.keys(ELSEWHERE).sort())
+    expect(calls('typedOnItsCard')).toEqual(['src/core/org/reads-nothing.ts > readsNothingOnItsThread'])
+    for (const why of [...Object.values(ON_ITS_THREAD), ...Object.values(ELSEWHERE)]) expect(why.length).toBeGreaterThan(20)
+    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return readsNothing\(m\) && !typedOnItsCard\(m\);/)
+    expect(code('src/core/org/thread-view.ts')).toMatch(/return readsAsReaction\(m\) && !readsNothingOnItsThread\(m\);/)
+  })
+
+  /**
+   * The Follow up's own mark (`via: 'follow-up'`) is the receipt, so only a send that names its thread
+   * from a card may write it (2026-12-04): every place under src/ and web/src/ that writes it is listed
+   * here with how it knows; a chat message Walnut files into a thread (its card answer, a letter's
+   * thread, its join) keeps `via: 'chat'`, and a new writer fails until it is placed.
+   */
+  const FOLLOW_UP_WRITERS: Record<string, string> = {
+    'src/core/org/thread-capture.ts > askThreadCapture': 'an ask thread\'s reply: follow-up only when the send named the thread (input.threadId)',
+    'src/core/org/thread-capture.ts > prepareThreadCapture': 'a node\'s send: follow-up only when the send named the thread (input.threadId); a card below it named the same way',
+    'src/core/org/thread-follow.ts > deliverMovedFollowUp': 'his Follow up on a moved thread, filed where it lives now (reached only from a named send)',
+    'src/core/org/thread-reply.ts > replyOnThread': 'his reply on a card of a task below (an agent sending in his place carries delivery.by)',
+    'web/src/components/org/useOrgThreads.ts > heardOn': 'the web\'s own copy of the Follow up he just sent from a card, until the server answers',
+  }
+  it('every writer of the Follow up mark is listed, and each knows the send named its thread', () => {
+    const out: string[] = []
+    for (const f of [...walk('src'), ...walk('web/src')]) {
+      const lines = code(f).split('\n')
+      lines.forEach((line, i) => {
+        if (!/via: (?:[^,]*\? )?'follow-up'/.test(line)) return
+        let fn = '(top level)'
+        for (let j = i; j >= 0; j--) {
+          const m = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/.exec(lines[j]!)
+          if (m) { fn = m[1] ?? m[2]!; break }
+        }
+        out.push(`${f} > ${fn}`)
+      })
+    }
+    expect([...new Set(out)].sort()).toEqual(Object.keys(FOLLOW_UP_WRITERS).sort())
+    // The capture's choice keys on the send's own thread, never on the thread Walnut picked for a chat message.
+    const capture = code('src/core/org/thread-capture.ts')
+    for (const m of capture.matchAll(/via: ([^,]*)\? 'follow-up'/g)) expect(m[1]!.trim()).toBe('input.threadId')
+    // The moved thread's filing runs only when the send was not filed already, which only a named send reaches.
+    expect(code('src/core/org/thread-follow.ts')).toMatch(/if \(input\.filed\) return;[\s\S]*?via: 'follow-up'/)
   })
 
   it('every caller of readsWhatCameBefore is a receipt reader, listed with why', () => {

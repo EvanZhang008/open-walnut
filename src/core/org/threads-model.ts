@@ -63,7 +63,7 @@ import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { ACK_PLACES, hasThreadNews, readAfter, readsWhatCameBefore, threadReactionAt, type AckPlaced } from './thread-view.js';
-import { readsNothing } from './reads-nothing.js';
+import { readsNothingOnItsThread } from './reads-nothing.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
@@ -1107,10 +1107,12 @@ function closedByHimJustNow(t: OrgThread, at: string, within: number): boolean {
 /**
  * His message reads nothing before it (`readsNothing`): threads_reply_is_card in force, as last read
  * (reply-is-card-switch.ts), and it is not a plain reaction (plain-reaction.ts readsAsPlainReaction:
- * his "ok, thanks" or "looks good, thanks" still reads the answer; review round 3, S4). A follow-up is another question, never his receipt for the
- * answers before it (2026-12-03, the user, paraphrased: every follow-up's answer must be read, not
- * only the last; q1, q2, q3 typed apart show a1, a2, a3, each to acknowledge or act on). His answer
- * to a decision waiting on him (`into` in needs) is not marked: he answers what he read, as before.
+ * his "ok, thanks" or "looks good, thanks" still reads the answer; review round 3, S4). A follow-up is
+ * another question, never his receipt for the answers before it (2026-12-03, the user, paraphrased:
+ * every follow-up's answer must be read, not only the last). His answer to a decision waiting on him
+ * (`into` in needs) is not marked: he answers what he read, as before. A Follow up typed on the
+ * thread's card is marked too, for the node's other threads: on its own thread it is his receipt for
+ * what the card showed (reads-nothing.ts readsNothingOnItsThread, 2026-12-04).
  */
 export function readsNothingNow(text: string, into?: Pick<OrgThread, 'state'>): boolean {
   return replyIsCardNow() && !readsAsPlainReaction(text) && into?.state !== 'needs';
@@ -1158,7 +1160,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // Filed after the node's newer write (thread-late.ts): in its place by time, the standing state and its options kept.
     if (late(target)) {
       const filed: ThreadMessage = recent && !named ? { ...message, joined: 'recent' } : message;
-      const next = withLateMessage(readsNothing(filed) ? target : recordReaction(target, input.at), filed);
+      const next = withLateMessage(readsNothingOnItsThread(filed) ? target : recordReaction(target, input.at), filed);
       if (named) delete next.forNow;
       const joined = target === reaction ? 'reaction' as const : recent && !named ? 'recent' as const : undefined;
       return { file: replace(file, next, next.updatedAt), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}) };
@@ -1185,8 +1187,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // His own message in a snoozed thread brings it back; one he closed minutes ago opens again.
     // His answer ends its needs, and its options with it (a choice clicked is filed as his words).
     const { snoozed: _s, closed: _c, options: _o, ...rest } = target;
-    // A message that reads nothing writes no receipt on what came before it (readsNothingNow); the rest stays.
-    const reacted = readsNothing(message) ? rest : recordReaction(rest, input.at);
+    // A message that reads nothing there writes no receipt on what came before it (readsNothingNow); a
+    // Follow up typed on this card does, its mark kept for the node's other threads (reads-nothing.ts).
+    const reacted = readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
     const next: OrgThread = {
       ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human',
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.

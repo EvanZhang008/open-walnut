@@ -1,5 +1,5 @@
 /**
- * A follow-up is no receipt, through the store (src/core/org/threads-store.ts fileThreadMessage;
+ * A follow-up typed in the chat is no receipt, through the store (src/core/org/threads-store.ts fileThreadMessage;
  * threads-model.ts readsNothingNow): the store reads threads_reply_is_card from the config before
  * it files his message, so a follow-up filed right after Settings turned the switch on carries the
  * mark and writes no receipt on the answer before it, and one filed after it was turned off reads
@@ -51,7 +51,8 @@ afterAll(async () => {
 async function askThenFollowUp() {
   const q1 = await store.fileThreadMessage(NODE, { text: 'Which gates need new hinges?', via: 'chat', at: ago(10) })
   await store.setThreadAnswers(NODE, new Map([[q1.message.id, { text: 'The north gate and the barn gate.', at: ago(9) }]]))
-  const q2 = await store.fileThreadMessage(NODE, { text: 'Where do we get them?', via: 'follow-up', at: ago(7), threadId: q1.thread.id })
+  // Typed in the chat and filed under this thread (a Follow up typed on the card is his receipt: thread-follow-up-receipt.test.ts).
+  const q2 = await store.fileThreadMessage(NODE, { text: 'Where do we get them?', via: 'chat', at: ago(7), threadId: q1.thread.id })
   const t = (await store.readThreads(NODE)).threads.find((x) => x.id === q1.thread.id)!
   return { t, q1: q1.message.id, q2: q2.message.id }
 }

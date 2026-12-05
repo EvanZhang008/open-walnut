@@ -1,13 +1,14 @@
 /**
- * A follow-up is no receipt (experiment threads_reply_is_card, phase 2b; threads-model.ts
- * readsNothingNow, thread-view.ts readsWhatCameBefore): with the switch in force, a message of his
- * that is not a plain reaction is filed as reading nothing before it, so q1, a1, q2, a2, q3, a3
- * typed one after another leave three entries, each read only by an explicit receipt (his
- * Acknowledge on one, Acknowledge all, a plain reaction, a node's known on his word). His "ok
- * thanks" still reads the answer; his answer to a decision answers it as before. The mark travels
- * with the message through a merge, a split, a move and a reload, and is still his word on the
- * thread since his Acknowledge. With the switch off nothing is marked, and data written before the
- * mark reads as before with it on. Invented farm data.
+ * A follow-up typed in the chat is no receipt (experiment threads_reply_is_card, phase 2b;
+ * threads-model.ts readsNothingNow, thread-view.ts readsWhatCameBefore): with the switch in force, a
+ * message of his that is not a plain reaction is filed as reading nothing before it. A Follow up typed
+ * on the thread's own card is filed with the mark too (for the node's other threads), but on its card
+ * it reads what the card showed (reads-nothing.ts readsNothingOnItsThread, 2026-12-04): q1, a1, then
+ * q2 on the card a minute later reads a1 (tests/core/org/thread-follow-up-receipt.test.ts has every
+ * order). His "ok thanks" still reads the answer; his answer to a decision answers it as before. The
+ * mark travels with the message through a merge, a split, a move and a reload, and is still his word
+ * on the thread since his Acknowledge. With the switch off nothing is marked, and data written before
+ * the mark reads as before with it on. Invented farm data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -56,24 +57,42 @@ function askReadAskAgain(): { f: ThreadsFile; id: string; ids: string[] } {
 }
 
 describe('a follow-up reads nothing before it (switch in force)', () => {
-  it('q1, a1, then a minute later q2, a2, then q3, a3: three entries oldest first; Acknowledge on a1 leaves a2 and a3', () => {
+  it('q1, a1, then a minute later q2 on the card, a2, then q3 on the card, a3: each Follow up reads the answer it was typed under, a3 is the one entry', () => {
     inForce(true)
     const { f, id, ids } = askReadAskAgain()
     const t = only(f, id)
-    // Filed with the mark (the first too: a merge may take it under another thread's answers), and no
-    // receipt written: no readAt, no known, no reactedAt.
+    // Filed with the mark (the first too: a merge may take it under another thread's answers); each
+    // Follow up writes its receipt on its card's answers (readAt), as a plain reaction does.
+    expect(t.messages.map((m) => m.readsNothing)).toEqual([true, true, true])
+    expect(t.messages.map((m) => m.readAt)).toEqual([at(5), at(5), undefined])
+    // Everything else filing does stays: he spoke again, so it is the node's turn, and no longer put aside.
+    expect(t.state).toBe('working')
+    expect(t.snoozed).toBeUndefined()
+    expect(entryKeys(t)).toEqual([ids[2]])
+    const acked = ackAnswerOn(t, ids[2]!, at(8))
+    expect(acked.ok).toBe(true)
+    if (!acked.ok) return
+    expect(entryKeys({ ...t, messages: acked.messages })).toEqual([])
+  })
+
+  it('q1, a1, then q2 and q3 typed in the chat into the thread: a1 and a2 stay entries, each to acknowledge', () => {
+    inForce(true)
+    let f = fileMessage(emptyThreads(NODE), { text: 'Which gates need new hinges?', via: 'chat', at: at(0) }).file
+    const id = only(f).id
+    const ids = [only(f).messages[0]!.id]
+    f = answer(f, ids[0]!, A1, 1)
+    for (const [text, a, min] of [['Where do we get them?', A2, 3], ['Then order them, and a latch.', A3, 6]] as const) {
+      // A chat message Walnut filed under this thread (its card answer, or the node's own pick): no Follow up.
+      const r = fileMessage(f, { text, via: 'chat', at: at(min - 1), threadId: id })
+      f = answer(r.file, r.message.id, a, min)
+      ids.push(r.message.id)
+    }
+    const t = only(f, id)
     expect(t.messages.map((m) => m.readsNothing)).toEqual([true, true, true])
     expect(t.messages.some((m) => m.readAt)).toBe(false)
     expect(t.known).toBeUndefined()
     expect(t.reactedAt).toBeUndefined()
-    // Everything else filing does stays: he spoke again, so it is the node's turn, and no longer put aside.
-    expect(t.state).toBe('working')
-    expect(t.snoozed).toBeUndefined()
     expect(entryKeys(t)).toEqual(ids)
-    const acked = ackAnswerOn(t, ids[0]!, at(8))
-    expect(acked.ok).toBe(true)
-    if (!acked.ok) return
-    expect(entryKeys({ ...t, messages: acked.messages })).toEqual(ids.slice(1))
   })
 
   it('typed in the chat right after his last message (joined for its timing): the join and its check keep the mark', () => {
@@ -144,7 +163,7 @@ describe('a follow-up reads nothing before it (switch in force)', () => {
     expect(split.thread.messages.find((m) => m.id === ids[2])!.readsNothing).toBe(true)
     const moved = moveThreadIn(emptyThreads('lead-yard'), only(f, id), { task: NODE, title: 'Farm' }, BY, at(9)).thread
     expect(moved.messages.map((m) => m.readsNothing)).toEqual([true, true, true])
-    expect(entryKeys(moved)).toEqual(ids)
+    expect(entryKeys(moved)).toEqual([ids[2]])
     const reread = only(normalizeThreads(JSON.parse(JSON.stringify(f)), NODE), id)
     expect(reread.messages.map((m) => m.readsNothing)).toEqual([true, true, true])
     // Only `true` is the mark: anything else read from disk is dropped.
@@ -197,8 +216,8 @@ describe('switch off, and data from before the mark', () => {
     const on = only(normalizeThreads(JSON.parse(JSON.stringify(stored)), NODE))
     expect(cardView(on, new Set(), { reply: true })).toEqual(viewOff)
     expect(entryKeys(on)).toEqual(['tm-000000000a13'])
-    // A new follow-up filed now carries the mark; the older ones still read what came before them.
-    const r = fileMessage({ version: 1, taskId: NODE, threads: [on] }, { text: 'Is the latch the long one?', via: 'follow-up', at: at(9), threadId: on.id })
+    // A new message typed in the chat and filed here carries the mark and reads nothing; the older ones still read what came before them.
+    const r = fileMessage({ version: 1, taskId: NODE, threads: [on] }, { text: 'Is the latch the long one?', via: 'chat', at: at(9), threadId: on.id })
     expect(r.message.readsNothing).toBe(true)
     expect(entryKeys({ ...r.thread, messages: setAnswers({ version: 1, taskId: NODE, threads: [r.thread] }, new Map([[r.message.id, { text: 'Yes, the long one.', at: at(10) }]])).file.threads[0]!.messages }))
       .toEqual(['tm-000000000a13', r.message.id])
