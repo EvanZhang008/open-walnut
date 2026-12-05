@@ -5,9 +5,9 @@
  * opening line whatever the switch says. Invented garden data.
  */
 import { describe, it, expect } from 'vitest'
-import { cardOpenLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
+import { cardOpenLine, cardTagLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
-import { readCardTurn } from '../../src/lib/card-turn.js'
+import { readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
 import { stripInternalLines } from '../../src/lib/internal-lines.js'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -270,5 +270,31 @@ describe('a line of a thread the turn never opened', () => {
   it('a merge line and a close on his words need no words, so no opening', () => {
     expect(faults([reply(cardOpenLine(A), 'The fence is up.', end(A), `<walnut-card thread="${B}" merge="${A}" state="answered"/>`)])).toEqual([])
     expect(faults([reply(cardOpenLine(A), 'The fence is up.', end(A), `<walnut-card thread="${B}" state="done" words="close it"/>`)])).toEqual([])
+  })
+})
+
+// Review round 3: the text outside every pair of a turn that opened cards is the only text that can
+// answer a thread it never opened (org/thread-answered-check.ts unpairedAnswer).
+describe('the turn\'s text outside every pair', () => {
+  const j = (...l: string[]) => l.join('\n')
+  const outside = (msgs: string[]) => turnTextOutsidePairs(readCardTurn(msgs, { reply: true }))
+
+  it('before, between and after the pairs, in order; never a pair\'s words or a line', () => {
+    expect(outside([j('First the gate.', cardOpenLine(A), 'Words for A.', cardTagLine(A), 'Between them.', cardOpenLine(B), 'Words for B.', cardTagLine(B), 'Last of all.')]))
+      .toBe(j('First the gate.', 'Between them.', 'Last of all.'))
+  })
+
+  it('across the turn\'s messages, a message before the first opening whole', () => {
+    expect(outside(['Looking at the gate now.', j(cardOpenLine(A), 'Words for A.'), j('more for A', cardTagLine(A), 'And the hinge is oiled.')]))
+      .toBe('Looking at the gate now.\n\nAnd the hinge is oiled.')
+  })
+
+  it('a pair not read (a thread opened twice, a malformed opening) is inside a pair, never outside', () => {
+    expect(outside([j(cardOpenLine(A), 'Words for A.', cardTagLine(A), cardOpenLine(A), 'again for A', cardTagLine(A), 'After it.')])).toBe('After it.')
+    expect(outside([j('<walnut-card open="oops"/>', 'lost words', cardTagLine(A), 'After it.')])).toBe('After it.')
+  })
+
+  it('none outside: empty', () => {
+    expect(outside([j(cardOpenLine(A), 'Words for A.', cardTagLine(A))])).toBe('')
   })
 })

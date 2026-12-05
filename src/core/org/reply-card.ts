@@ -29,7 +29,7 @@
 import { log } from '../../logging/index.js';
 import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-held.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
-import { readCardTurn } from '../../lib/card-turn.js';
+import { readCardTurn, turnReplyTexts, turnTextOutsidePairs } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
 import { applyCloseCard, applyNeedsCard, askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
@@ -57,6 +57,7 @@ import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type
 import { underAlready, underNow } from './thread-under.js';
 import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
+import type { QueueRowSeen } from './reply-queue-taken.js';
 import { keepReadMark, noteRead, noteTurnRead, readBefore, replyTurnOf, resetReadMarks, turnAgain, type ReadMarkRecord } from './reply-turn-read.js';
 
 /** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads. */
@@ -77,25 +78,19 @@ const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
  * answered them, before its result). Never throws.
  */
 export async function queuedThreads(sessionId: string): Promise<Set<string>> {
-  const out = new Set<string>();
-  try {
-    const [{ getQueue }, { parseHinted }, { threadOfHintText }] = await Promise.all([
-      import('../session-message-queue.js'), import('../hints/hint-format.js'), import('./reply-thread.js'),
-    ]);
-    for (const row of await getQueue(sessionId)) {
-      const hint = parseHinted(row.message).hints.find((h) => h.kind === 'threads');
-      const id = hint ? threadOfHintText(hint.text)?.id : undefined;
-      if (id) out.add(id);
-    }
-  } catch { /* unread: nothing is known to wait */ }
-  return out;
+  return new Set((await (await import('./reply-queue-taken.js')).queueRowsOf(sessionId)).map((r) => r.thread));
 }
 
 /**
  * What the reply saw: an answered message always; any other unless its thread still has a line in
  * the session's queue (`queued`), or it was filed after the turn ended (`endedAt`).
  */
-export interface ReplySaw { queued: ReadonlySet<string>; endedAt?: string }
+export interface ReplySaw {
+  queued: ReadonlySet<string>;
+  endedAt?: string;
+  /** The queue rows `queued` was read from: whether the CLI took one message's row (reply-queue-taken.ts). */
+  rows?: readonly QueueRowSeen[];
+}
 
 const sawMessage = (t: OrgThread, m: ThreadMessage, saw: ReplySaw): boolean => !!m.answer || (!saw.queued.has(t.id) && !(saw.endedAt && m.at > saw.endedAt));
 
@@ -227,7 +222,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const stillWriting = await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now());
     // threads_reply_is_card: every message of the turn is read, oldest first, the reply last; an opening line's words may end in a later one (card-turn.ts).
-    const reads = readCardTurn(replyIsCardNow() && !input.wordless && (input.replies?.length ?? 0) > 1 ? [...input.replies!.slice(0, -1), input.reply] : [input.reply], { under: underNow(), reply: replyIsCardNow() });
+    const reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), { under: underNow(), reply: replyIsCardNow() });
     read = reads[reads.length - 1];
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
     if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
@@ -255,7 +250,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
     // What this turn's end saw of his messages: its lines are written from it, and the next
     // turn's check owes none for them.
-    const saw: ReplySaw = { queued: await queuedThreads(sessionId), ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
+    const rows = await (await import('./reply-queue-taken.js')).queueRowsOf(sessionId);
+    const saw: ReplySaw = { queued: new Set(rows.map((r) => r.thread)), rows, ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
     // What this reply answers, read before its own reading is noted (a merge line of his question).
     const turn = input.turn ?? replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now(), input.record);
     if (!input.wordless) {
@@ -404,7 +400,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said) : [];
   applied.push(...changed);
   // threads_reply_is_card: each line's part is the answer under his messages there that the turn answered (reply-part-answers.ts).
-  if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, turn: x.turn, blocks: x.blocks, ...(x.again ? { again: x.again } : {}) });
+  if (replyIsCardNow()) await (await import('./reply-part-answers.js')).filePartAnswers({ taskId: task.id, sessionId, file: nowFile, cards, saw: (t, m) => sawMessage(t, m, x.saw), queued: x.saw.queued, rows: x.saw.rows ?? [], turn: x.turn, blocks: x.blocks, ...(x.again ? { again: x.again } : {}) });
   // Every line whose new words wrote nothing is counted, and told with threads_line_words_current on.
   refuse(...unwrittenRefusals(said.outcomes ?? []));
   x.unwritten.push(...unwrittenOf(said.outcomes ?? []));
@@ -434,6 +430,13 @@ export function turnEndWords<T extends { reply: string | undefined; replies?: re
   // The turn's last message (not a description written: the words the lines are read from).
   if (input.replies?.at(-1)?.trim()) return { ...input, reply: input.replies.at(-1) };
   return input.settledBy ? { ...input, reply: undefined, settledOnly: true } : input;
+}
+
+/** threads_card_stream: the text outside every pair of a turn that opened its threads' words (ReplyTurn.unpaired); none else. */
+function unpairedOf(input: { reply: string | undefined; replies?: readonly string[]; settledOnly?: boolean }): string | undefined {
+  if (input.settledOnly || !cardStreamNow()) return undefined;
+  const reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), { reply: true });
+  return reads.some((r) => r.opens?.length) ? turnTextOutsidePairs(reads) : undefined;
 }
 
 /**
@@ -478,7 +481,10 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
     const again = fresh && input.reread && !input.settledOnly ? turnAgain(sessionId, fresh) : undefined;
     const turn = again?.turn ?? fresh;
     if (turn && !input.settledOnly) noteTurnRead(sessionId, turn);
-    noted(turn);
+    // Never in the way of the lines' write: a read that fails hands nothing.
+    let unpaired: string | undefined;
+    try { unpaired = turn ? unpairedOf(input) : undefined; } catch { unpaired = undefined; }
+    noted(turn && unpaired !== undefined ? { ...turn, unpaired } : turn);
     try {
       if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(input.record ? { record: input.record } : {}), questionWentOn });
     } finally {

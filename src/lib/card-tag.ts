@@ -188,6 +188,8 @@ export interface CardRead {
   opens?: string[];
   /** What went wrong with an opening line or its pair (`reply` only): its words went on no card. Never in `errors`. Absent when none. */
   faults?: CardFault[];
+  /** Read by pairs: the message's text outside every thread's words, its tags left out (card-turn.ts turnTextOutsidePairs). */
+  outside?: string;
   /** With CardReadOptions `carry`: the state for the turn's next message. */
   carry?: PairCarry;
 }
@@ -384,7 +386,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   if (!spans.length) {
     // A message with no tag still goes on the words a thread opened in an earlier one (card-pairs.ts).
     const p = opts.reply && opts.carry ? cardPairs(lines, [], [], tagOf, opts.carry, opts.last ?? true) : null;
-    return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false, ...(p ? { carry: p.carry } : {}), ...(p?.faults.length ? { faults: p.faults } : {}) };
+    return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false, ...(p ? { carry: p.carry, outside: p.outside } : {}), ...(p?.faults.length ? { faults: p.faults } : {}) };
   }
   // Opening lines (threads_card_stream): hidden like every tag, never a card line (card-pairs.ts).
   const opening = spans.map((s) => (s.closed ? openingOf(tagOf(s)) : null));
@@ -452,7 +454,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   });
   const card = owner.map((n) => n >= 0);
   const opens = [...new Set(opening.flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */

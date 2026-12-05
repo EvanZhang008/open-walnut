@@ -141,6 +141,32 @@ export function turnStartsOf<M extends MarkerTurnMessage>(
   return out;
 }
 
+/** A row as the turn rule reads it; `view` maps another row shape onto it. */
+type TurnView<M> = (m: M) => Pick<MarkerTurnMessage, 'role' | 'systemVariant' | 'tools'>;
+const SAME = <M,>(m: M) => m as unknown as Pick<MarkerTurnMessage, 'role' | 'systemVariant' | 'tools'>;
+
+/** The last row of (from, to) that counts as the turn's word: an info line (a system row that is no error) does not. -1: none. */
+export function lastWordRow<M>(messages: readonly M[], from: number, to: number, view: TurnView<M> = SAME): number {
+  for (let i = to - 1; i > from; i--) {
+    const m = view(messages[i]);
+    if (m.role === 'system' && m.systemVariant !== 'error') continue;
+    return i;
+  }
+  return -1;
+}
+
+/**
+ * The span (from, to) ended in an answer (text, no tool call): a message sent after it starts a new
+ * turn. One that came after a tool call came in while the session was still working: that turn goes
+ * on. THE turn rule of a delivery (noActionRows; org/thread-answer-rows.ts reads its rows by it).
+ */
+export function spanEndsInAnswer<M>(messages: readonly M[], from: number, to: number, view: TurnView<M> = SAME): boolean {
+  const i = lastWordRow(messages, from, to, view);
+  if (i < 0) return false;
+  const m = view(messages[i]);
+  return m.role === 'assistant' && (m.tools?.length ?? 0) === 0;
+}
+
 /** Tools that put something in front of the person: their turn never folds away. */
 const PERSON_FACING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
@@ -175,20 +201,8 @@ export function noActionRows(
   const bounds = turnStartsOf(messages, (m) => isSent(m));
   const starts = bounds.map((b) => b.at);
   const fromOf = (k: number) => bounds[k].from;
-  /** The last row of [from, to) that counts as the turn's word (an info line does not). */
-  const lastRowOf = (from: number, to: number): number => {
-    for (let i = to - 1; i > from; i--) {
-      const m = messages[i];
-      if (m.role === 'system' && m.systemVariant !== 'error') continue;
-      return i;
-    }
-    return -1;
-  };
-  /** The span ended in an answer (text, no tool call): what follows is a new turn. */
-  const endsInAnswer = (from: number, to: number): boolean => {
-    const i = lastRowOf(from, to);
-    return i >= 0 && messages[i].role === 'assistant' && (messages[i].tools?.length ?? 0) === 0;
-  };
+  const lastRowOf = (from: number, to: number): number => lastWordRow(messages, from, to);
+  const endsInAnswer = (from: number, to: number): boolean => spanEndsInAnswer(messages, from, to);
   starts.forEach((_start, k) => {
     const end = k + 1 < starts.length ? starts[k + 1] : messages.length;
     const finished = k + 1 < starts.length || !streaming;

@@ -82,6 +82,15 @@ describe('his message in the middle of a turn that opened cards', () => {
     expect(parts([m1, later])).toEqual([[A, 'Measuring the poles.\n\nTwo metres.'], [X, 'Tulips go in during November.']])
   })
 
+  it('the review\'s N8: an info line after the node\'s words is passed over, as the history\'s own turn rule does', () => {
+    const info: AnswerRow = { role: 'system', text: 'Conversation compacted', timestamp: at(2), systemVariant: 'info' }
+    const later = j('Two metres.', cardTagLine(A))
+    const rows = [row('user', q.text, 0), row('assistant', m1, 1), info, row('assistant', later, 3)]
+    expect(turnOpensCards(rows, 3)).toBe(true)
+    expect(answerOfRow(rows, 3)).toBeNull()
+    expect(answersFromRows([q], rows, UNTIL).size).toBe(0)
+  })
+
   it('a turn that ended on words, then his next message: a new turn, read as today when it opens nothing', () => {
     const done = j('Two metres.', cardTagLine(A))
     const next = his('tm-2', 'Thanks. How long is the hose?', 10)

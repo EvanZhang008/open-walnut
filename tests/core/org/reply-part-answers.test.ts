@@ -7,6 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
+import { queueFateOf, type QueueRowSeen } from '../../../src/core/org/reply-queue-taken.js'
 import { cardOpenLine, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
 import { answerShareable, emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { markAnswered } from '../../../src/core/org/thread-answered-check.js'
@@ -279,41 +280,95 @@ describe('a holding part is not the answer (phase 2c)', () => {
   })
 })
 
-// Review round 2, L4 (threads_card_stream): his message reads as not seen at the turn's end only
-// because the queue row the turn took has not left the queue yet (or he wrote on the thread again
-// meanwhile). The lines are refused for it (he_wrote_since), and before this the pairs' words
-// reached no card. They are their threads' words: filed under his oldest message of the turn there
-// with no answer, so a newer one still waits for its own; no state moves (the words only).
-describe('a pair\'s words are filed even when the turn\'s end reads its thread as still queued', () => {
-  const pair = (id: string, words: string) => [cardOpenLine(id), words, cardTagLine(id, 'answered')].join('\n')
+// Review round 2, L4, and round 3, H1 (threads_card_stream): his message reads as not seen at the
+// turn's end only because the queue row the turn took has not left the queue yet. The lines are
+// refused for it (he_wrote_since), and before L4 the pairs' words reached no card. They go under the
+// message whose queue row the CLI took (as its line says), as holding words where that cannot be
+// told, and never under a message still in line, one he wrote since that the turn never saw (H1:
+// that real answer would stay there for good). No state moves (the words only).
+describe('a pair\'s words when the turn\'s end reads its thread as still queued', () => {
+  const pair = (id: string, words: string, state = 'answered') => [cardOpenLine(id), words, cardTagLine(id, state)].join('\n')
   const NOT_SEEN = () => false
+  const NO_START = { upTo: TURN.upTo }
+  const row = (thread: string, text: string, status: QueueRowSeen['status']): QueueRowSeen => ({ thread, text, status, sentBy: 'person' })
 
-  it('the queue row of the message it answered still there: the words go under that message', () => {
-    const { f, seeds } = twoThreads()
-    const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
-    expect(partAnswers(f, cards, NOT_SEEN, TURN, TURN.upTo)).toEqual([])
-    const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), TURN, TURN.upTo)
-    expect(held).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0].id], answer: { text: SEEDS, at: TURN.upTo, part: true } }])
-    const filed = setAnswers(f, byMessage(held)).file
-    expect(msgs(filed, seeds)[0].answer?.text).toBe(SEEDS)
-    // The words only: the thread's state is the line's to move, and the line was refused.
-    expect(filed.threads.find((t) => t.id === seeds)!.state).toBe(f.threads.find((t) => t.id === seeds)!.state)
-  })
+  for (const turn of [TURN, NO_START]) {
+    const known = turn === TURN ? 'the turn\'s start known' : 'no turn start'
+    it(`the race (${known}): the CLI took his message's row, the words go under it as the line says`, () => {
+      const { f, seeds } = twoThreads()
+      const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
+      expect(partAnswers(f, cards, NOT_SEEN, turn, turn.upTo)).toEqual([])
+      const rows = [row(seeds, 'separately: which seed potatoes?', 'processing')]
+      const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), turn, turn.upTo, rows)
+      expect(held).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0].id], answer: { text: SEEDS, at: turn.upTo, part: true } }])
+      const filed = setAnswers(f, byMessage(held)).file
+      expect(msgs(filed, seeds)[0].answer?.text).toBe(SEEDS)
+      // The words only: the thread's state is the line's to move, and the line was refused.
+      expect(filed.threads.find((t) => t.id === seeds)!.state).toBe(f.threads.find((t) => t.id === seeds)!.state)
+    })
 
-  it('he wrote on it again while the turn ended: the words answer the earlier message, the newer one still waits', () => {
-    let { f, seeds } = twoThreads()
-    f = fileMessage(f, { text: 'and how deep?', via: 'chat', threadId: seeds, at: at(9) }).file
-    const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
-    const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), TURN, TURN.upTo)
-    expect(held.map((p) => p.messages)).toEqual([[msgs(f, seeds)[0].id]])
-    expect(msgs(f, seeds)[1].text).toBe('and how deep?')
-  })
+    it(`the review's H1 (${known}): his new message still in line gets nothing, and the next turn's answer lands there`, () => {
+      let f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', at: at(1) }).file
+      const id = f.threads[0].id
+      f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Two metres, I will check the posts.', at: at(2) }]])).file
+      f = fileMessage(f, { text: 'and which paint?', via: 'chat', threadId: id, at: at(9) }).file
+      const cards = readCardTags(pair(id, 'The posts are in and set.'), { reply: true }).cards
+      const rows = [row(id, 'and which paint?', 'pending')]
+      expect(heldBackAnswers(f, cards, new Set(), new Set([id]), turn, turn.upTo, rows)).toEqual([])
+      const next = setAnswers(f, new Map([[msgs(f, id)[1].id, { text: 'Green wood stain.', at: at(12), part: true }]])).file
+      expect(msgs(next, id)[1].answer?.text).toBe('Green wood stain.')
+    })
+
+    it(`a message taken and a newer one still in line (${known}): the words go under the one taken`, () => {
+      let { f, seeds } = twoThreads()
+      f = fileMessage(f, { text: 'and how deep?', via: 'chat', threadId: seeds, at: at(9) }).file
+      const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
+      const rows = [row(seeds, 'separately: which seed potatoes?', 'processing'), row(seeds, 'and how deep?', 'pending')]
+      const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), turn, turn.upTo, rows)
+      expect(held.map((p) => [p.messages, p.answer.interim])).toEqual([[[msgs(f, seeds)[0].id], undefined]])
+    })
+
+    it(`no row reads as his message (${known}): holding words, which his real answer replaces`, () => {
+      const { f, seeds } = twoThreads()
+      const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
+      // The thread's row reads otherwise than his filed words (it cannot be told whose it is).
+      const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), turn, turn.upTo, [row(seeds, 'a pasted note about seeds', 'processing')])
+      expect(held).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0].id], answer: { text: SEEDS, at: turn.upTo, part: true, interim: true } }])
+      const filed = setAnswers(f, byMessage(held)).file
+      const real = setAnswers(filed, new Map([[msgs(f, seeds)[0].id, { text: 'Charlotte, 5 kg.', at: at(12), part: true }]])).file
+      expect(msgs(real, seeds)[0].answer).toMatchObject({ text: 'Charlotte, 5 kg.' })
+      expect(msgs(real, seeds)[0].answer?.interim).toBeUndefined()
+    })
+
+    it(`an older message whose row left the queue and a newer one still in line (${known}): holding words on the older, the newer untouched`, () => {
+      let { f, seeds } = twoThreads()
+      f = fileMessage(f, { text: 'and how deep?', via: 'chat', threadId: seeds, at: at(9) }).file
+      const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
+      const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), turn, turn.upTo, [row(seeds, 'and how deep?', 'pending')])
+      expect(held).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0].id], answer: { text: SEEDS, at: turn.upTo, part: true, interim: true } }])
+      expect(msgs(setAnswers(f, byMessage(held)).file, seeds)[1].answer).toBeUndefined()
+    })
+  }
 
   it('a thread not queued, or one that got its part, or a merge or close line: nothing more', () => {
     const { f, fence, seeds } = twoThreads()
     const cards = readCardTags([pair(seeds, SEEDS), pair(fence, FENCE)].join('\n'), { reply: true }).cards
-    expect(heldBackAnswers(f, cards, new Set(), new Set(), TURN, TURN.upTo)).toEqual([])
-    expect(heldBackAnswers(f, cards, new Set([seeds, fence]), new Set([seeds, fence]), TURN, TURN.upTo)).toEqual([])
-    expect(heldBackAnswers(f, cards, new Set(), new Set([seeds]), undefined, TURN.upTo)).toEqual([])
+    const rows = [row(seeds, 'separately: which seed potatoes?', 'processing')]
+    expect(heldBackAnswers(f, cards, new Set(), new Set(), TURN, TURN.upTo, rows)).toEqual([])
+    expect(heldBackAnswers(f, cards, new Set([seeds, fence]), new Set([seeds, fence]), TURN, TURN.upTo, rows)).toEqual([])
+    expect(heldBackAnswers(f, cards, new Set(), new Set([seeds]), undefined, TURN.upTo, rows)).toEqual([])
+  })
+})
+
+describe('whether the CLI took his message\'s queue row (reply-queue-taken.ts)', () => {
+  const m = { text: 'and which paint?', via: 'chat' as const, at: at(9) }
+  it('taken, waiting, unsure; read by his words, the hints off', () => {
+    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and which paint?', status: 'processing' }])).toBe('taken')
+    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and which paint?', status: 'pending' }])).toBe('waiting')
+    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and which paint?', status: 'parked' }])).toBe('waiting')
+    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and the hinges?', status: 'processing' }])).toBe('unsure')
+    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-b', text: 'and which paint?', status: 'processing' }])).toBe('unsure')
+    // Another session's mail is never his message.
+    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and which paint?', status: 'processing', sentBy: 'agent' }])).toBe('unsure')
   })
 })

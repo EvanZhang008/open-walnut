@@ -74,6 +74,8 @@ export interface PairCarry {
   justTook: string;
   /** An opening of the turn was malformed: that fault is told, never a missing opening beside it. */
   malformed: boolean;
+  /** The words now are a pair's that is not read (a thread opened again, a malformed opening): no one's, never outside. */
+  broken?: boolean;
 }
 
 export const emptyCarry = (): PairCarry => ({ segs: [], current: -1, again: [], unopened: [], justTook: '', malformed: false });
@@ -93,6 +95,8 @@ export interface Pairs {
   faults: CardFault[];
   /** The state after these lines, for the turn's next message. */
   carry: PairCarry;
+  /** This message's text outside every thread's words, its tags left out (card-turn.ts turnTextOutsidePairs). */
+  outside: string;
 }
 
 const bare = (l: string) => l.replace(/\r$/u, '');
@@ -106,7 +110,8 @@ export const segText = (seg: { chunks: readonly string[] }): string => seg.chunk
  * this is the turn's last message, so a thread's words with no end line are a fault. Pure.
  */
 export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], opening: readonly Opening[], tagOf: (s: CardSpan) => string, carry: PairCarry = emptyCarry(), last = true): Pairs {
-  const c: PairCarry = { segs: carry.segs.map((x) => ({ ...x, chunks: [...x.chunks] })), current: carry.current, again: [...carry.again], unopened: [...(carry.unopened ?? [])], justTook: carry.justTook ?? '', malformed: !!carry.malformed };
+  const c: PairCarry = { segs: carry.segs.map((x) => ({ ...x, chunks: [...x.chunks] })), current: carry.current, again: [...carry.again], unopened: [...(carry.unopened ?? [])], justTook: carry.justTook ?? '', malformed: !!carry.malformed, ...(carry.broken ? { broken: true } : {}) };
+  const outside: string[] = [];
   const parts: Array<string | undefined> = [];
   const dropped = new Set<number>();
   const faults: CardFault[] = [];
@@ -116,7 +121,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   const onText = (from: number, to: number) => {
     if (to <= from) return;
     if (lines.slice(from, to).some((l) => l.trim())) c.justTook = '';
-    if (c.current < 0) return;
+    if (c.current < 0) { if (!c.broken) outside.push(...lines.slice(from, to).map(bare)); return; }
     (chunk ??= []).push(...lines.slice(from, to).map(bare));
   };
   let pos = 0;
@@ -129,8 +134,10 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       flush();
       c.current = -1;
       c.justTook = '';
-      if ('fault' in o) { faults.push(o.fault); c.malformed = true; return; }
+      delete c.broken;
+      if ('fault' in o) { faults.push(o.fault); c.malformed = true; c.broken = true; return; }
       if (c.segs.some((x) => x.thread === o.thread)) {
+        c.broken = true;
         faults.push({ thread: o.thread, error: `${o.thread} was opened twice in one reply: only its first words and line were read; give each thread one opening and one line` });
         if (!c.again.includes(o.thread)) c.again.push(o.thread);
         return;
@@ -145,6 +152,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     const took = c.justTook;
     c.current = -1;
     c.justTook = '';
+    delete c.broken;
     parts[n] = '';
     // A tag that never closed is not read: it takes no thread's words.
     const tag = s.closed ? tagOf(s) : '';
@@ -178,5 +186,5 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       faults.push({ thread: u.thread, error: `${u.thread} has a line but no opening line <walnut-card open="${u.thread}"/> before its words: the words for it ${went}; give its words again between its opening line and its line` });
     }
   }
-  return { parts, dropped, faults, carry: c };
+  return { parts, dropped, faults, carry: c, outside: outside.join('\n').trim() };
 }

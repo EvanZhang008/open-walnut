@@ -5,6 +5,7 @@
  * Walnut resent his message to after an error.
  */
 import { hasWordsBeyondControl } from '../../lib/walnut-control-text.js';
+import { lastWordRow, spanEndsInAnswer } from '../../lib/turn-end-marker.js';
 import { readCardTags } from '../../lib/card-tag.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { splitComposedFraming } from '../../lib/composed-framing.js';
@@ -32,6 +33,8 @@ export interface AnswerRow {
   cliError?: boolean;
   /** The lines Walnut took out of an assistant row (a rich read: thread-answers.ts rowsSince). */
   hidden?: string;
+  /** A system row's kind, where a reader gives one (the projection draws none: session-projection.ts drawsOwnRow). */
+  systemVariant?: 'compact' | 'error' | 'info';
 }
 
 /** How far before its filing time a message's chat row may sit (clock and queue slack). */
@@ -58,19 +61,31 @@ export function isReplyRow(row: AnswerRow): boolean {
 
 
 /**
- * Whether the non-node row at `k` starts a new turn: the turn before it ended on the node's words
- * (an assistant row that is no tool call). A message that arrives after a tool call came in while
- * the turn was still working (Walnut delivers it into the running turn), so the turn goes on. The
- * one turn rule of these rows, as the history's own turn splitter reads it (lib/turn-end-marker.ts,
- * the fold of rows that took no action: "A delivery that came in while the session was still working (the rows before it
- * end in a tool call, not an answer) belongs to that turn"). A Stop hook's sent-back note is no row
- * here at all: the projection hands a CLI-injected line to the row before it (transcript-injected.ts),
- * and the history parse counts it in the turn (history-parse.ts turnReplyOf). Pure.
+ * Whether the row at `k` starts a new turn: a message sent into the session after a span that ended
+ * in the node's words. One after a tool call came in while the turn was still working (Walnut
+ * delivers it into the running turn), so the turn goes on. The history's own rule, read through its
+ * own function (lib/turn-end-marker.ts spanEndsInAnswer: an info line is passed over; review round 3,
+ * N8), these rows seen as its rows (a tool row is a tool call). A Stop hook's sent-back note is no
+ * row here at all: the projection hands a CLI-injected line to the row before it
+ * (transcript-injected.ts), and the history parse counts it in the turn (history-parse.ts
+ * turnReplyOf). Pure.
  */
 function startsTurn(rows: readonly AnswerRow[], k: number): boolean {
-  const before = rows[k - 1];
-  return rows[k].role !== 'assistant' && !!before && before.role === 'assistant' && before.kind !== 'tool';
+  return rows[k].role === 'user' && spanEndsInAnswer(rows, -1, k, asTurnRow);
 }
+
+/**
+ * A transcript row as the turn rule reads a history row: a tool row is a tool call, and a system row
+ * that names no kind is an error line (it is an engine's or Walnut's line: engine-error-row.ts).
+ */
+const asTurnRow = (r: AnswerRow) => ({
+  role: r.role as 'user' | 'assistant' | 'system',
+  ...(r.role === 'system' ? { systemVariant: r.systemVariant ?? 'error' } : {}),
+  ...(r.kind === 'tool' ? { tools: [{ name: r.text }] } : {}),
+});
+
+/** An info line the turn rule passes over (lib/turn-end-marker.ts lastWordRow): never a turn's end nor its words. Pure. */
+const infoLine = (r: AnswerRow): boolean => lastWordRow([r], -1, 1, asTurnRow) < 0;
 
 /**
  * Whether the turn of reply row `at` holds an opening line (threads_card_stream in force:
@@ -79,12 +94,14 @@ function startsTurn(rows: readonly AnswerRow[], k: number): boolean {
  * its words are read by pairs (card-turn.ts) and the whole reply is never anyone's answer
  * (2026-12-05 review, M1: a pair that went wrong put every thread's words under his message; round
  * 2, B1: his message during the turn cut the walk short, and the words after it were filed whole
- * on his other thread). An engine's error line ends a turn too. Pure but for the switch.
+ * on his other thread). An engine's error line ends a turn too; an info line is passed over. Pure but
+ * for the switch.
  */
 export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean {
   if (!cardStreamNow()) return false;
   for (let k = at; k >= 0; k--) {
     const row = rows[k];
+    if (infoLine(row)) continue;
     if (isEngineRow(row) && k < at) return false;
     // The lines Walnut took out of each row, read by the one reader: an opening line among them (lib/card-pairs.ts).
     if (row.role === 'assistant' && readCardTags(row.hidden).opens?.length) return true;
@@ -239,7 +256,7 @@ export function answersFromRows(
 function answerAfter(rows: readonly AnswerRow[], i: number, wholeUntil: string | null, m: AnswerFor): ThreadAnswer | null {
   let j = i + 1;
   for (; j < rows.length && !isReplyRow(rows[j]); j++) {
-    if (isEngineRow(rows[j])) return resentAfter(rows, j, wholeUntil, m);
+    if (!infoLine(rows[j]) && isEngineRow(rows[j])) return resentAfter(rows, j, wholeUntil, m);
   }
   if (j >= rows.length) return null;
   let last = j;
@@ -247,6 +264,7 @@ function answerAfter(rows: readonly AnswerRow[], i: number, wholeUntil: string |
   let closed = false;
   for (; k < rows.length; k++) {
     const row = rows[k];
+    if (infoLine(row)) continue;
     if (isEngineRow(row)) {
       if (isReplyRow(rows[k - 1])) { closed = true; break; }
       return resentAfter(rows, k, wholeUntil, m);

@@ -25,3 +25,24 @@ export function readCardTurn(messages: ReadonlyArray<string | undefined>, opts: 
 export function turnOpensCards(reads: readonly CardRead[]): boolean {
   return reads.some((r) => !!r.opens?.length);
 }
+
+/**
+ * The turn's text outside every thread's words (threads_card_stream; review round 3): a message read
+ * by pairs gives what no pair holds, one read before the turn's first opening its whole text, card
+ * lines left out; in order, a blank line between messages, '' for none. Words of a pair that is not
+ * read (a thread opened again, a malformed opening) are inside a pair, never outside. The only text
+ * of a turn that opened cards that can be the answer to a thread it never opened
+ * (org/thread-answered-check.ts). Pure.
+ */
+export function turnTextOutsidePairs(reads: readonly CardRead[]): string {
+  return reads.map((r) => (r.outside ?? r.text).trim()).filter(Boolean).join('\n\n');
+}
+
+/**
+ * The turn's messages its lines are read from, oldest first, the reply last: every one with
+ * `everyMessage` (threads_reply_is_card), else the reply alone, as is a turn end read with no words
+ * (`wordless`, `settledOnly`). Pure.
+ */
+export function turnReplyTexts(input: { reply: string | undefined; replies?: readonly string[]; wordless?: boolean; settledOnly?: boolean }, everyMessage: boolean): Array<string | undefined> {
+  return everyMessage && !input.wordless && !input.settledOnly && (input.replies?.length ?? 0) > 1 ? [...input.replies!.slice(0, -1), input.reply] : [input.reply];
+}

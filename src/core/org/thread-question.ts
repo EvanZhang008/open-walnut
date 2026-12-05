@@ -171,7 +171,17 @@ export const OWN_QUESTION_DO = 'give it a title that says what this question ask
  * that ended read its messages (`after`, reply-card.ts readBefore) and up to this turn's end
  * (`upTo`). With nothing known of an earlier turn, only the last REPLY_TURN_MS before `upTo` count.
  */
-export interface ReplyTurn { sid: string; after?: string; upTo: string }
+export interface ReplyTurn {
+  sid: string;
+  after?: string;
+  upTo: string;
+  /**
+   * threads_card_stream, a turn that opened its threads' words: its text outside every pair
+   * (lib/card-turn.ts turnTextOutsidePairs), handed in memory from its end to its answered check
+   * (reply-card.ts turnEndedWith). Never stored.
+   */
+  unpaired?: string;
+}
 const REPLY_TURN_MS = 6 * 3600_000;
 
 /** `q` is a message of his this reply answers (ReplyTurn). Pure. */

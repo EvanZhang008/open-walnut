@@ -70,6 +70,8 @@ import { QUOTE_MARK_MAX_MS } from './thread-hand-quote-settle.js';
 import { ackHoldsResult } from './thread-known.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { answerOfRow, isReplyRow, ROW_BEFORE_MS, rowMatches, type AnswerRow } from './thread-answers.js';
+import { stripInternalLines } from '../../lib/internal-lines.js';
+import { readAboutTag, stripAboutTag } from './message-about.js';
 import { isEngineRow } from '../sessions/engine-error-row.js';
 
 export const ANSWERED_JUDGE_PROMPT = [
@@ -569,6 +571,19 @@ function judgedOn(v: TurnVerdict, cands: readonly AnswerCandidate[]): void {
   for (const c of cands) { v.read.push(c.thread.id); v.messages.push(...shownIds(c)); }
 }
 
+/**
+ * The answer a thread the turn never opened takes from a turn that opened others' (threads_card_stream):
+ * the turn's text outside every pair, as main's whole reply is kept (answerOfRow's fields: its words
+ * as the chat shows them, the reply's time, its tasks line), for one confirmed thread only. Pure.
+ */
+function unpairedAnswer(row: AnswerRow, turn: ReplyTurn | undefined, yes: number): ThreadAnswer | null {
+  const raw = turn?.unpaired ?? '';
+  const text = stripAboutTag(stripInternalLines(raw)).trim();
+  if (!text || yes !== 1) return null;
+  const about = row.about?.length ? row.about : readAboutTag(stripInternalLines(raw)).ids;
+  return { text, at: row.timestamp, ...(about.length ? { about: [...about] } : {}) };
+}
+
 async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number, storedAtMs: number, ended: TurnEnded | undefined, v: TurnVerdict): Promise<number> {
   const deadline = Date.now() + checkDeadlineMs;
   const { isFollower } = await import('../server-role.js');
@@ -628,9 +643,10 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   // threads_card_stream: a turn that opened its threads' words is never filed whole (thread-answer-rows.ts
   // answerOfRow). A thread a line named is that line's (its pair's words), never a candidate here; one
   // no line names was judged above on the same reply as main judges it (review round 2, L3). A "no" is
-  // its verdict, so a quoted hand-off waiting on it goes on; a "yes" writes nothing (its words are on
-  // the cards of the threads the turn opened) and is no verdict, so such a thread stays where it is.
-  const whole = answerOfRow(rows, at);
+  // its verdict, as on main. A "yes" takes the turn's text outside every pair (ReplyTurn.unpaired), the
+  // only text that can be its answer, filed as main files the reply; with none, or two threads said
+  // "yes" to the same text (whose it is cannot be told), nothing is written and they get no verdict.
+  const whole = answerOfRow(rows, at) ?? unpairedAnswer(row, turn, sure?.yes.length ?? 0);
   if (!whole) { judgedOn(v, sure?.no ?? []); return 0; }
   const answer: ThreadAnswer = { ...whole, ...(await transcriptSource(sessionId)) };
   // One locked write for the reply: the questions it answers become one thread, marked answered.

@@ -363,7 +363,7 @@ describe('with the card stream in force too: a turn that opens cards still judge
     expect(v.read).toEqual([q.thread])
   })
 
-  it('confirmed answered: nothing is filed whole under it, and no verdict moves it', async () => {
+  it('confirmed answered with no text outside every pair: nothing is filed whole under it, and no verdict moves it', async () => {
     const q = quotedOn(REQUEST)
     state.rows = opened(REPLY)
     setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => '"opens at ten on Sundays" => YES')
@@ -371,6 +371,49 @@ describe('with the card stream in force too: a turn that opens cards still judge
     expect(v.marked).toBe(0)
     expect(v.messages).toEqual([])
     expect(state.file.threads.find((t) => t.id === q.thread)!.messages.find((m) => m.id === q.message)!.answer?.text).not.toBe(REPLY)
+  })
+
+  // Review round 3: the turn's text outside every pair is the only text that can answer a thread it
+  // never opened (ReplyTurn.unpaired, handed by its end): filed on a "yes" as main files the reply.
+  const PAIRED = 'The pond pump runs again.'
+  const unpairedTurn = (unpaired: string) => checkTurnVerdict(NODE, SID, Date.now(), Date.now(), Promise.resolve({ ...replyTurnOf(SID, {}, Date.now()), unpaired }))
+  const answerOf = (q: { thread: string; message: string }) => state.file.threads.find((t) => t.id === q.thread)!.messages.find((m) => m.id === q.message)!.answer
+
+  it('text outside every pair and a "yes": that text is his answer, judged, the thread answered, as main', async () => {
+    const q = quotedOn(REQUEST)
+    state.rows = opened(`${PAIRED}\n\n${REPLY}`)
+    setAnsweredJudgeOverride(async () => 'ANSWERED: 1', async () => '"opens at ten on Sundays" => YES')
+    const v = await unpairedTurn(REPLY)
+    expect(v.marked).toBe(1)
+    expect(v.messages).toContain(q.message)
+    expect(answerOf(q)).toMatchObject({ text: REPLY, judged: true })
+    expect(answerOf(q)?.text).not.toContain(PAIRED)
+    expect(state.file.threads.find((t) => t.id === q.thread)!.state).toBe('answered')
+  })
+
+  it('text outside every pair and a "no": its verdict, nothing filed, as main', async () => {
+    const q = quotedOn(REQUEST)
+    state.rows = opened(`${PAIRED}\n\n${REPLY}`)
+    setAnsweredJudgeOverride(async () => 'NONE')
+    const v = await unpairedTurn(REPLY)
+    expect(v.messages).toEqual([q.message])
+    expect(answerOf(q)?.text).not.toBe(REPLY)
+    expect(answerOf(q)?.judged).toBeUndefined()
+  })
+
+  it('two quoted threads both "yes" on the same text outside the pairs: whose it is cannot be told, so neither takes it and neither has a verdict', async () => {
+    const a = quotedOn(REQUEST)
+    const b = quotedOn('Please check when the old mill by the river opens on Sundays.')
+    state.rows = opened(`${PAIRED}\n\n${REPLY}`)
+    setAnsweredJudgeOverride(async () => 'ANSWERED: 1, 2', async () => '"opens at ten on Sundays" => YES')
+    const v = await unpairedTurn(REPLY)
+    expect(v.marked).toBe(0)
+    expect(v.messages).not.toContain(a.message)
+    expect(v.messages).not.toContain(b.message)
+    for (const q of [a, b]) {
+      expect(answerOf(q)?.text).not.toBe(REPLY)
+      expect(answerOf(q)?.judged).toBeUndefined()
+    }
   })
 
   it('a quoted thread answered inside its own pair: its line speaks for it, so the check leaves it to the line, as today', async () => {
@@ -401,7 +444,7 @@ describe('every return of the check is classed (from the source)', () => {
     'if (tagged && !turn) return 0;': 'no verdict',
     'if (!open.length) return 0;': 'no verdict',
     'if (!row) return 0;': 'no verdict',
-    // A turn that opened its threads' words (threads_card_stream): its "no" is a verdict, its "yes" writes nothing.
+    // A turn that opened its threads' words (threads_card_stream): its "no" is a verdict; a "yes" with no text outside the pairs, or two, writes nothing.
     'if (!whole) { judgedOn(v, sure?.no ?? []); return 0; }': 'verdict',
     'if (!prose) { judgedOn(v, open); return 0; }': 'verdict',
     'if (!all.length || judgedBefore(taskId, replyKey(row))) return 0;': 'no verdict',
