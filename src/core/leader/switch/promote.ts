@@ -262,7 +262,7 @@ export function describePromotion(r: PromoteResult): string {
   const moved = r.rewritten.reduce((n, d) => n + d.values, 0)
   const where = (what: string, h: { toOldMachine: number; toOwnDaemon: number; alreadyDone: boolean } | undefined) => (
     h && !h.alreadyDone ? `; ${h.toOldMachine} ${what}(s) of the old leader's own daemon now on host ${r.oldRow}, ${h.toOwnDaemon} of this machine's now on its own daemon` : '')
-  const cwd = r.checkHosts && !r.checkHosts.alreadyDone && r.checkHosts.cwdMissing.length
+  const cwd = r.checkHosts && r.checkHosts.cwdMissing.length
     ? `; ${r.checkHosts.cwdMissing.length} check(s) run a script from the data home but their folder is on the old machine, not here: ${r.checkHosts.cwdMissing.slice(0, 5).map((c) => `${c.id} (${c.cwd})`).join(', ')}${r.checkHosts.cwdMissing.length > 5 ? ', ...' : ''}`
     : ''
   return `copy is the new home${r.movedAside ? ` (what was there is kept at ${r.movedAside})` : ''}; ${r.ledgerRows} ledger rows moved to it; ${moved} old-machine paths rewritten in ${r.rewritten.length} files${where('session', r.sessionHosts)}${where('check', r.checkHosts)}${cwd}`

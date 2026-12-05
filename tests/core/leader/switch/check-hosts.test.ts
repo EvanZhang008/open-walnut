@@ -199,6 +199,20 @@ describe('moveCheckHosts: a check that runs a script from the data home with its
     expect(moveCheckHosts(home, 's1', { oldMachine: 'machine-a', homeFrom: OLD }).cwdMissing).toEqual([{ id: 'gone-cwd', cwd: '/Users/a/repo' }])
   })
 
+  it('a promotion resumed after a kill still lists them in the switch log', async () => {
+    const standby = path.join(root, 'b', 'standby')
+    const copy = path.join(standby, 'copy')
+    fs.mkdirSync(copy, { recursive: true })
+    fs.writeFileSync(path.join(copy, 'config.yaml'), YAML.stringify({ experimental: { switchable_leader: true }, standby: { dir: '/old/target' } }))
+    writeJobs(copy, [job('gone-cwd', { run: `sh ${OLD}/triggers/x.sh`, cwd: '/Users/a/workplace/repo', host: '__local__' })])
+    const input = { switchId: 's1', standbyDir: standby, home: path.join(root, 'b', 'home'), previousHome: OLD, reverseStandbyDir: '/old/standby', reverseStandbyHost: 'machine-a', ownHostKey: 'machine-b' }
+    await promoteCopy(input)
+    // The first run's step finished; the run is repeated (a kill after it, before the switch moved on).
+    const again = await promoteCopy(input)
+    expect(again.checkHosts?.alreadyDone).toBe(true)
+    expect(describePromotion(again)).toMatch(/gone-cwd \(\/Users\/a\/workplace\/repo\)/)
+  })
+
   it('promoteCopy hands the list to the switch log', async () => {
     const standby = path.join(root, 'b', 'standby')
     const copy = path.join(standby, 'copy')
