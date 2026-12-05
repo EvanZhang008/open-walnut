@@ -12057,6 +12057,11 @@ export function daemonConnectWouldWait(hostKey: string): 'connected' | 'fails-fa
   return 'cold'
 }
 
+/** `hostKey`'s link epoch (DaemonConnection.connectionEpoch: it moves at every connect and drop), or null with no link. */
+export function daemonLinkEpoch(hostKey: string): number | null {
+  return connectionPool.get(hostKey)?.connectionEpoch ?? null
+}
+
 /** A planned daemon swap on `hostKey` is under way (DaemonConnection.handoverPending). */
 export function daemonHandoverPending(hostKey: string): boolean {
   return connectionPool.get(hostKey)?.handoverPending === true

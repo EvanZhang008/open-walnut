@@ -48,7 +48,7 @@ import { SessionControlError } from '../sessions/session-controls.js'
 import { armAwake, awakeLeftMs } from '../../lib/awake-deadline.js'
 import { log } from '../../logging/index.js'
 import { hostDisplayNameFor } from './host-display-name.js'
-import { ReadProgress, currentReadProgress, runWithReadProgress } from './read-progress.js'
+import { ReadProgress, currentReadProgress, runWithReadAsk, runWithReadProgress } from './read-progress.js'
 import { linkFailureKind } from '../../providers/link-failure.js'
 import { isSelfHost } from '../../replica/self-host.js'
 
@@ -140,6 +140,10 @@ export interface BoundDeps {
   roundTrip: (host: string) => number
   /** A planned daemon swap: wait at most `ms` for it; true = connected now. */
   waitHandover: (host: string, ms: number) => Promise<boolean>
+  /** The link's epoch (it moves at every connect and drop), null with no link or pool. */
+  linkEpoch: (host: string) => number | null
+  /** A page's read that takes a stale answer: a copy kept here answers at once while the host is away (ReadAsk). */
+  preferCopy: boolean
   /** Cold: how long this request waits on the dial it started. */
   capMs: number
   quietMs: number
@@ -184,7 +188,7 @@ function loadPool(): Promise<Pool | null> {
  * hands out connections) reads as connected and answering, which is what the
  * read did before this file existed.
  */
-async function poolHook<K extends 'daemonConnectWouldWait' | 'probeDaemonLiveness' | 'getDaemonConnectState' | 'daemonHeardBytes' | 'daemonLinkSilent' | 'daemonRoundTripMs' | 'waitDaemonHandover'>(name: K): Promise<Pool[K] | undefined> {
+async function poolHook<K extends 'daemonConnectWouldWait' | 'probeDaemonLiveness' | 'getDaemonConnectState' | 'daemonHeardBytes' | 'daemonLinkSilent' | 'daemonRoundTripMs' | 'waitDaemonHandover' | 'daemonLinkEpoch'>(name: K): Promise<Pool[K] | undefined> {
   try {
     const fn = (await loadPool())?.[name]
     return typeof fn === 'function' ? fn : undefined
@@ -221,6 +225,10 @@ async function defaultRoundTrip(): Promise<(host: string) => number> {
 async function defaultWaitHandover(host: string, ms: number): Promise<boolean> {
   const wait = await poolHook('waitDaemonHandover')
   return wait ? wait(host, ms).catch(() => false) : false
+}
+
+async function defaultLinkEpoch(): Promise<(host: string) => number | null> {
+  return (await poolHook('daemonLinkEpoch')) ?? (() => null)
 }
 
 async function defaultReason(host: string): Promise<string | undefined> {
@@ -335,21 +343,29 @@ export async function boundHostRead<T>(
  * finish within HOST_READ_HANDOVER_CAP_MS answers as before.
  */
 async function acrossHandover<T>(host: string | null | undefined, deps: Partial<BoundDeps>, run: (answerByAt: number) => Promise<T>): Promise<T> {
-  if (!isRemoteHost(host) || isSelfHost(host)) return run(Infinity)
-  const wait = deps.waitHandover ?? defaultWaitHandover
   const startedAt = Date.now()
   // The request's own ceiling counts from its arrival, the swap's wait included.
   const answerByAt = deps.answerByMs !== undefined ? startedAt + deps.answerByMs : Infinity
+  // Every wait inside the read takes no more than the request has left (ReadAsk).
+  const asked = () => runWithReadAsk({ answerByAt, preferCopy: deps.preferCopy === true }, () => run(answerByAt))
+  if (!isRemoteHost(host) || isSelfHost(host)) return run(Infinity)
+  const wait = deps.waitHandover ?? defaultWaitHandover
+  const epochOf = deps.linkEpoch ?? await defaultLinkEpoch()
   const cap = Math.min(HOST_READ_HANDOVER_CAP_MS, answerByAt - startedAt)
   await wait(host, cap)
+  const epoch = epochOf(host)
   try {
-    return await run(answerByAt)
+    return await asked()
   } catch (err) {
     if (!(err instanceof HostReconnectingError) || err instanceof HostStillLoadingError) throw err
+    // Only a link that dropped under the read (a swap took it) runs it again. One that stayed up
+    // failed for another reason (the host's server not answering reads yet, a slow host) and fails
+    // the same way again: on 2026-12-05 that read waited twice and logged a swap that was not happening.
+    if (epoch !== null && epochOf(host) === epoch) throw err
     const left = Math.min(cap - (Date.now() - startedAt), answerByAt - Date.now())
     if (left <= 0 || !(await wait(host, left))) throw err
     log.web.info('host read waited out a daemon swap and runs again', { host, waitedMs: Date.now() - startedAt })
-    return run(answerByAt)
+    return asked()
   }
 }
 

@@ -53,6 +53,7 @@ import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-h
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
+import { currentReadAsk } from '../hosts/read-progress.js'
 
 export type { HostHistoryRead }
 export { HOST_HISTORY_ANSWERED, answerHistoryRead } from './host-history-answer.js'
@@ -244,7 +245,8 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   const key = `${sid}\u0000${member}\u0000${JSON.stringify(extra)}`
   if (way === 'stale') {
     // Back in seconds (a restart's or a reconnect's window): read from it once it answers.
-    if (backSoon(host) && await waitBack(host) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
+    const ms = staleWaitFor(host, key)
+    if (ms > 0 && await waitBack(host, ms) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
     return await unavailable(host, key, member, `the host ${host} does not answer reads now`, true) as T
   }
   const shared = inflight.get(key)
@@ -349,8 +351,25 @@ function backSoon(host: string): boolean {
   return left !== undefined && Date.now() - left < BACK_SOON_MS
 }
 
-/** Wait up to staleWaitMs for `host` to answer reads again: true once it does, false at the deadline. */
-function waitBack(host: string): Promise<boolean> {
+/** Time to leave a request after the wait, for the degraded answer to reach it. */
+export const STALE_ANSWER_MARGIN_MS = 500
+
+/**
+ * How long a read of `host`, which does not answer reads now, waits for it (0: answer degraded now):
+ * up to staleWaitMs while it is back soon, never past what the request has left (ReadAsk), and not at
+ * all for a page's read with a copy kept here, which shows that copy and reads again. 2026-12-05: a
+ * delta with a 4.5 s ceiling waited 4 s here, and a request that came in late answered 503.
+ */
+function staleWaitFor(host: string, key: string): number {
+  if (!backSoon(host)) return 0
+  const ask = currentReadAsk()
+  if (ask?.preferCopy && kept.has(key)) return 0
+  const left = (ask?.answerByAt ?? Infinity) - Date.now() - STALE_ANSWER_MARGIN_MS
+  return Math.max(0, Math.min(staleWaitMs, left))
+}
+
+/** Wait up to `ms` (at most staleWaitMs) for `host` to answer reads again: true once it does, false at the deadline. */
+function waitBack(host: string, ms = staleWaitMs): Promise<boolean> {
   if (caller && answering.has(host)) return Promise.resolve(true)
   return new Promise((resolve) => {
     let set = backWaiters.get(host)
@@ -361,7 +380,9 @@ function waitBack(host: string): Promise<boolean> {
       if (set!.size === 0 && backWaiters.get(host) === set) backWaiters.delete(host)
       resolve(back)
     }
-    const timer = setTimeout(() => { gaveUpAt.set(host, Date.now()); done(false) }, staleWaitMs)
+    // Only a whole wait that ran out says the host is not back soon after all (GAVE_UP_MS);
+    // one cut short by its request's ceiling says nothing of the host.
+    const timer = setTimeout(() => { if (ms >= staleWaitMs) gaveUpAt.set(host, Date.now()); done(false) }, ms)
     timer.unref?.()
     set.add(done)
   })

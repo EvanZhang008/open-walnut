@@ -76,5 +76,7 @@ describe('every history delta caller takes a stale delta', () => {
     const api = fs.readFileSync(path.join(WEB, 'api/sessions.ts'), 'utf8')
     const block = /if \(opts\?\.since !== undefined\) \{([\s\S]*?)\n {2}\}/.exec(api)?.[1] ?? ''
     expect(block).toContain("params.staleOk = '1'")
+    // And one cut at its request ceiling while the host still sends answers 200 `loading`, not 503 (2026-12-05).
+    expect(block).toContain("params.loadingDeltaOk = '1'")
   })
 })

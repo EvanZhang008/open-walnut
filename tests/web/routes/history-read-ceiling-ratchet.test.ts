@@ -100,7 +100,7 @@ describe('the history route answers by its request ceiling', () => {
     const handler = src.slice(src.indexOf("sessionsRouter.get('/:sessionId/history'"))
     const head = handler.slice(0, handler.indexOf('try {'))
     expect(head).toMatch(/const requestAt = Date\.now\(\)/)
-    expect(head).toMatch(/const ceiling = \(\)[^\n]*req\.query\.loadingOk === '1' \? requestReadWait\(requestAt\) : \{\}/)
+    expect(head).toMatch(/const ceiling = \(\)[^\n]*req\.query\.loadingOk === '1' \? \{ \.\.\.requestReadWait\(requestAt\), preferCopy: true \} : \{\}/)
   })
 
   it('the check tells a read that forgets the ceiling from one that passes it', () => {

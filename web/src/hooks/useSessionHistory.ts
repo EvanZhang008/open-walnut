@@ -441,6 +441,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           // stuck on screen for the life of the session even though every later
           // fetch was healthy.
           setError(null);
+          // The host still sends (the delta was cut at its request ceiling): say so, not that
+          // the link is down, and join the full read that goes on server-side.
+          if (result.stale && result.loading) {
+            setLoadingFrom(result.loading.from);
+            rebuildFull();
+            return;
+          }
           // The host is not reachable now: nothing new is known. Keep the timeline and
           // cursor; the stale banner's quick full re-reads catch up once it is back.
           if (result.stale) {

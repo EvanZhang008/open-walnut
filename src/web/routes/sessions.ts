@@ -1508,7 +1508,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
   // by POLLED_HOST_READ_MS after this (requestReadWait): it shows what it holds and asks again. An
   // older bundle keeps the waits it handles.
   const requestAt = Date.now()
-  const ceiling = (): { answerByMs: number } | Record<string, never> => req.query.loadingOk === '1' ? requestReadWait(requestAt) : {}
+  // Such a page also takes a copy kept on this side at once while the host is away (ReadAsk).
+  const ceiling = (): { answerByMs: number; preferCopy: true } | Record<string, never> => req.query.loadingOk === '1' ? { ...requestReadWait(requestAt), preferCopy: true } : {}
   // A first paint is a preview whatever it waits for, so every bundle's is bounded by what is left.
   const firstPaintWait = (ms: number): number => Math.min(ms, requestReadWait(requestAt).answerByMs)
   try {
@@ -1930,9 +1931,14 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // stale marker; the client keeps its timeline and cursor and re-reads in full until
       // the host is back. Every leader restart re-read each open remote session as a delta
       // within its first seconds, before the link came back: 218 such 503s on 2026-11-27.
-      // An older bundle (no `staleOk`) keeps the 503 it handles.
-      if (req.query.since !== undefined && req.query.staleOk === '1' && err instanceof HostReconnectingError && !loading.loading) {
-        res.json({ messages: [], delta: true, stale: true, staleReason: condenseStaleReason(msg) })
+      // An older bundle (no `staleOk`) keeps the 503 it handles. A delta cut at its request
+      // ceiling while the host still works on it (`loading`) is answered the same way, with its
+      // `loading` marker, for a client that joins the full read on it (`loadingDeltaOk=1`): the
+      // read was cut on purpose, not failed. Six such 503s on 2026-12-03 and 12-04, each right
+      // after clouddev's link came back (a daemon swap, a dead link closed, a network change).
+      const loadingTaken = !loading.loading || req.query.loadingDeltaOk === '1'
+      if (req.query.since !== undefined && req.query.staleOk === '1' && err instanceof HostReconnectingError && loadingTaken) {
+        res.json({ messages: [], delta: true, stale: true, staleReason: condenseStaleReason(msg), ...loading })
         return
       }
       // A failed delta is answered in place: the client keeps its timeline under

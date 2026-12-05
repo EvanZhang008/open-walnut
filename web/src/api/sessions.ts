@@ -371,6 +371,9 @@ async function fetchSessionHistoryOnce(
     // A delta while the host is not reachable now answers 200 `stale` with no rows
     // (the caller keeps its cursor and re-reads in full), not a 503.
     params.staleOk = '1';
+    // A delta cut while the host still sends answers that 200 with `loading` (not a 503):
+    // the caller joins the full read on it, as it did on the 503.
+    params.loadingDeltaOk = '1';
   }
   if (opts?.anchorMsgId) {
     params.anchorMsgId = opts.anchorMsgId;

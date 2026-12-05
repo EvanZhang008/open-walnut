@@ -64,6 +64,21 @@ describe('a host read answers by its request ceiling', () => {
     })).toBe('rows')
   })
 
+  it('a read that failed over a link that never dropped runs once; one whose link dropped under it runs again', async () => {
+    // 2026-12-05: a read failed because the host's server did not answer reads yet, over a link that
+    // stayed up; it waited again, ran again and logged "waited out a daemon swap" with no swap at all.
+    const failing = () => { runs++; return Promise.reject(new HostReconnectingError('devbox', 'devbox')) }
+    let runs = 0
+    let epoch = 7
+    const base = { wouldWait: () => 'connected' as const, quietMs: 1_000, label, ...pool, waitHandover: async () => true, linkEpoch: () => epoch }
+    expect(await boundHostRead('devbox', failing, base).catch((e) => e)).toBeInstanceOf(HostReconnectingError)
+    expect(runs).toBe(1)
+    runs = 0
+    const dropped = () => { runs++; if (runs === 1) { epoch++; return Promise.reject(new HostReconnectingError('devbox', 'devbox')) } return Promise.resolve('rows') }
+    expect(await boundHostRead('devbox', dropped, base)).toBe('rows')
+    expect(runs).toBe(2)
+  })
+
   it('a daemon swap is waited out only within the ceiling', async () => {
     const asked: number[] = []
     const waitHandover = async (_h: string, ms: number) => { asked.push(ms); await later(ms, null); return false }

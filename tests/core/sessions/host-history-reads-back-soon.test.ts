@@ -29,6 +29,7 @@ import { SLOW_READ_MS } from '../../../src/core/usage-watch/record.js'
 import { POLLED_HOST_READ_MS } from '../../../src/core/hosts/polled-read-wait.js'
 import { HOST_CALL_ALLOWLIST, HOST_HISTORY_WIRE } from '../../../src/core/session-channel/host-calls.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
+import { runWithReadAsk } from '../../../src/core/hosts/read-progress.js'
 
 const HOST = 'devbox'
 const SID = '60000000-0000-4000-8000-0000000000c1'
@@ -133,6 +134,30 @@ describe('a read in a window its host is expected back from', () => {
     // The leader side stops: nothing to wait for.
     setHostHistoryCaller(null)
     expect(await read()).toBe('failed')
+  })
+
+  it('a read for a request with a ceiling waits no longer than the request has left, and that cut wait gives up on nothing', async () => {
+    // 2026-12-05: deltas with a 4.5 s ceiling waited the whole 4 s here; one that came in late answered 503.
+    setHostHistoryCaller(caller)
+    _setStaleWaitForTesting(NEVER)
+    // 600 ms left, minus the margin for the degraded answer: a short wait, then stale.
+    expect(await runWithReadAsk({ answerByAt: Date.now() + 600, preferCopy: false }, () => read())).toBe('failed')
+    // The cut wait did not mark the host as given up on: the next read still waits for it.
+    _setStaleWaitForTesting(2_000)
+    const got = read(undefined, 1)
+    setTimeout(() => noteHostReadsHistory(HOST, 'answers'), 200)
+    expect(await got).toBe('from-host')
+  })
+
+  it('a page\'s read with a copy kept here answers that copy at once while the host is away', async () => {
+    setHostHistoryCaller(caller)
+    _setBootGraceForTesting(0)
+    noteHostReadsHistory(HOST, 'answers')
+    expect(await read()).toBe('from-host') // kept here now
+    noteHostReadsHistory(HOST, 'down') // a daemon swap: back soon
+    _setStaleWaitForTesting(NEVER)
+    expect(await runWithReadAsk({ answerByAt: Infinity, preferCopy: true }, () => read())).toBe('from-host')
+    expect(answered()).toBe(1) // the copy, not a second read
   })
 
   it('a stop while a read waits ends the wait at once', async () => {

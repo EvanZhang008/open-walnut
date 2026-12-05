@@ -78,3 +78,21 @@ export function currentReadProgress(): ReadProgress | undefined {
 export function creditCurrentRead(credit: () => number): void {
   store.getStore()?.add(credit)
 }
+
+/**
+ * The request a read runs for (remote-read-bound.ts acrossHandover): when it must answer by
+ * (Infinity: no ceiling), and whether a copy kept on this side answers it at once while its host
+ * is away (a page that takes a stale answer and reads again). A wait inside the read (a host that
+ * is back in seconds, host-history-reads.ts) takes no more than the request has left.
+ */
+export interface ReadAsk { answerByAt: number; preferCopy: boolean }
+
+const askStore = new AsyncLocalStorage<ReadAsk>()
+
+export function runWithReadAsk<T>(ask: ReadAsk, fn: () => T): T {
+  return askStore.run(ask, fn)
+}
+
+export function currentReadAsk(): ReadAsk | undefined {
+  return askStore.getStore()
+}

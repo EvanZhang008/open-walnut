@@ -5,7 +5,8 @@
  * 5 to 20 s on clouddev just after its link came back.
  *
  *   full read     200 with the kept copy (or nothing) marked `stale` + `loading`; the next ask gets the rows
- *   delta         503 `loading`: the client says loading and joins the full read
+ *   delta         200 `stale` + `loading` (loadingDeltaOk=1): the client says loading and joins the
+ *                 full read; a bundle before 2026-12-05 (no loadingDeltaOk) keeps the 503 `loading`
  *   older page    200 `loading`, and the next ask gets the page
  *
  * Only for a client that joins `loading` (loadingOk=1, every bundle from 2026-12-01): an older one keeps its wait.
@@ -140,7 +141,16 @@ describe('the history route answers a slow host by its request ceiling', () => {
     expect(first.body).toMatchObject({ messages: [], stale: true, loading: { from: expect.any(String) } })
   })
 
-  it('a delta: 503 loading at the ceiling, so the client joins the full read', async () => {
+  it('a delta: 200 stale with loading at the ceiling, never a 503, so the client joins the full read', async () => {
+    // 2026-12-03 and 12-04: six such deltas answered 503 right after clouddev's link came back.
+    holdReads()
+    const res = await timed('/api/sessions/sid-slow/history?tail=400&since=3&staleOk=1&loadingOk=1&loadingDeltaOk=1')
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ messages: [], delta: true, stale: true, loading: { from: expect.any(String) } })
+    expect(res.body.cursor).toBeUndefined() // no cursor: the client keeps its own
+  })
+
+  it('a delta from a bundle without loadingDeltaOk: the 503 loading it handles', async () => {
     holdReads()
     const res = await timed('/api/sessions/sid-slow/history?tail=400&since=3&staleOk=1&loadingOk=1')
     expect(res.status).toBe(503)
