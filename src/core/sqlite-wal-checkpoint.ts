@@ -20,6 +20,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { log } from '../logging/index.js'
+import { heldPaths, readHeld, releaseStaleHeld } from '../lib/held-file-handle.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { setAwakeTimeout } from '../lib/awake-deadline.js'
 import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, WORKER_SQLITE, type Database } from '../lib/sqlite.js'
@@ -112,18 +113,22 @@ function dueFiles(): Map<string, { conns: Database[]; pages: number }> {
   return out
 }
 
+/** The files whose -shm this process holds a read handle on (tests). */
+export function walShmReadersHeld(): string[] {
+  return heldPaths().filter((p) => p.endsWith('-shm')).map((p) => p.slice(0, -'-shm'.length))
+}
+
 /**
  * Frames of `file`'s WAL not yet copied into the database file: the wal-index header's mxFrame
  * (offset 16) less the checkpoint's nBackfill (offset 96), native byte order, from the -shm
- * (sqlite.org/walformat.html). Null when it cannot be read: the -wal's size stands in then.
+ * (sqlite.org/walformat.html), through a handle kept open (src/lib/held-file-handle.ts: never a
+ * fresh open and close, which drops SQLite's locks on it). Null when it cannot be read: the -wal's
+ * size stands in then.
  */
 export async function walFramesPending(file: string): Promise<number | null> {
-  let fh: fs.promises.FileHandle | null = null
   try {
-    fh = await fs.promises.open(`${file}-shm`, 'r')
-    const buf = Buffer.alloc(100)
-    const { bytesRead } = await fh.read(buf, 0, 100, 0)
-    if (bytesRead < 100) return null
+    const buf = await readHeld(`${file}-shm`, 100, 0)
+    if (!buf || buf.length < 100) return null
     const le = os.endianness() === 'LE'
     const u32 = (at: number) => (le ? buf.readUInt32LE(at) : buf.readUInt32BE(at))
     // Header version 3007000 in both copies of the header: else it is not one we can read.
@@ -133,8 +138,6 @@ export async function walFramesPending(file: string): Promise<number | null> {
     return mx >= backfilled ? mx - backfilled : null
   } catch {
     return null
-  } finally {
-    await fh?.close().catch(() => {})
   }
 }
 
@@ -146,7 +149,17 @@ async function walBytes(file: string): Promise<number> {
 export async function checkpointRound(): Promise<void> {
   // A leader switch's stop began: the database files stay as its final batch reads them.
   if (homeWritesStopped()) return
+  // One round at a time: a slow disk can make one outlast the interval.
+  if (roundRunning) return
+  roundRunning = true
+  try { await oneRound() } finally { roundRunning = false }
+}
+
+let roundRunning = false
+
+async function oneRound(): Promise<void> {
   stats.rounds += 1
+  await releaseStaleHeld()
   for (const [file, { conns, pages }] of dueFiles()) {
     const s = stateOf(file)
     if (s.running) continue
@@ -200,4 +213,6 @@ export function stopWalCheckpointer(): void {
   if (timer) { clearInterval(timer); timer = null }
   setWalCheckpointsOffLoop(false)
   files.clear()
+  // Kept handles stay: one closed while its database is open would drop SQLite's locks on it.
+  void releaseStaleHeld()
 }

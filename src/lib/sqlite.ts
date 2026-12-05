@@ -344,6 +344,8 @@ function ensureWalFileForReadonly(file: string): void {
   try {
     const wal = `${file}-wal`
     if (fs.existsSync(wal)) return
+    // Its header is not read with a plain open while this process has it open (sqliteHasOpen).
+    if (sqliteHasOpen(file)) return
     const header = Buffer.alloc(20)
     const fd = fs.openSync(file, 'r')
     try {
@@ -638,6 +640,45 @@ export function walCheckpointsOnLoopFor(file: string): void {
   for (const db of walConnectionsNow() as unknown as SqliteDatabase[]) if (db.name === file) db.walCheckpointsOffLoop(false)
 }
 
+/**
+ * Every connection of this thread to a file, read-only ones too, with that file's device and inode.
+ *
+ * Why it is kept: POSIX drops every fcntl lock a process holds on a file when the process closes
+ * ANY descriptor of it, SQLite's own included. A plain fs open and close of a database (a header
+ * read, a copy, a hash) or of its -shm, in a process that has the database open through SQLite,
+ * leaves SQLite unlocked there: the next process to open it thinks it is alone, truncates the
+ * -shm, and this one dies of SIGBUS (2026-12-05: the Mac's server, three times in 13 hours).
+ * Code that reads such a file asks sqliteHasOpen first.
+ */
+const fileConnections = new Map<WeakRef<SqliteDatabase>, string | null>()
+
+function fileIdOf(file: string): string | null {
+  try { const st = fs.statSync(file); return `${st.dev}:${st.ino}` } catch { return null }
+}
+
+function noteFileConnection(db: SqliteDatabase): void {
+  fileConnections.set(new WeakRef(db), fileIdOf(db.name))
+}
+
+/**
+ * Whether this thread has `file` open through SQLite now, or `file` is the -wal, -shm or -journal
+ * of a database it has open: then a plain fs open and close of it would drop SQLite's locks (see
+ * fileConnections). The same file by device and inode, or by path when it cannot be stat'd.
+ * Only this thread's connections: a worker's are its own registry's, so a read that must be safe
+ * whatever thread has the file open goes through src/lib/held-file-handle.ts instead.
+ */
+export function sqliteHasOpen(file: string): boolean {
+  const base = file.replace(/-(?:wal|shm|journal)$/, '')
+  const names = new Set([path.resolve(file), path.resolve(base)])
+  const ids = new Set([fileIdOf(base), ...(base === file ? [] : [fileIdOf(file)])].filter((id): id is string => id !== null))
+  for (const [ref, id] of fileConnections) {
+    const db = ref.deref()
+    if (!db?.open) { fileConnections.delete(ref); continue }
+    if ((id !== null && ids.has(id)) || names.has(path.resolve(db.name))) return true
+  }
+  return false
+}
+
 /** The open WAL connections of this process (files, not memory; writable). */
 export function walConnectionsNow(): Database[] {
   const out: SqliteDatabase[] = []
@@ -718,6 +759,7 @@ class SqliteDatabase {
     if (!this.memory && persistWal !== undefined) {
       try { this.db.fileControl(persistWal, 0) } catch { /* a VFS without the control */ }
     }
+    if (!this.memory) noteFileConnection(this)
   }
 
   get open(): boolean {

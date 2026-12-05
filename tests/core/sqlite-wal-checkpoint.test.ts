@@ -9,7 +9,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import Database, { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, type Database as Db } from '../../src/lib/sqlite.js'
-import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, startWalCheckpointer, stopWalCheckpointer, walCheckpointsRunning, walCheckpointStats, walFramesPending } from '../../src/core/sqlite-wal-checkpoint.js'
+import { shmLockHolder, lockProbeAvailable } from '../helpers/sqlite-lock-probe.js'
+import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, startWalCheckpointer, stopWalCheckpointer, walCheckpointsRunning, walCheckpointStats, walFramesPending, walShmReadersHeld } from '../../src/core/sqlite-wal-checkpoint.js'
 
 const dirs: string[] = []
 const open: Db[] = []
@@ -86,6 +87,45 @@ describe('WAL checkpoints off the event loop', () => {
     // A round starts its worker before it returns: none running after it means it started none.
     for (let i = 0; i < 5; i++) { await checkpointRound(); expect(walCheckpointsRunning()).toBe(0) }
     expect(walCheckpointStats().runs).toBe(before + 1)
+  })
+
+  // 2026-12-05: walFramesPending opened and closed the -shm every round, and POSIX drops every lock a
+  // process holds on a file when it closes any descriptor of it. SQLite's lock was gone, the next
+  // process to open the database truncated the -shm, and the server died of SIGBUS three times.
+  it.runIf(lockProbeAvailable())('reading the -shm and checkpointing keep SQLite\'s own locks on it', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 300)
+    expect(shmLockHolder(file)).toBe(process.pid)
+    expect(await walFramesPending(file)).toBeGreaterThan(250)
+    expect(shmLockHolder(file)).toBe(process.pid)
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+    for (let i = 0; i < 3; i++) await checkpointRound()
+    expect(shmLockHolder(file)).toBe(process.pid)
+    write(db, 20)
+    expect(shmLockHolder(file)).toBe(process.pid)
+  })
+
+  it.runIf(lockProbeAvailable())('a -shm made again is read anew, and one gone from disk is let go', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    write(db, 300)
+    expect(await walFramesPending(file)).toBeGreaterThan(250)
+    db.close()
+    open.splice(open.indexOf(db), 1)
+    // The last connection gone, SQLite removes the -shm; a -shm still there keeps its handle.
+    await checkpointRound()
+    expect(walShmReadersHeld().includes(file)).toBe(fs.existsSync(`${file}-shm`))
+    const again = new Database(file)
+    open.push(again)
+    again.pragma('journal_mode = WAL')
+    again.pragma('wal_autocheckpoint = 100')
+    write(again, 40)
+    const frames = await walFramesPending(file)
+    expect(frames).toBeGreaterThan(30)
+    expect(shmLockHolder(file)).toBe(process.pid)
   })
 
   it('a file whose checkpoints off the loop keep failing goes back to SQLite\'s own, a connection opened later too', async () => {

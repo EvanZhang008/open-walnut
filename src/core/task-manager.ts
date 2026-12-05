@@ -1074,9 +1074,14 @@ async function writeStore(store: TaskStore): Promise<void> {
           await db.backup(backupPath);
         } catch {
           try {
-            // The rows may still sit in the WAL: a copy of the main file alone misses them.
-            db.pragma('wal_checkpoint(TRUNCATE)');
-            fsSync.copyFileSync(TASK_DB_PATH, backupPath);
+            // Through this connection, never a plain file copy: closing a copy's descriptor of
+            // the open database would drop SQLite's locks on it (src/lib/held-file-handle.ts).
+            // VACUUM INTO reads the WAL's rows too, and refuses an existing file: it writes a
+            // fresh name, which replaces the older backup only once it is whole.
+            const temp = `${backupPath}.${process.pid}.tmp`;
+            fsSync.rmSync(temp, { force: true });
+            db.prepare('VACUUM INTO ?').run(temp);
+            fsSync.renameSync(temp, backupPath);
           } catch (err) {
             log.task.warn('backup-on-empty (sqlite) copy failed', {
               backupPath, err: err instanceof Error ? err.message : String(err),

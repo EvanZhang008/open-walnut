@@ -19,6 +19,7 @@ import path from 'node:path'
 import { COPY_SUFFIX, homeEntries, homePathClass, isAppendOnlyHomePath, type DataClass } from '../home-manifest/index.js'
 import { isNotCopiedDir, isNotCopiedPath } from './change-rules.js'
 import type { SourceStat } from './types.js'
+import { readHeld, releaseStaleHeld } from '../../lib/held-file-handle.js'
 
 export interface ScanEntry {
   p: string
@@ -140,17 +141,17 @@ export function limiter(n: number): <T>(fn: () => Promise<T>) => Promise<T> {
   }
 }
 
+/**
+ * Whether `abs` is a SQLite database, by its header, read through a handle kept open
+ * (src/lib/held-file-handle.ts): a fresh open and close of a database this process has open, on
+ * any thread, would drop SQLite's own locks on it.
+ */
 export async function isSqliteFile(abs: string): Promise<boolean> {
-  let fh: fs.FileHandle | undefined
   try {
-    fh = await fs.open(abs, 'r')
-    const buf = Buffer.alloc(16)
-    const { bytesRead } = await fh.read(buf, 0, 16, 0)
-    return bytesRead === 16 && buf.equals(SQLITE_HEADER)
+    const buf = await readHeld(abs, 16, 0)
+    return buf !== null && buf.length === 16 && buf.equals(SQLITE_HEADER)
   } catch {
     return false
-  } finally {
-    await fh?.close().catch(() => {})
   }
 }
 
@@ -165,6 +166,8 @@ export function placeOf(o: { place?: CopyPlace }): CopyPlace {
 /** Walk `home` and return every file `place` takes (the home's: every `leader-data` file), and every dir walked. */
 export async function scanHome(home: string, place: CopyPlace = HOME_PLACE): Promise<ScanResult> {
   const start = performance.now()
+  // The header handles of databases deleted since the last scan (isSqliteFile) are let go.
+  await releaseStaleHeld()
   const files = new Map<string, ScanEntry>()
   const dirs = new Map<string, DirStat>()
   const unreadable: string[] = []

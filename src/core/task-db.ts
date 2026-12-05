@@ -916,9 +916,10 @@ function migrateToProjectOnly(handle: DatabaseType): void {
 
   // ── Backup (never overwrite: the FIRST pre-v5 snapshot is the valuable one) ──
   try {
-    handle.pragma('wal_checkpoint(TRUNCATE)');
     if (!fs.existsSync(TASK_DB_PRE_V5_BACKUP_PATH)) {
-      fs.copyFileSync(TASK_DB_PATH, TASK_DB_PRE_V5_BACKUP_PATH);
+      // Through this connection, never a plain file copy of the open database: closing the
+      // copy's descriptor would drop SQLite's locks on it (src/lib/held-file-handle.ts).
+      handle.prepare('VACUUM INTO ?').run(TASK_DB_PRE_V5_BACKUP_PATH);
       log.task.info('task-db v5: wrote pre-migration backup', { path: TASK_DB_PRE_V5_BACKUP_PATH });
     }
   } catch (err) {

@@ -11,6 +11,9 @@ import { sortedByName } from '../../lib/dir-order.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { seededSecrets } from './credential-overlay.js'
 
+const PLUGIN_DATABASE = 'plugin.sqlite'
+const PLUGIN_DATABASE_FILES = /^plugin\.sqlite(?:-wal|-shm|-journal)?$/i
+
 const DB_WORKER_SOURCE = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
 const fs = require('node:fs')
@@ -386,7 +389,7 @@ export class PluginStorage implements Disposable {
   get database(): PluginDatabaseClient {
     this.assertActive()
     if (!this.databaseClient) {
-      const file = this.resolve('plugin.sqlite')
+      const file = this.resolve(PLUGIN_DATABASE, { database: true })
       this.databaseClient = new PluginDatabaseClient(file)
     }
     return this.databaseClient
@@ -403,11 +406,16 @@ export class PluginStorage implements Disposable {
     if (this.disposed) throw new Error('Plugin storage is closed')
   }
 
-  private resolve(name: string): string {
+  private resolve(name: string, opts: { database?: boolean } = {}): string {
     const relative = safeRelativeName(name)
     const absolute = path.resolve(this.dataDir, relative)
     const root = path.resolve(this.dataDir)
     if (!absolute.startsWith(root + path.sep)) throw new Error(`Plugin storage path escapes data directory: ${name}`)
+    // The plugin's database and its side files are SQLite's alone: a plain open and close of one
+    // would drop SQLite's locks on it (src/lib/sqlite.ts sqliteHasOpen).
+    if (!opts.database && PLUGIN_DATABASE_FILES.test(path.relative(root, absolute))) {
+      throw new Error(`Plugin storage file is the plugin's database, reached through storage.database: ${name}`)
+    }
     return absolute
   }
 }

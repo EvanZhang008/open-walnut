@@ -19,7 +19,7 @@
  * ends as soon as it is copied (`copy`), so each database's WAL is held only for its own copy.
  */
 import { Worker } from 'node:worker_threads'
-import Database, { WORKER_SQLITE } from '../../lib/sqlite.js'
+import Database, { sqliteHasOpen, WORKER_SQLITE } from '../../lib/sqlite.js'
 import { CHUNK_BYTES, type FileDigest } from './chunks.js'
 
 const PIN_WORKER = String.raw`
@@ -41,10 +41,11 @@ const walSig = (file) => {
     } finally { fs.closeSync(fd) }
   } catch { return 'none' }
 }
-const ensureWal = (file) => {
+const ensureWal = (file, openHere) => {
   // A read-only connection to a WAL database needs its -wal to exist (src/lib/sqlite.ts).
+  // Never a plain open of a database this process has open: its close drops SQLite's locks (sqliteHasOpen).
   try {
-    if (fs.existsSync(file + '-wal')) return
+    if (openHere || fs.existsSync(file + '-wal')) return
     const h = Buffer.alloc(20); const fd = fs.openSync(file, 'r')
     try { if (fs.readSync(fd, h, 0, 20, 0) < 20 || h[18] !== 2 || h[19] !== 2) return } finally { fs.closeSync(fd) }
     fs.writeFileSync(file + '-wal', '', { flag: 'wx', mode: fs.statSync(file).mode & 0o777 })
@@ -60,8 +61,8 @@ parentPort.on('message', (m) => {
     if (m.cmd === 'open') {
       // Before the hold: opening a connection costs more than pinning one.
       closeAll()
-      for (const file of m.files) {
-        ensureWal(file)
+      for (const [i, file] of m.files.entries()) {
+        ensureWal(file, m.openHere[i])
         const db = new Database(file, { readonly: true })
         db.exec('PRAGMA busy_timeout = 5000')
         // The first read makes the -shm a WAL database needs: here, before the hold, so no
@@ -176,7 +177,7 @@ export async function openPinWorker(files: string[]): Promise<PinWorker> {
     await worker.terminate()
   }
   try {
-    await ask({ cmd: 'open', files })
+    await ask({ cmd: 'open', files, openHere: files.map((f) => sqliteHasOpen(f)) })
   } catch (err) {
     await close()
     throw err

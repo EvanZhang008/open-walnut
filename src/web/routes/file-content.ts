@@ -22,6 +22,7 @@ import { noteProtection, readableNoteText } from '../../core/notes/locked-note.j
 import { fileProtection } from '../../core/notes/locked-note-moves.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import path from 'node:path'
+import { sqliteHasOpen } from '../../lib/sqlite.js'
 import os from 'node:os'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -408,6 +409,15 @@ export interface FileContentPayload {
   hidden?: true
 }
 
+const DATABASE_FILE = /\.(?:sqlite3?|db)(?:-wal|-shm|-journal)?$/i
+
+/** A database file (or side file) inside Walnut's home: its databases, which the server keeps open. */
+function walnutDatabaseFile(filePath: string): boolean {
+  if (!DATABASE_FILE.test(filePath)) return false
+  const rel = path.relative(path.resolve(WALNUT_HOME), path.resolve(filePath))
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
 /**
  * The path sandbox BOTH verbs share. Validates + normalizes a caller-supplied
  * path and reports whether it addresses a remote host.
@@ -459,6 +469,13 @@ export function assertPathAllowed(
     // Walnut Demo: the person's own keys never leave through a Demo page or a Demo session,
     // whether "Use my SSH hosts" is on or not (2026-11-12 review).
     throw new FileContentError('Path not permitted', 403)
+  }
+  if (!isRemote && (sqliteHasOpen(filePath) || walnutDatabaseFile(filePath))) {
+    // A database this server may have open (or its -wal/-shm), on any thread: opening and closing
+    // it here would drop SQLite's own locks on it, and another process could then truncate it
+    // under the server. Walnut's own databases by name, since a worker's connections are not in
+    // this thread's registry.
+    throw new FileContentError('This database is open in Walnut and cannot be read as a file', 409)
   }
   return { filePath, isRemote }
 }
