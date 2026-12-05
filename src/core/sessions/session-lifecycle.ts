@@ -2036,7 +2036,9 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
   // Stamp `unsettled: true` so a client that loads mid-flight knows which rows
   // may still change (same predicate the web delta path uses).
   const { isUnsettledRow } = await import('../history-delta.js');
-  const marked = sliced.map((m) => (isUnsettledRow(m) ? { ...m, unsettled: true } : m));
+  // Never a raw read: the written reply's fields stay at home (the control relay carries this to a companion).
+  const { withoutAssistantRawText } = await import('../../lib/raw-reply.js');
+  const marked = withoutAssistantRawText(sliced.map((m) => (isUnsettledRow(m) ? { ...m, unsettled: true } : m)));
   // The thread each row belongs to, in a chat that keeps Threads (experiment reply_thread_line).
   const { replyThreadChat, withReplyThreads } = await import('../org/reply-thread-index.js');
   const replyChat = await replyThreadChat(record);

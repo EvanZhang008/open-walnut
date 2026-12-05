@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { assistantRawTextFilter, isRawHistoryRead } from '../../src/web/routes/raw-text-json.js'
+import { assistantRawTextFilter, assistantRawTextOnJson, findLeakedRawField, isRawHistoryRead } from '../../src/web/routes/raw-text-json.js'
 import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
 import { rawTextOf } from '../../src/lib/raw-reply.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
@@ -39,6 +39,96 @@ describe('only the raw view\'s read serves an assistant row\'s raw text', () => 
       for (const m of src.matchAll(/\b\w+\.get\(\s*['"`]([^'"`]*(?:history|transcript)[^'"`]*)['"`]/g)) found.push(`${f} GET ${m[1]}`)
     }
     expect(found.sort(), 'a new route with session rows: it passes the filter (nothing to add), then list it here').toEqual(Object.keys(ROUTES).sort())
+  })
+
+  // The class by what it does, not by a path word: every source file that reads a session's history
+  // rows through one of the row readers. Each is placed: it hands rows to a caller outside this
+  // process (then it strips the raw fields where it builds its answer, or the filter at the edge
+  // does), or the rows stay in this process. A new file that reads rows fails until it is placed.
+  const READERS = /\b(readProviderSessionHistory|readSessionHistory|readSessionHistoryTail|readSingleSubagentHistory|getSubagentHistoryPayload|readSessionRichHistory|hostHistoryAnswer|hostHistoryMessages)\b/
+  const PLACED: Record<string, string> = {
+    // Out of the process.
+    'src/core/sessions/session-lifecycle.ts': 'OUT: readSessionRichHistory (v1 history, control relay `history`) strips at the producer',
+    'src/core/sessions/session-extras.ts': 'OUT: getSubagentHistoryPayload (subagent history, control relay `subagent-history`) strips at the producer',
+    'src/core/sessions/session-controls.ts': 'OUT: the control relay to a companion, through the two producers above',
+    'src/web/routes/sessions.ts': 'OUT: the console history routes; the filter at the edge (the raw read keeps assistant rawText)',
+    'src/web/routes/session-lifecycle-v1.ts': 'OUT: v1 history through readSessionRichHistory; the filter is behind it',
+    'src/web/routes/session-extras-v1.ts': 'OUT: v1 subagent history through getSubagentHistoryPayload; the filter is behind it',
+    'src/replica/away-session-reads.ts': 'OUT: a host replica\'s stream-file answers; the filter is mounted ahead of it',
+    'src/replica/host-history.ts': 'OUT: builds those answers (hostHistoryAnswer); the filter is mounted ahead of the middleware that sends them',
+    // The daemon wire: rows travel from a host to this server, which is the reader that serves them on.
+    'src/core/sessions/host-history-answer.ts': 'WIRE: a host daemon answers the server (the server strips for its callers)',
+    'src/core/sessions/host-history-reads.ts': 'WIRE: the server\'s keeper of those answers',
+    'src/core/session-channel/host-calls.ts': 'WIRE: the names of the calls a host may answer',
+    'src/core/daemon-file-reader.ts': 'WIRE: reads on a host',
+    'src/core/session-file-reader.ts': 'WIRE: reads on a host',
+    'src/providers/remote-session-manager.ts': 'WIRE: a remote session\'s reads',
+    'src/core/byte-ceiling.ts': 'WIRE: a ceiling on those reads',
+    // In this process only: a reader that builds its own text, an index or a decision from the rows.
+    'src/core/session-history.ts': 'IN: the reader itself (rows go to the callers above)',
+    'src/core/activity-detail.ts': 'IN: one tool\'s full text',
+    'src/core/context-sources.ts': 'IN: a context estimate',
+    'src/core/observability/stream-convergence.ts': 'IN: a diagnostic comparison',
+    'src/core/search/build.ts': 'IN: the search index reads text',
+    'src/core/session-changes.ts': 'IN: changed files from tool rows',
+    'src/core/session-hooks/builtins.ts': 'IN: a hook reads a reply\'s text',
+    'src/core/session-projection.ts': 'IN: builds the phone\'s rows field by field, copies no raw field',
+    'src/core/sessions/context-full-recovery.ts': 'IN: reads the turn\'s words',
+    'src/core/sessions/engine-switch-context.ts': 'IN: renders the carried context from `text`',
+    'src/core/sessions/engine-switch-io.ts': 'IN: reads rows for a switch',
+    'src/core/sessions/fork-prefix.ts': 'IN: a fork\'s ancestors; joins into the rows of readSessionRichHistory, which strips',
+    'src/core/sessions/session-record-recovery.ts': 'IN: reads a session\'s ids',
+    'src/core/sessions/session-rewind.ts': 'IN: rewind reads rows',
+    'src/core/session-title-reconciler.ts': 'IN: a title from the first words',
+    'src/core/transfer/transfer.ts': 'IN: a move\'s transcript from `text`',
+  }
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`
+      if (e.isDirectory()) walk(rel, out)
+      else if (rel.endsWith('.ts') && READERS.test(read(rel))) out.push(rel)
+    }
+    return out
+  }
+
+  it('places every source file that reads a session\'s history rows, a new one included', () => {
+    expect(walk('src').sort(), 'a new reader of history rows: strip the raw fields where it hands rows out of the process, then place it here').toEqual(Object.keys(PLACED).sort())
+  })
+
+  it('each producer that hands rows out strips the raw fields itself', () => {
+    expect(read('src/core/sessions/session-lifecycle.ts')).toMatch(/withoutAssistantRawText\(sliced\.map/)
+    const extras = read('src/core/sessions/session-extras.ts')
+    expect([...extras.matchAll(/return \{ messages: withoutAssistantRawText\(messages\)/g)]).toHaveLength(2)
+  })
+
+  it('the control relay actions that return history rows are exactly the two producers', () => {
+    const src = read('src/core/sessions/session-controls.ts')
+    const actions = src.split(/\n\s*case '/).slice(1)
+      .filter((block) => READERS.test(block.slice(0, block.search(/\n\s*(?:case '|default:)/) > 0 ? block.search(/\n\s*(?:case '|default:)/) : undefined)))
+      .map((block) => block.slice(0, block.indexOf("'")))
+    expect(actions).toEqual(['history', 'subagent-history'])
+  })
+
+  it('the strict check names a leak under any key, so a new route with its own shape fails its own test', () => {
+    const leaky = { page: { messages: [{ role: 'assistant', text: 'Done.', rawTail: '\n<walnut-card thread="th-a1b2c3d4e5f6"/>' }] } }
+    expect(findLeakedRawField(leaky, false)).toBe('$.page.messages[0].rawTail')
+    expect(findLeakedRawField({ rows: [{ role: 'assistant', text: 'x', rawText: 'y' }] }, false)).toBe('$.rows[0].rawText')
+    expect(findLeakedRawField({ rows: [{ role: 'user', text: 'x', rawText: 'y' }] }, false)).toBeUndefined()
+    // The raw read may carry a whole text, never a tail.
+    expect(findLeakedRawField({ messages: [{ role: 'assistant', rawText: 'y' }] }, true)).toBeUndefined()
+    const sent: unknown[] = []
+    const res = { json: (b: unknown) => { sent.push(b); return res } }
+    assistantRawTextOnJson(res as never, false)
+    expect(() => res.json(leaky)).toThrow(/page\.messages\[0\]\.rawTail/)
+  })
+
+  it('a body with no raw field goes out as the same object', () => {
+    const sent: unknown[] = []
+    const res = { json: (b: unknown) => { sent.push(b); return res } }
+    assistantRawTextOnJson(res as never, false)
+    const body = { messages: [{ role: 'user', text: 'hi', rawText: 'hi + hint' }, { role: 'assistant', text: 'Done.' }], total: 2 }
+    res.json(body)
+    expect(sent[0]).toBe(body)
   })
 
   it('the filter is mounted on /api ahead of every router and of the replica\'s answers', () => {

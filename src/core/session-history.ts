@@ -3082,9 +3082,13 @@ export async function rewriteHistoryRemoteImages(
 
   for (const msg of pending) {
     if (msg.text) {
-      // The raw view's tail is what follows the text as parsed: keep the whole written reply first.
-      if (msg.rawTail !== undefined) { msg.rawText = (msg.text ?? '') + msg.rawTail; delete msg.rawTail }
-      msg.text = rewriteText(msg.text)
+      const next = rewriteText(msg.text)
+      if (next !== msg.text) {
+        // The raw view's tail is what follows the text as parsed: only a row whose text really
+        // changes keeps the whole written reply instead (the rest stay a few bytes).
+        if (msg.rawTail !== undefined) { msg.rawText = msg.text + msg.rawTail; delete msg.rawTail }
+        msg.text = next
+      }
     }
     if (msg.tools) {
       for (const tool of msg.tools) {

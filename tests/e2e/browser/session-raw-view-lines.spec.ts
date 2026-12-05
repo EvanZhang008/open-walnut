@@ -45,15 +45,19 @@ test('the raw view holds every reply word for word, the chat keeps hiding its in
   const read = async (query: string) => (await (await request.get(`/api/sessions/${SID}/history?${query}`)).json()) as { messages: Array<{ role: string; text: string; rawText?: string }> }
   const plain = (await read('tail=40')).messages.filter((m) => m.role === 'assistant')
   expect(plain).toHaveLength(4)
-  for (const m of plain) expect(m, 'an ordinary read carries the raw text').not.toHaveProperty('rawText')
+  for (const m of plain) {
+    expect(m, 'an ordinary read carries the raw text').not.toHaveProperty('rawText')
+    expect(m, 'an ordinary read carries the raw tail').not.toHaveProperty('rawTail')
+  }
   const raw = (await read('tail=40&raw=1')).messages.filter((m) => m.role === 'assistant')
   expect(raw.slice(0, 3).map((m) => m.rawText)).toEqual(STORED)
+  for (const m of raw) expect(m, 'the raw read folds the tail into the whole text').not.toHaveProperty('rawTail')
 
   // No other read serves it, even one that asks (raw=1 means the console's history read only).
   for (const url of [`/api/v1/sessions/${SID}/history?raw=1`, `/api/v1/sessions/${SID}/transcript?raw=1`, `/api/sessions/${SID}/history?tail=40&since=0`]) {
     const res = await request.get(url)
     expect(res.ok(), `${url}: ${res.status()}`).toBe(true)
-    expect(await res.text(), `${url} carries the raw text`).not.toContain('"rawText"')
+    expect(await res.text(), `${url} carries the raw text`).not.toMatch(/"raw(Text|Tail)"/)
   }
 
   // 3. The raw view.

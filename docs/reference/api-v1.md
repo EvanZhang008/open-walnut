@@ -4139,8 +4139,8 @@ an id outside `[A-Za-z0-9_-]`.
   `text`) is the message exactly as the model received it, hints and every
   other Walnut addition included. A raw view shows `rawText ?? text` as a turn's
   input and the assistant rows after it as its output.
-  Assistant rows (additive, 2026-12-04): `rawText` is the reply as the session wrote it
-  (the thread card line, the tasks line, a status report and every other line the
+  Assistant rows (additive, 2026-12-04): `rawText` is the reply as the session wrote it,
+  trimmed at both ends like `text` (the thread card line, the tasks line, a status report and every other line the
   chat hides included), present only on a read that says `raw=1` and only when
   it differs from `text`; every other read leaves it off assistant rows.
   Assistant rows (additive, 2026-10-31): `about` (optional) lists the task ids

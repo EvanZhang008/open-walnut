@@ -27,6 +27,7 @@ import { VALID_SESSION_EFFORT_IDS, SESSION_MODE_LABELS } from '../types.js';
 import { listLocalDirs, listRemoteDirs } from './dir-listing.js';
 import { classifyHostConnectError, describeConnectPhase, describeListingError } from './host-connect-hint.js';
 import { engineCaps } from '../agents/engine-registry.js';
+import { withoutAssistantRawText } from '../../lib/raw-reply.js';
 
 // ── Provider controls ────────────────────────────────────────────────────────
 
@@ -421,7 +422,7 @@ export async function getSubagentHistoryPayload(
       const outcome = await fetchSubagentView(record, agentId);
       if (outcome.kind === 'rows') {
         const { messages, windowed, total } = outcome.view;
-        return { messages, ...(windowed ? { windowed: true as const, total } : {}) };
+        return { messages: withoutAssistantRawText(messages), ...(windowed ? { windowed: true as const, total } : {}) };
       }
       if (outcome.kind === 'pending') return { messages: [], pending: true as const };
       if (outcome.kind === 'failed') {
@@ -435,7 +436,7 @@ export async function getSubagentHistoryPayload(
     if (record?.host && messages.length > 0) {
       messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd);
     }
-    return { messages };
+    return { messages: withoutAssistantRawText(messages) };
   });
 }
 

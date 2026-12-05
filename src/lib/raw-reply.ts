@@ -33,3 +33,28 @@ export function keepRaw<T extends { text: string } & RawFields>(row: T, raw: str
   delete row.rawTail;
   return Object.assign(row, rawFields(row.text, raw));
 }
+
+type Row = { role?: unknown; text?: string; rawText?: string; rawTail?: string };
+
+const isAssistantWithRaw = (r: unknown): r is Row =>
+  !!r && typeof r === 'object' && (r as Row).role === 'assistant' && ((r as Row).rawText !== undefined || (r as Row).rawTail !== undefined);
+
+/** The rows without an assistant row's raw fields; the same array when none has any. */
+export function withoutAssistantRawText<T>(rows: readonly T[]): T[] {
+  if (!rows.some(isAssistantWithRaw)) return rows as T[];
+  return rows.map((r) => {
+    if (!isAssistantWithRaw(r)) return r;
+    const { rawText: _raw, rawTail: _tail, ...rest } = r as Row & Record<string, unknown>;
+    return rest as T;
+  });
+}
+
+/** The rows with an assistant row's written reply whole in `rawText` (the raw read), `rawTail` folded into it. */
+export function withWholeAssistantRawText<T>(rows: readonly T[]): T[] {
+  if (!rows.some(isAssistantWithRaw)) return rows as T[];
+  return rows.map((r) => {
+    if (!isAssistantWithRaw(r)) return r;
+    const { rawText: _raw, rawTail: _tail, ...rest } = r as Row & Record<string, unknown>;
+    return { ...rest, rawText: rawTextOf(r as { text?: string } & RawFields) } as T;
+  });
+}

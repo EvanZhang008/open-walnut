@@ -13,7 +13,9 @@
  * tests/web/raw-text-filter-guard.test.ts enumerates the routes that return rows.
  */
 import type { NextFunction, Request, Response } from 'express';
-import { rawTextOf } from '../../lib/raw-reply.js';
+import { withoutAssistantRawText, withWholeAssistantRawText } from '../../lib/raw-reply.js';
+
+export { withoutAssistantRawText, withWholeAssistantRawText };
 
 /** The one read that keeps assistant `rawText`: the history of a session, with `raw=1`. */
 const RAW_READ = /^\/sessions\/[^/]+\/history\/?$/i;
@@ -26,29 +28,30 @@ export function assistantRawTextFilter(req: Request, res: Response, next: NextFu
   next();
 }
 
-type Row = { role?: unknown; text?: string; rawText?: string; rawTail?: string };
+/**
+ * In tests (and with WALNUT_STRICT_RAW_FIELDS=1) every answer is scanned whole for a raw field the
+ * filter did not take off, wherever a route put its rows (`{ page: { messages } }` included): a new
+ * route with its own shape fails its own route test instead of leaking. Off in production.
+ */
+const strictRawFields = (): boolean => process.env.VITEST === 'true' || process.env.WALNUT_STRICT_RAW_FIELDS === '1';
 
-const isAssistantWithRaw = (r: unknown): r is Row =>
-  !!r && typeof r === 'object' && (r as Row).role === 'assistant' && ((r as Row).rawText !== undefined || (r as Row).rawTail !== undefined);
-
-/** The rows without an assistant row's raw fields; the same array when none has any. */
-export function withoutAssistantRawText<T>(rows: readonly T[]): T[] {
-  if (!rows.some(isAssistantWithRaw)) return rows as T[];
-  return rows.map((r) => {
-    if (!isAssistantWithRaw(r)) return r;
-    const { rawText: _raw, rawTail: _tail, ...rest } = r as Row & Record<string, unknown>;
-    return rest as T;
-  });
-}
-
-/** The rows with an assistant row's written reply whole in `rawText` (the raw read), `rawTail` folded into it. */
-export function withWholeAssistantRawText<T>(rows: readonly T[]): T[] {
-  if (!rows.some(isAssistantWithRaw)) return rows as T[];
-  return rows.map((r) => {
-    if (!isAssistantWithRaw(r)) return r;
-    const { rawText: _raw, rawTail: _tail, ...rest } = r as Row & Record<string, unknown>;
-    return { ...rest, rawText: rawTextOf(r) } as T;
-  });
+export function findLeakedRawField(value: unknown, raw: boolean, at = '$', depth = 0): string | undefined {
+  if (!value || typeof value !== 'object' || depth > 12) return undefined;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const hit = findLeakedRawField(value[i], raw, `${at}[${i}]`, depth + 1);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+  const o = value as Record<string, unknown>;
+  if (o.rawTail !== undefined) return `${at}.rawTail`;
+  if (!raw && o.role === 'assistant' && o.rawText !== undefined) return `${at}.rawText`;
+  for (const k of Object.keys(o)) {
+    const hit = findLeakedRawField(o[k], raw, `${at}.${k}`, depth + 1);
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 export function assistantRawTextOnJson(res: Response, raw: boolean): void {
@@ -56,11 +59,16 @@ export function assistantRawTextOnJson(res: Response, raw: boolean): void {
   const rowsOf = raw ? withWholeAssistantRawText : withoutAssistantRawText;
   res.json = ((body: unknown) => {
     const b = body as { messages?: unknown; revisedMessages?: unknown } | null;
-    if (!b || typeof b !== 'object' || (!Array.isArray(b.messages) && !Array.isArray(b.revisedMessages))) return json(body);
-    return json({
-      ...b,
-      ...(Array.isArray(b.messages) ? { messages: rowsOf(b.messages) } : {}),
-      ...(Array.isArray(b.revisedMessages) ? { revisedMessages: rowsOf(b.revisedMessages) } : {}),
-    });
+    if (!b || typeof b !== 'object') return json(body);
+    const checked = (out: unknown): unknown => {
+      const leak = strictRawFields() ? findLeakedRawField(out, raw) : undefined;
+      if (leak) throw new Error(`an answer carries an assistant row's raw field at ${leak}: take it off where the route builds its rows (lib/raw-reply.ts withoutAssistantRawText)`);
+      return out;
+    };
+    const messages = Array.isArray(b.messages) ? rowsOf(b.messages) : undefined;
+    const revised = Array.isArray(b.revisedMessages) ? rowsOf(b.revisedMessages) : undefined;
+    // Nothing to change (no row holds a raw field): the body goes out as it is, never copied.
+    if ((messages === undefined || messages === b.messages) && (revised === undefined || revised === b.revisedMessages)) return json(checked(body));
+    return json(checked({ ...b, ...(messages ? { messages } : {}), ...(revised ? { revisedMessages: revised } : {}) }));
   }) as Response['json'];
 }
