@@ -11,8 +11,9 @@
  *  - one answer he acknowledged alone: any row added or taken away inside its own card, above or
  *    below it (the card's "Earlier" line and its count, "You asked", the other answers' own
  *    Acknowledge that gives way to the card's: 2026-12-05, a live recording, 21 to 51 px);
- *  - his card, or his answer: any row added after it in the list that is in no other card (a group
- *    that did not exist before, its head and count: 30 px about 0.8 s into the hold).
+ *  - his card, or his answer: any row added or taken away after it in the list, in no other card (a
+ *    group that did not exist before, its head and count: 30 px about 0.8 s into the hold; a row
+ *    React draws anew in place of another, so the one waiting never leaves a gap behind the other).
  * A card drawn in the list (news, or a look of the thread: drawnAs), a row inside another card, and a
  * row above the copy are not his action's to hold: they change as they did before.
  */
@@ -34,18 +35,29 @@ export function drawnByHisLeave(g: Ghost, n: HTMLElement, root: HTMLElement): bo
   return !!((g.wrap ?? g.el).compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
-/** The holding leave of his whose answer's card `parent` is in, for a row React took away there. */
-function takenFrom(ghosts: Iterable<Ghost>, parent: Node): Ghost | null {
+/** The holding leave of his a row React took away belongs to (drawnByHisLeave's rule, read from where it stood). */
+function takenFrom(ghosts: Iterable<Ghost>, r: Removed, root: HTMLElement): Ghost | null {
+  const { parent } = r;
+  if (!(parent instanceof HTMLElement) || !(parent === root || root.contains(parent)) || parent.closest(`[${LEAVING_ATTR}]`)) return null;
+  const card = parent.closest<HTMLElement>(CARD_ROWS);
   for (const g of ghosts) {
-    const card = holdsForHim(g) ? cardOf(g) : null;
-    if (card && (card === parent || card.contains(parent))) return g;
+    if (!holdsForHim(g)) continue;
+    if (card) { if (card === cardOf(g)) return g; continue; }
+    // After the copy: the row it followed is the copy, holds it or comes after it; else its box comes after it.
+    const out = g.wrap ?? g.el;
+    const prev = r.prev && r.prev.parentNode === parent ? r.prev : null;
+    const after = prev
+      ? prev === out || prev.contains(out) || !!(out.compareDocumentPosition(prev) & Node.DOCUMENT_POSITION_FOLLOWING)
+      : !parent.contains(out) && !!(out.compareDocumentPosition(parent) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (after) return g;
   }
   return null;
 }
 
 /**
- * Rows React took out of the card of an answer he acknowledged alone stay as they stood until its
- * copy leaves the flow: put back inert, out of every query (hideAround), taken out then (showAgain).
+ * Rows React took away where his leave holds them (in the card of an answer he read alone, or after
+ * his copy in no other card) stay as they stood until the copy leaves the flow: put back inert, out
+ * of every query (hideAround), taken out then (showAgain).
  * Never a card, an answer (its own close, or no leave of his) or what holds one, nor a node still in
  * the page (a move). The leaves it kept rows for, so the box's keeper hears of the put-back.
  */
@@ -54,7 +66,7 @@ export function keepTaken(ghosts: Iterable<Ghost>, removed: readonly Removed[], 
   for (const r of removed) {
     const { node } = r;
     if (node.isConnected || cardsIn(node).length || node.matches(ENTRY_ROWS) || node.querySelector(ENTRY_ROWS)) continue;
-    const g = takenFrom(ghosts, r.parent);
+    const g = takenFrom(ghosts, r, root);
     if (!g) continue;
     // A row of his it held unseen, taken away again: nothing to show.
     const held = g.hid.findIndex((h) => h.el === node);

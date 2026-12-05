@@ -8,7 +8,8 @@
  *  'card'   inside a card: drawn or taken away in the card of an answer he acknowledged alone, it
  *           waits (unseen, or as it stood) until the answer's copy leaves the flow
  *  'row'    a row of the list in no card: drawn after the copy of his card or answer, it waits unseen
- *           until the copy leaves the flow; with a card in it, it arrives as a card does
+ *           (taken away there, it stays as it stood) until the copy leaves the flow; with a card in
+ *           it, it arrives as a card does
  *  'cards'  a card, or a list that holds cards: a card drawn is news or a look of the thread
  *           (drawnAs), never held; a card React takes out is a close of its own
  *  'view'   the view around the lists: drawn by his own click on the view (a fold, a filter) or by

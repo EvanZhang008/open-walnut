@@ -7,9 +7,11 @@
  *    and shows in the commit in which the answer's copy leaves the flow; a row taken away there stays
  *    as it stood (inert, out of every query) and goes then;
  *  - a row drawn after the copy of his card in no card ('row'), in the commit of his click or a later
- *    one, waits the same way; a card drawn there ('cards') shows at once (news);
- *  - a cancel (his write refused), a cut-short (its bound), a hidden page, a stop and a hand-over show
- *    every row at once and keep nothing: nothing is left hidden or kept in the whole list;
+ *    one, waits the same way, and one taken away there stays as it stood (a row drawn anew in place of
+ *    another moves nothing); a card drawn there ('cards') shows at once (news);
+ *  - a cancel (his write refused), a cut-short (its bound), a hidden page and a stop show every row at
+ *    once and keep nothing: nothing is left hidden or kept in the whole list; a hand-over leaves them
+ *    as they stand in the root that goes whole (its copy keeps its height);
  *  - an agent's close, a row inside another card and a row above the copy change as before.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -247,6 +249,60 @@ describe('a row drawn after the copy of his card waits until the copy leaves the
     })
   }
 
+  it('a row taken away after his copy stays as it stood; one drawn anew in its place waits: nothing moves until the copy leaves the flow', async () => {
+    const { root, ul } = listInRoot('swap-row-')
+    const head = rowOf('org-thread-group')
+    const other = rowOf('org-thread-group-head')
+    root.appendChild(head)
+    root.appendChild(other)
+    const run = motion.attachLeaveMotion(root)
+    parts.noteOwnLeave('swap-row-1', true)
+    ul.children[1]!.remove()
+    await flush()
+    const copy = leaving(ul)!
+    // The server's answer: React draws the group anew (another node in the same place) and drops the other row.
+    skew += 800
+    const anew = rowOf('org-thread-group')
+    root.insertBefore(anew, head)
+    head.remove()
+    other.remove()
+    await flush()
+    expect([head.isConnected, other.isConnected, hidden(anew)], 'the old rows as they stood, the new one unseen').toEqual([true, true, true])
+    expect([head.inert, head.getAttribute('aria-hidden')]).toEqual([true, 'true'])
+    await toCover(copy)
+    expect(copy.style.position).toBe('absolute')
+    expect([head.isConnected, other.isConnected, hidden(anew)], 'swapped in the commit the copy left the flow').toEqual([false, false, false])
+    await endAll()
+    nothingLeft()
+    run.stop()
+  })
+
+  it('a row taken away above his copy, or by an agent\'s close, goes at once as before', async () => {
+    const { root, ul } = listInRoot('up-')
+    const above = rowOf('org-thread-group-head')
+    root.insertBefore(above, ul)
+    const run = motion.attachLeaveMotion(root)
+    parts.noteOwnLeave('up-2', true)
+    ul.children[2]!.remove()
+    above.remove()
+    await flush()
+    expect(leaving(ul)).toBeTruthy()
+    expect(above.isConnected, 'above the copy: not his to hold').toBe(false)
+    await endAll()
+    run.stop()
+    const agent = listInRoot('agent-row-')
+    const below = rowOf('org-thread-group')
+    agent.root.appendChild(below)
+    const run2 = motion.attachLeaveMotion(agent.root)
+    agent.ul.children[1]!.remove()
+    below.remove()
+    await flush()
+    expect(leaving(agent.ul), 'an agent\'s close plays').toBeTruthy()
+    expect(below.isConnected, 'no action of his took it away').toBe(false)
+    await endAll()
+    run2.stop()
+  })
+
   it('an agent\'s close, and a row above his copy, change as before', async () => {
     const { root, ul } = listInRoot('agent-')
     const run = motion.attachLeaveMotion(root)
@@ -328,13 +384,18 @@ describe('every other ending shows what waited at once and keeps nothing', () =>
     w.run.stop()
   })
 
-  it('the run stopped (the view closed), or handed over: at once', async () => {
+  it('the run stopped (the view closed): at once', async () => {
     const w = await waiting('stop-')
     w.run.stop()
     shown(w)
     nothingLeft()
+  })
+
+  it('handed over (its root goes whole with its card): they go with the root as they stand, so its copy keeps its height', async () => {
     const h = await waiting('hand-')
     h.run.handoff()
-    expect([hidden(h.line), hidden(h.head), h.key.isConnected]).toEqual([false, false, false])
+    expect([hidden(h.line), hidden(h.head), h.key.isConnected]).toEqual([true, true, true])
+    h.root.remove()
+    expect(document.getElementById('app')!.querySelectorAll('[data-leaving]').length, 'nothing of it left in the page').toBe(0)
   })
 })

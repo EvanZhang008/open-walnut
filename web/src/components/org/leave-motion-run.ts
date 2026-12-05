@@ -346,15 +346,15 @@ function stopCount(g: Ghost): void {
 
 /**
  * It goes with the root (leave-motion.ts handoff): left where it stands, its grey box and words fading
- * on (the run that takes it over fades the root as a whole instead), its run's holds let go, what its
- * leave held unseen shown again.
+ * on (the run that takes it over fades the root as a whole instead), its run's holds let go. What it
+ * held unseen or kept as it stood goes with the root as it stands: shown there, the root's copy would
+ * grow under the rows below (surfaces spec, a task row's card: 23 px).
  */
 export function goWithRoot(g: Ghost): void {
   g.state = 'done';
   for (const a of [g.timer, g.boxFade, ...g.slides]) a?.cancel();
   for (const s of g.stops.splice(0)) s();
   stopCount(g);
-  showAgain(g.hid);
   dropHolds(g);
   (g.wrap ?? g.el).removeAttribute(COVERS_ATTR);
   if (g.lifted) dropParent(g.lifted);

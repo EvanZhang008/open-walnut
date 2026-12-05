@@ -112,16 +112,18 @@ async function tracksOf(page: Page, card: string, copy: string): Promise<Record<
  * whole-pixel reads within 0.5), and a row not drawn at the click was not drawn yet. Returns what each
  * moved before and the frame it left the flow.
  */
-function stillUntilOut(r: Rec, fromTop: number): { out: number; moved: Record<string, number>; appeared: string[] } {
+function stillUntilOut(r: Rec, fromTop: number, changes: string[] = []): { out: number; moved: Record<string, number>; appeared: string[] } {
   const out = r.frames.findIndex((f) => f.cards['~out'] !== null)
   expect(out, 'the copy left the flow').toBeGreaterThan(0)
-  const first = r.frames[0]!
+  // From the last frame drawn before his press: what the list drew before it is no motion's.
+  const from = Math.max(0, r.frames.filter((f) => f.at <= r.t0).length - 1)
+  const first = r.frames[from]!
   const moved: Record<string, number> = {}
   const appeared: string[] = []
   for (const name of Object.keys(first.cards)) {
     if (name === '~out') continue
     const top0 = first.cards[name]
-    const before = r.frames.slice(0, out)
+    const before = r.frames.slice(from, out)
     if (top0 === null) {
       expect(before.every((f) => f.cards[name] === null), `${name}: not drawn at his click, drawn only as the copy leaves the flow`).toBe(true)
       if (r.frames.slice(out).some((f) => f.cards[name] !== null)) appeared.push(name)
@@ -129,22 +131,46 @@ function stillUntilOut(r: Rec, fromTop: number): { out: number; moved: Record<st
     }
     if (top0 <= fromTop) continue
     moved[name] = Math.max(0, ...before.map((f) => Math.abs((f.cards[name] ?? top0) - top0)))
-    expect(moved[name], `${name}: below the copy, it stood still until the copy left the flow`).toBeLessThan(0.5)
+    // Where it moved, with every row's place in that frame and the one before, to tell what pushed it.
+    const k = before.findIndex((f) => Math.abs((f.cards[name] ?? top0) - top0) >= 0.5)
+    const at = k < 0 ? '' : ` at ${Math.round(before[k]!.at - r.t0)} ms: ${JSON.stringify(before[k - 1]?.cards)} then ${JSON.stringify(before[k]!.cards)}`
+    expect(moved[name], `${name}: below the copy, it stood still until the copy left the flow${at}; what the list changed meanwhile: ${changes.slice(0, 40).join('; ')}`).toBeLessThan(0.5)
   }
   return { out: r.frames[out]!.at - r.t0, moved, appeared }
 }
 
 async function press(page: Page, control: Locator, tracks: Record<string, string>, copy: string) {
+  // The list drawn whole first: each card's Follow up box comes with the node's task (2026-12-05: in a
+  // run after other specs it came 150 ms before the press, 78 px a card).
+  await expect(page.locator(`${RAIL} [data-testid="org-thread"][data-thread-id]:not([data-copy]):not([data-user-folded]) .org-thread-actions`).first().getByTestId('org-thread-follow')).toBeVisible({ timeout: 15_000 })
   const rows: Array<Record<string, unknown>> = []
   page.on('console', (m) => { if (/card left with the close motion|card he took away: left/.test(m.text())) void m.args()[1]?.jsonValue().then((v) => rows.push(v as Record<string, unknown>), () => {}) })
   await control.scrollIntoViewIfNeeded()
   await control.hover()
   await watchFrames(page, tracks)
+  // What the list changes in its first second (a node in or out, a class or a test id), for a failure's message.
+  await page.evaluate((rail) => {
+    const root = document.querySelector(rail)!
+    const at0 = performance.now()
+    const name = (n: Node) => (n instanceof HTMLElement ? n.dataset.testid ?? `${n.tagName.toLowerCase()}.${n.className}` : n.nodeName)
+    const out: string[] = ((window as unknown as { __rowsChanged: string[] }).__rowsChanged = [])
+    const mo = new MutationObserver((recs) => {
+      const t = Math.round(performance.now() - at0)
+      for (const r of recs) {
+        const where = name(r.target)
+        if (r.type === 'attributes') out.push(`${t} ${where} ${r.attributeName}`)
+        else for (const [how, list] of [['+', r.addedNodes], ['-', r.removedNodes]] as const) list.forEach((n) => out.push(`${t} ${how}${name(n)} in ${where}`))
+      }
+    })
+    mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-testid', 'style', 'data-folded', 'data-user-folded'] })
+    setTimeout(() => mo.disconnect(), 1_000) // fixed-sleep-ok: the page's own record of its first second, never a wait of the test
+  }, RAIL)
   await control.click()
   await page.locator(`[data-testid="${copy}"]`).waitFor({ timeout: 5_000 })
   await untilGone(page, 12_000, copy)
   await afterRest(page, 12)
-  return { r: await stopFrames(page), rows }
+  const changes = await page.evaluate(() => (window as unknown as { __rowsChanged: string[] }).__rowsChanged)
+  return { r: await stopFrames(page), rows, changes }
 }
 
 test('his Acknowledge of the first answer of a card with no Earlier line: nothing below moves until the answer leaves the flow', async ({ page }) => {
@@ -158,8 +184,8 @@ test('his Acknowledge of the first answer of a card with no Earlier line: nothin
   await expect(card.getByTestId('org-thread-history'), 'no Earlier line yet').toHaveCount(0)
   const entry = card.locator('[data-testid="org-thread-entry"][data-ack-id="tm-00000000d211"]')
   const fromTop = (await entry.boundingBox())!.y
-  const { r, rows } = await press(page, entry.getByTestId('org-thread-entry-ack'), await tracksOf(page, cardSel(T.two), 'thread-entry-leaving'), 'thread-entry-leaving')
-  const seen = stillUntilOut(r, fromTop)
+  const { r, rows, changes } = await press(page, entry.getByTestId('org-thread-entry-ack'), await tracksOf(page, cardSel(T.two), 'thread-entry-leaving'), 'thread-entry-leaving')
+  const seen = stillUntilOut(r, fromTop, changes)
   // What his acknowledge drew is there once the copy left the flow, and stays.
   expect(seen.appeared, 'the Earlier line came as the copy left the flow').toContain('its Earlier line')
   await expect(card.getByTestId('org-thread-history')).toContainText('Earlier')
@@ -181,8 +207,8 @@ test('his Acknowledge of a whole card that puts it in a group not drawn before: 
   const groups = () => rail.locator('[data-testid="org-thread-group"]').evaluateAll((els) => els.map((g) => (g as HTMLElement).dataset.group!))
   const drawnBefore = await groups()
   const fromTop = (await card.boundingBox())!.y
-  const { r, rows } = await press(page, card.getByTestId('org-thread-ack'), await tracksOf(page, cardSel(T.solo), 'thread-leaving'), 'thread-leaving')
-  const seen = stillUntilOut(r, fromTop)
+  const { r, rows, changes } = await press(page, card.getByTestId('org-thread-ack'), await tracksOf(page, cardSel(T.solo), 'thread-leaving'), 'thread-leaving')
+  const seen = stillUntilOut(r, fromTop, changes)
   const drawnAfter = await groups()
   const added = drawnAfter.filter((g) => !drawnBefore.includes(g))
   expect(added, `a group not drawn before (${JSON.stringify(drawnBefore)} then ${JSON.stringify(drawnAfter)})`).not.toEqual([])
