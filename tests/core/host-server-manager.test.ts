@@ -876,7 +876,8 @@ describe('host server manager: the tunnel a host carries outlives this server st
     third.daemonState = 'running'
     released = []
     await reading.connected(third)
-    expect(third.calls).toEqual([])
+    // Only the first look, a read made before the settings (and before the stop began): nothing after it.
+    expect(third.calls).toEqual(['send server.status'])
     expect(released).toEqual([])
   })
 
@@ -1010,7 +1011,8 @@ describe('host server manager: a newer build waits for a quiet window (update-ho
     // Nothing built, probed or sent: the daemon is told to run the same program, so nothing restarts.
     expect(fileAsks).toEqual([])
     expect(host.uploads).toEqual([])
-    expect(host.calls).toEqual(['send server.status', 'send server.configure', 'send server.status'])
+    // The first look before the settings (the server runs already), then the reconcile's own steps.
+    expect(host.calls).toEqual(['send server.status', 'send server.status', 'send server.configure', 'send server.status'])
     expect(host.specs.at(-1)).toEqual(host.specs.at(-2))
     expect(m.view('devbox')).toMatchObject({ phase: 'running', build: '0.6.7-abc1234' })
     expect(m.view('devbox').notice).toMatch(NOTICE)
@@ -1166,5 +1168,106 @@ describe('host server manager: the last report is kept while the server does not
     expect(v.lastReport).toMatchObject({ version: '0.6.8', commit: 'def5678' })
     expect(v.lastReportAt!).toBeGreaterThanOrEqual(first.lastReportAt!)
     m.stop()
+  })
+})
+
+describe('host server manager: a server that runs already reads as running before the settings', () => {
+  // 2026-12-04: the settings wait for every plugin to load (about 12 s at this Mac's restart), and until
+  // the view said running, every history read of the host's sessions waited 4 s and answered from the cache.
+  /** This Mac set up a server on the host before (its record): what a restart finds. */
+  const seedRecord = () => fs.writeFileSync(path.join(dir, 'host-servers.json'), JSON.stringify({
+    devbox: { publicPort: 45001, working: { id: '0.6.7-abc1234', command: '/home/me/.open-walnut-host/app/0.6.7-abc1234/walnut', args: ['host-server'], env: {}, cwd: '/home/me/.open-walnut-host/data', log: '/home/me/.open-walnut-host/logs/server.log' } },
+  }))
+
+  it('a fresh report of the running server sets the view running while the settings still wait, and it stays running', async () => {
+    seedRecord()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const phases: string[] = []
+    const m = createHostServerManager(deps({ settingsOf: async () => { await gate; return settings }, changed: (v) => { if (phases.at(-1) !== v.phase) phases.push(v.phase) } }))
+    const host = fakeHost()
+    host.daemonState = 'running' // the host's server ran on while this Mac restarted
+    host.installState = 'ready' // its build is there
+    const run = m.connected(host)
+    await vi.waitFor(() => expect(m.view('devbox').phase).toBe('running'))
+    expect(m.view('devbox').server).toBeTruthy()
+    release()
+    await run
+    // The reconcile's own steps (checking, starting) never read it away: its readers would close what they opened.
+    expect(phases).toEqual(['running'])
+    // The copy target registered while it ran is told ready at once (no phase change would say so).
+    expect(readies).toEqual(['devbox restarted'])
+  })
+
+  it('a link that drops while the settings wait leaves no running view behind', async () => {
+    seedRecord()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const m = createHostServerManager(deps({ settingsOf: async () => { await gate; return settings } }))
+    const host = fakeHost()
+    host.daemonState = 'running'
+    const run = m.connected(host)
+    await vi.waitFor(() => expect(m.view('devbox').phase).toBe('running'))
+    host.connected = false
+    m.disconnected('devbox')
+    expect(m.view('devbox').phase).toBe('waiting-for-host')
+    release()
+    await run.catch(() => {})
+  })
+
+  it('a host with no server running shows nothing new while the settings wait: no error, no running', async () => {
+    seedRecord()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    let asked = 0
+    const m = createHostServerManager(deps({ settingsOf: async () => { asked++; await gate; return settings } }))
+    const host = fakeHost() // daemonState 'off': no server there
+    const run = m.connected(host)
+    await vi.waitFor(() => expect(asked).toBe(1))
+    expect(host.calls).toContain('send server.status') // the first look asked, before the settings
+    expect(m.view('devbox').phase).toBe('off')
+    release()
+    await run
+  })
+
+  it('a host this Mac never set up a server on is not asked before its settings', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    let asked = 0
+    const m = createHostServerManager(deps({ settingsOf: async () => { asked++; await gate; return settings } }))
+    const host = fakeHost()
+    host.daemonState = 'running'
+    const run = m.connected(host)
+    await vi.waitFor(() => expect(asked).toBe(1))
+    expect(host.calls).not.toContain('send server.status')
+    expect(m.view('devbox').phase).toBe('off')
+    release()
+    await run
+  })
+
+  it('a configure that replaces the running process reads starting until the new one reports, and its copy hears ready only then', async () => {
+    seedRecord()
+    const phases: string[] = []
+    const m = createHostServerManager(deps({ changed: (v) => { if (phases.at(-1) !== v.phase) phases.push(v.phase) } }))
+    const host = fakeHost()
+    host.daemonState = 'running'
+    host.installState = 'ready'
+    // The process that ran on through the restart; the configure replaces it (the daemon then names pid 4242).
+    host.reportPid = 1111
+    host.statusExtra = { pid: 1111 }
+    const send = host.send.bind(host)
+    host.send = async (cmd, params, timeoutMs) => {
+      const r = await send(cmd, params, timeoutMs)
+      if (cmd === 'server.configure') host.statusExtra = { pid: 4242 }
+      return r
+    }
+    const run = m.connected(host)
+    await vi.waitFor(() => expect(m.view('devbox').phase).toBe('starting'))
+    expect(phases[0]).toBe('running')
+    expect(readies).toEqual([])
+    host.reportPid = 4242 // the new process reports
+    await run
+    expect(m.view('devbox').phase).toBe('running')
+    expect(readies).toEqual(['devbox restarted'])
   })
 })

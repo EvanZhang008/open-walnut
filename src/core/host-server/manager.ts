@@ -120,6 +120,8 @@ class UntilRetry extends Error {
 
 export function createHostServerManager(deps: ManagerDeps) {
   const views = new Map<string, HostServerView>()
+  /** Hosts whose current reconcile's first look found the server running (stepPatch). */
+  const firstLookRan = new Set<string>()
   const hosts = new Map<string, HostServerHost>()
   const running = new Map<string, Promise<void>>()
   const rerun = new Set<string>()
@@ -193,6 +195,21 @@ export function createHostServerManager(deps: ManagerDeps) {
     let v = views.get(hostKey)
     if (!v) { v = { hostKey, enabled: false, phase: 'off', since: deps.now() }; views.set(hostKey, v) }
     return v
+  }
+
+  /**
+   * A reconcile step's patch, without its phase and words in the reconcile whose first look found the
+   * server there running (a fresh report in the view, the link up): the host's readers (session judges, history reads,
+   * resumes) keep it as running through the steps instead of reading it away for their length and
+   * closing what they just opened. A configure that replaces the process shows as its own report's
+   * phase (firstReport's look: the new pid is not running until it reports). Any other reconcile (a
+   * settings change) cycles the phase as before, and its copy target hears ready again.
+   */
+  function stepPatch(hostKey: string, patch: Partial<HostServerView>): Partial<HostServerView> {
+    const v = view(hostKey)
+    if (!firstLookRan.has(hostKey) || v.phase !== 'running' || !v.server || !hosts.get(hostKey)?.connected) return patch
+    const { phase: _phase, message: _message, ...rest } = patch
+    return rest
   }
 
   function set(hostKey: string, patch: Partial<HostServerView>): void {
@@ -428,12 +445,14 @@ export function createHostServerManager(deps: ManagerDeps) {
   }
 
   /** The daemon's supervision of the server and the server's last report. */
-  async function refreshStatus(host: HostServerHost): Promise<HostServerStatus | undefined> {
+  async function refreshStatus(host: HostServerHost, opts: { onlyRunning?: boolean } = {}): Promise<HostServerStatus | undefined> {
     const asked = deps.now()
     const daemonEpoch = host.connectionEpoch
     const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch(() => null)
     const status = (daemon?.status ?? undefined) as HostServerStatus | undefined
     const server = reportFresh(status) ? (status!.report as HostServerView['server']) : null
+    // A look that only tells a server already running (reconcileOnce's first look): anything else waits for the reconcile.
+    if (opts.onlyRunning && !server) return status
     // Kept and off on purpose (host-server-core.ts `held`): that machine's service still leads this Walnut (a leader
     // switch's old machine until its hand-off restarts the service as the follower). Waiting, never an error.
     const held = !server && status?.held === 'leads'
@@ -474,7 +493,13 @@ export function createHostServerManager(deps: ManagerDeps) {
     const given = (spec.settings ?? {}) as { pluginBackends?: unknown; pluginBackendsOwn?: unknown }
     const listed = (v: unknown): string[] => (Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : [])
     backendsTaken.set(hostKey, { at: deps.now(), asOf: specAsOf.get(spec) ?? deps.now(), named: [...listed(given.pluginBackends), ...listed(given.pluginBackendsOwn)] })
-    set(hostKey, { daemon: reply.status as HostServerStatus, daemonEpoch, program: programOf(hostKey, reply.status as HostServerStatus) })
+    // The first look found a server running; a configure that replaced its process (another pid now)
+    // reads as starting until the new one reports, so nothing goes to a process still booting.
+    const reportPid = (view(hostKey).server as { pid?: unknown } | null | undefined)?.pid
+    const nextPid = (reply.status as HostServerStatus | undefined)?.pid
+    const replaced = firstLookRan.has(hostKey) && typeof reportPid === 'number' && typeof nextPid === 'number' && reportPid !== nextPid
+    if (replaced) firstLookRan.delete(hostKey)
+    set(hostKey, { daemon: reply.status as HostServerStatus, daemonEpoch, program: programOf(hostKey, reply.status as HostServerStatus), ...(replaced ? { phase: 'starting' as const, message: 'Starting the server on the host.' } : {}) })
     const link = links.get(hostKey) ?? {}
     link.spec = spec
     links.set(hostKey, link)
@@ -724,8 +749,21 @@ export function createHostServerManager(deps: ManagerDeps) {
     // Only the daemon's own word ends being another name: a link that is down or an ask that failed
     // keeps the last keeper, so a reconnect never decides the machine's mode from this row's own view.
     if (answered) keeperOf.delete(hostKey)
+    // A server that runs there already (this Mac restarted; the host's server ran on) reads as running
+    // now, not after the settings below, which wait for every plugin to load (about 12 s at a restart).
+    // Until the view says running this Mac takes the host as away: on 2026-12-04, after each of its 17
+    // restarts, every history read of a clouddev session waited 4 s for it and answered from the cache.
+    // Only a host this Mac set up a server on (its record) is asked, on a connect or a Retry (never a
+    // config write's soft pass), and only a fresh report counts; the settings are read meanwhile.
     const settingsAt = deps.now()
-    const settings = await deps.settingsOf(hostKey)
+    const settingsRead = deps.settingsOf(hostKey)
+    settingsRead.catch(() => {}) // awaited below; not an unhandled rejection while the look runs
+    firstLookRan.delete(hostKey)
+    if (!soft && host?.connected && view(hostKey).phase !== 'running' && readState()[hostKey]?.working) {
+      await refreshStatus(host, { onlyRunning: true })
+      if (view(hostKey).phase === 'running') firstLookRan.add(hostKey)
+    }
+    const settings = await settingsRead
     // Read while this server began to stop (its plugins going): what they say is not the person's.
     if (await deps.frozen?.()) return
     const waits = tryLater.pending(hostKey)
@@ -805,7 +843,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         return
       }
     }
-    set(hostKey, { enabled, phase: 'checking', message: 'Checking the host.' })
+    set(hostKey, stepPatch(hostKey, { enabled, phase: 'checking', message: 'Checking the host.' }))
     try {
       // The full program as this host's replica wherever the daemon can (D13: the default since
       // the WP14 release gate); `server_program: 'host-server'` keeps the plain host server.
@@ -884,7 +922,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       const held = (replica ? serviceHolds(host) : null) ?? await switchHeld(host, replica, retry, sentAsIs) ?? await heldBuild(host, replica, retry)
       if (held) {
         const heldRuns = withCopies(held.working, copyless)
-        set(hostKey, { phase: 'starting', message: 'Starting the server on the host.', port: held.rec.publicPort, copyless: copyless || undefined })
+        set(hostKey, stepPatch(hostKey, { phase: 'starting', message: 'Starting the server on the host.', port: held.rec.publicPort, copyless: copyless || undefined }))
         await holdDoor(host)
         await configure(host, await specOf(heldRuns, held.rec.publicPort), isReplica(heldRuns))
         if (heldRuns !== held.working) updateRecord(hostKey, (r) => { r.working = heldRuns })
@@ -898,7 +936,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       // The link may have dropped and come back as a new connection during the install.
       host = hosts.get(hostKey) ?? host
       const rec = await portsFor(host, install.program)
-      set(hostKey, { phase: 'starting', message: 'Starting the server on the host.', port: rec.publicPort, copyless: copyless || undefined })
+      set(hostKey, stepPatch(hostKey, { phase: 'starting', message: 'Starting the server on the host.', port: rec.publicPort, copyless: copyless || undefined }))
       await holdDoor(host)
       const { command, prefix } = install.program
       const hostServerEnv = hostServerEnvOf({
@@ -1128,6 +1166,14 @@ export function createHostServerManager(deps: ManagerDeps) {
         const stream = await h.openStream('follower', 'replica')
         return requestOver(stream, 'POST', '/bridge/replica', Buffer.from(JSON.stringify(body)), opts?.timeoutMs ?? 60_000)
       }, async () => (await deps.settingsOf(hostKey))?.copies)
+      // Already running (a server that ran on through this Mac's restart): no phase change will say so.
+      const v = view(hostKey)
+      const answeringPid = (v.server as { pid?: unknown } | null | undefined)?.pid
+      // Only the process that reports: a replaced one is told by its own report's phase change.
+      if (v.phase === 'running' && (typeof answeringPid !== 'number' || answeringPid === v.daemon?.pid)) {
+        link.target.ready(v.daemon?.pid === undefined || v.daemon.pid !== link.ranAs)
+        link.ranAs = v.daemon?.pid
+      }
     }
   }
 
@@ -1282,7 +1328,8 @@ export function createHostServerManager(deps: ManagerDeps) {
       void deps.releaseTunnelPort(`host-server:${hostKey}`).catch((err: unknown) => {
         log.session.warn('host server: the tunnel port was not released on disconnect', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
       })
-      if (!view(hostKey).enabled) return
+      // A view the first look set running (its settings not read yet) says the link dropped too.
+      if (!view(hostKey).enabled && view(hostKey).phase !== 'running') return
       const v = view(hostKey)
       if (running.has(hostKey) && v.phase === 'installing') {
         const was = { phase: v.phase, ...(v.message ? { message: v.message } : {}) }
