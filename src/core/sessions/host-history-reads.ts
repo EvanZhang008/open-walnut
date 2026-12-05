@@ -104,6 +104,8 @@ let staleWaitMs = STALE_WAIT_MS
 export const GAVE_UP_MS = 15_000
 /** When a wait for each host last ran out. */
 const gaveUpAt = new Map<string, number>()
+/** How long the waits for each host that ran out lasted, added up since it last answered or was given up on. */
+const waitedOut = new Map<string, number>()
 /** A host that stopped answering this recently (a link drop, a daemon swap, its service's restart) is expected back. */
 export const BACK_SOON_MS = 120_000
 /** When each host last stopped answering reads (it was answering, then a report said down or old). */
@@ -153,7 +155,7 @@ export function noteHostReadsHistory(host: string, state: 'answers' | 'old' | 'd
   if (state === 'answers') answering.add(host)
   else answering.delete(host)
   if (was && state !== 'answers') leftAt.set(host, Date.now())
-  if (state === 'answers') { leftAt.delete(host); gaveUpAt.delete(host); wakeWaiters(host, true) }
+  if (state === 'answers') { leftAt.delete(host); gaveUpAt.delete(host); waitedOut.delete(host); wakeWaiters(host, true) }
   else if (state === 'old') wakeWaiters(host, false)
   // A host's first report after the leader started ends its expected window, whatever it says.
   if (state !== 'down' || Date.now() - callerSince >= bootGraceMs) reportedSince.add(host)
@@ -380,9 +382,17 @@ function waitBack(host: string, ms = staleWaitMs): Promise<boolean> {
       if (set!.size === 0 && backWaiters.get(host) === set) backWaiters.delete(host)
       resolve(back)
     }
-    // Only a whole wait that ran out says the host is not back soon after all (GAVE_UP_MS);
-    // one cut short by its request's ceiling says nothing of the host.
-    const timer = setTimeout(() => { if (ms >= staleWaitMs) gaveUpAt.set(host, Date.now()); done(false) }, ms)
+    // The host is not back soon after all (GAVE_UP_MS) once this window's waits for it add up to
+    // about a whole one: a page's wait, cut by its 4.5 s ceiling to just under STALE_WAIT_MS, counts
+    // as whole; a wait cut short, by a request that came in late, adds what it waited.
+    const timer = setTimeout(() => {
+      const total = (waitedOut.get(host) ?? 0) + ms
+      if (total >= Math.max(staleWaitMs / 2, staleWaitMs - STALE_ANSWER_MARGIN_MS)) {
+        gaveUpAt.set(host, Date.now())
+        waitedOut.delete(host)
+      } else waitedOut.set(host, total)
+      done(false)
+    }, ms)
     timer.unref?.()
     set.add(done)
   })
@@ -522,6 +532,7 @@ export async function _resetHostHistoryReadsForTesting(): Promise<void> {
   staleWaitMs = 0
   leftAt.clear()
   gaveUpAt.clear()
+  waitedOut.clear()
   for (const host of [...backWaiters.keys()]) wakeWaiters(host, false)
   known = null
   knownLoad = null

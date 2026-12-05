@@ -149,6 +149,17 @@ describe('a read in a window its host is expected back from', () => {
     expect(await got).toBe('from-host')
   })
 
+  it('a page\'s wait, cut by its ceiling to just under a whole one, gives up on the host: the next reads answer at once', async () => {
+    // Review of 204ed24da7: a page's ceiling (request arrival + 4.5 s, minus the margin) always cut the
+    // 4 s wait a few ms short, so no wait counted as run out and every page read waited ~3.9 s again.
+    setHostHistoryCaller(caller)
+    _setStaleWaitForTesting(300)
+    // A page's ceiling as POLLED_HOST_READ_MS is to STALE_WAIT_MS, scaled: the wait comes out a few ms short.
+    expect(await runWithReadAsk({ answerByAt: Date.now() + 300 + 500 - 10, preferCopy: true }, () => read())).toBe('failed')
+    _setStaleWaitForTesting(NEVER)
+    expect(await runWithReadAsk({ answerByAt: Infinity, preferCopy: true }, () => read(undefined, 1))).toBe('failed')
+  })
+
   it('a page\'s read with a copy kept here answers that copy at once while the host is away', async () => {
     setHostHistoryCaller(caller)
     _setBootGraceForTesting(0)
