@@ -68,7 +68,13 @@ export async function startOrgNode(k: OrgKit, m: Machine, taskId: string | null,
   let sid = started.json?.sessionId as string | undefined
   // Org autostart may have started it first: its session takes the message instead.
   if (!sid) {
-    sid = (await w.api(m, 'GET', `/api/tasks/${taskId}`)).json?.task?.session_id
+    const sessionOf = async () => (await w.api(m, 'GET', `/api/tasks/${taskId}`)).json?.task?.session_id as string | undefined
+    sid = await sessionOf()
+    // 409 session_exists: the autostart is starting it and has not written the session record yet (about 300 ms on a loaded box,
+    // while this start came 48 ms after it): wait for the record, as the answer says.
+    if (!sid && started.status === 409 && started.json?.error?.code === 'session_exists') {
+      sid = await k.waitFor(`the autostarted session of ${taskId}`, sessionOf, 30_000, 250).catch(() => undefined)
+    }
     if (sid) await w.api(m, 'POST', `/api/v1/sessions/${sid}/messages`, { message, text: message })
   }
   if (!sid) return { taskId, sid: '', cwd: '', answered: false, why: `start ${started.status} ${JSON.stringify(started.json)?.slice(0, 200)}` }
