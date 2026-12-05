@@ -28,18 +28,21 @@ const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { w
 /** The source with comments left out, so a mention in a comment is no mount. */
 const code = (f: string) => read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').split('\n').map((l) => l.replace(/^\s*\/\/.*$/, '')).join('\n')
 
-const OLD_PARTS = ['ThreadReplyBody', 'ThreadReplyEntries', 'ThreadMessageRow', 'Exchange', 'ThreadYouAsked'] as const
+// ThreadReplyLive: the words being written, as the old layout's own entry with his message as a numbered row
+// (threads_card_stream); a boxed card draws them in a box instead (thread-card-boxes.tsx).
+const OLD_PARTS = ['ThreadReplyBody', 'ThreadReplyEntries', 'ThreadMessageRow', 'Exchange', 'ThreadYouAsked', 'ThreadReplyLive'] as const
 const MOUNT = new RegExp(`<(${OLD_PARTS.join('|')})\\b`, 'g')
 const MOUNT_ONE = new RegExp(`<(${OLD_PARTS.join('|')})\\b`)
 const defines = (src: string, name: string) => new RegExp(`function ${name}\\b|const ${name}\\s*=`).test(src)
 
 /** Where the old rows are mounted, and by what. The card kinds gate theirs behind the switch. */
 const OLD_MOUNTS: Record<string, string[]> = {
-  [`${ORG}/OrgThreads.tsx`]: ['ThreadYouAsked', 'ThreadReplyBody', 'Exchange'],
+  [`${ORG}/OrgThreads.tsx`]: ['ThreadYouAsked', 'ThreadReplyBody', 'ThreadReplyLive', 'Exchange'],
   [`${ORG}/PoppedThreadCard.tsx`]: ['ThreadReplyBody'],
   // The old layout's own insides: reached only through the gated mounts above.
   [`${ORG}/thread-reply-body.tsx`]: ['ThreadReplyEntries'],
-  [`${ORG}/thread-reply-entries.tsx`]: ['ThreadMessageRow', 'ThreadMessageRow'],
+  // Its third: the live entry's message of his (ThreadReplyLive), mounted only unboxed.
+  [`${ORG}/thread-reply-entries.tsx`]: ['ThreadMessageRow', 'ThreadMessageRow', 'ThreadMessageRow'],
   [`${ORG}/thread-exchange.tsx`]: ['ThreadMessageRow'],
 }
 const files = walk('web/src')
