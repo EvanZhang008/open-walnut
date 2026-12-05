@@ -1287,6 +1287,36 @@ describe('host server manager: a server that runs already reads as running befor
     expect(phases).toContain('checking')
   })
 
+  it('a connect before the running pass reached its settings wait looks once it gets there', async () => {
+    seedRecord()
+    let releaseSettings!: () => void
+    const settingsGate = new Promise<void>((r) => { releaseSettings = r })
+    let reads = 0
+    const m = createHostServerManager(deps({ settingsOf: async () => { if (reads++ === 0) await settingsGate; return settings } }))
+    const old = fakeHost() // no server there: its own first look finds none
+    let releaseLook!: () => void
+    const lookGate = new Promise<void>((r) => { releaseLook = r })
+    let asked = false
+    const send = old.send.bind(old)
+    old.send = async (cmd, params, timeoutMs) => {
+      if (cmd === 'server.status' && !asked) { asked = true; await lookGate }
+      return send(cmd, params, timeoutMs)
+    }
+    const first = m.connected(old)
+    await vi.waitFor(() => expect(asked).toBe(true)) // the pass is in its own first look, not its settings wait
+    const next = fakeHost()
+    next.daemonState = 'running'
+    next.installState = 'ready'
+    const second = m.connected(next)
+    expect(next.calls).not.toContain('send server.status')
+    releaseLook() // the pass goes on to its settings wait, and the new link's look runs there
+    await vi.waitFor(() => expect(m.view('devbox').phase).toBe('running'))
+    expect(reads).toBe(1) // before the settings came back
+    releaseSettings()
+    await Promise.all([first, second])
+    expect(m.view('devbox').phase).toBe('running')
+  })
+
   it('a pass begun with no link still says it waits for the host when no link came up meanwhile', async () => {
     seedRecord()
     const m = createHostServerManager(deps())
