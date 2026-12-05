@@ -168,7 +168,10 @@ final class ChatPlaceFixtureServer {
     func stop() {
         queue.sync {
             holdMatch = nil
-            for held in heldAnswers { held.finished = true }
+            for held in heldAnswers {
+                held.finished = true
+                held.connection.cancel()
+            }
             heldAnswers.removeAll()
             ping?.cancel()
             ping = nil

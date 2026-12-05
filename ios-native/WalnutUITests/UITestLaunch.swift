@@ -175,12 +175,14 @@ final class FailureEvidence: NSObject, XCTestObservation {
         screen.lifetime = .keepAlways
         testCase.add(screen)
         let app = XCUIApplication()
+        if app.state == .runningForeground {
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "failure-hierarchy"
+            tree.lifetime = .keepAlways
+            testCase.add(tree)
+        }
+        // After the screen and the tree, so both show the moment of the failure.
         attachAppLog(testCase)
-        guard app.state == .runningForeground else { return }
-        let tree = XCTAttachment(string: app.debugDescription)
-        tree.name = "failure-hierarchy"
-        tree.lifetime = .keepAlways
-        testCase.add(tree)
     }
 
     /// The app's own lines up to the failure, when it sent them to a fixture server here: they
