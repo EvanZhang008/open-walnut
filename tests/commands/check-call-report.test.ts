@@ -6,7 +6,8 @@
  * other op (task_list with a key it does not take) was run by the full CLI in its own process and
  * heard by no one. Covered, with the real clients spawned as a check runs them:
  *   - the full CLI (src/cli.ts): its own refusal of the arguments, of bad JSON, and the API's 400;
- *     nothing for a 404, outside a check, or inside a session;
+ *     a 404 is a designed answer, sent with its key to be counted, never told as a refusal; nothing
+ *     outside a check or inside a session;
  *   - the gateway shim (wn-cli.ts): its own refusal of bad JSON; nothing extra for a call the daemon
  *     relayed and the server refused (the server tells that one itself).
  *
@@ -121,7 +122,13 @@ describe('the full CLI in a check', () => {
     await run(bun, [...cli, 'task_get', '{"id":"t-2"}'], { ...checkEnv(d.socket), OPEN_WALNUT_API_URL: missing })
     await run(bun, [...cli, 'task_list', '{"bogus_key":1}'], { OPEN_WALNUT_API_URL: missing })
     await run(bun, [...cli, 'task_list', '{"bogus_key":1}'], { ...checkEnv(d.socket), WALNUT_SESSION_ID: 'a-session', OPEN_WALNUT_API_URL: missing })
-    expect(reports(d.lines)).toHaveLength(1)
+    // Told at once: only the 400. The 404 is a designed answer: it goes to the daemon with its
+    // answer key, for the server to count its repeats (core/routines/check-call-refused.ts), and is
+    // told to the task only after a streak of the same answer, never as a refusal.
+    expect(reports(d.lines).filter((l) => !l.args.args.answer)).toHaveLength(1)
+    expect(reports(d.lines).filter((l) => l.args.args.answer).map((l) => ({ op: l.args.args.op, answer: l.args.args.answer }))).toEqual([
+      { op: 'task_get', answer: '404 not_found' },
+    ])
   }, 90_000)
 })
 
