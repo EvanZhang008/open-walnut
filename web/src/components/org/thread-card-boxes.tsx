@@ -200,6 +200,7 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
   const newestOnly = !!compact && boxes.open.length > 1;
   const open = newestOnly ? boxes.open.slice(-1) : boxes.open;
   const others = boxes.open.length - open.length;
+  const earlierRow = boxes.earlier.length > 0 && !compact;
   const row = (b: Box, earlier = false, extra: Partial<BoxProps> = {}) => (
     <CardBoxRow key={b.key} b={b} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} live={b === liveBox ? live : null} {...extra} />
   );
@@ -218,14 +219,16 @@ export function ThreadCardBoxes({ t, boxes, name, now, state, leave, tasks = [],
         {open.map((b) => row(b))}
         {ownLive && <CardBoxRow key="live" b={ownLive} t={t} name={name} now={now} state={state} leave={leave} tasks={tasks} earlier={false} chatSid={chatSid} live={live} />}
       </ol>
-      {boxes.earlier.length > 0 && !compact && (<>
+      {/* Its count is a row of its own per number (key): what his own Acknowledge changes in it is a row
+          drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
+      {earlierRow && (
         <div className="org-thread-boxes-earlier-row">
           <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} onClick={() => setEarlierOpen(!earlierOpen)}>
-            Earlier {'·'} <span data-testid="org-thread-count">{boxes.earlier.length}</span>
+            Earlier {'·'} <span key={boxes.earlier.length} data-testid="org-thread-count">{boxes.earlier.length}</span>
           </DisclosureButton>
         </div>
-        {earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
-      </>)}
+      )}
+      {earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{boxes.earlier.map((b) => row(b, true))}</ol>}
     </div>
   );
 }
