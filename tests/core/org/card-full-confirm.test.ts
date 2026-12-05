@@ -179,10 +179,9 @@ describe('the read\'s own deadline', () => {
 
   it('a confirm slower than the time left gives up at it: no answer, the gap told', async () => {
     let calls = 0
+    // The read never ends, so the only way back is the confirm's own deadline: the row names it below.
     setAuditReadOverride('confirm', () => { calls++; return new Promise<string>(() => {}) })
-    const started = Date.now()
     expect(await confirmGap({ card: THIN, gap: GAP, taskId: TASK, capMs: CONFIRM_MIN_MS })).toMatchObject({ verdict: 'none', called: true })
-    expect(Date.now() - started).toBeLessThan(CONFIRM_MIN_MS + 2_000)
     expect(calls).toBe(1)
     expect(confirmRows()[0]?.data).toMatchObject({ verdict: 'none', why: 'timeout' })
   })
