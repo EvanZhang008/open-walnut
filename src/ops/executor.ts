@@ -670,6 +670,15 @@ export function parseOpArgs(
 }
 
 /**
+ * The options of a client's own read of an op's state (op_result): the caller's, without the call's id
+ * and without the mark that says an agent prints the answer. A program reads it, whole.
+ */
+export function internalReadOptions(options: ExecuteOpOptions): ExecuteOpOptions {
+  const { callId: _callId, forAgent: _forAgent, ...rest } = options
+  return rest
+}
+
+/**
  * Execute one op by name. Refuses an origin the op may not run for, then
  * validates args against the op's zod shape, so every surface rejects both
  * identically.

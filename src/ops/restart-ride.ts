@@ -25,7 +25,7 @@
  * Client processes only (the CLI, the MCP servers): inside a server an op's self-call must pass
  * the answer on, so the daemon that relayed it can hold it for the next server.
  */
-import { executeOp, type ExecuteOpOptions, type OpOutcome } from './executor.js'
+import { executeOp, internalReadOptions, type ExecuteOpOptions, type OpOutcome } from './executor.js'
 import { getOp, getOpOwner, type WalnutOp } from './registry.js'
 import { callStarted, recoverLostCall } from '../providers/lost-call-follow.js'
 import { idempotentByRunId } from '../providers/host-exec-run-id.js'
@@ -72,6 +72,8 @@ export interface RestartRideDeps {
   rerun?: boolean
   /** How long this process's caller waits for the call in all: a lost read goes again only inside it. */
   lostWaitMs?: number
+  /** How long a lost write is followed through op_result (tests: not the 30 s default). */
+  lostFollowMs?: number
 }
 
 /** A process that names no wait of its own gives a lost read the `walnut` CLI's (gateway-request.ts cliWaitMs). */
@@ -96,10 +98,11 @@ async function resendLostCall(name: string, args: Record<string, unknown>, optio
   const callId = options.callId ?? 'oc-in-process'
   const end = await recoverLostCall({
     callId, startedAt, rerun: false, readOnly, idempotent, waitMs: deps.lostWaitMs ?? LOST_READ_WAIT_MS,
+    ...(deps.lostFollowMs !== undefined ? { followMs: deps.lostFollowMs } : {}),
     // A read is never followed; a write's op_result is read as an op, by the server that holds the call.
     read: async () => {
-      if (readOnly) throw new Error('a read is never followed')
-      const r = await execute('op_result', { call_id: callId }, { ...options, callId: undefined, forAgent: undefined })
+      if (readOnly) return { ok: false, error: { code: 'internal', message: 'a read is never followed' } }
+      const r = await execute('op_result', { call_id: callId }, internalReadOptions(options))
       if (r.ok) return { ok: true, result: r.result as Record<string, unknown> }
       // No answer (lost, no server) is read again until the follow's time is out; a definite refusal (a bad id,
       // not found, a 4xx) ends the follow at once, and the call's loss stands.

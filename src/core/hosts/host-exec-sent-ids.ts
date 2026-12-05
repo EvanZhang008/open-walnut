@@ -22,8 +22,7 @@ import { WALNUT_HOME } from '../../constants.js'
 export interface SentId { jobId: string; taskId: string; host: string; command: string; startedAt: number }
 
 const MAX_AGE_MS = 24 * 60 * 60_000
-const FILE = 'host-exec-sent-ids.jsonl'
-const file = (): string => path.join(WALNUT_HOME, 'cache', FILE)
+const file = (): string => path.join(WALNUT_HOME, 'cache', 'host-exec-sent-ids.jsonl')
 
 let loaded: Promise<Map<string, SentId>> | null = null
 /** Lines in the file now (a row, or a taken-back mark): the file is rewritten once it holds this much more than the rows left. */

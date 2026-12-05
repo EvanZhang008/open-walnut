@@ -133,7 +133,7 @@ describe('a lost write its caller made idempotent by its own run id, in the Mac\
       [later(), [LOST, { ok: false, message: 'refused' } as OpOutcome]],
     ] as Array<[Record<string, unknown> | null, OpOutcome[]]>) {
       const f = script(read, answers)
-      expect(await executeOpRidingRestart('host_exec', HOST_EXEC, OPTIONS, { execute: f.execute, sleep: noPause, env: {}, lostWaitMs: 90_000 })).toEqual(LOST)
+      expect(await executeOpRidingRestart('host_exec', HOST_EXEC, OPTIONS, { execute: f.execute, sleep: noPause, env: {}, lostWaitMs: 90_000, lostFollowMs: 1 })).toEqual(LOST)
     }
   })
 
