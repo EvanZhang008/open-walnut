@@ -203,8 +203,8 @@ const CLOSE_SUBSCRIBER = 'usage-watch-close'
 export function startRealUse(): void {
   startUsageRecorder()
   // The MCP tools each session called, kept over a restart for its next compaction (sessions/loaded-tools.ts).
-  void Promise.all([import('../sessions/loaded-tools.js'), import('../../constants.js'), import('node:path')])
-    .then(([m, c, path]) => m.startLoadedToolsStore(path.join(c.WALNUT_HOME, 'cache', 'loaded-tools.json'))).catch(() => {})
+  void Promise.all([import('../sessions/loaded-tools.js'), import('../../constants.js'), import('node:path'), import('../sessions/loaded-tools-record.js')])
+    .then(([m, c, path, rec]) => { m.setRowWriter(rec.writeToolsOnRecord); return m.startLoadedToolsStore(path.join(c.WALNUT_HOME, 'cache', 'loaded-tools.json')) }).catch(() => {})
   if (timer) return
   // A shipped task closed with no watch (by its lead or a person): the gap is recorded.
   void import('../event-bus.js').then(({ bus, EventNames }) => {

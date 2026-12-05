@@ -67,6 +67,8 @@ export const SESSION_FIELD_OWNER = {
   turnEnds: L,
   // What the last ended turn read of his messages (org/reply-turn-read.ts keepReadMark), threads_reply_is_card.
   threadsReadAt: L,
+  // Noted by the leader, which answers a session's MCP calls (sessions/loaded-tools.ts); the host reads it.
+  mcpToolsCalled: L,
 } as const satisfies Record<keyof SessionRecord, SessionFieldOwner>
 
 export type LeaderSessionField = { [K in keyof typeof SESSION_FIELD_OWNER]: typeof SESSION_FIELD_OWNER[K] extends 'leader' ? K : never }[keyof typeof SESSION_FIELD_OWNER]

@@ -17,12 +17,14 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-loaded-to
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js';
 import { changeNodeMemory } from '../../../src/core/artifacts/node-memory.js';
-import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js';
+import { createSessionRecord, updateSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js';
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
 import { HOOK_CONTEXT_MAX, collectOpenItems } from '../../../src/core/sessions/open-items.js';
-import { MCP_TOOL_HEADER, RELOAD_TOOLS_MAX, _resetLoadedToolsForTesting, mcpToolsCalledBy, noteMcpToolCall, noteMcpToolRequest, reloadToolsLine, startLoadedToolsStore, stopLoadedToolsStore } from '../../../src/core/sessions/loaded-tools.js';
+import { MCP_TOOL_HEADER, RELOAD_TOOLS_MAX, _resetLoadedToolsForTesting, mcpToolsCalledBy, noteMcpToolCall, noteMcpToolRequest, reloadToolsLine, startLoadedToolsStore, stopLoadedToolsStore, _rowWriteSettledForTesting, setRowWriter } from '../../../src/core/sessions/loaded-tools.js';
 import { executeOp } from '../../../src/ops/index.js';
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js';
+import { writeToolsOnRecord } from '../../../src/core/sessions/loaded-tools-record.js';
+import { SESSION_FIELD_OWNER, mergeLeaderCopy } from '../../../src/core/sessions/session-row-owner.js';
 import { resetCache } from '../../../src/core/session-message-queue.js';
 
 beforeEach(async () => {
@@ -137,9 +139,80 @@ describe('the tools a session called, read back after a compaction', () => {
     expect(mcpToolsCalledBy('s1')).toEqual([]);
   });
 
+  // 2026-12-02 and 12-04: the leader was away for minutes, the host's own service answered the hook from
+  // its copy, and its readback named no tool though the leader had noted the session's calls.
+  it('the leader writes the names on the session record, and a server with no notes reads them there', async () => {
+    const { sid } = await session();
+    setRowWriter(writeToolsOnRecord);
+    await startLoadedToolsStore(`${WALNUT_HOME}/cache/loaded-tools.json`);
+    // The real writer: the field on the real record.
+    noteMcpToolCall(sid, 'task_get');
+    await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.mcpToolsCalled).toEqual(['task_get']));
+    noteMcpToolCall(sid, 'host_exec');
+    await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.mcpToolsCalled).toEqual(['host_exec', 'task_get']));
+    // Another server (a host's own service): no notes of its own, the copy of the record only.
+    await stopLoadedToolsStore();
+    _resetLoadedToolsForTesting();
+    const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    expect(hook.text).toContain('ToolSearch "select:mcp__walnut__host_exec,mcp__walnut__task_get"');
+    // A server that keeps no store writes no record.
+    const writes: string[][] = [];
+    setRowWriter((_s, names) => { writes.push(names); });
+    noteMcpToolCall(sid, 'task_send');
+    expect(writes).toEqual([]);
+    // Its own notes lead, the record's follow, none twice; a value that is no list is read as none.
+    expect(mcpToolsCalledBy(sid, ['host_exec', 'task_send', 'not a tool'])).toEqual(['task_send', 'host_exec']);
+    expect(mcpToolsCalledBy(sid, 'task_get' as never)).toEqual(['task_send']);
+  });
+
+  it('a leader whose notes are gone never shortens the record, and a list that only changed its order is not written again', async () => {
+    const { sid } = await session();
+    await updateSessionRecord(sid, { mcpToolsCalled: ['host_exec', 'task_get', 'task_send'] });
+    const before = (await getSessionByClaudeId(sid))!.lastActiveAt;
+    setRowWriter(writeToolsOnRecord);
+    await startLoadedToolsStore(`${WALNUT_HOME}/cache/loaded-tools.json`);
+    // Its memory holds nothing of the session: one call of a tool the record already names.
+    noteMcpToolCall(sid, 'task_get');
+    await _rowWriteSettledForTesting();
+    const same = (await getSessionByClaudeId(sid))!;
+    expect(same.mcpToolsCalled).toEqual(['host_exec', 'task_get', 'task_send']);
+    expect(same.lastActiveAt).toBe(before);
+    // A tool new to the record joins it; what it held stays.
+    noteMcpToolCall(sid, 'trigger_list');
+    await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.mcpToolsCalled).toEqual(['trigger_list', 'task_get', 'host_exec', 'task_send']));
+  });
+
+  it('the copy a host takes of the leader\'s record carries the names', () => {
+    const merged = mergeLeaderCopy({ claudeSessionId: 's', judge: 'host' } as never, { claudeSessionId: 's', mcpToolsCalled: ['task_get'] } as never);
+    expect((merged as { mcpToolsCalled?: string[] }).mcpToolsCalled).toEqual(['task_get']);
+  });
+
+  it('after a restart the names of a session noted before reach its record on its next call', async () => {
+    const file = `${WALNUT_HOME}/cache/loaded-tools.json`;
+    const writes: Array<[string, string[]]> = [];
+    setRowWriter((s, names) => { writes.push([s, names]); });
+    await startLoadedToolsStore(file);
+    noteMcpToolCall('s1', 'task_get');
+    await stopLoadedToolsStore();
+    _resetLoadedToolsForTesting();
+    setRowWriter((s, names) => { writes.push([s, names]); });
+    await startLoadedToolsStore(file);
+    writes.length = 0;
+    noteMcpToolCall('s1', 'task_get');
+    noteMcpToolCall('s1', 'task_get');
+    expect(writes).toEqual([['s1', ['task_get']]]);
+  });
+
+  it('mcpToolsCalled is the leader\'s field: a host never writes it on its own row', () => {
+    expect(SESSION_FIELD_OWNER.mcpToolsCalled).toBe('leader');
+  });
+
   it('the server notes the mark on every request, and both MCP mounts call the executor as an MCP surface', () => {
     const src = (f: string) => readFileSync(new URL(`../../../src/${f}`, import.meta.url), 'utf8');
     expect(src('core/usage-watch/runtime.ts')).toContain('startLoadedToolsStore(');
+    expect(src('core/usage-watch/runtime.ts')).toContain('m.setRowWriter(rec.writeToolsOnRecord)');
+    // The CLI's fast bundle takes loaded-tools.ts in: it never imports the session store.
+    expect(src('core/sessions/loaded-tools.ts')).not.toMatch(/session-tracker|server-role/);
     expect(src('web/middleware/request-logger.ts')).toContain('if (req.headers[MCP_TOOL_HEADER]) noteMcpToolRequest(req.headers)');
     // The hub mount (Main, the VPs, the asks) and the gateway a host's mount calls through.
     expect(src('mcp/tools.ts')).toMatch(/executeOpRidingRestart\([^\n]*forAgent: 'mcp'/);

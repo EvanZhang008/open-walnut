@@ -4389,6 +4389,12 @@ export interface SessionRecord {
    * Additive: absent on older records (the start is unknown) and never read by an older release.
    */
   threadsReadAt?: string;
+  /**
+   * The Walnut MCP tools this session called, the last one first (sessions/loaded-tools.ts): the leader
+   * notes them, and a host's own service that answers the compaction hook while the leader is away
+   * reads them from its copy.
+   */
+  mcpToolsCalled?: string[];
   /** When a person last typed into this session's chat (console, phone, CLI; never a letter's answer):
    *  the user's presence in it (org/user-away.ts). */
   chatInputAt?: string;

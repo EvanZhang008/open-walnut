@@ -270,7 +270,7 @@ export async function collectOpenItems(
       const sk = await import('../scope-kept.js');
       // The tools it had loaded, to load again in one call: the compaction dropped their schemas (loaded-tools.ts).
       // Only the hook's text: a `full` read is also made by engines with no ToolSearch.
-      const tools = !opts.full ? (await import('./loaded-tools.js')).reloadToolsLine(sid) : '';
+      const tools = !opts.full ? (await import('./loaded-tools.js')).reloadToolsLine(sid, caller.record.mcpToolsCalled) : '';
       const headLen = [owed, recent, tools, lead].filter(Boolean).join('\n\n').length;
       const request = sk.userRequestReadback(task, HOOK_CONTEXT_MAX - headLen - sk.REQUEST_READBACK_RESERVE);
       // His unanswered messages stay first, ahead of the role's rules too (a cut never takes them).
