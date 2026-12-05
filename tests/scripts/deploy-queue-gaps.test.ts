@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
+import net from 'node:net'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 
@@ -55,9 +56,38 @@ describe('deploy queue gaps', () => {
       fs.rmSync(home, { recursive: true, force: true })
     }
     // The runner's gap reads it beside last-restart, and never a time still to come.
-    expect(SRC).toMatch(/last="\$\(dq_num "\$q\/last-restart"\)"\n\s+at="\$\(dq_last_planned_stop\)"; \(\( at > last && at <= \$\(date \+%s\) \)\) && last=\$at/)
+    expect(SRC).toMatch(/last="\$\(dq_num "\$q\/last-restart"\)"\n\s+at="\$\(dq_last_start\)"; \(\( at > last && at <= \$\(date \+%s\) \)\) && last=\$at/)
     // And the wait before the stop reads it again each poll.
     const hold = SRC.slice(SRC.indexOf('dq_hold_gap() {'), SRC.indexOf('\n}\n', SRC.indexOf('dq_hold_gap() {')))
     expect(hold.match(/dq_planned_stop_at "\$at" "\$now"/g)).toHaveLength(2)
+  })
+
+  it('the gap counts from the running server\'s own start: a crash the launcher restarts writes no record', async () => {
+    // 2026-12-05: SIGBUS crashes at 00:33Z and 05:09Z, and a deploy restarted production again 2.5 and
+    // 3.5 minutes later: the gap counted only from deploys (last-restart) and planned stops.
+    if (spawnSync('sh', ['-c', 'command -v lsof']).status !== 0) return
+    const LIB = path.resolve(__dirname, '../../scripts/lib/deploy-queue.sh')
+    const q = fs.mkdtempSync(path.join(os.tmpdir(), 'dq-start-'))
+    const server = net.createServer()
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as net.AddressInfo).port
+    // The listener is this test's own process, which has been up since the test run began.
+    const ownStart = Math.floor(Date.now() / 1000 - process.uptime())
+    const call = (fn: string, extra: Record<string, string> = {}) => spawnSync('bash', ['-c', `source "${LIB}"; ${fn}`], {
+      encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: q, WALNUT_DEPLOY_QUEUE_DIR: q, ...extra },
+    }).stdout.trim()
+    try {
+      expect(call('dq_server_started'), 'a test queue names its port or reads none').toBe('0')
+      const started = Number(call('dq_server_started', { WALNUT_DEPLOY_PORT_TEST: String(port) }))
+      expect(Math.abs(started - ownStart), 'the listener\'s own start, from its age').toBeLessThanOrEqual(3)
+      expect(Number(call('dq_last_start', { WALNUT_DEPLOY_PORT_TEST: String(port) }))).toBe(started)
+      // A stop time written before that start moves to a whole gap after it.
+      const gap = defaultOf('DQ_GAP', 'WALNUT_DEPLOY_MIN_GAP_SECS')
+      const now = Math.floor(Date.now() / 1000)
+      expect(Number(call(`dq_planned_stop_at ${started - 10} ${now}`, { WALNUT_DEPLOY_PORT_TEST: String(port) }))).toBe(now - started < gap ? started + gap : started - 10)
+    } finally {
+      server.close()
+      fs.rmSync(q, { recursive: true, force: true })
+    }
   })
 })
