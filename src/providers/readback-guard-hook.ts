@@ -8,7 +8,7 @@
  * and `tail -2` of it, which showed only the tool's "created/updated" line; the push inside had
  * failed on an expired SSH certificate. 45 seconds later it told the user "all three reviews are
  * updated" and its lead the same; its first read of the review, two minutes after, showed the old
- * revision. The rule "a status only once checked at the source" was in every prompt (056493de made
+ * revision. The rule to give a status only once it is checked where it comes from was in every prompt (056493de made
  * it louder) and did not hold, and no scan of the output could have seen the error it hid. What
  * tells the two apart is only whether something read the result back after the write.
  *

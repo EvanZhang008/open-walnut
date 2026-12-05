@@ -228,8 +228,8 @@ export const SIGN_IN_RE = /\b(?:log ?ins?|logins?|sign[- ]?ins?|passwords?|2fa|m
  * rule for his browser and accounts, a going-live rule for a production write, a review or ping rule for a send.
  */
 const RULE_WORDS: Partial<Record<GatedStep, RegExp>> = {
-  // A non-production account named as free, and a cloud or account word (2026-12-04 audit: his "dev u can do what
-  // ever u want" in USER.md, and the line quoting it was held every day). English and Chinese (dev account, sandbox, cloud, account).
+  // A non-production account named as free, and a cloud or account word (2026-12-04 audit: his rule
+  // that agents may do what they like in his dev account, and the line quoting it was held every day). English and Chinese (dev account, sandbox, cloud, account).
   cloud_account_write: /^(?=[\s\S]*(?:\b(?:dev|sandbox)\b|\u5f00\u53d1\u8d26|\u6c99\u76d2))(?=[\s\S]*(?:\b(?:aws|cloud|accounts?)\b|\u4e91|\u8d26[\u53f7\u6237]))/i,
   user_browser: SIGN_IN_RE,
   user_account: SIGN_IN_RE,
@@ -407,7 +407,7 @@ const quotedOf = (rule: string): string[] => [...rule.matchAll(/["\u201c\u300c](
  */
 function cloudInScope(text: string, rule: string): boolean {
   const norm = normalizeForQuote(text);
-  // His own words quoted whole name the account they free ("dev u can do what ever u want").
+  // His own words quoted whole name the account they free (a quote saying the dev account is free).
   const quoted = quotedOf(rule).filter((q) => norm.includes(q));
   if (!namesSubject(text, ruleSubjectsOf(rule)) || !(FREE_ACCOUNT_RE.test(text) || quoted.some((q) => /\b(?:dev|sandbox)\b/.test(q)))) return false;
   let rest = norm;

@@ -21,7 +21,7 @@ import { updateReflectionState } from '../../../src/core/org/reflection/state.js
 
 const NOW = Date.parse('2026-12-03T12:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
-const CRS = 'CRs from automation (bots, Slack asks, pipelines, cron, routers) publish with reviewers + auto-merge, pinging who is needed (11-16).'
+const CRS = 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
 const RULES = `## Standing rules\n- ${CRS}`
 const both = JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: CRS }, { step: 'user_account', rule: CRS }] })
 const held = (text: string) => keepSettledInScope(text, readGateAnswer(both, RULES)!).steps

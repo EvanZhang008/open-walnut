@@ -369,16 +369,16 @@ describe('a reworded line is told once, as its new wording (2026-11-11)', () => 
     + `## Replies\n- Answer the exact question first, then the details, in plain words with one real example.\n`
   const LINES = [
     'Never play a sound on any of the machines at home: no speech, no music, no volume change at all.',
-    'Run every command on his own machines yourself, and ask only for what needs his hand, like a phone code.',
+    'Run every command on his own machines yourself, and ask him only for what takes his own hand, like a phone code.',
     'Bring him only his own decisions, one sentence on what and why, plus your pick and the reason for it.',
     'Free disk space only from caches and build output that can be rebuilt, never from his own files.',
     'A bug he reports again goes to the one task that owns the shared cause, and gets fixed at the root.',
-    'Tell him a cause or a number only once it was checked at the source, never a guess fixed a minute later.',
+    'Tell him a cause or a number only once it was checked where it comes from, not guessed and fixed a minute later.',
   ]
   /** The same rules said shorter, as a save that makes room under the budget writes them. */
   const SHORTER = [
     'Never play a sound on the machines at home: no speech, no music, no volume change.',
-    'Run every command on his machines yourself; ask only for what needs his hand, like a phone code.',
+    'Run every command on his machines yourself; ask him only for what takes his own hand, like a phone code.',
     LINES[2],
     'Free disk only from rebuildable caches and build output, never his own files.',
     'A bug reported again goes to the one task owning the shared cause, fixed at the root.',

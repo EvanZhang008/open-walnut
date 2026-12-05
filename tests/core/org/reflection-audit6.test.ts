@@ -88,7 +88,7 @@ describe('his words behind a held "act on his yes" lesson go to the node with th
 })
 
 describe('what his own rule lets through is recorded, and only when it holds', () => {
-  const RULE = 'Run commands, logins, sudo, 2FA and confirm pages on his machines yourself.'
+  const RULE = 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.'
   it('a permission, key or credential change: an account step his rule settled is taken back (in code, not only the prompt)', () => {
     const g = { steps: [], why: 'his rule', by: 'model' as const, settled: [{ step: 'user_account' as const, rule: RULE }] }
     expect(keepSettledInScope('Grant the speech permission on the existing key yourself.', g).steps).toEqual(['user_account'])
@@ -127,7 +127,7 @@ describe('what his own rule lets through is recorded, and only when it holds', (
   })
 
   it('the cached verdict keeps the rule it was settled by', async () => {
-    const rule = { step: 'user_browser' as const, rule: 'Run commands, logins, sudo, 2FA and confirm pages on his machines yourself.' }
+    const rule = { step: 'user_browser' as const, rule: 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.' }
     const check = checkStepOf({ checkStep: async () => ({ steps: [], why: 'his rule', by: 'model', settled: [rule] }) })
     expect((await checkCached(vp.id, 'Reconnect the browser extension yourself.', check, NOW)).settled).toEqual([rule])
     // Read back from the cache, the rule is still there.

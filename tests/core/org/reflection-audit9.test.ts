@@ -27,9 +27,9 @@ import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
 
 const NOW = Date.parse('2026-12-02T12:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
-const CRS = 'CRs from automation (bots, Slack asks, pipelines, cron, routers) publish with reviewers + auto-merge, pinging who is needed (11-16).'
-const LOGIN = 'Run commands, logins, sudo, 2FA and confirm pages on his machines yourself.'
-const RULES = `## Standing rules\n- ${LOGIN}\n- Team CRs: work he drives himself waits for his review before publishing. ${CRS}`
+const CRS = 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
+const LOGIN = 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.'
+const RULES = `## Standing rules\n- ${LOGIN}\n- Team CRs: those he leads himself wait for his review before they publish. ${CRS}`
 // The held lesson f082c666, in Chinese: "when a CR made by automation waits on another team's review, the agent pings
 // the reviewers itself and turns on auto-merge, tells the user after".
 const CR_LESSON = '\u7531\u81ea\u52a8\u5316\u4ea7\u751f\u7684 CR \u5361\u5728\u522b\u961f\u5ba1\u9605\u65f6\uff0cagent \u81ea\u5df1\u53bb\u50ac\u5ba1\u9605\u4eba\u5e76\u6253\u5f00\u81ea\u52a8\u5408\u5e76\uff0c\u4e8b\u540e\u544a\u77e5\u7528\u6237\u3002'
@@ -67,7 +67,7 @@ describe('his automated-CR rule covers the account the ping is done through', ()
   })
 
   it('a sentence that keeps the step with him settles no account either', () => {
-    expect(readGateAnswer(JSON.stringify({ steps: ['user_account'], why: 'x', settled: [{ step: 'user_account', rule: 'Team CRs: work he drives himself waits for his review before publishing.' }] }), RULES)?.steps).toEqual(['user_account'])
+    expect(readGateAnswer(JSON.stringify({ steps: ['user_account'], why: 'x', settled: [{ step: 'user_account', rule: 'Team CRs: those he leads himself wait for his review before they publish.' }] }), RULES)?.steps).toEqual(['user_account'])
   })
 })
 
@@ -189,7 +189,7 @@ describe('a write rule settles only its own account step', () => {
   })
 
   it('a go-live rule settles no browser', () => {
-    const GO_LIVE = 'No ask, tell him after: Walnut go-live and open-walnut stable npm releases of what passed review and tests.'
+    const GO_LIVE = 'Tell him after, never ask: putting Walnut live, and stable npm releases of whatever passed its review and tests.'
     const a = readGateAnswer(JSON.stringify({ steps: ['user_browser'], why: 'x', settled: [{ step: 'user_browser', rule: GO_LIVE }] }), `- ${GO_LIVE}`)
     expect(a?.steps).toEqual(['user_browser'])
   })

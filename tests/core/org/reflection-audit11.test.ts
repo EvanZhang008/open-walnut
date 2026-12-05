@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { GATE_SYSTEM, GATE_VERSION, gatedByWords, keepSettledInScope, otherSendsOf, readGateAnswer } from '../../../src/core/org/reflection/step-gate.js'
 import { JUDGE_SYSTEM } from '../../../src/core/org/reflection/judge.js'
 
-const CRS = 'CRs from automation (bots, Slack asks, pipelines, cron, routers) publish with reviewers + auto-merge, pinging who is needed (11-16).'
+const CRS = 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
 const DEV = 'AWS (a made-up rule): "Reads need no approval, in the sandbox account do as you like, but a prod write is prohibited unless truly needed, and staging needs my approval".'
 const RULES = `## Standing rules\n- Team: ${CRS} ${DEV}`
 // "A CR made by automation waits on review: ping the reviewers yourself and turn on auto-merge."

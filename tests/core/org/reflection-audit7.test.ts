@@ -24,8 +24,8 @@ import { addGuidance, replaceGuidanceLines } from '../../../src/core/org/reflect
 
 const NOW = Date.parse('2026-11-30T12:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
-const RULES = '## Standing rules\n- Run commands, logins, sudo, 2FA and confirm pages on his machines yourself. Ask only for what needs his hand: a phone code, QR scan, Touch ID.'
-const LOGIN_RULE = 'Run commands, logins, sudo, 2FA and confirm pages on his machines yourself.'
+const RULES = '## Standing rules\n- On his computers, handle logins, sudo, two-factor and confirm screens yourself. Bring him only what takes his own hand, like a code from his phone or a QR scan.'
+const LOGIN_RULE = 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.'
 const pass: GateResult = { steps: [], why: '', by: 'model' }
 
 beforeEach(async () => {

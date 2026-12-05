@@ -26,8 +26,8 @@ import { backfillDropped } from '../../../src/core/org/reflection/guidance-merge
 const NOW = Date.parse('2026-11-26T12:00:00Z')
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
-const RULE = 'Run commands, logins, sudo, 2FA and confirm pages on his machines yourself.'
-const USER_RULES = `## Standing rules\n- ${RULE} Ask only for what needs his hand.`
+const RULE = 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.'
+const USER_RULES = `## Standing rules\n- ${RULE} Bring him only what takes his own hand.`
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -58,7 +58,7 @@ describe('his own rules settle a sign-in, never a send in his name or a cloud wr
     const rules = `${USER_RULES}\n- ${OTHER}`
     const settle = (rule: string) => model(`{"steps":["user_account"],"why":"x","settled":[{"step":"user_account","rule":${JSON.stringify(rule)}}]}`)
     expect((await gateText('Sign in to the dashboard.', settle(OTHER), 'n', rules)).steps).toEqual(['user_account'])
-    expect((await gateText('Sign in to the dashboard.', settle('Run commands, logins ... confirm pages on his machines yourself.'), 'n', rules)).steps).toEqual(['user_account'])
+    expect((await gateText('Sign in to the dashboard.', settle('On his computers, handle logins ... confirm screens yourself.'), 'n', rules)).steps).toEqual(['user_account'])
     expect((await gateText('Sign in to the dashboard.', settle('logins, sudo, 2FA'), 'n', rules)).steps).toEqual(['user_account'])
     expect((await gateText('Sign in to the dashboard.', settle(RULE), 'n', rules)).steps).toEqual([])
   })

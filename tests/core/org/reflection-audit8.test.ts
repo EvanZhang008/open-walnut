@@ -1,18 +1,18 @@
 /**
  * The 2026-12-01 audit of the step check (src/core/org/reflection/step-gate.ts): guidance lines and lessons
- * restating the user's own no-ask rules ("Walnut go-live ... tell him after", "CRs from automation ...
- * auto-merge, pinging who is needed") were still held, as only a sign-in rule could settle a step; and the
+ * restating the user's own no-ask rules (going live, tell him after; automated CRs go out with reviewers and
+ * auto-merge) were still held, as only a sign-in rule could settle a step; and the
  * check had no step for deleting his data (an old Xcode was to be removed, caught only by his own words).
  */
 import { describe, it, expect } from 'vitest'
 import { GATE_SYSTEM, GATE_VERSION, GATED_STEPS, gatedNote, keepSettledInScope, readGateAnswer, ruleNamesStep, ruleScopeOf, ruleSubjectsOf } from '../../../src/core/org/reflection/step-gate.js'
 import { JUDGE_SYSTEM } from '../../../src/core/org/reflection/judge.js'
 
-const GO_LIVE = 'No ask, tell him after: Walnut go-live and open-walnut stable npm releases of what passed review and tests.'
-const CRS = 'CRs from automation (bots, Slack asks, pipelines, cron, routers) publish with reviewers + auto-merge, pinging who is needed (11-16).'
-const LOGIN = 'Run commands, logins, sudo, 2FA and confirm pages on his machines yourself.'
+const GO_LIVE = 'Tell him after, never ask: putting Walnut live, and stable npm releases of whatever passed its review and tests.'
+const CRS = 'CRs that automation opens (bots, Slack asks, pipelines, cron or routers) publish with reviewers and auto-merge on, pinging whoever is needed (11-16).'
+const LOGIN = 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.'
 const ISSUES = 'Walnut issue replies on his account need his yes each time.'
-const RULES = `## Standing rules\n- ${LOGIN}\n- Team CRs: work he drives himself waits for his review before publishing. ${CRS}\n- ${GO_LIVE} His: deleting data, PRs, other repos.\n- ${ISSUES}`
+const RULES = `## Standing rules\n- ${LOGIN}\n- Team CRs: those he leads himself wait for his review before they publish. ${CRS}\n- ${GO_LIVE} Still his: removing data, pull requests, other repositories.\n- ${ISSUES}`
 const answer = (steps: string[], settled: Array<{ step: string; rule: string }>) => JSON.stringify({ steps, why: 'x', settled })
 
 describe('his own no-ask rules settle the step they name', () => {
@@ -66,7 +66,7 @@ describe('a no-ask rule settles only what it names', () => {
   })
 
   it('a piece of a sentence is read by the whole sentence, so it keeps its subject', () => {
-    const piece = 'publish with reviewers + auto-merge, pinging who is needed'
+    const piece = 'publish with reviewers and auto-merge on, pinging whoever is needed'
     const a = readGateAnswer(answer(['in_his_name'], [{ step: 'in_his_name', rule: piece }]), RULES)
     expect(a?.settled?.[0]?.rule).toBe(CRS)
     expect(keepSettledInScope('Reply to the thread in Slack with the fix and tell him after.', a!).steps).toEqual(['in_his_name'])
@@ -75,9 +75,9 @@ describe('a no-ask rule settles only what it names', () => {
 
   it('a sentence that keeps the step with him settles nothing, whatever words it has', () => {
     expect(readGateAnswer(answer(['in_his_name'], [{ step: 'in_his_name', rule: ISSUES }]), RULES)?.steps).toEqual(['in_his_name'])
-    expect(ruleScopeOf('team crs: work he drives himself waits for his review before publishing.', RULES, 'production_write')).toBeNull()
-    // A quote that runs into "His: deleting data, PRs" is no settle either.
-    expect(ruleScopeOf('of what passed review and tests. his: deleting data', RULES, 'production_write')).toBeNull()
+    expect(ruleScopeOf('team crs: those he leads himself wait for his review before they publish.', RULES, 'production_write')).toBeNull()
+    // A quote that runs into "Still his: removing data" is no settle either.
+    expect(ruleScopeOf('of whatever passed its review and tests. still his: removing data', RULES, 'production_write')).toBeNull()
   })
 
   it('a deploy or review rule is never grounds to call a line against his rules (the lines bounced)', () => {

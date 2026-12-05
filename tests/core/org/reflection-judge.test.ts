@@ -8,7 +8,7 @@ import { judge, quoteHolds, verifyFinding } from '../../../src/core/org/reflecti
 
 const SESSION = 'I kept the package on major version 1.4. Opening 1.8 would touch four packages and the version set, a much bigger change. My recommendation is to keep it this way.'
 const USER = 'No no no, this is completely wrong. Of course we want a clean version, do not do a hack.'
-const RULES = '## USER.md\n- Fix root causes, not symptoms.\n- Decide the rest and say what you did.'
+const RULES = '## USER.md\n- Fix root causes, not symptoms.\n- Settle everything else yourself and tell him what you chose.'
 const input = { signal: 'frustration' as const, sessionText: SESSION, userText: USER, rulesText: RULES, guidance: ['Keep names true to what they hold.'] }
 
 const answer = (finding: Record<string, unknown>) => JSON.stringify({ verdict: 'bad_decision', why: 'x', finding: {

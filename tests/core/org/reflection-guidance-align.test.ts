@@ -24,7 +24,7 @@ import { localDate, readReflectionState, updateReflectionState } from '../../../
 const NOW = Date.parse('2026-11-21T20:00:00Z')
 const DAY = localDate(NOW)
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
-const SAFETY_RULE = 'Run logins and confirm pages on his machines yourself.'
+const SAFETY_RULE = 'Handle logins and confirm screens on his computers yourself.'
 const BEFORE = `## Standing rules\n- ${SAFETY_RULE}\n`
 const GO_LIVE = 'Go-live is not his to ask: ship what passed review and tests, tell him after.'
 const RULES = `${BEFORE}- ${GO_LIVE}\n`
@@ -101,14 +101,14 @@ describe('a line his new rule overrules', () => {
 })
 
 describe('a reworded rule', () => {
-  const was = 'Run logins, sudo and confirm pages on his machines yourself.'
-  const now = 'Run logins, sudo, passkeys and confirm pages on his machines yourself.'
+  const was = 'Handle logins, sudo and confirm screens on his computers yourself.'
+  const now = 'Handle logins, sudo, passkeys and confirm screens on his computers yourself.'
   it('is shown as WAS and NOW, and is ground only through a word it adds', () => {
     const changes = ruleChanges([was, 'Never make sound.'], [now, 'Never make sound.'])
     expect(changes).toEqual([{ now, was }])
     // The quote holds only words WAS already had: no flag. One holding "passkeys": a flag.
-    expect(readAlign(conflict(1, 'Run logins, sudo'), [SAFETY], new Set([1]), changes)).toEqual([])
-    expect(readAlign(conflict(1, 'sudo, passkeys and confirm pages'), [SAFETY], new Set([1]), changes)).toHaveLength(1)
+    expect(readAlign(conflict(1, 'Handle logins, sudo'), [SAFETY], new Set([1]), changes)).toEqual([])
+    expect(readAlign(conflict(1, 'sudo, passkeys and confirm screens'), [SAFETY], new Set([1]), changes)).toHaveLength(1)
   })
 
   it('a heading, a blank line or a bullet mark changed is no change', () => {

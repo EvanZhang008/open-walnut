@@ -35,7 +35,7 @@ const UNRELATED = 'Run the phone layout tests before a release ships.'
 const L1 = 'Before you list what waits on the user, check its live state and say when you checked it: on 11-24 the Brief listed a change as waiting two days after it merged.'
 const L2 = 'When a status card says a deploy waits on him, look up the pipeline first, because on 11-28 a card said waiting while the deploy was already live.'
 const L3 = 'Before you put open items in a letter to the user, check each one live and drop what is already done, as the 11-26 letter listed three closed items.'
-const GENERAL = 'Before you tell the user anything waits on him, check its live state, drop what is done, and say when you checked.'
+const GENERAL = 'Before telling the user something waits on him, look at where it stands now, leave out what is finished, and say when you looked.'
 // Lines long enough that the hint has no room left: the shape of the 11-26 files.
 const filler = (i: number) => `Rule ${i}: keep every card short, put the recommendation first, link the plan page, and give buttons that say what a click does, so he answers in one click.`
 
