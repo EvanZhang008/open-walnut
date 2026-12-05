@@ -134,6 +134,18 @@ type SweepConn = { host: string; hasCapability?: (c: string) => boolean; send: (
 
 type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; toldSize?: string[]; cachesPruned?: { files: number; bytes: number } }
 
+/**
+ * The highest built-in line of an alarm on free space whose auto-fix is this sweep (disk.free:
+ * 30, in GiB like its metric), as bytes; 0 when there is none. Overrides are not read (localDiskLow).
+ */
+export async function sweepAlarmLineBytes(): Promise<number> {
+  const { BUILTIN_ALARMS } = await import('./health-monitor/alarms.js')
+  const lines = BUILTIN_ALARMS
+    .filter((a) => a.action.autoFix === 'disk-sweep' && a.metric === 'disk.free_gb' && a.comparison === '<')
+    .map((a) => a.threshold)
+  return lines.length > 0 ? Math.max(...lines) * 1024 ** 3 : 0
+}
+
 /** An alarm whose auto-fix is this sweep (alarms.ts `disk-sweep`, disk.free) rings now. */
 export async function sweepAlarmRinging(isRinging?: (alarmId: string) => boolean): Promise<boolean> {
   const { allAlarms } = await import('./health-monitor/alarms.js')
@@ -142,10 +154,15 @@ export async function sweepAlarmRinging(isRinging?: (alarmId: string) => boolean
 }
 
 /**
- * This machine's disk is low: free space under the floor new work already moves away at,
- * the watermark says so, or an alarm whose auto-fix is this sweep rings. The disk alarm's
- * line (30 GB) sits above the sweep's own floor (20 GB, taskDirLowDiskFloorBytes): read alone, the floor left the sweep calm while
- * the alarm rang, so its auto-fix freed nothing (2026-11-18, 29 GB free, 0.0 GB freed).
+ * This machine's disk is low: free space under the floor new work already moves away at or
+ * under the built-in line of an alarm whose auto-fix is this sweep (disk.free, 30 GB), the
+ * watermark says so, or such an alarm rings. The disk alarm's line sits above the sweep's own
+ * floor (20 GB, taskDirLowDiskFloorBytes): read alone, the floor left the sweep calm while the
+ * alarm rang, so its auto-fix freed nothing (2026-11-18, 29 GB free, 0.0 GB freed). And the
+ * alarm's line can be lowered to quiet its cards (25 GB since 2026-11-21, against deploys'
+ * swings): ringing alone then left 25 to 30 GB unswept (2026-12-05, 139 minutes under 30 GB,
+ * no low-disk round). The built-in line is read, never the override: an override changes when
+ * the user is told, not when Walnut frees what it can rebuild.
  */
 export async function localDiskLow(
   statfs: (dir: string) => Promise<{ bavail: number | bigint; bsize: number | bigint }> = (d) => fsp.statfs(d),
@@ -161,7 +178,7 @@ export async function localDiskLow(
   try {
     const { WALNUT_HOME } = await import('../constants.js')
     const f = await statfs(WALNUT_HOME)
-    return Number(f.bavail) * Number(f.bsize) < taskDirLowDiskFloorBytes(process.env)
+    return Number(f.bavail) * Number(f.bsize) < Math.max(taskDirLowDiskFloorBytes(process.env), await sweepAlarmLineBytes())
   } catch { return false }
 }
 

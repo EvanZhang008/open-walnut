@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { allAlarms, BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
 import { alarmRinging } from '../../../src/core/health-monitor/index.js'
 import type { AlarmInstanceState, AlarmOverride } from '../../../src/core/health-monitor/types.js'
-import { localDiskLow, sweepAlarmRinging } from '../../../src/core/task-dir-sweep.js'
+import { localDiskLow, sweepAlarmLineBytes, sweepAlarmRinging } from '../../../src/core/task-dir-sweep.js'
 import { taskDirLowDiskFloorBytes } from '../../../src/lib/task-dir.js'
 
 const GiB = 1024 ** 3
@@ -49,15 +49,31 @@ describe('localDiskLow while the disk alarm rings', () => {
     expect(disk.threshold).toBeGreaterThan(floorGiB)
   })
 
-  it('counts the disk low between the floor and the alarm line only while the alarm rings', async () => {
-    expect(await localDiskLow(free(between), async () => true)).toBe(true)
-    expect(await localDiskLow(free(between), async () => false)).toBe(false)
+  // 2026-12-05: the alarm's line was lowered to 25 GB to quiet its cards, so it stayed quiet at
+  // 27.6 GB, and the floor (20) kept the sweep calm: 139 minutes under 30 GB with no low-disk round.
+  it('counts the disk low under the built-in line even while the alarm is quiet (its line lowered)', async () => {
+    expect(await localDiskLow(free(between), async () => false)).toBe(true)
+    expect(await localDiskLow(free(disk.threshold - 0.5), async () => false)).toBe(true)
+    expect(await localDiskLow(free(between), async () => { throw new Error('no monitor') })).toBe(true)
+  })
+
+  it('above the built-in line only a ringing alarm (its line raised) counts', async () => {
+    expect(await localDiskLow(free(disk.threshold + 5), async () => true)).toBe(true)
+    expect(await localDiskLow(free(disk.threshold + 5), async () => false)).toBe(false)
   })
 
   it('still reads the floor when the alarm is quiet or cannot be read', async () => {
     expect(await localDiskLow(free(floorGiB / 2), async () => false)).toBe(true)
     expect(await localDiskLow(free(floorGiB / 2), async () => { throw new Error('no monitor') })).toBe(true)
-    expect(await localDiskLow(free(between), async () => { throw new Error('no monitor') })).toBe(false)
+  })
+
+  it('every built-in free-space alarm the sweep answers is read for its line, whatever its id', async () => {
+    const lines = BUILTIN_ALARMS.filter((a) => a.action.autoFix === 'disk-sweep' && a.metric === 'disk.free_gb').map((a) => a.threshold)
+    expect(lines.length).toBeGreaterThan(0)
+    expect(await sweepAlarmLineBytes()).toBe(Math.max(...lines) * GiB)
+    // A sweep-fixed alarm on another metric must say how the sweep reads it before it lands.
+    const other = BUILTIN_ALARMS.filter((a) => a.action.autoFix === 'disk-sweep' && a.metric !== 'disk.free_gb')
+    expect(other.map((a) => a.id), 'teach localDiskLow this alarm\'s metric').toEqual([])
   })
 })
 
