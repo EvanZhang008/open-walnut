@@ -191,17 +191,18 @@ const replacedOf = (found: Found) => textsAfter(found.texts, found.due).dropped;
 const changedIds = (due: Due) => [...due.blocks.map((c) => c.block.id), ...due.gone.map((g) => g.id)];
 
 /** What counts as told once `due` reached the session: added to what this prompt and boundary were told. */
-function notedOf(record: NoticeRecord, found: Found, extra?: Partial<Noted>): Noted {
+/** `at`: when it was told (the moment it was attached, for a host slice's notice: a delivery replayed hours later still records the time it was built). */
+function notedOf(record: NoticeRecord, found: Found, extra?: Partial<Noted>, at = new Date().toISOString()): Noted {
   const base = !extra?.byHookAt ? heldNoted(record)?.lines ?? [] : [];
   const { texts, dropped } = textsAfter(found.texts, found.due);
   // A wording a newer one replaced is no longer what the session holds: told no more, so it is told
   // again should it come back (a deploy rolled back), and it never reads as a line the record cannot name.
   const gone = new Set(dropped.map(hash));
   const told = [...new Set([...base, ...found.due.plain.map((c) => hash(c.line))])].filter((h) => !gone.has(h));
-  const blocks = viewsAfter(found.views, found.due);
+  const blocks = viewsAfter(found.views, found.due, at);
   return { version: hash(JSON.stringify([told, blocks])), promptHash: hash(record.appliedAppendSystemPrompt ?? ''),
     ...(record.lastCompactUuid ? { compactUuid: record.lastCompactUuid } : {}), lines: told, blocks,
-    ...(texts.length ? { texts } : {}), toldAt: new Date().toISOString(), ...extra };
+    ...(texts.length ? { texts } : {}), toldAt: at, ...extra };
 }
 
 /** The notice a session should get, or null. `ignoreTold`: the caller restates it whatever was said before. */
@@ -510,10 +511,12 @@ export function instructionNoticeForHost(
   if (!entry.notice) {
     const policy = render(found.due);
     const due = hash(JSON.stringify([hash(record.appliedAppendSystemPrompt ?? ''), record.lastCompactUuid ?? '', policy]));
-    entry.notice = { policy, due, told: () => ({ noted: notedOf(record, found), changed: changedIds(found.due), replaced: replacedOf(found) }) };
+    entry.notice = { policy, due, told: (at) => ({ noted: notedOf(record, found, undefined, at), changed: changedIds(found.due), replaced: replacedOf(found) }) };
   }
-  // What a delivery records is worked out when it asks, from this very notice (its own time too).
-  remember(entry.notice.due, record.claudeSessionId, entry.notice.told);
+  // What a delivery records is worked out when it asks, from this very notice and the time of this build (as attached).
+  const { told } = entry.notice;
+  const at = new Date().toISOString();
+  remember(entry.notice.due, record.claudeSessionId, () => told(at));
   return { policy: entry.notice.policy, due: entry.notice.due };
 }
 
@@ -525,7 +528,7 @@ export function instructionNoticeForHost(
 /** Plans worked out by the host slice (memo misses), for tests: a build of an unchanged slice works out none. */
 let hostPlansComputed = 0;
 export function _hostPlansComputedForTesting(): number { return hostPlansComputed; }
-const hostPlans = new WeakMap<object, { task: InstructionTask; key: string; plan: Plan | null; notice?: { policy: string; due: string; told: () => Told } }>();
+const hostPlans = new WeakMap<object, { task: InstructionTask; key: string; plan: Plan | null; notice?: { policy: string; due: string; told: (at: string) => Told } }>();
 
 /** A host journaled a delivery led by the notice under `due`: told, as that notice said. Never throws. */
 export async function noteInstructionNoticeToldByHost(sessionId: string, due: string): Promise<void> {
