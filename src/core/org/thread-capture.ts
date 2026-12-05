@@ -146,6 +146,8 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
   const draft: FileMessageInput = {
     text: words.text, images: words.images, via: input.threadId ? 'follow-up' : words.via, threadId: target.id,
     key: input.key ?? `fu-${messageId}`, ...(input.sid ? { sid: input.sid } : {}),
+    // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
+    ...(input.fileOnly ? { notLive: true as const } : {}),
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
   return {
@@ -218,6 +220,8 @@ export async function prepareThreadCapture(input: {
     ...(input.key || input.threadId ? { key: input.key ?? `fu-${messageId}` } : {}),
     ...(input.sid ? { sid: input.sid } : {}),
     ...(input.filedLate ? { filedLate: input.filedLate } : {}),
+    // A filing only (a drained send): not live from his card (threads-model.ts ThreadMessage.notLive).
+    ...(input.fileOnly ? { notLive: true as const } : {}),
     newThreadId: newThreadId(), messageId, at,
     // The title the store will give a picture alone, in the letter language.
     lang: await walnutLetterLanguage(),
@@ -249,7 +253,7 @@ export async function prepareThreadCapture(input: {
       async commit() {
         // Filed only: on the owner's thread with no delivery waiting, so nothing wakes the owner to send it.
         const filing = input.fileOnly
-          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, ...(input.filedLate ? { filedLate: {} } : {}) })
+          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, ...(input.filedLate ? { filedLate: {} } : {}) })
           : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key! }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },

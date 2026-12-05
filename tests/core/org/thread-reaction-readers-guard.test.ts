@@ -182,8 +182,10 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     expect(calls('readsNothingOnItsThread')).toEqual(Object.keys(ON_ITS_THREAD).sort())
     expect(calls('readsNothing')).toEqual(Object.keys(ELSEWHERE).sort())
     expect(calls('typedOnItsCard')).toEqual(['src/core/org/reads-nothing.ts > readsNothingOnItsThread'])
+    // A Follow up not sent live (ThreadMessage.notLive) is no receipt on its card either: one predicate beside typedOnItsCard.
+    expect(calls('sentLive')).toEqual(['src/core/org/reads-nothing.ts > readsNothingOnItsThread'])
     for (const why of [...Object.values(ON_ITS_THREAD), ...Object.values(ELSEWHERE)]) expect(why.length).toBeGreaterThan(20)
-    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return readsNothing\(m\) && !typedOnItsCard\(m\);/)
+    expect(code('src/core/org/reads-nothing.ts')).toMatch(/return readsNothing\(m\) && !\(typedOnItsCard\(m\) && sentLive\(m\)\);/)
     expect(code('src/core/org/thread-view.ts')).toMatch(/return readsAsReaction\(m\) && !readsNothingOnItsThread\(m\);/)
   })
 
@@ -220,6 +222,21 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     for (const m of capture.matchAll(/via: ([^,]*)\? 'follow-up'/g)) expect(m[1]!.trim()).toBe('input.threadId')
     // The moved thread's filing runs only when the send was not filed already, which only a named send reaches.
     expect(code('src/core/org/thread-follow.ts')).toMatch(/if \(input\.filed\) return;[\s\S]*?via: 'follow-up'/)
+  })
+
+  /**
+   * Which clock decides (2026-12-05 review, S1): every write of answers on the leader stamps its own
+   * time (ThreadAnswer.filedAt), which the time rule reads (thread-view.ts readAfter). Every call of
+   * setAnswers under src/ is listed here; each passes `filedAt`.
+   */
+  it('every writer of answers stamps the leader\'s time, and the time rule reads it', () => {
+    const SET_ANSWERS = ['src/core/org/thread-answered-check.ts > answerOne', 'src/core/org/threads-store.ts > setThreadAnswers']
+    expect(calls('setAnswers').filter((c) => c.startsWith('src/'))).toEqual(SET_ANSWERS)
+    for (const f of ['src/core/org/thread-answered-check.ts', 'src/core/org/threads-store.ts']) {
+      for (const m of code(f).matchAll(/setAnswers\(([^\n]*)/g)) expect(m[1]).toMatch(/filedAt/)
+    }
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const put = opts\.filedAt \? \{ \.\.\.held, filedAt: opts\.filedAt \} : held;/)
+    expect(/export function readAfter\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(code('src/core/org/thread-view.ts'))![1]).toMatch(/word\.filedAt/)
   })
 
   it('every caller of readsWhatCameBefore is a receipt reader, listed with why', () => {

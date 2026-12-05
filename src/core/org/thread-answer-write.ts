@@ -61,6 +61,16 @@ export interface ThreadAnswer {
   sid?: string;
   /** That session's host as Walnut read it then ('__local__' = the primary). */
   host?: string;
+  /**
+   * When this leader filed it (its own clock; fileAnswer's `filedAt`): `at` is the transcript row's time
+   * on the node's host, which can be long before the answer reached his card (a late attach: a turn's
+   * words filed at its end, a host link that was down, a background read) or skewed. The time rule
+   * reads the later of the two (thread-view.ts readAfter), so a message of his sent before the answer
+   * was on his card never reads it (2026-12-05 review, S1). Kept when the same answer is filed again;
+   * a replacement gets its own. Absent (an answer filed before it, or by a pure caller that states no
+   * time): `at` alone, as before. An older build keeps the field unread (normalizeMessage spreads it).
+   */
+  filedAt?: string;
 }
 
 /**
@@ -108,8 +118,9 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * first goes through handOffHold: one its turn handed the thread on is holding words (thread-handed-on.ts).
  * `upTo`: the end of the turn the answers are from, on the server's clock (a hand-off after it is a later turn's).
  * `again`: those are the same turn's other words, and that turn's earlier read filed its parts then (fileAnswer).
+ * `filedAt`: now on this leader's clock, stamped on each answer written (ThreadAnswer.filedAt).
  */
-export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string } = {}): { file: ThreadsFile; changed: string[] } {
+export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; filedAt?: string } = {}): { file: ThreadsFile; changed: string[] } {
   if (!answers.size) return { file, changed: [] };
   const changed: string[] = [];
   const threads = file.threads.map((t) => {
@@ -119,7 +130,7 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
       const given = answers.get(m.id);
       // A reply whose turn handed this thread on is holding words, not his answer (thread-handed-on.ts).
       const a = given ? handOffHold(t, m, given, opts.upTo) : undefined;
-      const next = a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && mayFillHeld(t, m), ...(opts.again ? { again: opts.again } : {}) }) : m;
+      const next = a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && mayFillHeld(t, m), ...(opts.again ? { again: opts.again } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) }) : m;
       if (next !== m) hit = true;
       return next;
     });
@@ -141,9 +152,10 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
  * never replaced, but by the same turn's own other words (`again`: the time an earlier end of that
  * turn filed it, org/reply-turn-read.ts turnAgain); a holding part (`interim`) gives way only to
  * words that may fill it (`fillsHeld`, thread-answer-facts.ts mayFillHeld) that are a part or a
- * `replace`, never to the chat's whole reply. Pure.
+ * `replace`, never to the chat's whole reply. `filedAt`: this leader's time of the write, stamped on
+ * the answer it writes (ThreadAnswer.filedAt); an answer kept as it is keeps its own. Pure.
  */
-export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean; again?: string } = {}): ThreadMessage {
+export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean; again?: string; filedAt?: string } = {}): ThreadMessage {
   const was = m.answer;
   // Holding words (a holding part, or a whole reply that handed the request on) give way only to words that may fill them.
   // A real part gives way only to its own turn's other words (`again`, review round 1, S2).
@@ -154,7 +166,8 @@ export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: 
   // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
   if (!answerMayAttach(m, a)) return m;
   // Holding words that take a hand-off's place keep with whom the request is (review round 1, S4).
-  const put = a.interim && !a.handedTo && was?.handedTo && replaces ? { ...a, handedTo: was.handedTo } : a;
+  const held = a.interim && !a.handedTo && was?.handedTo && replaces ? { ...a, handedTo: was.handedTo } : a;
+  const put = opts.filedAt ? { ...held, filedAt: opts.filedAt } : held;
   const clipped = put.text.length > THREAD_ANSWER_MAX;
   const { answerOff: _ended, ...kept } = m;
   // Its session is the one Walnut read it from (ThreadAnswer.sid), or none: never the message's own `sid`.

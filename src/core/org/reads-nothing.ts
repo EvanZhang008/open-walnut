@@ -15,6 +15,14 @@
  *    caller's (thread-view.ts readAfter): an answer filed after, or seconds before, his message is
  *    still unread, so three questions typed before any answer came leave three answers to read.
  *  - readsNothing: on the node's other threads. A Follow up on one card is no receipt for another.
+ * Which card he typed under is unsure for a Follow up not sent live (sentLive: a drained or
+ * after-the-fact filing, or a send older on arrival than LIVE_SEND_MS): his card may have shown an
+ * older thread, so it keeps the mark there too. Unsure is unseen (2026-12-05 review, S1).
+ * Which clock decides: this leader's. Each answer carries when the leader filed it
+ * (thread-answer-write.ts ThreadAnswer.filedAt) beside its transcript time, and the time rule reads the
+ * later of the two (thread-view.ts readAfter): an answer attached after his Follow up, or a host
+ * clock behind the leader's, never reads as one he had read. His message's `at` is the leader's
+ * receipt for a live send.
  * The stored mark is never rewritten: a follow-up filed with it before 2026-12-04 reads by this rule
  * at every read (thread-view.ts readsWhatCameBefore), so an older leader or a replica reading the same
  * file keeps working, as it did with the mark. Pure but for that reader; the web bundles it through
@@ -57,7 +65,21 @@ export function typedOnItsCard(m: TypedWhere): boolean {
   return m.via === 'follow-up' && personsReply(m) && !m.mergedFrom;
 }
 
-/** `m` reads nothing before it on its own thread: filed so (readsNothing), and not typed on that thread's card (typedOnItsCard). */
-export function readsNothingOnItsThread(m: { readsNothing?: boolean } & TypedWhere): boolean {
-  return readsNothing(m) && !typedOnItsCard(m);
+/** A send whose own time is older than its arrival by more than this is not live (ThreadMessage.notLive): a relay or a queue held it. */
+export const LIVE_SEND_MS = 10_000;
+
+/**
+ * `m` was sent live from a card showing its thread as it is now: not marked `notLive` (threads-model.ts
+ * ThreadMessage.notLive: filed after the fact, a filing only, or older on arrival than LIVE_SEND_MS). Pure.
+ */
+export function sentLive(m: { notLive?: boolean }): boolean {
+  return m.notLive !== true;
+}
+
+/**
+ * `m` reads nothing before it on its own thread: filed so (readsNothing), and not a Follow up he typed
+ * on that thread's card (typedOnItsCard) and sent live (sentLive).
+ */
+export function readsNothingOnItsThread(m: { readsNothing?: boolean; notLive?: boolean } & TypedWhere): boolean {
+  return readsNothing(m) && !(typedOnItsCard(m) && sentLive(m));
 }

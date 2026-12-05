@@ -366,7 +366,8 @@ function answerOne(file: ThreadsFile, threadId: string, questions: ReadonlySet<s
   const ids = t.messages.filter((m) => m.at >= first.at && m.at < answer.at && m.via !== 'letter' && (!m.answer || (heldOpen(t, m) && mayFillHeld(t, m)) || (!m.answer.part && !followed(m.answer))) && answerMayAttach(m, answer));
   if (!ids.length) return null;
   const judged: ThreadAnswer = { ...answer, judged: true };
-  const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true, ...(upTo ? { upTo } : {}) }).file;
+  // Stamped with this write's time (ThreadAnswer.filedAt): the reply is on his card from now.
+  const answered = setAnswers(file, new Map(ids.map((m) => [m.id, judged])), { replace: true, filedAt: at, ...(upTo ? { upTo } : {}) }).file;
   // A reply of a turn that handed the thread on is holding words (thread-handed-on.ts): no answer to mark.
   const filed = answered.threads.find((x) => x.id === threadId)?.messages.filter((m) => ids.some((i) => i.id === m.id)) ?? [];
   if (filed.length && filed.every((m) => m.answer?.handedTo !== undefined)) return null;

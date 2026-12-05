@@ -276,7 +276,8 @@ export async function deliverMovedFollowUp(input: {
     if (input.filed) return;
     const { userWordsOf } = await import('./thread-capture.js');
     const words = userWordsOf(input.message, { inChat: true });
-    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: input.at ?? new Date().toISOString(), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}) });
+    // A filing only (its words reached a session already): not live from his card (threads-model.ts ThreadMessage.notLive).
+    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: input.at ?? new Date().toISOString(), ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}) });
   };
   if (input.fileOnly) {
     await fileOnly().catch((err) => log.task.warn('org threads: moved follow-up not filed', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) }));

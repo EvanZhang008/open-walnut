@@ -65,6 +65,7 @@ import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, 
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { cardView, listedForHim, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
+import { LIVE_SEND_MS } from '../../core/org/reads-nothing.js'
 import { doneKind, doneKindCounts, threadCounts, threadStateOf, backingNode, threadsForHim, workingTaskIds } from '../../core/org/thread-groups.js'
 import { followerName, isFollower } from '../../core/server-role.js'
 import { body, header, param, resolveTask, RouteError } from './board-v1.js'
@@ -468,7 +469,9 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
   if (there) {
     const { replyOnThread } = await import('../../core/org/thread-reply.js')
     const by = await writerOf(req)
-    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
+    // A reply whose own time is older than its arrival by more than LIVE_SEND_MS was held on the way: his card may be older than the thread (core/org/reads-nothing.ts sentLive).
+    const notLive = Date.now() - Date.parse(atIso) > LIVE_SEND_MS
+    const r = await replyOnThread({ viewer: task.id, node: there.node, threadId: thread!, text, images, by, at: atIso, ...(notLive ? { notLive: true as const } : {}), ...(str(b, 'ask_id') ? { askId: str(b, 'ask_id') } : {}), ...(str(b, 'key') ? { key: str(b, 'key') } : {}) })
     const owner = (await poppedOne({ node: r.node, thread: r.thread })).owner
     res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: r.thread, message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
     return

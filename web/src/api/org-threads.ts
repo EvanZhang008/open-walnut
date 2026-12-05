@@ -22,10 +22,16 @@ export interface OrgThreadMessage {
     part?: boolean; interim?: boolean
     /** Beside `interim`: the reply handed his request on, to these tasks (src/core/org/thread-handed-on.ts); empty when none is known. */
     handedTo?: string[]
+    /** When the leader filed it (src/core/org/thread-answer-write.ts ThreadAnswer.filedAt): the time rule reads the later of it and `at`. */
+    filedAt?: string
   };
   readAt?: string;
   /** Filed as reading nothing before it: a follow-up is no receipt for the answers above it (src/core/org/thread-view.ts readsWhatCameBefore). */
   readsNothing?: true;
+  /** The thread a merge brought it from: typed on that card, so no receipt here (src/core/org/reads-nothing.ts typedOnItsCard). */
+  mergedFrom?: string;
+  /** Not sent live from a card showing the thread now: no receipt here (src/core/org/reads-nothing.ts sentLive). */
+  notLive?: true;
   /** His reply from a card above the task that owns the thread, on its way there (src/core/org/thread-reply.ts). */
   delivery?: {
     state: 'pending' | 'claimed' | 'delivered' | 'dropped'; at: string; via?: string

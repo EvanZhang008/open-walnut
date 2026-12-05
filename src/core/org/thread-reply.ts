@@ -74,6 +74,8 @@ export interface ThreadReplyInput {
   at: string;
   /** The send's own id: the same reply again is filed once. */
   key?: string;
+  /** Not sent live from his card (its own time older than its arrival: threads-model.ts ThreadMessage.notLive). */
+  notLive?: true;
 }
 
 /** File his reply on the owner's thread, pending, and line up the owner's one wake. */
@@ -84,7 +86,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   const delivery: ThreadDelivery = { state: 'pending', at: input.at, via: input.viewer, ...(input.by !== 'human' ? { by: input.by } : {}) };
   const res = await store.fileThreadMessage(input.node, {
     text: input.text, images: input.images ?? [], via: 'follow-up', threadId: input.threadId, at: input.at,
-    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery,
+    key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}),
     ...(input.askId ? { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } } : {}),
   });
   if (!res.duplicate) {

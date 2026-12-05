@@ -989,9 +989,11 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
   if (!answers.size || isFollower()) return 0;
   let joined: OneReplyMerge[] = [];
   const changed = await mutateThreads(taskId, (cur) => {
-    const r = setAnswers(cur, answers, opts);
+    // Each answer written is stamped with this leader's time now (ThreadAnswer.filedAt): when it reached his card.
+    const now = new Date().toISOString();
+    const r = setAnswers(cur, answers, { ...opts, filedAt: now });
     // Cards that now say one reply are one thread (thread-one-reply.ts).
-    const one = mergeOneReply(r.file, new Date().toISOString(), cur);
+    const one = mergeOneReply(r.file, now, cur);
     joined = one.merged;
     return { file: one.file, out: r.changed };
   });

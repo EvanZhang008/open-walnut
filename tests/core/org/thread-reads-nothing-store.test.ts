@@ -67,6 +67,9 @@ describe('the store files a follow-up by the switch as the config has it now', (
     expect(t.messages.find((m) => m.id === q1)!.readAt).toBeUndefined()
     expect(t.reactedAt).toBeUndefined()
     expect(cardView(t, new Set(), { reply: true }).entries!.map((e) => e.key)).toEqual([q1])
+    // The store stamped the answer with its own time when it filed it (ThreadAnswer.filedAt): the time rule reads it.
+    const filedAt = t.messages.find((m) => m.id === q1)!.answer!.filedAt
+    expect(filedAt && Math.abs(Date.parse(filedAt) - Date.now()) < 60_000).toBe(true)
   })
 
   it('off: nothing is marked and the follow-up reads the answer before it, as before', async () => {

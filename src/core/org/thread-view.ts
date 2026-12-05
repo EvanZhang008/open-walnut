@@ -29,7 +29,7 @@ export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-
 export { BARE_HOLD_MAX, answerForHim, heldOpen, isInterim, unreadReplyOf } from './thread-answer-facts.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
 export { replyIsCardIn, replyIsCardWith } from './thread-reply-view.js';
-export { readsNothing, readsNothingOnItsThread, setReadsNothingRead, typedOnItsCard } from './reads-nothing.js';
+export { LIVE_SEND_MS, readsNothing, readsNothingOnItsThread, sentLive, setReadsNothingRead, typedOnItsCard } from './reads-nothing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
@@ -53,12 +53,18 @@ export function readMsFor(text: string | undefined): number {
   return Math.max(READ_MIN_MS, Math.ceil((n / READ_CHARS_PER_SECOND) * 1000));
 }
 
-/** His message at `hisAt` came long enough after `word` to have read it. Pure. */
-export function readAfter(word: { at: string; text?: string }, hisAt: string | null | undefined): boolean {
+/**
+ * His message at `hisAt` came long enough after `word` to have read it. `word.filedAt`: when this
+ * leader filed an answer (thread-answer-write.ts ThreadAnswer.filedAt); the later of it and `at`
+ * counts, so an answer attached after his message, or written on a host whose clock runs behind, is
+ * never read by it. Absent: `at` alone, as before. Pure.
+ */
+export function readAfter(word: { at: string; text?: string; filedAt?: string }, hisAt: string | null | undefined): boolean {
   if (!hisAt) return false;
-  const a = Date.parse(word.at);
+  const filed = word.filedAt ? Date.parse(word.filedAt) : NaN;
+  const a = Math.max(Date.parse(word.at), Number.isFinite(filed) ? filed : -Infinity);
   const h = Date.parse(hisAt);
-  if (!Number.isFinite(a) || !Number.isFinite(h)) return hisAt > word.at;
+  if (!Number.isFinite(a) || !Number.isFinite(h)) return hisAt > (word.filedAt && word.filedAt > word.at ? word.filedAt : word.at);
   return h - a >= readMsFor(word.text);
 }
 
@@ -74,7 +80,7 @@ export interface ViewMessage {
    * part or its answering summary replaces it (isInterim); also a reply whose turn handed the request
    * on, with `handedTo`, the tasks that have it (thread-handed-on.ts).
    */
-  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean; handedTo?: string[] };
+  answer?: { text: string; at: string; about?: string[]; part?: boolean; interim?: boolean; handedTo?: string[]; filedAt?: string };
   /** Answers through this time were visible when the user reacted; travels with the message. */
   readAt?: string;
   /** Filed here only for coming right after his last message, not yet checked by the node (threads-model.ts ThreadMessage.joined). */
@@ -89,6 +95,8 @@ export interface ViewMessage {
   via?: string;
   /** The thread a merge brought it from (threads-model.ts ThreadMessage.mergedFrom): typed on that card, not this one. */
   mergedFrom?: string;
+  /** Not sent live from a card showing the thread now (threads-model.ts ThreadMessage.notLive): no receipt there. */
+  notLive?: boolean;
 }
 
 /** What the view reads of a thread. */
@@ -267,7 +275,7 @@ export function readsAsReaction(m: Pick<ViewMessage, 'joined'>): boolean {
  * read only while the switch is in force: data written before it, or read with it off, reads as
  * before. The ONE per-thread reading of a receipt (tests/core/org/thread-reaction-readers-guard.test.ts). Pure.
  */
-export function readsWhatCameBefore(m: Pick<ViewMessage, 'joined' | 'readsNothing' | 'via' | 'delivery' | 'mergedFrom'>): boolean {
+export function readsWhatCameBefore(m: Pick<ViewMessage, 'joined' | 'readsNothing' | 'via' | 'delivery' | 'mergedFrom' | 'notLive'>): boolean {
   return readsAsReaction(m) && !readsNothingOnItsThread(m);
 }
 

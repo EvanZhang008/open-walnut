@@ -184,6 +184,14 @@ export interface ThreadMessage extends ReplyCardMessageFields {
    * was filed here, or merged before 2026-12-03. Optional; an older release keeps it as it is.
    */
   mergedFrom?: string;
+  /**
+   * A Follow up not sent live from a card showing the thread as it is now: filed after the fact (a
+   * drained send, FileMessageInput.filedLate; a filing only, `fileOnly`), or one whose own time was
+   * older than its arrival by more than LIVE_SEND_MS (FileMessageInput.notLive). His card may have
+   * shown an older thread: it is no receipt there (reads-nothing.ts sentLive; unsure is unseen,
+   * 2026-12-05 review, S1). Only `true` is kept; an older build keeps it unread.
+   */
+  notLive?: true;
 }
 
 /**
@@ -678,13 +686,21 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.readsNothing !== undefined && next.readsNothing !== true) delete next.readsNothing;
   if (next.arrivedAt !== undefined && !(isStr(next.arrivedAt) && Number.isFinite(Date.parse(next.arrivedAt)))) delete next.arrivedAt;
   if (next.mergedFrom !== undefined && !isStr(next.mergedFrom)) delete next.mergedFrom;
+  if (next.notLive !== undefined && next.notLive !== true) delete next.notLive;
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
     next.delivery = delivery;
   }
   if (next.answer && !(typeof next.answer === 'object' && isStr(next.answer.text) && isStr(next.answer.at))) delete next.answer;
-  else if (next.answer) next.answer = withHandedTo(withSource(next.answer, false));
+  else if (next.answer) next.answer = withFiledAt(withHandedTo(withSource(next.answer, false)));
   return normalizedAnswerOff(withoutErrorAnswer(next));
+}
+
+/** A stored answer's `filedAt` as kept: a time, else none (it reads by `at` alone, as before). */
+function withFiledAt(a: ThreadAnswer): ThreadAnswer {
+  if (a.filedAt === undefined || (isStr(a.filedAt) && Number.isFinite(Date.parse(a.filedAt)))) return a;
+  const { filedAt: _bad, ...rest } = a;
+  return rest;
 }
 
 /** A stored answer's `handedTo` as kept: a short list of ids, else none (a hand-edited file, another writer: the card maps it). */
@@ -1011,6 +1027,8 @@ export interface FileMessageInput {
    * filing never sets it, and is filed as a live message always is.
    */
   filedLate?: { nodeTurnEnd?: string };
+  /** Not sent live from a card showing the thread now (ThreadMessage.notLive): its caller states it; `filedLate` implies it. */
+  notLive?: true;
   /** His reply from a card above the owner: its way there (thread-reply.ts). */
   delivery?: ThreadDelivery;
   answers?: ThreadMessage['answers'];
@@ -1156,6 +1174,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const reaction = !named && !recent && !ownQuestion && input.joinRecent && input.via === 'chat' && isPlainReaction(text) ? latestAnswered(file, input.at) : undefined;
   const target = named ?? recent ?? reaction;
   if (readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
+  // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
+  if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
   if (target && (isOpen(target) || reopened)) {
     // Filed after the node's newer write (thread-late.ts): in its place by time, the standing state and its options kept.
     if (late(target)) {
