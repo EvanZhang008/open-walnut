@@ -117,7 +117,7 @@ export function nodeEntriesOn<M extends ViewMessage>(t: ViewThread<M> & { id?: s
     const kind = s.id as keyof NodeEntriesRead;
     const e = entries.find((x) => x.kind === kind);
     if (!e) { refused.push({ id: s.id, code: 'already_read', message: `The ${kind}${where} is not on his card now (read already, or gone): nothing is left to acknowledge on it.` }); continue; }
-    if (s.at !== e.at) { refused.push({ id: s.id, code: 'thread_changed', message: `The ${kind}${where} changed after he saw it (he saw the one of ${s.at || 'no time'}, it is now the one of ${e.at}): it stays on his card for him to read.` }); continue; }
+    if (s.at !== e.at) { refused.push({ id: s.id, code: 'thread_changed', message: `The ${kind}${where} changed after he saw it (${s.at ? `he saw the one of ${s.at}` : 'his click named no time'}, it is now the one of ${e.at}): it stays on his card for him to read.` }); continue; }
     read[kind] = e.at;
   }
   return { read, refused };
