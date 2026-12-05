@@ -34,6 +34,24 @@ import { useCallback, useMemo, useSyncExternalStore, type Dispatch, type SetStat
 export const VIEW_PREFIX = 'open-walnut-view:';
 /** A view kept per node or per board holds at most this many, the last written kept. */
 export const VIEW_IDS_MAX = 64;
+/**
+ * And never more text than this: the server keeps a pref of at most 8 KB and silently leaves a
+ * longer one unsynced (src/web/routes/ui-prefs.ts MAX_VALUE_LEN, 8192), so the oldest ids go first.
+ */
+export const VIEW_IDS_CHARS = 8000;
+
+export interface IdsRule { max: number; drop?: (v: unknown) => boolean }
+const idsRules = new Map<string, IdsRule>();
+
+/**
+ * A keyed view that needs more room than VIEW_IDS_MAX ids (still within VIEW_IDS_CHARS), and the
+ * pairs an older build wrote that mean nothing (`drop`), cleared by the key's next write.
+ */
+export function keepViewIds(key: string, max: number, drop?: (v: unknown) => boolean): void {
+  idsRules.set(key, { max, drop });
+}
+
+const ruleOf = (key: string): IdsRule => idsRules.get(key) ?? { max: VIEW_IDS_MAX };
 
 /** The storage key of one page's view choice. */
 export function viewKey(page: string, name: string): string {
@@ -69,16 +87,16 @@ export function shownText(key: string): string | null {
 export function snapshotOf(key: string, id: string | null): string | null {
   if (!live.has(key)) return rawOf(key);
   const mine = live.get(key) ?? null;
-  if (id !== null && !shownIds.get(key)?.get(id)) return adoptId(mine, rawOf(key), id);
+  if (id !== null && !shownIds.get(key)?.get(id)) return adoptId(key, mine, rawOf(key), id);
   return mine;
 }
 
 /** `mine` with `id`'s view as storage holds it now (the id no mount of this tab shows yet). */
-function adoptId(mine: string | null, stored: string | null, id: string): string | null {
+function adoptId(key: string, mine: string | null, stored: string | null, id: string): string | null {
   const theirs = pairsOf(stored).find(([k]) => k === id);
   const own = pairsOf(mine).find(([k]) => k === id);
   if (JSON.stringify(theirs?.[1]) === JSON.stringify(own?.[1])) return mine;
-  if (theirs) return storedText(mine, id, theirs[1]);
+  if (theirs) return storedText(mine, id, theirs[1], ruleOf(key));
   return JSON.stringify(pairsOf(mine).filter(([k]) => k !== id));
 }
 
@@ -96,7 +114,7 @@ export function showKey(key: string, id: string | null, fn: () => void): () => v
   if (set.size === 0) live.set(key, rawOf(key));
   else if (id !== null && !ids.get(id)) {
     const cur = live.get(key) ?? null;
-    const next = adoptId(cur, rawOf(key), id);
+    const next = adoptId(key, cur, rawOf(key), id);
     if (next !== cur) { live.set(key, next); adopted = true; }
   }
   ids.set(id, (ids.get(id) ?? 0) + 1);
@@ -113,7 +131,7 @@ export function showKey(key: string, id: string | null, fn: () => void): () => v
 
 /**
  * Sets `id`'s view (or the key's own, id null) to `v` in this tab and in storage, and tells this
- * tab's mounts. This tab's text changes only where it wrote: another tab's newer views of other
+ * tab's mounts; `v` undefined removes `id`'s pair (JSON holds no undefined). This tab's text changes only where it wrote: another tab's newer views of other
  * ids stay out of it (they are kept in storage, merged under this write). A pick of what this tab
  * shows already still goes to storage when another tab left something else there, so the user's
  * last pick is the one kept. True when this tab's view changed.
@@ -126,6 +144,7 @@ export function writeView(key: string, id: string | null, v: unknown): boolean {
   const holds = (text: string | null) => {
     if (id === null) return text === want;
     const entry = pairsOf(text).find(([k]) => k === id);
+    if (v === undefined) return entry === undefined;
     return entry !== undefined && JSON.stringify(entry[1]) === want;
   };
   const cur = shownText(key);
@@ -133,9 +152,9 @@ export function writeView(key: string, id: string | null, v: unknown): boolean {
   const changed = !holds(cur);
   const kept = holds(raw);
   if (!changed && kept) return false;
-  if (changed && live.has(key)) live.set(key, storedText(cur, id, v));
+  if (changed && live.has(key)) live.set(key, storedText(cur, id, v, ruleOf(key)));
   if (!kept) {
-    const stored = storedText(raw, id, v);
+    const stored = storedText(raw, id, v, ruleOf(key));
     // Storage off or full: the choice still holds for this load, it is just not kept.
     try { localStorage.setItem(key, stored); unstored.delete(key); } catch { unstored.set(key, stored); }
   }
@@ -154,13 +173,20 @@ function pairsOf(raw: string | null): Array<[string, unknown]> {
   return Array.isArray(v) ? v.filter((p): p is [string, unknown] => Array.isArray(p) && p.length === 2 && typeof p[0] === 'string') : [];
 }
 
-/** What the key holds after `id`'s view (or the key's own, id null) is set to `v`. */
-export function storedText(cur: string | null, id: string | null, v: unknown): string {
+/**
+ * What the key holds after `id`'s view (or the key's own, id null) is set to `v`, or removed (`v`
+ * undefined). The one just written goes last; the oldest go once there are more than `rule.max`
+ * or more than VIEW_IDS_CHARS of text, never another.
+ */
+export function storedText(cur: string | null, id: string | null, v: unknown, rule: IdsRule = { max: VIEW_IDS_MAX }): string {
   if (id === null) return JSON.stringify(v);
-  // The one just written goes last; the oldest go once there are too many.
-  const pairs = pairsOf(cur).filter(([k]) => k !== id);
-  pairs.push([id, v]);
-  return JSON.stringify(pairs.slice(-VIEW_IDS_MAX));
+  const pairs = pairsOf(cur).filter(([k, was]) => k !== id && !rule.drop?.(was));
+  if (v !== undefined) pairs.push([id, v]);
+  const kept = pairs.slice(-rule.max);
+  // Each pair's text and its comma, and the two brackets around them all, less one comma.
+  let chars = 1 + kept.reduce((n, p) => n + JSON.stringify(p).length + 1, 0);
+  while (kept.length > 1 && chars > VIEW_IDS_CHARS) chars -= JSON.stringify(kept.shift()).length + 1;
+  return JSON.stringify(kept);
 }
 
 /** The view a key holds (for `id`, or its own), when `accept` takes it. */
@@ -169,7 +195,7 @@ export function storedView<T>(raw: string | null, id: string | null, accept: (v:
   return accept(v) ? v : undefined;
 }
 
-function useView<T>(key: string, id: string | null, initial: T | (() => T), accept: (v: unknown) => v is T): [T, Dispatch<SetStateAction<T>>] {
+function useView<T>(key: string, id: string | null, initial: T | (() => T), accept: (v: unknown) => v is T): [T, Dispatch<SetStateAction<T>>, () => void] {
   // Every mount of this key in this tab shows one text, and a write from one of them shows in all
   // (two file explorers open on Home, say); another tab's write never does (see the header).
   const raw = useSyncExternalStore(useCallback((fn) => showKey(key, id, fn), [key, id]), () => snapshotOf(key, id), () => null);
@@ -188,7 +214,9 @@ function useView<T>(key: string, id: string | null, initial: T | (() => T), acce
     writeView(key, id, v);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `initial` and `accept` are fixed per call site
   }, [key, id]);
-  return [value, set];
+  // An id's view back to `initial` by removing its pair, so it holds none of the key's room.
+  const clear = useCallback(() => { if (id !== null) writeView(key, id, undefined); }, [key, id]);
+  return [value, set, clear];
 }
 
 /**
@@ -197,14 +225,16 @@ function useView<T>(key: string, id: string | null, initial: T | (() => T), acce
  * so opening a page never writes what it just read.
  */
 export function usePageView<T>(page: string, name: string, initial: T | (() => T), accept: (v: unknown) => v is T): [T, Dispatch<SetStateAction<T>>] {
-  return useView(viewKey(page, name), null, initial, accept);
+  const [value, set] = useView(viewKey(page, name), null, initial, accept);
+  return [value, set];
 }
 
 /**
  * The same, one value per `id` (an Org node, a board's owner), all under one key so a deleted
- * node's view never piles up: the last VIEW_IDS_MAX written are kept.
+ * node's view never piles up: the last VIEW_IDS_MAX written are kept (keepViewIds for more). The
+ * third is `clear`: `id`'s pair removed, its view back to `initial`.
  */
-export function usePageViewOf<T>(page: string, name: string, id: string, initial: T | (() => T), accept: (v: unknown) => v is T): [T, Dispatch<SetStateAction<T>>] {
+export function usePageViewOf<T>(page: string, name: string, id: string, initial: T | (() => T), accept: (v: unknown) => v is T): [T, Dispatch<SetStateAction<T>>, () => void] {
   return useView(viewKey(page, name), id, initial, accept);
 }
 

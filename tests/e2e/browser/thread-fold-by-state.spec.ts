@@ -58,7 +58,7 @@ test.beforeAll(async ({ request }) => {
     messages: [{ id: `tm-${id.slice(3)}1`, at: at(min + 20), text: ask, via: 'chat', answer: { at: at(min), text: SUBSTANCE, part: true, interim: true } }],
   })
   const threads = [
-    waitingWithReply(T.wait, `Gate hinges ${STAMP}`, 'Which gates need new hinges before the sheep move?', 30),
+    waitingWithReply(T.wait, `Gate hinges for the south field, the lane and the old orchard ${STAMP}`, 'Which gates need new hinges before the sheep move?', 30),
     waitingWithReply(T.move, `Gate latches ${STAMP}`, 'Can the south gate get a latch this week?', 35),
     {
       id: T.needs, title: `Order the hinges ${STAMP}`, titled: true, state: 'needs', createdAt: at(50), updatedAt: at(40),
@@ -113,6 +113,18 @@ const cardIn = (root: Locator, id: string) => root.locator(`[data-testid="org-th
 const folded = (c: Locator) => c.locator('[data-testid="org-thread-folded"]')
 const head = (c: Locator) => c.getByTestId('org-thread-head')
 
+/** The card's folded line scrolled to the middle of the list, every part of it wholly on screen. */
+async function lineInView(page: Page, card: Locator): Promise<void> {
+  await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const line = folded(card)
+  await expect(line).toBeVisible()
+  for (const id of ['org-thread-state', 'org-thread-folded-unread', 'org-thread-show']) await expect(card.getByTestId(id)).toBeInViewport({ ratio: 1 })
+  await expect(card.getByTestId('org-thread-latest')).toBeInViewport()
+  const view = page.viewportSize()!
+  const box = (await line.boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width)
+}
+
 test('quiet cards start folded, his Show and x win and are kept, a card that needs him opens', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -141,8 +153,12 @@ test('quiet cards start folded, his Show and x win and are kept, a card that nee
   const forHim = rail.locator('section[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread-group-count"]')
   const countBefore = await forHim.count() ? await forHim.textContent() : null
   await shot(rail, 'on-folded-1440')
+  // The whole window, and the rail at 800 wide, with the folded Waiting lines in view: each part of
+  // the line (its title, its newest words, the unread dot, Show) is on screen, nothing cut off.
+  await lineInView(page, cardIn(rail, T.wait))
+  await page.screenshot({ path: `${SHOTS}/on-folded-window-1440-full.png` })
   await page.setViewportSize({ width: 800, height: 900 })
-  await expect(folded(cardIn(rail, T.wait))).toBeVisible()
+  await lineInView(page, cardIn(rail, T.wait))
   await shot(rail, 'on-folded-800')
   await page.setViewportSize({ width: 1440, height: 900 })
 

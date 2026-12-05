@@ -2,28 +2,22 @@
 // (web/src/components/actions/AskFold.tsx). The fold is a view choice kept per card id with what
 // the card asked when it was folded: a new ask on the same card opens it and drops that fold, so
 // the card coming back to its old words later never arrives folded. Mounted for real (linkedom +
-// the web app's own React), since the drop runs in an effect.
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+// the web app's own React), since the drop runs in an effect, on the real view memory over a stub
+// localStorage; a dropped fold leaves no pair behind (tests/web/view-memory-room.test.ts).
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement as h, act, useSyncExternalStore } from '../../web/node_modules/react/index.js'
+import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 
-// The view memory as a plain map that re-renders its readers, read and written the way
-// usePageViewOf is (one value per page, name and id).
-const kept = new Map<string, unknown>()
-const heard = new Set<() => void>()
-const hear = (l: () => void) => { heard.add(l); return () => { heard.delete(l) } }
-vi.mock('../../web/src/utils/view-memory', () => ({
-  usePageViewOf: (page: string, name: string, id: string, initial: unknown) => {
-    const key = `${page}.${name}|${id}`
-    const v = useSyncExternalStore(hear, () => (kept.has(key) ? kept.get(key) : initial))
-    return [v, setters.get(key) ?? setters.set(key, (x: unknown) => { kept.set(key, x); for (const l of [...heard]) l() }).get(key)]
-  },
-}))
-const setters = new Map<string, (x: unknown) => void>()
+// The browser's storage, as text per key, the way view-memory keeps it.
+const store = new Map<string, string>()
 
 const { AskFoldLine, asksNothingNew, foldIds, useAskFold } = await import('../../web/src/components/actions/AskFold')
+const { viewKey } = await import('../../web/src/utils/view-memory')
+/** What a place stores for a card id, undefined when it holds no pair for it. */
+const kept = (place: string, id: string): unknown =>
+  (JSON.parse(store.get(viewKey('ask-fold', place)) ?? '[]') as Array<[string, unknown]>).find(([k]) => k === id)?.[1]
 
 type Fold = ReturnType<typeof useAskFold>
 let last: Fold
@@ -46,8 +40,12 @@ beforeAll(() => {
   g.IS_REACT_ACT_ENVIRONMENT = true
 })
 beforeEach(() => {
-  kept.clear()
-  setters.clear()
+  store.clear()
+  ;(globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v) },
+    removeItem: (k: string) => { store.delete(k) },
+  }
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -55,6 +53,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
   document.body.innerHTML = ''
+  delete (globalThis as { localStorage?: unknown }).localStorage
 })
 
 describe('useAskFold', () => {
@@ -72,7 +71,7 @@ describe('useAskFold', () => {
     await run((await at('org-thread', 't1', 'needs||')).fold)
     // It moves to Working: open, and the kept fold is dropped.
     expect((await at('org-thread', 't1', 'working||')).folded).toBe(false)
-    expect(kept.get('ask-fold.org-thread|t1')).toBe('')
+    expect(kept('org-thread', 't1')).toBeUndefined()
     // Back in Needs you with a new question that reads the same: open.
     expect((await at('org-thread', 't1', 'needs||')).folded).toBe(false)
   })
@@ -83,19 +82,21 @@ describe('useAskFold', () => {
     expect((await at('kanban-prompt', 's1', 'req-1')).folded).toBe(true)
   })
 
-  it('a place with no card (no id) never reads folded', async () => {
+  it('a place with no card (no id) never reads folded, and stores nothing', async () => {
     await run((await at('kanban-prompt', '', 'Bash')).fold)
     expect((await at('kanban-prompt', '', 'Bash')).folded).toBe(false)
+    await run((await at('kanban-prompt', '', 'Bash')).show)
+    expect(store.size).toBe(0)
   })
 
   it('a card of several asks stays folded as they are answered and opens for a new one', async () => {
     await run((await at('action-asks', 'task-1', foldIds(['a', 'b', 'c']), true)).fold)
     // One answered: still folded, and only the rest are kept.
     expect((await at('action-asks', 'task-1', foldIds(['b', 'c']), true)).folded).toBe(true)
-    expect(kept.get('ask-fold.action-asks|task-1')).toBe(foldIds(['b', 'c']))
+    expect(kept('action-asks', 'task-1')).toBe(foldIds(['b', 'c']))
     // The answered one asked again is new to it now: open.
     expect((await at('action-asks', 'task-1', foldIds(['a', 'b', 'c']), true)).folded).toBe(false)
-    expect(kept.get('ask-fold.action-asks|task-1')).toBe('')
+    expect(kept('action-asks', 'task-1')).toBeUndefined()
   })
 })
 

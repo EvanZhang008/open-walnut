@@ -11,11 +11,21 @@
  */
 import { useEffect } from 'react';
 import type { OrgThread } from '@/api/org-threads';
-import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
+import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
 import { useExperimental } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
 import type { ThreadBadge } from './thread-badge';
 import { cardStartsFolded, foldGroupOf, type FoldPlace } from './thread-fold-default';
+
+/**
+ * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
+ * threads, and with threads_fold_by_state every quiet card he opens is a Show kept by its id. A
+ * usual pair (a 15-character thread id and a signature like "waiting||") is 32 characters, so 240
+ * fill about 7,700 of the 8,000 a keyed view may hold (view-memory VIEW_IDS_CHARS, under the
+ * server's 8 KB per pref); longer ids leave room for fewer, and the oldest go first.
+ */
+export const THREAD_FOLDS_MAX = 240;
+keepAskFolds('org-thread', THREAD_FOLDS_MAX);
 
 /**
  * The card's fold, kept per thread until its group, its held ask or the decision it asks changes

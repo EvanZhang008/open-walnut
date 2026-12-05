@@ -11,13 +11,14 @@
  *  - his Show or fold is not kept, a stored old-style fold no longer folds, his Show is kept where an
  *    older client reads the fold, or a new signature keeps either choice;
  *  - a kind of thread card draws no fold, or folds through anything but useThreadFold.
- * Mounted for real (linkedom + the web app's own React), since the drops run in effects.
+ * Mounted for real (linkedom + the web app's own React), since the drops run in effects, on the
+ * real view memory over a stub localStorage, so what is stored is what a browser would keep.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { createElement as h, act, useSyncExternalStore } from '../../web/node_modules/react/index.js'
+import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { THREAD_GROUPS } from '../../src/core/org/thread-groups.js'
 import type { ThreadBadge } from '../../web/src/components/org/thread-badge'
@@ -26,20 +27,8 @@ import { TRIAGE_LABEL } from '../../web/src/components/org/thread-triage'
 import { CARD_STARTS, cardStartsFolded, cardWord, foldGroupOf, type CardWord } from '../../web/src/components/org/thread-fold-default'
 import { NOW, threadShapes } from '../core/org/thread-shapes'
 
-// The view memory as a plain map that re-renders its readers (as tests/web/ask-fold.test.ts).
-const kept = new Map<string, unknown>()
-const heard = new Set<() => void>()
-const hear = (l: () => void) => { heard.add(l); return () => { heard.delete(l) } }
-const setters = new Map<string, (x: unknown) => void>()
-const reads = new Set<string>()
-vi.mock('../../web/src/utils/view-memory', () => ({
-  usePageViewOf: (page: string, name: string, id: string, initial: unknown) => {
-    const key = `${page}.${name}|${id}`
-    if (id) reads.add(key)
-    const v = useSyncExternalStore(hear, () => (kept.has(key) ? kept.get(key) : initial))
-    return [v, setters.get(key) ?? setters.set(key, (x: unknown) => { kept.set(key, x); for (const l of [...heard]) l() }).get(key)]
-  },
-}))
+// The browser's storage, as text per key, the way view-memory keeps it.
+const store = new Map<string, string>()
 let byStateOn = false
 vi.mock('../../web/src/hooks/useExperimental', () => ({
   useExperimental: (id: string) => id === 'threads_fold_by_state' && byStateOn,
@@ -49,6 +38,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({
 }))
 
 const { useAskFold, OPENED } = await import('../../web/src/components/actions/AskFold')
+const { viewKey } = await import('../../web/src/utils/view-memory')
 const { useThreadFold } = await import('../../web/src/components/org/thread-fold')
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
@@ -126,22 +116,35 @@ beforeAll(() => {
   g.document = dom.document
   g.IS_REACT_ACT_ENVIRONMENT = true
 })
-beforeEach(() => {
-  kept.clear()
-  setters.clear()
-  reads.clear()
-  byStateOn = false
+const mount = () => {
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
+}
+const unmount = async () => { if (root) { await act(async () => { root!.unmount() }); root = null } }
+beforeEach(() => {
+  store.clear()
+  ;(globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v) },
+    removeItem: (k: string) => { store.delete(k) },
+  }
+  byStateOn = false
+  mount()
 })
 afterEach(async () => {
-  if (root) { await act(async () => { root!.unmount() }); root = null }
+  await unmount()
   document.body.innerHTML = ''
+  delete (globalThis as { localStorage?: unknown }).localStorage
 })
+/** The page loaded again (or another client's write read afresh): nothing of it is on screen. */
+const reload = async () => { await unmount(); mount() }
 
-const FOLD = 'ask-fold.org-thread|t1'
-const OPEN = `ask-fold.org-thread${OPENED}|t1`
+const FOLD = viewKey('ask-fold', 'org-thread')
+const OPEN = viewKey('ask-fold', `org-thread${OPENED}`)
+/** What `key` stores for thread t1, undefined when it holds no pair for it. */
+const kept = (key: string): unknown => (JSON.parse(store.get(key) ?? '[]') as Array<[string, unknown]>).find(([id]) => id === 't1')?.[1]
+const keep = (key: string, v: string) => store.set(key, JSON.stringify([['t1', v]]))
 
 describe('useAskFold with a default', () => {
   const Probe = ({ sig, starts }: { sig: string; starts?: boolean }) => { last = useAskFold('org-thread', 't1', sig, undefined, starts); return null }
@@ -150,27 +153,28 @@ describe('useAskFold with a default', () => {
   it('a card that starts folded is folded with nothing stored; Show opens it and is kept for its signature', async () => {
     const f = await at('waiting||', true)
     expect(f).toMatchObject({ folded: true, byDefault: true })
-    expect(kept.size).toBe(0)
+    expect(store.size).toBe(0)
     await run(f.show)
-    expect(kept.get(OPEN)).toBe('waiting||')
-    // The fold's own value keeps its one meaning: nothing but '' is written there.
-    expect(kept.get(FOLD)).toBe('')
+    expect(kept(OPEN)).toBe('waiting||')
+    // The fold's own value keeps its one meaning, and his Show writes nothing there.
+    expect(store.has(FOLD)).toBe(false)
     expect((await at('waiting||', true)).folded).toBe(false)
   })
 
   it('his × on a card that starts open folds it, kept; on one he opened, it folds and his Show is dropped', async () => {
     await run((await at('needs||', false)).fold)
-    expect(kept.get(FOLD)).toBe('needs||')
+    expect(kept(FOLD)).toBe('needs||')
     expect(await at('needs||', false)).toMatchObject({ folded: true, byDefault: false })
     await run((await at('waiting||', true)).show)
+    expect(kept(FOLD)).toBeUndefined()
     await run((await at('waiting||', true)).fold)
-    expect(kept.get(FOLD)).toBe('waiting||')
-    expect(kept.get(OPEN)).toBe('')
+    expect(kept(FOLD)).toBe('waiting||')
+    expect(kept(OPEN)).toBeUndefined()
     expect(await at('waiting||', true)).toMatchObject({ folded: true, byDefault: false })
   })
 
   it('a fold stored by an older build still folds, with the rule on or off', async () => {
-    kept.set(FOLD, 'needs||')
+    keep(FOLD, 'needs||')
     expect(await at('needs||', false)).toMatchObject({ folded: true, byDefault: false })
     expect((await at('needs||')).folded).toBe(true)
   })
@@ -179,27 +183,31 @@ describe('useAskFold with a default', () => {
     await run((await at('waiting||', true)).show)
     // It comes to need him: open by its default, his Show for Waiting dropped.
     expect((await at('needs|ask-1|', false)).folded).toBe(false)
-    expect(kept.get(OPEN)).toBe('')
+    expect(kept(OPEN)).toBeUndefined()
     // Back in Waiting: folded again.
     expect((await at('waiting||', true)).folded).toBe(true)
     await run((await at('needs|ask-1|', false)).fold)
     expect((await at('waiting||', true))).toMatchObject({ folded: true, byDefault: true })
-    expect(kept.get(FOLD)).toBe('')
+    expect(kept(FOLD)).toBeUndefined()
   })
 
   it('with no default (every other place, the rule off) it never reads or writes the opened choice', async () => {
-    const f = await at('waiting||')
-    expect(f).toMatchObject({ folded: false, byDefault: false })
-    await run(f.show)
+    // A Show the new build kept: the rule off, it opens nothing and is left alone.
+    keep(OPEN, 'waiting||')
+    keep(FOLD, 'waiting||')
+    expect(await at('waiting||')).toMatchObject({ folded: true, byDefault: false })
+    await run(last.show)
+    expect((await at('waiting||')).folded).toBe(false)
     await run((await at('waiting||')).fold)
-    expect([...reads].filter((k) => k.includes(OPENED))).toEqual([])
-    expect(kept.has(OPEN)).toBe(false)
+    expect((await at('waiting||')).folded).toBe(true)
+    expect(store.get(OPEN)).toBe(JSON.stringify([['t1', 'waiting||']]))
   })
 
   it('an opened choice an older client cannot see leaves its fold alone: the older client\'s value is only the fold', async () => {
     // His Show on the new build, then the older client's × on the same card (it writes the fold only).
     await run((await at('waiting||', true)).show)
-    kept.set(FOLD, 'waiting||')
+    await reload()
+    keep(FOLD, 'waiting||')
     expect(await at('waiting||', true)).toMatchObject({ folded: true, byDefault: false })
   })
 })
@@ -215,8 +223,8 @@ describe('useThreadFold', () => {
   it('off: every card starts open and the signature is its group, as before', async () => {
     expect((await at(waitingUnread)).folded).toBe(false)
     await run(got.fold)
-    expect(kept.get(FOLD)).toBe('read||')
-    expect([...reads].filter((k) => k.includes(OPENED))).toEqual([])
+    expect(kept(FOLD)).toBe('read||')
+    expect(store.has(OPEN)).toBe(false)
   })
 
   it('on: a Waiting card with an unread reply starts folded; a Needs you and a review card start open', async () => {
@@ -230,7 +238,7 @@ describe('useThreadFold', () => {
   it('on: news on a Waiting card keeps his choice; a card that comes to need him opens, and one back in Waiting folds', async () => {
     byStateOn = true
     await run((await at(badge('waiting'))).show)
-    expect(kept.get(OPEN)).toBe('waiting||')
+    expect(kept(OPEN)).toBe('waiting||')
     // A reply he has not read arrives: still the Waiting word, still open.
     expect((await at(waitingUnread)).folded).toBe(false)
     // It needs him: open by itself; then back to Waiting: folded.
@@ -241,7 +249,7 @@ describe('useThreadFold', () => {
   it('on: a card opened from a chat\'s thread link opens, and stays open', async () => {
     byStateOn = true
     expect((await at(badge('waiting'), { focused: true })).folded).toBe(false)
-    expect(kept.get(OPEN)).toBe('waiting||')
+    expect(kept(OPEN)).toBe('waiting||')
     expect((await at(badge('waiting'))).folded).toBe(false)
   })
 

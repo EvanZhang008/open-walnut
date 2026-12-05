@@ -8,7 +8,7 @@
  * thread's folded line (top-thread.css), so a folded ask reads the same everywhere.
  */
 import { useEffect, type ReactNode } from 'react';
-import { usePageViewOf } from '@/utils/view-memory';
+import { keepViewIds, usePageViewOf, viewKey } from '@/utils/view-memory';
 import '@/styles/top-thread.css';
 import './ask-fold.css';
 
@@ -16,6 +16,17 @@ const isText = (v: unknown): v is string => typeof v === 'string';
 const SAME = (kept: string, now: string) => kept === now;
 /** The name his Show on a card that starts folded is kept under, beside its place's fold. */
 export const OPENED = '-opened';
+
+/**
+ * A place with more cards than view-memory's usual VIEW_IDS_MAX keeps up to `max` folds and as many
+ * Shows, the oldest dropped first. The empty pair an older build stored for a Show means nothing
+ * (a missing pair reads the same), so the key's next write clears them.
+ */
+export function keepAskFolds(place: string, max: number): void {
+  const empty = (v: unknown) => v === '';
+  keepViewIds(viewKey('ask-fold', place), max, empty);
+  keepViewIds(viewKey('ask-fold', `${place}${OPENED}`), max, empty);
+}
 
 /**
  * Whether the user folded this card, kept per card id (a view choice, utils/view-memory.ts): the
@@ -34,11 +45,14 @@ export const OPENED = '-opened';
  * value keeps its one meaning (folded for this signature: an older client's folds stay folded) and
  * an older client, which reads only the fold, never sees the new value. Each choice clears the
  * other, and a new signature drops both, so the card's new word starts as its rule says.
+ *
+ * A choice is cleared by removing its pair, never by storing an empty one: each key holds only so
+ * many ids, and an empty pair would push one of his real choices out.
  */
 export function useAskFold(place: string, id: string, signature: string, same: (kept: string, now: string) => boolean = SAME, startsFolded?: boolean): { folded: boolean; byDefault: boolean; fold: () => void; show: () => void } {
-  const [at, setAt] = usePageViewOf('ask-fold', place, id, '', isText);
+  const [at, setAt, clearAt] = usePageViewOf('ask-fold', place, id, '', isText);
   const byRule = startsFolded !== undefined;
-  const [opened, setOpened] = usePageViewOf('ask-fold', `${place}${OPENED}`, byRule ? id : '', '', isText);
+  const [opened, setOpened, clearOpened] = usePageViewOf('ask-fold', `${place}${OPENED}`, byRule ? id : '', '', isText);
   const kept = !!id && at !== '' && !!signature;
   const foldedByHim = kept && same(at, signature);
   const openKept = byRule && !!id && opened !== '' && !!signature;
@@ -47,15 +61,20 @@ export function useAskFold(place: string, id: string, signature: string, same: (
   // A new ask drops the fold; a folded card whose asks narrowed (one answered) keeps only the rest,
   // so one of them asked again later is new to it.
   const next = !kept || at === signature ? null : foldedByHim ? signature : '';
-  useEffect(() => { if (next !== null) setAt(next); }, [next, setAt]);
+  useEffect(() => { if (next === null) return; if (next) setAt(next); else clearAt(); }, [next, setAt, clearAt]);
   // A new ask drops his Show too.
   const dropOpened = openKept && !openedByHim;
-  useEffect(() => { if (dropOpened) setOpened(''); }, [dropOpened, setOpened]);
+  useEffect(() => { if (dropOpened) clearOpened(); }, [dropOpened, clearOpened]);
   return {
     folded: foldedByHim || byDefault,
     byDefault,
-    fold: () => { if (!signature) return; setAt(signature); if (byRule && opened !== '') setOpened(''); },
-    show: () => { setAt(''); if (startsFolded && signature) setOpened(signature); },
+    fold: () => { if (!id || !signature) return; setAt(signature); if (byRule && opened !== '') clearOpened(); },
+    show: () => {
+      if (!id) return;
+      // Only a fold he made is cleared: a card folded by its rule has no pair to clear.
+      if (at !== '') clearAt();
+      if (startsFolded && signature) setOpened(signature);
+    },
   };
 }
 
