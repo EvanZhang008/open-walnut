@@ -86,8 +86,8 @@ describe('the words wait for the server\'s write by the server\'s own bound (rev
 
   for (const ms of [CHECK_WAIT_MS, 5_000, STOP_WRITE_WAIT_MS]) {
     it(`a write ${ms} ms after the turn ended: the words stay until it, and the stored card is the same render`, () => {
-      // Before the write: the end line came, nothing changed, the drop is not due yet.
-      expect(ms).toBeLessThan(END_WAIT_MS)
+      // Before the write: the end line came and nothing changed, so the words stay (the bound,
+      // above, is past every one of these writes).
       expect(storedTookOver({ writing: false }, sig, sig, 4, 4)).toBe(false)
       // The write: its answer is in the data the same render reads.
       expect(storedTookOver({ writing: false }, sig, written, 4, 4)).toBe(true)
