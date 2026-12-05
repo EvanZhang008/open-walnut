@@ -26,10 +26,10 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-row-words'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 /** Each answered check the turn end starts, as it runs (the real one, watched). */
-const checks = vi.hoisted(() => [] as Array<Promise<number>>)
+const checks = vi.hoisted(() => [] as Array<Promise<{ marked: number }>>)
 vi.mock('../../src/core/org/thread-answered-check.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/core/org/thread-answered-check.js')>()
-  return { ...real, checkTurnAnswers: (...args: Parameters<typeof real.checkTurnAnswers>) => { const run = real.checkTurnAnswers(...args); checks.push(run); return run } }
+  return { ...real, checkTurnVerdict: (...args: Parameters<typeof real.checkTurnVerdict>) => { const run = real.checkTurnVerdict(...args); checks.push(run); return run } }
 })
 
 import { readThreads } from '../../src/core/org/threads-store.js'
@@ -106,7 +106,7 @@ describe('his question in a chat row with Walnut\'s additions around it', () => 
     const id = await askAndAnswer(Q, 'The rye sacks go to the bakery this week; the wheat ones wait.', () => buildWalnutMessage({ kind: 'peer-note', attrs: { from: 'Bakery task' }, body: Q }))
     // The turn end started the answered check for this turn: wait for it to finish, then read what it did.
     await vi.waitFor(() => { expect(checks.length).toBeGreaterThan(started) }, { timeout: 15_000, interval: 50 })
-    expect(await checks[checks.length - 1]).toBe(0)
+    expect((await checks[checks.length - 1]!).marked).toBe(0)
     // It found no row of his for the question, so the reply was never put to the model beside it.
     expect(judged.some((input) => input.includes(answerWords))).toBe(false)
     expect((await thread(id)).state).not.toBe('answered')
