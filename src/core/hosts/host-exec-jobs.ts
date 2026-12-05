@@ -82,7 +82,7 @@ export function startedRun(jobId: string): StartedRun | undefined {
 async function unknownJob(err: HostExecError, caller: { taskId: string }, host: string, jobId: string, verb: 'read' | 'stop' = 'read'): Promise<HostExecError> {
   const repeats = noteFinalAnswer(`job\u0000${caller.taskId}\u0000${host}\u0000${jobId}`)
   const name = await hostName(host)
-  const run = startedRun(jobId)
+  const run = startedRun(jobId) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(jobId)
   // The step depends on what Walnut knows: a run it started is gone (the same id again answers
   // job_gone and runs nothing), an id it never saw start may be a lost call's (the same id runs it once).
   const tail = run && run.taskId === caller.taskId

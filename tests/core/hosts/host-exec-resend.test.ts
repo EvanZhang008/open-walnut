@@ -17,10 +17,13 @@ const stand = vi.hoisted(() => ({
   /** What the host answers an exec.read of the job id. */
   read: 'running' as 'running' | 'unknown_job' | 'unreachable',
   /** What the host answers exec.run. */
-  run: 'ok' as 'ok' | 'busy',
+  run: 'ok' as 'ok' | 'busy' | 'cwd_missing',
   sent: [] as string[],
   /** The grant check that refuses: 'letter' (grantFor, a letter waits for the user), 'late' (the look right before the send), or none. */
   refuse: null as null | 'letter' | 'late',
+  /** With refuse 'late': the look (the Nth call of assertStillGranted) from which it refuses. */
+  lateFrom: 1,
+  lateCalls: 0,
   /** The host is not reached at all. */
   linkDown: false,
   /** The read check is the real one (no grant of this task exists in the temp home, so it refuses); else a stand-in that allows. */
@@ -37,6 +40,7 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
           if (stand.read === 'unreachable') throw new Error('link closed')
           return stand.read === 'running' ? { ok: true, running: true, output: 'first run output\n', offset: 0, nextOffset: 17 } : { ok: false, code: 'unknown_job', error: 'unknown job' }
         }
+        if (cmd === 'exec.run' && stand.run === 'cwd_missing') return { ok: false, code: 'cwd_missing', error: 'the kept directory is gone' }
         if (cmd === 'exec.run' && stand.run === 'busy') return { ok: false, code: 'busy', error: 'the host runs too many commands' }
         return { ok: true, running: false, exitCode: 0, output: '' }
       },
@@ -49,6 +53,8 @@ vi.mock('../../../src/core/sessions/session-send-core.js', () => ({ resolveCalle
 vi.mock('../../../src/core/task-manager.js', () => ({ getTask: async () => ({ title: 'Resend' }) }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: { macbox: {}, devbox: {} } }) }))
 vi.mock('../../../src/core/hosts/joined-twins.js', () => ({ joinedAliasOf: () => () => null, foundTwinAliasOf: () => () => null }))
+// keep: true reads the task's kept directory: here, one the host no longer has.
+vi.mock('../../../src/core/hosts/host-exec-keep.js', async () => ({ ...(await vi.importActual<object>('../../../src/core/hosts/host-exec-keep.js')), keptState: async () => ({ gen: 'g1', dir: '/kept/dir' }) }))
 vi.mock('../../../src/core/hosts/host-exec-prompts.js', () => ({ promptRefusal: async () => null }))
 vi.mock('../../../src/core/hosts/host-exec-jobs.js', () => ({ startedRun: () => undefined, noteStarted: async () => {} }))
 vi.mock('../../../src/core/hosts/host-exec-grant.js', async () => {
@@ -59,7 +65,7 @@ vi.mock('../../../src/core/hosts/host-exec-grant.js', async () => {
     return 'xg-resend'
   }
   const late = async () => {
-    if (stand.refuse === 'late') throw new HostExecError('The user revoked this task\'s grant to use macbox.', 403, 'exec_grant_revoked')
+    if (stand.refuse === 'late' && ++stand.lateCalls >= stand.lateFrom) throw new HostExecError('The user revoked this task\'s grant to use macbox.', 403, 'exec_grant_revoked')
     return 'xg-resend'
   }
   const mayRead = (...a: Parameters<typeof real.assertMayRead>) => (stand.realRead ? real.assertMayRead(...a) : Promise.resolve())
@@ -69,7 +75,7 @@ vi.mock('../../../src/core/hosts/host-exec-grant.js', async () => {
 
 import { execOnHost, HostExecError, resetHostExecForTest } from '../../../src/core/hosts/host-exec.js'
 import { resetSentIdsForTest, sentIdOf } from '../../../src/core/hosts/host-exec-sent-ids.js'
-import { refusalOfResend, refusedBeforeSend } from '../../../src/core/hosts/host-exec-resend.js'
+import { refusedBeforeSend, withHeldJobLineIfRefused } from '../../../src/core/hosts/host-exec-resend.js'
 
 let n = 0
 const newId = () => `hx-resend-${String(++n).padStart(4, '0')}`
@@ -85,7 +91,7 @@ async function sentFirst(id: string): Promise<void> {
   stand.sent = []
 }
 
-beforeEach(() => { stand.read = 'running'; stand.run = 'ok'; stand.sent = []; stand.refuse = null; stand.linkDown = false; stand.realRead = false; restart() })
+beforeEach(() => { stand.read = 'running'; stand.run = 'ok'; stand.sent = []; stand.refuse = null; stand.lateFrom = 1; stand.lateCalls = 0; stand.linkDown = false; stand.realRead = false; restart() })
 
 describe('a first call under its own job_id that is refused before it sent anything', () => {
   it('keeps the grant letter\'s refusal untouched: no probe, no word of a job that never existed', async () => {
@@ -173,7 +179,10 @@ describe('a resend: an id this server already sent', () => {
   it('a run the host refused (busy) was never sent: the same id runs afresh later, with no word of a job', async () => {
     const id = newId()
     stand.run = 'busy'
-    expect(await failure(call(id))).toBeInstanceOf(HostExecError)
+    const refused = await failure(call(id))
+    expect(refused).toBeInstanceOf(HostExecError)
+    // Decided on entry: this call's own send wrote the id down, and that never makes it a resend.
+    expect(refused!.message).not.toContain(id)
     expect(await sentIdOf(id)).toBeUndefined()
     restart()
     stand.run = 'ok'
@@ -183,15 +192,29 @@ describe('a resend: an id this server already sent', () => {
   })
 })
 
-describe('refusalOfResend', () => {
+describe('the retry in a fresh directory when the kept one is gone (keep: true)', () => {
+  it('refused by the last grant look before it goes: nothing ran, so the id is taken back', async () => {
+    const id = newId()
+    stand.run = 'cwd_missing'
+    // The looks before the first send pass (slot, dial, the last look); the retry's look refuses.
+    stand.refuse = 'late'
+    stand.lateFrom = 5
+    const err = await failure(call(id, { keep: true }))
+    expect(err).toMatchObject({ code: 'exec_grant_revoked' })
+    expect(stand.sent.filter((c) => c === 'exec.run')).toHaveLength(1)
+    expect(await sentIdOf(id)).toBeUndefined()
+    expect(err!.message).not.toContain(id)
+  })
+})
+
+describe('withHeldJobLineIfRefused', () => {
   const refusal = () => new HostExecError('There was not time to start the command; nothing ran.', 503, 'host_offline')
-  it('adds the line only to a pre-run refusal of an id on record', async () => {
+  it('adds the line to a refusal before the run, never to one that may have started it or to a bad request', () => {
     const started = new HostExecError('lost', 503, 'host_offline', { mayHaveStarted: true, jobId: 'hx-a' })
     expect(refusedBeforeSend(started)).toBe(false)
     expect(refusedBeforeSend(refusal())).toBe(true)
     expect(refusedBeforeSend(new HostExecError('bad', 400, 'bad_request'))).toBe(false)
-    expect((await refusalOfResend(started, 'hx-a', 'macbox', async () => true)).message).toBe('lost')
-    expect((await refusalOfResend(refusal(), 'hx-a', 'macbox', async () => false)).message).not.toContain('hx-a')
-    expect((await refusalOfResend(refusal(), 'hx-a', 'macbox', async () => true)).message).toContain('job_id hx-a')
+    expect(withHeldJobLineIfRefused(started, 'hx-a', 'macbox').message).toBe('lost')
+    expect(withHeldJobLineIfRefused(refusal(), 'hx-a', 'macbox').message).toContain('job_id hx-a')
   })
 })

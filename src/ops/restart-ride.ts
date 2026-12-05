@@ -100,7 +100,10 @@ async function resendLostCall(name: string, args: Record<string, unknown>, optio
     read: async () => {
       if (readOnly) throw new Error('a read is never followed')
       const r = await execute('op_result', { call_id: callId }, { ...options, callId: undefined, forAgent: undefined })
-      return r.ok ? { ok: true, result: r.result as Record<string, unknown> } : { ok: false, error: { code: 'hub_timeout', message: r.message } }
+      if (r.ok) return { ok: true, result: r.result as Record<string, unknown> }
+      // No answer (lost, no server) is read again until the follow's time is out; a definite refusal (a bad id,
+      // not found, a 4xx) ends the follow at once, and the call's loss stands.
+      return { ok: false, error: { code: r.lost === true || r.unreachable === true ? 'hub_timeout' : 'internal', message: r.message } }
     },
     ...(deps.sleep ? { sleep: deps.sleep } : {}),
     // The copy waits only what is left of its caller's wait, its self-calls included. A write goes as it went.

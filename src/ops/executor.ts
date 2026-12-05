@@ -794,7 +794,7 @@ export async function executeOp(
     const o = holdNote && ran.ok ? withNote(ran, holdNote) : ran
     return keep.notKept ? { ...o, notKept: keep.notKept } : o
   }
-  const outcome = once ? await runOnce(once, op.name, args, explicitSid, runMarked, Date.now, () => sentWrites) : await runMarked()
+  const outcome = once ? await runOnce(once, op.name, args, explicitSid, runMarked, Date.now, () => sentWrites, idempotentByRunId(op.name, args) && typeof args.job_id === 'string' ? args.job_id : undefined) : await runMarked()
   // A key read under its right name, or a read-size count read as its most, says so (parseOpArgs), to every caller.
   const moved = parsed.renamed ? renameNote(op.name, parsed.renamed) : undefined
   // A refusal after a key was read under its right name says so too, or the caller cannot tell what it was told about.

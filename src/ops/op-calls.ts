@@ -46,6 +46,11 @@ export interface OpCallRecord {
   rerun?: true
   /** The op ids of the writes it sent to this server's API (executor.ts writeOpId), once it ended. */
   sentWrites?: string[]
+  /**
+   * The call went out under its caller's own run id (host_exec's job_id): it sent its write with no op id, so
+   * `sentWrites` says nothing of it, and the run is the host's to tell (op_result names the id).
+   */
+  runId?: string
 }
 
 /** `done` is the running call's promise; once it settled, only `record.outcome` is held. */
@@ -149,6 +154,8 @@ export async function runOnce(
   now: () => number = Date.now,
   /** The op ids of the writes this run sent, read once it ended (unansweredWrites). */
   sentWrites?: () => readonly string[],
+  /** The caller's own run id when the call is a write under it (executor.ts ownRunId). */
+  runId?: string,
 ): Promise<OpOutcome> {
   const at = now()
   prune(at)
@@ -167,7 +174,7 @@ export async function runOnce(
     if (seen.record.outcome) return seen.record.outcome
   }
   const record: OpCallRecord = {
-    callId, op, argsHash, ...(callerSid ? { callerSid } : {}), startedAt: at, repeats: seen ? seen.record.repeats + 1 : 0,
+    callId, op, argsHash, ...(callerSid ? { callerSid } : {}), ...(runId ? { runId } : {}), startedAt: at, repeats: seen ? seen.record.repeats + 1 : 0,
   }
   let settle!: (o: OpOutcome) => void
   const done = new Promise<OpOutcome>((resolve) => { settle = resolve })

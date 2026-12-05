@@ -545,13 +545,18 @@ defineOp({
         ? (b.not_kept ? `${op} ran${b.ok ? ' and succeeded' : ' and failed'}, but its answer was not kept (${String(b.not_kept)}).`
           : b.answer_withheld ? `${op} ran${b.ok ? ' and succeeded' : ' and failed'}; its answer goes only to the session that made the call.`
             : b.ok ? `${op} ran and succeeded: \`result\` is the answer it gave.` : `${op} ran and failed: ${String(b.message ?? '')}`)
+        : b.state === 'lost' && b.own_run_id === true
+          ? `${op} went out under its job_id ${String(b.job_id ?? '')}, and its answer got lost: its run is the host's to tell, not this server's (no write of it is counted here).`
         : b.state === 'lost'
           ? `${op} ran, but its own write to the server's API got no answer: ${writes ? `${writes} write(s) below applied` : 'nothing it wrote is recorded'}.`
           : b.state === 'applied'
             ? `The server no longer holds this call, but ${writes} write(s) of it applied: see \`writes\`, each with its answer.`
-            : 'This server has no record of the call: it never reached the server, or it only read. Nothing it would write was applied here.';
+            : 'This server has no record of the call: it never reached the server, or it only read. Nothing it would write was applied by this server run; a call that left before `held_since` may have run on an earlier run of the server.';
     const note = heldNoteLine(b.held_note);
-    const next = b.state === 'running'
+    const ownRun = b.own_run_id === true && typeof b.job_id === 'string'
+    const next = ownRun && b.state === 'lost'
+      ? `Read the run with host_exec_read (host, job_id "${String(b.job_id)}"), or send the same call again with the same job_id and "_call_id":"${id}": a second run never starts.`
+      : b.state === 'running'
       ? `Carry on with other work and read it again in a minute (op_result {"call_id":"${id}"}).`
       : b.state === 'done'
         ? (b.not_kept ? `To get its answer, run it again with "_call_id":"${id}": a write it made is not repeated.` : 'Nothing else is required: do not send it again.')

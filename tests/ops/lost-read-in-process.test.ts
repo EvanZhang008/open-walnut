@@ -78,21 +78,21 @@ describe('a lost read in the Mac\'s own CLI and MCP server', () => {
 describe('a lost write its caller made idempotent by its own run id, in the Mac\'s own CLI and MCP server', () => {
   const RUN: OpOutcome = { ok: true, result: { jobId: 'hx-abcd', running: false } }
   /** op_result answers `read`; the op itself answers `answers` in turn. */
-  function script(read: Record<string, unknown> | null, answers: OpOutcome[]) {
+  function script(read: Record<string, unknown> | null, answers: OpOutcome[], refusal?: OpOutcome) {
     const calls: Array<{ name: string; args: Record<string, unknown>; options: ExecuteOpOptions }> = []
     let ops = 0
     const execute = (async (name: string, args: Record<string, unknown>, options: ExecuteOpOptions) => {
       calls.push({ name, args, options })
-      if (name === 'op_result') return read ? { ok: true, result: read } : { ok: false, message: 'no answer', lost: true }
+      if (name === 'op_result') return refusal ?? (read ? { ok: true, result: read } : { ok: false, message: 'no answer', lost: true })
       return answers[Math.min(ops++, answers.length - 1)]!
     }) as never
     return { calls, execute, ran: () => calls.filter((c) => c.name !== 'op_result') }
   }
-  const later = () => ({ call_id: 'x', state: 'unknown', held_since: new Date(Date.now() + 5_000).toISOString() })
+  const later = () => ({ call_id: 'x', state: 'unknown', held_since: new Date(Date.now() + 5_000).toISOString(), resend_ids: true })
   const HOST_EXEC = { host: 'h', command: 'true', job_id: 'hx-abcd' }
 
   it('goes again once under its call id and job_id after op_result says it ended, with a write sent and unanswered or a later server start', async () => {
-    for (const read of [later(), { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 1 }, { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 }]) {
+    for (const read of [later(), { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 1, resend_ids: true }, { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0, resend_ids: true }]) {
       for (const name of ['host_exec', 'host_exec_pinned']) {
         const f = script(read, [LOST, RUN])
         const args = name === 'host_exec' ? HOST_EXEC : { ...HOST_EXEC, grant_id: 'xg-abcd' }
@@ -111,6 +111,19 @@ describe('a lost write its caller made idempotent by its own run id, in the Mac\
     const failed = script({ call_id: 'x', state: 'done', ok: false, message: 'host_exec: nothing to run there' }, [LOST, RUN])
     expect(await executeOpRidingRestart('host_exec', HOST_EXEC, OPTIONS, { execute: failed.execute, sleep: noPause, env: {} })).toMatchObject({ ok: false, message: 'host_exec: nothing to run there' })
     expect(failed.ran()).toHaveLength(1)
+  })
+
+  it('stays lost for a server that does not say it keeps run ids (one rolled back)', async () => {
+    const f = script({ call_id: 'x', state: 'unknown', held_since: new Date(Date.now() + 5_000).toISOString() }, [LOST, RUN])
+    expect(await executeOpRidingRestart('host_exec', HOST_EXEC, OPTIONS, { execute: f.execute, sleep: noPause, env: {} })).toEqual(LOST)
+    expect(f.ran()).toHaveLength(1)
+  })
+
+  it('a definite refusal of op_result (a bad id, not found) ends the follow at once, with the call\'s loss', async () => {
+    const f = script(null, [LOST, RUN], { ok: false, message: 'Invalid call id', code: 'bad_request', status: 400 } as OpOutcome)
+    expect(await executeOpRidingRestart('host_exec', HOST_EXEC, OPTIONS, { execute: f.execute, sleep: noPause, env: {} })).toEqual(LOST)
+    expect(f.calls.filter((c) => c.name === 'op_result')).toHaveLength(1)
+    expect(f.ran()).toHaveLength(1)
   })
 
   it('stays lost when op_result says it is running, gets no answer, or the copy fails: the loss and its run lines stand', async () => {

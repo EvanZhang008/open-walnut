@@ -23,7 +23,8 @@
  *    one that names none, an older server): a copy under the same call id and `job_id`
  *    answers the run the first one started (the server answers a repeated id with the run it has;
  *    after a restart the target daemon refuses a duplicate id, `job_exists`, and the server reads
- *    that run), never a second run. 2026-12-05: three host_exec calls came back hub_timeout, one
+ *    that run), never a second run. Only when op_result's answer says `resend_ids: true` (this server keeps
+ *    the ids it sent): an older server does not say it, and the loss is told as before. 2026-12-05: three host_exec calls came back hub_timeout, one
  *    after op_result said `lost` with a write sent, with 51 s of their wait left. Never a host_copy:
  *    its copy id lives in the server's memory only.
  * Nothing else: not `running`, not `applied` (a restart forgot the call, and which of its writes were
@@ -66,7 +67,7 @@ export type LostRead =
   /** The call ended: what it answered. */
   | { kind: 'done'; resp: GatewayResponse }
   /** It ended with no answer kept (`lost`), or the server holds nothing of it (`unknown`), with what it said. */
-  | { kind: 'ended'; state: 'lost' | 'unknown'; sent?: number; unanswered?: number; heldSince?: number }
+  | { kind: 'ended'; state: 'lost' | 'unknown'; sent?: number; unanswered?: number; heldSince?: number; resendIds?: true }
   /** Still running at the end of the follow, forgotten by a restart, its answer not ours to read, or no answer to the read. */
   | null
 
@@ -94,17 +95,19 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
     try { read = await deps.read(callId, Math.max(1, followMs - waited.ms())) } catch { /* the daemon away: read as lost */ }
     if (!read) return null
     if (read.ok) {
-      const b = (read.result ?? {}) as { state?: unknown; ok?: unknown; result?: unknown; message?: unknown; answer_withheld?: unknown; writes_sent?: unknown; writes_unanswered?: unknown; held_since?: unknown }
+      const b = (read.result ?? {}) as { state?: unknown; ok?: unknown; result?: unknown; message?: unknown; answer_withheld?: unknown; writes_sent?: unknown; writes_unanswered?: unknown; held_since?: unknown; resend_ids?: unknown }
       // Its answer is not ours to read: only where it stands.
       if (b.answer_withheld) return null
       if (b.state === 'done' && b.ok === true) return { kind: 'done', resp: { ok: true, result: (b.result !== undefined ? b.result : read.result) as Record<string, unknown> } }
       if (b.state === 'done' && b.ok === false) {
         return { kind: 'done', resp: { ok: false, error: { code: 'internal', message: typeof b.message === 'string' && b.message ? b.message : 'the call ran and failed' } } }
       }
-      if (b.state === 'lost') return { kind: 'ended', state: 'lost', ...(typeof b.writes_sent === 'number' ? { sent: b.writes_sent } : {}), ...(typeof b.writes_unanswered === 'number' ? { unanswered: b.writes_unanswered } : {}) }
+      // `resend_ids`: this server keeps the job ids it sent, so a host_exec under its own job_id may go to it again.
+      const keeps = b.resend_ids === true ? { resendIds: true as const } : {}
+      if (b.state === 'lost') return { kind: 'ended', state: 'lost', ...keeps, ...(typeof b.writes_sent === 'number' ? { sent: b.writes_sent } : {}), ...(typeof b.writes_unanswered === 'number' ? { unanswered: b.writes_unanswered } : {}) }
       if (b.state === 'unknown') {
         const at = typeof b.held_since === 'string' ? Date.parse(b.held_since) : NaN
-        return { kind: 'ended', state: 'unknown', ...(Number.isFinite(at) ? { heldSince: at } : {}) }
+        return { kind: 'ended', state: 'unknown', ...keeps, ...(Number.isFinite(at) ? { heldSince: at } : {}) }
       }
       if (b.state !== 'running') return null
     } else if (read.error.code !== 'hub_timeout' || deps.stopOnNoAnswer) return null
@@ -199,7 +202,9 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
     if (read?.kind === 'done') return { kind: 'answered', resp: read.resp }
     // An idempotent write also goes after any ended read: its own id answers the run it started.
     if (resendIsSafe(read, c.startedAt)) why = 'nothing_applied'
-    else if (c.idempotent && read?.kind === 'ended' && (read.state === 'lost' || read.heldSince !== undefined)) why = 'own_run_id'
+    // ...but only to a server that says it keeps run ids (op_result's `resend_ids`): one rolled back to a build
+    // without them would start the run again, so its loss is told as before.
+    else if (c.idempotent && read?.kind === 'ended' && read.resendIds === true && (read.state === 'lost' || read.heldSince !== undefined)) why = 'own_run_id'
     else return null
   } else if (resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) {
     // A moment first, spread: the reads a starved server lost together do not all come back at once.

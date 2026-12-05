@@ -33,7 +33,7 @@ export function withHeldJobLine(err: HostExecError, jobId: string, host: string)
   return err
 }
 
-/** `err` as the caller should read it: with the job line when `isResend` says this server sent that id before. */
-export async function refusalOfResend(err: HostExecError, jobId: string, host: string, isResend: () => Promise<boolean>): Promise<HostExecError> {
-  return refusedBeforeSend(err) && await isResend() ? withHeldJobLine(err, jobId, host) : err
+/** `err` as the caller should read it, for a call known to be a resend: a refusal before the run's answer names the id. */
+export function withHeldJobLineIfRefused(err: HostExecError, jobId: string, host: string): HostExecError {
+  return refusedBeforeSend(err) ? withHeldJobLine(err, jobId, host) : err
 }

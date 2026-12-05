@@ -41,4 +41,19 @@ describe('the sent ids on disk', () => {
     expect(await sentIdOf('hx-note-001')).toBeDefined()
     expect(await sentIdOf('hx-note-002')).toBeUndefined()
   })
+
+  it('prunes on every write: a row that aged out goes, and the file is rewritten once it holds far more lines than rows', async () => {
+    const day = 24 * 60 * 60_000
+    await noteSentId(row('hx-aged-0001', Date.now() - day - 5_000))
+    await noteSentId(row('hx-live-0001', Date.now()))
+    expect(await sentIdOf('hx-aged-0001')).toBeUndefined()
+    // Many sends and taken-back marks: the file never grows without end.
+    for (let i = 0; i < 120; i++) { await noteSentId(row(`hx-churn-${i}`, Date.now())); await forgetSentId(`hx-churn-${i}`) }
+    await noteSentId(row('hx-live-0002', Date.now()))
+    expect(lines().length).toBeLessThan(120)
+    resetSentIdsForTest()
+    expect(await sentIdOf('hx-live-0001')).toBeDefined()
+    expect(await sentIdOf('hx-live-0002')).toBeDefined()
+    expect(await sentIdOf('hx-churn-3')).toBeUndefined()
+  })
 })

@@ -192,6 +192,9 @@ function parseToolsArgs(argv: string[]): WalnutCliParsed {
 
 // ── exit-code mapping (pure; plan §4 table) ──
 
+/** The exit code of a call no server answered, or whose answer was lost: it may have run. */
+const EXIT_NO_ANSWER = 5
+
 export function errorToExitCode(code: GatewayErrorCode | string): number {
   switch (code) {
     case 'unknown_peer':
@@ -203,7 +206,7 @@ export function errorToExitCode(code: GatewayErrorCode | string): number {
       return 4
     case 'hub_unreachable':
     case 'hub_timeout':
-      return 5
+      return EXIT_NO_ANSWER
     // Stale env sid (CLI adopted from before a daemon restart) — same class
     // as "not a Walnut-managed session"; respawn self-heals (plan §5).
     case 'unknown_caller':
@@ -1228,7 +1231,9 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
     const shown = detail ?? (code === 'hub_timeout' || runUnknown ? lostCallInfo() : undefined)
     // An op's detail keeps its place on stdout (with --json, it rides in the error), a lost call's does not;
     // a stopping daemon's {stopping} is no answer of the op's.
-    return failCall(gatewayFailureCode(code, message), message, errorToExitCode(code), {
+    // A run-id write sent again that failed leaves the first run unknown: the exit code says "may have run", never
+    // the copy's own ("nothing reached the server").
+    return failCall(gatewayFailureCode(code, message), message, runUnknown ? EXIT_NO_ANSWER : errorToExitCode(code), {
       notes, detail: shown, partial: stoppingAnswer(resp) ? undefined : detail, asWritten: false,
     })
   }

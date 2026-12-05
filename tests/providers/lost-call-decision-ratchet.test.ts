@@ -40,16 +40,21 @@ function lostAnswerOf(op: { name: string; tags: { readonly: boolean } }, owner =
 /** What op_result may say. `unknownLater`: a server run that booted after the call left (a restart under it). */
 const OP_RESULT: Record<string, GatewayResponse> = {
   wroteNothing: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 0, writes_unanswered: 0 } },
-  wrote: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 } },
-  lostUnanswered: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 1 } },
+  wrote: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0, resend_ids: true } },
+  lostUnanswered: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 1, resend_ids: true } },
+  /** A run-id call op_result holds: no write counted for it. */
+  ownRunLost: { ok: true, result: { call_id: 'x', state: 'lost', own_run_id: true, job_id: 'hx-1', resend_ids: true } },
   unknownEarlier: { ok: true, result: { call_id: 'x', state: 'unknown', held_since: new Date(T0 - 60_000).toISOString() } },
-  unknownLater: { ok: true, result: { call_id: 'x', state: 'unknown', held_since: new Date(T0 + 5_000).toISOString() } },
+  unknownLater: { ok: true, result: { call_id: 'x', state: 'unknown', held_since: new Date(T0 + 5_000).toISOString(), resend_ids: true } },
+  /** A server rolled back to a build that keeps no run ids says nothing of them: such a call is not sent again to it. */
+  unknownLaterOldServer: { ok: true, result: { call_id: 'x', state: 'unknown', held_since: new Date(T0 + 5_000).toISOString() } },
+  lostOldServer: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 1 } },
   /** An older server: unknown and no word of when it started holding calls. */
   unknownNoSince: { ok: true, result: { call_id: 'x', state: 'unknown' } },
   noAnswer: { ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } },
 }
 /** The reads that say the call ended with no answer kept, and what op_result's own rule sends again. */
-const ENDED = new Set(['wroteNothing', 'wrote', 'lostUnanswered', 'unknownEarlier', 'unknownLater'])
+const ENDED = new Set(['wroteNothing', 'wrote', 'lostUnanswered', 'ownRunLost', 'unknownEarlier', 'unknownLater'])
 const NOTHING_APPLIED = new Set(['wroteNothing', 'unknownEarlier'])
 
 /**
@@ -207,10 +212,15 @@ describe('a write its caller made idempotent by its own run id', () => {
     const wrong: string[] = []
     for (const name of Object.keys(RESENT_BY_OWN_ID)) {
       const lost = lostAnswerOf({ name, tags: { readonly: false } })
-      for (const scenario of ['unknownLater', 'lostUnanswered', 'wrote']) {
+      for (const scenario of ['unknownLater', 'lostUnanswered', 'wrote', 'ownRunLost']) {
         const mcp = await mcpSends(name, lost, OP_RESULT[scenario])
         if (mcp.sends !== 2 || !mcp.sameId) wrong.push(`mcp ${name} (${scenario}): ${mcp.sends} sends`)
         if ((await cliResends(lost, OP_RESULT[scenario], true)) !== 1) wrong.push(`cli ${name} (${scenario})`)
+      }
+      // Not to a server that does not say it keeps run ids.
+      for (const scenario of ['unknownLaterOldServer', 'lostOldServer']) {
+        if ((await mcpSends(name, lost, OP_RESULT[scenario])).sends !== 1) wrong.push(`mcp ${name} (${scenario}): sent again`)
+        if ((await cliResends(lost, OP_RESULT[scenario], true)) !== 0) wrong.push(`cli ${name} (${scenario}): sent again`)
       }
       // Not when op_result got no answer, or the call is still running: nothing says it ended.
       if ((await mcpSends(name, lost, OP_RESULT.noAnswer)).sends !== 1) wrong.push(`mcp ${name} (noAnswer)`)

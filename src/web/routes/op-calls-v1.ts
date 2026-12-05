@@ -13,9 +13,16 @@
  *   applied  this server no longer holds the call (a restart, a day later) but holds its
  *            writes, each with its answer;
  *   unknown  nothing of it here: it never reached this server, or it only read, or it ran
- *            more than the ledger keeps. Nothing it would write was applied here. `held_since`:
- *            every call that reached this server since then is still held, so one sent later
- *            never ran here.
+ *            more than the ledger keeps. Nothing it would write was applied by this server run.
+ *            `held_since`: every call that reached this server since then is still held, so one sent
+ *            later never ran here; one sent before it may have run on an earlier run of the server.
+ *
+ * `resend_ids: true` (every answer): this server keeps the job ids it sent (core/hosts/host-exec-sent-ids.ts), so a
+ * client may send a host_exec under its own job_id again to it after a restart (providers/lost-call-follow.ts).
+ *
+ * A call that went out under its caller's own run id (`own_run_id: true`, `job_id`): its write carried no op id, so
+ * there is no `writes_sent` for it; the run is the host's to tell (host_exec_read with that job_id), and the same call
+ * with the same job_id answers it again.
  *
  * `writes_sent` / `writes_unanswered` (a call held here): the writes it sent to this server's API,
  * and how many of them have no answer kept (running, freed while running, or a status a retry may
@@ -114,14 +121,15 @@ opCallsV1Router.get('/op-calls/:id', async (req: Request, res: Response, next: N
         writes,
         // How many writes it sent have no answer kept (running, freed while running, or a status a
         // retry may change): a client sends a lost call again on its own only at 0.
-        ...(call.sentWrites ? { writes_sent: call.sentWrites.length, writes_unanswered: unansweredWrites(call.sentWrites, ledgerWrites) } : {}),
+        ...(call.runId ? { own_run_id: true, job_id: call.runId } : call.sentWrites ? { writes_sent: call.sentWrites.length, writes_unanswered: unansweredWrites(call.sentWrites, ledgerWrites) } : {}),
+        resend_ids: true,
         ...note,
       })
       return
     }
     // Nothing of it here: a call that left after `held_since` never reached this server.
     const state = writeRunning ? 'running' : writes.length ? 'applied' : 'unknown'
-    res.json({ call_id: id, state, writes, ...(state === 'unknown' ? { held_since: new Date(callsHeldSince()).toISOString() } : {}), ...note })
+    res.json({ call_id: id, state, writes, ...(state === 'unknown' ? { held_since: new Date(callsHeldSince()).toISOString() } : {}), resend_ids: true, ...note })
   } catch (err) {
     next(err)
   }

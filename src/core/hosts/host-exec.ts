@@ -527,16 +527,16 @@ async function screenForPrompts(host: string, line: string, allowed: boolean, cw
  */
 export async function execOnHost(params: ExecParams, callerSid: string | undefined): Promise<Record<string, unknown>> {
   const t0 = Date.now()
+  // A call whose job_id this server already sent to a host is a resend (a lost answer, a restart between):
+  // that host may hold its run, so a refusal that could not ask it never says "nothing ran" (host-exec-resend.ts).
+  // Decided on entry: this call's own send writes the id down, and must not make it a resend.
+  const asked = typeof params.job_id === 'string' && JOB_ID_RE.test(params.job_id) ? params.job_id : ''
+  const resend = asked ? !!((await import('./host-exec-jobs.js')).startedRun(asked) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(asked)) : false
   try {
     return await execOnHostOnce(params, callerSid, t0)
   } catch (err) {
-    // A call whose job_id this server already sent to a host is a resend (a lost answer, a restart between):
-    // that host may hold its run, so a refusal that could not ask it never says "nothing ran" (host-exec-resend.ts).
-    const asked = typeof params.job_id === 'string' ? params.job_id : ''
-    if (!(err instanceof HostExecError) || !JOB_ID_RE.test(asked)) throw err
-    const resend = await import('./host-exec-resend.js')
-    const isResend = async () => !!((await import('./host-exec-jobs.js')).startedRun(asked) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(asked))
-    throw await resend.refusalOfResend(err, asked, String(params.host ?? ''), isResend)
+    if (!resend || !(err instanceof HostExecError)) throw err
+    throw (await import('./host-exec-resend.js')).withHeldJobLineIfRefused(err, asked, String(params.host ?? ''))
   }
 }
 
@@ -657,11 +657,11 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   }, Math.min(REPLY_MARGIN_MS, budgetLeft(caller, t0)))
   // The host may have started it: the job keeps its slot until its deadline, and the
   // answer names it, so the session reads it instead of running the command again.
-  const mayHaveStarted = (err: unknown) => {
+  const mayHaveStarted = async (err: unknown) => {
     // Nothing reached the host (ask's nothingSent): its slot is free, and no job is named.
     if (err instanceof HostExecError && err.data.nothingSent === true) {
       release(jobId)
-      if (asked) void import('./host-exec-sent-ids.js').then((m) => m.forgetSentId(jobId))
+      if (asked) await (await import('./host-exec-sent-ids.js')).forgetSentId(jobId)
       return err
     }
     if (err instanceof HostExecError) {
@@ -681,7 +681,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     before?.() // an older daemon's task directory marker, then the run
     reply = await runIn(keptDir ? keepMod.daemonCwd(keptDir) : params.cwd)
   } catch (err) {
-    throw mayHaveStarted(err)
+    throw await mayHaveStarted(err)
   }
   // The host refuses a cwd that is missing or not a directory before it records or starts anything
   // (host-exec-core.ts run: resolveCwd, then the job), so nothing ran: the same job again, in the fresh cwd.
@@ -691,12 +691,14 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
       used = await assertStillGranted(caller.taskId, host, grantId, pinned !== null)
     } catch (err) {
       release(jobId)
+      // The retry never went out, and the first try was refused before it started anything: the id was never sent.
+      if (asked) await (await import('./host-exec-sent-ids.js')).forgetSentId(jobId)
       throw err
     }
     try {
       reply = await runIn(undefined)
     } catch (err) {
-      throw mayHaveStarted(err)
+      throw await mayHaveStarted(err)
     }
   }
   if (!reply.ok) {

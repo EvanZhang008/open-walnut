@@ -11,8 +11,8 @@
  * (job_gone), never a second run.
  *
  * Written before exec.run goes (a crash right after it still leaves the id on record) and taken back
- * when the host refused the run (nothing ran). Rows older than a day are dropped when the file is read,
- * and the file is then rewritten compactly.
+ * when the host refused the run (nothing ran). Rows older than a day are dropped when the file is read and
+ * on every write, and the file is rewritten compactly when it holds far more lines than rows.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,6 +26,9 @@ const FILE = 'host-exec-sent-ids.jsonl'
 const file = (): string => path.join(WALNUT_HOME, 'cache', FILE)
 
 let loaded: Promise<Map<string, SentId>> | null = null
+/** Lines in the file now (a row, or a taken-back mark): the file is rewritten once it holds this much more than the rows left. */
+let fileLines = 0
+const SLACK_LINES = 50
 
 async function load(): Promise<Map<string, SentId>> {
   loaded ??= (async () => {
@@ -45,6 +48,7 @@ async function load(): Promise<Map<string, SentId>> {
       }
     } catch { /* none yet */ }
     // Rows that aged out or were taken back are dropped from the file too, so it never grows without end.
+    fileLines = lines
     if (lines > rows.size) await rewrite(rows)
     return rows
   })()
@@ -57,6 +61,7 @@ async function rewrite(rows: Map<string, SentId>): Promise<void> {
     await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
     await fs.promises.writeFile(tmp, [...rows.values()].map((r) => JSON.stringify(r) + '\n').join(''), { mode: 0o600 })
     await fs.promises.rename(tmp, file())
+    fileLines = rows.size
   } catch { /* the old file stands */ }
 }
 
@@ -64,6 +69,7 @@ async function append(line: Record<string, unknown>): Promise<void> {
   try {
     await fs.promises.mkdir(path.dirname(file()), { recursive: true, mode: 0o700 })
     await fs.promises.appendFile(file(), JSON.stringify(line) + '\n', { mode: 0o600 })
+    fileLines += 1
   } catch { /* a record that cannot be written leaves the run as it was */ }
 }
 
@@ -73,12 +79,15 @@ export async function sentIdOf(jobId: string): Promise<SentId | undefined> {
   return r && r.startedAt >= Date.now() - MAX_AGE_MS ? r : undefined
 }
 
-/** Written before exec.run goes. */
+/** Written before exec.run goes. Rows that aged out go too, and the file is rewritten once it holds far more than it needs. */
 export async function noteSentId(run: SentId): Promise<void> {
   const rows = await load()
+  const cutoff = Date.now() - MAX_AGE_MS
+  for (const [id, r] of rows) if (r.startedAt < cutoff) rows.delete(id)
   const row = { ...run, command: run.command.slice(0, 200) }
   rows.set(run.jobId, row)
-  await append(row)
+  if (fileLines > rows.size * 2 + SLACK_LINES) await rewrite(rows)
+  else await append(row)
 }
 
 /** The host refused the run (busy, could not start it, nothing reached it): nothing ran, so the id was never sent. */

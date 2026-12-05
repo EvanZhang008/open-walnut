@@ -36,3 +36,46 @@ describe('the writes a call sent and their answers', () => {
     expect(callsHeldSince()).toBeGreaterThanOrEqual(before)
   })
 })
+
+describe('op_result for a call that went out under its caller\'s own run id (host_exec job_id)', () => {
+  async function read(callId: string): Promise<Record<string, unknown>> {
+    const express = (await import('express')).default
+    const { opCallsV1Router } = await import('../../src/web/routes/op-calls-v1.js')
+    const http = await import('node:http')
+    const app = express()
+    app.use('/api/v1', opCallsV1Router)
+    const server = http.createServer(app)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const port = (server.address() as import('node:net').AddressInfo).port
+      return await (await fetch(`http://127.0.0.1:${port}/api/v1/op-calls/${callId}`)).json() as Record<string, unknown>
+    } finally {
+      server.close()
+    }
+  }
+  const LOST = { ok: false as const, lost: true as const, message: 'Walnut request timed out after 10000ms: POST /hosts/h/exec' }
+
+  it('names the job id, counts no write, and says this server keeps run ids', async () => {
+    await runOnce('oc-ownrunid0001', 'host_exec', { host: 'h', command: 'true', job_id: 'hx-abcd' }, undefined, async () => LOST, Date.now, () => [], 'hx-abcd')
+    const body = await read('oc-ownrunid0001')
+    expect(body).toMatchObject({ call_id: 'oc-ownrunid0001', state: 'lost', own_run_id: true, job_id: 'hx-abcd', resend_ids: true })
+    expect(body).not.toHaveProperty('writes_sent')
+    expect(body).not.toHaveProperty('writes_unanswered')
+  })
+
+  it('a call with no run id still counts its writes; an unknown call says this server keeps run ids too', async () => {
+    await runOnce('oc-plainwrite001', 'task_update', { id: 't1' }, undefined, async () => LOST, Date.now, () => ['w-0'])
+    expect(await read('oc-plainwrite001')).toMatchObject({ state: 'lost', writes_sent: 1, resend_ids: true })
+    expect(await read('oc-neverseen0001')).toMatchObject({ state: 'unknown', resend_ids: true })
+  })
+
+  it('the words op_result gives never say "nothing it wrote is recorded" for such a call: they name the run and how to read it', async () => {
+    await import('../../src/ops/index.js')
+    const { getOp } = await import('../../src/ops/registry.js')
+    const mapped = getOp('op_result')!.mapResult!({ body: { call_id: 'oc-ownrunid0001', op: 'host_exec', state: 'lost', own_run_id: true, job_id: 'hx-abcd', writes: [], resend_ids: true }, args: {} }) as { outcome?: string; next?: string }
+    const text = JSON.stringify(mapped)
+    expect(text).toContain('hx-abcd')
+    expect(text).toContain('host_exec_read')
+    expect(text).not.toContain('nothing it wrote is recorded')
+  })
+})

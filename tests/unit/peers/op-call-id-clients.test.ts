@@ -118,6 +118,46 @@ describe('the in-session CLI (wn-cli.ts)', () => {
     expect(JSON.parse(r.err)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
   })
 
+  describe('a host_exec under its own job_id whose answer was lost', () => {
+    const EXEC = { host: 'devbox', command: 'true', job_id: 'hx-cli-test-1' }
+    const later = () => new Date(Date.now() + 5_000).toISOString()
+    /** op_result says `read`; the op answers HUB_TIMEOUT, then `copy`. */
+    async function exec(read: Record<string, unknown>, copy: unknown) {
+      let ops = 0
+      const gw = await gateway(dir, (req) => (req.args.name === 'op_result' ? { ok: true, result: read } : ops++ === 0 ? HUB_TIMEOUT : copy))
+      process.env.WALNUT_AGENT_SOCKET = gw.sock
+      process.env.WALNUT_SESSION_ID = 'probe-sid'
+      const r = await run(['tools', 'call', 'host_exec', JSON.stringify(EXEC)])
+      gw.close()
+      return { ...r, sent: gw.requests.filter((q) => q.args.name === 'host_exec') }
+    }
+
+    it('is sent again once, with the same call id and job_id, after op_result says the server restarted under it and keeps run ids', async () => {
+      const r = await exec({ state: 'unknown', held_since: later(), resend_ids: true }, { ok: true, result: { jobId: 'hx-cli-test-1', running: false } })
+      expect(r.code).toBe(0)
+      expect(r.sent).toHaveLength(2)
+      expect(r.sent[1].args.callId).toBe(r.sent[0].args.callId)
+      expect(r.sent[1].args.args).toEqual(r.sent[0].args.args)
+    })
+
+    it('is not sent again to a server that does not say it keeps run ids (one rolled back): the loss is told as before', async () => {
+      const r = await exec({ state: 'unknown', held_since: later() }, { ok: true, result: { jobId: 'hx-cli-test-1' } })
+      expect(r.sent).toHaveLength(1)
+      expect(r.code).toBe(5)
+      expect(JSON.parse(r.err)).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
+    })
+
+    it('a copy that failed leaves the first run unknown: the lost-call lines stay and the exit code is "may have run", not the failure\'s', async () => {
+      const r = await exec({ state: 'lost', writes_sent: 1, writes_unanswered: 1, resend_ids: true }, { ok: false, error: { code: 'exec_grant_required', message: 'a letter waits for the user' } })
+      expect(r.sent).toHaveLength(2)
+      expect(r.code).toBe(5)
+      const failure = JSON.parse(r.err) as { error: { message: string } }
+      expect(failure.error.message).toContain('a letter waits for the user')
+      expect(failure.error.message).toContain('hx-cli-test-1')
+      expect(failure.error.message).toContain('host_exec_read')
+    })
+  })
+
   it('a lost read the server names read-only goes again once under its id, except inside a trigger check', async () => {
     const LOST_READ = { ok: false, error: { ...HUB_TIMEOUT.error, readOnly: true } }
     for (const check of [false, true]) {

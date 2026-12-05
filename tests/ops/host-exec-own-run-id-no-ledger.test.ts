@@ -12,11 +12,13 @@ import type net from 'node:net'
 import '../../src/ops/index.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { newCallId } from '../../src/lib/op-call-id.js'
+import { opCallOf } from '../../src/ops/op-calls.js'
 
 let server: http.Server | null = null
 afterEach(() => { server?.close(); server = null })
 
-async function opIdsOf(name: string, args: Record<string, unknown>): Promise<Array<string | undefined>> {
+/** The op ids the stand-in saw, and what the server kept of the call (op_result's record). */
+async function runOf(name: string, args: Record<string, unknown>): Promise<{ seen: Array<string | undefined>; record: ReturnType<typeof opCallOf> }> {
   const seen: Array<string | undefined> = []
   server = http.createServer((req, res) => {
     req.resume()
@@ -34,8 +36,9 @@ async function opIdsOf(name: string, args: Record<string, unknown>): Promise<Arr
   const out = await executeOp(name, args, { origin: 'local', callId } as never)
   // The stand-in answered, so the call reached it: one request.
   expect(seen, JSON.stringify(out)).toHaveLength(1)
-  return seen
+  return { seen, record: opCallOf(callId) }
 }
+const opIdsOf = async (name: string, args: Record<string, unknown>) => (await runOf(name, args)).seen
 
 describe('the op id of a host_exec write', () => {
   it('none when the caller chose the run\'s id: the route answers a repeated id with the run', async () => {
@@ -48,5 +51,18 @@ describe('the op id of a host_exec write', () => {
   it('one for a host_copy, whatever its copy_id', async () => {
     const [id] = await opIdsOf('host_copy', { from: '/x', to: '/y', from_host: 'a', to_host: 'b', copy_id: 'hc-abcd' })
     expect(id).toMatch(/^oc-[A-Za-z0-9]+-/)
+  })
+})
+
+describe('what the server keeps of a host_exec call under its own job_id (op_result)', () => {
+  it('no op id is recorded for a write that sent none, and the job id is named', async () => {
+    const { record } = await runOf('host_exec', { host: 'h', command: 'true', job_id: 'hx-abcd' })
+    expect(record?.sentWrites).toEqual([])
+    expect(record?.runId).toBe('hx-abcd')
+  })
+  it('any other write records its op id and no run id', async () => {
+    const { record } = await runOf('host_exec', { host: 'h', command: 'true' })
+    expect(record?.sentWrites).toHaveLength(1)
+    expect(record?.runId).toBeUndefined()
   })
 })
