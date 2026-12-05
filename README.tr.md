@@ -22,7 +22,7 @@ Veya Homebrew ile `brew install evanzhang008/tap/open-walnut && walnut web`, ya 
 [Intel](https://github.com/EvanZhang008/open-walnut/releases/latest/download/Walnut-x64.dmg).
 Walnut, bir kez oturum açılmış [Claude Code](https://docs.anthropic.com/en/docs/claude-code) üzerinde ajanlarını çalıştırır.
 
-![0.6.19 sürümünde Org sayfası: organizasyon şeması, alan başına bir lider ve sizi bekleyen tek soru](docs/assets/org/org.gif)
+![CEO ajanına fotoğraflarınızı her gece yedeklemesini söylersiniz. İşi Home server liderine verir, o da bir görev başlatır.](docs/assets/org/org.gif)
 
 <p align="center"><sub><b>KULLANAN MÜHENDİSLERİN BULUNDUĞU ŞİRKETLER</b></sub></p>
 <p align="center">
