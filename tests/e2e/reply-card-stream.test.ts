@@ -233,10 +233,9 @@ describe('a reply that opens its threads', () => {
   }, 90_000)
 
   // Real use, 2026-12-05: one turn opened the same thread in an interim message before its tool calls
-  // and again in its final reply, and was told "opened twice in one reply". Pinned as it is today (the
-  // first pair is the card); the report recommends the later message's pair win, as a later message's
-  // line already does for a thread two messages name.
-  it('one thread opened in an interim message and again in the final reply: today the interim pair is the card, the final words go nowhere, the session is told once, the Stop check holds nothing', async () => {
+  // and again in its final reply, and was told "opened twice in one reply". The later message's
+  // opening starts the thread over (lib/card-pairs.ts): the final reply is the answer.
+  it('one thread opened in an interim message and again in the final reply: the card holds the final words, state from the final line, nothing told', async () => {
     const { log } = await import('../../src/logging/index.js')
     const info = vi.spyOn(log.task, 'info')
     try {
@@ -248,26 +247,23 @@ describe('a reply that opens its threads', () => {
       flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Garden.'
       await streamPieces(piecesOf([cardOpenLine(glass), INTERIM, cardTagLine(glass, 'working')].join('\n')), rows)
       await toolCall('cat thermometer.txt')
-      const last = [cardOpenLine(glass), FINAL, cardTagLine(glass, 'answered')].join('\n')
-      // The Stop check sees the final message's lines only: one pair, so it sends nothing back for the
-      // double opening (it may still ask for the new thread's placement, as for any reply).
+      const last = [cardOpenLine(glass), FINAL, `<walnut-card thread="${glass}" state="answered" latest="14 degrees at night: warm enough"/>`].join('\n')
+      // The Stop check sees the final message's lines only: it sends nothing back for the two openings.
       expect((await stopHook(last)).reason ?? '').not.toMatch(/opened twice|open="/)
       await streamPieces(piecesOf(last))
       await questionAfter(await resultEnds(rows, last))
-      await vi.waitFor(() => {
-        const key = ridingKeys(SID).find((k) => k.startsWith(`card-line:${glass}:opening`))
-        expect(key).toBeDefined()
-        expect(ridingLine(SID, key!)).toContain('opened twice')
+      await vi.waitFor(async () => {
+        const t = of((await readThreads(flow.taskId)).threads, glass)!
+        expect(t.messages.map((m) => m.answer?.text)).toEqual([FINAL])
       }, { timeout: 10_000, interval: 200 })
       const t = of((await readThreads(flow.taskId)).threads, glass)!
-      const all = JSON.stringify(t)
-      expect(all).toContain(INTERIM)
-      expect(all).not.toContain(FINAL)
-      expect(t.messages[0]!.answer).toMatchObject({ text: INTERIM, interim: true })
-      expect(t.state).toBe('working')
-      expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${glass}:opening`))).toHaveLength(1)
+      expect(JSON.stringify(t)).not.toContain(INTERIM)
+      expect(t.messages[0]!.answer?.interim).toBeUndefined()
+      expect(t.state).toBe('answered')
+      expect(t.latest).toBe('14 degrees at night: warm enough')
+      expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${glass}:opening`))).toEqual([])
       const applied = info.mock.calls.filter((c) => c[0] === 'reply card lines applied').map((c) => c[1] as Record<string, unknown>)
-      expect(applied.at(-1)).toMatchObject({ pairs: [glass] })
+      expect(applied.at(-1)).toMatchObject({ pairs: [glass], refused: [] })
     } finally {
       info.mockRestore()
     }

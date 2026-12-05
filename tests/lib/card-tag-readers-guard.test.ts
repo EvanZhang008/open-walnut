@@ -38,6 +38,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { cardOpenLine, cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
+import { readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
 import { hiddenLinesOf, splitInternalLines, stripInternalLines } from '../../src/lib/internal-lines.js'
 import { NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { hasWordsBeyondControl, withoutWalnutControl } from '../../src/lib/walnut-control-text.js'
@@ -57,6 +58,7 @@ const codeLines = (file: string) => read(file).split('\n').map((l, i) => [i + 1,
 const FENCE = 'th-0a1b2c3d4e5f'
 const WORDS = 'Done: the fence is up.'
 const ABOUT = '<walnut-about tasks="abc-123"/>'
+const j = (...l: string[]) => l.join('\n')
 /** A reply as a lead ends it: its words, then the three lines, in the orders a session writes them. */
 const REPLIES = [
   [WORDS, '', cardTagLine(FENCE)],
@@ -539,6 +541,21 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     const two = paired[1]
     const cards = readCardTags(two, { reply: true }).cards
     expect(cardStreamParts([two]).map((p) => [p.thread, p.words])).toEqual(cards.map((c) => [c.thread, c.part]))
+  })
+
+  // 2026-12-05, real use: an interim message and the final reply of one turn each opened the thread.
+  it('every reader of a turn reads a later message\'s opening as the thread started over: the final pair is its words', async () => {
+    const turn = [j(cardOpenLine(FENCE), 'Checking the posts.', cardTagLine(FENCE, 'working')), j(cardOpenLine(FENCE), WORDS, cardTagLine(FENCE))]
+    // The turn's end (reply-card.ts reads the newest message's line for a thread two name).
+    const reads = readCardTurn(turn, { reply: true })
+    expect(reads[1].cards.map((c) => [c.thread, c.state, c.part])).toEqual([[FENCE, 'answered', WORDS]])
+    expect(reads.flatMap((r) => r.faults ?? [])).toEqual([])
+    // A card with no words of its own takes the newest message's part (reply-card-earlier.ts).
+    const { partsFromTurn } = await import('../../src/core/org/reply-card-earlier.js')
+    expect(partsFromTurn([{ thread: FENCE, state: 'answered' }], turn)[0].part).toBe(WORDS)
+    // The live card, and the answered check's text outside every pair.
+    expect(cardStreamParts(turn)).toEqual([{ thread: FENCE, words: WORDS, closed: true }])
+    expect(turnTextOutsidePairs(reads)).toBe('')
   })
 
   it('the developer\'s fold links the thread an opening line names', async () => {

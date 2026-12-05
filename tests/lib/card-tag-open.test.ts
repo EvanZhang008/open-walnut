@@ -155,15 +155,37 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
   })
 
   // Real use, 2026-12-05: an interim message before the tool calls and the final reply each opened the
-  // thread. Pinned as the rule reads it today (tests/e2e/reply-card-stream.test.ts shows the card).
-  it('the same thread opened in two messages of one turn: the earlier pair is the card, the final reply\'s words are not read', () => {
+  // thread. The later message's opening starts the thread over: its pair is the card, nothing is told
+  // (tests/e2e/reply-card-stream.test.ts shows the card through the server).
+  it('the same thread opened in two messages of one turn: the later pair is the card, no fault', () => {
     const turn = readCardTurn([reply(cardOpenLine(A), 'Checking now.', end(A, 'working')), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true })
-    expect(turn.map((r) => r.cards.map((c) => [c.thread, c.state, c.part]))).toEqual([[[A, 'working', 'Checking now.']], []])
-    expect(turn.flatMap((r) => r.faults ?? []).map((f) => f.error)).toEqual([expect.stringMatching(/opened twice/)])
-    // With no end line in the interim message, no pair is read at all: both faults are told.
+    expect(turn.map((r) => r.cards.map((c) => [c.thread, c.state, c.part]))).toEqual([[[A, 'working', 'Checking now.']], [[A, 'answered', 'The fence is up.']]])
+    expect(turn.flatMap((r) => r.faults ?? [])).toEqual([])
+    expect(turnTextOutsidePairs(turn)).toBe('')
+    // The interim message with no end line: the later pair takes the thread whole, no fault.
     const open = readCardTurn([reply(cardOpenLine(A), 'Checking now.'), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true })
-    expect(open.flatMap((r) => r.cards)).toEqual([])
-    expect(open.flatMap((r) => r.faults ?? []).map((f) => f.error)).toEqual([expect.stringMatching(/opened twice/), expect.stringMatching(/no end line/)])
+    expect(open.map((r) => r.cards.map((c) => [c.thread, c.part]))).toEqual([[], [[A, 'The fence is up.']]])
+    expect(open.flatMap((r) => r.faults ?? [])).toEqual([])
+    // The later opening left open: today's rule for an opening left open, for that later pair.
+    const left = readCardTurn([reply(cardOpenLine(A), 'Checking now.', end(A, 'working')), reply(cardOpenLine(A), 'The fence is')], { reply: true })
+    expect(left[1].cards).toEqual([])
+    expect(left.flatMap((r) => r.faults ?? []).map((f) => f.error)).toEqual([expect.stringMatching(/no end line/)])
+    // Twice in ONE message stays a fault, told as before.
+    const one = readCardTurn([reply('Checking now.'), reply(cardOpenLine(A), 'The fence is up.', end(A), cardOpenLine(A), 'Again.', end(A))], { reply: true })
+    expect(one[1].cards.map((c) => c.part)).toEqual(['The fence is up.'])
+    expect(one.flatMap((r) => r.faults ?? []).map((f) => f.error)).toEqual([expect.stringMatching(/opened twice in one reply/)])
+    // A third message opens it again: it starts over once more.
+    const three = readCardTurn([reply(cardOpenLine(A), 'One.', end(A, 'working')), reply(cardOpenLine(A), 'Two.', end(A, 'working')), reply(cardOpenLine(A), 'Three.', end(A))], { reply: true })
+    expect(three[2].cards.map((c) => c.part)).toEqual(['Three.'])
+    expect(three.flatMap((r) => r.faults ?? [])).toEqual([])
+  })
+
+  it('the live card while a later message starts a thread over: the old words until new ones come, then only the new', () => {
+    const first = reply(cardOpenLine(A), 'Checking now.', end(A, 'working'))
+    expect(cardStreamParts([first, cardOpenLine(A)])).toEqual([{ thread: A, words: 'Checking now.', closed: false }])
+    expect(cardStreamParts([first, reply(cardOpenLine(A), '<walnut-c')])).toEqual([{ thread: A, words: 'Checking now.', closed: false }])
+    expect(cardStreamParts([first, reply(cardOpenLine(A), 'The fence')])).toEqual([{ thread: A, words: 'The fence', closed: false }])
+    expect(cardStreamParts([first, reply(cardOpenLine(A), 'The fence is up.', end(A))])).toEqual([{ thread: A, words: 'The fence is up.', closed: true }])
   })
 
   it('an opening that names no thread id: ignored as an opening, told, its words on no card', () => {

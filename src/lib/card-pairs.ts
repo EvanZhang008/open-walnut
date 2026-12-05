@@ -15,8 +15,12 @@
  * The faults, each putting the words it bounds on no card, told once (CardFault), never the whole
  * reply in their place (2026-12-05 review, M1: another thread's words never land on a card):
  *  - an opening whose thread has no end line by the turn's end (`last`);
- *  - one thread opened twice (the second opening's words and the end line after it are not read,
- *    so the first stays the card: two end lines naming one thread would drop both);
+ *  - one thread opened twice in ONE message (the second opening's words and the end line after it
+ *    are not read, so the first stays the card: two end lines naming one thread would drop both). An
+ *    opening in a LATER message of the turn than its thread's last one starts that thread over
+ *    (2026-12-05, real use: an interim message before the tool calls, then the final reply): its
+ *    words and line are the card, as a later message's line wins for a thread two name, and nothing
+ *    is told; left open, it is an opening left open as any other;
  *  - an opening that names no thread id, or carries other attributes;
  *  - a line of a thread the turn never opened where its words were lost or misplaced (review round
  *    2, L6), named with where they went, so the session can give them again: it stands in the words
@@ -59,7 +63,7 @@ export function openingOf(tag: string): Opening {
 /** What a turn's earlier messages leave open for the next one (readCardTurn). */
 export interface PairCarry {
   /** Each thread opened so far: its words, a chunk per message, and whether its end line took them. */
-  segs: Array<{ thread: string; chunks: string[]; taken: boolean }>;
+  segs: Array<{ thread: string; chunks: string[]; taken: boolean; before?: string }>;
   /** The thread whose words the text goes on now (-1: none). */
   current: number;
   /** Threads opened a second time: the next end line of each is not read. */
@@ -115,6 +119,8 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   const parts: Array<string | undefined> = [];
   const dropped = new Set<number>();
   const faults: CardFault[] = [];
+  // The threads this message opened: a second opening of one of them is a fault; of any other, a start over.
+  const openedHere = new Set<string>();
   // This message's text goes on the thread open now, a chunk of its own.
   let chunk: string[] | null = null;
   const flush = () => { if (chunk && c.current >= 0) c.segs[c.current].chunks.push(chunk.join('\n')); chunk = null; };
@@ -136,12 +142,22 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       c.justTook = '';
       delete c.broken;
       if ('fault' in o) { faults.push(o.fault); c.malformed = true; c.broken = true; return; }
-      if (c.segs.some((x) => x.thread === o.thread)) {
+      const prior = c.segs.findIndex((x) => x.thread === o.thread);
+      if (prior >= 0 && !openedHere.has(o.thread)) {
+        // Opened in an earlier message of the turn: it starts over here (the live card keeps the words it had until new ones come).
+        openedHere.add(o.thread);
+        const had = segText(c.segs[prior]) || c.segs[prior].before;
+        c.segs[prior] = { thread: o.thread, chunks: [], taken: false, ...(had ? { before: had } : {}) };
+        c.current = prior;
+        return;
+      }
+      if (prior >= 0) {
         c.broken = true;
         faults.push({ thread: o.thread, error: `${o.thread} was opened twice in one reply: only its first words and line were read; give each thread one opening and one line` });
         if (!c.again.includes(o.thread)) c.again.push(o.thread);
         return;
       }
+      openedHere.add(o.thread);
       c.segs.push({ thread: o.thread, chunks: [], taken: false });
       c.current = c.segs.length - 1;
       return;

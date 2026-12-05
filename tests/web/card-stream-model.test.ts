@@ -207,6 +207,14 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     return [...watchStep(NEW_WATCH, s, 'running', 0, unshown).cards!.values()].map((c) => c.words)
   }
 
+  // 2026-12-05, real use: an interim message before the tool calls, then the final reply, each opening A.
+  it('a later message of the turn that opens A again starts A over: the old words until the new come, then the final reply\'s', () => {
+    const interim = block([cardOpenLine(A), 'Measuring the bed now.', cardTagLine(A, 'working')].join('\n'), 'm1')
+    expect(words([interim, block(cardOpenLine(A), 'm2')], new Set(), null)).toEqual(['Measuring the bed now.'])
+    expect(words([interim, block([cardOpenLine(A), 'The bed is forty'].join('\n'), 'm2')], new Set(), null)).toEqual(['The bed is forty'])
+    expect(words([interim, block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')], new Set(), null)).toEqual(['The bed is forty centimetres deep.'])
+  })
+
   it('a reply the turn-end check sent back leaves the card, and its rewrite streams there', () => {
     expect(words([first], new Set(), null)).toEqual(['The bed is forty centimetres deep.'])
     expect(words([first], new Set(['m1']), null)).toEqual([])
@@ -221,8 +229,12 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     const s = { blocks: [failed, notice, retry], completedLen: 0, isStreaming: true }
     const cards = watchStep(NEW_WATCH, s, 'running', 0, neverReadBlocks(s.blocks)).cards!
     expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false }])
-    // Read with the failed half, A reads as opened twice and its real words are lost.
-    expect([...watchStep(NEW_WATCH, s, 'running', 0).cards!.values()]).not.toEqual([...cards.values()])
+    // Read with the failed half, the retry starts A over (a later message's opening, card-pairs.ts), so
+    // while the retry has only its opening the card would show the failed half's words.
+    const early = block(cardOpenLine(A), 'm2')
+    const s2 = { blocks: [failed, notice, early], completedLen: 0, isStreaming: true }
+    expect([...(watchStep(NEW_WATCH, s2, 'running', 0, neverReadBlocks(s2.blocks)).cards ?? new Map()).values()].map((c) => c.words)).not.toContain('The bed is forty')
+    expect([...watchStep(NEW_WATCH, s2, 'running', 0).cards!.values()].map((c) => c.words)).toContain('The bed is forty')
   })
 
   it('a streaming reply not yet read in his language is held off the card as the chat holds it', () => {

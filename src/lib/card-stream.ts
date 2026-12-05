@@ -33,8 +33,9 @@ export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
   const carry = reads[reads.length - 1]?.carry;
   if (!carry) return [];
   return carry.segs.map((seg, i) => {
-    const words = segText(seg);
-    return { thread: seg.thread, words: i === carry.current ? soFar(words) : words, closed: seg.taken };
+    const words = i === carry.current ? soFar(segText(seg)) : segText(seg);
+    // A thread a later message started over keeps the words it had until the new ones come (card-pairs.ts).
+    return { thread: seg.thread, words: words || seg.before || '', closed: seg.taken };
   });
 }
 
