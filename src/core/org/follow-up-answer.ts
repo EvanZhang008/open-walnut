@@ -98,6 +98,13 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
 export const FOLLOW_UP_ANSWER_SOURCE = 'follow-up-answer';
 
 /**
+ * The reading rule when the letter cannot be read: its buttons are unknown, so no yes is taken as one of them.
+ * Never longer than letter-ops.ts WORDS_ANSWER_ASK_LINE, the longest rule, so the note keeps its bound.
+ */
+export const LETTER_UNREAD_LINE = 'They answered in words, with no button: read them against the options in your letter; words that name one '
+  + 'are that option, so act on it, else ask them which one (on its thread: its summary, in needs), never the same question and buttons again.';
+
+/**
  * The note's words (English: the models read them). Exported for tests. A letter's half reads as the
  * leader's own reply frame does (letter-ops.ts buildLetterDeliveryText): the letter is answered by his
  * message, and how to read words with no button is the same sentence that frame carries
@@ -124,11 +131,13 @@ export function settledInSessionNote(words: string, answer: FollowUpAnswer, word
  */
 export async function tellSettledInSession(sessionId: string, messageId: string, words: string, answer: FollowUpAnswer): Promise<void> {
   try {
-    // The letter's own buttons decide the reading rule, as on the leader's route (letter-ops.ts wordsAnswerLine).
-    const wordsLine = answer.kind === 'letter'
-      ? (await import('../human-inbox/letter-ops.js')).wordsAnswerLine(
-        (await (await import('../human-inbox/store.js')).getLetter(answer.letterId, { deferBodies: true }).catch(() => null))?.actions)
-      : '';
+    // The letter's own buttons decide the reading rule, as on the leader's route (letter-ops.ts wordsAnswerLine);
+    // a letter that cannot be read gets the rule that assumes no button of it (2026-12-04 review, N2).
+    let wordsLine = '';
+    if (answer.kind === 'letter') {
+      const letter = await (await import('../human-inbox/store.js')).getLetter(answer.letterId, { deferBodies: true }).catch(() => null);
+      wordsLine = letter ? (await import('../human-inbox/letter-ops.js')).wordsAnswerLine(letter.actions) : LETTER_UNREAD_LINE;
+    }
     const { performSessionSend } = await import('../sessions/session-send-core.js');
     await performSessionSend({
       to: sessionId, text: settledInSessionNote(words, answer, wordsLine), wake: false, source: FOLLOW_UP_ANSWER_SOURCE, messageId: `${messageId}-answered`,

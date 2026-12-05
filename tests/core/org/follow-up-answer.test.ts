@@ -20,18 +20,22 @@ const h = vi.hoisted(() => ({
   choose: vi.fn(),
   board: null as null | Record<string, unknown>,
   card: null as null | { threadId: string; words: string },
+  getLetter: vi.fn(),
+  send: vi.fn(),
 }))
 
 vi.mock('../../../src/core/org/threads-store.js', () => ({ threadHolder: async (_task: string, id: string) => (h.threads.get(id) ? { node: 'lead-1', thread: h.threads.get(id) } : null) }))
 vi.mock('../../../src/core/org/one-card.js', () => ({ oneCardOn: async () => true, oneCardNow: () => true }))
 vi.mock('../../../src/core/org/brief-off.js', () => ({ briefOffOn: async () => true, briefOffNow: () => true }))
-vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => h.follower }))
-vi.mock('../../../src/core/human-inbox/letter-ops.js', () => ({ humanReplyAndDeliver: h.reply }))
+vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => h.follower, isCompanion: () => false }))
+vi.mock('../../../src/core/human-inbox/letter-ops.js', () => ({ humanReplyAndDeliver: h.reply, wordsAnswerLine: () => 'RULE-FROM-THE-BUTTONS' }))
+vi.mock('../../../src/core/human-inbox/store.js', async (orig) => ({ ...(await orig<object>()), getLetter: h.getLetter }))
+vi.mock('../../../src/core/sessions/session-send-core.js', () => ({ performSessionSend: h.send }))
 vi.mock('../../../src/core/boards/board-choice-answer.js', () => ({ answerBoardChoice: h.choose }))
 vi.mock('../../../src/core/boards/board-store.js', () => ({ getBoard: async () => h.board }))
 vi.mock('../../../src/core/org/card-answer-thread.js', () => ({ cardAnswerLetter: async () => h.card }))
 
-import { answerFollowUp, picturesLeftDecision, settledInSessionNote } from '../../../src/core/org/follow-up-answer.js'
+import { answerFollowUp, LETTER_UNREAD_LINE, picturesLeftDecision, settledInSessionNote, tellSettledInSession } from '../../../src/core/org/follow-up-answer.js'
 import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { voiceReplyBlock } from '../../../src/core/sessions/voice-reply.js'
 import { withAutomatedClient } from '../../../src/core/sessions/automated-client.js'
@@ -186,6 +190,25 @@ describe('answerFollowUp', () => {
       expect(board).toContain('gate-color')
       expect(board).not.toMatch(/\bask\b/i)
     }
+  })
+
+  it('a letter that cannot be read: the note still carries a reading rule, within the longest rule\'s bytes', async () => {
+    const answer = { kind: 'letter' as const, letterId: 'lt-beans', threadId: LETTER_TH, delivery: { status: 'queued' as const } }
+    const noteOf = async () => (h.send.mock.calls.at(-1)![0] as { text: string; wake: boolean }).text
+    h.send.mockReset().mockResolvedValue({ ok: true })
+    h.getLetter.mockReset().mockRejectedValue(new Error('EIO: letter store unreadable'))
+    await tellSettledInSession('sid-lead', 'qm-mobile-garden01', 'K', answer)
+    expect(await noteOf()).toContain(LETTER_UNREAD_LINE)
+    const { WORDS_ANSWER_ASK_LINE } = await vi.importActual<typeof import('../../../src/core/human-inbox/letter-ops.js')>('../../../src/core/human-inbox/letter-ops.js')
+    expect(Buffer.byteLength(LETTER_UNREAD_LINE)).toBeLessThanOrEqual(Buffer.byteLength(WORDS_ANSWER_ASK_LINE))
+    // Not on record at all: the same rule. A letter read gets the rule its buttons give.
+    h.getLetter.mockResolvedValue(null)
+    await tellSettledInSession('sid-lead', 'qm-mobile-garden01', 'K', answer)
+    expect(await noteOf()).toContain(LETTER_UNREAD_LINE)
+    h.getLetter.mockResolvedValue({ id: 'lt-beans', actions: [{ id: 'a', label: 'Beans', recommended: true }] })
+    await tellSettledInSession('sid-lead', 'qm-mobile-garden01', 'K', answer)
+    expect(await noteOf()).toContain('RULE-FROM-THE-BUTTONS')
+    expect(h.send.mock.calls.every(([c]) => (c as { wake: boolean }).wake === false)).toBe(true)
   })
 
   it('a picture send that stayed a follow-up names the open decision it left, and nothing else does', async () => {

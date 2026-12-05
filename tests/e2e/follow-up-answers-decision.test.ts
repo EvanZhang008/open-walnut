@@ -62,6 +62,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { held } from '../../src/core/sessions/held-notices-store.js'
 import { relayFate } from '../../src/core/sessions/mobile-relay-ledger.js'
 import { withImagePaths } from '../../src/core/sessions/cloud-images.js'
+import { applyVoiceReply, voiceReplyBlock } from '../../src/core/sessions/voice-reply.js'
 
 let server: Server
 let daemon: MockDaemon
@@ -257,6 +258,15 @@ describe('a relayed Follow up with pictures is a follow-up, with them', () => {
     const row = queued.find((r) => r.messageId === 'qm-mobile-fuans00008')!.row
     expect(row).toContain(`did not take it as the answer to your letter ${letter}`)
     expect(row.match(/decision-pictures/g), 'one block').toHaveLength(1)
+    // A voice send: the voice block stays last, since it overrides the output style for that reply
+    // (message-hints.md); the pictures line goes before it.
+    await relay(applyVoiceReply(gate), 'qm-mobile-fuans00018', letterThreadId(letter), true)
+    expect(await humanTurns(letter)).toEqual([])
+    const spoken = queued.find((r) => r.messageId === 'qm-mobile-fuans00018')!.row
+    expect(spoken.trimEnd().endsWith(voiceReplyBlock()), 'the voice block last').toBe(true)
+    expect(spoken.indexOf('Walnut (decision-pictures)')).toBeGreaterThan(spoken.indexOf('/home/dev/.walnut/uploads/gate.png'))
+    expect(spoken.indexOf('Walnut (decision-pictures)')).toBeLessThan(spoken.indexOf('Walnut (voice-reply)'))
+    expect(spoken.match(/Walnut \(voice-reply\)/g), 'one voice block').toHaveLength(1)
   }, 60_000)
 
   it('a Board choice: not answered, never a note made of the header', async () => {

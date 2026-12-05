@@ -4269,8 +4269,9 @@ export class DaemonConnection {
         // His words with pictures stay a follow-up there: the node is told why, in one block Walnut composes.
         const left = framed.person === true && record.taskId && threadId
           ? await (await import('../core/org/follow-up-answer.js')).picturesLeftDecision(record.taskId, threadId, message) : null
-        const leftBlock = left ? (await import('../core/hints/decision-pictures-note.js')).decisionPicturesBlock(left) : null
-        const outputMode = await prepareHintedSend(sessionId, record, leftBlock ? `${message}\n\n${leftBlock}` : message, {
+        const pictures = left ? await import('../core/hints/decision-pictures-note.js') : null
+        const leftBlock = left && pictures ? pictures.decisionPicturesBlock(left) : null
+        const outputMode = await prepareHintedSend(sessionId, record, left && pictures ? pictures.withDecisionPicturesBlock(message, left) : message, {
           sentBy: 'person', upstreamBlocks: [voiceReplyBlock(), ...(leftBlock ? [leftBlock] : [])], threadKey: messageId, ...(threadId ? { threadId } : {}),
         })
         const { sendMessageToSession } = await import('../core/session-message-queue.js')

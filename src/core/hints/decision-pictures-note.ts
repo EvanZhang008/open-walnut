@@ -10,6 +10,7 @@
  * About 300 bytes, only on a picture send from a thread whose letter or Board choice is open.
  */
 import { renderHintBlock } from './hint-format.js';
+import { voiceReplyBlock } from '../sessions/voice-reply.js';
 
 export const DECISION_PICTURES_HINT = 'decision-pictures';
 
@@ -22,4 +23,17 @@ export function decisionPicturesText(decision: string): string {
 /** The block that rides his message on the relay. */
 export function decisionPicturesBlock(decision: string): string {
   return renderHintBlock(DECISION_PICTURES_HINT, decisionPicturesText(decision));
+}
+
+/**
+ * His relayed message with the block: before a trailing voice-reply block, which stays last because it
+ * overrides the output style for that reply (docs/reference/message-hints.md; 2026-12-04 review, N1).
+ */
+export function withDecisionPicturesBlock(message: string, decision: string): string {
+  const block = decisionPicturesBlock(decision);
+  const voice = voiceReplyBlock();
+  const at = message.lastIndexOf(voice);
+  return at >= 0 && !message.slice(at + voice.length).trim()
+    ? `${message.slice(0, at)}${block}\n\n${message.slice(at)}`
+    : `${message}\n\n${block}`;
 }
