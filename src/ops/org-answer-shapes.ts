@@ -112,7 +112,11 @@ export const pageWords = (page: Page, noun: string): string =>
 // ── Threads ─────────────────────────────────────────────────────────────────
 
 /** A thread as a read returns it: the stored one plus what the route projects (shown, owner...). */
-export type ThreadLike = Partial<OrgThread> & { id: string; owner?: unknown; shown?: boolean; askedIn?: { task?: string; title?: string } }
+export type ThreadLike = Partial<OrgThread> & {
+  id: string; owner?: unknown; shown?: boolean; askedIn?: { task?: string; title?: string }
+  /** The group his view draws it in, and why, while the read carries them (core/org/thread-group-fields.ts). */
+  group?: string; stands?: string; why?: string; unread?: string[]
+}
 
 /** Thread_list's page when the call names no limit (fewer when its rows run long: fitPage). */
 export const THREAD_LIST_PAGE = 20
@@ -142,6 +146,11 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
     ...(t.branchOf && !t.closed ? { branch_of: t.branchOf.id, ...(t.branchOf.name ? { branch_name: line(t.branchOf.name, 80) } : {}), ...(t.branchOf.via ? { branch_via: t.branchOf.via } : {}) } : {}),
     // Closed as merged (core/org/thread-merged-record.ts): the thread it went into.
     ...(t.closed && t.mergedInto?.id ? { merged_into: t.mergedInto.id } : {}),
+    // Where his view draws it and why, and the messages whose answers he has not acknowledged (core/org/thread-group-why.ts).
+    ...(t.group ? { group: t.group } : {}),
+    ...(t.stands ? { stands: t.stands } : {}),
+    ...(t.why ? { why: line(t.why, 120) } : {}),
+    ...(t.unread?.length ? { unread: t.unread } : {}),
   }
 }
 

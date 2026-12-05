@@ -16,7 +16,7 @@
  *   - a Follow up not sent live (a drained or after-the-fact filing, a send held on the way): no
  *     receipt, his card may have shown an older thread (ThreadMessage.notLive);
  *   - the switch off: as before the mark.
- * Invented bakery data.
+ * And what a read says of why a card is where it is (thread-group-why.ts). Invented bakery data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -26,6 +26,8 @@ import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
 import { cardView, exchangesOf, hasUnreadReply, unreadReplies } from '../../../src/core/org/thread-view.js'
+import { THREAD_GROUPS, WAIT_REASONS, WORK_REASONS, threadGroupWhy } from '../../../src/core/org/thread-groups.js'
+import { WHY_WORDS, groupWhyWords, threadWhy } from '../../../src/core/org/thread-group-why.js'
 
 const T0 = Date.UTC(2026, 11, 4, 9, 0)
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString()
@@ -204,5 +206,35 @@ describe('which clock decides, and a Follow up not sent live (unsure is unseen)'
     const t = normalizeThreads(raw, NODE).threads[0]!
     expect(t.messages[0]!.answer!.filedAt).toBeUndefined()
     expect(t.messages[1]!.notLive).toBeUndefined()
+  })
+})
+
+describe('why a card is in its group, in words', () => {
+  it('the incident\'s card: in Done for him, one answer not acknowledged, its work Working', () => {
+    inForce(true)
+    const t = storedIncident()
+    const now = T0 + 3_600_000
+    const g = threadGroupWhy(t, true, now)
+    expect(g).toMatchObject({ group: 'read', why: 'unread_reply', stands: 'working' })
+    expect(threadWhy(g, t, now)).toEqual({ why: '1 answer not acknowledged (its work: working)', unread: ['tm-0000000b0012'] })
+    const chat = storedIncident({ via: 'chat' })
+    expect(threadWhy(threadGroupWhy(chat, true, now), chat, now)).toEqual({ why: '2 answers not acknowledged (its work: working)', unread: ['tm-0000000b0011', 'tm-0000000b0012'] })
+  })
+
+  it('with nothing unread it says the reason its group has, and no ids', () => {
+    inForce(true)
+    const t = storedIncident()
+    const read = { ...t, ackedAt: at(900) }
+    expect(threadWhy(threadGroupWhy(read, true, T0 + 3_600_000), read, T0 + 3_600_000)).toEqual({ why: 'the node says it is working on it' })
+  })
+
+  it('every group and every Waiting or Working reason has its words (a new one fails here)', () => {
+    expect(Object.keys(WHY_WORDS.groups).sort()).toEqual([...THREAD_GROUPS].sort())
+    expect(Object.keys(WHY_WORDS.reasons).sort()).toEqual([...Object.keys(WAIT_REASONS), ...Object.keys(WORK_REASONS)].sort())
+    for (const w of [...Object.values(WHY_WORDS.groups), ...Object.values(WHY_WORDS.reasons)]) {
+      expect(w.length).toBeGreaterThan(5)
+      expect(w.length).toBeLessThanOrEqual(60)
+    }
+    expect(groupWhyWords({ group: 'read', why: 'unread_reply' }, 2)).toBe('2 answers not acknowledged')
   })
 })

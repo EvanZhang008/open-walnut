@@ -1947,7 +1947,12 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   his receipt for the answers that card showed when he sent it (`reads-nothing.ts`
   `readsNothingOnItsThread`), its stored `readsNothing` mark too, read so on every read (no rewrite);
   a chat message Walnut files into a thread still reads nothing before it unless it is a plain
-  reaction. His Acknowledge of holding words that say more
+  reaction. Additive, 2026-12-04, with `group` (the same switch): `why`, the reason it is in that
+  group in a few plain English words ("2 answers not acknowledged (its work: working)", "a task of it
+  is working"), and `unread`, the ids (`tm-…`) of his messages whose answers he has not acknowledged
+  (absent when none), both read from the same rules on every read (`thread-group-why.ts`), never
+  stored. Older clients ignore both keys (the phone's decoder skips keys it does not name); thread_list
+  and thread_get pass them on. His Acknowledge of holding words that say more
   than that someone is on it (`ack_answers` naming that message) reads them like an answer: only their
   read mark is written, as of the time of those words (never the click's), so the result that replaces
   them is unread again; the question still waits for its result.

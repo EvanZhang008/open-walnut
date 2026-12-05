@@ -5,10 +5,10 @@
  * and when his reply was answered it came back with BOTH answers still to acknowledge, because his
  * reply had been filed as reading nothing.
  *
- *   1. he asks in the chat; the answer comes on its card, his to read;
+ *   1. he asks in the chat; the answer comes on its card, his to read (`unread` names his message);
  *   2. a Follow up typed on that card after he could read it: the answer is read, the card leaves;
  *   3. the reply to the Follow up, under a working line: the card is back with ONE answer to
- *      acknowledge;
+ *      acknowledge, and the read says why (`why`, `unread`);
  *   4. a message typed in the chat, answered on its own card, then merged into this thread: it
  *      reads nothing there, so the reply to the Follow up still waits;
  *   5. questions typed on the card before he could read an answer (one before any answer came, one
@@ -73,7 +73,7 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     await vi.waitFor(async () => { expect((await listed(rye)).messages[0]?.answer?.text).toBe(FLOUR) }, { timeout: 15_000, interval: 200 })
     const t = await listed(rye)
     q1 = t.messages[0]!.id
-    expect(t).toMatchObject({ shown: true, counted: true, group: 'read' })
+    expect(t).toMatchObject({ shown: true, counted: true, group: 'read', unread: [q1], why: 'a result waits on the card for him' })
     expect(t.messages[0]!.readAt).toBeUndefined()
   }, 60_000)
 
@@ -87,6 +87,7 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     expect(t.messages[1]).toMatchObject({ via: 'follow-up', readsNothing: true })
     expect(t.messages[0]!.readAt).toBeTruthy()
     expect(t).toMatchObject({ state: 'working', shown: false, counted: false, group: 'working' })
+    expect(t.unread).toBeUndefined()
     // The reply to it, under a working line: back with the one answer he has not read.
     await questionAfter(await turnEnds(rows, `${WHEN}\n\n<walnut-card thread="${rye}" state="working" summary="Delivery on Tuesdays; checking the price."/>`))
     await vi.waitFor(async () => { expect((await listed(rye)).messages[1]?.answer?.text).toBe(WHEN) }, { timeout: 15_000, interval: 200 })
@@ -94,7 +95,8 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     expect(back).toMatchObject({ shown: true, counted: true, group: 'read', stands: 'working' })
     // One answer to acknowledge: the one under his Follow up; the one he replied under stays read.
     expect(back.messages.map((m) => !!m.readAt)).toEqual([true, false])
-    void q2
+    // The read says why the card is with the ones for him, and which answer waits (thread-group-why.ts).
+    expect(back).toMatchObject({ unread: [q2], why: '1 answer not acknowledged (its work: working)' })
   }, 60_000)
 
   it('a message typed in the chat and merged into the thread reads nothing there: the reply to the Follow up still waits', async () => {
@@ -109,6 +111,7 @@ describe('a Follow up typed on the card reads what the card showed', () => {
     expect(s1).toMatchObject({ via: 'chat', readsNothing: true })
     expect(t.messages.find((m) => m.id === q2)!.readAt).toBeUndefined()
     expect(t).toMatchObject({ shown: true, group: 'read' })
+    expect(t.unread).toEqual(expect.arrayContaining([q2]))
   }, 60_000)
 })
 
@@ -143,5 +146,7 @@ describe('questions typed on the card before he could read an answer: none reads
     expect(t.messages.some((m) => m.readAt)).toBe(false)
     expect(t.reactedAt === undefined || t.messages.every((m) => !m.answer || m.answer.at > t.reactedAt!)).toBe(true)
     expect(t).toMatchObject({ shown: true, group: 'read' })
+    // Every message of his that holds an answer waits on his Acknowledge.
+    expect(t.unread).toEqual(t.messages.filter((m) => m.answer).map((m) => m.id))
   }, 90_000)
 })
