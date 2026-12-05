@@ -108,7 +108,10 @@ const treeIndexes = new WeakMap<readonly Task[], { size: number; index: TreeInde
 function treeIndexOf(everything: readonly Task[]): TreeIndex {
   const hit = treeIndexes.get(everything);
   if (hit && hit.size === everything.length) return hit.index;
-  const index: TreeIndex = { byId: new Map(everything.map((t) => [t.id, t] as const)), teammates: new Map(), around: new Map() };
+  // A loop, not `new Map(list.map(pair))`: the pair arrays were as large as the map itself, per fresh list.
+  const byId = new Map<string, Task>();
+  for (const t of everything) byId.set(t.id, t);
+  const index: TreeIndex = { byId, teammates: new Map(), around: new Map() };
   treeIndexes.set(everything, { size: everything.length, index });
   return index;
 }
@@ -229,7 +232,7 @@ function treeAroundNow(taskId: string, everything: readonly Task[], index: TreeI
     queue.push(...(childrenOf.get(t.id) ?? []));
   }
   if (self.org_role === 'main' || self.org_role === 'lead') {
-    for (const t of briefTeam(self, everything)) if (!out.has(t.id)) out.set(t.id, { task: t, relation: 'team' });
+    for (const t of briefTeam(self, everything, byId)) if (!out.has(t.id)) out.set(t.id, { task: t, relation: 'team' });
   } else {
     const allOpen = !!opts.allOpen;
     let teammates = index.teammates.get(allOpen);

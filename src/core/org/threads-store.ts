@@ -134,12 +134,13 @@ export async function nodeView<T extends OrgThread>(taskId: string, threads: rea
   try {
     // The store's own rows, read only: a copy of every task per threads read was garbage the size of the board.
     const all = tasks ?? await (await import('../task-manager.js')).taskStoreSnapshot();
-    const node = all.find((t) => t.id === taskId);
+    // Past `needs` the tree read builds the list's id map anyway: share it. Before, a scan builds nothing.
+    const { treeAround, tasksByIdOf } = needs ? await import('../same-ask-tree.js') : { treeAround: undefined, tasksByIdOf: undefined };
+    const node = tasksByIdOf ? tasksByIdOf(all).get(taskId) : all.find((t) => t.id === taskId);
     if (!node) return plain(threads);
     // The task's own ask reads on the thread that holds it (thread-report-ask.ts); a stored needs
     // thread is never one of those, so the pointers below read the same threads either way.
-    if (!needs) return { threads: withHeldAsk(node, threads), carried: [] };
-    const { treeAround } = await import('../same-ask-tree.js');
+    if (!needs || !treeAround) return { threads: withHeldAsk(node, threads), carried: [] };
     // Completed tasks can still hold an answered decision: membership counts every task open
     // (allOpen); the rows are the real ones, so a completion never revives the thread's old ask.
     const around = treeAround(taskId, all, { allOpen: true }).map((row) => row.task);

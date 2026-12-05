@@ -1754,8 +1754,9 @@ export interface BriefTask {
  * The work a Brief is about. A lead's: every task in the projects it leads and every task below
  * it. Main's: the leads and every task below Main. Never the owner itself.
  */
-export function briefTeam<T extends BriefTask>(owner: BriefTask, tasks: readonly T[]): T[] {
-  const byId = new Map(tasks.map((t) => [t.id, t] as const));
+export function briefTeam<T extends BriefTask>(owner: BriefTask, tasks: readonly T[], byIdOf?: ReadonlyMap<string, T>): T[] {
+  // `byIdOf`: the list's shared id map (same-ask-tree.ts), so a read of a Brief team builds none of its own.
+  const byId = byIdOf ?? new Map(tasks.map((t) => [t.id, t] as const));
   const below = (t: T): boolean => {
     let cur: T | undefined = t;
     for (let hops = 0; cur?.parent_task_id && hops < 12; hops++) {
