@@ -272,18 +272,18 @@ describe('every surface that draws thread cards runs the shared close motion', (
 
 /**
  * When each caller's cards leave the flow (LeaveOrder, web/src/components/org/leave-motion.ts), by
- * file. 'early': at the end of the still hold, the cards below on layers of their own for the hold
- * and held by a transform until their glide (leave-motion-run.ts armFlip), so the layout of the list
+ * file. 'early': at the end of the still hold, the cards below held where they stood by a translate
+ * in their own style until their glide (leave-motion-run.ts armFlip), so the layout of the list
  * without the card lands while nothing moves.
  */
 const EARLY: Record<string, string> = {
   'web/src/components/org/OrgThreads.tsx': 'the Threads lists, long lists of long cards: the density spec measured the glide\'s worst frame at 65 to 100 ms leaving at the cover, 17 ms leaving early (4x CPU, 44 cards)',
-  'web/src/components/org/TopThread.tsx': 'the card above a chat: the chat\'s timeline below it holds its layer and glides from a transform alone, as the lists do (surfaces spec)',
-  'web/src/components/org/ThreadAskCard.tsx': 'a task row\'s card: the asks and rows below it hold their layers and glide from a transform alone, as the lists do (surfaces spec)',
+  'web/src/components/org/TopThread.tsx': 'the card above a chat: the chat\'s timeline below it is held where it stood, then glides, as the lists do (surfaces spec)',
+  'web/src/components/org/ThreadAskCard.tsx': 'a task row\'s card: the asks and rows below it are held where they stood, then glide, as the lists do (surfaces spec)',
 }
 /** 'at-cover': it leaves the flow once its fade made it faint, the cards below gliding at once. */
 const AT_COVER: Record<string, string> = {
-  'web/src/components/org/leave-handover.ts': 'a surface\'s run (the box that stays as a root goes whole with its card): it takes over a close on its way, never positions its box, and holds no layer of a list it does not own',
+  'web/src/components/org/leave-handover.ts': 'a surface\'s run (the box that stays as a root goes whole with its card): it takes over a close on its way, never positions its box, and holds no row of a list it does not own',
 }
 /** The hook that runs it for a surface: it passes on the order its caller names. */
 const HOOK = 'web/src/components/org/useLeaveMotion.ts'

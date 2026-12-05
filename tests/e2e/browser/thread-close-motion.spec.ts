@@ -18,9 +18,8 @@
  * 10. A refusal inside the hold brings the card back as it was, with the reason; news inside the hold
  *     (the answer to his Follow up) brings it back with the news.
  * 11. Stills of one close (grey at 1 s, mid fade, after) for a person to look at.
- * 12. A card with a part of a pixel in its height: nothing below moves from before his click into the
- *     hold, and the cards below are drawn the same before and after it leaves the flow (pixel for
- *     pixel in Chromium).
+ * 12. A card with a part of a pixel in its height: the cards below drawn the same before his click and
+ *     in the hold, and before and after it leaves the flow (pixel for pixel in Chromium).
  * A task with Threads on, its Threads pane beside its chat (the flat list), Threads leave at once on.
  * Each is judged on frames only where they are dense enough to show it (denseSample, in the steps that
  * move: movingWindows): a sparse sample is taken again on fresh cards, and the test fails as "could
@@ -676,25 +675,35 @@ test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page,
 
 /**
  * Two stills of the cards below compared pixel for pixel, and a device pixel up and down (what a shift
- * of the cards would look like). `exact`: Chromium draws them the same to the pixel. Else (Linux
- * WebKit, which draws a line of words on a layer with its own smoothing, 2026-12-05: 0.16 percent of
- * the pixels, one bold title line; and the stills across the click in Chromium, where the cards below
- * get their layers: their icons and round corners drawn a few levels apart, about 120 pixels of a
- * card) nothing moved, which a shift by a device pixel would show.
+ * of the cards would look like). Chromium draws them the same: no pixel more than one level apart,
+ * and at most RASTER_NOISE one level apart (a part of the page drawn again rounds the corners of a
+ * button a level apart now and then: 2026-12-05, 2 pixels in 2 of 5 runs, 0 in the others; a row
+ * moved by a device pixel differs on about 14,000, a row put on a layer of its own on 122, up to 40
+ * levels apart). Linux WebKit draws a line of words on a layer with its own smoothing (2026-12-05:
+ * 0.16 percent of the pixels, one bold title line), so there nothing moved, which a shift by a device
+ * pixel would show.
  */
-async function drawnSame(name: string, a0: Buffer, b0: Buffer, region: object, exact = true): Promise<void> {
+const RASTER_NOISE = 20
+async function drawnSame(name: string, a0: Buffer, b0: Buffer, region: object): Promise<void> {
   fs.mkdirSync(STILLS, { recursive: true })
   fs.writeFileSync(`${STILLS}/${test.info().project.name}-${name}-a.png`, a0)
   fs.writeFileSync(`${STILLS}/${test.info().project.name}-${name}-b.png`, b0)
   const sharp = (await import('sharp')).default
   const [a, b] = await Promise.all([a0, b0].map((x) => sharp(x).raw().toBuffer({ resolveWithObject: true })))
   let differ = 0
-  for (let i = 0; i < a!.data.length; i += a!.info.channels) if (a!.data[i] !== b!.data[i] || a!.data[i + 1] !== b!.data[i + 1] || a!.data[i + 2] !== b!.data[i + 2]) differ++
+  let apart = 0
+  for (let i = 0; i < a!.data.length; i += a!.info.channels) {
+    const d = Math.max(Math.abs(a!.data[i]! - b!.data[i]!), Math.abs(a!.data[i + 1]! - b!.data[i + 1]!), Math.abs(a!.data[i + 2]! - b!.data[i + 2]!))
+    if (d) differ++
+    if (d > 1) apart++
+  }
   const shifted = (dy: number) => { let n = 0; const w = a!.info.width * a!.info.channels; for (let i = w; i < a!.data.length - w; i += a!.info.channels) { const j = i + dy * w; if (a!.data[i] !== b!.data[j] || a!.data[i + 1] !== b!.data[j + 1] || a!.data[i + 2] !== b!.data[j + 2]) n++ } return n }
   const px = a!.info.width * a!.info.height
-  console.log(`close motion, ${name}`, JSON.stringify({ engine: test.info().project.name, px, differ, shiftedUp: shifted(-1), shiftedDown: shifted(1), region }))
-  if (exact && test.info().project.name === 'chromium') expect(differ, `${name}: the cards below drawn the same, pixel for pixel`).toBe(0)
-  else {
+  console.log(`close motion, ${name}`, JSON.stringify({ engine: test.info().project.name, px, differ, apart, shiftedUp: shifted(-1), shiftedDown: shifted(1), region }))
+  if (test.info().project.name === 'chromium') {
+    expect(apart, `${name}: the cards below drawn the same, no pixel more than a level apart`).toBe(0)
+    expect(differ, `${name}: the cards below drawn the same, pixel for pixel but a level of raster noise`).toBeLessThanOrEqual(RASTER_NOISE)
+  } else {
     expect(differ / px, `${name}: nothing below moved`).toBeLessThan(0.005)
     expect(differ * 10, `${name}: far from a shift by a pixel`).toBeLessThan(Math.min(shifted(-1), shifted(1)))
   }
@@ -716,7 +725,7 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   const pane = (await page.locator(PANE).boundingBox())!
   const below = { x: pane.x, y: box.y + box.height, width: pane.width, height: Math.min(pane.y + pane.height, 900) - (box.y + box.height) }
   await framesDrawn(page, 2)
-  // Before his click, and inside the hold (1 s on): nothing moved, the cards below on their layers.
+  // Before his click, and inside the hold (1 s on): nothing of the cards below changed.
   const beforeClick = await page.screenshot({ clip: below })
   await ack.click()
   const copy = page.locator(`${PANE} [data-testid="thread-leaving"]`)
@@ -724,7 +733,7 @@ test('a card with a part of a pixel in its height: nothing below moves at the cl
   expect((await copy.boundingBox())!.height, 'its exact height').toBeCloseTo(h, 2)
   await untilClock(copy, 1_000)
   const inHold = await page.screenshot({ clip: below })
-  await drawnSame('click-to-hold', beforeClick, inHold, below, false)
+  await drawnSame('click-to-hold', beforeClick, inHold, below)
   const flipAt = FADE_AT_MS - FLIP_AHEAD_MS
   await untilClock(copy, flipAt - 400)
   // Held still just before it leaves the flow: every clock of the copy stopped there.

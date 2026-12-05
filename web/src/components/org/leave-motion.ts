@@ -51,7 +51,7 @@ import {
   CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf, hideAround,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
-import { armFlip, closeUp, dropHolds, fade, giveWayToCard, layerBelow, leftFlow, place, reportClose, settle as settleOf, stopCount, type Ghost } from './leave-motion-run';
+import { armFlip, closeUp, dropHolds, fade, giveWayToCard, keepBefore, leftFlow, place, reportClose, settle as settleOf, stopCount, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -178,7 +178,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
       // (or on from where the close it takes over had come).
       // Never in the future: a fade started there would wait, a grey box left standing.
-      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, early: false, layered: [], keeper: null, box: null, left: false, hid: [],
+      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, early: false, keeper: null, box: null, left: false, hid: [],
       extra: 0, pausedAt: null, stops: [], coverAt: null, kind: null, count: null, countAt: 0, cut: false, why: null,
     };
     ghosts.add(g);
@@ -205,8 +205,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
         if (g.boxFade) { a.currentTime = g.boxFade.currentTime; waitsWith(g, a); }
         g.fades.push(a);
       }
-      // What leaves the flow is the group now: the cards below it hold their layers too.
-      layerBelow(g);
+      // What leaves the flow is the group now: its keeper goes before it.
+      keepBefore(g);
     }
     return true;
   }

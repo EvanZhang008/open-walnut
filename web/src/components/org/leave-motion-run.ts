@@ -4,14 +4,14 @@
  * what follows it (leave-glide.ts), and what it says when it ends (leave-motion-report.ts).
  */
 import { FADE_MS, FLIP_AHEAD_MS, GREY_MS, SETTLE_MAX_MS, closeFrames, glideMs, type ClosePlan } from './close-motion';
-import { glideFrom, spotsOf } from './leave-glide';
+import { glideOf, playGlide, spotsOf } from './leave-glide';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import type { edgeRoom } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { waitedMs } from './leave-motion-settle';
-import { LEAVING_ATTR, LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, layerOff, layerOn, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
+import { LEAVING_ATTR, LEFT_FLOW_EVENT, followersOf, gapOf, holdBox, holdStill, letGo, liftParent, nearView, showAgain, slides, stopSlide } from './leave-motion-parts';
 
 export interface Ghost {
   el: HTMLElement;
@@ -41,9 +41,8 @@ export interface Ghost {
   slides: Animation[];
   timer: Animation | null;
   lifted: HTMLElement | null;
-  /** It leaves the flow at the end of its still hold (armFlip); the cards below it holds a layer of (counted: layerOn). */
+  /** It leaves the flow at the end of its still hold (armFlip). */
   early: boolean;
-  layered: HTMLElement[];
   /** What keeps the part of a pixel of its height in the flow once it left it (place), so the cards below move by whole pixels. */
   keeper: HTMLElement | null;
   box: HTMLElement | null;
@@ -94,23 +93,19 @@ export function fade(g: Ghost, plan: ClosePlan): void {
 
 /**
  * The copy leaves the flow at the end of the still hold, FLIP_AHEAD_MS before its fade, and the cards
- * below are held where they stand by a transform until the glide's own time (closeUp's delay): the
- * layout of the list without it, 65 to 100 ms in a list of 44 long cards at 4x CPU, lands while
- * nothing moves, and the glide starts from a transform alone (2026-12-05, density spec). So that
- * transform draws them exactly as they were, they are on layers of their own from the hold's start
- * (a layer drawn already is moved, never drawn anew), and they move by whole pixels as it leaves the
- * flow (place: its keeper); the copy keeps its exact height, so nothing moves at his click. The
- * layers are made at his click, as the card turns grey: made only as the glide starts (the cards held
- * meanwhile by a translate in their own style), they cost the glide's first frame 250 ms and the
- * flip 400 ms (2026-12-05, density spec). A layer draws a row's icons and round corners a few levels
- * apart (in Chromium about 120 pixels of a card); nothing moves. `flip(left)`: it leaves the flow, its
- * glide due `left` ms on. Not while a card it holds beside it waits unseen: that one shows as it
- * leaves the flow, so it leaves at its fade's end as before.
+ * below are held where they stand until the glide's own time (closeUp's delay): the layout of the
+ * list without it, 65 to 100 ms in a list of 44 long cards at 4x CPU, lands while nothing moves
+ * (2026-12-05, density spec). So that they are drawn exactly as they were, they move by whole pixels
+ * as it leaves the flow (place: its keeper) and are held by a translate in their own style, painted
+ * as before (holdStill); nothing of the page changes at his click or in the hold (the copy keeps its
+ * exact height, no row gets a layer). `flip(left)`: it leaves the flow, its glide due `left` ms on.
+ * Not while a card it holds beside it waits unseen: that one shows as it leaves the flow, so it
+ * leaves at its fade's end as before.
  */
 export function armFlip(g: Ghost, flip: (left: number) => void): void {
   if (!g.plan) return;
   g.early = true;
-  layerBelow(g);
+  keepBefore(g);
   const clock = g.el.animate([], { duration: Math.max(0, g.plan.fadeAtMs - FLIP_AHEAD_MS) });
   clock.startTime = g.at;
   // On the close's clock: a wait for the page's work holds it too (leave-motion-settle.ts).
@@ -124,24 +119,8 @@ export function armFlip(g: Ghost, flip: (left: number) => void): void {
   }, () => {});
 }
 
-/**
- * The cards below what leaves the flow get their layer for the hold, each once: at the hold's start,
- * and again when what leaves grows to the group React removed a commit later (adopt), whose cards
- * below are other ones.
- */
-export function layerBelow(g: Ghost): void {
-  if (!g.early || g.state === 'out' || g.state === 'done') return;
-  const out = g.wrap ?? g.el;
-  for (const f of followersOf(out, document.body, nearView(out.getBoundingClientRect().height))) {
-    if (g.layered.includes(f)) continue;
-    g.layered.push(f);
-    layerOn(f);
-  }
-}
-
-/** What its hold kept in the page goes: the layers of the cards below (each counted) and its keeper. */
+/** What its leaving kept in the page goes: its keeper of a part of a pixel. */
 export function dropHolds(g: Ghost): void {
-  for (const f of g.layered.splice(0)) layerOff(f);
   g.keeper?.remove();
   g.keeper = null;
 }
@@ -189,27 +168,42 @@ export function place(g: Ghost, z: number, surface: boolean): void {
   // Last in its box: the rules that read the box's first child or a row's neighbour (the chat's room
   // under its top) read the rows as they will stand.
   else out.parentElement!.appendChild(out);
-  if (g.early && !surface) keepFraction(g, out, r.height);
+  if (g.early && !surface) keepFraction(g, r.height);
   leftFlow(g);
 }
 
 /**
  * Out of the flow early (armFlip), its height's part of a pixel stays in it: the cards below move by
  * a whole number of pixels, so the transform that holds them where they stood draws them exactly as
- * they were (a part of a pixel draws their words anew). It goes with the copy, the cards then taking
- * that part of a pixel as they come to rest.
+ * they were (a part of a pixel draws their words anew). Its keeper is put in the list at the hold's
+ * start, no height yet (keepBefore): put in as it leaves the flow, the list's change of children cost
+ * that frame 250 ms (2026-12-05, density spec), its height alone nothing. It goes with the copy, the
+ * cards then taking that part of a pixel as they come to rest.
  */
-function keepFraction(g: Ghost, out: HTMLElement, h: number): void {
+function keepFraction(g: Ghost, h: number): void {
   const part = h - Math.floor(h);
-  if (part < 0.01 || g.keeper) return;
-  const k = document.createElement('div');
+  if (part < 0.01) return;
+  keepBefore(g, true);
+  g.keeper!.style.height = `${part}px`;
+}
+/**
+ * Its keeper, right before what leaves the flow (the group React removed a commit later, once it is
+ * that: adopt): no height, and in a list spaced by its gap no gap of its own (the gap after it stands
+ * for the card's), so nothing moves. Only for a card of a height with a part of a pixel, unless `now`.
+ */
+export function keepBefore(g: Ghost, now = false): void {
+  if (!g.early || g.state === 'done' || (!now && g.state === 'out')) return;
+  const out = g.wrap ?? g.el;
+  const at = out.parentElement;
+  if (!at || (!now && out.getBoundingClientRect().height % 1 < 0.01)) return;
+  if (g.keeper?.parentElement === at && g.keeper.nextSibling === out) return;
+  const k = g.keeper ?? document.createElement('div');
   k.setAttribute(LEAVING_ATTR, '');
   k.setAttribute('aria-hidden', 'true');
   k.dataset.testid = 'thread-leaving-keeper';
-  // In a list spaced by its gap, the gap after it stands for the one the card had: it takes none of its own.
-  Object.assign(k.style, { height: `${part}px`, flex: 'none', padding: '0', border: '0', pointerEvents: 'none' });
-  k.style.setProperty('margin', `${-gapOf(out.parentElement)}px 0 0 0`, 'important');
-  out.parentElement!.insertBefore(k, out);
+  Object.assign(k.style, { height: '0px', flex: 'none', padding: '0', border: '0', pointerEvents: 'none' });
+  k.style.setProperty('margin', `${-gapOf(at)}px 0 0 0`, 'important');
+  at.insertBefore(k, out);
   g.keeper = k;
 }
 
@@ -247,12 +241,23 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
   // From now, never from when it was due: a close that runs late (a busy page) starts its glide where
   // the cards stand, a moment later, and never jumps a part of the way at once. The grey box is all
   // but gone by then, so the wait shows nothing.
-  followers.forEach((f, i) => {
-    const a = glideFrom(f, before[i]!, delayMs);
-    if (!a) return;
+  const on = (f: HTMLElement, a: Animation): void => {
     slides.set(f, a);
     g.slides.push(a);
     a.finished.then(() => { if (slides.get(f) === a) slides.delete(f); }, () => {});
+  };
+  followers.forEach((f, i) => {
+    const glide = glideOf(f, before[i]!);
+    if (!glide) return;
+    if (delayMs <= 0) { on(f, playGlide(f, glide)); return; }
+    // Held where it stood until its glide's time (holdStill), then it glides from there.
+    const wait = f.animate([], { duration: delayMs });
+    holdStill(f, glide.frames[0]!, wait);
+    on(f, wait);
+    wait.finished.then(() => {
+      letGo(f, wait);
+      if (g.state !== 'done' && !slides.has(f)) on(f, playGlide(f, glide));
+    }, () => letGo(f, wait));
   });
 }
 

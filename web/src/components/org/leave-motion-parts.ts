@@ -190,33 +190,39 @@ export function dropParent(p: HTMLElement): void {
   p.style.isolation = l.isolation;
 }
 
-/**
- * A row below a card that holds before it leaves the flow, on a layer of its own (counted): the first
- * close to ask sets it, the last to let go puts back what the row had before any close (2026-12-05
- * review: two closes saving and restoring each other's value left the layer on for good).
- */
-const layers = new WeakMap<HTMLElement, { n: number; was: string }>();
-export function layerOn(el: HTMLElement): void {
-  let l = layers.get(el);
-  if (!l) { l = { n: 0, was: el.style.willChange }; layers.set(el, l); el.style.willChange = 'translate'; }
-  l.n += 1;
-}
-export function layerOff(el: HTMLElement): void {
-  const l = layers.get(el);
-  if (!l) return;
-  l.n -= 1;
-  if (l.n > 0) return;
-  layers.delete(el);
-  el.style.willChange = l.was;
-}
-
-/** The glide each row is on now: a later close starts it again from where it is drawn. */
+/** The glide each row is on now (or its still wait for it: holdStill): a later close starts it again from where it is drawn. */
 export const slides = new WeakMap<Element, Animation>();
 export function stopSlide(el: Element): void {
   const a = slides.get(el);
   if (!a) return;
   slides.delete(el);
   a.cancel();
+  letGo(el as HTMLElement, a);
+}
+
+/**
+ * A row held where it stood, until its glide's time, by a translate of whole pixels in its own style
+ * (and its clip, for a row whose edges glide apart: leave-glide.ts). Painted as it was: an animation
+ * of its translate, even a paused one, and a will-change put it on a layer of its own, which in
+ * Chromium draws its icons and round corners a few levels apart (about 120 pixels of a card,
+ * 2026-12-05). One hold a row at a time (the clock that holds it, `by`): a later close lets it go
+ * first, and a close that ends never lets go of a row another one holds now (2026-12-05 review: two
+ * closes saving and restoring each other's value left a row's style set for good).
+ */
+const stills = new WeakMap<HTMLElement, { by: Animation; translate: string; clipPath: string }>();
+export function holdStill(el: HTMLElement, from: Keyframe, by: Animation): void {
+  const was = stills.get(el) ?? { translate: el.style.translate, clipPath: el.style.clipPath };
+  stills.set(el, { by, translate: was.translate, clipPath: was.clipPath });
+  el.style.translate = String(from.translate ?? '');
+  if (from.clipPath !== undefined) el.style.clipPath = String(from.clipPath);
+}
+/** The hold of `by` (when it still holds the row) ends: the row has what it had before. */
+export function letGo(el: HTMLElement, by: Animation): void {
+  const s = stills.get(el);
+  if (!s || s.by !== by) return;
+  stills.delete(el);
+  el.style.translate = s.translate;
+  el.style.clipPath = s.clipPath;
 }
 
 // ---------- pure-ish helpers on the DOM ----------

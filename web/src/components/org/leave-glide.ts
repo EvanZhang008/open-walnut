@@ -59,9 +59,11 @@ export function spotsOf(followers: readonly HTMLElement[]): Spot[] {
   });
 }
 
-/** The follower glides from where it stood (`was`) to its place: null when it did not move. */
-export function glideFrom(f: HTMLElement, was: Spot, delayMs = 0): Animation | null {
-  const timing: KeyframeAnimationOptions = delayMs > 0 ? { delay: delayMs, fill: 'backwards' } : {};
+/** A follower's glide: from where it stood (its first keyframe) to its place, and how long. */
+export interface Glide { frames: Keyframe[]; ms: number }
+
+/** The follower's glide from where it stood (`was`) to its place: null when it did not move. */
+export function glideOf(f: HTMLElement, was: Spot): Glide | null {
   const r = f.getBoundingClientRect();
   const edge = was.top - r.top;
   const sameSize = Math.abs((was.bottom - was.top) - (r.bottom - r.top)) < 0.5;
@@ -70,7 +72,7 @@ export function glideFrom(f: HTMLElement, was: Spot, delayMs = 0): Animation | n
   const content = probe ? was.probeTop - probe.getBoundingClientRect().top : edge;
   if (sameSize && Math.abs(content - edge) < 0.5) {
     if (Math.abs(edge) < 0.5) return null;
-    return f.animate([{ translate: `0 ${edge}px` }, { translate: '0 0' }], { duration: glideMs(edge), easing: GLIDE_EASE, ...timing });
+    return { frames: [{ translate: `0 ${edge}px` }, { translate: '0 0' }], ms: glideMs(edge) };
   }
   // Drawn with its content where it was, its edges clipped to where they were (a box the room went
   // into, or whose own padding gave it back under a floating top).
@@ -78,8 +80,22 @@ export function glideFrom(f: HTMLElement, was: Spot, delayMs = 0): Animation | n
   const clipBottom = Math.max(0, r.bottom + content - was.bottom);
   if (Math.abs(content) < 0.5 && clipTop < 0.5 && clipBottom < 0.5) return null;
   const far = Math.max(Math.abs(content), clipTop, clipBottom);
-  return f.animate([
-    { translate: `0 ${content}px`, clipPath: `inset(${clipTop}px 0 ${clipBottom}px 0)` },
-    { translate: '0 0', clipPath: 'inset(0px 0 0px 0)' },
-  ], { duration: glideMs(far), easing: GLIDE_EASE, ...timing });
+  return {
+    frames: [
+      { translate: `0 ${content}px`, clipPath: `inset(${clipTop}px 0 ${clipBottom}px 0)` },
+      { translate: '0 0', clipPath: 'inset(0px 0 0px 0)' },
+    ],
+    ms: glideMs(far),
+  };
+}
+
+/** The glide, played now. */
+export function playGlide(f: HTMLElement, glide: Glide): Animation {
+  return f.animate(glide.frames, { duration: glide.ms, easing: GLIDE_EASE });
+}
+
+/** The follower glides from where it stood (`was`) to its place, now: null when it did not move. */
+export function glideFrom(f: HTMLElement, was: Spot): Animation | null {
+  const glide = glideOf(f, was);
+  return glide ? playGlide(f, glide) : null;
 }

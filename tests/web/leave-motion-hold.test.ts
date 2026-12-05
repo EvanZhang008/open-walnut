@@ -3,8 +3,8 @@
  * leave-motion-settle.ts, experiment threads_close_motion), on linkedom (tests/web/leave-motion-dom.ts):
  *
  *  - nothing below moves until the box is faint after its hold, and the copy takes no click or focus;
- *    it leaves the flow at the end of the still hold, the cards below held by their transform until
- *    the glide's time, on layers of their own from the start of the hold;
+ *    it leaves the flow at the end of the still hold, the cards below held by a translate in their own
+ *    style until the glide's time (nothing of them touched before);
  *  - the page's work on threads out at the guard (or starting after it) holds the fade where it stands
  *    until it landed and two frames were drawn, at most SETTLE_MAX_MS; the row says the hold as played;
  *  - a refusal inside the hold brings the card back at once, with no grey copy left;
@@ -72,24 +72,28 @@ describe('the hold', () => {
     const box = page.played.find((a) => a.el === copy && a.frames.length)!
     expect(box.duration).toBe(FADE_AT_MS + 230)
     expect(box.frames[1]).toEqual({ offset: FADE_AT_MS / box.duration, opacity: 1 })
-    // The cards below on their own layers for the hold (their transform later moves a layer already drawn).
-    expect(Array.from(ul.children).slice(2).every((c) => (c as HTMLElement).style.willChange === 'translate')).toBe(true)
+    // Nothing of the cards below is touched in the hold (a layer of their own would draw them anew).
+    expect(Array.from(ul.children).slice(2).every((c) => !(c as HTMLElement).style.willChange && !(c as HTMLElement).style.translate)).toBe(true)
     // The guard's time: nothing moves.
     await runTimers((ms) => ms === GUARD)
     expect(glides()).toEqual([])
     expect(copy.style.position).not.toBe('absolute')
     // At the end of the still hold it leaves the flow (the layout lands while nothing moves); the cards
-    // below are held where they stood by their transform until the glide's time, then glide.
+    // below are held where they stood by a translate in their own style until the glide's time, then glide.
     await runTimers((ms) => ms === FADE_AT_MS - FLIP_AHEAD_MS)
     expect(copy.style.position).toBe('absolute')
-    expect(glides().length).toBeGreaterThan(0)
-    for (const a of glides()) {
-      expect(a.opts.fill).toBe('backwards')
-      expect(a.opts.delay as number).toBeGreaterThan(0)
-    }
+    expect(glides()).toEqual([])
+    const below = Array.from(ul.children).slice(2) as HTMLElement[]
+    expect(below.map((c) => c.style.translate)).toEqual(below.map(() => '0 60px'))
+    const waits = page.played.filter((a) => !a.frames.length && below.includes(a.el as HTMLElement))
+    expect(waits.length).toBe(below.length)
+    for (const w of waits) w.done()
+    await flush()
+    expect(glides().map((a) => a.el)).toEqual(below)
+    expect(below.every((c) => !c.style.translate), 'the glide takes over from the held style').toBe(true)
     await endAll()
     expect(copies(ul)).toHaveLength(0)
-    expect(Array.from(ul.children).every((c) => !(c as HTMLElement).style.willChange), 'their layers go with it').toBe(true)
+    expect(Array.from(ul.children).every((c) => !(c as HTMLElement).style.willChange && !(c as HTMLElement).style.translate), 'nothing of it left').toBe(true)
     expect(rows()[0]).toMatchObject({ played: true, kind: 'agent', holdMs: HOLD_MS, ended: 'done' })
     run.stop()
   })
@@ -275,8 +279,10 @@ describe('one answer he acknowledged alone', () => {
     await runTimers((ms) => ms === GUARD)
     expect(glides()).toEqual([])
     await runTimers((ms) => ms === FADE_AT_MS - FLIP_AHEAD_MS)
+    // The answer below it held where it stood until its glide's time.
+    expect((ol.children[2] as HTMLElement).style.translate).toMatch(/^0 \d+px$/)
+    await runTimers(() => true)
     expect(glides().map((a) => a.el)).toContain(ol.children[2])
-    expect(glides().every((a) => a.opts.fill === 'backwards')).toBe(true)
     await endAll()
     expect(ol.querySelector('[data-leaving]')).toBeNull()
     expect(rows()).toEqual([expect.objectContaining({ threadId: 'entry-0', played: true, kind: 'his', part: 'entry', ended: 'done' })])
