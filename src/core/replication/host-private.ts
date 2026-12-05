@@ -196,7 +196,8 @@ export function nothingKept(): HostPrivacy {
 /** The leader's privacy now: its task store (or the rows the caller already read) and its sessions. */
 export async function hostPrivacyNow(tasks?: ReadonlyArray<PrivacyTask>): Promise<HostPrivacy> {
   if (tasks) {
-    if (!tasks.some((t) => keptFromHosts(t))) return nothingKept()
+    // Nothing kept: the memo goes too, or it would hold a whole generation of rows until a task is kept again.
+    if (!tasks.some((t) => keptFromHosts(t))) { rowsMemo = null; return nothingKept() }
     const sessions = await (await import('../session-tracker.js')).sessionRowsForReplica()
     // The same row objects as the last call's (the stores replace a row on a write, never change
     // it): the same answer, worked out once. Every task replica round asked with its own copy of
