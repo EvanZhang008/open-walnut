@@ -13,14 +13,14 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { AgentIO } from '../../scripts/leader-switch/machine-io.js'
 import { daemonLockPort, DAEMON_LOCK_PORT_BASE, DAEMON_LOCK_PORT_SPAN } from '../../src/providers/daemon-instance-lock.js'
 import { FakeTransport } from '../../scripts/leader-switch/transport.js'
-import { agentEnvFor, agentSocket, DialTransport, dialDriver, forwardSocket, judgePlan, judgePlanPorts, masterArgs, pickServerPorts, planRange, portAllowed, portsOutsidePlan, rangeUncovered, runLockPort, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
+import { agentEnvFor, agentSocket, DialTransport, dialDriver, fixedRange, forwardSocket, judgePlan, judgePlanPorts, PLAN_FLOOR, masterArgs, pickServerPorts, planRange, portAllowed, portsOutsidePlan, rangeUncovered, runLockPort, masterSocket, reverseSocket, tunnelCommand, validateTunnelSpec, type DialPlan } from '../../scripts/leader-switch/mac-dial.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const cleanups: Array<() => Promise<void> | void> = []
 afterEach(async () => { for (const c of cleanups.splice(0).reverse()) await c() })
 const tmp = (n: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `md-${n}-`))); cleanups.push(() => fs.rmSync(d, { recursive: true, force: true })); return d }
 
-const plan = (over: Partial<DialPlan> = {}): DialPlan => ({ run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/s', cd: 'clouddev', control: 24680, range: [32768, 60999], never: [3456, 3457, 3491], ...over })
+const plan = (over: Partial<DialPlan> = {}): DialPlan => ({ run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/s', cd: 'clouddev', control: 24680, range: [30000, 65535], fixed: [30000, 32767], never: [3456, 3457, 3491], ...over })
 
 describe('judgePlan', () => {
   it('accepts a good plan', () => { expect(judgePlan(plan())).toBeNull() })
@@ -54,6 +54,8 @@ describe('the master and its tunnel changes', () => {
     ['the production\'s port', 'forward', ['-L', `127.0.0.1:3456:${reverseSocket(p, 3456)}`], /outside the plan's range/],
     ['the control port', 'forward', ['-L', `127.0.0.1:24680:${reverseSocket(p, 24680)}`], /outside the plan's range/],
     ['a port outside the range', 'forward', ['-L', `127.0.0.1:20001:${reverseSocket(p, 20001)}`], /outside the plan's range/],
+    ['the first real run\'s A port 4822 (below the plan\'s floor)', 'forward', ['-L', `127.0.0.1:4822:${reverseSocket(p, 4822)}`], /outside the plan's range 30000 to 65535/],
+    ['a port right below the floor', 'cancel', ['-R', `${forwardSocket(p, 29999)}:127.0.0.1:29999`], /outside the plan's range 30000 to 65535/],
     ['a socket that is not the plan\'s for that port', 'forward', ['-L', '127.0.0.1:40001:/etc/passwd'], /the socket must be/],
     ['a -R to a host and port instead of the plan\'s socket', 'forward', ['-R', '9000:127.0.0.1:40001'], /the socket must be/],
     ['an extra word (a second option smuggled in one value)', 'forward', ['-L', `127.0.0.1:40001:${reverseSocket(p, 40001)} -D 1`], /the socket must be/],
@@ -200,10 +202,10 @@ describe('the fake Mac refuses what the real agent refuses (the first real run d
     ['A\'s fixed port 4822, below the range (the real run\'s refusal)', 4822],
     ['the production\'s port', 3456],
     ['the control port', 24680],
-    ['a port above the range', 61000],
+    ['a port right below the plan\'s floor', 29999],
   ])('reverse and forward of %s are refused with the real agent\'s words', async (_n, port) => {
     const t = fakeOf()
-    await expect(t.reverse(port)).rejects.toThrow(/tunnel refused: -L 127\.0\.0\.1:\d+:.*outside the plan's range 32768 to 60999 or is the production's/)
+    await expect(t.reverse(port)).rejects.toThrow(/tunnel refused: -L 127\.0\.0\.1:\d+:.*outside the plan's range 30000 to 65535 or is the production's/)
     await expect(t.forward(port)).rejects.toThrow(/tunnel refused: -R .*outside the plan's range/)
   })
   it('a port in the range goes through, and so do the closes of it', async () => {
@@ -231,16 +233,26 @@ describe('the fake Mac refuses what the real agent refuses (the first real run d
 })
 
 describe('every port of a Mac run comes from the plan\'s range (the 4800 base of the other modes never reaches a Mac)', () => {
-  it('the plan\'s range holds both computers\' ephemeral ranges: this computer\'s 32768-60999 and the Mac\'s 49152-65535 make 32768-65535', () => {
-    expect(planRange([32768, 60999], [49152, 65535])).toEqual([32768, 65535])
-    expect(planRange([32768, 60999], [32768, 60999])).toEqual([32768, 60999])
+  it('the plan\'s range runs from 30000 (below both ephemeral ranges) to the top of either: this computer\'s 32768-60999 and the Mac\'s 49152-65535 make 30000-65535', () => {
+    expect(planRange([32768, 60999], [49152, 65535])).toEqual([PLAN_FLOOR, 65535])
+    expect(planRange([32768, 60999], [32768, 60999])).toEqual([30000, 60999])
+    // An OS that picks from lower still has its whole range held (and then no fixed part below it: fixedRange is null).
+    expect(planRange([28000, 60999], [49152, 65535])).toEqual([28000, 65535])
+  })
+  it('the fixed ports come from the part below both ephemeral ranges (30000 to 32767 for a Linux box and a Mac), or from nowhere', () => {
+    expect(fixedRange([30000, 65535], [32768, 60999], [49152, 65535])).toEqual([30000, 32767])
+    expect(fixedRange([30000, 65535], [49152, 65535], [49152, 65535])).toEqual([30000, 49151])
+    expect(fixedRange([28000, 65535], [28000, 60999], [49152, 65535])).toBeNull()
   })
   it('red: a range of this computer only (the first real run\'s 32768-60999) does not hold a Mac daemon\'s port above 60999', () => {
     expect(rangeUncovered([32768, 60999], { 'this computer': [32768, 60999], 'the Mac': [49152, 65535] })).toEqual(['the Mac: its OS picks ports from 49152 to 65535, outside the plan\'s range 32768 to 60999'])
-    expect(rangeUncovered([32768, 65535], { 'this computer': [32768, 60999], 'the Mac': [49152, 65535] })).toEqual([])
+    expect(rangeUncovered([30000, 65535], { 'this computer': [32768, 60999], 'the Mac': [49152, 65535] }, [30000, 32767])).toEqual([])
+  })
+  it('red: an OS whose ephemeral range reaches into the plan\'s fixed ports is refused (a fixed port there can be taken before its server binds)', () => {
+    expect(rangeUncovered([30000, 65535], { 'this computer': [31000, 60999] }, [30000, 32767])).toEqual(['this computer: its OS picks ports from 31000, inside the plan\'s fixed ports 30000 to 32767'])
   })
   it('red: an ephemeral range nobody read (a gate from before it) is not covered', () => {
-    expect(rangeUncovered([32768, 65535], { 'the Mac': null })).toEqual(['the Mac: its ephemeral port range is unknown'])
+    expect(rangeUncovered([30000, 65535], { 'the Mac': null })).toEqual(['the Mac: its ephemeral port range is unknown'])
   })
   it('portAllowed is the agent\'s rule: in range, not the production\'s, not the control port', () => {
     const p = plan({ range: [32768, 65535] })
@@ -251,18 +263,41 @@ describe('every port of a Mac run comes from the plan\'s range (the 4800 base of
     expect(portAllowed(p, 32768)).toBe(true)
     expect(portAllowed(p, 65535)).toBe(true)
   })
-  it('A\'s and B\'s ports are picked inside the range, differ, and skip a port the gate saw listening on the Mac', async () => {
+  it('A\'s and B\'s ports are picked in the fixed part, differ, and skip a port the gate saw listening on the Mac', async () => {
     const p = plan()
-    const offered = [4822, 4823, 40000, 40000, 45000, 45001]
-    const got = await pickServerPorts(p, new Set([45000]), async () => offered.shift()!)
-    expect(got).toEqual({ portA: 40000, portB: 45001 })
+    const offered = [4822, 4823, 31000, 31000, 31500, 31501]
+    const got = await pickServerPorts(p, new Set([31500]), async () => offered.shift()!)
+    expect(got).toEqual({ portA: 31000, portB: 31501 })
     for (const n of [got.portA, got.portB]) expect(portAllowed(p, n)).toBe(true)
   })
-  it('a real pick (free-port.mjs) lands inside the plan\'s range, twice', async () => {
-    const p = plan({ range: [32768, 60999] })
+  it('red: a port inside an ephemeral range is never a fixed port, though the agent allows it for a tunnel (an OS may hand it out before the server binds it)', async () => {
+    const p = plan()
+    const asked: Array<[number, number]> = []
+    const offered = [40000, 50000, 31000, 31001]
+    const got = await pickServerPorts(p, new Set(), async (r) => { asked.push(r); return offered.shift()! })
+    expect(got).toEqual({ portA: 31000, portB: 31001 })
+    expect(asked.every(([lo, hi]) => lo === 30000 && hi === 32767)).toBe(true)
+    expect(portAllowed(p, 40000)).toBe(true)
+  })
+  it('red: the self test\'s decoy port is never A\'s or B\'s (the sandbox denies it to every run process)', async () => {
+    const p = plan({ decoy: 31000 })
+    const offered = [31000, 31001, 31000, 31002]
+    expect(await pickServerPorts(p, new Set(), async () => offered.shift()!)).toEqual({ portA: 31001, portB: 31002 })
+  })
+  it('a plan without a fixed part (from before it) picks nothing', async () => {
+    await expect(pickServerPorts(plan({ fixed: undefined }), new Set(), async () => 31000)).rejects.toThrow(/no fixed-port range/)
+  })
+  it('judgePlanPorts holds the fixed part and the decoy to the plan', () => {
+    expect(judgePlanPorts(plan({ decoy: 31000 }))).toBeNull()
+    expect(judgePlanPorts(plan({ fixed: [20000, 32767] }))).toMatch(/fixed ports/)
+    expect(judgePlanPorts(plan({ decoy: 40000 }))).toMatch(/decoy port 40000/)
+    expect(judgePlanPorts(plan({ decoy: 24680 }))).toMatch(/decoy port/)
+  })
+  it('a real pick (free-port.mjs) lands in the plan\'s fixed part, twice', async () => {
+    const p = plan()
     const { portA, portB } = await pickServerPorts(p)
     expect(portA).not.toBe(portB)
-    for (const n of [portA, portB]) expect(portAllowed(p, n)).toBe(true)
+    for (const n of [portA, portB]) { expect(portAllowed(p, n)).toBe(true); expect(n).toBeGreaterThanOrEqual(30000); expect(n).toBeLessThanOrEqual(32767) }
   })
   it('the probe\'s guard: a listener of the run outside the plan is named, the control port (the master\'s own -L) is not, the production\'s is', () => {
     const p = plan({ range: [32768, 65535] })
@@ -284,6 +319,6 @@ describe('every port of a Mac run comes from the plan\'s range (the 4800 base of
     expect(portsOutsidePlan(p, [other], [lock])).toEqual([other])
   })
   it('gives up with a reason when the range has nothing it may use', async () => {
-    await expect(pickServerPorts(plan(), new Set(), async () => 4822)).rejects.toThrow(/no free port for A and B in the plan's range/)
+    await expect(pickServerPorts(plan(), new Set(), async () => 4822)).rejects.toThrow(/no free port for A and B in the plan's fixed ports 30000 to 32767/)
   })
 })

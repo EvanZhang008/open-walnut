@@ -12,31 +12,41 @@ const NOT_UP = '(?!.*/\\.\\.(?:/|$))'
 /**
  * The files the Mac's own land and deploy pipeline writes in the account's cache, a known source of every land that runs there (the
  * run 082512 list was 50 of them, all of these):
- *   ~/.cache/walnut-cloud/{land,deploy,follow,gate}/   the tool `walnut-cloud`: the checkout and log of a land (`land/push-repo`,
- *                       `land/pick.log`, `land/landed.tsv`), the deploy and follow logs, the gate's work; a tool outside this repo
- *                       (docs/reference/testing-pipeline.md names its land, deep and live verbs), its own folders only: not
- *                       `~/.cache/walnut-cloud/tmp`, not any other folder of ~/.cache;
+ *   ~/.cache/walnut-cloud/{land,deploy,follow,gate}/   the tool `walnut-cloud`: the log of a land (`land/pick.log`, `land/landed.tsv`),
+ *                       the deploy and follow logs, the gate's work; a tool outside this repo (docs/reference/testing-pipeline.md
+ *                       names its land, deep and live verbs), its own folders only: not `~/.cache/walnut-cloud/tmp`, not any other
+ *                       folder of ~/.cache, and not the land's checkout `land/push-repo` (written-since.sh counts it: PIPELINE_CHECKOUT);
  *   ~/.cache/open-walnut/tsc-done/<40 hex>  the record of a web/ type check on an exact commit (this repo's scripts/lib/tsc-done.sh,
  *                       `pending/<40 hex>` the mark while it runs): a file named after a commit, nothing else.
- * Nothing of the run's own root and nothing under ~/.open-walnut is ever matched.
+ * Nothing of the run's own root and nothing under ~/.open-walnut is ever matched. The run's own processes cannot write any of these
+ * (the sandbox denies ~/.cache/walnut-cloud and ~/.cache/open-walnut: mac-sandbox.ts denyFolders), so they are the pipeline's.
  */
 export function macPipelinePatterns(home: string): RegExp[] {
   const h = escRe(home.replace(/\/+$/, ''))
   return [
-    new RegExp(`^${NOT_UP}${h}/\\.cache/walnut-cloud/(?:land|deploy|follow|gate)/.+$`),
+    new RegExp(`^${NOT_UP}${h}/\\.cache/walnut-cloud/(?:land/(?!push-repo(?:/|$))|deploy/|follow/|gate/).+$`),
     new RegExp(`^${h}/\\.cache/open-walnut/tsc-done/(?:pending/)?[0-9a-f]{40}$`),
   ]
 }
 
+/** The land's checkout, which written-since.sh counts instead of listing (hundreds of files a land). */
+export const PIPELINE_CHECKOUT = '.cache/walnut-cloud/land/push-repo'
+/** The land's own logs: a count of the checkout is the pipeline's only beside one of these, written in the same window. */
+const LAND_LOGS = ['pick.log', 'landed.tsv']
+
 /**
- * written-since.sh's `k <folder> <files>` lines: one of the four pipeline folders above, counted instead of listed (the host returns
- * a long list cut at its start). Returns the folders' lines that are exactly those (known), and the rest of the text.
+ * written-since.sh's `k <folder> <files>` line of the land's checkout, counted instead of listed (the host returns a long list cut
+ * at its start). Returns those lines (`counted`), the rest of the text, and whether a count stands: only when a land's own log
+ * (land/pick.log or land/landed.tsv) is listed too, else it is a folder of the pipeline written with no land (a process that is not
+ * the pipeline's, for all the list can say).
  */
-export function splitPipelineCounts(text: string, home: string): { counted: string[]; rest: string } {
+export function splitPipelineCounts(text: string, home: string): { counted: string[]; rest: string; unbacked: string[] } {
   const h = home.replace(/\/+$/, '')
-  const ok = new RegExp(`^k ${escRe(h)}/\\.cache/walnut-cloud/(?:land|deploy|follow|gate) \\d+$`)
+  const ok = new RegExp(`^k ${escRe(`${h}/${PIPELINE_CHECKOUT}`)} \\d+$`)
   const counted: string[] = []
   const rest: string[] = []
-  for (const l of text.split('\n')) (ok.test(l.trimEnd()) ? counted : rest).push(l)
-  return { counted, rest: rest.join('\n') }
+  const lines = text.split('\n')
+  for (const l of lines) (ok.test(l.trimEnd()) ? counted : rest).push(l)
+  const landLog = lines.some((l) => LAND_LOGS.some((f) => l.trimEnd() === `f ${h}/.cache/walnut-cloud/land/${f}`))
+  return { counted, rest: rest.join('\n'), unbacked: landLog ? [] : counted.map((l) => `${l.trimEnd()} (the land's checkout written with no land log in the window)`) }
 }

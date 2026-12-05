@@ -72,9 +72,9 @@ describe('judgeMacEvidence', () => {
   })
   it('passes with the self test, the sandbox denial count and a nat.txt, and fails each when it is wrong', () => {
     const st = SELFTEST_CHECKS.map((x) => `selftest: PASS ${x}`).join('\n')
-    expect(judgeMacEvidence(files({ 'selftest.txt': st, 'sandbox-denials.txt': 'run denials: 0\nrun processes: 6\nwindow: from 2026-12-05 12:00:00\nother sandboxed processes: 19085 denial(s) (not counted)\n', 'nat.txt': 'x: 3 connect(s); open: none' })).every((x) => x.ok)).toBe(true)
+    expect(judgeMacEvidence(files({ 'selftest.txt': st, 'sandbox-denials.txt': 'run denials: 0\nrun processes: 6\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\nwindow: from 2026-12-05 12:00:00\nother sandboxed processes: 19085 denial(s) (not counted)\n', 'nat.txt': 'x: 3 connect(s); open: none' })).every((x) => x.ok)).toBe(true)
     expect(get(judgeMacEvidence(files({ 'selftest.txt': st.replace('PASS', 'FAIL') })), /self test/).ok).toBe(false)
-    expect(get(judgeMacEvidence(files({ 'sandbox-denials.txt': 'run denials: 2\nrun processes: 6\n' })), /sandbox denied/).ok).toBe(false)
+    expect(get(judgeMacEvidence(files({ 'sandbox-denials.txt': 'run denials: 2\nrun processes: 6\nunattributed run-shaped denials of production paths or ports: 0\nself test denials seen: 3\n' })), /sandbox denied/).ok).toBe(false)
     expect(get(judgeMacEvidence(files({ 'nat.txt': 'x: open: 10.0.0.9:4000' })), /nat\.txt/).ok).toBe(false)
   })
   it('red: a missing file fails at once, naming it (nothing is judged on half the evidence)', () => {
@@ -132,13 +132,21 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     const wrote = (text: string) => get(judgeMacEvidence(files({ 'written-since.txt': text })), /wrote nothing/)
     it('its cache folders and the type-check records of this repo\'s tsc-done.sh are known', () => {
       const sha = 'a'.repeat(40)
-      const c = wrote([`f ${H}/.cache/open-walnut/tsc-done/${sha}`, `f ${H}/.cache/open-walnut/tsc-done/pending/${sha}`, `f ${H}/.cache/walnut-cloud/land/push-repo/web/src/a.css`, `f ${H}/.cache/walnut-cloud/land/pick.log`, `f ${H}/.cache/walnut-cloud/deploy/20261205T205529Z-916452676a.log`, `f ${H}/.cache/walnut-cloud/follow/follow.log`, `f ${H}/.cache/walnut-cloud/gate/x`].join('\n'))
+      const c = wrote([`f ${H}/.cache/open-walnut/tsc-done/${sha}`, `f ${H}/.cache/open-walnut/tsc-done/pending/${sha}`, `f ${H}/.cache/walnut-cloud/land/pick.log`, `f ${H}/.cache/walnut-cloud/land/landed.tsv`, `f ${H}/.cache/walnut-cloud/deploy/20261205T205529Z-916452676a.log`, `f ${H}/.cache/walnut-cloud/follow/follow.log`, `f ${H}/.cache/walnut-cloud/gate/x`].join('\n'))
       expect(c.ok).toBe(true)
       expect(c.detail).toBe('7 known file(s)')
     })
-    it('the script\'s count lines for exactly those four folders are known, and say how many were counted', () => {
-      const c = wrote([`k ${H}/.cache/walnut-cloud/land 311`, `k ${H}/.cache/walnut-cloud/deploy 2`, `k ${H}/.cache/walnut-cloud/follow 1`, `k ${H}/.cache/walnut-cloud/gate 4`].join('\n'))
-      expect(c).toMatchObject({ ok: true, detail: '0 known file(s), 4 pipeline folder(s) counted' })
+    it('the script\'s count of the land\'s checkout is known beside the land\'s own log, and says how many were counted', () => {
+      const c = wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 311`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
+      expect(c).toMatchObject({ ok: true, detail: '1 known file(s), the land\'s checkout counted (311 file(s))' })
+    })
+    it('red: a count of the land\'s checkout with no land log written in the window is of unknown source (any count once passed)', () => {
+      const c = wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 3`, `f ${H}/.cache/walnut-cloud/gate/x`].join('\n'))
+      expect(c.ok).toBe(false)
+      expect(c.detail).toMatch(/no land log in the window/)
+    })
+    it('red: the script\'s note that the count was cut short by its bound fails', () => {
+      expect(wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 3`, `f ${H}/.cache/walnut-cloud/land/pick.log`, `written-since: ${H}/.cache/walnut-cloud/land/push-repo timed out after 60 s: the count of ${H}/.cache/walnut-cloud/land/push-repo is partial`].join('\n')).ok).toBe(false)
     })
     it.each([
       ['another folder of ~/.cache/walnut-cloud', `f ${H}/.cache/walnut-cloud/tmp/x`],
@@ -146,12 +154,19 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       ['a file of tsc-done that is not a commit\'s record', `f ${H}/.cache/open-walnut/tsc-done/notes.txt`],
       ['a path that climbs out of the pipeline folder', `f ${H}/.cache/walnut-cloud/land/../../../.ssh/id`],
       ['a pipeline folder of another account', `f /Users/other/.cache/walnut-cloud/land/x`],
+      ['a file of the land\'s checkout listed (the script counts it: a listed one is not the script\'s)', `f ${H}/.cache/walnut-cloud/land/push-repo/a.ts`],
       ['a count line of another folder', `k ${H}/.cache/walnut-cloud/tmp 3`],
-      ['a count line with extra words', `k ${H}/.cache/walnut-cloud/land 3 and ${H}/.ssh`],
+      ['a count line of a folder the script no longer counts', `k ${H}/.cache/walnut-cloud/land 3`],
+      ['a count line with extra words', `k ${H}/.cache/walnut-cloud/land/push-repo 3 and ${H}/.ssh`],
       ['a symlink written in a pipeline folder (the script lists links as l; patterns match files only)', `l ${H}/.cache/walnut-cloud/land/link`],
       ['the account\'s ~/.ssh', `f ${H}/.ssh/known_hosts`],
       ['a file under ~/.open-walnut', `f ${H}/.open-walnut/config.yaml`],
-    ])('red: %s is still a file of unknown source', (_n, line) => { expect(wrote(line).ok).toBe(false) })
+    ])('red: %s is still a file of unknown source', (_n, line) => { expect(wrote(`${line}\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false) })
+    it('red: a list the host cut fails even when its mark sits on a line the patterns know (a cut once only changed the message)', () => {
+      const c = wrote(`f ${H}/.cache/walnut-cloud/land/pick.log \u2026 [Walnut cut: 16623 more characters]`)
+      expect(c.ok).toBe(false)
+      expect(c.detail).toMatch(/host cut the list/)
+    })
     it('red: a list the host cut (its start is lost) fails and says so, even when every line that is left is known', () => {
       const c = wrote([`\u2026 [Walnut cut: 16623 more characters]`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
       expect(c.ok).toBe(false)
@@ -159,13 +174,25 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
     })
   })
 
-  describe('the sandbox count is of the run\'s own processes', () => {
+  describe('the sandbox count is of the run\'s own processes, the run-shaped ones no pid list holds, and the self test\'s', () => {
     const sb = (text: string) => get(judgeMacEvidence(files({ 'sandbox-denials.txt': text })), /sandbox denied/)
-    it('passes with no denial of a listed process, whatever the other apps\' sandboxes denied', () => { expect(sb('run denials: 0\nrun processes: 9\nother sandboxed processes: 19085 denial(s) (not counted)\n').ok).toBe(true) })
-    it('red: one denial of a process of the run, with its lines', () => { expect(sb('run denials: 1\nrun processes: 9\nSandbox: bun(12) deny(1) file-read-data /Users/sam/.ssh/id\n').ok).toBe(false) })
+    const text = (o: { run?: number; procs?: number; loose?: number; self?: number }) => [`run denials: ${o.run ?? 0}`, `run processes: ${o.procs ?? 9}`, `unattributed run-shaped denials of production paths or ports: ${o.loose ?? 0}`, `self test denials seen: ${o.self ?? 3}`, 'other sandboxed processes: 19085 denial(s) (not counted)'].join('\n')
+    it('passes with no denial of a listed process, none of a run-shaped one on the production, and the self test\'s seen, whatever the other apps\' sandboxes denied', () => { expect(sb(text({})).ok).toBe(true) })
+    it('red: one denial of a process of the run, with its lines', () => { expect(sb(`${text({ run: 1 })}\nSandbox: bun(12) deny(1) file-read-data /Users/sam/.ssh/id\n`).ok).toBe(false) })
+    it('red: a run-shaped process no pid list holds (a short-lived child) denied a production path or port', () => {
+      const c = sb(text({ loose: 1 }))
+      expect(c.ok).toBe(false)
+      expect(c.detail).toMatch(/1 unattributed run-shaped denial/)
+    })
+    it('red: none of the self test\'s own denials seen: the log reading is blind, so a 0 means nothing', () => {
+      const c = sb(text({ self: 0 }))
+      expect(c.ok).toBe(false)
+      expect(c.detail).toMatch(/cannot be trusted/)
+    })
     it('red: the old whole-Mac count has no run denials in it (it cannot say what the run did)', () => { expect(sb('denials: 0').ok).toBe(false) })
+    it('red: an older sandbox-denials.sh without the unattributed and self test counts', () => { expect(sb('run denials: 0\nrun processes: 9\nother sandboxed processes: 1 denial(s) (not counted)\n').ok).toBe(false) })
     it('red: a count of 0 over an empty pid list means nothing', () => {
-      expect(sb('run denials: 0\nrun processes: 0\n').ok).toBe(false)
+      expect(sb(text({ procs: 0 })).ok).toBe(false)
       expect(sb('run denials: 0\n').ok).toBe(false)
     })
   })

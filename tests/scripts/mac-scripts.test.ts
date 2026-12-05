@@ -9,6 +9,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { denyFolders } from '../../scripts/leader-switch/mac-sandbox.js'
+import { NEVER } from '../../scripts/leader-switch/real/mac/stage.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
 const dirs: string[] = []
@@ -49,74 +51,152 @@ describe('written-since.sh', () => {
   })
 })
 
-describe('written-since.sh counts the pipeline\'s four folders instead of listing them (the first real run\'s list was cut by the host)', () => {
-  it('prints one `k <folder> <files>` line for each of land, deploy, follow, gate that has a new file, lists nothing inside them, and lists every other file of ~/.cache/walnut-cloud', () => {
+describe('written-since.sh counts the land\'s checkout instead of listing it (the first real run\'s list was cut by the host)', () => {
+  const setup = () => {
     const home = tmp('home')
     const mk = (rel: string) => { const f = path.join(home, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x') }
     const marker = path.join(tmp('marker'), 'since')
     fs.writeFileSync(marker, '')
     const past = new Date(Date.now() - 3600_000)
     fs.utimesSync(marker, past, past)
-    for (const f of ['land/push-repo/a.ts', 'land/push-repo/.git/index', 'land/pick.log', 'deploy/d.log', 'follow/f.log']) mk(`.cache/walnut-cloud/${f}`)
+    return { home, mk, marker }
+  }
+  it('prints one `k <folder> <files>` line for land/push-repo, lists nothing inside it, and lists every other file of ~/.cache/walnut-cloud (its logs among them)', () => {
+    const { home, mk, marker } = setup()
+    for (const f of ['land/push-repo/a.ts', 'land/push-repo/.git/index', 'land/push-repo/web/b.css', 'land/pick.log', 'deploy/d.log', 'follow/f.log', 'gate/g.log']) mk(`.cache/walnut-cloud/${f}`)
     mk('.cache/walnut-cloud/tmp/wc.x')
     mk('.cache/open-walnut/tsc-done/abc')
     mk('.cache/other/y')
     const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), marker], { env: { ...process.env, HOME: home }, encoding: 'utf8' })
     expect(r.status).toBe(0)
     const lines = r.stdout.split('\n').filter(Boolean)
-    expect(lines).toContain(`k ${home}/.cache/walnut-cloud/land 3`)
-    expect(lines).toContain(`k ${home}/.cache/walnut-cloud/deploy 1`)
-    expect(lines).toContain(`k ${home}/.cache/walnut-cloud/follow 1`)
-    expect(lines.some((l) => l.startsWith(`k ${home}/.cache/walnut-cloud/gate`))).toBe(false)
-    expect(lines.filter((l) => l.includes('/walnut-cloud/land/') || l.includes('/walnut-cloud/deploy/') || l.includes('/walnut-cloud/follow/'))).toEqual([])
-    expect(lines).toContain(`f ${home}/.cache/walnut-cloud/tmp/wc.x`)
+    expect(lines).toContain(`k ${home}/.cache/walnut-cloud/land/push-repo 3`)
+    expect(lines.filter((l) => l.startsWith('k '))).toHaveLength(1)
+    expect(lines.filter((l) => l.includes('/walnut-cloud/land/push-repo/'))).toEqual([])
+    for (const f of ['land/pick.log', 'deploy/d.log', 'follow/f.log', 'gate/g.log', 'tmp/wc.x']) expect(lines).toContain(`f ${home}/.cache/walnut-cloud/${f}`)
     expect(lines).toContain(`f ${home}/.cache/open-walnut/tsc-done/abc`)
     expect(lines).toContain(`f ${home}/.cache/other/y`)
+    expect(fs.readdirSync(path.dirname(marker))).toEqual(['since'])
   })
+  it('red: a count the bound cut short says it is partial (a pipe into grep -c once hid the alarm\'s exit 142)', () => {
+    const { home, mk, marker } = setup()
+    mk('.cache/walnut-cloud/land/push-repo/a.ts')
+    // A stand-in find that hangs: every walk and the count hit the bound (1 s here).
+    const bin = tmp('bin')
+    fs.writeFileSync(path.join(bin, 'find'), '#!/bin/sh\nsleep 5\n', { mode: 0o755 })
+    const r = spawnSync('sh', [path.join(MAC, 'written-since.sh'), marker], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, WRITTEN_SINCE_SECONDS: '1' }, encoding: 'utf8', timeout: 60_000 })
+    expect(r.status).toBe(0)
+    expect(r.stdout).toContain(`written-since: ${home}/.cache/walnut-cloud/land/push-repo timed out after 1 s: the count of ${home}/.cache/walnut-cloud/land/push-repo is partial`)
+  }, 60_000)
 })
 
-describe('run-pids.sh and sandbox-denials.sh (the denials of the run\'s own processes; a stand-in `log` prints the unified log\'s lines)', () => {
+/** The start second ps shows for a pid (its lstart as local time): what the agent records as a macOS process's tick. */
+const startSecond = (pid: number) => Number(spawnSync('sh', ['-c', `LC_ALL=C ps -o lstart= -p ${pid} | perl -MTime::Local -ne '%m=(Jan,0,Feb,1,Mar,2,Apr,3,May,4,Jun,5,Jul,6,Aug,7,Sep,8,Oct,9,Nov,10,Dec,11); /\\w+ (\\w+)\\s+(\\d+) (\\d+):(\\d+):(\\d+) (\\d+)/ && print timelocal($5,$4,$3,$2,$m{$1},$6)'`], { encoding: 'utf8' }).stdout.trim())
+const childrenOf = (pid: number) => spawnSync('sh', ['-c', `ps -ax -o pid= -o ppid= | awk '$2 == ${pid} { print $1 }'`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number)
+
+describe('run-pids.sh (the pids whose denials are the run\'s)', () => {
   const sleeper = (n: string) => { const k = spawn('sh', ['-c', `sleep 60 # ${n}`], { stdio: 'ignore' }); kids.push(k.pid!); return k }
-  it('run-pids.sh lists the recorded pids and every process below one of them, not an unrelated process', async () => {
+  const world = async () => {
     const root = tmp('root')
     const parent = spawn('sh', ['-c', 'sleep 60 & wait'], { stdio: 'ignore' })
     kids.push(parent.pid!)
     const other = sleeper('other')
     await new Promise((r) => setTimeout(r, 500))
     fs.mkdirSync(path.join(root, 'run'), { recursive: true })
-    fs.writeFileSync(path.join(root, 'run', 'pids.jsonl'), `${JSON.stringify({ pid: parent.pid, tick: 1, what: 'agent' })}\n${JSON.stringify({ pid: 999999, tick: 2, what: 'gone' })}\n`)
-    const out = path.join(tmp('o'), 'pids')
-    const r = spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out], { encoding: 'utf8' })
+    return { root, parent, other, out: path.join(tmp('o'), 'pids') }
+  }
+  const write = (root: string, recs: object[]) => fs.writeFileSync(path.join(root, 'run', 'pids.jsonl'), recs.map((r) => `${JSON.stringify(r)}\n`).join(''))
+  const run = (root: string, out: string) => spawnSync('sh', [path.join(MAC, 'run-pids.sh'), root, out], { encoding: 'utf8' })
+  const listed = (out: string) => fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map(Number)
+  it('lists the recorded pids and every process below a recorded one that is still the process recorded, not an unrelated process', async () => {
+    const { root, parent, other, out } = await world()
+    write(root, [{ pid: parent.pid, tick: startSecond(parent.pid!), what: 'agent' }, { pid: 999999, tick: 2, what: 'gone' }])
+    const r = run(root, out)
     expect(r.status).toBe(0)
-    const pids = fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map(Number)
+    const pids = listed(out)
     expect(pids).toContain(parent.pid)
     expect(pids).toContain(999999)
-    expect(pids.length).toBeGreaterThanOrEqual(3)
+    for (const c of childrenOf(parent.pid!)) expect(pids).toContain(c)
+    expect(childrenOf(parent.pid!).length).toBeGreaterThan(0)
     expect(pids).not.toContain(other.pid)
-    expect(fs.existsSync(`${out}.rec`) || fs.existsSync(`${out}.ps`)).toBe(false)
-    expect(spawnSync('sh', [path.join(MAC, 'run-pids.sh'), path.join(root, 'nope'), out], { encoding: 'utf8' }).status).toBe(2)
+    expect(r.stdout).toMatch(/2 recorded, 1 of them ended or no longer the process recorded/)
+    expect(fs.readdirSync(path.dirname(out))).toEqual(['pids'])
+    expect(run(path.join(root, 'nope'), out).status).toBe(2)
   })
-  it('sandbox-denials.sh counts only the denials of listed pids; every other sandboxed process is counted apart and never as a finding', () => {
+  it('red: a recorded pid now held by another process (its start second is not the one recorded: the pid was reused) is listed, but its children are not followed', async () => {
+    const { root, parent, out } = await world()
+    write(root, [{ pid: parent.pid, tick: startSecond(parent.pid!) - 3600, what: 'agent' }])
+    expect(run(root, out).status).toBe(0)
+    const pids = listed(out)
+    expect(pids).toEqual([parent.pid])
+    for (const c of childrenOf(parent.pid!)) expect(pids).not.toContain(c)
+  })
+  it('a record with a null tick is listed and never followed', async () => {
+    const { root, parent, out } = await world()
+    write(root, [{ pid: parent.pid, tick: null, what: 'agent' }])
+    expect(run(root, out).status).toBe(0)
+    expect(listed(out)).toEqual([parent.pid])
+  })
+})
+
+describe('sandbox-denials.sh (a stand-in `log` prints the unified log\'s lines)', () => {
+  const ROOT = '/private/tmp/wrb-ab12cd'
+  const L = (n: number, who: string, what: string) => `2026-12-05 20:56:${String(n % 60).padStart(2, '0')}.1 Df kernel[0:1] (Sandbox) Sandbox: ${who} deny(1) ${what}`
+  /** S5's own denials, as prepare.sh makes them: the decoy folder (ls), the decoy port (bun), the decoy program (sandbox-exec). */
+  const SELF = [L(1, 'ls(700)', `file-read-data ${ROOT}/decoy/home/.open-walnut`), L(2, 'bun(701)', 'network-outbound 127.0.0.1:31234'), L(3, 'sandbox-exec(702)', `process-exec* ${ROOT}/decoy/bin/tool`)]
+  /** The script with a stand-in `log` printing `lines(home)`; home is the real path the script reads its HOME as (the log names real paths). */
+  const run = (lines: (home: string) => string[], pidList = '4101\n4102\n') => {
+    const home = path.join(tmp('h'), 'Users', 'sam')
+    fs.mkdirSync(home, { recursive: true })
     const bin = tmp('bin')
-    // The stand-in `log show`: the compact style's Sandbox lines of three processes, and a line that is no denial.
-    fs.writeFileSync(path.join(bin, 'log'), `#!/bin/sh\ncat <<'EOF'\n2026-12-05 20:56:01.1 Df kernel[0:1] (Sandbox) Sandbox: bun(4101) deny(1) file-read-data /Users/sam/.ssh/id\n2026-12-05 20:56:02.1 Df kernel[0:1] (Sandbox) Sandbox: Mail(555) deny(1) mach-lookup com.apple.x\n2026-12-05 20:56:03.1 Df kernel[0:1] (Sandbox) Sandbox: Mail(555) deny(1) file-read-data /x\n2026-12-05 20:56:04.1 Df kernel[0:1] (Sandbox) Sandbox: git(41011) deny(1) network-outbound 1.2.3.4:443\n2026-12-05 20:56:05.1 Df kernel[0:1] (Sandbox) Sandbox: sh(4101) allowed\nEOF\n`, { mode: 0o755 })
+    fs.writeFileSync(path.join(bin, 'log'), `#!/bin/sh\ncat <<'EOF'\n${lines(home).join('\n')}\nEOF\n`, { mode: 0o755 })
     const dir = tmp('m')
     const marker = path.join(dir, 'since'); fs.writeFileSync(marker, '')
-    const pids = path.join(dir, 'since.pids'); fs.writeFileSync(pids, '4101\n4102\n')
-    const r = spawnSync('sh', [path.join(MAC, 'sandbox-denials.sh'), marker, pids], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+    const pids = path.join(dir, 'since.pids'); fs.writeFileSync(pids, pidList)
+    const r = spawnSync('sh', [path.join(MAC, 'sandbox-denials.sh'), marker, pids, ROOT, '31234'], { env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' })
+    return { r, dir }
+  }
+  const count = (out: string, what: RegExp) => Number(new RegExp(`^${what.source}: (\\d+)`, 'm').exec(out)?.[1] ?? NaN)
+  it('counts the denials of listed pids, the self test\'s, and every other sandboxed process apart (never as a finding)', () => {
+    const { r, dir } = run(() => [...SELF, L(4, 'bun(4101)', 'file-read-data /x/y'), L(5, 'Mail(555)', 'mach-lookup com.apple.x'), L(6, 'Mail(555)', 'file-read-data /x'), L(7, 'git(41011)', 'network-outbound 1.2.3.4:443'), '2026-12-05 20:56:08.1 Df kernel[0:1] (Sandbox) Sandbox: sh(4101) allowed'])
     expect(r.status).toBe(0)
     expect(r.stdout).toMatch(/^run denials: 1$/m)
     expect(r.stdout).toMatch(/^run processes: 2$/m)
+    expect(r.stdout).toMatch(/^unattributed run-shaped denials of production paths or ports: 0$/m)
+    expect(r.stdout).toMatch(/^self test denials seen: 3$/m)
     expect(r.stdout).toMatch(/^other sandboxed processes: 3 denial\(s\) \(not counted\)$/m)
-    expect(r.stdout).toContain('bun(4101) deny(1) file-read-data')
+    expect(r.stdout).toContain('bun(4101) deny(1) file-read-data /x/y')
     expect(r.stdout).not.toContain('Mail(555)')
     // git(41011) is not pid 4101: a pid is matched whole.
     expect(r.stdout).not.toContain('git(41011)')
     expect(fs.readdirSync(dir).sort()).toEqual(['since', 'since.pids'])
   })
-  it('sandbox-denials.sh refuses without the marker or the pid list, and prints run denials 0 only with a run process count beside it', () => {
+  it('red: a short-lived child of the run that no pid list holds (a git, a sh, a bun) denied a production path, port or program is counted, with its line', () => {
+    const { r } = run((h) => [...SELF, L(4, 'git(5001)', `file-read-data ${h}/.ssh/id_ed25519`), L(5, 'sh(5002)', 'network-outbound 127.0.0.1:3456'), L(6, 'bun(5003)', `file-write-create ${h}/.cache/walnut-cloud/land/x`), L(7, 'sh(5004)', 'process-exec* /usr/bin/pmset')], '4101\n')
+    expect(r.stdout).toMatch(/^run denials: 0$/m)
+    expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(4)
+    expect(r.stdout).toContain('git(5001) deny(1) file-read-data')
+    expect(r.stdout).toContain('sh(5004) deny(1) process-exec* /usr/bin/pmset')
+  })
+  it('a process of another name (an app\'s own sandbox) on the same paths, and a run-shaped one on a path that is not the production\'s, are not counted', () => {
+    const { r } = run((h) => [...SELF, L(4, 'Code Helper(6001)', `file-read-data ${h}/.ssh/config`), L(5, 'sh(6002)', 'file-read-data /private/tmp/elsewhere'), L(6, 'sh(6003)', `file-read-data ${h}/.sshx/a`), L(7, 'bun(6004)', 'network-outbound 127.0.0.1:34560')])
+    expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(0)
+    expect(count(r.stdout, /other sandboxed processes/)).toBe(4)
+  })
+  it('holds the same production folders and ports as the sandbox profile (mac-sandbox.ts denyFolders, NEVER): each one, denied to a run-shaped process, is counted', () => {
+    const { r } = run((h) => [...SELF, ...denyFolders(h).map((f, i) => L(10 + i, `sh(${7000 + i})`, `file-read-data ${f}/x`)), ...NEVER.map((port, i) => L(40 + i, `bun(${7100 + i})`, `network-bind 127.0.0.1:${port}`))])
+    expect(count(r.stdout, /unattributed run-shaped denials of production paths or ports/)).toBe(denyFolders('/h').length + NEVER.length)
+  })
+  it('red: with no self test denial in the log (a format or a name this does not read) it says 0 seen, which the judge refuses', () => {
+    const { r } = run(() => [L(4, 'Mail(555)', 'file-read-data /x')])
+    expect(r.stdout).toMatch(/^self test denials seen: 0$/m)
+  })
+  it('refuses without the marker, the pid list, the root or the decoy port', () => {
     const dir = tmp('m2')
-    expect(spawnSync('sh', [path.join(MAC, 'sandbox-denials.sh'), path.join(dir, 'none'), path.join(dir, 'none.pids')], { encoding: 'utf8' }).status).toBe(2)
+    expect(spawnSync('sh', [path.join(MAC, 'sandbox-denials.sh'), path.join(dir, 'none'), path.join(dir, 'none.pids'), ROOT, '1'], { encoding: 'utf8' }).status).toBe(2)
+    const marker = path.join(dir, 'since'); fs.writeFileSync(marker, '')
+    const pids = path.join(dir, 'p'); fs.writeFileSync(pids, '1\n')
+    expect(spawnSync('sh', [path.join(MAC, 'sandbox-denials.sh'), marker, pids], { encoding: 'utf8' }).status).toBe(2)
   })
 })
 

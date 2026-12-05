@@ -29,8 +29,12 @@ export const DENIED_PROGRAMS: readonly string[] = [
   '/usr/bin/sudo', '/usr/sbin/networksetup', '/usr/bin/defaults', '/usr/bin/crontab', '/usr/bin/caffeinate', '/usr/sbin/systemsetup', '/usr/bin/tccutil',
 ]
 
-/** Folders of the account the rehearsal must neither read nor write. */
-export const denyFolders = (home: string): string[] => [`${home}/.open-walnut`, `${home}/.local/state/open-walnut`, `${home}/.local/share/open-walnut`, `${home}/.config/walnut`, `${home}/.claude`, `${home}/.ssh`, `${home}/Library/Keychains`, `${home}/Library/LaunchAgents`, '/Library/Keychains', '/private/tmp/open-walnut']
+/**
+ * Folders of the account the rehearsal must neither read nor write. The caches of the Mac's own land and deploy pipeline
+ * (`~/.cache/walnut-cloud`, `~/.cache/open-walnut`) too: the evidence judge takes the files there as the pipeline's
+ * (mac-written.ts), which holds only if the run cannot write them. real/mac/sandbox-denials.sh names the same list (a test holds it).
+ */
+export const denyFolders = (home: string): string[] => [`${home}/.open-walnut`, `${home}/.local/state/open-walnut`, `${home}/.local/share/open-walnut`, `${home}/.config/walnut`, `${home}/.claude`, `${home}/.ssh`, `${home}/Library/Keychains`, `${home}/Library/LaunchAgents`, `${home}/.cache/walnut-cloud`, `${home}/.cache/open-walnut`, '/Library/Keychains', '/private/tmp/open-walnut']
 
 const quote = (p: string): string => {
   if (!p.startsWith('/') || /["\\\n\r()]/.test(p)) throw new Error(`a sandbox path must be absolute and plain (no quote, backslash, parenthesis or newline): ${JSON.stringify(p)}`)

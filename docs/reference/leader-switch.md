@@ -2467,15 +2467,20 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   and a port in the plan's range (`validateTunnelSpec`); the proxies and fronts take ephemeral ports, so the five are not
   known before the world is built.
 - **Every port of a Mac run is the plan's** (`mac-dial.ts`). The plan's range is `planRange` of the two computers' ephemeral
-  ranges (this computer's, and the Mac's from the gate's `ephemeral` part: 32768-65535 for a Linux box and a Mac), so what an OS
-  picks is inside it; `rangeUncovered` refuses the run before anything starts when either is not. A's and B's server ports come
-  from it too (`pickServerPorts`, skipping what the gate saw listening), never from the 4800 base of the other modes, and are
-  checked (`DialTransport.macListens`) with B's daemon port before any tunnel opens; every probe then checks that every port a
-  process of the run listens on is the plan's (the control port, the master's own `-L`, excepted). The fake Mac enforces the
-  same: `--real-dial-fake` runs each tunnel through the agent's own `tunnelCommand`, so a port outside the range fails there
-  with the agent's words (`tests/e2e/leader-switch-mac-fake-ports.test.ts`). The first real run (082512) died at port 4822.
+  ranges (this computer's, and the Mac's from the gate's `ephemeral` part), from 30000 (`PLAN_FLOOR`, above the control port and
+  the daemon's instance-lock port) to the top of either: 30000-65535 for a Linux box and a Mac, so what an OS picks is inside it;
+  `rangeUncovered` refuses the run before anything starts when either is not, or when an OS picks from the plan's fixed part.
+  The fixed part (`fixedRange`, in the plan as `fixed`: 30000-32767 there) is below both ephemeral ranges, where no OS hands a
+  port to an outbound connection or a listen(0); A's and B's server ports and the self test's decoy come from it (A's and B's
+  from `pickServerPorts`, skipping what the gate saw listening and the decoy), never from an ephemeral range (a port picked
+  there can be taken before its server binds it again) and never from the 4800 base of the other modes. They are checked
+  (`DialTransport.macListens`) with B's daemon port (after its stop is kept: `keepDaemon`) before any tunnel opens; every probe
+  then checks that every port a process of the run listens on is the plan's (the control port, the master's own `-L`,
+  excepted). The agent's own rule is the whole range (OS-picked ports in a tunnel are fine). The fake Mac enforces the same:
+  `--real-dial-fake` runs each tunnel through the agent's own `tunnelCommand`, so a port outside the range fails there with
+  the agent's words (`tests/e2e/leader-switch-mac-fake-ports.test.ts`). The first real run (082512) died at port 4822.
 - **Not the Mac's production.** The processes of the run are started under `sandbox-exec` with a profile that denies the
-  account's data folders (`~/.open-walnut`, the production's `~/.local/state/open-walnut`, `~/.local/share/open-walnut` and `~/.config/walnut`, `~/.claude`, `~/.ssh`, Keychains, LaunchAgents), the programs that make sound or
+  account's data folders (`~/.open-walnut`, the production's `~/.local/state/open-walnut`, `~/.local/share/open-walnut` and `~/.config/walnut`, `~/.claude`, `~/.ssh`, Keychains, LaunchAgents, and the caches of the Mac's own pipeline `~/.cache/walnut-cloud` and `~/.cache/open-walnut`), the programs that make sound or
   ask for a Keychain or an administrator, every non-loopback address, any unix socket outside the run's root, and ports 3456, 3457 and 3491 (connect and bind). `prepare.sh`
   proves it on decoys (a decoy folder, port and program) before anything starts, each denial next to a control that the same thing
   works outside the sandbox; if the self test fails the run does not start.
@@ -2487,18 +2492,29 @@ exact commands are in the task's `design/mac-step-commands.md`, and `make-mac-st
   deploy (a file named by `--real-production-update`: the server, daemon and walnut-net replaced, with the deploy's own
   helpers) is VOID: the run proves nothing and is never a pass. Any other change is ABORT. Both do the same: clean up, stop
   and report, with no automatic rerun and no run counter (the old `--real-void-ledger` flag is refused). The two differ only
-  in what is reported. A session CLI of the person's own work is logged, never a change; so is what the Mac's own land and
-  deploy tool (`walnut-cloud`, by its script path) and its children run, a git program, an agent session's MCP server
+  in what is reported. A session CLI of the person's own work is logged, never a change; so, in the Mac judge only (the
+  `mac` option of `classifyProcs`: in every other mode a git or an MCP server appearing is still an ABORT), is what the Mac's
+  own land and deploy tool (`walnut-cloud`, by its script path) runs for a verb that never touches the production (land, push,
+  push-landed, deep, gate, live, serve, link-relay, follow) and its children, a git program, an agent session's MCP server
   (`walnut-core ... mcp-server`) and each gate's own host_exec job (`gateJobPids`: its shell and wrapper, never the server that
-  carried it). A process of the production's own shape (the server's binary, Walnut.app, walnut-net, the launcher, a daemon of
-  a version folder) is never one of those, whoever started it.
+  carried it). The tool's deploy verbs (`deploy`, `deploy-landed`) and everything below them are the class `deploy`: seen in any
+  snapshot, the gate's included, the run is never the same (VOID with a deploy shape, the tool's processes part of it; ABORT
+  without one), so a deploy still building when the run ends is not missed. Any other verb is not logged. A process of the
+  production's own shape (the server's binary, Walnut.app, walnut-net, the launcher, a daemon of a version folder) is never one
+  of those, whoever started it.
 - **What C2 reads is the run's own.** `run-pids.sh` (C0, before the cleanup) lists the pids the run recorded and everything
-  below them; `sandbox-denials.sh` counts only the sandbox denials of those pids since the run began (`run denials: N`), and
-  names the other apps' denials apart. `written-since.sh` counts the four folders of the Mac's own land and deploy tool under
-  `~/.cache/walnut-cloud` (land, deploy, follow, gate: `k <folder> <files>`) instead of listing a whole checkout, and the judge
-  knows those folders and `~/.cache/open-walnut/tsc-done/<commit>` (this repo's `scripts/lib/tsc-done.sh`) as known sources;
-  a list the host cut is a fail. The Spotlight workers `com.apple.mdworker.shared.<uuid>` that come and go are ignored in the
-  launchd comparison, nothing else.
+  below each one that is still the process recorded (its start second, as `cleanup-recorded.sh` checks: a reused pid's new
+  children are not the run's). `sandbox-denials.sh <marker> <pids> <root> <decoy port>` counts the denials of those pids
+  (`run denials`), the denials of a process of a name the run runs (bun, node, git, sh, ssh, perl ...) that no pid list holds
+  on a production folder or port of the profile or a program run (`unattributed run-shaped denials ...`: a short-lived child
+  that ended before C0), and the self test's own denials of S5's decoys (`self test denials seen`); the judge passes only with
+  the first two 0 and the third above 0 (none seen means the log reading is blind, and a 0 means nothing). Only a Mac shows the
+  log's real names and target forms. `written-since.sh` counts the land's checkout `~/.cache/walnut-cloud/land/push-repo`
+  (`k <folder> <files>`) instead of listing it, lists the tool's other files, and says when a walk or the count hit its bound;
+  the judge knows the tool's folders and `~/.cache/open-walnut/tsc-done/<commit>` (this repo's `scripts/lib/tsc-done.sh`) as
+  known sources, takes the checkout's count only beside a land's own log (`land/pick.log` or `land/landed.tsv`) in the same
+  list, and fails a list the host cut. The Spotlight workers `com.apple.mdworker.shared.<uuid>` that come and go are ignored in
+  the launchd comparison, nothing else.
 - **Only three things need the person**: say go, tap Allow once on the host_exec grant, and sign in himself if his login has
   expired. Any other prompt or dialog (`judgeHostExecAnswer`: `may_prompt`, `makes_sound`, `foreground_input`, a screen in
   use, a 403 other than `exec_grant_required`, and any new SecurityAgent, osascript, say, afplay, security or "Install Command

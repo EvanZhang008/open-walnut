@@ -12,7 +12,7 @@
  *                                 else that changed is an ABORT (cleanup, stop, report); neither is run again (Evan: once)
  *   judgeHostExecAnswer           what a host_exec answer means to the operator: only Allow is a person's, the rest stops
  */
-import { classifyProcs, compareSnapshots, LOG_ONLY, parseSnapshot, productionShapedWords } from './production-watch.js'
+import { classifyProcs, compareSnapshots, LOG_ONLY, parseSnapshot, productionShapedWords, type ProcClass } from './production-watch.js'
 import { isUnder, parseLsofListen, parseLsofPaths, parsePs, type ProcRow } from './mac-proc.js'
 
 const GIB = 1024 ** 3
@@ -265,17 +265,18 @@ export function judgeDeploy(before: string, later: string[], shape: DeployShape,
   const helpers = shape.helpers.map((h) => ({ re: globRe(h.glob, ctx.home, ctx.uid), word: h.word }))
   const lastKeys = new Set(last.map(key))
   const bKeys = new Set(b.map(key))
-  const cb = classifyProcs(b)
-  const LOG = LOG_ONLY
-  for (const p of b) if (!lastKeys.has(key(p)) && !LOG.has(cb.get(p.pid)!) && !isRep(p)) why.push(`gone, not a program the deploy replaces: ${key(p)} ${p.cmd.slice(0, 120)}`)
+  const cb = classifyProcs(b, { mac: true })
+  // The deploy tool's own processes (classifyProcs `deploy`) are the deploy itself: part of its shape, coming or going.
+  const ofDeploy = (c: ProcClass | undefined) => c !== undefined && (LOG_ONLY.has(c) || c === 'deploy')
+  for (const p of b) if (!lastKeys.has(key(p)) && !ofDeploy(cb.get(p.pid)) && !isRep(p)) why.push(`gone, not a program the deploy replaces: ${key(p)} ${p.cmd.slice(0, 120)}`)
   const seen = new Set<string>()
   for (const snap of later) {
     const procs = parseSnapshot(withoutTurns(snap))
-    const c = classifyProcs(procs)
+    const c = classifyProcs(procs, { mac: true })
     for (const p of procs) {
       if (bKeys.has(key(p)) || seen.has(key(p))) continue
       seen.add(key(p))
-      if (LOG.has(c.get(p.pid)!)) continue
+      if (ofDeploy(c.get(p.pid))) continue
       const help = helpers.some((h) => named(p).some((n) => h.re.test(n)) && (!h.word || p.cmd.split(/\s+/).includes(h.word)))
       if (!isRep(p) && !help) why.push(`new, not the deploy's shape: ${key(p)} ${p.cmd.slice(0, 120)}`)
     }
@@ -291,8 +292,10 @@ export function judgeDeploy(before: string, later: string[], shape: DeployShape,
   return { shape: why.length === 0, why }
 }
 
-/** Two Mac snapshots compared the way the production verdict does: the session CLIs of the person's own work (`turn`) are left out. */
-export const macProductionDiff = (before: string, after: string) => compareSnapshots(withoutTurns(before), withoutTurns(after))
+/** Two Mac snapshots compared the way the production verdict does: without the session CLIs of the person's own work, with the Mac's classes. */
+const macDiff = (before: string, after: string) => compareSnapshots(withoutTurns(before), withoutTurns(after), { mac: true })
+/** The deploy tool's deploy processes (classifyProcs `deploy`) in a Mac snapshot, one line each. */
+export const deployLines = (snap: string): string[] => { const procs = parseSnapshot(snap); const c = classifyProcs(procs, { mac: true }); return procs.filter((p) => c.get(p.pid) === 'deploy').map((p) => `${p.pid} ${p.tick} ${p.cmd}`) }
 
 export interface ProductionVerdict { kind: 'same' | 'void' | 'abort'; lines: string[]; why: string[] }
 
@@ -303,13 +306,17 @@ export interface ProductionVerdict { kind: 'same' | 'void' | 'abort'; lines: str
  */
 export function productionVerdict(before: string, later: string[], shape: DeployShape | null, ctx: { home: string; uid: string }, final = false): ProductionVerdict {
   const last = later[later.length - 1] ?? before
-  const d = compareSnapshots(withoutTurns(before), withoutTurns(last))
+  const d = macDiff(before, last)
   // A change seen in any snapshot counts, even when the processes came back by the last one (a deploy that already ended).
-  const everChanged = later.some((s) => compareSnapshots(withoutTurns(before), withoutTurns(s)).abort.length > 0)
-  if (!d.abort.length && !everChanged) return { kind: 'same', lines: d.lines, why: [] }
-  if (!shape) return { kind: 'abort', lines: d.lines, why: ['no production-deploy shape was given, so every change of a production process is an abort'] }
+  const everChanged = later.some((s) => macDiff(before, s).abort.length > 0)
+  // A deploy of the Mac's production under way in any snapshot, the gate's included (one still building at the end changed
+  // nothing yet, but the freeze did not hold): never `same`.
+  const deploying = [...new Set([before, ...later].flatMap(deployLines))]
+  if (!d.abort.length && !everChanged && !deploying.length) return { kind: 'same', lines: d.lines, why: [] }
+  const lines = [...d.lines, ...deploying.map((l) => `deploy under way: ${l}`)]
+  if (!shape) return { kind: 'abort', lines, why: ['no production-deploy shape was given, so every change of a production process is an abort', ...(deploying.length ? ['the Mac\'s deploy tool ran a deploy during the run'] : [])] }
   const j = judgeDeploy(before, later, shape, ctx, final)
-  return j.shape ? { kind: 'void', lines: d.lines, why: [] } : { kind: 'abort', lines: d.lines, why: j.why }
+  return j.shape ? { kind: 'void', lines, why: [] } : { kind: 'abort', lines, why: j.why }
 }
 
 // ---------------------------------------------------------------- host_exec answers

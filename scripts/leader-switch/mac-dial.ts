@@ -43,6 +43,14 @@ export interface DialPlan {
    */
   range: [number, number]
   never: number[]
+  /**
+   * Where the run's fixed ports come from (A's server, B's server, the decoy): the part of the range below both computers'
+   * ephemeral ranges, where no OS hands a port to an outbound connection or a listen(0) (fixedRange). Absent in a plan from
+   * before it: such a plan cannot pick a fixed port (pickServerPorts refuses).
+   */
+  fixed?: [number, number]
+  /** The self test's decoy port (S5: a listener the sandbox must refuse), in `fixed`; never one of the run's own ports. */
+  decoy?: number
 }
 
 export const agentSocket = (p: DialPlan) => path.join(p.sd, `ag-${p.run}.sock`)
@@ -84,29 +92,50 @@ export const portsOutsidePlan = (p: DialPlan, listening: readonly number[], allo
 export const portProblem = (p: DialPlan, port: number): string | null => (portAllowed(p, port) ? null : `port ${port} is outside the plan's range ${p.range.join(' to ')} or is the production's`)
 
 /**
- * The range a plan holds: what either computer's OS may pick for a listener (its ephemeral range). The world makes up ports on
- * this computer (proxies, TLS fronts: listen(0)) and the Mac's daemon opens one of its own, so a range narrower than both
- * leaves some run with a port the agent refuses (2026-12-05: a fixed port 4822 below the range; and a Mac's daemon port above
- * a range that stopped at this computer's 60999 would have been the next).
+ * The lowest port of a plan: below every OS's ephemeral range a run meets (Linux 32768, macOS 49152), above the control port
+ * (20000 to 29999) and the daemon's instance-lock port (17000 to 28999), so neither is ever inside the range.
  */
-export const planRange = (here: readonly [number, number], mac: readonly [number, number]): [number, number] => [Math.min(here[0], mac[0]), Math.max(here[1], mac[1])]
+export const PLAN_FLOOR = 30000
 
-/** The computers whose ephemeral range the plan's range does not hold (each named), or none. */
-export function rangeUncovered(range: readonly [number, number], eph: Record<string, readonly [number, number] | null>): string[] {
-  return Object.entries(eph).flatMap(([who, r]) => (r === null ? [`${who}: its ephemeral port range is unknown`] : r[0] < range[0] || r[1] > range[1] ? [`${who}: its OS picks ports from ${r[0]} to ${r[1]}, outside the plan's range ${range.join(' to ')}`] : []))
+/**
+ * The range a plan holds: from PLAN_FLOOR (or lower, when an OS picks from lower) to the top of either computer's ephemeral
+ * range. The world makes up ports on this computer (proxies, TLS fronts: listen(0)) and the Mac's daemon opens one of its own,
+ * so the range holds both ephemeral ranges (2026-12-05: a fixed port 4822 below the range; and a Mac's daemon port above a
+ * range that stopped at this computer's 60999 would have been the next). The part below both is fixedRange's.
+ */
+export const planRange = (here: readonly [number, number], mac: readonly [number, number]): [number, number] => [Math.min(PLAN_FLOOR, here[0], mac[0]), Math.max(here[1], mac[1])]
+
+/**
+ * The part of `range` below both computers' ephemeral ranges, or null when there is none: the fixed ports of a run come
+ * from here (free-port.mjs's rule: a port picked inside an ephemeral range and bound later can be taken in between by any
+ * outbound connection or listen(0) of that machine, and the server that binds it then dies with EADDRINUSE).
+ */
+export function fixedRange(range: readonly [number, number], here: readonly [number, number], mac: readonly [number, number]): [number, number] | null {
+  const top = Math.min(here[0], mac[0], range[1] + 1) - 1
+  return top >= range[0] ? [range[0], top] : null
+}
+
+/** The computers whose ephemeral range the plan's range does not hold, or whose range reaches into the plan's fixed part (each named), or none. */
+export function rangeUncovered(range: readonly [number, number], eph: Record<string, readonly [number, number] | null>, fixed?: readonly [number, number]): string[] {
+  return Object.entries(eph).flatMap(([who, r]) => (r === null ? [`${who}: its ephemeral port range is unknown`]
+    : r[0] < range[0] || r[1] > range[1] ? [`${who}: its OS picks ports from ${r[0]} to ${r[1]}, outside the plan's range ${range.join(' to ')}`]
+      : fixed && r[0] <= fixed[1] ? [`${who}: its OS picks ports from ${r[0]}, inside the plan's fixed ports ${fixed.join(' to ')}`] : []))
 }
 
 /**
  * The two fixed ports of a run: A's server (A's door for hosts, tunnelled to the Mac) and B's server (a listener on the Mac),
- * both picked free on this computer inside the plan's range, and not a port the Mac's gate saw listening (`avoid`). The driver
- * never picks a port from anywhere else in a Mac run (the 4800 base the other modes use is below every plan range).
+ * both picked free on this computer in the plan's fixed part (below both ephemeral ranges), and not a port the Mac's gate saw
+ * listening (`avoid`) nor the self test's decoy. The driver never picks a port from anywhere else in a Mac run (the 4800 base
+ * the other modes use is below every plan range).
  */
 export async function pickServerPorts(p: DialPlan, avoid: ReadonlySet<number> = new Set(), pick: (range: [number, number]) => Promise<number> = (range) => freePort({ range })): Promise<{ portA: number; portB: number }> {
+  const fixed = p.fixed
+  if (!fixed) throw new Error(`the plan has no fixed-port range (below both computers' ephemeral ranges): make the stage again`)
   const got: number[] = []
   for (let tries = 0; got.length < 2; tries++) {
-    if (tries > 200) throw new Error(`no free port for A and B in the plan's range ${p.range.join(' to ')} that the Mac does not hold`)
-    const port = await pick(p.range)
-    if (portAllowed(p, port) && !avoid.has(port) && !got.includes(port)) got.push(port)
+    if (tries > 200) throw new Error(`no free port for A and B in the plan's fixed ports ${fixed.join(' to ')} that the Mac does not hold`)
+    const port = await pick(fixed)
+    if (port >= fixed[0] && port <= fixed[1] && portAllowed(p, port) && port !== p.decoy && !avoid.has(port) && !got.includes(port)) got.push(port)
   }
   return { portA: got[0]!, portB: got[1]! }
 }
@@ -129,6 +158,8 @@ export function judgePlanPorts(p: DialPlan): string | null {
   if (!Number.isInteger(p.control) || p.control < 1024 || p.control > 65535 || p.never.includes(p.control)) return `the control port ${p.control} is not a plain port outside the production's`
   if (!(p.range[0] >= 1024 && p.range[1] <= 65535 && p.range[0] < p.range[1]) || p.never.some((n) => n >= p.range[0] && n <= p.range[1])) return `the range ${p.range.join(' to ')} must be inside 1024 to 65535 and hold none of the production's ports`
   if (p.control >= p.range[0] && p.control <= p.range[1]) return `the control port ${p.control} is inside the tunnel range`
+  if (p.fixed && !(p.fixed[0] >= p.range[0] && p.fixed[1] <= p.range[1] && p.fixed[0] <= p.fixed[1])) return `the fixed ports ${p.fixed.join(' to ')} must be inside the range ${p.range.join(' to ')}`
+  if (p.decoy !== undefined && !(portAllowed(p, p.decoy) && (!p.fixed || (p.decoy >= p.fixed[0] && p.decoy <= p.fixed[1])))) return `the decoy port ${p.decoy} must be one of the plan's fixed ports and not the control port`
   return null
 }
 

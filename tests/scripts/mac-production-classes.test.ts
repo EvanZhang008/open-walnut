@@ -7,7 +7,7 @@
  * also when a deploy's pipeline started them.
  */
 import { describe, expect, it } from 'vitest'
-import { gateJobPids, parseGate, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
+import { gateJobPids, parseDeployShape, parseGate, productionVerdict, snapshotFromRows } from '../../scripts/leader-switch/mac-judge.js'
 import { parsePs } from '../../scripts/leader-switch/mac-proc.js'
 import { classifyProcs, compareSnapshots, parseSnapshot } from '../../scripts/leader-switch/production-watch.js'
 import { judgeMacEvidence } from '../../scripts/leader-switch/mac-evidence.js'
@@ -57,7 +57,7 @@ describe('the production check of the evidence judge', () => {
     expect(production(before, after)).toMatchObject({ ok: true })
   })
   it('every transient row is named in the diff as logged only, and none is an ABORT line', () => {
-    const d = compareSnapshots(snapOf(`${PROD}\n${GATE_JOB(800)}`), snapOf(`${PROD}\n${TRANSIENT}\n${GATE_JOB(900)}`))
+    const d = compareSnapshots(snapOf(`${PROD}\n${GATE_JOB(800)}`), snapOf(`${PROD}\n${TRANSIENT}\n${GATE_JOB(900)}`), { mac: true })
     expect(d.abort.filter((l) => /^\+ (700|701|702|703|704|705|710|711|720|730|731) /.test(l))).toEqual([])
     expect(d.lines.filter((l) => /^\+ (700|702|711|720|731) /.test(l))).toHaveLength(5)
     expect(d.lines.filter((l) => /^\+ (700|702|711|720|731) /.test(l)).every((l) => /logged only/.test(l))).toBe(true)
@@ -106,7 +106,7 @@ describe('gateJobPids: the gate\'s own job, never the production that carried it
 })
 
 describe('classifyProcs: each log-only class by its shape', () => {
-  const classes = (ps: string) => classifyProcs(parseSnapshot(snapOf(ps)))
+  const classes = (ps: string) => classifyProcs(parseSnapshot(snapOf(ps)), { mac: true })
   it('walnut-cloud, what it runs, git helpers and the MCP server are logged only', () => {
     const c = classes(`${PROD}\n${TRANSIENT}`)
     for (const pid of [700, 701, 702, 703, 704, 705, 710, 711]) expect(c.get(pid)).toBe('pipeline')
@@ -119,5 +119,68 @@ describe('classifyProcs: each log-only class by its shape', () => {
   it('a walnut-cloud path anywhere else, and a program that only mentions git, are not the pipeline or a helper', () => {
     const c = classes([PROD, row(770, 1, '/tmp/x/walnut-cloud serve'), row(771, 1, '/Users/sam/bin/walnut-gitlike --git'), row(772, 1, '/tmp/open-walnut/bin/walnut-core walnut web --port 3456')].join('\n'))
     for (const pid of [770, 771, 772]) expect(c.get(pid)).toBe('service')
+  })
+})
+
+describe('a deploy of the Mac\'s production seen during the run is never logged only (review r1 finding 3)', () => {
+  const before = gateOf(`${PROD}\n${GATE_JOB(800)}`, 801)
+  const DEPLOY = [
+    row(780, 1, 'bash /Users/sam/.local/share/walnut-clouddev/walnut-cloud deploy-landed 916452676a', 'Thu Dec  5 21:00:00 2026'),
+    row(781, 780, 'bun /Users/sam/.cache/walnut-cloud/deploy/x/scripts/build-binary.ts --target darwin-arm64', 'Thu Dec  5 21:00:01 2026'),
+    row(782, 780, 'git -C /Users/sam/.cache/walnut-cloud/deploy/x fetch', 'Thu Dec  5 21:00:02 2026'),
+  ].join('\n')
+  const shape = parseDeployShape('replaces {home}/.local/share/open-walnut/daemon/versions/*/daemon\nreplaces /var/folders/*/T/*/dist-bin/walnut-darwin-arm64\n')
+  const ctx = { home: '/Users/sam', uid: '501' }
+  const snap = (ps: string) => snapshotFromRows(parsePs(ps), { uid: 501, selfPid: -1 })
+  it('the tool\'s deploy verbs and everything below them are the `deploy` class, its other verbs the pipeline, an unknown verb not logged at all', () => {
+    const c = classifyProcs(parseSnapshot(snap([PROD, DEPLOY, row(790, 1, 'bash /Users/sam/.local/bin/walnut-cloud deploy'), row(791, 1, 'bash /Users/sam/.local/bin/walnut-cloud nuke-all'), row(792, 1, 'bash /Users/sam/.local/bin/walnut-cloud')].join('\n'))), { mac: true })
+    for (const pid of [780, 781, 782, 790]) expect(c.get(pid)).toBe('deploy')
+    for (const pid of [791, 792]) expect(c.get(pid)).not.toBe('pipeline')
+    expect(c.get(60)).toBe('pipeline')
+  })
+  it('red: a deploy still building at the end (the production not replaced yet) is a VOID with the deploy shape, never the same (it once was logged only and passed)', () => {
+    const v = productionVerdict(snap(PROD), [snap(`${PROD}\n${DEPLOY}`)], shape, ctx, true)
+    expect(v.kind).toBe('void')
+    const after = gateOf(`${PROD}\n${DEPLOY}\n${GATE_JOB(900)}`, 901)
+    const c = judgeMacEvidence(files(before, after), { deploy: shape }).find((x) => /production processes|deploy of the Mac/.test(x.name))!
+    expect(c).toMatchObject({ ok: false, void: true })
+  })
+  it('red: the same without a deploy shape is an ABORT that names the deploy', () => {
+    const v = productionVerdict(snap(PROD), [snap(`${PROD}\n${DEPLOY}`)], null, ctx, true)
+    expect(v.kind).toBe('abort')
+    expect(v.why.join(' ')).toMatch(/deploy tool ran a deploy/)
+    expect(production(before, gateOf(`${PROD}\n${DEPLOY}\n${GATE_JOB(900)}`, 901)).ok).toBe(false)
+  })
+  it('red: a deploy already under way at the gate and still there at the end is not the same either (the freeze did not hold)', () => {
+    const v = productionVerdict(snap(`${PROD}\n${DEPLOY}`), [snap(`${PROD}\n${DEPLOY}`)], null, ctx, true)
+    expect(v.kind).toBe('abort')
+    expect(v.lines.some((l) => /^deploy under way: 780 /.test(l))).toBe(true)
+  })
+  it('a deploy that replaced the daemon and the server is still a VOID (its shape), with its tool\'s processes part of it', () => {
+    const replaced = PROD.replace(row(90, 1, '/var/folders/xx/T/stage/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  3 08:02:00 2026'), row(95, 1, '/var/folders/xx/T/stage2/dist-bin/walnut-darwin-arm64 web --port 3456', 'Thu Dec  5 21:01:00 2026'))
+    expect(productionVerdict(snap(PROD), [snap(`${replaced}\n${DEPLOY}`), snap(replaced)], shape, ctx, true).kind).toBe('void')
+  })
+})
+
+describe('the Mac\'s classes are the Mac judge\'s only: every other mode judges as before (review r1 finding 4)', () => {
+  // real/snapshot.sh's lines on a Linux machine: `<pid> <tick> <parents> <program> <kind> <command>`, the production daemon 200 under its boot 100.
+  const V = '/home/u/.open-walnut/daemon/versions/aaa'
+  const base = ['100 5000 1 /bin/bash service bash /home/u/.open-walnut/daemon/daemon-boot.sh', `200 5001 100,1 ${V}/daemon service ${V}/daemon --service`, '300 5002 1 /home/u/.local/bin/walnut-net service walnut-net serve'].join('\n')
+  const plus = (line: string) => `${base}\n${line}`
+  it.each([
+    ['a git program', '600 7001 1 /usr/bin/git service git push origin main'],
+    ['a git remote helper', '601 7002 1 /usr/lib/git-core/git-remote-https service git-remote-https origin https://example.test/x'],
+    ['an agent session\'s MCP server', '602 7003 1 /tmp/open-walnut/bin/walnut-core service walnut-core walnut mcp-server'],
+    ['the Mac\'s land tool', '603 7004 1 /bin/bash service bash /home/u/.local/bin/walnut-cloud push-landed abc trunk'],
+  ])('red: %s appearing is still an ABORT there', (_n, line) => {
+    const d = compareSnapshots(base, plus(line))
+    expect(d.abort).toHaveLength(1)
+    expect(d.abort[0]).toMatch(/\[(service|other), ABORT\]/)
+    expect(classifyProcs(parseSnapshot(plus(line))).get(Number(line.split(' ')[0]))).not.toMatch(/pipeline|helper|deploy/)
+  })
+  it('the same lines on a Mac (the Mac judge\'s option) are logged only', () => {
+    for (const line of ['600 7001 1 /usr/bin/git service git push origin main', '602 7003 1 /tmp/open-walnut/bin/walnut-core service walnut-core walnut mcp-server', '603 7004 1 /bin/bash service bash /home/u/.local/bin/walnut-cloud push-landed abc trunk']) {
+      expect(compareSnapshots(base, plus(line), { mac: true }).abort).toEqual([])
+    }
   })
 })

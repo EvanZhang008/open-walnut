@@ -2,7 +2,7 @@
  * D1: make what the Mac pulls, on clouddev (in the dev container, from a worktree at the landed commit):
  *
  *   bun scripts/leader-switch/real/mac/make-mac-stage.ts <the shared folder $SD (0700)> --gate <preflight.txt> --cd <ssh alias> \
- *     --evidence <dir outside any repo> --freeze-repo <the Mac's production checkout> [--ports 32768-60999] [--no-node-modules]
+ *     --evidence <dir outside any repo> --freeze-repo <the Mac's production checkout> [--ports 30000-65535] [--no-node-modules]
  *
  * Writes code.tgz (git archive of the commit), dist.tgz (the web build and the darwin daemon, no Linux daemons), nm.tgz,
  * bun (the pinned darwin runtime from clouddev's cross-compile cache), run.tgz (plan.json, rehearsal.sb, token 0600,
@@ -16,7 +16,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { parseGate } from '../../mac-judge.js'
 import { evidenceInRepo } from '../../mac-evidence.js'
 import { ephemeralRange } from '../../../lib/free-port.mjs'
-import { planRange, runLockPort } from '../../mac-dial.js'
+import { fixedRange, planRange, runLockPort } from '../../mac-dial.js'
 import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageInput } from './stage.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
@@ -38,23 +38,24 @@ if (!freezeRepo.startsWith(`${gate.home}/`) || freezeRepo.split('/').includes('.
 const run = randomBytes(3).toString('hex')
 const stg = path.join(sd, `mac-${run}`)
 // The tunnel range holds every port either computer's OS picks for a listener: this computer's (the world's proxies and fronts) and
-// the Mac's (its daemon), from the gate. `--ports` overrides it (the driver still refuses a run whose ports fall outside).
-const [lo, hi] = (() => {
-  if (flag('--ports')) return flag('--ports')!.split('-').map(Number) as [number, number]
-  if (!gate.ephemeral) { console.error('the gate has no ephemeral port range of the Mac (gate.sh reads it now): run S1 again, or give --ports <lo>-<hi>'); process.exit(2) }
-  return planRange(ephemeralRange() as [number, number], gate.ephemeral)
-})()
+// the Mac's (its daemon), from the gate, and below both the fixed ports (A's, B's, the decoy's: mac-dial.ts fixedRange). `--ports`
+// overrides the range (the driver still refuses a run whose ports fall outside, or whose fixed part an OS picks from).
+if (!gate.ephemeral) { console.error('the gate has no ephemeral port range of the Mac (gate.sh reads it now): run S1 again'); process.exit(2) }
+const here = ephemeralRange() as [number, number]
+const [lo, hi] = flag('--ports') ? flag('--ports')!.split('-').map(Number) as [number, number] : planRange(here, gate.ephemeral)
+const fixed = fixedRange([lo, hi], here, gate.ephemeral)
+if (!fixed) { console.error(`the range ${lo}-${hi} has no part below both ephemeral ranges (this computer ${here.join('-')}, the Mac ${gate.ephemeral.join('-')}) for the fixed ports`); process.exit(2) }
 const bunVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).packageManager.replace(/^bun@/, '') as string
 // The control port and the decoy port are the Mac's own loopback ports: made up here (control below the tunnel range, 20000 to 29999;
-// the decoy inside it), not held on the Mac at the gate, never the production's. This computer's ports do not matter for them.
+// the decoy in its fixed part, where the driver never picks A's or B's port), not held on the Mac at the gate, never the production's. This computer's ports do not matter for them.
 const heldOnMac = new Set(gate.listeners.map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))))
 const pick = (from: number, to: number, not: number[] = []): number => pickPort(from, to, heldOnMac, not)
 // B's daemon listens on its instance-lock port too (a port the product derives from the user id and the daemon's folder, 17000 to 28999):
 // the control port, which the Mac's master listens on, must not be it.
 const lockPort = runLockPort(gate.uid, `/private/tmp/wrb-${run}`)
 const control = pick(20000, 29999, [lockPort])
-const decoyPort = pick(lo, hi, [control])
-const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd, cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], decoyPort, bunVersion, evidence: path.resolve(flag('--evidence')!), freezeRepo }
+const decoyPort = pick(fixed[0], fixed[1], [control])
+const input: StageInput = { run, root: `/private/tmp/wrb-${run}`, sd, cd: flag('--cd')!, home: gate.home, commit, control, range: [lo, hi], fixed, decoyPort, bunVersion, evidence: path.resolve(flag('--evidence')!), freezeRepo }
 const plan = buildPlan(input)
 fs.mkdirSync(stg, { recursive: true, mode: 0o700 })
 fs.mkdirSync(path.join(input.evidence), { recursive: true })

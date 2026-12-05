@@ -6,7 +6,8 @@
  *
  * It runs the driver's `--only mac-shaped` in a world of its own (about 3 minutes; no :3456, no ~/.open-walnut), then reads what
  * the run says it asked for: tunnels.txt (every forward and reverse), ports.txt (A's and B's server ports) and the plan the fake
- * Mac was given (run/plan.json). Every port must be inside the plan's range, not the production's and not the control port; and
+ * Mac was given (run/plan.json). Every port must be inside the plan's range, not the production's and not the control port, A's and
+ * B's in the plan's fixed part below this computer's ephemeral range; and
  * the run's own check "every port a process of the run listens on is inside the plan's range" must have passed.
  */
 import { describe, it } from 'vitest'
@@ -46,6 +47,12 @@ describe('the fake Mac run: every port handed to the Mac is the plan\'s', () => 
       const fixed = [...ports.matchAll(/^(?:A's server and its door for hosts|B's server) (\d+)$/gm)].map((m) => Number(m[1]))
       expect(fixed).toHaveLength(2)
       expect(fixed.filter((n) => !inPlan(n))).toEqual([])
+      // A's and B's ports come from the plan's fixed part, below this computer's ephemeral range (review r1: a port picked inside it can be taken before its server binds).
+      const part = /^fixed ports (\d+) to (\d+)/m.exec(ports)
+      const here = /^plan range \d+ to \d+ \(this computer (\d+) to/m.exec(ports)
+      expect(part && here, `ports.txt names the fixed part and this computer's ephemeral range:\n${ports}`).toBeTruthy()
+      expect(Number(part![2])).toBeLessThan(Number(here![1]))
+      expect(fixed.filter((n) => n < Number(part![1]) || n > Number(part![2]))).toEqual([])
       expect(out).toMatch(/^PASS {2}real: every port a process of the run listens on .* is inside the plan's range/m)
       expect(out).not.toMatch(/^FAIL {2}real: every (tunnel|port)/m)
     } finally {

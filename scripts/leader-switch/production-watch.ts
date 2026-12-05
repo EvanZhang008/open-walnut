@@ -25,18 +25,28 @@ export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map(
  *                   --service`) AND its program is under that daemon's own version directory (the daemon's query
  *                   embed worker: warmed and reaped by the daemon itself, about every 22 minutes): logged only;
  *   daemon-session  its parent chain is under that daemon AND it is a session CLI (`turn`): logged only;
- *   pipeline        the Mac's own land and deploy tool (`walnut-cloud`, by its script path) and everything it runs
- *                   (its git push, hooks, scans, link relay, `walnut tools call`): logged only. Not a process of the
- *                   production: its name holds "walnut", which is why the snapshot lists it as a service;
+ * On a Mac only (`mac`: the Mac judge's own snapshots; every other mode keeps the four classes above and below, so a git or an
+ * MCP server appearing there is still an ABORT):
+ *   pipeline        the Mac's own land and deploy tool (`walnut-cloud`, by its script path) running one of its verbs that
+ *                   never touch the production (PIPELINE_VERBS: land, push, push-landed, deep, gate, live, serve, link-relay,
+ *                   follow), and everything it runs (its git push, hooks, scans, `walnut tools call`): logged only. Not a
+ *                   process of the production: its name holds "walnut", which is why the snapshot lists it as a service;
+ *   deploy          the tool running a deploy verb (`deploy`, `deploy-landed`, any `deploy...`) and everything below it: a
+ *                   deploy of the Mac's production under way, never logged only (the Mac judge makes it a VOID with a deploy
+ *                   shape, an ABORT without one; a deploy still building when the run ends is a broken freeze, not nothing);
  *   helper          a short-lived helper by its program: git and its remote helpers (any push, the production's data
  *                   sync among them), and the MCP server of an agent session (`walnut-core ... mcp-server`): logged only;
+ *   the tool with any other verb (or none) is `other`.
  *   service         the production daemon itself, its boot script, walnut-net, a production server: any change ABORTs;
  *   other           anything else listed: any change ABORTs.
  * A process of the production's own shape (the server, the daemon, Walnut.app, walnut-net, the launcher) is never
- * pipeline or helper, whatever its parents: a deploy that starts a new server under the pipeline is still a change.
+ * pipeline, deploy or helper, whatever its parents: a deploy that starts a new server is still a change of the production.
  */
-export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'pipeline' | 'helper' | 'other'
+export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'pipeline' | 'deploy' | 'helper' | 'other'
+/** The classes whose change is logged, never an ABORT ('pipeline' and 'helper' are only ever given on a Mac: classifyProcs `mac`). */
 export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session', 'pipeline', 'helper'])
+/** Which snapshots are classified: a Mac's (the Mac judge) adds the classes of the Mac's own pipeline and helpers. */
+export interface ClassifyOptions { mac?: boolean }
 
 const baseOf = (x: string) => x.slice(x.lastIndexOf('/') + 1)
 /** The words that can name the program or its script: the program, and the first three words of the command (`bash <script> ...`). */
@@ -48,21 +58,35 @@ export const productionShapedWords = (words: readonly string[]): boolean => word
 const isProductionShaped = (p: SnapProc) => productionShapedWords(nameWords(p))
 /** `walnut-cloud`, the Mac's land and deploy tool, by the path of its script (the installed copy or its link). */
 const PIPELINE_SCRIPT = /\/\.local\/(share\/walnut-clouddev|bin)\/walnut-cloud$/
+/** The tool's verbs that never touch the production (the rest of its verbs, and a deploy above all, are not logged only). */
+export const PIPELINE_VERBS: ReadonlySet<string> = new Set(['land', 'push', 'push-landed', 'deep', 'gate', 'live', 'serve', 'link-relay', 'follow'])
+const DEPLOY_VERB = /^deploy/
+/** The tool's verb of a process that runs it (`bash <script> <verb> ...`), '' when it runs no verb, null when it is not the tool. */
+function pipelineVerb(p: SnapProc): string | null {
+  const w = p.cmd.split(' ')
+  const i = w.findIndex((x, n) => n < 3 && PIPELINE_SCRIPT.test(x))
+  if (i >= 0) return w[i + 1] ?? ''
+  return PIPELINE_SCRIPT.test(p.program) ? '' : null
+}
 const GIT_PROGRAM = /^(git|git-remote-[a-z]+)$/
 const isHelperProgram = (p: SnapProc) => GIT_PROGRAM.test(baseOf(p.program || p.cmd.split(' ')[0] || '')) || (baseOf(p.program) === 'walnut-core' && /(^| )mcp-server( |$)/.test(p.cmd))
 
-export function classifyProcs(procs: SnapProc[]): Map<number, ProcClass> {
+export function classifyProcs(procs: SnapProc[], o: ClassifyOptions = {}): Map<number, ProcClass> {
   const daemons = new Map(procs.filter((p) => /\/versions\/[^/]+\/daemon$/.test(p.program) && / --service( |$)/.test(` ${p.cmd} `)).map((p) => [p.pid, path.dirname(p.program)]))
-  // The pipeline's own roots, and what runs under them (a snapshot lists a parent before the child's chain names it).
-  const pipeline = new Set(procs.filter((p) => !isProductionShaped(p) && nameWords(p).some((w) => PIPELINE_SCRIPT.test(w))).map((p) => p.pid))
+  // A Mac: the pipeline's own roots by their verb, and what runs under them (a snapshot lists a parent before the child's chain names it).
+  const roots = o.mac ? procs.filter((p) => !isProductionShaped(p)).map((p) => ({ pid: p.pid, verb: pipelineVerb(p) })).filter((r) => r.verb !== null) : []
+  const deploys = new Set(roots.filter((r) => DEPLOY_VERB.test(r.verb!)).map((r) => r.pid))
+  const pipeline = new Set(roots.filter((r) => PIPELINE_VERBS.has(r.verb!)).map((r) => r.pid))
+  const under = (p: SnapProc, set: ReadonlySet<number>) => set.has(p.pid) || p.chain.some((a) => set.has(a))
   const out = new Map<number, ProcClass>()
   for (const p of procs) {
     if (daemons.has(p.pid)) { out.set(p.pid, 'service'); continue }
-    const under = p.chain.map((a) => daemons.get(a)).find((d) => d !== undefined)
-    if (under !== undefined && p.program.startsWith(`${under}/`)) out.set(p.pid, 'daemon-worker')
-    else if (under !== undefined && p.kind === 'turn') out.set(p.pid, 'daemon-session')
-    else if (!isProductionShaped(p) && (pipeline.has(p.pid) || p.chain.some((a) => pipeline.has(a)))) out.set(p.pid, 'pipeline')
-    else if (!isProductionShaped(p) && isHelperProgram(p)) out.set(p.pid, 'helper')
+    const d = p.chain.map((a) => daemons.get(a)).find((x) => x !== undefined)
+    if (d !== undefined && p.program.startsWith(`${d}/`)) out.set(p.pid, 'daemon-worker')
+    else if (d !== undefined && p.kind === 'turn') out.set(p.pid, 'daemon-session')
+    else if (o.mac && !isProductionShaped(p) && under(p, deploys)) out.set(p.pid, 'deploy')
+    else if (o.mac && !isProductionShaped(p) && under(p, pipeline)) out.set(p.pid, 'pipeline')
+    else if (o.mac && !isProductionShaped(p) && pipelineVerb(p) === null && isHelperProgram(p)) out.set(p.pid, 'helper')
     else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
   }
   return out
@@ -72,11 +96,11 @@ export function classifyProcs(procs: SnapProc[]): Map<number, ProcClass> {
  * Every change between two snapshots (a process gone or new, by pid and start tick: a pid that changed is both),
  * each with its class; `abort` names the ones that end the run (every class but the log-only ones).
  */
-export function compareSnapshots(before: string, after: string): { lines: string[]; abort: string[] } {
+export function compareSnapshots(before: string, after: string, o: ClassifyOptions = {}): { lines: string[]; abort: string[] } {
   const a = parseSnapshot(before)
   const b = parseSnapshot(after)
-  const ca = classifyProcs(a)
-  const cb = classifyProcs(b)
+  const ca = classifyProcs(a, o)
+  const cb = classifyProcs(b, o)
   const key = (p: SnapProc) => `${p.pid} ${p.tick}`
   const inB = new Set(b.map(key))
   const inA = new Set(a.map(key))

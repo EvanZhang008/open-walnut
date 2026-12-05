@@ -371,6 +371,16 @@ export async function makeRemoteWorld(root: string, opts: WorldOptions): Promise
   return buildRemoteWorld(root, opts, place)
 }
 
+/**
+ * A daemon the world started: its stop is in `stops` and `undo` BEFORE anything about it may throw (B's port checked against a
+ * Mac plan's range), so a refused port never leaves the daemon running when the world's start fails.
+ */
+export function keepDaemon(port: number, stop: () => Promise<void>, lists: { stops: Array<() => Promise<void>>; undo: Array<() => Promise<unknown>> }, check?: (port: number) => void): void {
+  lists.stops.push(stop)
+  lists.undo.push(stop)
+  check?.(port)
+}
+
 /** The world around machine B's placement: A, H, the companion, every link and the config, here. */
 export async function buildRemoteWorld(root: string, opts: WorldOptions, place: BPlacement): Promise<RemoteWorld> {
   const inProcessDaemon = opts.inProcessDaemon ?? 'default'
@@ -431,11 +441,9 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       const d = doorWorld && (m === h || (fromNothing && m === b))
         ? await io.op('startLauncher', { dir, state: path.join(m.dir, 'install'), home: m.dir, bin, log: path.join(m.dir, 'launcher-entry.log'), env: { NODE_EXTRA_CA_CERTS: cert.certFile, WALNUT_HOST_RUNS_SESSIONS: '1' } })
         : await io.op('startDaemon', { dir, home: m.dir, bin, env: { NODE_EXTRA_CA_CERTS: m === b ? certB : cert.certFile, ...(m === b ? place.envExtra : {}), ...(watchHere ? { WALNUT_MACHINE_ID_FILE: m.idFile } : {}) } })
-      if (m === b) place.checkPort?.(d.port, 'B\'s daemon')
+      keepDaemon(d.port, async () => { await io.op('stopKept', d.handle).catch(() => {}) }, { stops, undo }, m === b && place.checkPort ? (port) => place.checkPort!(port, 'B\'s daemon') : undefined)
       daemons[k] = { dir, bin, handle: d.handle, pid: d.pid, port: d.port }
       log(`daemon ${m.id} on ${d.port} (${io.where})`)
-      stops.push(async () => { await io.op('stopKept', d.handle).catch(() => {}) })
-      undo.push(stops.at(-1)!)
       if (m === b) await place.forward(d.port)
     }
     const portOf = (k: 'a' | 'b' | 'h') => (k === 'b' ? place.daemonPort(daemons.b) : localDaemonPort(daemons[k]))

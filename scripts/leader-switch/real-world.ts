@@ -39,7 +39,7 @@ import { compareSnapshots, judgeUpdate, judgeWritten, newNamesOf, newParents, pr
 import type { Readable } from 'node:stream'
 import { agentEnvFor, DialTransport, pickServerPorts, portsOutsidePlan, rangeUncovered, runLockPort } from './mac-dial.js'
 import { ephemeralRange } from '../lib/free-port.mjs'
-import { dialogShaped, gateJobPids, judgeMacGate, macProductionDiff, newDialogs, parseGate, portsHeld, productionVerdict, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
+import { dialogShaped, gateJobPids, judgeMacGate, newDialogs, parseGate, portsHeld, productionVerdict, snapshotFromRows, type DeployShape, type DialogProc } from './mac-judge.js'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
 const script = (name: string) => fs.readFileSync(path.join(REAL, name), 'utf8')
@@ -264,7 +264,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
   if (dialT) {
     const plan = dialT.o.plan
     const here = ephemeralRange() as [number, number]
-    const uncovered = rangeUncovered(plan.range, { 'this computer': here, 'the Mac': gate ? gate.ephemeral : dialT.inner ? here : null })
+    const uncovered = rangeUncovered(plan.range, { 'this computer': here, 'the Mac': gate ? gate.ephemeral : dialT.inner ? here : null }, plan.fixed)
     if (uncovered.length) throw new RealRefused(`the plan's range does not hold every port the run gets from an OS (${uncovered.join('; ')}); nothing was made there: make the stage again (make-mac-stage.ts takes the range from both)`)
     const held = new Set((gate?.listeners ?? []).map((l) => Number(l.addr.slice(l.addr.lastIndexOf(':') + 1))))
     // The daemon's instance lock is the one listener of B's that no plan chooses (product code: a port from the user id and the daemon's folder).
@@ -276,7 +276,7 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     dialT.macListens(fixed.portA, 'A\'s door for hosts')
     opts = { ...opts, ...fixed }
     log(`ports of this run, from the plan's range ${plan.range.join(' to ')}: A's server ${fixed.portA}, B's server ${fixed.portB}`)
-    evidence('ports.txt', `plan range ${plan.range.join(' to ')} (this computer ${here.join(' to ')}, the Mac ${(gate?.ephemeral ?? here).join(' to ')})\nA's server and its door for hosts ${fixed.portA}\nB's server ${fixed.portB}\nthe daemon instance lock of B's folder (a product port, not the plan's) ${lockPort}\ncontrol port ${plan.control}\n`)
+    evidence('ports.txt', `plan range ${plan.range.join(' to ')} (this computer ${here.join(' to ')}, the Mac ${(gate?.ephemeral ?? here).join(' to ')})\nfixed ports ${plan.fixed!.join(' to ')} (below both ephemeral ranges)\nA's server and its door for hosts ${fixed.portA}\nB's server ${fixed.portB}\nthe daemon instance lock of B's folder (a product port, not the plan's) ${lockPort}\ncontrol port ${plan.control}\n`)
   }
 
   // 2. Its production processes before.
@@ -412,7 +412,8 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
     if (after) {
       evidence('procs-after.txt', after.out)
       // The services only: a session's CLI (`turn`) comes and goes with the machine's own work.
-      const d = op ? macProductionDiff(before.out, after.out) : compareSnapshots(before.out, after.out)
+      // A Mac with an operator returned above (its after-state is judge-evidence.ts's): this is every other transport.
+      const d = compareSnapshots(before.out, after.out)
       procsAbort = d.abort
       evidence('procs-diff.txt', d.lines.length ? `${d.lines.join('\n')}\n` : '(the same)\n')
     }
@@ -582,13 +583,14 @@ export async function makeRealWorld(root: string, given: RealOptions): Promise<R
           // This computer's own dial to B's server port, made at the same moment (a real transport only: with one loopback B's server listens here).
           const dialHere = t.sharedLoopback ? null : await tryConnect('127.0.0.1', o.bServerPort)
           // A Mac that dials in: a listener of the run that is not the plan's is named with its process (the check itself is isolation.ts).
+          const outsidePlan = dialT ? portsOutsidePlan(dialT.o.plan, listening, [lockPortOfRun]) : undefined
           if (dialT) {
-            const out = new Set(portsOutsidePlan(dialT.o.plan, listening, [lockPortOfRun]))
+            const out = new Set(outsidePlan)
             const named = ls.filter((l) => out.has(Number(l.addr.slice(l.addr.lastIndexOf(':') + 1)))).map((l) => `${l.addr} pid ${l.pid}: ${String(l.cmd).slice(0, 160)}`)
             if (named.length) fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: outside the plan's range: ${named.join(' | ')}\n`)
             fs.appendFileSync(path.join(opts.evidence, 'listeners-run.txt'), `${new Date().toISOString()} ${label}: control ${dialT.o.plan.control}\n${ls.map((l) => `  ${l.addr} pid ${l.pid}: ${String(l.cmd).slice(0, 140)}`).join('\n')}\n`)
           }
-          probes.push({ label, at: new Date().toISOString(), result, dialHere, ...(op ? { nat } : {}), ...(dialT ? { outsidePlan: portsOutsidePlan(dialT.o.plan, listening, [lockPortOfRun]) } : {}) })
+          probes.push({ label, at: new Date().toISOString(), result, dialHere, ...(op ? { nat } : {}), ...(outsidePlan ? { outsidePlan } : {}) })
           fs.appendFileSync(path.join(opts.evidence, 'isolation.txt'), `${new Date().toISOString()} ${label}: ${result.tried} connect(s) through ${result.addresses.join(', ') || 'no non-loopback address'} to ${listening.length} listening port(s)${t.sharedLoopback ? '' : ` and ${o.forbidden.length} port(s) that must be silent on the loopback`}; opened: ${result.opened.join(' ') || 'none'}; inconclusive: ${result.inconclusive.join(' ') || 'none'}; dial from this computer to B's server port ${o.bServerPort}: ${dialHere ?? 'not made (one loopback)'}\n`)
           return result
         },

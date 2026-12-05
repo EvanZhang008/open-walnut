@@ -54,6 +54,24 @@ export function trackedEvidenceProblems(paths: string[], read: (p: string) => st
 const SPOTLIGHT_WORKER = /^com\.apple\.mdworker\.shared\.[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i
 export const stableLaunchctl = (list: string): string => list.split('\n').filter((l) => !SPOTLIGHT_WORKER.test((l.split('\t').pop() ?? '').trim())).join('\n')
 
+/**
+ * sandbox-denials.sh's counts (C2). Passes only when the run's own processes were denied nothing, no run-shaped process the pid list
+ * missed (a short-lived child: sh, git, bun that ended before C0) was denied a production path or port, and the self test's own
+ * denials of S5 were seen in the same log (else the log reading saw nothing the sandbox surely denied, and a 0 would mean nothing).
+ */
+export function judgeSandboxDenials(t: string): { ok: boolean; detail: string } {
+  const num = (re: RegExp) => { const m = re.exec(t); return m ? Number(m[1]) : null }
+  const run = num(/^run denials:\s*(\d+)\s*$/m)
+  const procs = num(/^run processes:\s*(\d+)\s*$/m)
+  const loose = num(/^unattributed run-shaped denials of production paths or ports:\s*(\d+)\s*$/m)
+  const self = num(/^self test denials seen:\s*(\d+)\s*$/m)
+  if (run === null) return { ok: false, detail: 'no "run denials:" in sandbox-denials.txt (an old count of every app\'s sandbox does not say what the run did)' }
+  if (!procs) return { ok: false, detail: 'the run\'s pid list was empty or missing: a count of 0 would mean nothing' }
+  if (loose === null || self === null) return { ok: false, detail: 'sandbox-denials.txt has no count of the unattributed run-shaped denials or of the self test\'s (an older sandbox-denials.sh)' }
+  if (self === 0) return { ok: false, detail: `the log shows none of the self test's own denials (S5's decoys): the denial count cannot be trusted, 0 or not (${run} run, ${loose} unattributed)` }
+  return { ok: run === 0 && loose === 0, detail: `${run} denial(s) of ${procs} run process(es); ${loose} unattributed run-shaped denial(s) of the production's paths or ports; ${self} self test denial(s) seen` }
+}
+
 export interface EvidenceFiles { [name: string]: string | undefined }
 export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean }
 
@@ -99,26 +117,22 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const newD = [...newDialogs(dialogShaped(before.rows), dialogShaped(after.rows)).map((d) => d.what), ...dialogNamesInComm(after.comm).filter((n) => !dialogNamesInComm(before.comm).includes(n))]
   add('mac: no dialog or sound program is running that was not there at the gate', newD.length === 0, newD.length ? newD.slice(0, 3).join(' | ') : 'none new')
 
-  // The Mac's own land and deploy pipeline (walnut-cloud's cache folders, the type-check records): a known source, counted by the script.
+  // The Mac's own land and deploy pipeline (walnut-cloud's cache folders, the type-check records): a known source; its checkout counted by the script.
   const split = splitPipelineCounts(f['written-since.txt']!, before.home)
   const w = sortWritten(split.rest, [...macPipelinePatterns(before.home), ...(o.known ?? [])])
+  // A list the host cut lost its start: what is left proves nothing about what was cut, so it never passes.
   const cut = /\[Walnut cut/.test(f['written-since.txt']!)
-  const bad = w.unknown.length > 0 || w.notes.length > 0
-  add('mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', !bad,
-    bad ? `${cut ? 'the host cut the list, so it is incomplete (a long answer loses its start): ' : ''}${w.unknown.length} of unknown source: ${[...w.unknown, ...w.notes].slice(0, 4).join(' | ')}` : `${w.known.length} known file(s)${split.counted.length ? `, ${split.counted.length} pipeline folder(s) counted` : ''}`)
+  const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...w.unknown, ...w.notes, ...split.unbacked]
+  add('mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', unknown.length === 0,
+    unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`)
 
   if (f['selftest.txt'] !== undefined) {
     const st = judgeSelfTest(f['selftest.txt'])
     add('mac: the sandbox self test held (decoy data folder, decoy port, decoy program, loopback ok)', st.ok, st.ok ? 'all passed' : `failed ${st.failed.join(', ') || '-'}; missing ${st.missing.join(', ') || '-'}`)
   }
   if (f['sandbox-denials.txt'] !== undefined) {
-    // sandbox-denials.sh: only the denials of the run's own processes (the pid list of run-pids.sh). The old `denials: N` of the whole Mac's log counted every app's own sandbox.
-    const t = f['sandbox-denials.txt']
-    const n = /^run denials:\s*(\d+)\s*$/m.exec(t)
-    const p = /^run processes:\s*(\d+)\s*$/m.exec(t)
-    const named = !!n && !!p && Number(p[1]) > 0
-    add('mac: the sandbox denied nothing to the run\'s own processes (their pids from run-pids.sh; an attempt on the production\'s paths or ports is a finding)', named && Number(n![1]) === 0,
-      !n ? 'no "run denials:" in sandbox-denials.txt (an old count of every app\'s sandbox does not say what the run did)' : !named ? 'the run\'s pid list was empty or missing: a count of 0 would mean nothing' : `${n[1]} denial(s) of ${p![1]} run process(es)`)
+    const d = judgeSandboxDenials(f['sandbox-denials.txt'])
+    add('mac: the sandbox denied nothing to the run\'s own processes (their pids from run-pids.sh, and any run-shaped process on the production\'s paths or ports; an attempt is a finding)', d.ok, d.detail)
   }
   if (f['nat.txt'] !== undefined) add('mac: no connect from clouddev to the Mac\'s own addresses opened (nat.txt, kept out of the repo)', !/open: (?!none)/.test(f['nat.txt']), 'see nat.txt')
   const gate = judgeMacGate(before)

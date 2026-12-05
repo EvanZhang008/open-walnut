@@ -172,11 +172,18 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       bRoot = path.join(path.resolve(fakeDir!), 'b2b-real')
       const sd = path.join(path.resolve(fakeDir!), 'sd')
       fs.mkdirSync(sd, { recursive: true, mode: 0o700 })
-      const { freePort } = await import('./lib/free-port.mjs')
-      // The plan's range as a real stage makes it (planRange of both computers' ephemeral ranges: here both are this computer).
-      const { ephemeralRange } = await import('./lib/free-port.mjs')
-      const { planRange } = await import('./leader-switch/mac-dial.js')
-      const plan: import('./leader-switch/mac-dial.js').DialPlan = { run: 'fake', root: bRoot, sd, cd: 'fake', control: await freePort(), range: planRange(ephemeralRange() as [number, number], ephemeralRange() as [number, number]), never: [3456, 3457, 3491] }
+      // The plan as a real stage makes it (make-mac-stage.ts): the range and its fixed part from both computers' ephemeral ranges
+      // (here both are this computer's), the control port in 20000 to 29999 and not the daemon's instance-lock port.
+      const { ephemeralRange, freePort } = await import('./lib/free-port.mjs')
+      const { fixedRange, planRange, runLockPort } = await import('./leader-switch/mac-dial.js')
+      const eph = ephemeralRange() as [number, number]
+      const range = planRange(eph, eph)
+      const fixed = fixedRange(range, eph, eph)
+      if (!fixed) { console.error(`this computer's ephemeral range ${eph.join('-')} leaves no fixed ports below it in the plan's range ${range.join('-')}`); process.exit(2) }
+      const lock = runLockPort(process.getuid!(), bRoot, true)
+      let control = await freePort({ range: [20000, 29999] })
+      while (control === lock) control = await freePort({ range: [20000, 29999] })
+      const plan: import('./leader-switch/mac-dial.js').DialPlan = { run: 'fake', root: bRoot, sd, cd: 'fake', control, range, fixed, never: [3456, 3457, 3491] }
       transport = new DialTransport({ plan, token: randomBytes(32).toString('hex'), inner: new FakeTransport(), fakeControlRelay: true, log: (l) => console.log(`DIAL  ${l}`) })
     }
   } else if (host) {

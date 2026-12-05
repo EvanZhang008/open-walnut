@@ -9,45 +9,55 @@
 # named folders: ~/.config ~/.local ~/.cache ~/.bun ~/.npm ~/.ssh ~/bin, /private/tmp, /private/var/tmp, and the account's
 # user temp folder. Pruned: ~/.open-walnut, ~/.local/state/open-walnut, ~/.local/share/open-walnut and /private/tmp/open-walnut
 # (the production's own, and the host_exec job records the product keeps); ~/.claude is not walked (the person's live sessions):
-# for these places the proof is the sandbox (sandbox-denials.txt), not this list. The four folders of the Mac's land and deploy tool under
-# ~/.cache/walnut-cloud (land, deploy, follow, gate) are pruned and counted (`k <folder> <files>`). Each walk is bounded to 60 s; a folder that took
-# longer says its list is partial.
+# for these places the proof is the sandbox (sandbox-denials.txt), not this list. The checkout of the Mac's land and deploy tool,
+# ~/.cache/walnut-cloud/land/push-repo, is pruned and counted (`k <folder> <files>`); every other file of the tool is listed. Each walk and
+# the count are bounded to 60 s; one that took longer says its list (or count) is partial.
 set -u
 M=${1:-}
 [ -n "$M" ] && [ -e "$M" ] || { echo "written-since: no marker ($M)"; exit 2; }
 H=$(cd "$HOME" && pwd -P)
 T=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
+# The bound of each walk and count, in seconds (60; the tests make it short).
+S=${WRITTEN_SINCE_SECONDS:-60}
+case "$S" in ""|*[!0-9]*) S=60 ;; esac
 walk() {
   # $1 folder, then find's own arguments. find writes to a file named after the marker (so the final filter drops it), and its own
   # status is read there: a pipe would hide the alarm's 142.
   d=$1; shift
   [ -d "$d" ] || return 0
   out="$M.walk"
-  perl -e 'alarm 60; exec @ARGV' find "$d" "$@" ! -type d -newer "$M" -print > "$out" 2>/dev/null
+  perl -e "alarm $S; exec @ARGV" find "$d" "$@" ! -type d -newer "$M" -print > "$out" 2>/dev/null
   rc=$?
   while IFS= read -r f; do
     if [ -L "$f" ]; then echo "l $f"; elif [ -f "$f" ]; then echo "f $f"; else echo "o $f"; fi
   done < "$out"
   rm -f "$out"
-  [ "$rc" -eq 142 ] && echo "written-since: $d timed out after 60 s: the list of $d is partial"
+  [ "$rc" -eq 142 ] && echo "written-since: $d timed out after $S s: the list of $d is partial"
   return 0
 }
-# The Mac's own land and deploy tool (walnut-cloud) keeps a whole checkout of the repo under ~/.cache/walnut-cloud/land and logs in deploy,
-# follow and gate: hundreds of files per land, more than the host returns of one answer (the first real run's list was cut). Those four
-# folders are counted, one `k <folder> <files>` line each, never listed; every other file under ~/.cache/walnut-cloud is listed as before.
+# The Mac's own land and deploy tool (walnut-cloud) keeps a whole checkout of the repo in ~/.cache/walnut-cloud/land/push-repo: hundreds
+# of files per land, more than the host returns of one answer (the first real run's list was cut). That one folder is counted, one
+# `k <folder> <files>` line, never listed; its logs (land/pick.log, land/landed.tsv, deploy, follow, gate) are listed as every other file,
+# and the judge takes the count only beside a land's own log written in the same window (mac-written.ts). The run's processes cannot
+# write there at all: the sandbox denies ~/.cache/walnut-cloud (mac-sandbox.ts denyFolders).
 count() {
   d=$1
   [ -d "$d" ] || return 0
-  n=$(perl -e 'alarm 60; exec @ARGV' find "$d" ! -type d -newer "$M" -print 2>/dev/null | grep -c .)
+  out="$M.count"
+  perl -e "alarm $S; exec @ARGV" find "$d" ! -type d -newer "$M" -print > "$out" 2>/dev/null
+  rc=$?
+  n=$(grep -c . "$out")
+  rm -f "$out"
   [ "$n" -gt 0 ] && echo "k $d $n"
+  [ "$rc" -eq 142 ] && echo "written-since: $d timed out after $S s: the count of $d is partial"
   return 0
 }
 {
   walk "$H" -maxdepth 1
   for sub in .config .local .cache .bun .npm .ssh bin; do
-    walk "$H/$sub" \( -path "$H/.local/state/open-walnut" -o -path "$H/.local/share/open-walnut" -o -path "$H/.cache/walnut-cloud/land" -o -path "$H/.cache/walnut-cloud/deploy" -o -path "$H/.cache/walnut-cloud/follow" -o -path "$H/.cache/walnut-cloud/gate" \) -prune -o
+    walk "$H/$sub" \( -path "$H/.local/state/open-walnut" -o -path "$H/.local/share/open-walnut" -o -path "$H/.cache/walnut-cloud/land/push-repo" \) -prune -o
   done
-  for k in land deploy follow gate; do count "$H/.cache/walnut-cloud/$k"; done
+  count "$H/.cache/walnut-cloud/land/push-repo"
   walk /private/tmp \( -path /private/tmp/open-walnut \) -prune -o
   walk /private/var/tmp
   [ -n "$T" ] && walk "${T%/}"

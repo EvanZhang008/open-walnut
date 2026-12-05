@@ -19,6 +19,8 @@ export interface StageInput {
   commit: string
   control: number
   range: [number, number]
+  /** The part of the range below both computers' ephemeral ranges (mac-dial.ts fixedRange): A's, B's and the decoy's ports. */
+  fixed: [number, number]
   decoyPort: number
   bunVersion: string
   /** The task's evidence folder for this run (outside any repository). */
@@ -39,10 +41,9 @@ export function pickPort(from: number, to: number, held: ReadonlySet<number>, no
 }
 
 export function buildPlan(i: StageInput): DialPlan {
-  const plan: DialPlan = { run: i.run, root: i.root, sd: i.sd, cd: i.cd, control: i.control, range: i.range, never: NEVER }
+  const plan: DialPlan = { run: i.run, root: i.root, sd: i.sd, cd: i.cd, control: i.control, range: i.range, never: NEVER, fixed: i.fixed, decoy: i.decoyPort }
   const bad = judgePlan(plan)
   if (bad) throw new Error(bad)
-  if (i.decoyPort < i.range[0] || i.decoyPort > i.range[1] || i.decoyPort === i.control) throw new Error(`the decoy port ${i.decoyPort} must be in the range ${i.range.join(' to ')} and not the control port`)
   return plan
 }
 
@@ -102,7 +103,7 @@ C1  host_exec_stop the agent job; then (inline, short):
     host_exec_stop the master job and the caffeinate job; save the output as ${i.evidence}/cleanup.txt
 C2  after: run gate.sh again (ROOT=${R} CD=${i.cd}) and save as ${i.evidence}/post.txt;
     sh <scripts/leader-switch/real/mac/written-since.sh text> /private/tmp/wrb-${i.run}.since > ${i.evidence}/written-since.txt
-    sh <scripts/leader-switch/real/mac/sandbox-denials.sh text> /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids > ${i.evidence}/sandbox-denials.txt   (the denials of the run's own processes since S2; it must run before the next line removes the marker)
+    sh <scripts/leader-switch/real/mac/sandbox-denials.sh text> /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids ${R} ${i.decoyPort} > ${i.evidence}/sandbox-denials.txt   (the denials of the run since S2, and S5's own as the check that the log is read; it must run before the next line removes the marker)
     rm -f /private/tmp/wrb-${i.run}.since /private/tmp/wrb-${i.run}.since.pids
     then on clouddev: bun scripts/leader-switch/real/mac/judge-evidence.ts ${i.evidence}   (PASS exit 0, FAIL 1, VOID 4)
 F2  last, after C2 (and after any VOID or ABORT): end the hold (inline), save as ${i.evidence}/freeze-end.txt:

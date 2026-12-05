@@ -14,6 +14,9 @@ describe('renderSandboxProfile', () => {
     for (const f of denyFolders('/Users/sam')) expect(sb).toContain(`(deny file-read* file-write* (subpath "${f}"))`)
     expect(denyFolders('/Users/sam')).toEqual(expect.arrayContaining(['/Users/sam/.open-walnut', '/Users/sam/.claude', '/Users/sam/.ssh', '/Users/sam/Library/Keychains', '/Users/sam/Library/LaunchAgents']))
   })
+  it('red: denies the caches of the Mac\'s own land and deploy pipeline too (the evidence judge takes their files as the pipeline\'s only because the run cannot write them)', () => {
+    for (const f of ['/Users/sam/.cache/walnut-cloud', '/Users/sam/.cache/open-walnut']) expect(sb).toContain(`(deny file-read* file-write* (subpath "${f}"))`)
+  })
   it('denies every program that makes sound, asks for a Keychain, changes power, or installs a launchd job', () => {
     for (const p of ['/usr/bin/say', '/usr/bin/afplay', '/usr/bin/security', '/usr/bin/osascript', '/usr/bin/pmset', '/bin/launchctl', '/usr/bin/sudo']) expect(DENIED_PROGRAMS).toContain(p)
     for (const p of DENIED_PROGRAMS) expect(sb).toContain(`(deny process-exec (literal "${p}"))`)

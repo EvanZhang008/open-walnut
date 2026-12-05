@@ -17,6 +17,7 @@ import { FakeTransport, MAX_SOCKET_PATH, SshTransport, shq, startRelay } from '.
 import { AgentIO, LOCAL, ioAt, registerMachineRoot } from '../../scripts/leader-switch/machine-io.js'
 import { judgeFacts, parseFacts, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
 import { placesOutside } from '../../scripts/leader-switch/machine-ops.js'
+import { keepDaemon } from '../../scripts/leader-switch/remote-world.js'
 import { classifyProcs, compareSnapshots, judgeUpdate, judgeWritten, knownWrittenPatterns, newNamesOf, parseSnapshot, productionKeys, sortWritten, updateShapePatterns, UPDATE_BEGAN_REASON, type UpdateCtx } from '../../scripts/leader-switch/production-watch.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -801,5 +802,28 @@ describe('the other machine\'s scripts (real/*.sh) on folders and processes of t
     expect(f.root_exists).toBe('no')
     // A root whose parent is not there yet: the disk of the nearest folder that is.
     expect(Number(f.disk_avail_kb)).toBeGreaterThan(0)
+  })
+})
+
+describe('a daemon the world started is stopped even when its port is refused (review r1 finding 5: the check ran before its stop was kept)', () => {
+  it('red: B\'s port check throws (a port outside a Mac plan\'s range) and the daemon\'s stop is already in the stops and the undo', async () => {
+    const stops: Array<() => Promise<void>> = []
+    const undo: Array<() => Promise<unknown>> = []
+    let stopped = 0
+    const stop = async () => { stopped++ }
+    expect(() => keepDaemon(4822, stop, { stops, undo }, (port) => { throw new Error(`B's daemon: port ${port} is outside the plan's range`) })).toThrow(/outside the plan's range/)
+    expect(stops).toEqual([stop])
+    expect(undo).toEqual([stop])
+    // The world's failed start runs its undo: the daemon is stopped.
+    for (const u of undo.reverse()) await u()
+    expect(stopped).toBe(1)
+  })
+  it('keeps the stop of a daemon whose port is fine, and of one with no check (not B, or not a Mac)', () => {
+    const stops: Array<() => Promise<void>> = []
+    const undo: Array<() => Promise<unknown>> = []
+    keepDaemon(40000, async () => {}, { stops, undo }, () => {})
+    keepDaemon(40001, async () => {}, { stops, undo })
+    expect(stops).toHaveLength(2)
+    expect(undo).toHaveLength(2)
   })
 })

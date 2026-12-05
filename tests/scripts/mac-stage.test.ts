@@ -11,12 +11,14 @@ import { buildPlan, manifestText, pickPort, profileFor, renderSheet, type StageI
 import { judgeHostExecAnswer } from '../../scripts/leader-switch/mac-judge.js'
 
 const MAC = path.resolve(import.meta.dirname, '../../scripts/leader-switch/real/mac')
-const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [32768, 60999], decoyPort: 41000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1', freezeRepo: '/Users/sam/src/walnut' }
+const input: StageInput = { run: 'ab12cd', root: '/private/tmp/wrb-ab12cd', sd: '/home/u/.local/state/open-walnut/tasks/t/s', cd: 'clouddev', home: '/Users/sam', commit: 'c0ffee', control: 24680, range: [30000, 65535], fixed: [30000, 32767], decoyPort: 31000, bunVersion: '1.4.4', evidence: '/home/u/.local/state/open-walnut/tasks/t/evidence/mac-rehearsal/r1', freezeRepo: '/Users/sam/src/walnut' }
 
 describe('buildPlan', () => {
-  it('makes the plan for a good input', () => { expect(buildPlan(input)).toMatchObject({ run: 'ab12cd', control: 24680, never: [3456, 3457, 3491] }) })
+  it('makes the plan for a good input, with its fixed part and the decoy (the driver picks A\'s and B\'s ports from the one, never the other)', () => { expect(buildPlan(input)).toMatchObject({ run: 'ab12cd', control: 24680, never: [3456, 3457, 3491], fixed: [30000, 32767], decoy: 31000 }) })
   it.each([
     ['a decoy port outside the range', { decoyPort: 1500 }, /decoy port/],
+    ['a decoy port in the range but inside an ephemeral range (not the fixed part)', { decoyPort: 41000 }, /decoy port 41000/],
+    ['a fixed part outside the range', { fixed: [20000, 32767] as [number, number] }, /fixed ports/],
     ['a control port inside the tunnel range', { control: 40000 }, /inside the tunnel range/],
     ['a root outside /private/tmp', { root: '/Users/sam/wrb' }, /private\/tmp/],
     ['an alias with a space', { cd: 'a b' }, /plain/],
@@ -36,8 +38,8 @@ describe('pickPort', () => {
     expect(pickPort(3455, 3457, new Set(), [], () => seq[n++]!)).toBe(3455)
   })
   it('says so when no port is free in the range', () => { expect(() => pickPort(40000, 40001, new Set([40000, 40001]))).toThrow(/no port to pick/) })
-  it('a decoy picked in the plan\'s range makes a plan buildPlan accepts (the first smoke run caught a decoy outside it)', () => {
-    const decoyPort = pickPort(32768, 60999, new Set(), [24680])
+  it('a decoy picked in the plan\'s fixed part makes a plan buildPlan accepts (the first smoke run caught a decoy outside it)', () => {
+    const decoyPort = pickPort(30000, 32767, new Set(), [24680])
     expect(() => buildPlan({ ...input, decoyPort })).not.toThrow()
   })
 })
@@ -74,7 +76,7 @@ describe('the sheet', () => {
     expect(sheet.indexOf('\nC0 ')).toBeGreaterThan(sheet.indexOf('\nR '))
     expect(sheet.indexOf('\nC0 ')).toBeLessThan(sheet.indexOf('\nC1 '))
     expect(sheet).toContain('run-pids.sh text> /private/tmp/wrb-ab12cd /private/tmp/wrb-ab12cd.since.pids')
-    expect(sheet).toContain('sandbox-denials.sh text> /private/tmp/wrb-ab12cd.since /private/tmp/wrb-ab12cd.since.pids')
+    expect(sheet).toContain('sandbox-denials.sh text> /private/tmp/wrb-ab12cd.since /private/tmp/wrb-ab12cd.since.pids /private/tmp/wrb-ab12cd 31000 >')
     expect(sheet).not.toContain('grep -c deny')
     expect(sheet.indexOf('sandbox-denials.sh text')).toBeLessThan(sheet.indexOf('rm -f /private/tmp/wrb-ab12cd.since '))
     expect(sheet).toContain('--dial 127.0.0.1:24680 --token-file /private/tmp/wrb-ab12cd/run/token')
@@ -99,7 +101,7 @@ describe('the sheet', () => {
 
 describe('manifest and profile', () => {
   it('lists each file with its hash in the form shasum -c reads', () => { expect(manifestText([{ name: 'a', sha256: 'f'.repeat(64) }])).toBe(`${'f'.repeat(64)}  a\n`) })
-  it('the profile has the decoys of this run', () => { expect(profileFor(input)).toContain('localhost:41000') })
+  it('the profile has the decoys of this run', () => { expect(profileFor(input)).toContain('localhost:31000') })
 })
 
 describe('the shell files', () => {
