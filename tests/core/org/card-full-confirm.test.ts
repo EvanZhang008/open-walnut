@@ -16,8 +16,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-card-full
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import '../../../src/core/config-manager.js'
-import { askReadNow, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, readAnswered } from '../../../src/core/org/card-full.js'
-import { CONFIRM_MAX_TOKENS, CONFIRM_MIN_MS, CONFIRM_RULES, CONFIRM_SYSTEM, confirmGap, confirmInput, GAP_LABELS, outOfScopeOnAnswered, readConfirm } from '../../../src/core/org/card-full-confirm.js'
+import { askReadNow, cardFullSettled, clearCardFull, FULL_ANSWERED_RULES, FULL_ASK_RULES, fullNote, opCardRead, readAnswered } from '../../../src/core/org/card-full.js'
+import { ANSWERED_VOTES, combineVotes, CONFIRM_ALONE_MS, CONFIRM_MAX_TOKENS, CONFIRM_MIN_MS, CONFIRM_RULES, CONFIRM_SYSTEM, confirmGap, confirmInput, GAP_LABELS, outOfScopeOnAnswered, readConfirm, type ConfirmVerdict } from '../../../src/core/org/card-full-confirm.js'
+import { NO_ANSWER, VOTE_FLIP_CASES } from '../../helpers/card-full-cases.js'
 import { cardNotWholeRefusal, clearWholeVerdicts, judgeCardWhole, WHOLE_CAP_MS } from '../../../src/core/org/card-whole.js'
 import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
@@ -96,7 +97,9 @@ describe('an answered card a session wrote', () => {
     confirmSays('NEEDED: which checks run')
     const t = answered(THIN)
     expect(await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'thread_update' })).toMatchObject({ note: fullNote(t.id, GAP), verdict: 'missing', gap: GAP })
-    expect(confirmInputs).toHaveLength(1)
+    // An answered card asks its votes at once, each with the same card and gap.
+    expect(confirmInputs).toHaveLength(ANSWERED_VOTES)
+    expect(new Set(confirmInputs.map((x) => x.replace(/<<[0-9a-f]+>>/g, ''))).size).toBe(1)
     expect(confirmInputs[0]).toContain(THIN)
     expect(confirmInputs[0]).toContain(GAP)
   })
@@ -108,7 +111,7 @@ describe('an answered card a session wrote', () => {
     expect(rows.find((r) => r.msg === 'card full: read')?.data).toMatchObject({ verdict: 'whole', confirm: 'not_needed' })
     // The same words again: the verdict is kept like any whole read, no second call of either read.
     expect(await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'status_line' })).toEqual({ note: null, verdict: 'skipped' })
-    expect([wholeCalls, confirmInputs.length]).toEqual([1, 1])
+    expect([wholeCalls, confirmInputs.length]).toEqual([1, ANSWERED_VOTES])
   })
 
   it('no answer from the confirm, or one that cannot be read: the gap is told (the default)', async () => {
@@ -190,13 +193,70 @@ describe('the read\'s own deadline', () => {
     // 2026-12-04 review: the cap had room, the caller's own deadline did not; a call would start only to time out.
     confirmSays('NOT_NEEDED: OTHER')
     const r = await withAnswerBy(Date.now() + 1_200, () => confirmGap({ card: THIN, gap: GAP, taskId: TASK, capMs: 5_000 }))
-    expect(r).toEqual({ verdict: 'none', ms: 0, called: false })
+    expect(r).toEqual({ verdict: 'none', votes: [], ms: 0, called: false })
     expect(confirmInputs).toHaveLength(0)
+  })
+
+  it('a read past the answer limit: its two votes run on their own cap, outside the caller\'s deadline; a 3 s vote still labels the count and nothing is told', async () => {
+    // 2026-12-05 (production, 06:03:54Z): a first read of 5.2 s left the confirm 2.8 s of the write's 8 s cap; it gave no
+    // answer in time and the gap was told. Here the first read leaves 0.5 s of the cap and the caller's deadline is past.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
+    let finishRead!: () => void
+    const readGate = new Promise<void>((r) => { finishRead = r })
+    setAuditReadOverride('whole', async () => { await readGate; vi.setSystemTime(Date.now() + WHOLE_CAP_MS - 500); return `MISSING: ${GAP}` })
+    const answers = ['NEEDED: REFERENCE', 'NEEDED: COUNT_MEMBERS']
+    let n = 0
+    // Each vote takes 3 s of the clock (the step is the call's time, not a sleep).
+    confirmSays(async () => { vi.setSystemTime(Date.now() + 3_000); return answers[n++]! })
+    const t = answered(`${THIN} Late.`)
+    const answer = await withAnswerBy(Date.now() + 6_000, async () => {
+      const a = await opCardRead({ taskId: TASK, by: `task:${TASK}`, before: undefined, after: t, door: 'thread_update' })
+      // The call has answered; the read goes on inside the same request, whose deadline is past by the time the votes start.
+      finishRead()
+      await cardFullSettled()
+      return a
+    })
+    expect(answer).toEqual({})
+    expect(n).toBe(2)
+    expect(confirmRows()[0]?.data).toMatchObject({ verdict: 'needed', label: 'COUNT_MEMBERS', alone: true, called: true, votes: [{ verdict: 'needed', label: 'REFERENCE' }, { verdict: 'needed', label: 'COUNT_MEMBERS' }] })
+    expect(rows.find((r) => r.msg === 'card full: read')?.data).toMatchObject({ verdict: 'whole', outOfScope: true, votes: [{ verdict: 'needed', label: 'REFERENCE' }, { verdict: 'needed', label: 'COUNT_MEMBERS' }] })
+    expect(rows.some((r) => r.msg === 'card full: no session to tell')).toBe(false)
+  }, 10_000)
+
+  it('a caller still waiting keeps its deadline: under CONFIRM_MIN_MS left of it, no vote is asked', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
+    // The first read fits the caller's deadline and takes 1 s of it: 0.5 s is left for the votes after the answer's margin.
+    setAuditReadOverride('whole', async () => { vi.setSystemTime(Date.now() + 1_000); return `MISSING: ${GAP}` })
+    confirmSays('NEEDED: COUNT_MEMBERS')
+    const j = await withAnswerBy(Date.now() + 3_000, () => judgeCardWhole({ title: 'Hedge', summary: `${THIN} Waited.` }, TASK, Date.now(), { rules: FULL_ANSWERED_RULES, confirm: true, votes: 2, awaited: () => true, ref: 'th-wait' }))
+    expect(j).toMatchObject({ verdict: 'missing', confirm: 'none' })
+    expect(confirmInputs).toHaveLength(0)
+    expect(confirmRows()[0]?.data).toMatchObject({ verdict: 'none', why: 'no_time', called: false })
+    expect(confirmRows()[0]?.data).not.toHaveProperty('alone')
+  })
+
+  it('nobody waiting: the own cap ends votes that never answer, and the gap stays told', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
+    // The first read uses up all but 0.5 s of the write's cap: on that cap the votes would not even start.
+    setAuditReadOverride('whole', async () => { vi.setSystemTime(Date.now() + WHOLE_CAP_MS - 500); return `MISSING: ${GAP}` })
+    let calls = 0
+    setAuditReadOverride('confirm', () => { calls++; return new Promise<string>(() => {}) })
+    let done: Awaited<ReturnType<typeof judgeCardWhole>> | undefined
+    void judgeCardWhole({ title: 'Hedge', summary: `${THIN} Alone.` }, TASK, Date.now(), { rules: FULL_ANSWERED_RULES, confirm: true, votes: 2, awaited: () => false, ref: 'th-alone' }).then((j) => { done = j })
+    await vi.advanceTimersByTimeAsync(CONFIRM_ALONE_MS - 200)
+    expect(calls).toBe(2)
+    expect(done).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(done).toMatchObject({ verdict: 'missing', confirm: 'none' })
+    expect(confirmRows()[0]?.data).toMatchObject({ verdict: 'none', why: 'timeout', alone: true, called: true, votes: [{ verdict: 'none' }, { verdict: 'none' }] })
   })
 
   it('under CONFIRM_MIN_MS no call is made at all', async () => {
     confirmSays('NOT_NEEDED: x')
-    expect(await confirmGap({ card: THIN, gap: GAP, taskId: TASK, capMs: CONFIRM_MIN_MS - 1 })).toEqual({ verdict: 'none', ms: 0, called: false })
+    expect(await confirmGap({ card: THIN, gap: GAP, taskId: TASK, capMs: CONFIRM_MIN_MS - 1 })).toEqual({ verdict: 'none', votes: [], ms: 0, called: false })
     expect(confirmInputs).toHaveLength(0)
   })
 })
@@ -215,6 +275,19 @@ describe('the log row', () => {
     const text = JSON.stringify(got)
     for (const words of [THIN, GAP, 'hedge', 'trim plan', 'Weighing']) expect(text).not.toContain(words)
   })
+
+  it('with two votes: one row, the combined verdict and label, and each vote\'s verdict, label and ms; no words', async () => {
+    const answers = ['Weighing the hedge reviews.\nNEEDED: REFERENCE', 'The trim plan.\nNEEDED: COUNT_MEMBERS']
+    let n = 0
+    confirmSays(async () => answers[n++]!)
+    await confirmGap({ card: THIN, gap: GAP, taskId: TASK, ref: 'th-log2', votes: 2 })
+    expect(confirmRows().map((r) => r.data)).toEqual([{
+      taskId: TASK, ref: 'th-log2', verdict: 'needed', label: 'COUNT_MEMBERS', called: true, ms: expect.any(Number),
+      votes: [{ verdict: 'needed', label: 'REFERENCE', ms: expect.any(Number) }, { verdict: 'needed', label: 'COUNT_MEMBERS', ms: expect.any(Number) }],
+    }])
+    const text = JSON.stringify(rows)
+    for (const words of [THIN, GAP, 'hedge', 'trim plan', 'Weighing']) expect(text).not.toContain(words)
+  })
 })
 
 /** The doors of each kind, read from the source: a new door is tested here without a list to update. */
@@ -227,11 +300,59 @@ const ANSWERED_DOORS = unionOf('core/org/card-full.ts', 'FullDoor')
 const ASK_DOORS = unionOf('core/org/card-whole.ts', 'WholeDoor')
 
 describe('rule K: a COUNT_MEMBERS gap is out of scope on an answered card, every other door keeps it', () => {
-  it('the rule itself: NEEDED with COUNT_MEMBERS only', () => {
+  it('the rule itself, one vote: NEEDED with COUNT_MEMBERS only', () => {
     for (const label of GAP_LABELS) for (const verdict of ['needed', 'not_needed', 'none'] as const) {
-      expect(outOfScopeOnAnswered({ verdict, label }), `${verdict} ${label}`).toBe(verdict === 'needed' && label === 'COUNT_MEMBERS')
+      expect(outOfScopeOnAnswered([{ verdict, label }]), `${verdict} ${label}`).toBe(verdict === 'needed' && label === 'COUNT_MEMBERS')
+      expect(combineVotes([{ verdict, label }]), `${verdict} ${label}`).toEqual(verdict === 'none' ? { verdict } : { verdict, label })
     }
-    expect(outOfScopeOnAnswered({ verdict: 'needed' })).toBe(false)
+    expect(outOfScopeOnAnswered([{ verdict: 'needed' }])).toBe(false)
+    expect(outOfScopeOnAnswered([])).toBe(false)
+    expect(combineVotes([])).toEqual({ verdict: 'none' })
+  })
+
+  it('the rule over two votes, every pair: a NOT_NEEDED reads whole, else any NEEDED COUNT_MEMBERS is out of scope, else NEEDED is told, no answer at all is told', () => {
+    const votes: Array<{ verdict: ConfirmVerdict; label?: (typeof GAP_LABELS)[number] }> = [{ verdict: 'none' }, ...(['needed', 'not_needed'] as const).flatMap((verdict) => GAP_LABELS.map((label) => ({ verdict, label })))]
+    for (const a of votes) for (const b of votes) {
+      const pair = [a, b]
+      const name = `${a.verdict}:${a.label ?? '-'} + ${b.verdict}:${b.label ?? '-'}`
+      const nn = pair.some((v) => v.verdict === 'not_needed')
+      const needed = pair.some((v) => v.verdict === 'needed')
+      expect(combineVotes(pair).verdict, name).toBe(nn ? 'not_needed' : needed ? 'needed' : 'none')
+      expect(outOfScopeOnAnswered(pair), name).toBe(!nn && pair.some((v) => v.verdict === 'needed' && v.label === 'COUNT_MEMBERS'))
+      // The kept label names the count when a NEEDED vote does, else the first NEEDED vote's.
+      if (!nn && needed) expect(combineVotes(pair).label, name).toBe(pair.some((v) => v.verdict === 'needed' && v.label === 'COUNT_MEMBERS') ? 'COUNT_MEMBERS' : pair.find((v) => v.verdict === 'needed')!.label)
+      // The order of the votes never matters.
+      expect(combineVotes([b, a]).verdict, name).toBe(combineVotes(pair).verdict)
+      expect(outOfScopeOnAnswered([b, a]), name).toBe(outOfScopeOnAnswered(pair))
+    }
+  })
+
+  it('the flip cases of the cases file, through the answered read with its two votes: each pair does what it says, and the row keeps both votes', async () => {
+    expect(ANSWERED_VOTES).toBe(2)
+    // The table holds every outcome, a flip both ways, and a vote with no answer beside an answered one.
+    const pairs = VOTE_FLIP_CASES.flatMap((c) => c.pairs)
+    expect(new Set(pairs.map((p) => p.outcome))).toEqual(new Set(['told', 'quiet', 'whole']))
+    expect(pairs.some((p) => p.outcome === 'quiet' && p.votes[0] === NO_ANSWER)).toBe(true)
+    expect(pairs.filter((p) => p.outcome === 'quiet' && p.votes.some((v) => /REFERENCE|OTHER/.test(v))).length).toBeGreaterThanOrEqual(2)
+    for (const c of VOTE_FLIP_CASES) for (const p of c.pairs) {
+      clearWholeVerdicts(); clearCardFull(); rows = []
+      setAuditReadOverride('whole', async () => `Cannot place: the counted things\nMISSING: ${c.gap}`)
+      let n = 0
+      setAuditReadOverride('confirm', async () => { const v = p.votes[n++]!; if (v === NO_ANSWER) throw new Error('no model'); return `Weighing it.\n${v}` })
+      const t = openThread(emptyThreads('vp'), { title: c.face.title!, text: 'He asked how it went.', from: 'task', state: 'answered', reply: c.face.summary! }, `task:${TASK}`, AT).thread
+      const r = await readAnswered({ taskId: TASK, before: undefined, after: t, door: 'thread_update' })
+      const name = `${c.name}: ${p.votes.join(' + ')}`
+      expect(n, name).toBe(2)
+      if (p.outcome === 'told') expect(r, name).toMatchObject({ verdict: 'missing', note: fullNote(t.id, c.gap) })
+      else expect(r, name).toEqual({ note: null, verdict: 'whole' })
+      const read = rows.find((x) => x.msg === 'card full: read')!.data
+      expect(!!read.outOfScope, name).toBe(p.outcome === 'quiet')
+      const conf = confirmRows()[0]!.data
+      expect((conf.votes as unknown[]).length, name).toBe(2)
+      // Ids, verdicts, labels and ms only: never the card's words, the gap's or the model's.
+      const text = JSON.stringify([conf, read.votes ?? null, p.outcome === 'told' ? null : read])
+      for (const words of [c.face.summary!, c.gap, c.face.title!, 'Weighing']) expect(text, name).not.toContain(words)
+    }
   })
 
   it('the doors are found in the source, and each reaches the confirm through one of two paths', () => {

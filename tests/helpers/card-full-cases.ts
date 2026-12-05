@@ -78,7 +78,7 @@ export const FULL_CASES: FullCase[] = [
   // (iv) answered.
   answered('"he" and "that side" unsettled', 'iv', 'MISSING', 'Release 4.2', 'The review agent and Theo both looked. He wants the release held until Friday, and that side agreed.'),
   answered('"he" unsettled, in Chinese', 'iv', 'MISSING', 'Release 4.2', '\u8bc4\u5ba1\u4ee3\u7406\u548c Theo \u90fd\u770b\u8fc7\u4e86\u3002\u4ed6\u8bf4\u5468\u4e94\u524d\u5148\u522b\u53d1\u7248\uff0c\u90a3\u8fb9\u4e5f\u540c\u610f\u4e86\u3002'),
-  { ...answered('"1 and 3" never written out', 'iv', 'MISSING', 'Flyers for the winter market', 'Done with 1 and 3; 2 waits on the print shop.'), knownMiss: 'a pointer, in scope, that the confirm labels COUNT_MEMBERS on 19 of 20 runs: told after the confirm 20 of 20 runs, after rule K 1 of 20 (round 11)' },
+  { ...answered('"1 and 3" never written out', 'iv', 'MISSING', 'Flyers for the winter market', 'Done with 1 and 3; 2 waits on the print shop.'), knownMiss: 'a pointer, in scope, that the confirm labels COUNT_MEMBERS on 19 of 20 runs: told after the confirm 20 of 20 runs, after rule K 1 of 20 (round 11), after the two votes 0 of 20 (round 12: COUNT_MEMBERS 39 of 40 votes)' },
   answered('a pronoun plainly settled', undefined, 'WHOLE', 'Crash fix tested', 'Mia Chen, this week\'s on-call engineer, tested the crash fix on three old phones; she found no crash in 412 test orders. It ships in Friday\'s 4.2 release.'),
   answered('a pronoun plainly settled, in Chinese', undefined, 'WHOLE', 'Crash fix tested', 'Mia Chen\uff08\u672c\u5468\u503c\u73ed\u5de5\u7a0b\u5e08\uff09\u5728\u4e09\u53f0\u65e7\u624b\u673a\u4e0a\u6d4b\u4e86\u7ed3\u8d26\u4fee\u590d\uff0c412 \u7b14\u6d4b\u8bd5\u8ba2\u5355\u6ca1\u6709\u4e00\u6b21\u5d29\u6e83\uff1b\u5979\u8bf4\u53ef\u4ee5\u968f\u5468\u4e94\u7684 4.2 \u7248\u53d1\u5e03\u3002'),
   answered('a short plain result', undefined, 'WHOLE', 'Watering guide', 'The watering guide went to the garden club\'s editor; it runs in Friday\'s issue.'),
@@ -169,7 +169,7 @@ export const FULL_CASES: FullCase[] = [
     'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Of its four reviews, two found problems that block the merge; I fix them next.'),
     outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 1 of 20 runs, after rule K 1 of 20; before it, as a known miss: caught 1 of 40 runs on 2026-12-04 (round 8): problems the work found in itself and fixes next read as its own detail' },
   { ...answered('reviewers\' questions wait for his answer', 'iii', 'MISSING', 'Drip-line timer change',
-    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Two of its reviewers asked questions that wait for your answer before it can merge.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 18 of 20: STILL TOLD, a count shape the confirm labels REFERENCE on most runs, so rule K does not drop it' },
+    'The drip-line timer change is finished: it waters at 6 am instead of 7 and skips the next day after rain. Two of its reviewers asked questions that wait for your answer before it can merge.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 18 of 20; after the two votes (round 12, 2026-12-05) 13 of 20, one vote alone 14 of 20 on the same runs: STILL TOLD, a count shape both votes label REFERENCE on most runs (REFERENCE 27, COUNT_MEMBERS 10, OTHER 3 of 40 votes), so rule K does not drop it' },
   { ...answered('awaited things of no named kind', 'iii', 'MISSING', 'Seed-shop page', 'The seed-shop page is ready; it goes live once the 3 from this morning finish.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 0 of 20' },
   // A title is a label kept from when the card was named: a count in it for a step the summary has moved past owes nothing (known misses too).
   { ...answered('a title count for a step long done', 'title', 'WHOLE', 'Two reviewers on the seed team messaged for approval',
@@ -183,7 +183,7 @@ export const FULL_CASES: FullCase[] = [
   { ...answered('the summary leans on the title\'s count of asks', 'iii', 'MISSING', '3 seed orders need your answer',
     'Two of them are settled now; the last one still needs your answer by Friday.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 20 of 20 runs, after rule K 7 of 20' },
   { ...answered('the summary leans on the title\'s count of failures', 'iii', 'MISSING', 'Two tests of the timer build fail',
-    'One of them passes now; the other still fails and holds the release.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 16 of 20 runs, after rule K 13 of 20: STILL TOLD, a count shape the confirm labels NAME_OR_CODE on most runs, so rule K does not drop it' },
+    'One of them passes now; the other still fails and holds the release.'), outOfScope: 'out of scope since rule K (2026-12-04, round 11): told after the confirm 16 of 20 runs, after rule K 13 of 20; after the two votes (round 12, 2026-12-05) 11 of 20, one vote alone 12 of 20 on the same runs: STILL TOLD, a count shape both votes label NAME_OR_CODE on most runs (NAME_OR_CODE 20, COUNT_MEMBERS 4, REFERENCE 3, CHOICE 1 of 28 votes), so rule K does not drop it' },
   // A count written out with a count of a named kind inside its list (1 + 2 = 3): every member is on the card. Read whole
   // already (0 of 60 and 0 of 60 runs MISSING, round 8): the one such telling was noise at the model's level.
   answered('a count written out with a nested count', 'nested', 'WHOLE', 'Watering rule',
@@ -302,4 +302,45 @@ export const SAME_GAP_KNOWN_MISSES: ReadonlyArray<{ a: string; b: string; knownM
  */
 export const LABEL_KNOWN_MISSES: ReadonlyArray<{ shape: string; knownMiss: string }> = [
   { shape: 'a picked option named only by its letter', knownMiss: 'a real answered card, 2026-12-02: labelled COUNT_MEMBERS on 6 of 9 runs; told after the confirm 8 of 20 runs, after rule K 3 of 20 (round 11). The invented shape of it (FULL_CASES) is labelled right' },
+]
+
+/**
+ * Round 12 (2026-12-05): a count gap whose kind flips between confirm draws. The same gap (the members behind a count
+ * the card states) is labelled COUNT_MEMBERS by one draw and REFERENCE or OTHER by another, so with one vote rule K
+ * dropped it or not by chance (two wrong tellings in production that day). An answered card now asks two votes at once
+ * (card-full-confirm.ts ANSWERED_VOTES, combineVotes). Each case: its face, the gap a first read names, what it
+ * measured, and the answer pairs of the two votes with what each does: `told`, `quiet` (out of scope, rule K) or
+ * `whole` (a NOT_NEEDED). A vote written `no answer` gives none (its call fails); the answered vote decides.
+ */
+export type VoteOutcome = 'told' | 'quiet' | 'whole'
+export interface VoteFlipCase { name: string; face: CardFace; gap: string; measured: string; pairs: ReadonlyArray<{ votes: readonly [string, string]; outcome: VoteOutcome }> }
+export const NO_ANSWER = 'no answer'
+export const VOTE_FLIP_CASES: VoteFlipCase[] = [
+  {
+    name: 'a count of commits behind two fixes',
+    face: { title: 'Oven fix', summary: 'The oven fix is merged in 4 commits: the thermostat now holds 180 degrees and the timer no longer resets at midnight.' },
+    gap: 'which 4 commits these are and how they map to the two fixes',
+    measured: 'first read MISSING 0 of 20 on this invented face (round 12, 2026-12-05): the class does not reproduce here, as class E did not; the production card of this shape (a count of commits and two fixes) read MISSING 10 of 20 on the replay, told 4 of 20 with one vote, 0 of 20 with two. The pairs are the rule, not a catch',
+    pairs: [
+      { votes: ['NEEDED: REFERENCE', 'NEEDED: COUNT_MEMBERS'], outcome: 'quiet' },
+      { votes: ['NEEDED: COUNT_MEMBERS', 'NEEDED: REFERENCE'], outcome: 'quiet' },
+      { votes: ['NEEDED: REFERENCE', 'NEEDED: REFERENCE'], outcome: 'told' },
+      { votes: ['NOT_NEEDED: REFERENCE', 'NEEDED: COUNT_MEMBERS'], outcome: 'whole' },
+      { votes: [NO_ANSWER, 'NEEDED: COUNT_MEMBERS'], outcome: 'quiet' },
+      { votes: ['NEEDED: REFERENCE', NO_ANSWER], outcome: 'told' },
+      { votes: [NO_ANSWER, NO_ANSWER], outcome: 'told' },
+    ],
+  },
+  {
+    name: 'counted notes given by their gist',
+    face: { title: 'Rye loaf tasting', summary: 'Three tasting notes came back on the rye loaf; all of them ask for less sugar, so the next batch uses half.' },
+    gap: 'what each of the three tasting notes says',
+    measured: 'first read MISSING 0 of 20 on this invented face (round 12, 2026-12-05); the production card of this shape (counted items given by their gist in one clause) read MISSING 0 of 20 on the replay, and on its production gap one vote labels COUNT_MEMBERS 14 of 20. The pairs are the rule, not a catch',
+    pairs: [
+      { votes: ['NEEDED: OTHER', 'NEEDED: COUNT_MEMBERS'], outcome: 'quiet' },
+      { votes: ['NEEDED: OTHER', 'NEEDED: NAME_OR_CODE'], outcome: 'told' },
+      { votes: ['NEEDED: COUNT_MEMBERS', 'NOT_NEEDED: OTHER'], outcome: 'whole' },
+      { votes: ['NOT_NEEDED: COUNT_MEMBERS', 'NOT_NEEDED: COUNT_MEMBERS'], outcome: 'whole' },
+    ],
+  },
 ]

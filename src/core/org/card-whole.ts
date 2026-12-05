@@ -247,6 +247,8 @@ export interface WholeJudgement {
   confirm?: 'needed' | 'not_needed' | 'none';
   /** The confirm read's label of the gap's kind (card-full-confirm.ts GAP_LABELS), when it named one. */
   label?: import('./card-full-confirm.js').GapLabel;
+  /** Each confirm vote (card-full-confirm.ts ConfirmVote; an answered card asks two): what rule K reads. */
+  votes?: import('./card-full-confirm.js').ConfirmVote[];
 }
 
 /**
@@ -257,9 +259,11 @@ export interface WholeJudgement {
  * card's row of refusals. `background`: a read no write waits on (card-owed.ts), with the
  * background budget instead of the door's cap, shared only with other background reads. `confirm`
  * (threads_card_full): a MISSING is read once more (card-full-confirm.ts) inside what is left of the
- * cap, and stands unless that read answers NOT_NEEDED; `ref` names the card on its log row. Never throws.
+ * cap, and stands unless that read answers NOT_NEEDED; `votes`: how many confirm votes, started together
+ * (default 1); `awaited`: whether a caller still waits for this read's answer (false: the confirm runs on its
+ * own cap, card-full-confirm.ts CONFIRM_ALONE_MS); `ref` names the card on its log row. Never throws.
  */
-export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number; background?: boolean; confirm?: boolean; ref?: string } = {}): Promise<WholeJudgement> {
+export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string; rules?: string; maxTokens?: number; background?: boolean; confirm?: boolean; votes?: number; awaited?: () => boolean; ref?: string } = {}): Promise<WholeJudgement> {
   const sig = wholeSig(face, opts.rules);
   if (fresh(whole.get(sig), now)) { if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: false, ms: 0 }; }
   // A background read (no cap) is shared only among background reads: a door never waits on one past
@@ -281,13 +285,16 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
     // inside this read's own deadline; no answer keeps the MISSING.
     let confirm: WholeJudgement['confirm'];
     let label: WholeJudgement['label'];
+    let votes: WholeJudgement['votes'];
     if (opts.confirm) {
-      const c = await (await import('./card-full-confirm.js')).confirmGap({ card: text, gap: answer.missing, taskId, ...(opts.ref ?? opts.handIn ? { ref: opts.ref ?? opts.handIn } : {}), ...(opts.background ? {} : { capMs: WHOLE_CAP_MS - (Date.now() - started) }) });
+      const alone = !opts.background && !!opts.awaited && !opts.awaited();
+      const c = await (await import('./card-full-confirm.js')).confirmGap({ card: text, gap: answer.missing, taskId, ...(opts.ref ?? opts.handIn ? { ref: opts.ref ?? opts.handIn } : {}), ...(opts.background ? {} : { capMs: WHOLE_CAP_MS - (Date.now() - started) }), ...(opts.votes ? { votes: opts.votes } : {}), ...(alone ? { alone } : {}) });
       if (c.verdict === 'not_needed') return readWhole(r.ms + c.ms, 'not_needed');
       confirm = c.verdict;
       label = c.label;
+      votes = c.votes;
     }
-    const conf = { ...(confirm ? { confirm } : {}), ...(label ? { label } : {}) };
+    const conf = { ...(confirm ? { confirm } : {}), ...(label ? { label } : {}), ...(votes?.length ? { votes } : {}) };
     if (!opts.handIn) return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, ...conf };
     const prior = rowOf(opts.handIn, now);
     // Two hand-ins of one card read at once (other words, so no shared read): the one that ends second finds

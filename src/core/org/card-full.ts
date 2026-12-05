@@ -29,7 +29,7 @@ import { replyIsCardNow } from './reply-is-card-switch.js';
 import { cardWordsOf } from './thread-one-matter.js';
 import { splitEarlier } from './thread-reply-view.js';
 import { keepFullTold, sameGap, TOLD_WINDOW_MS } from './card-full-told.js';
-import { outOfScopeOnAnswered } from './card-full-confirm.js';
+import { ANSWERED_VOTES, outOfScopeOnAnswered } from './card-full-confirm.js';
 import { THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 
 /** The experiment threads_card_full (card-full-switch.ts holds it, light enough for the ops). */
@@ -311,10 +311,11 @@ export type FullDoor = 'thread_update' | 'thread_create' | 'card_line' | 'status
 /**
  * The read of one answered card a session's write put in his sight, and the telling, if any (null:
  * the switch off, not put in sight, the same face as its last read, whole, no answer, told already for
- * these words or for the same gap in other words (sameGap), or quiet after TELL_MAX). Logs one row per
- * read: ids, verdict, ms, the door. Never throws.
+ * these words or for the same gap in other words (sameGap), or quiet after TELL_MAX). `awaited`: whether
+ * a call still waits for this read's answer (opCardRead); none: nobody does (a line read after the turn), so
+ * the confirm runs on its own cap. Logs one row per read: ids, verdict, ms, the door. Never throws.
  */
-export async function readAnswered(input: { taskId: string; before: OrgThread | undefined; after: OrgThread; door: FullDoor; now?: number }): Promise<{ note: string | null; verdict: WholeJudgement['verdict'] | 'off' | 'skipped'; sig?: string; gap?: string }> {
+export async function readAnswered(input: { taskId: string; before: OrgThread | undefined; after: OrgThread; door: FullDoor; now?: number; awaited?: () => boolean }): Promise<{ note: string | null; verdict: WholeJudgement['verdict'] | 'off' | 'skipped'; sig?: string; gap?: string }> {
   const { taskId, after, door } = input;
   try {
     if (!(await cardFullOn())) return { note: null, verdict: 'off' };
@@ -334,13 +335,14 @@ export async function readAnswered(input: { taskId: string; before: OrgThread | 
       log.task.info('card full: read skipped, the same words as its last read', { taskId, threadId: after.id, door });
       return { note: null, verdict: 'skipped' };
     }
-    const j = await judgeCardWhole(face, taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS, confirm: true, ref: after.id });
-    // Rule K (card-full-confirm.ts outOfScopeOnAnswered): a gap of the kind COUNT_MEMBERS is not told on an answered
-    // card; the read counts as read (its face is not read again) but is no whole read: it keeps the mark the last read
-    // left (2026-12-04 review: a whole read before it still makes a gap told earlier news when it comes back), so a gap
-    // told before stays told (sameGap) unless the card read whole since, and no telling is counted.
-    const outOfScope = j.verdict === 'missing' && outOfScopeOnAnswered({ verdict: j.confirm ?? 'none', ...(j.label ? { label: j.label } : {}) });
-    log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: outOfScope ? 'whole' : j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...(outOfScope ? { outOfScope: true } : j.verdict === 'missing' ? { missing: j.missing } : {}) });
+    const j = await judgeCardWhole(face, taskId, now, { rules: FULL_ANSWERED_RULES, maxTokens: FULL_MAX_TOKENS, confirm: true, votes: ANSWERED_VOTES, awaited: input.awaited ?? (() => false), ref: after.id });
+    // Rule K (card-full-confirm.ts outOfScopeOnAnswered, over every vote): a gap of the kind COUNT_MEMBERS is not told
+    // on an answered card; the read counts as read (its face is not read again) but is no whole read: it keeps the mark
+    // the last read left (2026-12-04 review: a whole read before it still makes a gap told earlier news when it comes
+    // back), so a gap told before stays told (sameGap) unless the card read whole since, and no telling is counted.
+    const outOfScope = j.verdict === 'missing' && outOfScopeOnAnswered(j.votes ?? []);
+    const votes = (j.votes?.length ?? 0) > 1 ? { votes: j.votes!.map((v) => ({ verdict: v.verdict, ...(v.label ? { label: v.label } : {}) })) } : {};
+    log.task.info('card full: read', { taskId, threadId: after.id, door, verdict: outOfScope ? 'whole' : j.verdict, called: j.called, ms: j.ms, ...(j.confirm ? { confirm: j.confirm } : {}), ...(j.label ? { label: j.label } : {}), ...votes, ...(outOfScope ? { outOfScope: true } : j.verdict === 'missing' ? { missing: j.missing } : {}) });
     if (outOfScope) { readNow(key, j.sig, last?.whole ?? false); return { note: null, verdict: 'whole' }; }
     if (j.verdict === 'whole') readNow(key, j.sig, true);
     if (j.verdict !== 'missing') return { note: null, verdict: j.verdict };
@@ -454,6 +456,8 @@ async function deliverySession(taskId: string): Promise<string | undefined> {
  * With the confirm read (card-full-confirm.ts) a MISSING takes two reads: about 3.6 s at the median (the first read
  * 2.1 s, the confirm 1.5 s, measured 2026-12-04), so most tellings ride the next message, and a rule K or NOT_NEEDED
  * outcome past the limit answers `{}`, never `card_whole`. Kept at 2.5 s on purpose: the write's own answer stays fast.
+ * Past it nobody waits, so a confirm that starts then runs on its own cap (card-full-confirm.ts CONFIRM_ALONE_MS),
+ * outside the call's deadline, not on what the first read left of the write's 8 s cap.
  */
 export const ANSWER_READ_MS = 2_500;
 
@@ -467,11 +471,14 @@ export const ANSWER_READ_MS = 2_500;
 export async function opCardRead(input: { taskId: string; by: string; sessionId?: string; before: OrgThread | undefined; after: OrgThread | undefined; door: FullDoor }): Promise<{ card_note?: string; card_whole?: true }> {
   if (input.by === 'human' || !input.after) return {};
   const after = input.after;
-  const read = readAnswered({ taskId: input.taskId, before: input.before, after, door: input.door });
+  // Past ANSWER_READ_MS nobody waits for this read: a confirm it starts then runs on its own cap (card-full-confirm.ts).
+  let waiting = true;
+  const read = readAnswered({ taskId: input.taskId, before: input.before, after, door: input.door, awaited: () => waiting });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const quick = await Promise.race([read, new Promise<null>((r) => { timer = setTimeout(() => r(null), ANSWER_READ_MS); timer.unref?.(); })])
     .finally(() => { if (timer) clearTimeout(timer); });
   if (!quick) {
+    waiting = false;
     log.task.info('card full: read past the answer\'s deadline, told on the next message', { taskId: input.taskId, threadId: after.id, door: input.door });
     const late = read.then(async (r) => {
       if (!r.note) return;
