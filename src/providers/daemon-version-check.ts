@@ -339,6 +339,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/internal-lines.ts',
   // Thread card lines of a reply, taken off with the other hidden lines (internal-lines.ts imports it).
   'src/lib/card-tag.ts',
+  // A card's opening and end lines read as pairs (card-tag.ts imports it).
+  'src/lib/card-pairs.ts',
   'src/lib/raw-reply.ts',
   'src/lib/history-walnut-riders.ts',
   'src/lib/turn-end-marker.ts',
