@@ -29,6 +29,7 @@ export interface Played {
   done: () => void
   cancelled: boolean
   paused: boolean
+  opts: KeyframeAnimationOptions
   anim: { startTime: number | null; currentTime: number | null; effect: { target: Element } }
 }
 
@@ -171,7 +172,7 @@ export function installPage(): void {
         pause() { rec.paused = true },
         play() { rec.paused = false },
       }
-      const rec: Played = { el: this, frames, duration: typeof o === 'number' ? o : Number(o?.duration ?? 0), done: () => done(), cancelled: false, paused: false, anim }
+      const rec: Played = { el: this, frames, duration: typeof o === 'number' ? o : Number(o?.duration ?? 0), done: () => done(), cancelled: false, paused: false, anim, opts: typeof o === 'number' ? { duration: o } : (o ?? {}) }
       page.played.push(rec)
       return anim
     }

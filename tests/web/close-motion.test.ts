@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, GLIDE_MIN_MS, GLIDE_MS_PER_PX, GREY_MS, HOLD_MS, OUT_MS, REDUCED_FADE_MS, SETTLE_GUARD_MS, SETTLE_MAX_MS, WORDS_OPACITY,
+  COVER_OPACITY, FADE_AT_MS, FADE_MS, GLIDE_EASE, GLIDE_MIN_MS, GLIDE_MS_PER_PX, GREY_MS, HOLD_MS, OUT_MS, REDUCED_FADE_MS, SETTLE_GUARD_MS, SETTLE_MAX_MS, WORDS_OPACITY, FLIP_AHEAD_MS,
   bezierOf, boxOpacityAt, closeFrames, closePlan, coverMs, cubicBezier, glideMs, peakStepPx,
 } from '../../web/src/components/org/close-motion'
 import { EASE, MOTION_MS } from '../../web/src/utils/motion'
@@ -20,6 +20,9 @@ describe('the constants, each pinned once', () => {
     })
     expect(FADE_AT_MS).toBe(GREY_MS + HOLD_MS)
     expect(FADE_MS).toBe(FADE_AT_MS + OUT_MS)
+    // It leaves the flow inside the still hold, after the guard for the page's work.
+    expect(FLIP_AHEAD_MS).toBe(150)
+    expect(FLIP_AHEAD_MS).toBeLessThan(SETTLE_GUARD_MS)
   })
 })
 

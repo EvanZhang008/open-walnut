@@ -60,7 +60,8 @@ export function spotsOf(followers: readonly HTMLElement[]): Spot[] {
 }
 
 /** The follower glides from where it stood (`was`) to its place: null when it did not move. */
-export function glideFrom(f: HTMLElement, was: Spot): Animation | null {
+export function glideFrom(f: HTMLElement, was: Spot, delayMs = 0): Animation | null {
+  const timing: KeyframeAnimationOptions = delayMs > 0 ? { delay: delayMs, fill: 'backwards' } : {};
   const r = f.getBoundingClientRect();
   const edge = was.top - r.top;
   const sameSize = Math.abs((was.bottom - was.top) - (r.bottom - r.top)) < 0.5;
@@ -69,7 +70,7 @@ export function glideFrom(f: HTMLElement, was: Spot): Animation | null {
   const content = probe ? was.probeTop - probe.getBoundingClientRect().top : edge;
   if (sameSize && Math.abs(content - edge) < 0.5) {
     if (Math.abs(edge) < 0.5) return null;
-    return f.animate([{ translate: `0 ${edge}px` }, { translate: '0 0' }], { duration: glideMs(edge), easing: GLIDE_EASE });
+    return f.animate([{ translate: `0 ${edge}px` }, { translate: '0 0' }], { duration: glideMs(edge), easing: GLIDE_EASE, ...timing });
   }
   // Drawn with its content where it was, its edges clipped to where they were (a box the room went
   // into, or whose own padding gave it back under a floating top).
@@ -80,5 +81,5 @@ export function glideFrom(f: HTMLElement, was: Spot): Animation | null {
   return f.animate([
     { translate: `0 ${content}px`, clipPath: `inset(${clipTop}px 0 ${clipBottom}px 0)` },
     { translate: '0 0', clipPath: 'inset(0px 0 0px 0)' },
-  ], { duration: glideMs(far), easing: GLIDE_EASE });
+  ], { duration: glideMs(far), easing: GLIDE_EASE, ...timing });
 }

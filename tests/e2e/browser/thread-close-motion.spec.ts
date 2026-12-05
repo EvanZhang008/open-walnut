@@ -31,7 +31,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
 import { OUT, STAMP, call, closeEnd, denseSample, afterRest, expectHeld, frameControl, framesDrawn, freezeMidFade, untilClock, untilRecorded, framesJudged, goneAt, greyAt, greyAt80, longestFrame, maxMove, movingWindows, expectGlide, scrollJump, since, stopFrames, tabKey, threadsOf, untilGone, watchFrames, type Rec } from './thread-close-motion-helpers'
-import { FADE_AT_MS, FADE_MS, GREY_MS } from '../../../web/src/components/org/close-motion'
+import { FADE_AT_MS, FADE_MS, FLIP_AHEAD_MS, GREY_MS } from '../../../web/src/components/org/close-motion'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const FLAGS = ['threads_one_card', 'threads_leave_at_once']
@@ -666,4 +666,53 @@ test('stills of one close: the grey box at 1 s, mid fade, after', async ({ page,
   await untilGone(page)
   await afterRest(page, 30)
   await still(page, 'list-3-after')
+})
+
+test('it leaves the flow at the end of the still hold, and the cards below are drawn the same before and after', async ({ page, request }) => {
+  await fresh(request, 'Flip', 4)
+  await openPane(page, ON, 'full')
+  const [, target] = await cardIds(page, 4)
+  const ack = page.locator(CARD(target!)).getByTestId('org-thread-ack')
+  await ack.hover()
+  await ack.click()
+  const copy = page.locator(`${PANE} [data-testid="thread-leaving"]`)
+  await expect(copy).toHaveCount(1)
+  await page.mouse.move(4, 450)
+  const flipAt = FADE_AT_MS - FLIP_AHEAD_MS
+  await untilClock(copy, flipAt - 400)
+  // Held still just before it leaves the flow: every clock of the copy stopped there.
+  await copy.evaluate((el, t) => { for (const a of el.getAnimations({ subtree: true })) { a.pause(); a.currentTime = t } }, flipAt - 30)
+  expect(await copy.evaluate((el) => getComputedStyle(el).position)).not.toBe('absolute')
+  const box = (await copy.boundingBox())!
+  const pane = (await page.locator(PANE).boundingBox())!
+  const below = { x: pane.x, y: box.y + box.height, width: pane.width, height: Math.min(pane.y + pane.height, 900) - (box.y + box.height) }
+  await framesDrawn(page, 2)
+  const before = await page.screenshot({ clip: below })
+  // Its clock to leave the flow ends (the others stay where they are): out of the flow, the cards
+  // below held by their transform; in the frame it left, every animation of the page stops for the picture.
+  await copy.evaluate((el, [flipAt, t]) => new Promise<void>((done) => {
+    for (const a of el.getAnimations({ subtree: true })) {
+      a.currentTime = t
+      if (a.effect instanceof KeyframeEffect && a.effect.getKeyframes().length === 0 && Number(a.effect.getTiming().duration) === flipAt) a.play()
+    }
+    const tick = () => {
+      if (getComputedStyle(el).position !== 'absolute') { requestAnimationFrame(tick); return }
+      for (const a of document.getAnimations()) if (!(a instanceof CSSAnimation) && !(a instanceof CSSTransition)) a.pause()
+      done()
+    }
+    requestAnimationFrame(tick)
+  }), [flipAt, flipAt + 10] as const)
+  await framesDrawn(page, 2)
+  const after = await page.screenshot({ clip: below })
+  fs.mkdirSync(STILLS, { recursive: true })
+  fs.writeFileSync(`${STILLS}/${test.info().project.name}-flip-before.png`, before)
+  fs.writeFileSync(`${STILLS}/${test.info().project.name}-flip-after.png`, after)
+  const sharp = (await import('sharp')).default
+  const [a, b] = await Promise.all([before, after].map((x) => sharp(x).raw().toBuffer({ resolveWithObject: true })))
+  let differ = 0
+  for (let i = 0; i < a!.data.length; i += a!.info.channels) if (a!.data[i] !== b!.data[i] || a!.data[i + 1] !== b!.data[i + 1] || a!.data[i + 2] !== b!.data[i + 2]) differ++
+  console.log('close motion, the flip', JSON.stringify({ px: a!.info.width * a!.info.height, differ, region: below }))
+  expect(differ, 'the cards below drawn the same, pixel for pixel').toBe(0)
+  await page.evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused') a.play() })
+  await untilGone(page)
 })

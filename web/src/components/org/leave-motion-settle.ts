@@ -23,7 +23,8 @@ export function beforeFade(g: Ghost): boolean {
 
 /** What runs on the close's clock and waits with it: its fades, and its clock to closing up while it fades. */
 function clocks(g: Ghost): Animation[] {
-  return g.state === 'fade' && g.timer ? [...g.fades, g.timer] : [...g.fades];
+  // Out of the flow already at the end of the hold (leave-motion.ts flipEarly): its glides wait with it.
+  return g.state === 'fade' && g.timer ? [...g.fades, g.timer] : g.state === 'out' ? [...g.fades, ...g.slides] : [...g.fades];
 }
 
 /** From SETTLE_GUARD_MS before the fade on, work out on threads holds it (see above). */

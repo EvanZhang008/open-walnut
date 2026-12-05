@@ -3,7 +3,7 @@
  * under its words, the copy fading as a whole), its placing out of the flow, the closing-up of
  * what follows it (leave-glide.ts), and what it says when it ends (leave-motion-report.ts).
  */
-import { GREY_MS, closeFrames, type ClosePlan } from './close-motion';
+import { FLIP_AHEAD_MS, GREY_MS, closeFrames, type ClosePlan } from './close-motion';
 import { glideFrom, spotsOf } from './leave-glide';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
@@ -41,6 +41,8 @@ export interface Ghost {
   slides: Animation[];
   timer: Animation | null;
   lifted: HTMLElement | null;
+  /** The cards below given their own layer for the whole hold (leave-motion.ts flipEarly), with what they had. */
+  layered: Array<{ el: HTMLElement; was: string }>;
   box: HTMLElement | null;
   /** It told the page it left the flow (LEFT_FLOW_EVENT): once. */
   left: boolean;
@@ -85,6 +87,41 @@ export function fade(g: Ghost, plan: ClosePlan): void {
   // Timed from his action, not from the first frame the page gets to draw after it (a busy commit
   // can hold that frame back by 90 ms): a late frame shows the fade as far as it has come.
   for (const a of g.fades) a.startTime = g.at;
+}
+
+/**
+ * The copy leaves the flow at the end of the still hold, FLIP_AHEAD_MS before its fade, and the cards
+ * below are held where they stand by a transform until the glide's own time (closeUp's delay): the
+ * layout of the list without it, 65 to 100 ms in a list of 44 long cards at 4x CPU, lands while
+ * nothing moves, and the glide starts from a transform alone (2026-12-05, density spec). So that
+ * transform draws them exactly as they were: the copy is a whole number of pixels tall (the cards
+ * below then move by whole pixels), and they are on layers of their own from the hold's start (a
+ * layer drawn already is moved, never drawn anew). `flip(left)`: it leaves the flow, its glide due
+ * `left` ms on. Not while a card it holds beside it waits unseen: that one shows as it leaves the flow,
+ * so it leaves at its fade's end as before.
+ */
+export function armFlip(g: Ghost, flip: (left: number) => void): void {
+  if (!g.plan) return;
+  const out = g.wrap ?? g.el;
+  const h = out.getBoundingClientRect().height;
+  if (h % 1) Object.assign(out.style, { boxSizing: 'border-box', height: `${Math.ceil(h)}px` });
+  for (const f of followersOf(out, document.body, nearView(h))) { g.layered.push({ el: f, was: f.style.willChange }); f.style.willChange = 'translate'; }
+  const clock = g.el.animate([], { duration: Math.max(0, g.plan.fadeAtMs - FLIP_AHEAD_MS) });
+  clock.startTime = g.at;
+  // On the close's clock: a wait for the page's work holds it too (leave-motion-settle.ts).
+  g.fades.push(clock);
+  g.stops.push(() => clock.cancel());
+  clock.finished.then(() => {
+    if (g.state !== 'fade' || !g.plan || g.hid.length || !(g.wrap ?? g.el).isConnected) return;
+    const left = Math.max(0, g.plan.coverMs - Number(g.timer?.currentTime ?? g.plan.coverMs));
+    g.timer?.cancel();
+    flip(left);
+  }, () => {});
+}
+
+/** The cards below lose the layers of their hold (armFlip). */
+export function dropLayers(g: Ghost): void {
+  for (const l of g.layered.splice(0)) l.el.style.willChange = l.was;
 }
 
 /**
@@ -145,7 +182,7 @@ export function leftFlow(g: Ghost): void {
  * or near enough below to be seen gliding (nearView); the rest takes its place as it is. `b`: the box the list
  * scrolls in, held still meanwhile, with room enough at its bottom that its scroll never moves.
  */
-export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean): void {
+export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement | null, surface: boolean, delayMs = 0): void {
   const out = g.wrap ?? g.el;
   const height = out.getBoundingClientRect().height;
   const followers = followersOf(out, b ?? document.body, nearView(height));
@@ -168,7 +205,7 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
   // the cards stand, a moment later, and never jumps a part of the way at once. The grey box is all
   // but gone by then, so the wait shows nothing.
   followers.forEach((f, i) => {
-    const a = glideFrom(f, before[i]!);
+    const a = glideFrom(f, before[i]!, delayMs);
     if (!a) return;
     slides.set(f, a);
     g.slides.push(a);

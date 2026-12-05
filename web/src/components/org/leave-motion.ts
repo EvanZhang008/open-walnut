@@ -51,7 +51,7 @@ import {
   CARD_ROWS, COVERS_ATTR, ENTRY_ROWS, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf, hideAround,
   HELD_AGAIN_MS, HELD_MS, hovered, leftByHimAt, markLeaving, pointerNow, whenVisibilityChanges, reinsert, releaseBox, showAgain, viewChangedAt, watchInput, windowHis, type Removed,
 } from './leave-motion-parts';
-import { closeUp, fade, giveWayToCard, leftFlow, place, reportClose, stopCount, type Ghost } from './leave-motion-run';
+import { armFlip, closeUp, dropLayers, fade, giveWayToCard, leftFlow, place, reportClose, stopCount, type Ghost } from './leave-motion-run';
 import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -170,7 +170,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
       // (or on from where the close it takes over had come).
       // Never in the future: a fade started there would wait, a grey box left standing.
-      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, box: null, left: false, hid: [],
+      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, layered: [], box: null, left: false, hid: [],
       extra: 0, pausedAt: null, stops: [], coverAt: null, kind: null, count: null, countAt: 0, cut: false, why: null,
     };
     ghosts.add(g);
@@ -315,16 +315,18 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.timer = g.el.animate([], { duration: g.plan.coverMs });
     g.timer.startTime = g.at;
     g.timer.finished.then(() => collapse(g), () => {});
+    // It leaves the flow at the end of the still hold (leave-motion-run.ts armFlip).
+    if (!surface && mode === 'full') armFlip(g, (left) => collapse(g, left));
   }
 
-  /** The faded card leaves the flow and the rows after it glide up over its place. */
-  function collapse(g: Ghost): void {
+  /** The faded card leaves the flow and the rows after it glide up over its place, `delay` ms from now. */
+  function collapse(g: Ghost, delay = 0): void {
     if (g.state === 'out' || g.state === 'done') return;
     if (!(g.wrap ?? g.el).isConnected) { finish(g); return; }
     g.state = 'out';
-    g.coverAt = performance.now();
+    g.coverAt = performance.now() + delay;
     if (!g.count) { g.countAt = g.coverAt; g.count = countFrames(g.countAt); }
-    closeUp(g, root, room, boxNow(), surface);
+    closeUp(g, root, room, boxNow(), surface, delay);
     settle(g);
   }
 
@@ -385,6 +387,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       (g.wrap ?? g.el).remove();
     }
     if (g.lifted) dropParent(g.lifted);
+    dropLayers(g);
     if (g.box) releaseBox(g.box);
     ghosts.delete(g);
     if (surface && !ghosts.size) { stop(); opts.onIdle?.(); }
@@ -456,6 +459,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       for (const a of [g.timer, g.boxFade, ...g.slides]) a?.cancel();
       for (const s of g.stops.splice(0)) s();
       stopCount(g);
+      dropLayers(g);
       (g.wrap ?? g.el).removeAttribute(COVERS_ATTR);
       if (g.lifted) dropParent(g.lifted);
       if (g.box) releaseBox(g.box);

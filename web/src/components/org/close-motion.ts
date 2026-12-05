@@ -49,6 +49,8 @@ export const GLIDE_EASE = EASE.glide;
 export const SETTLE_GUARD_MS = 500;
 /** The most the fade waits for that, past the hold (ms). */
 export const SETTLE_MAX_MS = 2_000;
+/** The copy leaves the flow this long before its fade, the cards below held by a transform until the glide (leave-motion.ts). */
+export const FLIP_AHEAD_MS = 150;
 
 /** How long the cards below take to cover `distance` px. Pure. */
 export function glideMs(distance: number): number {
