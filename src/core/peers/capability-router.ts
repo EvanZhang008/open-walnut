@@ -230,7 +230,8 @@ async function handleToolsList(payload: Record<string, unknown>, host: string, c
     // `listing: 'role'`: a server that tells its session how to reach what it does not list asks
     // for its role's tools only (experiment mcp_tools_by_role, tool-listing-role.ts). An older
     // one never asks, so it keeps listing everything. Listing only: tools.call runs every op.
-    // A router is held to its own ops above and gets no role.
+    // A router is held to its own ops above and gets no role. Claude Code itself refuses a tool
+    // its session does not list, so an unlisted op is reached there through the CLI.
     const listing = !areaOps && payload.listing === 'role'
       ? await (deps.listingRole ?? (async (sid: string) => (await import('../sessions/tool-listing-role.js')).listingRoleForCaller(sid)))(callerSid).catch(() => undefined)
       : undefined;

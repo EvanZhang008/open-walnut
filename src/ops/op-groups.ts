@@ -14,9 +14,11 @@
  * `plugin:<plugin id>`, which no role lists. tests/unit/ops/op-groups.test.ts fails on a core op that
  * no group holds, so a new op cannot be left out.
  *
- * LISTING ONLY: a group or a role never decides whether an op runs. Every op stays callable by
- * name over MCP (both servers run an unlisted op as they run a deprecated one), through the CLI
- * (`walnut tools call <op>`) and through `tool_call`.
+ * LISTING ONLY: a group or a role never decides whether an op runs. Walnut's MCP servers run an
+ * unlisted op by name as they run a deprecated one, and the CLI (`walnut tools call <op>`) and
+ * `tool_call` reach every op; but Claude Code refuses a tool its session does not list before the
+ * call reaches Walnut, so there an unlisted op is CLI only (the skill's catalog marks each one,
+ * scripts/generate-ops-docs.mjs mcpRolesLabel).
  *
  * Pure and dependency-free: the hub's MCP server, the CLI and the server's gateway import it.
  */
