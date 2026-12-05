@@ -19,7 +19,8 @@
  *    never ran there.
  *  - the call is a write its caller made idempotent by its own run id (host_exec under its `job_id`,
  *    host-exec-run-id.ts idempotentByRunId) and op_result says it ended with no answer kept, `lost`
- *    with any writes or `unknown` after the call left: a copy under the same call id and `job_id`
+ *    with any writes or `unknown` with a `held_since` (a later one: the server restarted under the call; never
+ *    one that names none, an older server): a copy under the same call id and `job_id`
  *    answers the run the first one started (the server answers a repeated id with the run it has;
  *    after a restart the target daemon refuses a duplicate id, `job_exists`, and the server reads
  *    that run), never a second run. 2026-12-05: three host_exec calls came back hub_timeout, one
@@ -198,7 +199,7 @@ export async function recoverLostCall(c: LostCallInput): Promise<LostCallEnd | n
     if (read?.kind === 'done') return { kind: 'answered', resp: read.resp }
     // An idempotent write also goes after any ended read: its own id answers the run it started.
     if (resendIsSafe(read, c.startedAt)) why = 'nothing_applied'
-    else if (c.idempotent && read?.kind === 'ended') why = 'own_run_id'
+    else if (c.idempotent && read?.kind === 'ended' && (read.state === 'lost' || read.heldSince !== undefined)) why = 'own_run_id'
     else return null
   } else if (resendWaitMs(c.startedAt, c.waitMs, slept) >= LOST_RESEND_MIN_MS) {
     // A moment first, spread: the reads a starved server lost together do not all come back at once.

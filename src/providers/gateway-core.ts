@@ -3,9 +3,10 @@
  *
  * daemon-standalone.ts imports this directly (bundled into the bun binary).
  *
- * Zero I/O and dependency-free by design so the bun daemon build can bundle
- * it and L1 unit tests can exercise every branch.
+ * Zero I/O by design so the bun daemon build can bundle it and L1 unit tests can exercise
+ * every branch. Its one import, host-exec-run-id.ts, is pure too and bundled in the daemon.
  */
+import { idempotentByRunId } from './host-exec-run-id.js';
 
 // ── Constants ──
 
@@ -248,6 +249,17 @@ export function gatewayIdentifyPlan<P extends GatewayCallPlan>(plan: P, hubTimeo
 export function relayMayResendTo(relay: { run?: string; readable: boolean; idempotent?: boolean }, targetRun: string | undefined, targetReadsIt = false): boolean {
   if (relay.readable || targetReadsIt || relay.idempotent) return true;
   return typeof relay.run === 'string' && relay.run.length > 0 && relay.run === targetRun;
+}
+
+/**
+ * A relay of a tools.call whose op the caller made idempotent by its own run id (host_exec under its
+ * `job_id`, host-exec-run-id.ts idempotentByRunId): relayMayResendTo lets it go to any server run.
+ * A call whose arguments went as a file (`argsFile`) shows no id here and is never one.
+ */
+export function relayIsIdempotent(capability: string, payload: { name?: unknown; args?: unknown }): boolean {
+  if (capability !== 'tools.call' || typeof payload.name !== 'string') return false;
+  const args = payload.args;
+  return idempotentByRunId(payload.name, args && typeof args === 'object' && !Array.isArray(args) ? args as Record<string, unknown> : undefined);
 }
 
 /**

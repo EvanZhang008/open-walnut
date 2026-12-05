@@ -74,6 +74,7 @@ import { GATE_SETTING_PATH, REPLY_LANGUAGE_CODE, gateSettingFor, replyLanguageRe
 import { API_ERROR_OPENING, LOCAL_ONLY_CODE, OwnRefusalError, SHORTENED_TEXT_CODE, ownRefusal } from './own-refusal.js'
 import { codedRefusalOf, isBadArgumentStatus } from '../lib/coded-refusal.js'
 import { MCP_TOOL_HEADER, noteMcpToolCall } from '../core/sessions/loaded-tools.js'
+import { idempotentByRunId } from '../providers/host-exec-run-id.js'
 
 /**
  * How long an op's call to the server waits by default (an op's own `timeoutMs` replaces it). For a
@@ -162,6 +163,12 @@ interface CallerProvenance {
   reader?: AnswerReader
   /** The op call's id (src/lib/op-call-id.ts): each write it makes carries an op id derived from it. */
   callId?: string
+  /**
+   * The call is a write its caller made idempotent by its own run id (host_exec under its job_id): its
+   * request carries no op id for the applied-ops ledger, which keeps no body over 64 KB and would answer a
+   * resend {ok, duplicate} without the run. The route answers a repeated id with the run itself.
+   */
+  ownRunId?: true
   /** Writes made so far per route, for those op ids. */
   writes?: Map<string, number>
   /** The op ids this run sent its writes under. */
@@ -301,7 +308,7 @@ async function rawRequest(
         // A call to this server itself made for a client off this machine proves it is ours (lib/forward-proof.ts).
         ...(selfRoot && prov.origin === REMOTE_HTTP_ORIGIN ? forwardProofHeader() : {}),
         // A retry of the same call meets this write's first answer instead of applying it twice.
-        ...(opId ? { [OP_ID_HEADER]: opId } : {}),
+        ...(opId && !prov.ownRunId ? { [OP_ID_HEADER]: opId } : {}),
         ...testRunHeader(),
         ...demoApiHeaders(url),
         // When this call's caller stops waiting (src/lib/answer-by.ts): the earlier of a relayed call's
@@ -497,7 +504,7 @@ export interface ExecuteOpOptions {
   callerWaitsUntil?: number
   /**
    * No self-call of this run waits past it (epoch ms): a lost read's copy sent again in this process
-   * gets only what is left of its caller's wait (restart-ride.ts resendLostRead).
+   * gets only what is left of its caller's wait (restart-ride.ts resendLostCall).
    */
   selfCallUntil?: number
   /**
@@ -753,6 +760,7 @@ export async function executeOp(
       ...(options.answerReader ? { reader: options.answerReader } : {}),
       ...(unproven ? { unproven: true as const } : {}),
       ...(once ? { callId: once } : {}),
+      ...(idempotentByRunId(op.name, args) ? { ownRunId: true as const } : {}),
       writtenIds: sentWrites,
     }
     // Noted here too: an op that answers without a request of its own (a handler) reaches no logger.

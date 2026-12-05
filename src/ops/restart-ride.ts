@@ -16,8 +16,11 @@
  * A write is answered as it was: the next server would run it a second time. A server too old
  * to say server_restarting (it said host_offline) is answered as before.
  *
- * A core read whose answer was lost outright (a timeout, not a restart) goes again once under its id
- * too, by the rule every client follows (resendLostRead, providers/lost-call-follow.ts).
+ * A call whose answer was lost outright (a timeout or a reset connection, not a stop the server
+ * announced) goes again once under its id too, by the one rule every client follows (resendLostCall,
+ * providers/lost-call-follow.ts): a core read at once, and a write its caller made idempotent by its own
+ * run id (host_exec under its job_id, host-exec-run-id.ts idempotentByRunId) after op_result says it ended
+ * with no answer kept. Any other write is answered as it was.
  *
  * Client processes only (the CLI, the MCP servers): inside a server an op's self-call must pass
  * the answer on, so the daemon that relayed it can hold it for the next server.
@@ -25,6 +28,7 @@
 import { executeOp, type ExecuteOpOptions, type OpOutcome } from './executor.js'
 import { getOp, getOpOwner, type WalnutOp } from './registry.js'
 import { callStarted, recoverLostCall } from '../providers/lost-call-follow.js'
+import { idempotentByRunId } from '../providers/host-exec-run-id.js'
 import type { AwakeMark } from '../lib/awake-deadline.js'
 import { argsWithWaitLeft, defaultWaitMs } from './wait-args.js'
 import { waitThroughRestart } from '../lib/wait-through-restart.js'
@@ -74,27 +78,39 @@ export interface RestartRideDeps {
 export const LOST_READ_WAIT_MS = 90_000
 
 /**
- * A core read whose answer was lost (its self-call timed out or its connection reset) sent again
- * once under its id, by the one rule every client follows (providers/lost-call-follow.ts
- * recoverLostCall): the Mac's own CLI and MCP server run ops in their process, so their lost read
- * comes back here, not as a gateway `hub_timeout`. Its answer, or null when it is not sent again.
+ * A call whose answer was lost (its self-call timed out or its connection reset) sent again once
+ * under its id, by the one rule every client follows (providers/lost-call-follow.ts recoverLostCall):
+ * the Mac's own CLI and MCP server run ops in their process, so a lost call comes back here, not as a
+ * gateway `hub_timeout`. A core read, or a write its caller made idempotent by its own run id (followed
+ * through op_result first). Its answer, or null when it is not sent again (or, for a write, did not
+ * return its run: the loss stands, with the lines that name the run).
  */
-async function resendLostRead(name: string, args: Record<string, unknown>, options: ExecuteOpOptions, deps: RestartRideDeps, startedAt: AwakeMark, execute: typeof executeOp): Promise<OpOutcome | null> {
+async function resendLostCall(name: string, args: Record<string, unknown>, options: ExecuteOpOptions, deps: RestartRideDeps, startedAt: AwakeMark, execute: typeof executeOp): Promise<OpOutcome | null> {
   const op = getOp(name)
-  if (!op?.tags.readonly || getOpOwner(name) !== 'core' || deps.rerun || Object.hasOwn(args, '_call_id')) return null
+  if (!op || getOpOwner(name) !== 'core' || deps.rerun || Object.hasOwn(args, '_call_id')) return null
+  const readOnly = op.tags.readonly === true
+  const idempotent = !readOnly && idempotentByRunId(name, args)
+  if (!readOnly && !idempotent) return null
   let again: OpOutcome | null = null
   const defaultMs = defaultWaitMs(op, args)
+  const callId = options.callId ?? 'oc-in-process'
   await recoverLostCall({
-    callId: options.callId ?? 'oc-in-process', startedAt, rerun: false, readOnly: true, waitMs: deps.lostWaitMs ?? LOST_READ_WAIT_MS,
-    read: () => Promise.reject(new Error('a read is never followed')),
+    callId, startedAt, rerun: false, readOnly, idempotent, waitMs: deps.lostWaitMs ?? LOST_READ_WAIT_MS,
+    // A read is never followed; a write's op_result is read as an op, by the server that holds the call.
+    read: async () => {
+      if (readOnly) throw new Error('a read is never followed')
+      const r = await execute('op_result', { call_id: callId }, { ...options, callId: undefined, forAgent: undefined })
+      return r.ok ? { ok: true, result: r.result as Record<string, unknown> } : { ok: false, error: { code: 'hub_timeout', message: r.message } }
+    },
     ...(deps.sleep ? { sleep: deps.sleep } : {}),
-    // The copy waits only what is left of its caller's wait, its self-calls included.
+    // The copy waits only what is left of its caller's wait, its self-calls included. A write goes as it went.
     resend: async (leftMs, spentMs) => {
-      again = await execute(name, argsWithWaitLeft(args, spentMs, defaultMs), { ...options, selfCallUntil: Date.now() + leftMs })
+      again = await execute(name, readOnly ? argsWithWaitLeft(args, spentMs, defaultMs) : args, { ...options, selfCallUntil: Date.now() + leftMs })
       return again.ok ? { ok: true, result: {} } : { ok: false, error: { code: 'internal', message: again.message } }
     },
   })
-  return again
+  const copy = again as OpOutcome | null
+  return readOnly || copy?.ok ? copy : null
 }
 
 /** A person's terminal only: a script or an agent's shell parses stderr with the answer. */
@@ -127,7 +143,7 @@ export async function executeOpRidingRestart(
   // Never inside a trigger check either: its own limit is short, and its loss reads as the machine's.
   const check = !!(deps.env ?? process.env).WALNUT_CHECK_TOKEN?.trim()
   if (!first.ok && first.lost && first.result === undefined && !restartingAnswer(first) && !check) {
-    first = (await resendLostRead(name, args, options, deps, awakeAt, execute)) ?? first
+    first = (await resendLostCall(name, args, options, deps, awakeAt, execute)) ?? first
   }
   if (!restartingAnswer(first) || !ridesServerRestart(op)) return first
   if (check) return first

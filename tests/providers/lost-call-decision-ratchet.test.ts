@@ -18,7 +18,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import '../../src/ops/index.js'
-import { getOpOwner, listOps } from '../../src/ops/registry.js'
+import { definePluginOp, getOpOwner, listOps, removePluginOps } from '../../src/ops/registry.js'
+import { z } from 'zod'
 import { lostSelfCallError } from '../../src/core/peers/lost-answer.js'
 import { gatewayErrorReplyFields, gatewayReadOnlyOf, relayMayResendTo, relayWaitsOutServerStop, type GatewayErrorCode, type GatewayResponse } from '../../src/providers/gateway-core.js'
 import { idempotentByRunId, RUN_ID_IDEMPOTENT_OPS } from '../../src/providers/host-exec-run-id.js'
@@ -43,6 +44,8 @@ const OP_RESULT: Record<string, GatewayResponse> = {
   lostUnanswered: { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 1 } },
   unknownEarlier: { ok: true, result: { call_id: 'x', state: 'unknown', held_since: new Date(T0 - 60_000).toISOString() } },
   unknownLater: { ok: true, result: { call_id: 'x', state: 'unknown', held_since: new Date(T0 + 5_000).toISOString() } },
+  /** An older server: unknown and no word of when it started holding calls. */
+  unknownNoSince: { ok: true, result: { call_id: 'x', state: 'unknown' } },
   noAnswer: { ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } },
 }
 /** The reads that say the call ended with no answer kept, and what op_result's own rule sends again. */
@@ -140,16 +143,33 @@ describe('a lost call on an awake machine, for every op', () => {
   })
 })
 
+/** The write ops that run commands or take a caller-chosen id: each must be in a list below. */
+function needingAList(ops: Array<{ name: string; tags: { readonly: boolean }; input: Record<string, unknown> }>): string[] {
+  return ops.filter((op) => !op.tags.readonly && Object.keys(op.input).some((k) => COMMAND_KEYS.test(k) || CALLER_CHOSEN_ID_KEYS.test(k))).map((op) => op.name)
+}
+const unlisted = (names: string[]) => names.filter((n) => !(n in RESENT_BY_OWN_ID) && !(n in NEVER_RESENT_BY_OWN_ID))
+
 describe('a write its caller made idempotent by its own run id', () => {
   const ops = listOps({ includeDeprecated: true })
-  const inScope = ops.filter((op) => !op.tags.readonly
-    && Object.keys(op.input).some((k) => COMMAND_KEYS.test(k) || CALLER_CHOSEN_ID_KEYS.test(k))).map((op) => op.name)
+  const inScope = needingAList(ops)
 
   it('every op that runs commands or takes a caller-chosen id is in exactly one of the two lists', () => {
     const listed = [...Object.keys(RESENT_BY_OWN_ID), ...Object.keys(NEVER_RESENT_BY_OWN_ID)]
-    expect(inScope.filter((n) => !listed.includes(n)), 'name each new op in RESENT_BY_OWN_ID or NEVER_RESENT_BY_OWN_ID').toEqual([])
+    expect(unlisted(inScope), 'name each new op in RESENT_BY_OWN_ID or NEVER_RESENT_BY_OWN_ID').toEqual([])
     expect(listed.filter((n) => !inScope.includes(n)), 'a listed op that no longer matches').toEqual([])
     expect(Object.keys(RESENT_BY_OWN_ID).filter((n) => n in NEVER_RESENT_BY_OWN_ID)).toEqual([])
+  })
+
+  it('a new id-bearing or command-running write op in neither list fails the check (self-test)', () => {
+    const fake = (name: string, readonly: boolean, key: string) => ({ name, tags: { readonly }, input: { [key]: {} } })
+    expect(unlisted(needingAList([
+      fake('fake_run', false, 'command'), fake('fake_job', false, 'job_id'), fake('fake_copy', false, 'copy_id'), fake('fake_attempt', false, 'start_attempt_id'),
+      // a read, an op with only an existing task's id, and a listed op pass
+      fake('fake_read', true, 'job_id'), fake('fake_plain', false, 'task_id'), fake('host_copy', false, 'copy_id'),
+    ]))).toEqual(['fake_run', 'fake_job', 'fake_copy', 'fake_attempt'])
+    // And through the registry: a plugin's op that takes a job_id is found.
+    definePluginOp('acme', { name: 'acme_job', title: 't', description: 't', input: { job_id: z.string().optional() }, bind: { method: 'POST', path: '/acme' }, tags: { readonly: false, remote: 'allow' } })
+    try { expect(unlisted(needingAList(listOps({ includeDeprecated: true })))).toEqual(['acme_job']) } finally { removePluginOps('acme') }
   })
 
   it('the clients\' predicate says yes for exactly the first list, and only with its id set', () => {
@@ -219,6 +239,7 @@ const PRODUCERS: Record<string, { decisions: Decision[]; why: string }> = {
   'src/providers/daemon-standalone.ts': { decisions: ['op_result', 'op_result', 'wait_spent'], why: 'the companion did not answer; the daemon restarted under it; the relay\'s whole wait ran out' },
   'src/providers/follower-gateway-core.ts': { decisions: ['op_result'], why: 'this host\'s own server did not answer: the daemon has no word from a server on what the op is' },
   'src/replica/host-call-entry.ts': { decisions: ['op_result', 'op_result'], why: 'the host call entry lost its daemon\'s answer: no server spoke' },
+  'src/ops/restart-ride.ts': { decisions: ['op_result'], why: 'the Mac\'s own CLI reads op_result through an op; a read that got no answer is the no-answer word recoverLostCall follows' },
   'src/providers/wn-cli.ts': { decisions: ['wait_spent', 'wait_spent'], why: 'the CLI\'s own socket wait ran out' },
   'src/providers/plugin-job-harness.ts': { decisions: ['not_a_session_client'], why: 'a plugin job reads the error' },
   'src/providers/tool-call-output.ts': { decisions: ['not_a_session_client'], why: 'a label real use counts' },

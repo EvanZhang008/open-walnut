@@ -96,6 +96,8 @@ const LOCAL = '__local__'
  * help is true for it, and a daemon that updates under an older server keeps what that one says.
  */
 export const GROUP_CAPABILITY = 'host-exec-group-v1'
+/** The host's daemon answers a repeated job id from its audit after its own restart (host-exec-recall.ts, 2026-11-16). */
+export const RECALL_CAPABILITY = 'host-exec-recall-v1'
 
 export interface ExecParams {
   host: string
@@ -527,6 +529,24 @@ async function screenForPrompts(host: string, line: string, allowed: boolean, cw
  */
 export async function execOnHost(params: ExecParams, callerSid: string | undefined): Promise<Record<string, unknown>> {
   const t0 = Date.now()
+  try {
+    return await execOnHostOnce(params, callerSid, t0)
+  } catch (err) {
+    // A call that names its own job_id may repeat an earlier one (a resend after a lost answer, a server
+    // restart between): its host may hold that run, so no refusal says "nothing ran" before it is asked.
+    const asked = typeof params.job_id === 'string' ? params.job_id : ''
+    if (!(err instanceof HostExecError) || !JOB_ID_RE.test(asked)) throw err
+    const resend = await import('./host-exec-resend.js')
+    return resend.heldRunOrRefusal(err, asked, String(params.host ?? ''), async () => {
+      const caller = await callerOf(callerSid)
+      const host = await targetHost(String(params.host ?? ''), caller)
+      const waitFor = (await import('./host-exec-wait.js')).checkWaitFor(params.wait_for)
+      return sameJob(caller, host, asked, t0, { background: params.background === true, waitFor, asked: params.timeout_ms, waitMs: params.wait_ms })
+    })
+  }
+}
+
+async function execOnHostOnce(params: ExecParams, callerSid: string | undefined, t0: number): Promise<Record<string, unknown>> {
   const hasCommand = typeof params.command === 'string' && params.command.trim() !== ''
   const hasArgv = Array.isArray(params.argv) && params.argv.length > 0
   if (hasCommand === hasArgv) throw new HostExecError('Give exactly one of command (a shell line) or argv (a program and its arguments)', 400, 'bad_request')
@@ -556,7 +576,8 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   const known = running.get(jobId)
   if (known && (known.taskId !== caller.taskId || known.host !== host)) throw jobTaken(jobId)
   const jobs = await import('./host-exec-jobs.js')
-  const ran = asked ? jobs.startedRun(jobId) : undefined
+  // Or sent by an earlier run of this server to a daemon that forgets its jobs (host-exec-sent-ids.ts).
+  const ran = asked ? jobs.startedRun(jobId) ?? await (await import('./host-exec-sent-ids.js')).sentIdOf(jobId) : undefined
   // The same id with another command: its run all the same, and the answer says so (2026-11-05
   // review: a reused job_id with a new command answered the old run without a word).
   const other = ran && ran.taskId === caller.taskId && ran.command !== preview.slice(0, 200) ? ran.command : undefined
@@ -658,6 +679,11 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   let reply: Record<string, unknown>
   // The kept directory, when the host no longer has it: the run started in the fresh cwd.
   let gone: string | undefined
+  // A daemon that forgets its jobs when it restarts would run a resent id twice: the id is on record first,
+  // so a resend after this server's own restart reads the host and says "gone" instead (host-exec-sent-ids.ts).
+  if (asked && !conn.hasCapability(RECALL_CAPABILITY)) {
+    await (await import('./host-exec-sent-ids.js')).noteSentId({ jobId, taskId: caller.taskId, host, command: preview, startedAt: Date.now() })
+  }
   try {
     before?.() // an older daemon's task directory marker, then the run
     reply = await runIn(keptDir ? keepMod.daemonCwd(keptDir) : params.cwd)
@@ -773,7 +799,8 @@ function jobTaken(jobId: string): HostExecError {
  */
 async function sameJob(caller: Caller, host: string, jobId: string, t0: number, o: Parameters<typeof import('./host-exec-wait.js').readAgain>[5] & { ranAt?: number; other?: string }): Promise<Record<string, unknown>> {
   const { ranAt, other } = o
-  const conn = await dial(host, budgetLeft(caller, t0) - 2_000)
+  // At least a short dial even with little time left: a resend after a restart asks for its run here before any refusal.
+  const conn = await dial(host, Math.max(1_500, budgetLeft(caller, t0) - 2_000))
   const waits = await import('./host-exec-wait.js')
   const { reply, waitedFor } = await waits.readAgain(conn, host, caller, jobId, t0, o)
   // A loop that calls host_exec again with the same job_id reads it too (host-exec-stale-reads.ts).

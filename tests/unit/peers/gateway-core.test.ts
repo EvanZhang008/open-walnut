@@ -228,6 +228,7 @@ import {
   gatewayWaitMs,
   GATEWAY_IDENTIFY_WAIT_MS,
   relayAttemptMs,
+  relayIsIdempotent,
   relayMayResendTo,
   helloReadOps,
   HELLO_READ_OPS_MAX,
@@ -294,6 +295,14 @@ describe('a call\'s time budget and resends', () => {
     // So may one the target server names read-only in its hello, to any run of it.
     expect(relayMayResendTo({ run: 'r1', readable: false }, 'r2', true)).toBe(true);
     expect(relayMayResendTo({ run: 'r1', readable: false }, 'r2', false)).toBe(false);
+    expect(relayIsIdempotent('tools.call', { name: 'host_exec', args: { host: 'h', job_id: 'hx-abcd' } })).toBe(true);
+    expect(relayIsIdempotent('tools.call', { name: 'host_exec_pinned', args: { job_id: 'hx-abcd' } })).toBe(true);
+    expect(relayIsIdempotent('tools.call', { name: 'host_exec', args: { host: 'h' } })).toBe(false);
+    expect(relayIsIdempotent('tools.call', { name: 'host_exec', argsFile: '/tmp/a.json' })).toBe(false);
+    expect(relayIsIdempotent('tools.call', { name: 'host_exec', args: ['hx-abcd'] })).toBe(false);
+    expect(relayIsIdempotent('tools.call', { name: 'host_copy', args: { copy_id: 'hc-abcd' } })).toBe(false);
+    expect(relayIsIdempotent('tools.list', { name: 'host_exec', args: { job_id: 'hx-abcd' } })).toBe(false);
+    expect(relayIsIdempotent('tools.call', { args: { job_id: 'hx-abcd' } })).toBe(false);
     // a write its caller made idempotent by its own run id may go to any run, or one that names none
     expect(relayMayResendTo({ run: 'r1', readable: false, idempotent: true }, 'r2')).toBe(true);
     expect(relayMayResendTo({ run: undefined, readable: false, idempotent: true }, undefined)).toBe(true);

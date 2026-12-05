@@ -988,6 +988,8 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   let callId = ''
   // The caller named the call's id ("_call_id"): a re-run of an earlier call, never followed on its own.
   let callIdNamed = false
+  // A write sent again under its own run id came back as a failure: the first call's run is still unknown.
+  let runUnknown = false
   // The call may have run even though no answer came: under which id, and how to read it. The
   // same as JSON in the error's detail, which a caller reading stdout alone gets.
   const lostRunNotes = (): string[] => {
@@ -1159,7 +1161,11 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
         },
         ...(noticeToStderr() ? { note: (l: string) => { process.stderr.write(`walnut: ${l}\n`) } } : {}),
       })
-      if (end) resp = end.resp
+      if (end) {
+        resp = end.resp
+        // A run-id write sent again that did not return its run keeps the lines that name the first call's run.
+        runUnknown = end.kind === 'resent' && !resp.ok && idempotentByRunId(parsed.name, callArgs)
+      }
     }
   } catch (err) {
     if (err instanceof WalnutCliTimeoutError) {
@@ -1216,10 +1222,10 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   if (!resp.ok && parsed.kind === 'tools.call') {
     const { code, message, detail } = resp.error
     const notes = formatErrorLines(resp.error).slice(1)
-    if (code === 'hub_timeout') notes.push(...lostRunNotes())
-    if (code === 'hub_unreachable') notes.push(...awayLines(parsed.name, callArgs))
+    if (code === 'hub_timeout' || runUnknown) notes.push(...lostRunNotes())
+    if (code === 'hub_unreachable' && !runUnknown) notes.push(...awayLines(parsed.name, callArgs))
     // A lost answer carries the call's id in the error's detail, unless the op said something of its own.
-    const shown = detail ?? (code === 'hub_timeout' ? lostCallInfo() : undefined)
+    const shown = detail ?? (code === 'hub_timeout' || runUnknown ? lostCallInfo() : undefined)
     // An op's detail keeps its place on stdout (with --json, it rides in the error), a lost call's does not;
     // a stopping daemon's {stopping} is no answer of the op's.
     return failCall(gatewayFailureCode(code, message), message, errorToExitCode(code), {

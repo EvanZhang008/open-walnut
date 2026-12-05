@@ -149,7 +149,6 @@ import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from '
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
-import { idempotentByRunId } from './host-exec-run-id.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
 import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
 import { createHostMcp } from './host-mcp-core.js'
@@ -169,6 +168,7 @@ import {
   gatewayShimScript,
   GATEWAY_MIN_RELAY_MS,
   relayAttemptMs,
+  relayIsIdempotent,
   relayMayResendTo,
   relayWaitsOutServerStop,
   busyRelayAgainMs,
@@ -2307,7 +2307,7 @@ type GatewayRelayCall = {
   home: string | undefined; capability: string; callerSid: string; payload: Record<string, unknown>
   readable: boolean
   /** A write its caller made idempotent by its own run id (host_exec under its job_id): any server run may take it again. */
-  idempotent?: boolean
+  idempotent: boolean
   /** When the caller stops listening (its `waitMs`, else the legacy budget). */
   deadline: number
   /** The socket the last attempt went out on (null once it closed), and the server run of the first. */
@@ -4821,16 +4821,9 @@ function relayToPrimary(
   const relayId = ++gatewayRelayCounter
   // A schemas tools.list names the catalogs held for its Walnut (held-catalogs-core.ts).
   payload = heldCatalogs.ask(home, capability, payload)
-  const call: GatewayRelayCall = { home, capability, callerSid, payload, readable, deadline, ...(relayIsIdempotent(capability, payload) ? { idempotent: true as const } : {}), sentOn: null, attempts: 0, pinned: walnutPinned(home), armedAt: armAwake(), ...(caller ? { caller } : {}) }
+  const call: GatewayRelayCall = { home, capability, callerSid, payload, readable, deadline, idempotent: relayIsIdempotent(capability, payload), sentOn: null, attempts: 0, pinned: walnutPinned(home), armedAt: armAwake(), ...(caller ? { caller } : {}) }
   gatewayRelayPending.set(relayId, { respond, timer: undefined, call })
   sendRelayAttempt(relayId, target)
-}
-
-/** A tools.call whose op the caller made idempotent by its own run id (host-exec-run-id.ts). */
-function relayIsIdempotent(capability: string, payload: Record<string, unknown>): boolean {
-  const args = payload.args
-  return capability === 'tools.call' && idempotentByRunId(typeof payload.name === 'string' ? payload.name : undefined,
-    args && typeof args === 'object' ? args as Record<string, unknown> : undefined)
 }
 
 /** Send relay `relayId` to `target` and time this attempt (relayAttemptEnded). */

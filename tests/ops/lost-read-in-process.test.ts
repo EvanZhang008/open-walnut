@@ -1,7 +1,7 @@
 /**
  * The Mac's own CLI and MCP server run ops in their process (src/commands/tools.ts, mcp-client.ts),
  * so a lost read comes back to them as an outcome, not a gateway hub_timeout. It goes again once
- * under its id by the same rule (src/ops/restart-ride.ts resendLostRead, providers/lost-call-follow.ts),
+ * under its id by the same rule (src/ops/restart-ride.ts resendLostCall, providers/lost-call-follow.ts),
  * a core read only, never a re-run, never a write, and never inside the server (no retry there).
  */
 import { describe, expect, it } from 'vitest'
@@ -72,5 +72,58 @@ describe('a lost read in the Mac\'s own CLI and MCP server', () => {
     await executeOpRidingRestart('host_exec_read', { host: 'h', job_id: 'hx-abcd', wait_ms: 30_000 }, OPTIONS, { execute: f.execute, sleep: noPause, env: {} })
     expect(f.calls).toHaveLength(2)
     expect(f.calls[1].args.wait_ms as number).toBeLessThanOrEqual(30_000)
+  })
+})
+
+describe('a lost write its caller made idempotent by its own run id, in the Mac\'s own CLI and MCP server', () => {
+  const RUN: OpOutcome = { ok: true, result: { jobId: 'hx-abcd', running: false } }
+  /** op_result answers `read`; the op itself answers `answers` in turn. */
+  function script(read: Record<string, unknown> | null, answers: OpOutcome[]) {
+    const calls: Array<{ name: string; args: Record<string, unknown>; options: ExecuteOpOptions }> = []
+    let ops = 0
+    const execute = (async (name: string, args: Record<string, unknown>, options: ExecuteOpOptions) => {
+      calls.push({ name, args, options })
+      if (name === 'op_result') return read ? { ok: true, result: read } : { ok: false, message: 'no answer', lost: true }
+      return answers[Math.min(ops++, answers.length - 1)]!
+    }) as never
+    return { calls, execute, ran: () => calls.filter((c) => c.name !== 'op_result') }
+  }
+  const later = () => ({ call_id: 'x', state: 'unknown', held_since: new Date(Date.now() + 5_000).toISOString() })
+  const HOST_EXEC = { host: 'h', command: 'true', job_id: 'hx-abcd' }
+
+  it('goes again once under its call id and job_id after op_result says it ended, with a write sent and unanswered or a later server start', async () => {
+    for (const read of [later(), { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 1 }, { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 }]) {
+      for (const name of ['host_exec', 'host_exec_pinned']) {
+        const f = script(read, [LOST, RUN])
+        const args = name === 'host_exec' ? HOST_EXEC : { ...HOST_EXEC, grant_id: 'xg-abcd' }
+        expect(await executeOpRidingRestart(name, args, OPTIONS, { execute: f.execute, sleep: noPause, env: {} }), name).toEqual(RUN)
+        expect(f.ran(), name).toHaveLength(2)
+        expect(f.ran()[1].options.callId).toBe('oc-lost-read-test')
+        expect(f.ran()[1].args).toEqual(args)
+      }
+    }
+  })
+
+  it('stays lost when op_result says it is running, gets no answer, or the copy fails: the loss and its run lines stand', async () => {
+    for (const [read, answers] of [
+      [{ call_id: 'x', state: 'running' }, [LOST, RUN]],
+      [null, [LOST, RUN]],
+      [later(), [LOST, { ok: false, message: 'refused' } as OpOutcome]],
+    ] as Array<[Record<string, unknown> | null, OpOutcome[]]>) {
+      const f = script(read, answers)
+      expect(await executeOpRidingRestart('host_exec', HOST_EXEC, OPTIONS, { execute: f.execute, sleep: noPause, env: {}, lostWaitMs: 90_000 })).toEqual(LOST)
+    }
+  })
+
+  it('never a host_exec without its job_id, a host_copy, or a re-run', async () => {
+    for (const [name, args, deps] of [
+      ['host_exec', { host: 'h', command: 'true' }, {}],
+      ['host_copy', { copy_id: 'hc-abcd' }, {}],
+      ['host_exec', HOST_EXEC, { rerun: true }],
+    ] as Array<[string, Record<string, unknown>, Record<string, unknown>]>) {
+      const f = script(later(), [LOST, RUN])
+      expect(await executeOpRidingRestart(name, args, OPTIONS, { execute: f.execute, sleep: noPause, env: {}, ...deps }), name).toEqual(LOST)
+      expect(f.ran(), name).toHaveLength(1)
+    }
   })
 })

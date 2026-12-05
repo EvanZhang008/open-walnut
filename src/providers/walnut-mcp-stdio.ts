@@ -511,6 +511,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     const notice = waitingNotice(params._meta)
     // When it went out: what a lost call's resend measures the caller's wait from (recoverLostCall).
     const startedAt = callStarted()
+    let runUnknown = false
     try {
       // `client` lets the hub measure the answer as this server prints it (lib/tool-answer-size.ts).
       let resp = await deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, undefined, signal)
@@ -550,11 +551,13 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         if (again?.ok) return { content: toolAnswerContent(again.result, { op: name, dir: deps.answerDir }) }
         // It ran and failed: its own words, not a loss.
         if (again && end?.kind === 'answered') return toolError(again.error.message)
-        if (again) resp = again
+        // A run-id write sent again that did not return its run (a refusal, no server) leaves the first call's run
+        // unknown: the lines that name it (job id, call id, "do not run it again") stay with the answer.
+        if (again) { resp = again; runUnknown = end?.kind === 'resent' && idempotentByRunId(name, args) }
       }
       const message = deps.formatError(resp.error).join('\n')
-      if (resp.error.code === 'hub_timeout') {
-        noAnswer(name, 'hub_timeout')
+      if (resp.error.code === 'hub_timeout' || runUnknown) {
+        if (resp.error.code === 'hub_timeout') noAnswer(name, 'hub_timeout')
         return toolError(lost(message), resp.error.detail)
       }
       if (resp.error.code === 'hub_unreachable') noAnswer(name, 'hub_unreachable')
