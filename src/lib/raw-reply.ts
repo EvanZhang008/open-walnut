@@ -58,3 +58,34 @@ export function withWholeAssistantRawText<T>(rows: readonly T[]): T[] {
     return { ...rest, rawText: rawTextOf(r as { text?: string } & RawFields) } as T;
   });
 }
+
+/**
+ * A scan of a whole answer for a raw field the filter did not take off, wherever a route put its
+ * rows (`{ page: { messages } }` included): the path of the first one. The raw read may hold a whole
+ * `rawText`, never a `rawTail`.
+ */
+export function findLeakedRawField(value: unknown, raw: boolean, at = '$', depth = 0): string | undefined {
+  if (!value || typeof value !== 'object' || depth > 12) return undefined;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const hit = findLeakedRawField(value[i], raw, `${at}[${i}]`, depth + 1);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+  const o = value as Record<string, unknown>;
+  if (o.rawTail !== undefined) return `${at}.rawTail`;
+  if (!raw && o.role === 'assistant' && o.rawText !== undefined) return `${at}.rawText`;
+  for (const k of Object.keys(o)) {
+    const hit = findLeakedRawField(o[k], raw, `${at}.${k}`, depth + 1);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+
+/** Throws when an answer still carries a raw field (tests and strict runs: a new route with its own shape fails its own test). */
+export function assertNoRawFieldLeak(body: unknown, raw: boolean): void {
+  const leak = findLeakedRawField(body, raw);
+  if (leak) throw new Error(`an answer carries an assistant row's raw field at ${leak}: take it off where the route builds its rows (withoutAssistantRawText)`);
+}

@@ -13,7 +13,7 @@
  * tests/web/raw-text-filter-guard.test.ts enumerates the routes that return rows.
  */
 import type { NextFunction, Request, Response } from 'express';
-import { withoutAssistantRawText, withWholeAssistantRawText } from '../../lib/raw-reply.js';
+import { assertNoRawFieldLeak, withoutAssistantRawText, withWholeAssistantRawText } from '../../lib/raw-reply.js';
 
 export { withoutAssistantRawText, withWholeAssistantRawText };
 
@@ -28,31 +28,8 @@ export function assistantRawTextFilter(req: Request, res: Response, next: NextFu
   next();
 }
 
-/**
- * In tests (and with WALNUT_STRICT_RAW_FIELDS=1) every answer is scanned whole for a raw field the
- * filter did not take off, wherever a route put its rows (`{ page: { messages } }` included): a new
- * route with its own shape fails its own route test instead of leaking. Off in production.
- */
+/** Tests and WALNUT_STRICT_RAW_FIELDS=1 scan every answer whole (lib/raw-reply.ts assertNoRawFieldLeak); off in production. */
 const strictRawFields = (): boolean => process.env.VITEST === 'true' || process.env.WALNUT_STRICT_RAW_FIELDS === '1';
-
-export function findLeakedRawField(value: unknown, raw: boolean, at = '$', depth = 0): string | undefined {
-  if (!value || typeof value !== 'object' || depth > 12) return undefined;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      const hit = findLeakedRawField(value[i], raw, `${at}[${i}]`, depth + 1);
-      if (hit) return hit;
-    }
-    return undefined;
-  }
-  const o = value as Record<string, unknown>;
-  if (o.rawTail !== undefined) return `${at}.rawTail`;
-  if (!raw && o.role === 'assistant' && o.rawText !== undefined) return `${at}.rawText`;
-  for (const k of Object.keys(o)) {
-    const hit = findLeakedRawField(o[k], raw, `${at}.${k}`, depth + 1);
-    if (hit) return hit;
-  }
-  return undefined;
-}
 
 export function assistantRawTextOnJson(res: Response, raw: boolean): void {
   const json = res.json.bind(res);
@@ -61,8 +38,7 @@ export function assistantRawTextOnJson(res: Response, raw: boolean): void {
     const b = body as { messages?: unknown; revisedMessages?: unknown } | null;
     if (!b || typeof b !== 'object') return json(body);
     const checked = (out: unknown): unknown => {
-      const leak = strictRawFields() ? findLeakedRawField(out, raw) : undefined;
-      if (leak) throw new Error(`an answer carries an assistant row's raw field at ${leak}: take it off where the route builds its rows (lib/raw-reply.ts withoutAssistantRawText)`);
+      if (strictRawFields()) assertNoRawFieldLeak(out, raw);
       return out;
     };
     const messages = Array.isArray(b.messages) ? rowsOf(b.messages) : undefined;
