@@ -18,8 +18,8 @@ const REPO = path.resolve(import.meta.dirname, '../..')
 
 describe('the fake Mac run: every port handed to the Mac is the plan\'s', () => {
   it('opens each tunnel, A\'s and B\'s servers and every listener inside the plan\'s range', async ({ expect, skip }) => {
-    // A short folder: the run's unix sockets are capped at 103 bytes.
-    const base = fs.mkdtempSync('/tmp/mfp-')
+    // A short folder (6 letters under /tmp): the run's unix sockets are capped at 103 bytes and its own folders sit under it.
+    const base = fs.mkdtempSync('/tmp/')
     try {
       const out = await new Promise<string>((resolve) => {
         let text = ''
@@ -30,14 +30,20 @@ describe('the fake Mac run: every port handed to the Mac is the plan\'s', () => 
       })
       if (/is not below its \d+ cores/.test(out)) skip('this computer is too loaded for the rehearsal\'s own preflight')
       // The agent's refusal, in the words of mac-dial.ts validateTunnelSpec, anywhere in the run.
-      expect(out).not.toMatch(/tunnel refused|outside the plan's range/)
+      expect(out.slice(-3000)).not.toMatch(/tunnel refused|outside the plan's range/)
+      expect(fs.existsSync(path.join(base, 'e')), `the run made no evidence folder; its output:\n${out.slice(-2500)}`).toBe(true)
       const evid = path.join(base, 'e', fs.readdirSync(path.join(base, 'e'))[0]!)
-      const plan = JSON.parse(fs.readFileSync(path.join(base, 'f', 'b2b-real', 'run', 'plan.json'), 'utf8')) as { range: [number, number]; never: number[]; control: number }
+      // The plan the fake Mac was given, as ports.txt records it (the run removes the fake Mac's root, and its run/plan.json, at its end).
+      const ports = fs.readFileSync(path.join(evid, 'ports.txt'), 'utf8')
+      const range = /^plan range (\d+) to (\d+)/m.exec(ports)
+      const control = /^control port (\d+)$/m.exec(ports)
+      expect(range && control, `ports.txt names the plan's range and control port:\n${ports}`).toBeTruthy()
+      const plan = { range: [Number(range![1]), Number(range![2])] as [number, number], never: [3456, 3457, 3491], control: Number(control![1]) }
       const inPlan = (n: number) => n >= plan.range[0] && n <= plan.range[1] && !plan.never.includes(n) && n !== plan.control
       const tunnelPorts = [...fs.readFileSync(path.join(evid, 'tunnels.txt'), 'utf8').matchAll(/(?:forward|reverse) (\d+):/g)].map((m) => Number(m[1]))
       expect(tunnelPorts.length).toBeGreaterThanOrEqual(6)
       expect(tunnelPorts.filter((n) => !inPlan(n))).toEqual([])
-      const fixed = [...fs.readFileSync(path.join(evid, 'ports.txt'), 'utf8').matchAll(/^(?:A's server and its door for hosts|B's server) (\d+)$/gm)].map((m) => Number(m[1]))
+      const fixed = [...ports.matchAll(/^(?:A's server and its door for hosts|B's server) (\d+)$/gm)].map((m) => Number(m[1]))
       expect(fixed).toHaveLength(2)
       expect(fixed.filter((n) => !inPlan(n))).toEqual([])
       expect(out).toMatch(/^PASS {2}real: every port a process of the run listens on .* is inside the plan's range/m)
