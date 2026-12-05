@@ -14,7 +14,9 @@
 /* His words: the chat's own bubble at the right; only its outer margin is the box's. A click shows it in the chat. */
 .org-thread-q { display: block; min-width: 0; }
 .org-thread-box .session-msg-user { margin: 0 0 0 auto; cursor: pointer; }
-.org-thread-box .session-msg-user:hover { background: color-mix(in srgb, var(--fg) 6%, var(--chat-user-bubble)); }
+/* No chat on screen beside the card (thread-chat-beside.ts): his words only, nothing to press. */
+.org-thread-box .session-msg-user.is-static { cursor: auto; }
+.org-thread-box .session-msg-user:not(.is-static):hover { background: color-mix(in srgb, var(--fg) 6%, var(--chat-user-bubble)); }
 .org-thread-box .session-msg-user .markdown-body > :first-child { margin-top: 0; }
 .org-thread-box .session-msg-user .markdown-body > :last-child { margin-bottom: 0; }
 

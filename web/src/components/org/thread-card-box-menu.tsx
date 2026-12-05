@@ -18,14 +18,15 @@ const ICON_SPLIT = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" s
 export interface BoxSplit { key: string; label: string; onSelect: () => void }
 
 /** The menu's rows. Pure. */
-export function boxMenuItems(onShow: () => void, splits: readonly BoxSplit[]): ContextMenuItem[] {
+export function boxMenuItems(onShow: (() => void) | null, splits: readonly BoxSplit[]): ContextMenuItem[] {
   return [
-    { key: 'show-in-chat', label: 'Show in chat', icon: ICON_CHAT, title: 'Show this message in the chat', onSelect: onShow },
+    // Only with the chat on screen beside the card (thread-chat-beside.ts).
+    ...(onShow ? [{ key: 'show-in-chat', label: 'Show in chat', icon: ICON_CHAT, title: 'Show this message in the chat', onSelect: onShow }] : []),
     ...splits.map((x) => ({ key: `split-out-${x.key}`, label: x.label, icon: ICON_SPLIT, title: 'This message is about something else: make it its own thread', onSelect: x.onSelect })),
   ];
 }
 
-export function CardBoxMenu({ label, onShow, splits }: { label: string; onShow: () => void; splits: readonly BoxSplit[] }) {
+export function CardBoxMenu({ label, onShow, splits }: { label: string; onShow: (() => void) | null; splits: readonly BoxSplit[] }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const button = useLeanCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
   const { menu, buttonProps, close } = useMenuButton(button);

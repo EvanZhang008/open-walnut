@@ -37,6 +37,7 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { dropOnlySend, filedUnder, onlySendsNow, useOnlySends } from './threads-only-sends';
 import { flyInto, flyMerged, markLanded, sentBubble } from './threads-only-motion';
 import '@/styles/org-threads.css';
+import { ChatBeside } from '@/components/org/thread-chat-beside';
 import '@/styles/threads-only.css';
 
 /** Below this width the shown chat takes the column and this view is only its way back. */
@@ -208,7 +209,8 @@ export function ThreadsOnlyView({ task, sessionId, chatShown, onShowChat, onNarr
   return (
     <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
       <CardStreamContext.Provider value={stream}>
-        <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} byState={byState} pending={pending} foldMemory={foldMemory} />
+        {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
+        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} byState={byState} pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
       </CardStreamContext.Provider>
     </div>
   );

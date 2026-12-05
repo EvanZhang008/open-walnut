@@ -27,6 +27,7 @@ import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
 import { backingNode } from '@open-walnut/thread-groups';
+import { ChatBeside } from '@/components/org/thread-chat-beside';
 import { TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
 
 /**
@@ -88,7 +89,9 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
   const rest = held ? awake.filter((it) => it.id !== held.item) : awake;
   // The same room as the top of a chat with Threads (top-thread.css .session-top): at most a third of
   // the body, its card scrolling inside it, never half the window.
+  // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
   return (
+    <ChatBeside.Provider value={true}>
     <div className="session-top is-strip-only" data-testid="session-top">
       {hidden
         ? <StripLine task={task} items={awake} onShow={() => setHidden(false)} />
@@ -97,6 +100,7 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
           {rest.length > 0 && <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => awakeAt(it, now) && it.id !== held?.item} onHide={() => setHidden(true)} />}
         </>)}
     </div>
+    </ChatBeside.Provider>
   );
 }
 
@@ -270,12 +274,15 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
   // Nothing to show draws nothing: an empty first child would still move the chat under the glass header.
   if (!shown) return null;
+  // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
   return (
+    <ChatBeside.Provider value={true}>
     <div className="session-top" data-testid="session-top" ref={room}>
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
       {topShown && <TopThread task={task} sessionId={sessionId} threads={threads} list={list} at={at} cursor={cursor} working={working} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />}
     </div>
+    </ChatBeside.Provider>
   );
 }

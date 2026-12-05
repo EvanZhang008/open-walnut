@@ -7,13 +7,14 @@
  *     (SEEN_AUTOMATION_OPT_IN) they are, once their box was in front of him for their reading time
  *     and then left the screen (the ack_answers write of their old Acknowledge); a real answer is
  *     never marked by itself. The page's clock jumps the reading time (page.clock), no sleep.
- *  2. Stills of states A to J at 1440 and 800, light and dark (CARDBOX_STILLS), for the picture review;
- *     the bubble's tip opens above it, never over the answer.
+ *  2. Stills of states A to K at 1440 and 800, light and dark (CARDBOX_STILLS), for the picture review;
+ *     K: every answer read, the footer's one plain Acknowledge (and K with the switch off beside it).
  *  3. Switch off: today's card (the numbered entries, no box), its DOM saved for the A/B with the base.
- *  4. A click on his bubble shows that message in the chat beside the Threads pane.
- *  5. The "..." menu: Show in chat and Split out on his box, Show in chat alone on an update box;
- *     at 800 it stays in the window and off its own button; Split out takes that message to its own
- *     thread. A click on a bubble with no chat row of his says so where he clicked.
+ *  4. Beside the chat (the Threads pane) his bubble is a button, its tip above it at 1440 and 800, and
+ *     a click shows that message in the chat; so does the menu's Show in chat.
+ *  5. With no chat beside (Threads only): his words are no button and the "..." menu has no Show in
+ *     chat (an update box then has no menu); at 800 the menu stays in the window and off its own
+ *     button; Split out takes that message to its own thread.
  *  6. Earlier opens and closes, writes nothing, and its boxes have no Acknowledge.
  *  7. A long answer is whole, nothing scrolls inside, and the list scrolls as one; resized from
  *     1440 to 800 nothing runs out sideways.
@@ -39,7 +40,7 @@ const STILLS = process.env.CARDBOX_STILLS ?? 'test-results/cardbox-stills'
 const BASE_ON = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_one_card', 'threads_modes', 'threads_layers', 'brief_off']
 const ON = [...BASE_ON, 'threads_card_boxes']
 const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true }
-const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009' }
+const T = { a: 'th-00000000b001', b: 'th-00000000b002', c: 'th-00000000b003', d: 'th-00000000b004', g: 'th-00000000b005', j: 'th-00000000b006', k: 'th-00000000b007', h: 'th-00000000b008', m: 'th-00000000b009', n: 'th-00000000b00a' }
 const made: string[] = []
 const lead = { task: '', sid: '', chip: '' }
 let releaseServer: RestoreServerFlags | undefined
@@ -114,6 +115,10 @@ test.beforeAll(async ({ request }) => {
     // J: a reply that only hands his request on: "No answer yet", the chip, no Acknowledge.
     { ...base(T.h, 'New handle for the spade', 'working', 6), tasks: [lead.chip], messages: [
       m('tm-00000000b081', 7, 'Can the spade get a new handle this week?', { text: HANDED, minAgo: 6, interim: true, handedTo: [lead.chip] }),
+    ] },
+    // K: an answered card whose answers he has all read: no box has an Acknowledge, the footer keeps the one plain Acknowledge.
+    { ...base(T.n, 'Oil for the hinges', 'answered', 85), messages: [
+      m('tm-00000000b0a8', 92, 'Which oil for the gate hinges?', { text: 'The light machine oil on the shelf by the door.', minAgo: 90 }, { readAt: at(88), readsNothing: undefined }),
     ] },
     // The no-write test's own card: its Acknowledge is the write that comes after.
     { ...base(T.m, 'Rake for the leaves', 'answered', 95), messages: [
@@ -238,7 +243,7 @@ test('with the opt-in, holding words are marked seen once they leave the screen;
 
 for (const width of [1440, 800]) {
   for (const theme of ['light', 'dark'] as const) {
-    test(`stills A to J at ${width}, ${theme}`, async ({ page, request }) => {
+    test(`stills A to K at ${width}, ${theme}`, async ({ page, request }) => {
       const errors: string[] = []
       page.on('pageerror', (e) => errors.push(e.message))
       fs.mkdirSync(STILLS, { recursive: true })
@@ -264,17 +269,22 @@ for (const width of [1440, 800]) {
       await expect(a.getByTestId('org-thread-earlier-boxes')).toBeVisible()
       await still(a, 'F')
       await a.getByTestId('org-thread-history').click()
-      // H: the pointer on his first bubble of C, its hover tip above it, never over the answer.
+      // K: every answer read, so no box has an Acknowledge; the footer row keeps the one plain Acknowledge.
+      // A result he already read is in the folded Waiting group (thread-groups.ts), opened as he would.
+      await view.getByRole('button', { name: /^Waiting \d+$/ }).click()
+      const kCard = cardIn(view, T.n)
+      await expect(kCard.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
+      await expect(kCard.getByTestId('org-thread-entry-ack')).toHaveCount(0)
+      await still(kCard, 'K')
+      // H: the pointer on his first bubble of C. Threads only shows no chat beside it (review round 2,
+      // R2-3): his words are not a button, no tip; the tip above a bubble is the chat jump test's (beside the chat).
       const c = cardIn(view, T.c)
       await c.scrollIntoViewIfNeeded()
       const bubble = boxesOf(c).first().getByTestId('org-thread-bubble')
+      await expect(bubble).not.toHaveAttribute('role', 'button')
       await bubble.hover()
-      const tip = page.getByTestId('hover-tip')
-      await expect(tip).toHaveText('Show this message in the chat')
-      const tipBox = (await tip.boundingBox())!
-      const bubbleBox = (await bubble.boundingBox())!
-      expect(tipBox.y + tipBox.height, 'the tip sits above the bubble').toBeLessThanOrEqual(bubbleBox.y + 1)
       await still(c, 'H')
+      await expect(page.getByTestId('hover-tip')).toBeHidden()
       await page.mouse.move(2, 2)
       // C, E, H, I: its second box a real answer that also hands a part on (chip, time, Acknowledge); J: hand-off only.
       await expect(boxesOf(c).nth(1).getByTestId('org-thread-entry-ack')).toBeVisible()
@@ -304,6 +314,13 @@ test('switch off: the card as before, with no box', async ({ page, request }) =>
   await expect(a.getByTestId('org-thread-bubble')).toHaveCount(0)
   await expect(a.getByTestId('org-thread-message').first()).toBeVisible()
   await expect(a.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 2')
+  // K with the switch off, for the look of its footer Acknowledge beside the boxed card's (in the folded Waiting group).
+  await view.getByRole('button', { name: /^Waiting \d+$/ }).click()
+  const kOff = cardIn(view, T.n)
+  await expect(kOff.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
+  fs.mkdirSync(STILLS, { recursive: true })
+  await kOff.scrollIntoViewIfNeeded()
+  await kOff.screenshot({ path: `${STILLS}/K-off-1440-light.png`, animations: 'disabled' })
   // The DOM of every seeded card, its times, run stamp and task ids taken out, for the A/B with the base commit.
   const ids = { stamp: STAMP, chip: lead.chip, task: lead.task, sid: lead.sid }
   const dom = await view.evaluate((root, ids) => [...root.querySelectorAll('[data-testid="org-thread"][data-thread-id^="th-00000000b0"]')]
@@ -314,7 +331,7 @@ test('switch off: the card as before, with no box', async ({ page, request }) =>
   fs.writeFileSync(`${STILLS}/switch-off-dom.html`, dom)
 })
 
-test('the menu: Show in chat and Split out on his box, Show in chat alone on an update; Split out moves it', async ({ page, request }) => {
+test('the menu with no chat beside (Threads only): Split out on his box, no menu on an update; Split out moves it', async ({ page, request }) => {
   const view = await openThreadsOnly(page, request, 1440)
   const b = cardIn(view, T.b)
   const update = boxesOf(b).filter({ has: page.getByTestId('org-thread-entry-head') }).first()
@@ -322,15 +339,17 @@ test('the menu: Show in chat and Split out on his box, Show in chat alone on an 
   await expect(update.getByTestId('org-thread-entry-head')).toContainText("'s update")
   // The summary it replaced stays in the same box, labelled.
   await expect(update.getByTestId('org-thread-previous')).toContainText('Earlier summary')
-  await update.getByTestId('org-thread-box-more').click()
+  // No chat on screen here (review round 2, R2-3): an update box has nothing to offer, so no "...".
+  await expect(update.getByTestId('org-thread-box-more')).toHaveCount(0)
   const menu = page.getByTestId('org-thread-box-menu')
-  await expect(menu.getByRole('menuitem')).toHaveText(['Show in chat'])
-  await page.keyboard.press('Escape')
   const k = cardIn(view, T.k)
   await k.scrollIntoViewIfNeeded()
   const second = boxesOf(k).nth(1)
+  // His words are not a button here: no role, no tip.
+  await expect(second.getByTestId('org-thread-bubble')).not.toHaveAttribute('role', 'button')
+  await expect(second.getByTestId('org-thread-bubble')).not.toHaveAttribute('data-hover-tip', /.+/)
   await second.getByTestId('org-thread-box-more').click()
-  await expect(menu.getByRole('menuitem')).toHaveText(['Show in chat', 'Split out'])
+  await expect(menu.getByRole('menuitem')).toHaveText(['Split out'])
   // Opens upward into the box when there is room above its button.
   const mb = (await menu.boundingBox())!
   const kb = (await second.getByTestId('org-thread-box-more').boundingBox())!
@@ -342,10 +361,7 @@ test('the menu: Show in chat and Split out on his box, Show in chat alone on an 
   await second.scrollIntoViewIfNeeded()
   await second.getByTestId('org-thread-box-more').click()
   await expectMenuPlaced(page, menu, second.getByTestId('org-thread-box-more'))
-  // His bubble here has no row in a chat on this screen (Threads only): it says so where he clicked.
   await page.keyboard.press('Escape')
-  await second.getByTestId('org-thread-bubble').click()
-  await expect(page.getByText("Couldn't find this message in the chat.")).toBeVisible()
   await page.setViewportSize({ width: 1440, height: 900 })
   await second.scrollIntoViewIfNeeded()
   await second.getByTestId('org-thread-box-more').click()
@@ -375,7 +391,11 @@ test('Earlier opens and closes, writes nothing, and its boxes have no Acknowledg
   for (const id of Object.values(T)) {
     const card = cardIn(view, id)
     if (!(await card.count())) continue
-    for (const gone of ['org-thread-asked', 'org-thread-message', 'org-thread-entry-waits', 'org-thread-ack', 'org-thread-desc-more']) await expect(card.getByTestId(gone), `${id} ${gone}`).toHaveCount(0)
+    // K keeps the footer's one plain Acknowledge: no box of it has one (review round 1, M2).
+    for (const gone of ['org-thread-asked', 'org-thread-message', 'org-thread-entry-waits', 'org-thread-ack', 'org-thread-desc-more']) {
+      if (gone === 'org-thread-ack' && id === T.n) continue
+      await expect(card.getByTestId(gone), `${id} ${gone}`).toHaveCount(0)
+    }
     await expect(card.locator('.org-thread-n, .org-thread-via')).toHaveCount(0)
   }
 })
@@ -506,7 +526,24 @@ test('a click on his bubble shows that message in the chat beside the Threads', 
   await expect(pane).toBeVisible()
   const j = cardIn(pane, T.j)
   await expect(j).toBeVisible({ timeout: 30_000 })
-  await j.getByTestId('org-thread-bubble').first().click()
+  // Beside the chat his words are a button, its tip above the bubble, never over the answer (H), at 1440 and 800.
+  const bubble = j.getByTestId('org-thread-bubble').first()
+  await expect(bubble).toHaveAttribute('role', 'button')
+  for (const width of [1440, 800]) {
+    await page.setViewportSize({ width, height: 900 })
+    await bubble.scrollIntoViewIfNeeded()
+    await bubble.hover()
+    const tip = page.getByTestId('hover-tip')
+    await expect(tip).toHaveText('Show this message in the chat')
+    const tipBox = (await tip.boundingBox())!
+    const bubbleBox = (await bubble.boundingBox())!
+    expect(tipBox.y + tipBox.height, `the tip sits above the bubble at ${width}`).toBeLessThanOrEqual(bubbleBox.y + 1)
+    fs.mkdirSync(STILLS, { recursive: true })
+    await j.screenshot({ path: `${STILLS}/H-beside-chat-${width}-light.png`, animations: 'disabled' })
+    await page.mouse.move(2, 2)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await bubble.click()
   const lit = chat.locator('.user-messages-highlight')
   await expect(lit).toHaveCount(1)
   await expect(lit).toContainText(JUMP_WORDS)

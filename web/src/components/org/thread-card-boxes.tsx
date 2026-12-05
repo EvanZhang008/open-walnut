@@ -40,6 +40,7 @@ import { CardBoxMenu } from './thread-card-box-menu';
 import { showInChat } from './thread-chat-jump';
 import { writeSeen, useSeenOnScreen } from './thread-seen-write';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
+import { useChatBeside } from './thread-chat-beside';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { boxesOfCard, liveBoxOf, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import '@/styles/thread-card-boxes.css';
@@ -52,8 +53,10 @@ export interface BoxLive { words: string; writing: boolean; sid?: string; answer
 /** Said where he clicked when the chat on screen holds no row of his message (the panel's toast, as useThreadLanding's jump). */
 export const CHAT_ROW_GONE_TEXT = "Couldn't find this message in the chat.";
 
-/** His words, as the chat's own bubble; a click shows that message in the chat. */
-function Bubble({ m, onShow }: { m: OrgThreadMessage; onShow: (m: OrgThreadMessage) => void }) {
+/** His words, as the chat's own bubble; with the chat on screen beside the card (`onShow`), a click shows that message there. */
+function Bubble({ m, onShow }: { m: OrgThreadMessage; onShow: ((m: OrgThreadMessage) => void) | null }) {
+  // No chat on screen (Threads only, the Org page): his words, and nothing to press (review round 2, R2-3).
+  if (!onShow) return <div className="org-thread-q"><div className="session-msg session-msg-user org-thread-bubble is-static" data-testid="org-thread-bubble" data-message-id={m.id}><Words m={m} /></div></div>;
   const show = (e: MouseEvent) => {
     // A selection made in the bubble is his, not a click on it; a link in his words opens the link.
     if ((window.getSelection?.()?.toString() ?? '').trim()) return;
@@ -95,6 +98,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   const label = labelOf(b, t, name);
   const ack = !earlier ? b.ack : null;
   const toast = useThreadToast();
+  const beside = useChatBeside();
   // Holding words for him: seen once in front of him for as long as reading them takes (thread-view.ts readMsFor).
   const seen = !earlier && !live ? b.seen : undefined;
   const mark = seen ? { key: `${t.id}\n${seen.id}\n${seen.at}`, value: seen } : null;
@@ -110,12 +114,13 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
   const splits = (t.messages.length > 1 || !!t.opener) && !t.closed
     ? splitItemsOf(b).map((x) => ({ key: x.id, label: x.label, onSelect: () => void state.split(t.id, x.id) }))
     : [];
-  const noAnswer = b.kind === 'waiting' || b.kind === 'holding';
+  // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
+  const noAnswer = !earlier && (b.kind === 'waiting' || b.kind === 'holding');
   const foot = live ? null : noAnswer ? `No answer yet · ${clock(b.asked ?? b.at, now)}` : b.at ? clock(b.at, now) : ''; // empty-state-ok: a box's own line (his message waits for its answer), not an empty list
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} {...(ack ? { 'data-ack-id': b.ackId } : {})} {...(b.seen ? { 'data-seen-pending': '' } : {})}>
       {label && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{label}</div>}
-      {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={show} />)}
+      {b.messages.map((m) => <Bubble key={m.id} m={m} onShow={beside ? show : null} />)}
       {live ? (
         <div className="org-thread-box-live" data-testid="org-thread-live" {...(live.writing ? { 'data-writing': '' } : {})}>
           <ThreadReplyDescription text={live.words} source={threadAnswerSource({ text: live.words, at: '', ...(live.sid ? { sid: live.sid } : {}) })} />
@@ -137,7 +142,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, ch
           </span>
           <span className="org-thread-box-end">
             {ack && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch({ ack_answers: [ack] })}>Acknowledge</button>}
-            <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={() => show(his)} splits={splits} />
+            {(beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
           </span>
         </div>
       )}

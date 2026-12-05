@@ -17,6 +17,7 @@ import { CardStreamContext, useCardStream } from '@/components/org/card-stream';
 import { setTaskThreads } from './session-threads-model';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
 import { ICON_EYE_OFF } from '@/components/common/Icons';
+import { ChatBeside } from '@/components/org/thread-chat-beside';
 import '@/styles/session-threads.css';
 
 export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
@@ -58,7 +59,8 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
       </div>
       <div className="session-threads-body">
         <CardStreamContext.Provider value={stream}>
-          <OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} />
+          {/* Beside the chat: his bubble shows its message there (thread-chat-beside.ts). */}
+          <ChatBeside.Provider value={true}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} /></ChatBeside.Provider>
         </CardStreamContext.Provider>
       </div>
     </div>
