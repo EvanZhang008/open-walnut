@@ -36,6 +36,7 @@ import { log } from '../logging/index.js'
 import { sendSourceReopensTerminal } from '../core/phase.js'
 import { judgingHostOf } from '../core/sessions/judge-of.js'
 import { heldOf } from '../core/sessions/handed-holds.js'
+import { forgetHeldOnHost, noteHeldOnHost } from '../core/org/host-held-lines.js'
 import type { QueuedLine } from '../core/session-channel/host-api.js'
 import type { QueuedMessage } from '../core/session-queue-store.js'
 import { hostHoldsNone } from '../core/session-channel/host-api.js'
@@ -229,13 +230,28 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   // their own order (core/sessions/folder-wait.ts), also into a CLI already running there (it is in
   // the folder); with no line going now it moves nothing. The host's runner does the same with its own.
   await unparkRowsAhead(sid).catch(() => [])
+  // His lines kept as the host's before they leave this queue, so a host turn end applied while
+  // they move (the queue's own write, a store lock held by another writer) still fences them: at
+  // every moment this queue or the ledger holds them (core/org/host-held-lines.ts; review M2 round
+  // 1, F4). A row that did not go after all leaves the ledger again below.
+  const ahead = await peekLinesForHost(sid).catch(() => [] as QueuedMessage[])
+  const kept = ahead.length > 0 ? noteHeldOnHost(sid, ahead).catch((err) => log.session.warn('host-run session: its held lines were not kept', { sessionId: sid, host, error: errText(err) })) : Promise.resolve()
   let taken: Awaited<ReturnType<typeof takeLinesForHost>>
   try { taken = await takeLinesForHost(sid) } catch (err) {
     // Not taken (the queue file could not be written): the lines are still queued here.
+    forgetHeldOnHost(sid, ahead.map((m) => m.id))
     if (o.kick) keepKick(sid, o)
     scheduleRedeliver(sid)
     throw err
   }
+  const went = new Set(taken.lines.map((m) => m.id))
+  const stayed = ahead.filter((m) => !went.has(m.id)).map((m) => m.id)
+  if (stayed.length) forgetHeldOnHost(sid, stayed)
+  // Rows taken that were not in the look ahead (queued in between): kept now, before the send.
+  const late = taken.lines.filter((m) => !ahead.some((a) => a.id === m.id))
+  const lateKept = late.length ? noteHeldOnHost(sid, late).catch((err) => log.session.warn('host-run session: its held lines were not kept', { sessionId: sid, host, error: errText(err) })) : Promise.resolve()
+  await kept
+  await lateKept
   const goesNow = taken.lines.some((m) => !heldOf(m))
   const kick = o.kick || goesNow || !!waiting.get(sid)?.kick
   if (taken.lines.length === 0 && !kick) { void settle(sid); return }
@@ -260,6 +276,8 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
     a = await side.sendToHost(host, payload)
   } catch (err) {
     await taken.putBack()
+    // Back in this queue, which fences them again: no longer the host's (core/org/host-held-lines.ts).
+    forgetHeldOnHost(sid, taken.lines.map((m) => m.id))
     // Never sent (no link to the host): the link's outage, and its next link sends them (hostTryLevel).
     log.session[hostTryLevel(err)]('host-run session: its lines did not reach its host; they go again', { sessionId: sid, host, lines: taken.lines.length, attempt: w.attempt, error: errText(err) })
     scheduleRedeliver(sid)
@@ -267,6 +285,8 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   }
   if (a.ok !== true) {
     await taken.putBack()
+    // Back in this queue, which fences them again: no longer the host's (core/org/host-held-lines.ts).
+    forgetHeldOnHost(sid, taken.lines.map((m) => m.id))
     // A hand-over of it began while this send was out: the host does not own it yet, which is no
     // refusal; the lines wait for the hand-over's end.
     if (hostHoldsNone(a.error) && handOverPending(sid)) { waitForHandOver(sid, o); return }

@@ -59,6 +59,7 @@ import { leaderToldAtBoundary, toldIntoLeaderCopies } from './sessions/told-copi
 import { judgedHereRecords } from './sessions/judge-of.js';
 import { clearLeaderDrops, leaderDroppedIn, noteLeaderDrop } from './session-channel/leader-drops.js';
 import { noteTurnEndIn, type HostTurnEnd } from './session-channel/turn-ends.js';
+import { noteHeldGoneIn } from './session-channel/held-gone.js';
 import { clearHandOverMarkIn } from './session-channel/handover-marks.js';
 import { handForNewSession, handedTo, hostOwns, mayRenameInto, settleHandsOf, useHand } from './session-channel/handed-sessions.js';
 import { oneDaemonNow } from './session-channel/revoked-hosts.js';
@@ -3887,6 +3888,11 @@ export interface HostChannelBatch {
    */
   turnEnds?: readonly HostTurnEnd[];
   /**
+   * The batch's facts that say the host started or let go of held rows (session-channel/held-gone.ts):
+   * their gone marks are written in the same transaction, so a restart after the commit keeps them.
+   */
+  heldGone?: readonly { sid: string; ids: readonly string[]; seq: number }[];
+  /**
    * A rows frame: `rows` are every row the host owns now, as of record `at` of its log. A frame at
    * or below what is applied already is skipped whole; a row of that host it no longer names is
    * deleted only when the host names it in `gone`, else kept (session-channel/rows-snapshot.ts).
@@ -4108,6 +4114,14 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
           if (te.seq <= after || gone.has(te.sid)) continue;
           const row = read(te.sid);
           if (row && hostOwns(row.host, hostId) && judgedByHost(row)) noteTurnEndIn(handle, hostId, te.sid, te.edge, at);
+        }
+      }
+      if (batch.heldGone?.length) {
+        const at = Date.now();
+        for (const g of batch.heldGone) {
+          if (g.seq <= after || gone.has(g.sid)) continue;
+          const row = read(g.sid);
+          if (row && hostOwns(row.host, hostId) && judgedByHost(row)) noteHeldGoneIn(handle, g.sid, g.ids, at);
         }
       }
       // Never back: a batch an earlier link already passed keeps the position where it is.

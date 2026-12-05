@@ -19,6 +19,7 @@ import { decisionsUpPart, linesThatAsked, markAsks, refusedRowsFor } from './sta
 import { byNeed, lastListed, noteListed } from './status-thread-pick.js';
 import { cardedNow, cardsWritten } from './status-thread-carded.js';
 import { opWroteThisTurn, type TurnBound } from '../org/reply-card-op.js';
+import { queuedLines, queuedUnread, type QueuedLine, type QueuedLines } from '../org/reply-queued.js';
 import { lastReminder, noteQuestion, overdueTimes, pickForReminder, reminderDue, reminderOn, type Reminded, type RemindWhy } from './status-thread-remind.js';
 import { answersHeWroteAfter, asksThreads, HIS_SHOWN_MAX, staleAskTitle, threadQuestionBlock, type HisWords, type ListedThread, type ThreadRef, type ThreadRefs } from './status-threads.js';
 
@@ -27,12 +28,12 @@ import { answersHeWroteAfter, asksThreads, HIS_SHOWN_MAX, staleAskTitle, threadQ
  * (newest first). `near`: each untitled thread's possible subjects (nearAll); `besideOnly`: the ones
  * listed only beside such a thread, never for a need of their own (status-thread-pick.ts byNeed). Pure.
  */
-export function listForQuestion(file: ThreadsFile, open: readonly OrgThread[], near: ReadonlyMap<string, string[]> = new Map(), besideOnly: ReadonlySet<string> = new Set(), queued: ReadonlySet<string> = new Set()): { listed: Array<OrgThread & ListedThread>; his: HisWords[] } {
-  // The newest message the session read: a thread with a line of his still in its queue holds words
-  // its turn never read (only an answered one was), so a line for it is fenced (status-threads.ts
+export function listForQuestion(file: ThreadsFile, open: readonly OrgThread[], near: ReadonlyMap<string, string[]> = new Map(), besideOnly: ReadonlySet<string> = new Set(), queued: QueuedLines = new Map()): { listed: Array<OrgThread & ListedThread>; his: HisWords[] } {
+  // The newest message the session read: a line of his still in its queue holds words its turn never
+  // read (org/reply-queued.ts, per message), so a line for its thread is fenced (status-threads.ts
   // movedSince) and writes no summary that would read as the reply to them (thread-reply-standing.ts;
   // the card lines' own fence: org/reply-card.ts seenUpTo).
-  const upTo = (t: OrgThread) => (queued.has(t.id) ? [...t.messages].reverse().find((m) => !!m.answer)?.id ?? '' : t.messages[t.messages.length - 1]?.id ?? '');
+  const upTo = (t: OrgThread) => [...t.messages].reverse().find((m) => !queuedUnread(t, queued, m))?.id ?? '';
   const hisAt = lastUserAt(file) ?? '';
   const hasOf = (t: OrgThread) => {
     const joined = joinedToAsk(t);
@@ -69,8 +70,8 @@ export interface QuestionMemory {
   refused?: ReadonlyMap<string, string>;
   last: ReadonlyMap<string, number>;
   remind?: { rec: Reminded | undefined; sid?: string; compactedAt?: string };
-  /** The threads with a line of his still in the session's queue, unread by the turn that ended (org/reply-card.ts queuedThreads). */
-  queued?: ReadonlySet<string>;
+  /** His lines still in the session's queue, by thread, unread by the turn that ended (org/reply-queued.ts queuedLines). */
+  queued?: QueuedLines;
   /** The threads the session's own op wrote in the turn asked about (org/reply-card-op.ts): left out, like a card line's, but named in no list. */
   opWrote?: ReadonlySet<string>;
 }
@@ -141,7 +142,7 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     const carded = replyTagNow() && written ? cardedNow(task.id, file.threads) : new Set<string>();
     // The card lines this session's turn end did not write, said on their rows (org/reply-card-told.ts).
     const refused = refusedRowsFor(task.id, at.sessionId, readAt);
-    const queued = at.sessionId ? await (await import('../org/reply-card.js')).queuedThreads(at.sessionId) : new Set<string>();
+    const queued = at.sessionId ? await queuedLines(at.sessionId) : new Map<string, QueuedLine[]>();
     // The threads its own op wrote in the turn asked about, unless something is told on their row (a refusal, a card-full telling).
     const opWrote = new Set(file.threads.filter((t) => !refused.has(t.id) && opWroteThisTurn(t, at.bound)).map((t) => t.id));
     const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), refused, last: lastListed(task.id), ...(remind ? { remind } : {}), ...(queued.size ? { queued } : {}), ...(opWrote.size ? { opWrote } : {}) }, langName, readAt);

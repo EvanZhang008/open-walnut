@@ -182,7 +182,8 @@ async function callerTurn(req: Request, task: Task, by: ThreadWriter): Promise<R
   // threads_reply_is_card: after a restart the turn starts at the session record's read mark (reply-turn-read.ts).
   const { replyIsCardNow } = await import('../../core/org/reply-is-card-switch.js')
   const rec = replyIsCardNow() ? await (await import('../../core/session-tracker.js')).getSessionByClaudeId(sid).catch(() => null) : undefined
-  return replyTurnOf(sid, task, Date.now(), rec)
+  // His messages still in its queue are named on it: this turn never read them (core/org/reply-queued.ts fenceTurn).
+  return (await import('../../core/org/reply-queued.js')).fencedTurn(replyTurnOf(sid, task, Date.now(), rec), task.id)
 }
 
 async function writerOf(req: Request): Promise<ThreadWriter> {

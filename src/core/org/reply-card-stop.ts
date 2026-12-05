@@ -44,7 +44,8 @@ import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from '
 import { asksThreads } from '../sessions/status-threads.js';
 import { clause } from '../../utils/format.js';
 import { log } from '../../logging/index.js';
-import { endsDecision, holdCards, noteStopCheck, queuedThreads, readBefore, replyTurnOf, noteStopWrite, stopCheckLive } from './reply-card.js';
+import { endsDecision, holdCards, noteStopCheck, readBefore, replyTurnOf, noteStopWrite, stopCheckLive } from './reply-card.js';
+import { fenceTurn, queuedLines, queuedUnread } from './reply-queued.js';
 import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
@@ -83,12 +84,13 @@ export interface CardStop {
  * His newest message on `t` that this session read and has not answered yet (the turn that is ending
  * answers it). `readBefore`: one filed up to then was read by a turn that has ended (reply-card.ts
  * readBefore, which a restart does not empty), so it is not this turn's, with or without its answer
- * kept under it. Pure.
+ * kept under it. `unread`: his lines still in the session's queue (reply-queued.ts), which this
+ * turn never read: a later turn's to answer. Pure.
  */
-export function owedMessage(t: OrgThread, sid: string, nowMs: number, readBefore?: string): ThreadMessage | null {
+export function owedMessage(t: OrgThread, sid: string, nowMs: number, readBefore?: string, unread?: (m: ThreadMessage) => boolean): ThreadMessage | null {
   for (let i = t.messages.length - 1; i >= 0; i--) {
     const m = t.messages[i];
-    if (m.answer || m.via === 'letter' || m.sid !== sid || nowMs - Date.parse(m.at) > OWED_MS) continue;
+    if (m.answer || m.via === 'letter' || m.sid !== sid || nowMs - Date.parse(m.at) > OWED_MS || unread?.(m)) continue;
     if (readBefore && m.at <= readBefore) continue;
     // A reply from a card above that has not reached this session yet.
     if (m.delivery && m.delivery.state !== 'delivered') continue;
@@ -212,6 +214,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const read = replyIsCard ? { ...shaped, cards: shaped.cards.map(({ part, ...c }) => ({ ...c, ...(part ? { part: WORDS_ABOVE } : {}) })) } : shaped;
   const { readThreads } = await import('./threads-store.js');
   const file = await readThreads(taskId);
+  // His lines still in the session's queue: this turn never read them (reply-queued.ts).
+  const queued = await queuedLines(sid);
   // The shape is lossy by nature (an older hook keeps only a tag's first line, the 16-line window,
   // a line over its byte limit): a start with no end in it may be a whole tag in the reply. Never
   // sent back nor noted from here; the turn's end reads the whole reply and tells one that is truly
@@ -257,7 +261,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // A merge inside the task's own Threads is tried on a copy; one across its tree is judged where it is written.
     if (c.merge && file.threads.some((t) => t.id === c.merge)) {
       // This reply answers his question on the thread it merges (thread-question.ts questionAnswered).
-      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), { replyTurn: replyTurnOf(sid, task, nowMs, rec), ...(c.words ? { userWords: c.words } : {}) }); } catch (err) {
+      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), { replyTurn: fenceTurn(replyTurnOf(sid, task, nowMs, rec), file, queued), ...(c.words ? { userWords: c.words } : {}) }); } catch (err) {
         // threads_join_later: a join refused only because its target waits on his decision is kept now, whatever the reply becomes, and told as kept.
         const kept = await (await import('./threads-store.js')).rememberRefusedJoin(taskId, err).catch(() => null);
         things.push({ key: `merge:${c.thread}:${c.merge}`, kind: 'merge', thread: c.thread, line: CARD_STOP_LINES.merge(c.thread, kept ?? errorText(err)) });
@@ -295,15 +299,14 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   holdCards(sid, good.map(({ part: _p, ...c }) => c), asked, nowMs, turn, refusedNeeds);
   // Held once each: one this check already named goes to the turn end's judge (thread-for-now.ts).
   for (const h of forNowAtStop(file, now, sid, readBefore(sid, task.status_report))) if (!nudged.has(`${taskId}:fornow:${h.thread.id}`)) things.push({ key: `fornow:${h.thread.id}`, kind: 'forNow', thread: h.thread.id, line: CARD_STOP_LINES.forNow(h) });
-  const queued = await queuedThreads(sid);
   // threads_reply_is_card: a line may stand anywhere, and the shape holds only the reply's last lines,
   // so a line owed is asked only when the shape is the whole reply (the status question asks the rest).
   const owedKnown = !replyIsCard || tail.split('\n').length < SHAPE_LINES;
   for (const t of file.threads) {
     if (!owedKnown) break;
     // A line for it that was not read is named above already.
-    if (t.closed || t.movedTo || named.has(t.id) || queued.has(t.id) || things.some((x) => x.thread === t.id) || read.unread.some((u) => u.thread === t.id) || read.errors.some((e) => e.includes(t.id))) continue;
-    const m = owedMessage(t, sid, nowMs, readBefore(sid, task.status_report));
+    if (t.closed || t.movedTo || named.has(t.id) || things.some((x) => x.thread === t.id) || read.unread.some((u) => u.thread === t.id) || read.errors.some((e) => e.includes(t.id))) continue;
+    const m = owedMessage(t, sid, nowMs, readBefore(sid, task.status_report), (x) => queuedUnread(t, queued, x));
     if (!m) continue;
     things.push({ key: `missing:${t.id}:${m.id}`, kind: 'missing', thread: t.id, line: CARD_STOP_LINES.missing(t) });
   }

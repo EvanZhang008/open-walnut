@@ -28,7 +28,7 @@ import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cliTakes, filedUnder, flow, hintOf, listed, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnder, flow, hintOf, listed, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000eac11'
 const A_TITLE = 'Bike ride time to the north fence workshop'
@@ -75,11 +75,11 @@ describe('each question he asks is its own thread', () => {
     await switches(false)
     flow.statusAnswer = WORKING
     await say('Which train goes to the coast early on Saturday?')
-    let rows = await cliTakes()
+    let rows = await cliTakesAndAnswers()
     const first = filedUnder(rows[0])
     await questionAfter(await turnEnds(rows, 'The 7:10 is the earliest.'))
     await say('Does the early train stop at the harbour?')
-    rows = await cliTakes()
+    rows = await cliTakesAndAnswers()
     expect(filedUnder(rows[0])).toBe(first)
     expect(hintOf(rows[0])).toContain('it came right after his last message there')
     await questionAfter(await turnEnds(rows, 'It does, at 7:52.'))
@@ -90,7 +90,7 @@ describe('each question he asks is its own thread', () => {
     await switches(true)
     // Question A, a minute after his last message: its own thread all the same.
     await say(Q_A)
-    let rows = await cliTakes()
+    let rows = await cliTakesAndAnswers()
     a = filedUnder(rows[0])
     expect(hintOf(rows[0])).toContain(`filed as new thread ${a}`)
     flow.statusAnswer = (prompt) => `${WORKING}\nFOR_USER_THREAD_TITLE: ${refOf(prompt, Q_A)} | ${A_TITLE}\nFOR_USER_THREAD: ${refOf(prompt, Q_A)} | working | Checking the route to the workshop.`
@@ -100,7 +100,7 @@ describe('each question he asks is its own thread', () => {
     // Question B on the same subject within the minute, then a remark that asks nothing.
     await say(Q_B)
     await say(REMARK)
-    rows = await cliTakes()
+    rows = await cliTakesAndAnswers()
     expect(rows).toHaveLength(2)
     b = filedUnder(rows[0])
     expect(b).not.toBe(a)
@@ -131,7 +131,7 @@ describe('each question he asks is its own thread', () => {
 
     // The next question asks it a title of its own, never the merge.
     await say('I will pack a rain jacket', b)
-    rows = await cliTakes()
+    rows = await cliTakesAndAnswers()
     flow.statusAnswer = (prompt) => `${WORKING}\nFOR_USER_THREAD_TITLE: ${refOf(prompt, Q_B)} | River route for the workshop ride`
     const q = await questionAfter(await turnEnds(rows, 'Good call.'))
     const rb = refOf(q.prompt, Q_B)
@@ -213,7 +213,7 @@ describe('each question he asks is its own thread', () => {
     await switches(true, true)
     flow.statusAnswer = WORKING
     await say(Q_C)
-    const rows = await cliTakes()
+    const rows = await cliTakesAndAnswers()
     const c = filedUnder(rows[0])
     expect(c).not.toBe(a)
     // The session answered the question about the same matter as A, and says so on one line.

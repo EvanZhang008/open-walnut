@@ -18,6 +18,7 @@ import type { SessionRecord } from '../types.js'
 import type { LeaderSideDeps } from './leader-side.js'
 import { isTurnEndName, turnEndEdgeOf } from '../sessions/turn-end-edge.js'
 import type { HostTurnEnd } from './turn-ends.js'
+import { goneIdsOf } from './held-gone.js'
 import { oneDaemonNow } from './revoked-hosts.js'
 import { cutRowFields } from './fact-log.js'
 import { LEADER_QUIET_MS } from '../../host-server/route.js'
@@ -144,6 +145,8 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
     const check = new Set<string>()
     // Turn ends that move a task's phase: marked with the rows, so a leader that stops before saying them sets the phase at boot (turn-ends.ts).
     const turnEnds: HostTurnEnd[] = []
+    // Held rows the host started or let go: their gone marks with the rows (held-gone.ts; review M2 round 2, P5).
+    const heldGone: { sid: string; ids: string[]; seq: number }[] = []
     // A new id a rename of this batch moves a row to: its row is that session's, never a start (R2-H1).
     const renamedTo = new Set<string>()
     for (const r of recs) {
@@ -161,13 +164,15 @@ export function createLeaderApply(deps: LeaderSideDeps, ctx: ApplyContext) {
         check.add(r.sid)
         // Every turn end of the session counts: one with no edge (a retrier took it, work goes on) still supersedes an older mark.
         if (channelClassOf(r.name) === 'fact' && sessionIdOf(r.name, r.data) === r.sid && isTurnEndName(r.name)) turnEnds.push({ sid: r.sid, edge: actedOnAlready(r) ? null : turnEndEdgeOf(r.name, r.data), seq: r.seq })
+        const took = channelClassOf(r.name) === 'fact' && sessionIdOf(r.name, r.data) === r.sid ? goneIdsOf(r.name, r.data) : []
+        if (took.length) heldGone.push({ sid: r.sid, ids: took, seq: r.seq })
       }
     }
     // A host that marked facts of this process's time stood down while this leader ran (a misjudged
     // stand-down): its turn ends are acted on here, and its Walnut Health item says it stood down.
     const misjudged = recs.filter((r) => markOf(r) === 'this-leader').length
     if (misjudged > 0) deps.log('warn', 'session channel: a host marked turns of this leader\'s time as judged by an older leader; they are acted on here', { hostId, count: misjudged })
-    const applied = await deps.applyBatch({ hostId, rows, renames, cursor: next, ...(drops.length ? { drops } : {}), ...(check.size ? { check: [...check] } : {}), ...(turnEnds.length ? { turnEnds } : {}) })
+    const applied = await deps.applyBatch({ hostId, rows, renames, cursor: next, ...(drops.length ? { drops } : {}), ...(check.size ? { check: [...check] } : {}), ...(turnEnds.length ? { turnEnds } : {}), ...(heldGone.length ? { heldGone } : {}) })
     const { written } = applied
     for (const sid of written) after(hostId, 'noteHostJudged', sid, () => deps.noteHostJudged(sid, hostId))
     const wrote = new Set(written)

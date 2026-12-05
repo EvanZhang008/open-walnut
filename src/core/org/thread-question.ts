@@ -170,6 +170,10 @@ export const OWN_QUESTION_DO = 'give it a title that says what this question ask
  * its Stop hook): the messages of his it answers are the ones that session got after the last turn
  * that ended read its messages (`after`, reply-card.ts readBefore) and up to this turn's end
  * (`upTo`). With nothing known of an earlier turn, only the last REPLY_TURN_MS before `upTo` count.
+ * `queued`: his messages in that window the turn never read, their lines still in the session's
+ * queue when it ended (reply-queued.ts fenceTurn): never answered by this reply. `queuedAll`: more
+ * of them than QUEUED_IDS_MAX, so none of his messages is answered by it (fenced whole, never a
+ * list cut short: review 2026-12-05 round 2, R2-S1).
  */
 export interface ReplyTurn {
   sid: string;
@@ -181,12 +185,16 @@ export interface ReplyTurn {
    * (reply-card.ts turnEndedWith). Never stored.
    */
   unpaired?: string;
+  queued?: readonly string[];
+  queuedAll?: true;
 }
+/** The most ids ReplyTurn.queued names (a stored join keeps it: thread-join-later.ts); past it, `queuedAll`. */
+export const QUEUED_IDS_MAX = 200;
 const REPLY_TURN_MS = 6 * 3600_000;
 
 /** `q` is a message of his this reply answers (ReplyTurn). Pure. */
-export function inReplyTurn(q: Pick<ThreadMessage, 'sid' | 'at'>, turn?: ReplyTurn): boolean {
-  if (!turn || q.sid !== turn.sid || q.at > turn.upTo) return false;
+export function inReplyTurn(q: Pick<ThreadMessage, 'id' | 'sid' | 'at'>, turn?: ReplyTurn): boolean {
+  if (!turn || turn.queuedAll || q.sid !== turn.sid || q.at > turn.upTo || turn.queued?.includes(q.id)) return false;
   return turn.after ? q.at > turn.after : Date.parse(turn.upTo) - Date.parse(q.at) <= REPLY_TURN_MS;
 }
 
@@ -200,7 +208,7 @@ export function inReplyTurn(q: Pick<ThreadMessage, 'sid' | 'at'>, turn?: ReplyTu
  * 2026-11-30: a session-wide test let a quiet turn, or a reply to Walnut's status question, merge
  * a question nobody answered). Pure.
  */
-export function questionAnswered(q: Pick<ThreadMessage, 'answer' | 'sid' | 'at'>, turn: ReplyTurn | undefined, t: Pick<OrgThread, 'state'>): boolean {
+export function questionAnswered(q: Pick<ThreadMessage, 'id' | 'answer' | 'sid' | 'at'>, turn: ReplyTurn | undefined, t: Pick<OrgThread, 'state'>): boolean {
   return !waitsForAnswer(t, q) || inReplyTurn(q, turn);
 }
 

@@ -21,6 +21,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { markProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
+import { awaitLine, takeLine } from '../../src/providers/line-consumption.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { readMsFor } from '../../src/core/org/thread-view.js'
@@ -98,10 +99,33 @@ export async function say(text: string, threadId?: string): Promise<void> {
   expect(res.status, await res.clone().text()).toBe(202)
 }
 
-/** The CLI takes what waits, as the runner hands it over (one line of every waiting row): the rows it now holds, as it read them. */
+/** Each line the runner wrote into the CLI, by its rows' ids: the line's uuid in the runner's registry. */
+const lineOfRow = new Map<string, string>()
+
+/**
+ * The runner writes what waits into the CLI (one line of every waiting row): the rows it now holds,
+ * as it read them. The line is registered as written and not taken yet, as the runner's own registry
+ * has it (providers/line-consumption.ts awaitLine), until the CLI answers it (cliAnswers): a line
+ * written while a turn runs is unread by that turn (org/reply-queued.ts queuedLines).
+ */
 export async function cliTakes(): Promise<QueuedMessage[]> {
   const rows = await markProcessing(flow.sid)
   expect(rows.length).toBeGreaterThan(0)
+  const uuid = `line-${rows[0]!.id}`
+  awaitLine(flow.sid, uuid, rows)
+  for (const r of rows) lineOfRow.set(r.id, uuid)
+  return rows
+}
+
+/**
+ * The CLI takes the lines and answers them at once: they leave the queue before the turn's Stop hook
+ * and its ops run, as the runner settles a line on its answer (claude-code-session.ts
+ * awaitLineAnswer). For a flow that checks the reply's Stop hook or an op of the turn while his
+ * lines are not under test: a line still held then is unread (org/reply-queued.ts fenceTurn).
+ */
+export async function cliTakesAndAnswers(): Promise<QueuedMessage[]> {
+  const rows = await cliTakes()
+  await cliAnswers(rows)
   return rows
 }
 
@@ -133,6 +157,10 @@ async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string;
 
 /** The CLI starts answering the lines it holds: the runner settles them, and they leave the queue (before the Stop hook runs). */
 export async function cliAnswers(rows: QueuedMessage[]): Promise<void> {
+  for (const r of rows) {
+    const uuid = lineOfRow.get(r.id)
+    if (uuid) { takeLine(flow.sid, uuid); lineOfRow.delete(r.id) }
+  }
   await removeProcessed(flow.sid, rows.map((r) => r.id))
 }
 
@@ -221,6 +249,28 @@ export async function resultEnds(rows: QueuedMessage[], reply: string): Promise<
   turnGen += 1
   const at = Date.now()
   bus.emit(EventNames.SESSION_RESULT, { sessionId: flow.sid, taskId: flow.taskId, turnGen, result: reply, isError: false, totalCost: 0.01 * turnGen, costDelta: 0.01, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+  return at
+}
+
+/**
+ * A host runs the session (session-channel): its CLI starts the line carrying `rows`, as the
+ * leader's channel says that fact (source 'host-channel', the rows the line carries).
+ */
+export function hostLineStarts(rows: QueuedMessage[]): void {
+  bus.emit(EventNames.SESSION_USER_LINE, { sessionId: flow.sid, taskId: flow.taskId, uuid: `line-${rows[0]!.id}`, rowIds: rows.map((r) => r.id) }, ['main-ai'], { source: 'host-channel', urgency: 'urgent' })
+}
+
+/**
+ * A host's turn ends: its transcript holds `rows` and the reply, and the leader's channel says its
+ * result (source 'host-channel'; `late`: read back long after it happened). Then, in the same tick
+ * as the channel's batch would, the facts in `next` (the next line's start). Answers when it ended.
+ */
+export async function hostTurnEnds(rows: QueuedMessage[], reply: string, opts: { late?: true; next?: () => void } = {}): Promise<number> {
+  await writeChat([...rows.map((r) => ({ type: 'user' as const, text: r.message })), { type: 'assistant' as const, text: reply }])
+  turnGen += 1
+  const at = Date.now()
+  bus.emit(EventNames.SESSION_RESULT, { sessionId: flow.sid, taskId: flow.taskId, turnGen, result: reply, isError: false, totalCost: 0.01 * turnGen, costDelta: 0.01, duration: 1200 }, ['main-ai', 'session-runner'], { source: 'host-channel', ...(opts.late ? { late: true } : {}) })
+  opts.next?.()
   return at
 }
 

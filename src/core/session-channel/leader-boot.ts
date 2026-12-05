@@ -11,7 +11,7 @@
  */
 import { log } from '../../logging/index.js'
 import { bus, EventNames } from '../event-bus.js'
-import { createLeaderSide, reportHostChecks, reportJudges, reportReadsHistory, reportResumes, reportResumesAcp, reportTakesCompleteStop, reportTakesTaskRows, type LeaderSide } from './leader-side.js'
+import { createLeaderSide, reportHostChecks, reportJudges, reportReadsHistory, reportResumes, reportResumesAcp, reportSaysLineRows, reportTakesCompleteStop, reportTakesTaskRows, type LeaderSide } from './leader-side.js'
 import { noteHostTakesTaskRows } from './start-task-rows.js'
 import { noteHostReadsHistory, setHostHistoryCaller } from '../sessions/host-history-reads.js'
 import { noteHostSessionSide } from './host-side-health.js'
@@ -107,9 +107,11 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     import('./door-wire.js'),
     import('../session-db.js'),
   ])
-  const [{ linesNotOthers, noteLinesHanded }, { hostRevokedNow, anyHostRevoked }, { setQueuedRowLedger }, { hostRunsSessionsAnyNow }] = await Promise.all([
-    import('./handed-sessions.js'), import('./revoked-hosts.js'), import('../session-message-queue.js'), import('./switch.js'),
+  const [{ linesNotOthers, noteLinesHanded }, { hostRevokedNow, anyHostRevoked }, { setQueuedRowLedger }, { hostRunsSessionsAnyNow }, held] = await Promise.all([
+    import('./handed-sessions.js'), import('./revoked-hosts.js'), import('../session-message-queue.js'), import('./switch.js'), import('../org/host-held-lines.js'),
   ])
+  // His lines each host holds for the sessions it runs, so a turn end there fences only the ones it never read (org/host-held-lines.ts).
+  const stopHeld = held.startHostHeldLines()
   // Every queue row's session, while any host runs its sessions (only then can a host's fact name
   // one): a fact may name its own session's rows and none of another's (fact-keys.ts, scoped keys).
   let ledgerOn = false
@@ -300,6 +302,9 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     noteHostResumes(view.hostKey, view.phase === 'running' && reportResumes(view.server), view.phase === 'running' && reportResumesAcp(view.server))
     noteHostTakesChecks(view.hostKey, view.phase === 'running' && reportHostChecks(view.server))
     noteHostTakesTaskRows(view.hostKey, view.phase === 'running' && reportTakesTaskRows(view.server))
+    // Read only from a report made while it runs: a view that flickers (a failed probe, a daemon
+    // epoch change) says nothing of its service's build (org/host-held-lines.ts; review M2 round 1, F2).
+    if (view.phase === 'running') held.noteHostReportsLines(view.hostKey, reportSaysLineRows(view.server))
     noteHostReadsHistory(view.hostKey, view.phase !== 'running' ? 'down' : reportReadsHistory(view.server) ? 'answers' : 'old')
     // Whether it takes a completed task's stop itself; the asks that waited to know go now (sessions/host-judged-complete.ts).
     void import('../sessions/host-judged-complete.js').then((m) => m.noteHostCompleteStop(view.hostKey,
@@ -365,6 +370,7 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     revokedWatch.stop()
     setRevokedHostResolver(null)
     setQueuedRowLedger(null)
+    stopHeld()
     stopDoor()
     side.stop()
     setHostJudgeProbe(null)

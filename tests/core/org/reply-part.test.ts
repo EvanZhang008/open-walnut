@@ -27,7 +27,7 @@ import { widthUnits, LATEST_MAX } from '../../../src/lib/thread-latest.js'
 import { TITLE_KEPT } from '../../../src/core/org/thread-latest-write.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 9, min)).toISOString()
-const ALL: ReplySaw = { queued: new Set() }
+const ALL: ReplySaw = { queued: new Map() }
 const BY = 'task:lead-1' as const
 afterEach(() => { setThreadsKept(false); setReplyTag(false); setReplyIsCard(false); setOneMatter(false) })
 /** The switch in force: it needs card lines and one matter on too (reply-is-card-switch.ts). */

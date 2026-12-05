@@ -43,7 +43,7 @@ import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { addTask } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { log } from '../../src/logging/index.js'
-import { cliTakes, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000b0a7'
 /** The watch rows each placement of a thread his message opened writes (tomorrow's audit counts them). */
@@ -56,7 +56,7 @@ async function switches(layers: boolean, more: Record<string, boolean> = {}): Pr
 const threadsOf = async (taskId = flow.taskId) => (await readThreads(taskId)).threads
 const thread = async (id: string, taskId = flow.taskId) => (await threadsOf(taskId)).find((t) => t.id === id)!
 const openIds = async () => (await threadsOf()).filter((t) => !t.closed && !t.mergedInto && !t.movedTo).map((t) => t.id)
-async function asks(text: string) { await say(text); const rows = await cliTakes(); return { rows, id: filedUnder(rows[0]) } }
+async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: filedUnder(rows[0]) } }
 const settled = (id: string) => vi.waitFor(async () => expect((await thread(id)).forNow).toBeUndefined(), { timeout: 20_000, interval: 200 })
 const line = (id: string, more = '') => `<walnut-card thread="${id}" state="answered"${more}/>`
 /** A thread_update as the node's own session sends it (its session id names it). */

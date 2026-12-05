@@ -1,0 +1,142 @@
+/**
+ * Several questions of his on one thread, typed while a turn runs, each answered in its own turn:
+ * each answer goes under the question its turn took, on a real server with only the CLI faked
+ * (experiment threads_reply_is_card; src/core/org/reply-queued.ts).
+ *
+ * 2026-12-05, the defect: the line still queued for his second question fenced the whole thread, so
+ * the first turn's answer was filed under nothing and the turn's read mark did not move; the next
+ * turn's answer went under the first question and the last two shared the last answer (q1 got a2,
+ * q2 and q3 got a3). The CLI here holds each line as the runner writes it into a running turn
+ * (tests/helpers/reply-card-flow.ts cliTakes), and each turn ends on its own answer. Invented bakery data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-queued-questions'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { cliTakes, filedUnder, flow, noticeTurnEnds, resultEnds, say, setTag, startFlow, stopFlow, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { cardView, hasThreadNews, shownToHim } from '../../src/core/org/thread-view.js'
+import type { QueuedMessage } from '../../src/core/session-message-queue.js'
+import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
+
+const SID = '5e55104a-0000-4000-8000-0000000f0205'
+
+async function thread(id: string): Promise<OrgThread> {
+  const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { threads: OrgThread[] }).threads.find((t) => t.id === id)!
+}
+
+const said = (id: string, a: string) => `${a}\n\n<walnut-card thread="${id}" state="answered" summary="${a.split('. ')[0]}"/>`
+
+/**
+ * He asks `asks[0]` in the chat; while that turn runs he types the rest on its card, one by one,
+ * and the runner writes each into the running CLI. Then each turn ends on its own answer, in order.
+ * `on`: a thread he asks the first one on (its card's Follow up). Answers the thread, and his messages
+ * of this run, oldest first, with the answer each one holds.
+ */
+async function replay(asks: string[], answers: string[], on?: string, between?: () => Promise<unknown>): Promise<{ id: string; got: Array<{ text: string; answer?: string }> }> {
+  await say(asks[0]!, on)
+  const first = await cliTakes()
+  const id = filedUnder(first[0]!)
+  const held: QueuedMessage[][] = [first]
+  for (const q of asks.slice(1)) {
+    await say(q, id)
+    held.push(await cliTakes())
+  }
+  const mine = async () => (await thread(id)).messages.filter((m) => asks.includes(m.text))
+  // Each row is its message by id: the send filed his words under the id its row took (hint-send.ts rowId).
+  expect((await mine()).map((m) => m.key)).toEqual(held.map((rows) => rows[0]!.id))
+  for (let i = 0; i < asks.length; i++) {
+    await turnEnds(held[i]!, said(id, answers[i]!))
+    // Each turn's words are filed at its end, before the next turn ends (as a real model's turn takes its time).
+    await vi.waitFor(async () => { expect((await mine()).filter((m) => m.answer).length).toBeGreaterThanOrEqual(i + 1) }, { timeout: 15_000, interval: 200 })
+    await between?.()
+  }
+  return { id, got: (await mine()).map((m) => ({ text: m.text, ...(m.answer ? { answer: m.answer.text } : {}) })) }
+}
+
+beforeAll(async () => {
+  await startFlow({ sid: SID, title: 'Bakery helper', project: 'Bakery' })
+  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true })
+  await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+}, 40_000)
+
+afterAll(stopFlow)
+
+describe('questions queued while a turn runs: each gets its own turn\'s answer', () => {
+  let oven = ''
+
+  it('three questions: q1 gets a1, q2 a2, q3 a3', async () => {
+    const asks = ['How many loaves for Saturday?', 'And how many rolls?', 'And is the seeded mix in?']
+    const answers = ['Forty loaves for Saturday.', 'Sixty rolls, in four trays.', 'The seeded mix came on Monday.']
+    const run = await replay(asks, answers)
+    expect(run.got).toEqual(asks.map((text, i) => ({ text, answer: answers[i] })))
+    oven = run.id
+  }, 120_000)
+
+  it('five more, the first typed on that thread\'s card: each answer under its own question', async () => {
+    const asks = ['Which tray for the rye?', 'And for the spelt?', 'How hot is the oven?', 'When does it warm up?', 'Who closes the shop?']
+    const answers = ['The rye goes on the top tray.', 'The spelt goes on the middle tray.', 'The oven runs at 230 degrees.', 'It warms up from five.', 'The late shift closes the shop.']
+    // On the first run's card (in the chat when that run never named a thread, so this one stands alone).
+    const run = await replay(asks, answers, oven || undefined)
+    if (oven) expect(run.id).toBe(oven)
+    expect(run.got).toEqual(asks.map((text, i) => ({ text, answer: answers[i] })))
+  }, 180_000)
+
+  // Review M2 round 1, part 2: the Threads read after each turn pairs answers from the chat; no later turn's part replaces one.
+  it('the Threads read between every two turns: each answer still under its own question', async () => {
+    const asks = ['How many baps for the cafe?', 'And how many scones?', 'And is the jam in?']
+    const answers = ['Thirty baps for the cafe.', 'Forty scones, on two trays.', 'The jam came on Wednesday.']
+    const run = await replay(asks, answers, undefined, () => resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() }))
+    expect(run.got).toEqual(asks.map((text, i) => ({ text, answer: answers[i] })))
+  }, 180_000)
+
+  // Review M2 round 2: a later turn's part not filed under his answered question is the card's
+  // description: the card's top line, whole, and the card is news for him again (in his sight).
+  it('a later turn\'s words that go under no message of his: the card\'s top line, whole, and the card is news again', async () => {
+    await say('How many rolls for the market?')
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0]!)
+    await turnEnds(rows, said(id, 'Ninety rolls for the market.'))
+    await vi.waitFor(async () => { expect((await thread(id)).messages[0]?.answer?.text).toBe('Ninety rolls for the market.') }, { timeout: 15_000, interval: 200 })
+    // A turn no message of his started (a teammate's notice) answers on the same thread.
+    await noticeTurnEnds('<walnut-message kind="notification" from="Walnut">The baker confirmed the order.</walnut-message>', said(id, 'The baker confirmed: ninety rolls, ready at six.'))
+    await vi.waitFor(async () => { expect((await readThreads(flow.taskId)).threads.find((t) => t.id === id)?.reply ?? '').toContain('ready at six') }, { timeout: 15_000, interval: 200 })
+    const t = (await readThreads(flow.taskId)).threads.find((x) => x.id === id)!
+    // His question keeps its own answer; the later words are the description, the card's top line whole.
+    expect(t.messages[0]!.answer?.text).toBe('Ninety rolls for the market.')
+    const view = cardView(t, new Set(), { reply: true })
+    expect(view.summary).toMatchObject({ text: 'The baker confirmed: ninety rolls, ready at six.', by: 'node', whole: true })
+    expect(view.summary.exchange).toBeUndefined()
+    expect(hasThreadNews(t)).toBe(true)
+    expect(shownToHim(t)).toBe(true)
+  }, 120_000)
+
+  // Review M2 round 2, R2-1 (W2): the Threads read keeps a turn's LAST message, and runs at every result
+  // without waiting for the card write; the part from the turn's first message is that turn's own
+  // words, told by the chat message the read filed (its id is one of the turn's), so it takes its place.
+  it('a turn of two messages, the Threads read first: the part from its first message is the answer, not its last message', async () => {
+    await say('How many pies for the fair?')
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0]!)
+    const part = 'Twelve pies for the fair, four of them apple.'
+    await streamMessage(said(id, part), rows)
+    await streamMessage('That is all for the fair.')
+    // The read at the turn's result, before the card write (the helper's rows are stamped a moment ahead).
+    const mine = async () => (await readThreads(flow.taskId)).threads.find((t) => t.id === id)!.messages[0]!
+    // A read already running answers for itself and reads again after: asked until it filed.
+    await vi.waitFor(async () => {
+      await resolveThreadAnswers(flow.taskId, { endedAt: new Date(Date.now() + 60_000).toISOString() })
+      expect((await mine()).answer?.text).toBe('That is all for the fair.')
+    }, { timeout: 15_000, interval: 200 })
+    expect((await mine()).answer?.msgId).toMatch(/^msg-/)
+    await resultEnds(rows, 'That is all for the fair.')
+    await vi.waitFor(async () => { expect((await mine()).answer).toMatchObject({ text: part, part: true }) }, { timeout: 15_000, interval: 200 })
+  }, 120_000)
+})

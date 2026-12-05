@@ -189,6 +189,9 @@ export function generateId(): string {
   return `qm-${ts}-${rand}`;
 }
 
+/** Is `id` shaped as a queue row's id (generateId; the phone's and the companion's own qm- ids too)? */
+export const isRowId = (id: string): boolean => id.startsWith('qm-');
+
 /**
  * Monotonic tiebreaker for the enqueue order.
  *

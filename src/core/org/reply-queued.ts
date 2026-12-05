@@ -1,0 +1,232 @@
+/**
+ * Which of his thread messages a node session has not read yet: the ones whose lines still wait in
+ * its queue (pending, or held by its CLI and not answered: a turn's own lines leave the queue when
+ * the CLI answers them, before its result). Every reader that pairs a turn's words with his messages
+ * asks here, so they agree on which messages a turn took: the card line's fence, the parts filed as
+ * answers and the turn's read mark (reply-card.ts sawMessage), the status question's fence
+ * (sessions/status-thread-question.ts listForQuestion), the Stop check's owed line
+ * (reply-card-stop.ts owedMessage) and the reply turn's own questions (thread-question.ts
+ * inReplyTurn, through ReplyTurn.queued: fenceTurn), and where the words of a thread read as still
+ * queued go (reply-part-answers.ts heldBackAnswers, through queueFateOf: the same placement, so the
+ * fence and the fate never disagree). Guard: tests/core/org/queued-pairing-guard.test.ts.
+ *
+ * Per message, never per thread (2026-12-05, a replay on the fake CLI: three questions of his on one
+ * thread, two typed while the first turn ran. The line still queued for the second fenced the FIRST
+ * out too, so the first turn's answer was filed under nothing and the read mark did not move; the
+ * next turn then had no start and its answer went under the oldest question, one question early, and
+ * the last two shared the last answer).
+ *
+ * A line is his messages by its id first: every message whose `key` is the row's id (every send of
+ * his files its message under the id its queue row then takes: hints/hint-send.ts prepareHintedSend
+ * `rowId`; the phone's and the companion's sends under their own qm- id; a Retry and a moved
+ * follow-up under the id they were filed under), and every reply from a card above that went under
+ * the row (`delivery.queued`), on whichever thread it is (thread-reply.ts sendReplies sends his
+ * replies of several cards in one row, whose threads hint names the first thread only; review
+ * 2026-12-05 round 2, R2-M1: the second reply on one row read as seen while still queued). Else by
+ * his words, on the thread its hint names, and only when exactly one message can be it: sent to
+ * this session (or to none named), with no answer yet, whenever filed, and that one filed within
+ * ROW_BEFORE_MS of the row (review 2026-12-05, M1, R2-S2 and round 3). A line placed on none leaves every message of its thread with
+ * no answer unread: unsure is unseen.
+ *
+ * Read once per thread for one reader's pass (queuedUnread keeps its answer on the pass's own
+ * `QueuedLines`, read again when a message of it was added, replaced or answered): a reader asks per message, so
+ * reading afresh on every call cost lines x messages squared (R2-M2: about half a second for a
+ * thread of 200 messages with 20 rows placed by words).
+ */
+import { ROW_BEFORE_MS, rowMatches } from './thread-answer-rows.js';
+import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
+import { inReplyTurn, QUEUED_IDS_MAX, type ReplyTurn } from './thread-question.js';
+import { ALL_THREADS, heldOnHost } from './host-held-lines.js';
+import { judgingHostOf } from '../sessions/judge-of.js';
+
+/**
+ * A line of his still in a session's queue: the row's id, the session, his words (Walnut's hints
+ * taken off), and when it was queued. `taken`: the CLI took it (the turn saw that message) and only
+ * the row's removal is still to come (see queuedLines). `sentBy`: who sent the row, as the queue has it.
+ */
+export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent' }
+/** His queued lines by the thread their `threads` hint names, oldest first. */
+export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
+
+/**
+ * The lines of his still in `sessionId`'s queue, by thread. For a session a host runs and judges, the
+ * rows that host still holds too (host-held-lines.ts): as at the turn end whose event had `trace`
+ * (`opts.trace`, the turn-end write's own), else as now; ALL_THREADS when the leader cannot say.
+ *
+ * Whether the CLI took a row (the one rule; review 2026-12-05 round 3, H1 and L4, and M2): a row still
+ * in line (`pending`, `parked`) waits. A row its CLI holds (`processing`) waits while the runner says
+ * its line was only written into the CLI and not taken yet (providers/line-consumption.ts
+ * awaitedRowIds: a line written while a turn ran sits in the CLI's own queue, unread by that turn);
+ * any other is taken (the CLI started or answered it, and the row leaves the queue a moment after
+ * its words). A host's held rows always wait: a row its host took leaves that ledger.
+ * Never throws (the leader's queue unread: nothing is known to wait there).
+ */
+export async function queuedLines(sessionId: string, opts: { trace?: string } = {}): Promise<Map<string, QueuedLine[]>> {
+  const out = new Map<string, QueuedLine[]>();
+  const host = judgingHostOf(sessionId);
+  if (host) for (const [thread, lines] of heldOnHost(sessionId, host, opts.trace)) out.set(thread, [...lines]);
+  try {
+    const [{ getQueue }, { parseHinted }, { threadOfHintText }, { awaitedRowIds }] = await Promise.all([
+      import('../session-message-queue.js'), import('../hints/hint-format.js'), import('./reply-thread.js'), import('../../providers/line-consumption.js'),
+    ]);
+    const written = awaitedRowIds(sessionId);
+    for (const row of await getQueue(sessionId)) {
+      const parsed = parseHinted(row.message);
+      const hint = parsed.hints.find((h) => h.kind === 'threads');
+      const id = hint ? threadOfHintText(hint.text)?.id : undefined;
+      if (!id) continue;
+      const lines = out.get(id) ?? [];
+      const taken = row.status === 'processing' && !written.has(row.id);
+      if (!lines.some((l) => l.id === row.id)) lines.push({ id: row.id, sid: sessionId, text: parsed.text, at: row.enqueuedAt, ...(taken ? { taken: true as const } : {}), ...(row.sentBy ? { sentBy: row.sentBy } : {}) });
+      out.set(id, lines);
+    }
+  } catch { /* unread: nothing is known to wait */ }
+  return out;
+}
+
+/**
+ * Where a thread's lines are: the messages placed on a line still waiting, those placed only on lines
+ * the CLI took, and whether a waiting line is placed on none of them (`lost`: then every message of
+ * the thread with no answer may be it).
+ */
+interface Placement { waiting: ReadonlySet<string>; taken: ReadonlySet<string>; lost: boolean }
+
+/** Every line of `lines` by its row id, whatever thread its hint names. */
+function linesById(lines: QueuedLines): ReadonlyMap<string, QueuedLine> {
+  const ids = new Map<string, QueuedLine>();
+  for (const own of lines.values()) for (const l of own) if (l.id) ids.set(l.id, l);
+  return ids;
+}
+
+/**
+ * The one message `line` can be by its words, or null: none, or more than one of this session's
+ * unanswered messages with those words, whenever filed (review 2026-12-05 round 3: a Retry
+ * re-queues under a fresh id and a fresh time, so an older queued message and a newer delivered one
+ * with the same words are both it; time only ever narrowed that to the wrong one). The one there is
+ * is placed only when filed within ROW_BEFORE_MS of the row. A row an agent sent is never his words.
+ */
+function byWords(t: Pick<OrgThread, 'messages'>, line: QueuedLine, claimed: ReadonlySet<string>): ThreadMessage | null {
+  let one: ThreadMessage | null = null;
+  for (const m of t.messages) {
+    if (claimed.has(m.id) || m.answer || m.via === 'letter' || (m.sid && m.sid !== line.sid)) continue;
+    if (!rowMatches({ role: 'user', text: line.text, timestamp: line.at, ...(line.sentBy ? { sentBy: line.sentBy } : {}) }, m)) continue;
+    if (one) return null;
+    one = m;
+  }
+  return one && Math.abs(Date.parse(one.at) - Date.parse(line.at)) <= ROW_BEFORE_MS ? one : null;
+}
+
+let computed = 0;
+
+/** Which messages of `t` the lines are: by id (any line's), then its own lines by words. */
+function placeOf(t: Pick<OrgThread, 'messages'>, own: readonly QueuedLine[] | undefined, ids: ReadonlyMap<string, QueuedLine>): Placement {
+  computed++;
+  const waiting = new Set<string>();
+  const taken = new Set<string>();
+  const claimed = new Set<string>();
+  const placed = new Set<string>();
+  const put = (m: ThreadMessage, line: QueuedLine): void => {
+    claimed.add(m.id);
+    placed.add(line.id);
+    if (line.taken) taken.add(m.id);
+    else waiting.add(m.id);
+  };
+  for (const m of t.messages) {
+    const id = m.key && ids.has(m.key) ? m.key : m.delivery?.queued && ids.has(m.delivery.queued) ? m.delivery.queued : undefined;
+    if (id) put(m, ids.get(id)!);
+  }
+  let lost = false;
+  for (const line of own ?? []) {
+    if (placed.has(line.id)) continue;
+    const m = byWords(t, line, claimed);
+    if (m) put(m, line);
+    // A taken line placed on none says nothing: the turn saw it, whichever message it is.
+    else if (!line.taken) lost = true;
+  }
+  for (const id of waiting) taken.delete(id);
+  return { waiting, taken, lost };
+}
+
+/** What the thread was when its answer was read: it is read again once it grew or a message got an answer. */
+const answerCount = (t: Pick<OrgThread, 'messages'>): number => t.messages.reduce((n, m) => n + (m.answer ? 1 : 0), 0);
+/** The thread is as it was when its answer was kept: the same messages, in place, with as many answers. */
+const sameAs = (t: Pick<OrgThread, 'messages'>, kept: { items: readonly ThreadMessage[]; answers: number }): boolean =>
+  kept.items.length === t.messages.length && kept.items.every((m, i) => m === t.messages[i]) && kept.answers === answerCount(t);
+
+/** One pass's answers, kept on its own lines (a map queuedLines made for that pass), by thread. */
+const passes = new WeakMap<QueuedLines, { ids: ReadonlyMap<string, QueuedLine>; threads: WeakMap<readonly ThreadMessage[], { items: readonly ThreadMessage[]; answers: number; place: Placement }> }>();
+
+function placementIn(t: Pick<OrgThread, 'id' | 'messages'>, queued: QueuedLines): Placement {
+  let pass = passes.get(queued);
+  if (!pass) { pass = { ids: linesById(queued), threads: new WeakMap() }; passes.set(queued, pass); }
+  const kept = pass.threads.get(t.messages);
+  if (kept && sameAs(t, kept)) return kept.place;
+  // Its own lines, and those that fence every thread (ALL_THREADS: the leader cannot say what a host holds).
+  const all = queued.get(ALL_THREADS);
+  const own = all ? [...(queued.get(t.id) ?? []), ...all] : queued.get(t.id);
+  const place = placeOf(t, own, pass.ids);
+  pass.threads.set(t.messages, { items: [...t.messages], answers: answerCount(t), place });
+  return place;
+}
+
+/**
+ * Is `m`, a message of `t`, one the session has not read: one of its queued lines still waiting
+ * (`queued`, from queuedLines), or any message of `t` with no answer and no line the CLI took when a
+ * waiting line of its thread is none of them. Pure but for the pass's own answer per thread (above).
+ */
+export function queuedUnread(t: Pick<OrgThread, 'id' | 'messages'>, queued: QueuedLines, m: ThreadMessage): boolean {
+  if (!queued.size) return false;
+  const place = placementIn(t, queued);
+  // A message with an answer was read, whichever line names it (a card-reply row answered meanwhile).
+  return !m.answer && (place.waiting.has(m.id) || (place.lost && !place.taken.has(m.id)));
+}
+
+export type QueueFate = 'taken' | 'waiting' | 'unsure';
+
+/**
+ * Whether the CLI took the queue row of his message `m` on thread `t`, by the same placement as
+ * queuedUnread: `waiting` when a line still waiting is it, `taken` when only lines the CLI took are
+ * it, `unsure` when no line is it (its row left the queue, or a waiting line placed on none of the
+ * thread's messages may be it). Pure but for the pass's own answer per thread.
+ */
+export function queueFateOf(t: Pick<OrgThread, 'id' | 'messages'>, m: Pick<ThreadMessage, 'id'>, queued: QueuedLines): QueueFate {
+  if (!queued.size) return 'unsure';
+  const place = placementIn(t, queued);
+  return place.waiting.has(m.id) ? 'waiting' : place.taken.has(m.id) ? 'taken' : 'unsure';
+}
+
+/** The threads with a line of his in the queue, waiting or taken (ALL_THREADS: every thread). */
+export function queuedThreadIn(queued: QueuedLines, thread: string): boolean {
+  return queued.has(thread) || queued.has(ALL_THREADS);
+}
+
+/** Tests only: how many times a thread's unread messages were worked out. */
+export function unreadComputationsForTesting(): number { return computed; }
+
+/**
+ * The turn that ends, with his messages in it it never read named (`queued`: the ones queuedUnread
+ * says, with no answer, of this session inside the turn's window), so a question still queued is
+ * never read as answered by this reply (thread-question.ts inReplyTurn; review 2026-12-05, S2: a
+ * merge of a thread whose question was still in the queue went through as answered). More than
+ * QUEUED_IDS_MAX: `queuedAll`, the whole turn fenced, never a list cut short (R2-S1). Pure.
+ */
+export function fenceTurn(turn: ReplyTurn, file: Pick<ThreadsFile, 'threads'>, lines: QueuedLines): ReplyTurn {
+  if (!lines.size) return turn;
+  const window: ReplyTurn = { sid: turn.sid, upTo: turn.upTo, ...(turn.after ? { after: turn.after } : {}) };
+  const queued: string[] = [];
+  for (const t of file.threads) {
+    for (const m of t.messages) if (!m.answer && inReplyTurn(m, window) && queuedUnread(t, lines, m)) queued.push(m.id);
+  }
+  if (queued.length > QUEUED_IDS_MAX) { const { queued: _q, ...rest } = turn; return { ...rest, queuedAll: true }; }
+  return queued.length ? { ...turn, queued } : turn;
+}
+
+/** fenceTurn with the task's threads and the session's queue as they are now (`trace`: as the host's turn end said, host-held-lines.ts). Never throws: a read that fails leaves the turn as it was. */
+export async function fencedTurn(turn: ReplyTurn, taskId: string, trace?: string): Promise<ReplyTurn> {
+  try {
+    const [lines, file] = await Promise.all([queuedLines(turn.sid, trace !== undefined ? { trace } : {}), import('./threads-store.js').then((s) => s.readThreads(taskId))]);
+    return fenceTurn(turn, file, lines);
+  } catch {
+    return turn;
+  }
+}

@@ -196,13 +196,13 @@ describe('door 2: a reply\'s part at the turn\'s end (reply-part-answers.ts)', (
     expect(Array.from(long).length).toBeGreaterThanOrEqual(120)
     const turn = { sid: 'S1', after: at(0), upTo: at(3) }
     const cards = readCardTags(`${long}\n<walnut-card thread="${id}" state="working"/>`, { reply: true }).cards
-    const line = cardLines(f, cards, { queued: new Set() }, undefined, undefined, turn).fields.threads![0]!
+    const line = cardLines(f, cards, { queued: new Map() }, undefined, undefined, turn).fields.threads![0]!
     expect(line).toMatchObject({ id, state: 'working', latest: long })
     expect(line.progress).toBeUndefined()
     expect((line as { part?: true }).part).toBeUndefined()
     // With no hand-off in the turn, the same words are the description, as before.
     resetHandedOn()
-    expect(cardLines(f, cards, { queued: new Set() }, undefined, undefined, turn).fields.threads![0]).toMatchObject({ progress: long, part: true })
+    expect(cardLines(f, cards, { queued: new Map() }, undefined, undefined, turn).fields.threads![0]).toMatchObject({ progress: long, part: true })
   })
 
   it('an answered line in a hand-off turn: the node\'s real answer, untouched', () => {

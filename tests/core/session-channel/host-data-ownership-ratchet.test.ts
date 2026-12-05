@@ -103,6 +103,7 @@ const BATCH: Record<string, string> = {
   check: 'answers which of these the leader deleted; applies nothing',
   snapshot: 'deletes only this host\'s rows it names gone; new rows in it go through `rows`',
   turnEnds: 'a turn-end mark only on a row that is this host\'s own (host and judge), as the transaction checks',
+  heldGone: 'a gone mark only on held rows of a session that is this host\'s own (host and judge), as the transaction checks',
 }
 
 /** HostRowChange members (one row of the batch), and how the transaction holds each. */

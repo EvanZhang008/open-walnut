@@ -517,6 +517,8 @@ async function sendToTaskSession(task: Task, record: SessionRecord | null, text:
       hinted: true,
       // The queue row carries the send's own user line; the drain hands it to the CLI.
       ...(line ? { userUuid: line.userUuid } : {}),
+      // Under the id his message was filed under (hint-send.ts rowId): the row is that message.
+      ...(hinted.rowId ? { messageId: hinted.rowId } : {}),
     })
     await hinted.commit()
     log.web.info('quick input sent to task', { taskId: task.id, sessionId, messageId: msg.id })

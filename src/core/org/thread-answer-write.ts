@@ -71,7 +71,21 @@ export interface ThreadAnswer {
    * time): `at` alone, as before. An older build keeps the field unread (normalizeMessage spreads it).
    */
   filedAt?: string;
+  /**
+   * A whole reply read from the chat (thread-answers.ts): the id of the chat message it is (the
+   * transcript's message id, the one its text deltas carried), so a turn's end tells its own message
+   * from an earlier turn's (earlierTurnAnswer; review 2026-12-05, M2 round 2, R2-1). Absent on an
+   * answer filed before it, and on a part. An older build keeps the field unread (normalizeMessage
+   * spreads it).
+   */
+  msgId?: string;
 }
+
+/**
+ * The turn whose part is filed now, as its end knows it: the ids of its own chat messages (a message
+ * the reply-language check sent back included) and their words.
+ */
+export interface TurnOwn { ids: readonly string[]; texts: readonly string[] }
 
 /**
  * Who wrote a piece of a thread (its summary, its first post), as Walnut verified it: the caller's
@@ -118,9 +132,10 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * first goes through handOffHold: one its turn handed the thread on is holding words (thread-handed-on.ts).
  * `upTo`: the end of the turn the answers are from, on the server's clock (a hand-off after it is a later turn's).
  * `again`: those are the same turn's other words, and that turn's earlier read filed its parts then (fileAnswer).
+ * `own`: the parts' turn, its own chat messages (earlierTurnAnswer: an earlier turn's answer stays).
  * `filedAt`: now on this leader's clock, stamped on each answer written (ThreadAnswer.filedAt).
  */
-export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; filedAt?: string } = {}): { file: ThreadsFile; changed: string[] } {
+export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; own?: TurnOwn; filedAt?: string } = {}): { file: ThreadsFile; changed: string[] } {
   if (!answers.size) return { file, changed: [] };
   const changed: string[] = [];
   const threads = file.threads.map((t) => {
@@ -130,7 +145,7 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
       const given = answers.get(m.id);
       // A reply whose turn handed this thread on is holding words, not his answer (thread-handed-on.ts).
       const a = given ? handOffHold(t, m, given, opts.upTo) : undefined;
-      const next = a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && mayFillHeld(t, m), ...(opts.again ? { again: opts.again } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) }) : m;
+      const next = a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && mayFillHeld(t, m), ...(opts.again ? { again: opts.again } : {}), ...(opts.own ? { own: opts.own } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) }) : m;
       if (next !== m) hit = true;
       return next;
     });
@@ -142,6 +157,56 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
   });
   return changed.length ? { file: { ...file, threads }, changed } : { file, changed };
 }
+
+/**
+ * An answer kept under a message is an earlier turn's than the turn whose part comes now, so the part
+ * never goes over it (review 2026-12-05, M2 round 1 part 2 and round 2, R2-1). Holding words are no
+ * answer: words that may fill them do (mayFillHeld). A real part is an earlier turn's unless it is
+ * this turn's own (`again`: the time its earlier end filed it). A whole reply read from the chat is
+ * told by the chat message it is, never by its words or a clock: the id it carries among this turn's
+ * own message ids (`own.ids`) is this turn's own (the Threads read that came first, a sent-back
+ * message rewritten), any other id an earlier turn's. One with no id (filed before ids were kept), or
+ * a turn whose ids did not reach this leader (a host-run session's deltas, lost across a gap): this
+ * turn's own when its own messages hold the stored reply's start, an earlier turn's otherwise; a
+ * stored reply too short to tell (under SHORT_ANSWER) stays. No turn known (`own` absent): kept. Pure.
+ */
+export function earlierTurnAnswer(was: ThreadAnswer | undefined, own: TurnOwn | undefined, again?: string): boolean {
+  if (!was || was.interim) return false;
+  if (was.part) return !(again && was.at === again);
+  if (!own) return true;
+  if (was.msgId && own.ids.length) return !own.ids.includes(was.msgId);
+  const head = folded(was.text).slice(0, SAME_WORDS_HEAD);
+  if (head.length < SHORT_ANSWER) return true;
+  return !own.texts.some((t) => folded(t).includes(head));
+}
+
+/** How much of a stored reply's start a turn's own messages must hold, its spaces folded. */
+const SAME_WORDS_HEAD = 160;
+/** A stored reply shorter than this (folded) cannot be told from a later turn's words: it stays. */
+export const SHORT_ANSWER = 24;
+const folded = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/**
+ * The one decision whether `a` takes the place of the answer `was` kept under `m` (fileAnswer, and
+ * so every write of an answer: tests/core/org/reply-part-answers-guard.test.ts). Holding words (a
+ * holding part, or a whole reply that handed the request on) give way only to words that may fill
+ * them. A real part gives way only to its own turn's other words (`again`, review round 1, S2). A
+ * part goes over a whole reply of its own turn, never over an earlier turn's (earlierTurnAnswer). A
+ * letter note keeps its answer; the same answer again is no change. Pure.
+ */
+export function replacesAnswer(m: Pick<ThreadMessage, 'via'>, was: ThreadAnswer, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean; again?: string; own?: TurnOwn }): boolean {
+  const sameTurn = !!was.part && !!a.part && !!opts.again && was.at === opts.again;
+  const over = sameTurn || (was.interim ? !!opts.fillsHeld && (!!a.part || !!opts.replace) : was.part ? false : !!opts.replace || (!!a.part && !earlierTurnAnswer(was, opts.own, opts.again)));
+  return over && m.via !== 'letter' && (!sameReply(was, a) || judgedNow(was, a));
+}
+
+const sameReply = (was: ThreadAnswer, a: ThreadAnswer): boolean => was.at === a.at && was.text === a.text;
+/**
+ * The same reply filed again is no change, but for the answered check's verdict on the reply the
+ * chat's read filed first: it is written, judged, keeping when it reached his card (2026-12-05: once
+ * the read matched his row, the verdict's `judged` was dropped as the same answer).
+ */
+const judgedNow = (was: ThreadAnswer, a: ThreadAnswer): boolean => sameReply(was, a) && !!a.judged && !was.judged;
 
 /**
  * The one rule that files an answer under one message (setAnswers, and updateThread for a summary
@@ -157,18 +222,10 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
  * it is written as any replacement, with its first `filedAt`. `filedAt`: this leader's time of the
  * write, stamped on the answer it writes (ThreadAnswer.filedAt); an answer kept as it is keeps its own. Pure.
  */
-export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean; again?: string; filedAt?: string } = {}): ThreadMessage {
+export function fileAnswer(m: ThreadMessage, a: ThreadAnswer, opts: { replace?: boolean; fillsHeld?: boolean; again?: string; own?: TurnOwn; filedAt?: string } = {}): ThreadMessage {
   const was = m.answer;
-  // Holding words (a holding part, or a whole reply that handed the request on) give way only to words that may fill them.
-  // A real part gives way only to its own turn's other words (`again`, review round 1, S2).
-  const sameTurn = !!was?.part && !!a.part && !!opts.again && was.at === opts.again;
-  const over = !was ? false : sameTurn || (was.interim ? !!opts.fillsHeld && (!!a.part || !!opts.replace) : was.part ? false : !!opts.replace || !!a.part);
-  const same = !!was && was.at === a.at && was.text === a.text;
-  // The same reply filed again is no change, but for the answered check's verdict on the reply the
-  // chat's read filed first: it is written, judged, keeping when it reached his card (2026-12-05: once
-  // the read matched his row, the verdict's `judged` was dropped as the same answer).
-  const verdict = same && !!a.judged && !was!.judged;
-  const replaces = over && m.via !== 'letter' && (!same || verdict);
+  const replaces = !!was && replacesAnswer(m, was, a, opts);
+  const verdict = !!was && judgedNow(was, a);
   if (was && !replaces && !(a.from === 'letter' && letterAnswerMissing(m))) return m;
   // Never the reply the node took off it (thread-answer-off.ts); a new one ends the mark.
   if (!answerMayAttach(m, a)) return m;

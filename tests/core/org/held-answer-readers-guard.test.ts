@@ -56,6 +56,9 @@ function readers(): Map<string, boolean> {
 
 /** Readers for which holding words are rightly "an answer is there", each with why. */
 const NOT_OWED: Record<string, string> = {
+  'src/core/org/reply-queued.ts > fenceTurn': 'a reply turn names his messages still queued with no answer; one with any answer was read by the node, as sawMessage reads it',
+  'src/core/org/reply-queued.ts > answerCount': 'counts the answers of a thread so a pass works it out again once one is filed; it decides nothing itself',
+  'src/core/org/reply-queued.ts > queuedUnread': 'a line it cannot place leaves his messages with no answer unread; one with any answer was read by the node, as sawMessage reads it',
   'src/core/org/card-full.ts > answeredFace': 'the words an unread entry shows under the summary: holding words are words the node said',
   'src/core/org/card-full.ts > stoodBefore': 'whether the same words stood under the same message before the write: holding words that stood there are older words the same way',
   'src/core/org/reflection/candidates.ts > threadCandidates': 'a reflection signal quotes what the node said; it decides nothing about his question',
@@ -98,7 +101,6 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',
   'src/core/sessions/status-thread-line.ts > doneNothingToSee': 'what the card shows, for whether a done line leaves him anything to see',
-  'src/core/sessions/status-thread-question.ts > listForQuestion': 'the newest message with any answer bounds what a status line may speak for',
   'src/core/sessions/status-threads.ts > answersHeWroteAfter': 'answers he could have read: holding words are words he could read',
   'web/src/components/org/thread-card-boxes-model.ts > boxesOfCard': 'whether an answer of his hosts the stored description (that update is drawn in his box, not again behind Earlier): holding words can host it too',
   'web/src/components/org/thread-triage.ts > awaitsTriage': 'the node said something since: the card is no longer pending triage',

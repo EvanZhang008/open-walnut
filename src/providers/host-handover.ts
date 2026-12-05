@@ -40,6 +40,7 @@ import { hostHoldsNone, hostSessionsOff } from '../core/session-channel/host-api
 import { _resetHostSessionsOffForTesting, hostSessionsAnswered, offHoldsNone } from '../core/session-channel/host-sessions-off.js'
 import { healthConditions, hostLabel } from '../core/notifications/health-items.js'
 import { forgetWaitingLines, releaseLinesAfterHandOver } from './host-judged-send.js'
+import { forgetHostSession } from '../core/org/host-held-lines.js'
 
 export type { HandOverKind } from '../core/session-channel/handover-marks.js'
 
@@ -164,6 +165,8 @@ export async function takeStartBack(sid: string, host: string, handed: boolean):
   const from = movedFrom.get(sid)
   movedFrom.delete(sid)
   forgetHostJudged(sid)
+  // Its lines the ledger kept as the host's are this leader's again (core/org/host-held-lines.ts).
+  forgetHostSession(sid)
   // What waited for the host is the leader's to deliver now (its runner's own queue). Its send's
   // input edge lands before whatever follows (a refused start's error hands the task back after it).
   await forgetWaitingLines(sid)

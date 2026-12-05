@@ -23,6 +23,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-f
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { readAfter } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cliTakes, filedUnder, flow, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -129,15 +130,16 @@ describe('questions typed on the card before he could read an answer: none reads
     await turnEnds(r2, said(oven, answers[1]!))
     const r3 = await cliTakes()
     await turnEnds(r3, said(oven, answers[2]!))
-    // Which turn's words land under which question is the filer's (reply-part.ts turnMessages, as the
-    // fake CLI's queued order gives it): here every question holds an answer, the last one the newest.
+    // Each question holds the answer of the turn that took it (src/core/org/reply-queued.ts: a line
+    // still queued fences only its own message; tests/e2e/reply-card-queued-questions.test.ts).
     await vi.waitFor(async () => { expect((await listed(oven)).messages.at(-1)?.answer?.text).toBe(answers[2]) }, { timeout: 15_000, interval: 200 })
     const t = await listed(oven)
     expect(t.messages.map((m) => m.via)).toEqual(['chat', 'follow-up', 'follow-up'])
-    expect(t.messages.every((m) => !!m.answer)).toBe(true)
-    // None of his messages came after he could read an answer: no receipt on any of them.
+    expect(t.messages.map((m) => m.answer?.text.split('. ')[0])).toEqual(answers.map((a) => a.split('. ')[0]))
+    // None of his messages came after he could read an answer: no receipt on any of them, the third
+    // one typed when the first answer was on his card included (he could not have read it yet).
     expect(t.messages.some((m) => m.readAt)).toBe(false)
-    expect(t.reactedAt === undefined || t.messages.every((m) => !m.answer || m.answer.at > t.reactedAt!)).toBe(true)
+    expect(t.messages.some((m) => !!m.answer && readAfter(m.answer, t.reactedAt))).toBe(false)
     expect(t).toMatchObject({ shown: true, group: 'read' })
     // Every message of his that holds an answer waits on his Acknowledge.
     expect(t.unread).toEqual(t.messages.filter((m) => m.answer).map((m) => m.id))

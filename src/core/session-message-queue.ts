@@ -592,7 +592,8 @@ export async function sendMessageToSession(
     try {
       if (opts?.stillWanted && !opts.stillWanted()) throw new SendNoLongerWantedError();
       msg = await enqueueMessage(sessionId, enqueueText, {
-        id: opts?.messageId,
+        // A person's words this queue filed (prepareQueuedHintedSend): the row takes the id they were filed under (hint-send.ts rowId).
+        id: opts?.messageId ?? outputMode?.rowId,
         recentText: message,
         ...(opts?.stopFence !== undefined ? { stopFence: opts.stopFence } : {}),
         ...(opts?.userUuid ? { userUuid: opts.userUuid } : {}),

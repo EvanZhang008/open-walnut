@@ -9,6 +9,7 @@
  * Only the leader keeps them: the companion has no copy, so its reads are empty and its writes
  * refused, the way Board writes are.
  */
+import type { TurnOwn } from './thread-answer-write.js';
 import { latestFollowsState } from './thread-latest-write.js';
 import { oneCardOn } from './one-card.js';
 import { updateJsonFile } from '../../utils/fs.js';
@@ -1019,7 +1020,7 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
 }
 
 /** Answers Walnut read from the node's chat (thread-answers.ts), each onto its message. Returns how many landed. `upTo`, `again`: setAnswers'. */
-export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string } = {}): Promise<number> {
+export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<string, ThreadAnswer>, opts: { upTo?: string; again?: string; own?: TurnOwn } = {}): Promise<number> {
   if (!answers.size || isFollower()) return 0;
   let joined: OneReplyMerge[] = [];
   const changed = await mutateThreads(taskId, (cur) => {

@@ -29,7 +29,7 @@ import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.j
 import { threadIdNow, type OrgThread } from '../../src/core/org/threads-model.js'
 import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
-import { cliTakes, filedUnder, flow, hintOf, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnder, flow, hintOf, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import '../../src/ops/index.js'
@@ -69,13 +69,13 @@ describe('the reply that answers his message joins it to the thread of its subje
   it('a follow-up question: a thread for now, the note offers the join, the answering reply joins it, one card answered', async () => {
     await switches(true)
     await say(Q1)
-    let rows = await cliTakes()
+    let rows = await cliTakesAndAnswers()
     pear = filedUnder(rows[0])
     await turnEnds(rows, `${A1}\n\n<walnut-card thread="${pear}" state="answered" title="Pear tree winter cut"/>`)
     await vi.waitFor(async () => expect((await thread(pear)).state).toBe('answered'), { timeout: 20_000, interval: 200 })
 
     await say(Q2)
-    rows = await cliTakes()
+    rows = await cliTakesAndAnswers()
     const why = filedUnder(rows[0])
     expect(why).not.toBe(pear)
     const note = hintOf(rows[0])
@@ -100,7 +100,7 @@ describe('the reply that answers his message joins it to the thread of its subje
 
   it('an objection to the answer just given joins the same way, and the kept card stays answered with nothing owed', async () => {
     await say(OBJ)
-    const rows = await cliTakes()
+    const rows = await cliTakesAndAnswers()
     const objection = filedUnder(rows[0])
     expect(objection).not.toBe(pear)
     await turnEnds(rows, `${A3}\n\n<walnut-card thread="${objection}" merge="${pear}"/>`)
@@ -118,7 +118,7 @@ describe('the reply that answers his message joins it to the thread of its subje
   it('the op\'s join mid-turn carries the turn too: his question of this turn joins, and the kept card stays answered', async () => {
     const Q4 = 'Does the same cut work for the apple tree next to it?'
     await say(Q4)
-    const rows = await cliTakes()
+    const rows = await cliTakesAndAnswers()
     const apple = filedUnder(rows[0])
     // The session joins by op while the turn is under way (the rule's op variant), before its reply ends.
     const joined = await asSession('thread_update', { id: apple, merge_into: pear })
@@ -143,7 +143,7 @@ describe('the reply that answers his message joins it to the thread of its subje
     } as OrgThread
     await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: [...cur.threads, decision] }, out: undefined }))
     await say('Is a three metre ladder tall enough for the pear?')
-    const rows = await cliTakes()
+    const rows = await cliTakesAndAnswers()
     const tall = filedUnder(rows[0])
     const stop = await stopHook(`Yes, three metres reaches the top branches.\n\n<walnut-card thread="${tall}" merge="${decision.id}"/>`)
     expect(stop.decision).toBe('block')
@@ -163,7 +163,7 @@ describe('the reply that answers his message joins it to the thread of its subje
   it('switch off: today\'s note, his question its own thread and no join offered', async () => {
     await switches(false)
     await say('Should the cuts be sealed with paint?')
-    const rows = await cliTakes()
+    const rows = await cliTakesAndAnswers()
     const id = filedUnder(rows[0])
     const note = hintOf(rows[0])
     expect(note).toContain(`filed as new thread ${id}.`)

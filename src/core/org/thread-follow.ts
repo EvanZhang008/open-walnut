@@ -34,6 +34,7 @@
  * does not hand the thread on.
  */
 import { log } from '../../logging/index.js';
+import { isRowId } from '../session-queue-store.js';
 import type { Task } from '../types.js';
 import { projectOrInbox, sameProject } from '../inbox-project.js';
 import { leadsAlso, orgDisplayTitle, pickLead, pickMain, successorOf } from './org-tree.js';
@@ -302,7 +303,12 @@ export async function deliverMovedFollowUp(input: {
     const { sendMessageToSession } = await import('../session-message-queue.js');
     // Already filed (under `key`): the holder's own capture finds it filed and only says so.
     const prepared = await prepareHintedSend(s.claudeSessionId, s, input.message, { sentBy: 'person', threadId: input.threadId, threadKey: input.key });
-    await sendMessageToSession(s.claudeSessionId, prepared.displayText, { source: 'ui', taskId: input.node, enqueueMessage: prepared.enqueueText, hinted: true });
+    // Under its key, the id it was filed under, so the row is that message (org/reply-queued.ts),
+    // unless the key is a queue row's id already (a chat send's, hint-send.ts rowId: that row went to
+    // the node it left too, and the same id is the same send again to the queue, which would read
+    // this one as sent once that one ran): then a fresh id, placed by his words.
+    const own = isRowId(input.key) ? {} : { messageId: input.key };
+    await sendMessageToSession(s.claudeSessionId, prepared.displayText, { source: 'ui', taskId: input.node, enqueueMessage: prepared.enqueueText, hinted: true, ...own });
     await prepared.commit(s.claudeSessionId);
   } catch (err) {
     log.task.warn('org threads: moved follow-up not delivered', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) });

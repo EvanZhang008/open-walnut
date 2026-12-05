@@ -7,9 +7,10 @@
  */
 import { describe, it, expect } from 'vitest'
 import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
-import { queueFateOf, type QueueRowSeen } from '../../../src/core/org/reply-queue-taken.js'
+import { queueFateOf, type QueuedLine, type QueuedLines } from '../../../src/core/org/reply-queued.js'
 import { cardOpenLine, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
 import { answerShareable, emptyThreads, fileMessage, normalizeThreads, setAnswers, updateThread, THREAD_ANSWER_MAX, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { SHORT_ANSWER, type TurnOwn } from '../../../src/core/org/thread-answer-write.js'
 import { markAnswered } from '../../../src/core/org/thread-answered-check.js'
 import { waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { ackAnswerOn } from '../../../src/core/org/thread-answer-ack.js'
@@ -100,7 +101,8 @@ describe('the one rule that keeps a part (setAnswers)', () => {
     const { f, fence } = twoThreads()
     const id = msgs(f, fence)[1].id
     const first = setAnswers(f, new Map([[id, whole]])).file
-    expect(msgs(setAnswers(first, new Map([[id, part]])).file, fence)[1].answer).toEqual(part)
+    // Of the turn whose own message the whole reply is (TurnOwn: its words here, no id stored).
+    expect(msgs(setAnswers(first, new Map([[id, part]]), { own: { ids: [], texts: [WHOLE] } }).file, fence)[1].answer).toEqual(part)
   })
 
   it('the part filed first: the chat\'s whole reply and the answered check\'s replace both leave it', () => {
@@ -130,6 +132,133 @@ describe('the one rule that keeps a part (setAnswers)', () => {
     // The chat's read keeps the first; the answered check's replace takes its place, as today.
     expect(setAnswers(first, new Map([[id, { text: 'Other.', at: at(11) }]])).changed).toEqual([])
     expect(msgs(setAnswers(first, new Map([[id, { text: 'Other.', at: at(11), judged: true }]]), { replace: true }).file, fence)[1].answer).toEqual({ text: 'Other.', at: at(11), judged: true })
+  })
+})
+
+/**
+ * An answer an earlier turn filed is never replaced by a later turn's part (review 2026-12-05, M2
+ * round 1 part 2, round 2 R2-1). The turn is told by its chat messages: a whole reply the Threads read
+ * filed carries the id of the chat message it is (ThreadAnswer.msgId), and the turn's end knows the
+ * ids of its own messages (TurnOwn). One with no id (filed before ids were kept) is told by whether
+ * the turn's own messages hold its start; one too short to tell stays.
+ */
+describe('a later turn\'s part never replaces an earlier turn\'s answer', () => {
+  /** q1 at 1, then the turn's window still from before it (a fenced turn did not move the read mark). */
+  const WIDE = { after: at(0), upTo: at(10) }
+  function oneQuestion(): { f: ThreadsFile; id: string; q1: string } {
+    const f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', at: at(1) }).file
+    return { f, id: f.threads[0].id, q1: f.threads[0].messages[0].id }
+  }
+  const A1: ThreadAnswer = { text: 'Two metres, welded mesh, the posts set in concrete.', at: at(2), sid: 'lead-session', msgId: 'msg-turn1' }
+  const line = (id: string, words: string) => `${words}\n<walnut-card thread="${id}" state="answered"/>`
+  /** The parts of `reply` filed as the turn's end files them, with that turn's own messages. */
+  const filed = (f: ThreadsFile, reply: string, own: TurnOwn, blocks?: Parameters<typeof partAnswers>[5]) =>
+    setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), SAW, WIDE, WIDE.upTo, blocks, undefined, own), { sid: 'lead-session', host: '__local__' }), { upTo: WIDE.upTo, own }).file
+
+  it('the read between turns filed q1\'s own reply: the next turn\'s part leaves it and goes under no message of an earlier turn', () => {
+    const { f, id, q1 } = oneQuestion()
+    const read = setAnswers(f, new Map([[q1, A1]])).file
+    const own: TurnOwn = { ids: ['msg-turn2'], texts: [line(id, SEEDS)] }
+    expect(partAnswers(read, cardsOf(line(id, SEEDS)), SAW, WIDE, WIDE.upTo, undefined, undefined, own)).toEqual([])
+    expect(msgs(filed(read, line(id, SEEDS), own), id)[0].answer).toEqual(A1)
+    // The store's rule says the same for a part handed to it directly.
+    expect(setAnswers(read, new Map([[q1, { text: SEEDS, at: at(10), part: true }]]), { own }).changed).toEqual([])
+  })
+
+  it('W1: a later turn\'s short part that also occurs in the earlier reply never replaces it ("Done.", a link, one letter)', () => {
+    const { f, id, q1 } = oneQuestion()
+    for (const words of ['Done.', 'Yes.', 'https://example.com/pr/12', 'S']) {
+      const earlier: ThreadAnswer = { text: 'The oven is fixed; see https://example.com/pr/12 for the change. S. Yes.\n\nDone.', at: at(2), msgId: 'msg-turn1' }
+      const read = setAnswers(f, new Map([[q1, earlier]])).file
+      expect(msgs(filed(read, line(id, words), { ids: ['msg-turn2'], texts: [line(id, words)] }), id)[0].answer, words).toEqual(earlier)
+      // The same with no id stored (an answer kept before ids were): the later turn's words do not hold it.
+      const { msgId: _no, ...old } = earlier
+      const oldRead = setAnswers(f, new Map([[q1, old]])).file
+      expect(msgs(filed(oldRead, line(id, words), { ids: ['msg-turn2'], texts: [line(id, words)] }), id)[0].answer, words).toEqual(old)
+    }
+  })
+
+  it('W2: a turn of two messages, the read filed its last message first: the part from the first message takes its place under the right question', () => {
+    let f = fileMessage(emptyThreads('lead-1'), { text: 'how tall should the fence be?', via: 'chat', at: at(1) }).file
+    const fence = f.threads[0].id
+    f = fileMessage(f, { text: 'separately: which seed potatoes?', via: 'chat', at: at(2) }).file
+    const seeds = f.threads.find((t) => t.id !== fence)!.id
+    const first = line(fence, FENCE)
+    const last = line(seeds, SEEDS)
+    const own: TurnOwn = { ids: ['msg-a', 'msg-b'], texts: [first, last] }
+    const q = msgs(f, fence)[0].id
+    // Read first: the chat read kept the turn's last message under the fence question.
+    const read = setAnswers(f, new Map([[q, { text: SEEDS, at: at(9), msgId: 'msg-b' }]])).file
+    // The turn's lines, as its end reads them from both messages (reply-card.ts earlierLines).
+    const both = `${first}\n${last}`
+    const blocks = [cardsOf(first), cardsOf(last)]
+    const after = filed(read, both, own, blocks)
+    expect(msgs(after, fence)[0].answer).toMatchObject({ text: FENCE, part: true })
+    expect(msgs(after, seeds)[0].answer).toMatchObject({ text: SEEDS, part: true })
+    // Card first: the part is filed, the read after it never goes over it. One answer, the part's words.
+    const card = filed(f, both, own, blocks)
+    const again = setAnswers(card, new Map([[q, { text: SEEDS, at: at(9), msgId: 'msg-b' }]])).file
+    expect(msgs(again, fence)[0].answer).toMatchObject({ text: FENCE, part: true })
+    expect(msgs(again, fence)).toHaveLength(1)
+  })
+
+  it('W3: the read stored a message the reply-language check sent back, rewritten by the turn: the part takes its place', () => {
+    const { f, id, q1 } = oneQuestion()
+    const read = setAnswers(f, new Map([[q1, { text: 'Le grillage fait deux metres de haut, en treillis soude.', at: at(9), msgId: 'msg-sent-back' }]])).file
+    const own: TurnOwn = { ids: ['msg-sent-back', 'msg-rewrite'], texts: [line(id, FENCE)] }
+    expect(msgs(filed(read, line(id, FENCE), own), id)[0].answer).toMatchObject({ text: FENCE, part: true })
+    // Laid out differently (an answer with no id, its own words in the turn): its own, the part takes its place.
+    const old = setAnswers(f, new Map([[q1, { text: `${FENCE.replace(/ /g, '  ')}\n\n\n`, at: at(9) }]])).file
+    expect(msgs(filed(old, line(id, FENCE), { ids: [], texts: [`${FENCE}\n\n${SEEDS}`] }), id)[0].answer).toMatchObject({ text: FENCE, part: true })
+  })
+
+  it('an old answer with no id: this turn\'s own when its messages hold the answer\'s start, an earlier turn\'s otherwise; one too short to tell stays', () => {
+    const { f, id, q1 } = oneQuestion()
+    const old = setAnswers(f, new Map([[q1, { text: WHOLE, at: at(9) }]])).file
+    expect(msgs(filed(old, line(id, FENCE), { ids: ['msg-x'], texts: [WHOLE] }), id)[0].answer).toMatchObject({ text: FENCE, part: true })
+    expect(msgs(filed(old, line(id, FENCE), { ids: ['msg-x'], texts: [line(id, FENCE)] }), id)[0].answer).toEqual({ text: WHOLE, at: at(9) })
+    const short = setAnswers(f, new Map([[q1, { text: 'Two metres.', at: at(9) }]])).file
+    expect('Two metres.'.length).toBeLessThan(SHORT_ANSWER)
+    expect(msgs(filed(short, line(id, FENCE), { ids: [], texts: [`Two metres. ${FENCE}`] }), id)[0].answer).toEqual({ text: 'Two metres.', at: at(9) })
+  })
+
+  it('a Follow up typed on the card between turns: the next turn\'s part goes under it, q1 keeps its answer', () => {
+    const { f, id, q1 } = oneQuestion()
+    let g = setAnswers(f, new Map([[q1, A1]])).file
+    g = fileMessage(g, { text: 'and how deep do the posts go?', via: 'follow-up', threadId: id, at: at(5) }).file
+    const next = filed(g, line(id, FENCE), { ids: ['msg-turn2'], texts: [line(id, FENCE)] })
+    const [m1, m2] = msgs(next, id)
+    expect(m1.answer).toEqual(A1)
+    expect(m2.answer).toMatchObject({ text: FENCE, part: true })
+  })
+
+  it('the read raced the turn\'s end (its own message first): the part takes its place, and the read again changes nothing', () => {
+    const { f, id, q1 } = oneQuestion()
+    const raced = setAnswers(f, new Map([[q1, { text: WHOLE, at: at(9), sid: 'lead-session', msgId: 'msg-turn2' }]])).file
+    const next = filed(raced, line(id, FENCE), { ids: ['msg-turn2'], texts: [WHOLE] })
+    expect(msgs(next, id)[0].answer).toEqual({ text: FENCE, at: at(10), part: true, sid: 'lead-session', host: '__local__' })
+    expect(setAnswers(next, new Map([[q1, { text: WHOLE, at: at(9), msgId: 'msg-turn2' }]])).changed).toEqual([])
+    expect(msgs(next, id)).toHaveLength(1)
+  })
+
+  it('a restart between the turns: the stored answer and its message id alone decide (read back from disk)', () => {
+    const { f, id, q1 } = oneQuestion()
+    const back = normalizeThreads(JSON.parse(JSON.stringify(setAnswers(f, new Map([[q1, A1]])).file)))
+    // The id is kept on the stored answer as it is read back (an older build spreads the answer, so it keeps the field unread).
+    expect(msgs(back, id)[0].answer).toEqual(A1)
+    expect(msgs(filed(back, line(id, SEEDS), { ids: ['msg-turn2'], texts: [line(id, SEEDS)] }), id)[0].answer).toEqual(A1)
+  })
+
+  it('no turn known (a caller with none): a whole reply stays', () => {
+    const { f, q1 } = oneQuestion()
+    const read = setAnswers(f, new Map([[q1, A1]])).file
+    expect(setAnswers(read, new Map([[q1, { text: A1.text, at: at(10), part: true }]])).changed).toEqual([])
+  })
+
+  it('holding words are no answer: a later turn\'s part still fills them', () => {
+    const { f, id, q1 } = oneQuestion()
+    const held = setAnswers(f, new Map([[q1, { text: 'Looking into the fence now.', at: at(2), part: true, interim: true }]])).file
+    expect(msgs(filed(held, line(id, FENCE), { ids: ['msg-turn2'], texts: [line(id, FENCE)] }), id)[0].answer).toMatchObject({ text: FENCE, part: true })
   })
 })
 
@@ -290,7 +419,13 @@ describe('a pair\'s words when the turn\'s end reads its thread as still queued'
   const pair = (id: string, words: string, state = 'answered') => [cardOpenLine(id), words, cardTagLine(id, state)].join('\n')
   const NOT_SEEN = () => false
   const NO_START = { upTo: TURN.upTo }
-  const row = (thread: string, text: string, status: QueueRowSeen['status']): QueueRowSeen => ({ thread, text, status, sentBy: 'person' })
+  /** A queue row of his at minute `min`: one its CLI took (`taken`) or still in line (reply-queued.ts queuedLines). */
+  const row = (thread: string, text: string, fate: 'taken' | 'waiting', min: number) => ({ thread, line: { id: `qm-row-${thread}-${min}`, sid: 'sess-1', text, at: at(min), sentBy: 'person' as const, ...(fate === 'taken' ? { taken: true as const } : {}) } })
+  const lines = (rows: ReturnType<typeof row>[]): QueuedLines => {
+    const out = new Map<string, QueuedLine[]>()
+    for (const r of rows) out.set(r.thread, [...(out.get(r.thread) ?? []), r.line])
+    return out
+  }
 
   for (const turn of [TURN, NO_START]) {
     const known = turn === TURN ? 'the turn\'s start known' : 'no turn start'
@@ -298,8 +433,8 @@ describe('a pair\'s words when the turn\'s end reads its thread as still queued'
       const { f, seeds } = twoThreads()
       const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
       expect(partAnswers(f, cards, NOT_SEEN, turn, turn.upTo)).toEqual([])
-      const rows = [row(seeds, 'separately: which seed potatoes?', 'processing')]
-      const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), turn, turn.upTo, rows)
+      const rows = [row(seeds, 'separately: which seed potatoes?', 'taken', 6)]
+      const held = heldBackAnswers(f, cards, new Set(), lines(rows), turn, turn.upTo)
       expect(held).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0].id], answer: { text: SEEDS, at: turn.upTo, part: true } }])
       const filed = setAnswers(f, byMessage(held)).file
       expect(msgs(filed, seeds)[0].answer?.text).toBe(SEEDS)
@@ -313,8 +448,8 @@ describe('a pair\'s words when the turn\'s end reads its thread as still queued'
       f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Two metres, I will check the posts.', at: at(2) }]])).file
       f = fileMessage(f, { text: 'and which paint?', via: 'chat', threadId: id, at: at(9) }).file
       const cards = readCardTags(pair(id, 'The posts are in and set.'), { reply: true }).cards
-      const rows = [row(id, 'and which paint?', 'pending')]
-      expect(heldBackAnswers(f, cards, new Set(), new Set([id]), turn, turn.upTo, rows)).toEqual([])
+      const rows = [row(id, 'and which paint?', 'waiting', 9)]
+      expect(heldBackAnswers(f, cards, new Set(), lines(rows), turn, turn.upTo)).toEqual([])
       const next = setAnswers(f, new Map([[msgs(f, id)[1].id, { text: 'Green wood stain.', at: at(12), part: true }]])).file
       expect(msgs(next, id)[1].answer?.text).toBe('Green wood stain.')
     })
@@ -323,8 +458,8 @@ describe('a pair\'s words when the turn\'s end reads its thread as still queued'
       let { f, seeds } = twoThreads()
       f = fileMessage(f, { text: 'and how deep?', via: 'chat', threadId: seeds, at: at(9) }).file
       const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
-      const rows = [row(seeds, 'separately: which seed potatoes?', 'processing'), row(seeds, 'and how deep?', 'pending')]
-      const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), turn, turn.upTo, rows)
+      const rows = [row(seeds, 'separately: which seed potatoes?', 'taken', 6), row(seeds, 'and how deep?', 'waiting', 9)]
+      const held = heldBackAnswers(f, cards, new Set(), lines(rows), turn, turn.upTo)
       expect(held.map((p) => [p.messages, p.answer.interim])).toEqual([[[msgs(f, seeds)[0].id], undefined]])
     })
 
@@ -332,7 +467,7 @@ describe('a pair\'s words when the turn\'s end reads its thread as still queued'
       const { f, seeds } = twoThreads()
       const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
       // The thread's row reads otherwise than his filed words (it cannot be told whose it is).
-      const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), turn, turn.upTo, [row(seeds, 'a pasted note about seeds', 'processing')])
+      const held = heldBackAnswers(f, cards, new Set(), lines([row(seeds, 'a pasted note about seeds', 'taken', 6)]), turn, turn.upTo)
       expect(held).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0].id], answer: { text: SEEDS, at: turn.upTo, part: true, interim: true } }])
       const filed = setAnswers(f, byMessage(held)).file
       const real = setAnswers(filed, new Map([[msgs(f, seeds)[0].id, { text: 'Charlotte, 5 kg.', at: at(12), part: true }]])).file
@@ -344,7 +479,7 @@ describe('a pair\'s words when the turn\'s end reads its thread as still queued'
       let { f, seeds } = twoThreads()
       f = fileMessage(f, { text: 'and how deep?', via: 'chat', threadId: seeds, at: at(9) }).file
       const cards = readCardTags(pair(seeds, SEEDS), { reply: true }).cards
-      const held = heldBackAnswers(f, cards, new Set(), new Set([seeds]), turn, turn.upTo, [row(seeds, 'and how deep?', 'pending')])
+      const held = heldBackAnswers(f, cards, new Set(), lines([row(seeds, 'and how deep?', 'waiting', 9)]), turn, turn.upTo)
       expect(held).toEqual([{ thread: seeds, messages: [msgs(f, seeds)[0].id], answer: { text: SEEDS, at: turn.upTo, part: true, interim: true } }])
       expect(msgs(setAnswers(f, byMessage(held)).file, seeds)[1].answer).toBeUndefined()
     })
@@ -353,22 +488,29 @@ describe('a pair\'s words when the turn\'s end reads its thread as still queued'
   it('a thread not queued, or one that got its part, or a merge or close line: nothing more', () => {
     const { f, fence, seeds } = twoThreads()
     const cards = readCardTags([pair(seeds, SEEDS), pair(fence, FENCE)].join('\n'), { reply: true }).cards
-    const rows = [row(seeds, 'separately: which seed potatoes?', 'processing')]
-    expect(heldBackAnswers(f, cards, new Set(), new Set(), TURN, TURN.upTo, rows)).toEqual([])
-    expect(heldBackAnswers(f, cards, new Set([seeds, fence]), new Set([seeds, fence]), TURN, TURN.upTo, rows)).toEqual([])
-    expect(heldBackAnswers(f, cards, new Set(), new Set([seeds]), undefined, TURN.upTo, rows)).toEqual([])
+    const rows = [row(seeds, 'separately: which seed potatoes?', 'taken', 6)]
+    expect(heldBackAnswers(f, cards, new Set(), lines([]), TURN, TURN.upTo)).toEqual([])
+    expect(heldBackAnswers(f, cards, new Set([seeds, fence]), lines([...rows, row(fence, 'and which wire?', 'taken', 5)]), TURN, TURN.upTo)).toEqual([])
+    expect(heldBackAnswers(f, cards, new Set(), lines(rows), undefined, TURN.upTo)).toEqual([])
   })
 })
 
-describe('whether the CLI took his message\'s queue row (reply-queue-taken.ts)', () => {
-  const m = { text: 'and which paint?', via: 'chat' as const, at: at(9) }
+describe('whether the CLI took his message\'s queue row (reply-queued.ts queueFateOf, the fence\'s own placement)', () => {
+  const t = (rows: { id: string; text: string; taken?: true; sentBy?: 'person' | 'agent'; thread?: string }[]) => {
+    const f = fileMessage(emptyThreads('lead-1'), { text: 'and which paint?', via: 'chat', at: at(9) }).file
+    const th = f.threads[0]
+    const q = new Map<string, QueuedLine[]>()
+    for (const r of rows) q.set(r.thread ?? th.id, [...(q.get(r.thread ?? th.id) ?? []), { id: r.id, sid: 'sess-1', text: r.text, at: at(9), ...(r.taken ? { taken: r.taken } : {}), sentBy: r.sentBy ?? 'person' }])
+    return queueFateOf(th, th.messages[0], q)
+  }
   it('taken, waiting, unsure; read by his words, the hints off', () => {
-    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and which paint?', status: 'processing' }])).toBe('taken')
-    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and which paint?', status: 'pending' }])).toBe('waiting')
-    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and which paint?', status: 'parked' }])).toBe('waiting')
-    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and the hinges?', status: 'processing' }])).toBe('unsure')
-    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-b', text: 'and which paint?', status: 'processing' }])).toBe('unsure')
+    expect(t([{ id: 'qm-1', text: 'and which paint?', taken: true }])).toBe('taken')
+    expect(t([{ id: 'qm-1', text: 'and which paint?' }])).toBe('waiting')
+    // A taken row and a waiting one that both read as it: still in line.
+    expect(t([{ id: 'qm-1', text: 'and which paint?', taken: true }, { id: 'qm-2', text: 'and which paint?' }])).toBe('waiting')
+    expect(t([{ id: 'qm-1', text: 'and the hinges?', taken: true }])).toBe('unsure')
+    expect(t([{ id: 'qm-1', text: 'and which paint?', taken: true, thread: 'th-other' }])).toBe('unsure')
     // Another session's mail is never his message.
-    expect(queueFateOf({ id: 'th-a' }, m, [{ thread: 'th-a', text: 'and which paint?', status: 'processing', sentBy: 'agent' }])).toBe('unsure')
+    expect(t([{ id: 'qm-1', text: 'and which paint?', taken: true, sentBy: 'agent' }])).toBe('unsure')
   })
 })

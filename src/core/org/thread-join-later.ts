@@ -15,7 +15,7 @@
  * This module is the part the model needs: the mark's shape and reader, and the refusal's payload.
  * Types only from the model, so the model can import it.
  */
-import type { ReplyTurn } from './thread-question.js';
+import { QUEUED_IDS_MAX, type ReplyTurn } from './thread-question.js';
 import type { ThreadWriter } from './threads-model.js';
 
 /** On the moving thread: the join refused because `into` waited on his decision, made once it does not. */
@@ -35,6 +35,16 @@ export interface RefusedJoin extends Omit<ThreadJoinAfter, 'at'> { from: string 
 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const validTime = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
+/**
+ * A turn's queued ids (thread-question.ts ReplyTurn.queued and queuedAll): a list of ids, or the
+ * whole turn fenced. A list too long or not one of ids fences the whole turn: never read as
+ * "nothing queued" (review 2026-12-05 round 2, R2-S1).
+ */
+const queuedOf = (v: unknown, all: unknown): { queued?: string[]; queuedAll?: true } => {
+  if (all === true) return { queuedAll: true };
+  if (v === undefined) return {};
+  return Array.isArray(v) && v.length <= QUEUED_IDS_MAX && v.every(isStr) ? (v.length ? { queued: [...v] } : {}) : { queuedAll: true };
+};
 
 /** The field as read from disk: kept only whole (its turn dropped when that is broken), else dropped. Pure. */
 export function normalizeJoinAfter(v: unknown): ThreadJoinAfter | undefined {
@@ -42,7 +52,7 @@ export function normalizeJoinAfter(v: unknown): ThreadJoinAfter | undefined {
   if (!x || typeof x !== 'object' || !isStr(x.into) || !validTime(x.at) || !isStr(x.by)) return undefined;
   const t = x.turn;
   const turn = t && typeof t === 'object' && isStr(t.sid) && validTime(t.upTo) && (t.after === undefined || validTime(t.after))
-    ? { sid: t.sid, upTo: t.upTo, ...(t.after ? { after: t.after } : {}) } : undefined;
+    ? { sid: t.sid, upTo: t.upTo, ...(t.after ? { after: t.after } : {}), ...(queuedOf(t.queued, t.queuedAll)) } : undefined;
   return { into: x.into, at: x.at, by: x.by as ThreadWriter, ...(turn ? { turn } : {}) };
 }
 

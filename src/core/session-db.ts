@@ -1887,4 +1887,16 @@ const SCHEMA_SQL = `
     sid TEXT NOT NULL,
     at INTEGER NOT NULL
   );
+  -- His lines a host still holds for a session it runs (org/host-held-lines.ts): the per-message
+  -- fence of his thread messages at that host's turn ends. Written before each hand-over. \`gone\`:
+  -- when the host said it started or let go of the row (session-channel/held-gone.ts), a mark kept a
+  -- day so the same row handed again is never held again; NULL while the host holds it.
+  CREATE TABLE IF NOT EXISTS session_host_held (
+    id TEXT PRIMARY KEY,
+    sid TEXT NOT NULL,
+    thread TEXT NOT NULL,
+    at TEXT NOT NULL,
+    kept INTEGER NOT NULL,
+    gone INTEGER
+  );
 `;

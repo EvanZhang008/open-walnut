@@ -19,6 +19,7 @@
 import { REFERENCE_CARDS_OPEN } from '../sessions/reference-cards.js';
 import type { Config, MessageHintRole, MessageHintTrigger, SessionHintState, SessionRecord, Task } from '../types.js';
 import { log } from '../../logging/index.js';
+import { generateId } from '../session-queue-store.js';
 import { ambientTestRun } from '../test-run.js';
 import { ambientAutomatedClient } from '../sessions/automated-client.js';
 import { composeHinted, parseHinted, renderHintBlock, splitHinted, type CarriedHint } from './hint-format.js';
@@ -375,6 +376,12 @@ export interface PreparedHintedSend {
   displayText: string;
   /** Did composition change the text at all? */
   changed: boolean;
+  /**
+   * The id his message was filed under (a Thread, a kept ask) when the send had none of its own: the
+   * caller queues the row under it (sendMessageToSession `messageId`), so the row and the message
+   * share one id. Absent when nothing was filed, or the send named its own (`threadKey`).
+   */
+  rowId?: string;
   /** The hints this message carries. */
   hints: CarriedHint[];
   /** Record the send. Call ONLY after the text is safely queued. Never throws.
@@ -455,6 +462,12 @@ export async function prepareHintedSend(
     const words = upstream ? upstream.text : message;
     // A test run's words are never the user's (test-run.ts): no Thread, no ask kept for them.
     const usersWords = opts.sentBy === 'person' && opts.threads !== false && ambientTestRun() === undefined;
+    // His message is filed under the id its queue row takes (`rowId`, the caller enqueues under it),
+    // so a reader tells which message a row still waiting is by its id, never by its words alone
+    // (org/reply-queued.ts; review 2026-12-05, S1). A send that has its own id already (the phone's
+    // qm- id, the companion's relay) keeps it.
+    const rowId = usersWords && !opts.threadKey ? generateId() : undefined;
+    if (rowId) opts = { ...opts, threadKey: rowId };
     // The user's words to an Org node become one of its Threads, whether or not its hint is on.
     const thread = usersWords ? await captureThread(record, task, words, opts) : null;
     opts.clock?.mark('hints.thread')
@@ -483,6 +496,7 @@ export async function prepareHintedSend(
       displayText: body,
       changed: enqueueText !== message,
       hints: [...plan.carried, ...(upstream ? parseHinted(message).hints : [])],
+      ...(rowId && (thread || userAsk) ? { rowId } : {}),
       async commit(intoSessionId?: string): Promise<void> {
         const sid = intoSessionId ?? sessionId;
         const at = now();

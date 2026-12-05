@@ -184,7 +184,7 @@ describe('review round 1', () => {
     expect(Array.from(HANDOFF).length).toBe(300)
     const reply = `${HANDOFF}\n<walnut-card thread="${id}" state="working"/>`
     const turn = { sid: 'S1', after: at(0), upTo: at(3) }
-    const line = cardLines(f, readCardTags(reply, { reply: true }).cards, { queued: new Set() }, undefined, undefined, turn).fields.threads![0]!
+    const line = cardLines(f, readCardTags(reply, { reply: true }).cards, { queued: new Map() }, undefined, undefined, turn).fields.threads![0]!
     expect(line.progress).toBeUndefined()
     const g = setAnswers(f, byMessage(partAnswers(f, cardsOf(reply), () => true, turn, turn.upTo), { sid: 'S1', host: '__local__' }), { upTo: turn.upTo }).file
     const t = thread(g, id)

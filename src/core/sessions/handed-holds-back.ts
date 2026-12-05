@@ -43,6 +43,7 @@ import { noteQueueExit } from '../session-queue-exits.js'
 import { heldEnqueueOptions, heldOf, isHandedHold } from './handed-holds.js'
 import type { QueuedLine } from '../session-channel/host-api.js'
 import type { QueuedMessage } from '../session-queue-store.js'
+import { forgetHeldOnHost } from '../org/host-held-lines.js'
 
 /** One session's held lines a host hands back. */
 export interface HandedBack { sid: string; lines: QueuedLine[] }
@@ -159,6 +160,8 @@ async function askOnce(host: string): Promise<void> {
     return
   }
   const { taken, again } = await takeIn(host, Array.isArray(answer) ? answer as HandedBack[] : [])
+  // Back in this leader's queue: no longer the host's (org/host-held-lines.ts).
+  for (const [sid, ids] of Object.entries(taken)) forgetHeldOnHost(sid, ids)
   // Also the ids an earlier ask recorded whose removal the host never confirmed.
   for (const [sid, ids] of Object.entries(await recordedFor(host))) taken[sid] = [...new Set([...(taken[sid] ?? []), ...ids])]
   if (Object.keys(taken).length > 0) {

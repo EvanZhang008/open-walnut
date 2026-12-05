@@ -34,6 +34,7 @@ const SAME_OR_KEPT: Record<string, string> = {
   handedTo: 'beside `interim` only, written with it by heldAfterHandOff',
   sid: 'the same row\'s session',
   host: 'the same row\'s session',
+  msgId: 'the same row\'s chat message (thread-answer-rows.ts answerOfRow); an answer stored without it is told by the words instead (earlierTurnAnswer)',
   filedAt: 'when it first reached his card: kept from the first write (ThreadAnswer.filedAt)',
 }
 

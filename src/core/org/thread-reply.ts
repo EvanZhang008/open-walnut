@@ -254,7 +254,7 @@ async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: Th
  * while its stop hook asked for that very update), and no reader counts them unread (replyUnread).
  *
  * A read never takes his words out of the queue: the row still goes as his own message (a task's after the
- * running turn), and stays the thread's unread mark (reply-card.ts queuedThreads) until it does.
+ * running turn), and stays his message's unread mark (reply-queued.ts queuedLines) until it does.
  * 2026-11-30: a thread_list of ONE other thread marked his reply on a second thread read and
  * withdrew its row; the session never saw "re-cut the video ending", a status line rewrote that
  * thread's summary as if it had answered him, and the miss surfaced 9.5 hours later. Reading his

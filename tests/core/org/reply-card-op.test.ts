@@ -27,7 +27,7 @@ import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { emptyThreads, fileMessage, openThread, setAnswers, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 8, min)).toISOString()
-const ALL: ReplySaw = { queued: new Set() }
+const ALL: ReplySaw = { queued: new Map() }
 const SID = 'kitchen-lead-session'
 const NODE = 'task:kitchen-1' as const
 const LONG = 'The new oven is in: preheat takes nine minutes, the left rack runs hot, and the manual is at /tmp/kitchen/oven-manual.pdf. Left: the hood filter, ordered for Friday.'

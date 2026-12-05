@@ -33,6 +33,8 @@ export interface AnswerRow {
   hidden?: string;
   /** A system row's kind, where a reader gives one (the projection draws none: session-projection.ts drawsOwnRow). */
   systemVariant?: 'compact' | 'error' | 'info';
+  /** The chat message the row is drawn from (a read with `ids`): kept on the answer it gives (ThreadAnswer.msgId). */
+  msgId?: string;
 }
 
 const COMPARE_CHARS = 160;

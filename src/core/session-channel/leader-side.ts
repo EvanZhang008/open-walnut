@@ -30,7 +30,7 @@ import { attachLeaderChannel, isChannelFrame, type ChannelCursor, type ChannelFr
 import { HOST_SESSIONS_PATH, HostCallError, hostSessionsOff, type LiveState } from './host-api.js'
 import { hostSessionsAnswered } from './host-sessions-off.js'
 import { createLeaderApply, HostRevoked } from './leader-apply.js'
-import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP } from './switch.js'
+import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_LINE_ROWS_CAP } from './switch.js'
 import { answerOf, dialOverStream, requestOverStream, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
 import type { HostChannelBatch, HostChannelBatchResult } from '../session-tracker.js'
 import { noteFrameParsed } from '../../providers/line-parse-count.js'
@@ -521,6 +521,11 @@ export function reportTakesCompleteStop(report: { capabilities?: unknown } | nul
 /** Does its start route take the leader's rows of the start's task (start-task-rows.ts, SESSION_TASK_ROWS_CAP)? */
 export function reportTakesTaskRows(report: { capabilities?: unknown } | null | undefined): boolean {
   return reportJudges(report) && reportNames(report, SESSION_TASK_ROWS_CAP)
+}
+
+/** Does it say the rows of every line its CLI starts (org/host-held-lines.ts, SESSION_LINE_ROWS_CAP)? */
+export function reportSaysLineRows(report: { capabilities?: unknown } | null | undefined): boolean {
+  return reportJudges(report) && reportNames(report, SESSION_LINE_ROWS_CAP)
 }
 
 function reportNames(report: { capabilities?: unknown } | null | undefined, cap: string): boolean {

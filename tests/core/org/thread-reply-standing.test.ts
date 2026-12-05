@@ -192,7 +192,18 @@ describe('the status question lists a thread whose newest message is still in th
     const t = reported({ messages: [msg(1, -HOUR, { answer: { at: iso(-50 * MIN), text: 'Soon.' } }), msg(2, 0)] } as Partial<OrgThread>)
     const f = { version: 1, taskId: 'task-garden', threads: [t] } as never
     expect(listForQuestion(f, [t]).listed[0].upTo).toBe('tm-000000000002')
-    expect(listForQuestion(f, [t], new Map(), new Set(), new Set([t.id])).listed[0].upTo).toBe('tm-000000000001')
+    // His second message still waits in the queue (its row, by its words): the turn read up to the first.
+    const queued = (text: string) => new Map([[t.id, [{ id: 'qm-row', sid: 'sess-garden', text, at: iso(0) }]]])
+    expect(listForQuestion(f, [t], new Map(), new Set(), queued('and the seedlings, part 2?')).listed[0].upTo).toBe('tm-000000000001')
+    // A row it cannot place: the newest answered message, as the thread-wide fence read.
+    expect(listForQuestion(f, [t], new Map(), new Set(), queued('words filed nowhere here')).listed[0].upTo).toBe('tm-000000000001')
+  })
+
+  it('two unanswered messages, only the second still queued: fenced at the first, which the turn read', () => {
+    const t = reported({ messages: [msg(1, -HOUR, { answer: { at: iso(-50 * MIN), text: 'Soon.' } }), msg(2, -10 * MIN), msg(3, 0)] } as Partial<OrgThread>)
+    const f = { version: 1, taskId: 'task-garden', threads: [t] } as never
+    const queued = new Map([[t.id, [{ id: 'qm-row', sid: 'sess-garden', text: 'and the seedlings, part 3?', at: iso(0) }]]])
+    expect(listForQuestion(f, [t], new Map(), new Set(), queued).listed[0].upTo).toBe('tm-000000000002')
   })
 })
 

@@ -138,7 +138,8 @@ export async function rowsSince(sid: string, since: string): Promise<AnswerRow[]
   for (let p = 0; p < PAGES_MAX; p++) {
     // `live` keeps each row whole up to the live budget (16K, the answer's own cap) and pages by time;
     // `rich` keeps the lines Walnut took out of a reply (`hidden`): one with an opening line is never filed whole.
-    const page = await buildSessionTranscript(sid, { live: true, rich: true, visible: 200, since, ...(before ? { before } : {}) });
+    // `ids`: each row names its chat message, kept on the answer it gives (ThreadAnswer.msgId).
+    const page = await buildSessionTranscript(sid, { live: true, rich: true, visible: 200, since, ids: true, ...(before ? { before } : {}) });
     const rows = page.messages as AnswerRow[];
     if (!rows.length) break;
     pages.unshift(rows);

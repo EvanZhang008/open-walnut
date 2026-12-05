@@ -37,7 +37,7 @@ import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { turnEndedWith } from '../../src/core/org/reply-card.js'
 import { getTask } from '../../src/core/task-manager.js'
-import { cliTakes, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f0a1'
 const JUDGE_MS = 1500
@@ -62,7 +62,7 @@ function judge(answer: { same: string } | { all: 'DIFFERENT' | 'UNSURE' } | 'lat
   })
 }
 /** His message, taken by the CLI: the rows and the thread it opened. */
-async function asks(text: string) { await say(text); const rows = await cliTakes(); return { rows, id: filedUnder(rows[0]) } }
+async function asks(text: string) { await say(text); const rows = await cliTakesAndAnswers(); return { rows, id: filedUnder(rows[0]) } }
 /** Until the turn end has settled the thread his message opened (its mark gone). */
 const settled = (id: string) => vi.waitFor(async () => expect((await thread(id)).forNow).toBeUndefined(), { timeout: 20_000, interval: 200 })
 
@@ -196,7 +196,7 @@ describe('the judge\'s verdict is written only on what it read (review 2026-11-3
     expect((await thread(id)).forNow).toBeTruthy()
     await say('Which saw would you pick?', id)
     await vi.waitFor(async () => expect((await thread(id)).messages).toHaveLength(2), { timeout: 15_000, interval: 100 })
-    await cliTakes()
+    await cliTakesAndAnswers()
     open()
     await new Promise((r) => setTimeout(r, 1200))
     const t = await thread(id)

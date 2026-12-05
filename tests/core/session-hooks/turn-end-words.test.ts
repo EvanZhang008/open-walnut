@@ -83,6 +83,44 @@ describe('a turn\'s words are read once', () => {
     expect(read(s.settle(), EventNames.SESSION_TURN_SETTLED)).toMatchObject({ reply: undefined, settledOnly: true })
   })
 
+  it('a settle heard after the result and the server\'s per-turn end signal (session:ended) carries none (review 2026-12-05, M2 round 1)', () => {
+    const s = session()
+    expect(read(s.result(REPLY), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+    // server.ts says it after every result's work, before a settle of that same turn may come.
+    s.run(EventNames.SESSION_ENDED)
+    const again = s.settle({ source: 'followup-result', result: REPLY })
+    expect(again?.wordsHeard).toBe(true)
+    expect(read(again, EventNames.SESSION_TURN_SETTLED)).toMatchObject({ reply: undefined, settledOnly: true })
+    // A next turn after that settle, ending on the same words with nothing streamed here, is its own.
+    s.run(EventNames.SESSION_SEND, { message: 'And again?' })
+    expect(s.result(REPLY, 2)?.wordsHeard).toBeUndefined()
+    // The next turn that streams words of its own reads them.
+    s.words('The south bed is next.')
+    expect(read(s.result('The south bed is next.', 2), EventNames.SESSION_RESULT).reply).toBe('The south bed is next.')
+  })
+
+  it('a result after session:ended is a new turn, also with the same words and nothing streamed here (review M2 round 2, R2-2, H1)', () => {
+    const s = session()
+    s.words(REPLY)
+    expect(read(s.result(REPLY, 1), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+    s.run(EventNames.SESSION_ENDED)
+    // A host-run session's text deltas are flow events, lost across a reconnect: the next turn streamed nothing here.
+    s.run(EventNames.SESSION_SEND, { message: 'And again?' })
+    const p = s.result(REPLY, 2)
+    expect(p?.wordsHeard).toBeUndefined()
+    expect(read(p, EventNames.SESSION_RESULT).reply).toBe(REPLY)
+    // Its own settle after its own session:ended is still that end heard again.
+    s.run(EventNames.SESSION_ENDED)
+    expect(s.settle({ source: 'followup-result', result: REPLY, turnGen: 2 })?.wordsHeard).toBe(true)
+  })
+
+  it('a result, session:ended, then a result with the same words and no turn number: a new turn, its lines read', () => {
+    const s = session()
+    expect(read(s.result(REPLY, null), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+    s.run(EventNames.SESSION_ENDED)
+    expect(read(s.result(REPLY, null), EventNames.SESSION_RESULT).reply).toBe(REPLY)
+  })
+
   it('the next turn\'s result is its own: a message sent, a word streamed or a tool called since the settle', () => {
     for (const between of [
       (s: ReturnType<typeof session>) => s.run(EventNames.SESSION_SEND, { message: 'And the south bed?' }),

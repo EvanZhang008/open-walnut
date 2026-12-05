@@ -36,6 +36,13 @@ export interface SessionState {
   lastActivityAt: number;
   /** The main lane's visible messages of the turn so far, by message id (onTurnComplete `replies`). */
   replies?: Map<string, string>;
+  /**
+   * The id of every main-lane message of the turn, a message the reply-language check sent back
+   * included (dropSentBackReplies leaves this): the turn's own chat messages, by which an answer the
+   * Threads read filed from one of them is told from an earlier turn's (org/thread-answer-write.ts
+   * earlierTurnAnswer; review M2 round 2, R2-1). At most REPLY_IDS_MAX, the oldest let go.
+   */
+  replyIds?: string[];
   /** The turn's last main-lane line so far is the engine's own error reply (its `cliError` mark). */
   endedOnError?: boolean;
   /**
@@ -50,7 +57,7 @@ export interface SessionState {
    * cron in the CLI, a send the daemon wrote), so only the runner's own count tells one turn from the
    * next (review round 2, MF1).
    */
-  handed?: { key: string; seen: boolean; gen?: number };
+  handed?: { key: string; seen: boolean; gen?: number; ended?: true };
 }
 
 /** The words a turn end is read with (org/reply-card.ts turnEndWords): its own text, else its last message. */
@@ -84,6 +91,16 @@ function heardBefore(state: SessionState, words: string, end: 'result' | 'follow
   const key = wordsKey(words);
   const was = state.handed;
   state.handed = { key, seen: end === 'seen', ...(gen !== undefined ? { gen } : {}) };
+  // A result after the server's per-turn session:ended is a new turn's end, always: channel facts
+  // come once, so only a settle of that turn can be its end heard again (review M2 round 2, R2-2).
+  if (end === 'result' && was?.ended) return {};
+  const out = sameEnd(was, key, end, gen, streamed);
+  // The same end heard again by a settle after session:ended: still past that signal.
+  if (out.heard && was?.ended) state.handed.ended = true;
+  return out;
+}
+
+function sameEnd(was: SessionState['handed'], key: string, end: 'result' | 'followup' | 'seen', gen: number | undefined, streamed: boolean): { heard?: true; again?: true } {
   if (!streamed && was?.key === key) return { heard: true };
   if (gen === undefined || was?.gen !== gen) return {};
   if (was.key === key) return { heard: true };
@@ -136,7 +153,16 @@ export function dropSentBackReplies(replies: Map<string, string> | undefined, ms
 /** Keep one main-lane text delta of the turn for its turn-end hooks (noteTurnReply). */
 function noteReply(state: SessionState, data: Record<string, unknown>): void {
   state.replies = noteTurnReply(state.replies, data);
+  const id = data.msgId;
+  if (typeof id !== 'string' || !id || data.parentToolUseId || data.replayed === true) return;
+  const ids = state.replyIds ?? (state.replyIds = []);
+  if (ids.includes(id)) return;
+  ids.push(id);
+  if (ids.length > REPLY_IDS_MAX) ids.shift();
 }
+
+/** The most message ids a turn keeps (its window of messages twice over: sent-back ones too). */
+const REPLY_IDS_MAX = REPLIES_MAX * 2;
 
 function dropSentBack(state: SessionState | undefined, msgIds: unknown): void {
   dropSentBackReplies(state?.replies, msgIds);
@@ -146,7 +172,13 @@ function dropSentBack(state: SessionState | undefined, msgIds: unknown): void {
 function takeReplies(state: SessionState): string[] {
   const out = [...(state.replies?.values() ?? [])].filter((t) => t.trim());
   state.replies = undefined;
+  state.replyIds = undefined;
   return out;
+}
+
+/** The turn's message ids (replyIds), taken with its replies: call before takeReplies. */
+function takeReplyIds(state: SessionState): string[] {
+  return state.replyIds ? [...state.replyIds] : [];
 }
 
 /** The text a settle carries of its own (a follow-up turn's result, providers/claude-code-session.ts), within the cap of one message. */
@@ -335,6 +367,7 @@ export function deriveSessionHookPoints(
       // command, a team): its card lines only (the dispatcher runs only the hooks that read them,
       // types.ts firesWithheld); the turn's own end comes when that work is over (review round 1, S1).
       const state = getOrCreateSessionState(states, sessionId);
+      const replyIds = takeReplyIds(state);
       const replies = takeReplies(state);
       const result = settledResult(data);
       const endedOnError = state.endedOnError === true;
@@ -345,6 +378,7 @@ export function deriveSessionHookPoints(
         extraPayload: {
           result,
           replies,
+          ...(replyIds.length ? { replyIds } : {}),
           turnIndex: state.turnIndex,
           isPlanSession: state.lastMode === 'plan',
           ...(endedOnError ? { endedOnError: true as const } : {}),
@@ -392,6 +426,7 @@ export function deriveSessionHookPoints(
       const isError = data.isError as boolean | undefined;
       const state = getOrCreateSessionState(states, sessionId);
 
+      const replyIds = takeReplyIds(state);
       const replies = takeReplies(state);
       // The same words an earlier end of this turn was read with: this is that end heard again.
       const heard = endedOnError || isError ? {} : heardBefore(state, endWords(typeof data.result === 'string' ? data.result : '', replies), 'result', endGen(data), replies.length > 0);
@@ -412,6 +447,7 @@ export function deriveSessionHookPoints(
           extraPayload: {
             result: data.result as string ?? '',
             replies,
+          ...(replyIds.length ? { replyIds } : {}),
             totalCost: data.totalCost as number | undefined,
             duration: data.duration as number | undefined,
             turnIndex: state.turnIndex,
@@ -483,8 +519,15 @@ export function deriveSessionHookPoints(
       // emitted after EVERY turn (server.ts), NOT a real end-of-session — the
       // former 'onSessionEnd'/'onSessionIdle' hook points were removed because
       // that misnomer made hooks fire per-turn (the session-summary-gist bug).
-      // Keep only the state cleanup: payload cache is rebuilt fresh next turn.
+      // Keep only the state cleanup: payload cache is rebuilt fresh next turn. The words its last end
+      // was read with stay for a settle (heardBefore): server.ts says this after the result's own
+      // work, so a settle of that turn heard after it is that end again, never a new one whose copy of
+      // the queue lacks the line the next turn took (review 2026-12-05, M2 round 1). A result after it
+      // is a new turn (round 2, R2-2).
+      const handed = states.get(sessionId)?.handed;
       states.delete(sessionId);
+      // Marked: past this signal only a settle reads it (heardBefore); a result is a new turn.
+      if (handed) getOrCreateSessionState(states, sessionId).handed = { ...handed, ended: true };
       onSessionEnded(sessionId);
       break;
     }

@@ -265,7 +265,8 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       source: routeSource('mobile', req),
       taskId: record.taskId,
       ...(cliText !== text ? { enqueueMessage: cliText } : {}),
-      ...(clientMessageId ? { messageId: clientMessageId } : {}),
+      // The send's own id, else the one his message was filed under (hint-send.ts rowId): the row is that message.
+      ...(clientMessageId ? { messageId: clientMessageId } : outputMode.rowId ? { messageId: outputMode.rowId } : {}),
       ...(interruptNow ? { interrupt: true } : {}),
       ...(afterTurn ? { afterTurn: true } : {}),
       hinted: true,

@@ -147,7 +147,7 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
     // All he had not read on it: the result a line's words went above, or the whole summary.
     const unread = !before.closed && before.state === 'answered' && hasThreadNews(before) ? heldResult(before) ?? earlierInline(before.reply ?? '') : undefined
     const tag: CardTag = { thread: b.id, state: line, summary: NEW }
-    const read = cardLines(f, [tag], { queued: new Set(), endedAt: ENDED })
+    const read = cardLines(f, [tag], { queued: new Map(), endedAt: ENDED })
     const refused = read.refused.find((r) => r.thread === b.id)
     if (refused) { seen.add(`refused:${refused.kind}`); return }
     const lines = read.fields.threads ?? []
@@ -193,12 +193,12 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
 
   it('with the switch off, the new tellings are not made (the reasons are still counted)', () => {
     const b = base()
-    const read = cardLines(b.f, [{ thread: b.id, state: 'working', summary: NEW }], { queued: new Set(), endedAt: ENDED })
+    const read = cardLines(b.f, [{ thread: b.id, state: 'working', summary: NEW }], { queued: new Map(), endedAt: ENDED })
     const plan = planThreadWrites(b.f, read.fields.threads!, [])
     expect(plan.outcomes[0]).toMatchObject({ why: 'kept_result', news: true })
     expect(unwrittenRefusals(plan.outcomes)).toEqual([])
     const needs = STATES.needs(b.f, b.id)
-    const waits = cardLines(needs, [{ thread: b.id, state: 'working', summary: NEW }], { queued: new Set(), endedAt: ENDED })
+    const waits = cardLines(needs, [{ thread: b.id, state: 'working', summary: NEW }], { queued: new Map(), endedAt: ENDED })
     expect(waits.refused).toEqual([])
     expect(waits.unwritten).toEqual([{ thread: b.id, why: 'waits_on_him' }])
   })

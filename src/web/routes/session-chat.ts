@@ -452,6 +452,10 @@ export function registerSessionChatRpc(): void {
       // skips it when it did run (the failed bubble only meant "not confirmed").
       ...(retryLine ? { lineUuid: retryLine } : {}),
       ...(dictation ? { dictation } : {}),
+      // Under the id his message was filed under (hint-send.ts rowId): the row is that message. A
+      // Retry that falls through gets a fresh id (the client's retryOf may be its own temp id), so its
+      // row is placed on his message by words (org/reply-queued.ts: only when exactly one can be it).
+      ...(outputMode.rowId ? { messageId: outputMode.rowId } : {}),
     })
 
     clock.mark('enqueue')

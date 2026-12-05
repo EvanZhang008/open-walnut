@@ -24,7 +24,7 @@ import { emptyThreads, fileMessage, mergeThreads, setAnswers, updateThread, Thre
 import { openNotWaiting } from '../../../src/core/org/thread-view.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 25, 20, min)).toISOString()
-const ALL: ReplySaw = { queued: new Set() }
+const ALL: ReplySaw = { queued: new Map() }
 afterEach(() => { setThreadsKept(false); setReplyTag(false) })
 
 /** Run the planned writes the way threads-store.ts writeOwnThreads does: each in turn, a refused one left out. */
@@ -191,10 +191,10 @@ describe('what a line may not write', () => {
     const line = [`<walnut-card thread="${seeds}" state="answered" summary="Ordered from the first supplier."/>`]
     // Nothing of it waits, and both were filed before the turn ended: the reply read both, and the line is written.
     expect(seenUpTo(thread, ALL)).toBe(thread.messages[1].id)
-    expect(seenUpTo(thread, { queued: new Set(), endedAt: at(8) })).toBe(thread.messages[1].id)
+    expect(seenUpTo(thread, { queued: new Map(), endedAt: at(8) })).toBe(thread.messages[1].id)
     expect(written(f, viaReply(f, line).fields).threads.find((t) => t.id === seeds)?.reply).toBe('Ordered from the first supplier.')
     // It is still in the session's queue, or it was filed after the turn ended: the line saw only the first.
-    for (const saw of [{ queued: new Set([seeds]) }, { queued: new Set<string>(), endedAt: at(6) }] as ReplySaw[]) {
+    for (const saw of [{ queued: new Map([[seeds, [{ id: 'qm-early', sid: 'orchard-lead-session', text: 'make it the early variety', at: at(7) }]]]) }, { queued: new Map(), endedAt: at(6) }] as ReplySaw[]) {
       expect(seenUpTo(thread, saw)).toBe(thread.messages[0].id)
       const tagged = viaReply(f, line, saw)
       expect(tagged.spoke).toEqual([{ id: seeds, upTo: thread.messages[0].id }])

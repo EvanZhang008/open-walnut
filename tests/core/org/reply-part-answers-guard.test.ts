@@ -142,6 +142,40 @@ describe('every answer filed under a message goes through the rule that keeps a 
   })
 
   /**
+   * Replacing a stored answer's words (review 2026-12-05, M2 round 1, part 2): of every write above
+   * that puts an answer on a message, only the one rule may put new words over an answer already
+   * kept, and it asks one decision, replacesAnswer, which asks earlierTurnAnswer (a later turn's part
+   * never goes over an earlier turn's answer). Each other write says why it never replaces one. Every
+   * write that asks for a replace (`replace: true`) is listed with what it may replace.
+   */
+  const REPLACES: Record<string, string> = {
+    'src/core/org/thread-answer-write.ts fileAnswer': 'the one rule: its `replaces` is replacesAnswer\'s, and nothing else',
+    'src/core/org/thread-answer-refs.ts storedMessages': 'reads a stored copy back whole: the answer it already held',
+    'src/core/org/thread-answer-off.ts carryAnswer': 'keeps the answer one of two copies of the same message holds, never new words',
+    'src/core/org/thread-handed-on.ts heldAfterHandOff': 'reshapes the answer being filed before the rule files it (handOffHold), never one stored',
+    'src/core/org/threads-model.ts normalizeMessage': 'reads the stored answer back, its source checked',
+    'src/core/org/reflection/candidates.ts languageStep': 'quotes the answer in a signal, never stored',
+    'src/web/routes/org-threads-v1.ts clipAnswers': 'a read cut for the phone, never stored',
+  }
+  const ASKS_REPLACE: Record<string, string> = {
+    'src/core/org/thread-answered-check.ts answerOne': 'the answered check: a model judged and a second read confirmed this reply answers the question; never over a real part (replacesAnswer)',
+    'src/core/org/threads-model.ts updateThread': 'a summary that answers the thread, only under holding answers (isInterim), which words may fill',
+    'src/core/org/thread-answer-write.ts setAnswers': 'passes the caller\'s own replace on to the rule',
+  }
+  it('every write that can replace a stored answer\'s words goes through the one decision', () => {
+    expect(Object.keys(REPLACES).sort()).toEqual(Object.keys(MESSAGE_ANSWERS).sort())
+    expect(sites(/\breplacesAnswer\(/g, /function replacesAnswer\(/)).toEqual(['src/core/org/thread-answer-write.ts fileAnswer'])
+    const write = code('src/core/org/thread-answer-write.ts')
+    const rule = write.slice(write.indexOf('export function fileAnswer('))
+    expect(rule).toMatch(/const replaces = !!was && replacesAnswer\(m, was, a, opts\);/)
+    expect(rule.match(/\breplaces\s*=/g)).toHaveLength(1)
+    // The part's own pick of messages and the rule ask the same question.
+    expect(sites(/\bearlierTurnAnswer\(/g, /function earlierTurnAnswer\(/)).toEqual(['src/core/org/reply-part-answers.ts partAnswers', 'src/core/org/thread-answer-write.ts replacesAnswer'])
+    // A call of an answer writer (setAnswers, setThreadAnswers, fileAnswer) that hands a `replace`, on one line.
+    expect(sites(/\b(?:setAnswers|setThreadAnswers|fileAnswer)\([^\n]*\breplace:/g)).toEqual(Object.keys(ASKS_REPLACE).sort())
+  })
+
+  /**
    * Every `fillsHeld` an object gives, however it is spelled: a key with a value, the shorthand, or a
    * key whose value is a variable built elsewhere (review round 3, S7). Each must ask mayFillHeld
    * right there, so no write fills a holding answer from a set or a flag the rule never saw.
@@ -176,8 +210,9 @@ describe('every answer filed under a message goes through the rule that keeps a 
 
   it('the rule: a part goes over a whole reply, a real part is never replaced but by its own turn\'s other words, a holding one gives way to a part or a replace only; the read cut keeps the marks', () => {
     // The one exception for a real part: a part of the same turn, filed when an earlier end of it read it (`again`, its time).
-    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const sameTurn = !!was\?\.part && !!a\.part && !!opts\.again && was\.at === opts\.again;/)
-    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = !was \? false : sameTurn \|\| \(was\.interim \? !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : was\.part \? false : !!opts\.replace \|\| !!a\.part\);/)
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const sameTurn = !!was\.part && !!a\.part && !!opts\.again && was\.at === opts\.again;/)
+    // A part goes over a whole reply only of its own turn (earlierTurnAnswer; review M2 round 1, part 2).
+    expect(code('src/core/org/thread-answer-write.ts')).toMatch(/const over = sameTurn \|\| \(was\.interim \? !!opts\.fillsHeld && \(!!a\.part \|\| !!opts\.replace\) : was\.part \? false : !!opts\.replace \|\| \(!!a\.part && !earlierTurnAnswer\(was, opts\.own, opts\.again\)\)\);/)
     // A summary that answers the thread goes under the holding answers only, through the rule.
     expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(isInterim\(m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: mayFillHeld\(/)
     // The answered check reads a holding answer as still waiting, and never goes over a real part.

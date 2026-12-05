@@ -91,7 +91,7 @@ export function answerOfRow(rows: readonly AnswerRow[], at: number): ThreadAnswe
   const row = rows[at];
   if (turnOpensCards(rows, at)) return null;
   const about = row.about?.length ? row.about : readAboutTag(row.text).ids;
-  return { text: row.text, at: row.timestamp, ...(about.length ? { about: [...about] } : {}) };
+  return { text: row.text, at: row.timestamp, ...(about.length ? { about: [...about] } : {}), ...(row.msgId ? { msgId: row.msgId } : {}) };
 }
 
 /**

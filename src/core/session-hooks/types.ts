@@ -168,6 +168,8 @@ export interface OnTurnCompletePayload extends SessionHookContext {
    * capped), the progress lines between tool calls included; `result` is only the last one.
    */
   replies?: string[];
+  /** The ids of the turn's own chat messages (derive/session.ts replyIds), sent-back ones included. */
+  replyIds?: string[];
   totalCost?: number;
   duration?: number;
   turnIndex: number;

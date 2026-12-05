@@ -73,6 +73,15 @@ export const SESSION_COMPLETE_STOP_CAP = 'session-complete-stop-v1'
  */
 export const SESSION_TASK_ROWS_CAP = 'session-task-rows-v1'
 
+/**
+ * Capability a host's service names when every line its CLI starts is said with the queue rows it
+ * carries (`session:user-line` rowIds, the CLI's command lifecycle), and a row that leaves its queue
+ * another way is said too (`session:queue-left`, `session:queued-cancelled`): the leader then knows
+ * which of his lines that host still holds at each turn end (org/host-held-lines.ts). Without it the
+ * leader reads every thread of such a session as not read at its turn end ('all', as before).
+ */
+export const SESSION_LINE_ROWS_CAP = 'session-line-rows-v1'
+
 type SwitchConfig = Pick<Config, 'experimental' | 'hosts' | 'hosts_run_sessions'>
 
 function forced(): boolean | null {

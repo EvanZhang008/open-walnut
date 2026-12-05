@@ -61,6 +61,7 @@ import { isHandedHold } from '../core/sessions/handed-holds.js'
 import { startGoesToHost } from './host-judged-runner.js'
 import { armLostStartCheck, cliOnHost, handOverAnswered, handOverPending, handStartToHost, hostVerdict, rearmHandOvers, startLostHooks, takeStartBack, type LostHooks } from './host-handover.js'
 import { queuedLineOf } from './host-judged-send.js'
+import { forgetHeldOnHost, noteHeldOnHost } from '../core/org/host-held-lines.js'
 import { startOnHostCatchingUp } from '../core/session-channel/switch-catch-up.js'
 import { prepareFolderForHost } from './session-folder-prep.js'
 
@@ -355,11 +356,15 @@ async function resumeNow(sid: string, host: string, r: RunnerRest, o: { attachin
   }
   const fallBack = async (what: string, err: string): Promise<false> => {
     log.session.warn(`host resume: ${what}; delivered here as legacy`, { sessionId: sid, host, error: err })
+    // Never the host's: they stay in this queue, which fences them (core/org/host-held-lines.ts).
+    forgetHeldOnHost(sid, lines.map((m) => m.id))
     return back()
   }
   const side = activeLeaderSide()
   if (!side) return fallBack('this leader has no link to its hosts', 'no leader side')
   log.session.info('session routing', { taskId: marked.taskId, type: 'host-resume', host, sessionId: sid, lines: lines.length })
+  // His lines the host will hold, kept before they go (core/org/host-held-lines.ts): its first line start may come before the answer.
+  if (lines.length > 0) await noteHeldOnHost(sid, lines).catch((err) => log.session.warn('host resume: its held lines were not kept', { sessionId: sid, host, error: errText(err) }))
   let a: Awaited<ReturnType<typeof side.startOnHost>>
   try {
     // A host whose copy of the switch still says off is caught up once and asked again (switch-catch-up.ts).

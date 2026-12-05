@@ -31,6 +31,7 @@ const SEES_QUIET_TURNS: Record<string, string> = {
   'src/providers/host-judged-send.ts': 'hands a task back (applySessionPhase \'session:error\') when its host kept refusing a send and the lines parked; it reads no turn end, and applySessionPhase refuses a quiet turn\'s edges',
   'src/core/sessions/turn-end-edge.ts': 'names the phase edge a host turn end says; the boot reconcile applies it through applySessionPhase, which refuses a quiet turn\'s edges',
   'src/core/session-channel/fact-log.ts': 'notes on the told line whether its facts held a turn end, so a replay after a restart owes that turn end\'s idle; it sends nothing and decides nothing about the turn',
+  'src/core/org/host-held-lines.ts': 'copies the rows a host still holds at each of its turn ends for that turn\'s card lines to read; it sends nothing and writes no phase, and a quiet turn\'s end fires no card lines (derive/session.ts)',
   'src/core/session-channel/turn-ends.ts': 'marks host turn ends for the boot reconcile (applySessionPhase gates them) and clears a mark after the leader\'s handler; it sends nothing into the session',
   'src/core/session-channel/stand-down-held.ts': 'keeps a host turn end skipped while standing down for the resend family\'s replay; each member decides about quiet turns itself',
   'src/core/session-channel/leader-retry-over.ts': 'names the phase trigger of a host\'s give-up; applySessionPhase gates it',
