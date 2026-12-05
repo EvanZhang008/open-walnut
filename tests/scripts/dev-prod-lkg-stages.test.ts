@@ -574,6 +574,25 @@ describe('sweep_build_clones', () => {
     expect(fs.existsSync(stale)).toBe(false)
   })
 
+  it('from the kept build clone, also sweeps TMPDIR, where a deploy that found it in use made its fresh clone', () => {
+    const root = tmp()
+    const self = path.join(root, 'kept', 'open-walnut-build.reuse')
+    const temp = path.join(root, 'tmp')
+    const stale = path.join(temp, `open-walnut-build.111111111111.${deadPid()}`)
+    for (const d of [self, stale]) fs.mkdirSync(d, { recursive: true })
+    const old = new Date(Date.now() - 3_600_000)
+    fs.utimesSync(stale, old, old)
+    fs.mkdirSync(path.join(root, 'lock'))
+    const sweep = (rehearsal: string) => bash([fn('sweep_build_clones'), `REPO_ROOT='${self}'`, `LOCK_DIR='${root}/lock'`, `REHEARSAL=${rehearsal}`, `REHEARSAL_ROOT='${root}'`, `TMPDIR='${temp}'`, 'sweep_build_clones'].join('\n'))
+    // A rehearsal never reaches TMPDIR.
+    expect(sweep('1').status).toBe(0)
+    expect(fs.existsSync(stale)).toBe(true)
+    const r = sweep('0')
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stdout.trim()).toBe(`Removed a build clone an interrupted deploy left: ${stale}`)
+    expect(fs.existsSync(self)).toBe(true)
+  })
+
   it('in a rehearsal, never sweeps outside the rehearsal dir', () => {
     const root = tmp()
     const self = path.join(root, `open-walnut-build.000000000000.${deadPid()}`)

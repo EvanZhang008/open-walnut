@@ -13,7 +13,7 @@
 # Several agents share one checkout, and `bun run dev:prod` builds whatever is on
 # disk, so a peer's half-written files ship with your commit (2026-09-26: a peer's
 # JS went out without its CSS and no long session could scroll). This script
-# clones the commit into a temp directory (a separate clone that borrows this
+# brings a build clone of its own to the commit (a separate clone that borrows this
 # repo's objects: no worktree, no stash, nothing in this checkout changes), links
 # this checkout's dependencies into it, and runs the CLONE's dev-prod.sh with
 # WALNUT_DEVPROD_SERVE_ROOT pointing back here, so the server still runs as this
@@ -21,8 +21,9 @@
 # before the kill, rollback, cooldown), and WALNUT_DEVPROD_* knobs pass through:
 # the clone builds and serves the compiled walnut file for this machine (plus
 # the Linux files host servers take, from the same build). The compiled files
-# are staged outside the clone, so removing it never touches the running server.
-# The clone is removed afterwards (WALNUT_DEPLOY_KEEP_BUILD=1 keeps it).
+# are staged outside the clone, so changing it never touches the running server.
+# The clone is kept for the next deploy (see REUSE_ROOT); a fresh clone, made when
+# that one is in use, is removed afterwards (WALNUT_DEPLOY_KEEP_BUILD=1 keeps it).
 set -euo pipefail
 
 SERVE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -162,8 +163,83 @@ if [[ "${WALNUT_DEVPROD_REHEARSAL:-0}" == "1" && "$rehearsal_dir" == /* && -d "$
   BUILD="$rehearsal_dir"
 fi
 BUILD="${BUILD%/}/open-walnut-build.${SHA:0:12}.$$"
+# One build clone kept between deploys, brought to the commit in place: git writes only the files
+# that changed since the last deploy, and a clean removes every untracked file (the last build's
+# output, its links to dependencies), so the build reads what a fresh clone would. A fresh clone
+# writes the whole tree, about 18,000 files, and on the Mac each deploy's burst of new files
+# raised fseventsd's memory a step that never came back (2026-12-05: 32 MB to 1.1 GB in 80
+# minutes, one step per deploy; only a restart of fseventsd, with sudo, gave it back). A deploy
+# that finds the kept clone in use (a forced or dry run beside the queue's), a rehearsal, or
+# WALNUT_DEPLOY_REUSE_BUILD=0 or WALNUT_DEPLOY_KEEP_BUILD=1 builds in a fresh clone as before.
+# It stays in TMPDIR, where the fresh clones were, for the reason dev-prod.sh gives at STAGE_ROOT.
+# One that TMPDIR's cleaner took away (or part of it) is mended or cloned again.
+REUSE_ROOT="${WALNUT_DEPLOY_BUILD_DIR:-${TMPDIR:-/tmp}}"
+REUSE_ROOT="${REUSE_ROOT%/}"
+REUSE_LOCK="$REUSE_ROOT/open-walnut-build.reuse.lock"
+reuse_held=0
+reuse_why=""
+reuse_holder_live() { # the lock's deploy still runs: its pid is alive and is a deploy-committed.sh
+  local pid
+  pid="$(cat "$REUSE_LOCK/pid" 2>/dev/null || true)"
+  if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
+    # A lock made a moment ago may not hold its pid yet; one left empty for ten minutes is no deploy's.
+    [[ -z "$(find "$REUSE_LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]]
+    return
+  fi
+  kill -0 "$pid" 2>/dev/null || return 1
+  # A pid the system gave to another program since: no deploy. One ps cannot read counts as live.
+  local cmd
+  cmd="$(ps -p "$pid" -o command= 2>/dev/null)" || return 0
+  [[ "$cmd" == *deploy-committed* ]]
+}
+reuse_take() { # take the kept clone's lock (one whose deploy is gone is taken over), or fail saying why
+  mkdir -p "$REUSE_ROOT" 2>/dev/null || { reuse_why="cannot make $REUSE_ROOT"; return 1; }
+  if ! mkdir "$REUSE_LOCK" 2>/dev/null; then
+    if reuse_holder_live; then reuse_why="another deploy ($(cat "$REUSE_LOCK/pid" 2>/dev/null || echo starting)) builds there"; return 1; fi
+    # Only one deploy takes a dead lock over: two that both saw it dead would each remove the
+    # other's new lock. The takeover's own mark is left only by a deploy killed in these lines.
+    if ! mkdir "$REUSE_LOCK.takeover" 2>/dev/null; then
+      [[ -n "$(find "$REUSE_LOCK.takeover" -maxdepth 0 -mmin +10 2>/dev/null)" ]] && rmdir "$REUSE_LOCK.takeover" 2>/dev/null
+      reuse_why="another deploy takes its lock over now"; return 1
+    fi
+    if reuse_holder_live; then rmdir "$REUSE_LOCK.takeover"; reuse_why="another deploy builds there"; return 1; fi
+    rm -rf "$REUSE_LOCK"
+    if ! mkdir "$REUSE_LOCK" 2>/dev/null; then rmdir "$REUSE_LOCK.takeover"; reuse_why="its lock could not be taken"; return 1; fi
+    rmdir "$REUSE_LOCK.takeover" 2>/dev/null || true
+  fi
+  echo "$$" > "$REUSE_LOCK/pid" || { rm -rf "$REUSE_LOCK"; reuse_why="its lock could not be written"; return 1; }
+  reuse_held=1
+}
+reuse_release() { # only our own lock: a deploy that took over a lock it thought dead holds its own
+  if (( reuse_held )) && [[ "$(cat "$REUSE_LOCK/pid" 2>/dev/null)" == "$$" ]]; then rm -rf "$REUSE_LOCK"; fi
+  reuse_held=0
+}
+reuse_ready() { # bring the kept clone $BUILD to $SHA in place, or fail (the caller clones afresh)
+  local out
+  [[ -d "$BUILD/.git" ]] || return 1
+  [[ "$(git -C "$BUILD" rev-parse --show-toplevel 2>/dev/null)" == "$(cd "$BUILD" && pwd -P)" ]] || return 1
+  git -C "$BUILD" cat-file -e "$SHA^{commit}" 2>/dev/null || return 1
+  # The last deploy's links to dependencies (rm never follows a link), and an install it kept here.
+  rm -rf "$BUILD/node_modules" "$BUILD/web/node_modules" || return 1
+  # Clean first too: an untracked dir the last build left where this commit tracks a file stops a checkout.
+  git -C "$BUILD" clean -ffdxq || return 1
+  git -C "$BUILD" checkout --quiet --force -B "$BRANCH" "$SHA" || return 1
+  git -C "$BUILD" clean -ffdxq || return 1
+  out="$(git -C "$BUILD" status --porcelain --ignored)" || return 1
+  [[ -z "$out" ]]
+}
+FRESH_BUILD="$BUILD"
+if [[ "${WALNUT_DEVPROD_REHEARSAL:-0}" != "1" && "${WALNUT_DEPLOY_REUSE_BUILD:-1}" != "0" && "${WALNUT_DEPLOY_KEEP_BUILD:-0}" != "1" ]]; then
+  if reuse_take; then
+    BUILD="$REUSE_ROOT/open-walnut-build.reuse"
+  else
+    echo "Not building in the kept build clone ($reuse_why): a fresh clone this time."
+  fi
+fi
 cleanup() {
-  if [[ "${WALNUT_DEPLOY_KEEP_BUILD:-0}" == "1" ]]; then
+  if [[ "$BUILD" == "$REUSE_ROOT/open-walnut-build.reuse" ]]; then
+    reuse_release
+  elif [[ "${WALNUT_DEPLOY_KEEP_BUILD:-0}" == "1" ]]; then
     echo "Build clone kept: $BUILD"
   elif [[ "$BUILD" == */open-walnut-build.* && -d "$BUILD" ]]; then
     rm -rf "$BUILD"
@@ -171,9 +247,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Deploying commit ${SHA:0:12} ($BRANCH) from a clean clone: $BUILD"
-git clone --quiet --shared --no-checkout "$SERVE_ROOT" "$BUILD"
-git -C "$BUILD" checkout --quiet -B "$BRANCH" "$SHA"
+if (( reuse_held )) && reuse_ready; then
+  echo "Deploying commit ${SHA:0:12} ($BRANCH) from the kept build clone, brought to it in place: $BUILD"
+else
+  # The kept clone could not be brought to the commit: cloned again in its place, or, when it cannot
+  # even be removed (a file the last build left read-only), set aside for a fresh clone of this deploy.
+  if (( reuse_held )) && ! rm -rf "$BUILD" 2>/dev/null; then
+    echo "The kept build clone could not be removed ($BUILD); building in a fresh clone this time." >&2
+    reuse_release; BUILD="$FRESH_BUILD"
+  fi
+  echo "Deploying commit ${SHA:0:12} ($BRANCH) from a clean clone: $BUILD"
+  git clone --quiet --shared --no-checkout "$SERVE_ROOT" "$BUILD"
+  git -C "$BUILD" checkout --quiet -B "$BRANCH" "$SHA"
+fi
 
 # A commit from before the serve-root knob would run the server inside the clone,
 # which is deleted on exit.

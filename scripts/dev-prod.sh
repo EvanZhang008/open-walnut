@@ -707,14 +707,23 @@ sweep_build_clones() {
       *) return 0 ;;
     esac
   fi
-  for clone in "$parent"/open-walnut-build.*; do
-    [[ -d "$clone" && ! -L "$clone" && -O "$clone" && "$clone" != "$REPO_ROOT" ]] || continue
-    [[ "$(basename "$clone")" =~ ^open-walnut-build\.[0-9a-f]{12}\.([0-9]+)$ ]] || continue
-    if kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then continue; fi
-    [[ "$clone" -ot "$LOCK_DIR" ]] || continue
-    if pgrep -f "$clone/" >/dev/null 2>&1; then continue; fi
-    rm -rf "$clone" 2>/dev/null || true
-    echo "Removed a build clone an interrupted deploy left: $clone"
+  local parents=("$parent") tmp_parent
+  # The kept build clone (open-walnut-build.reuse) sits in TMPDIR beside the fresh clones, unless
+  # WALNUT_DEPLOY_BUILD_DIR put it elsewhere: then the fresh ones are still in TMPDIR, swept there.
+  if [[ "$REHEARSAL" != "1" && "$(basename "$REPO_ROOT")" == open-walnut-build.reuse ]] \
+    && tmp_parent="$(cd "${TMPDIR%/}" 2>/dev/null && pwd -P)" && [[ "$tmp_parent" != "$parent" ]]; then
+    parents+=("$tmp_parent")
+  fi
+  for parent in "${parents[@]}"; do
+    for clone in "$parent"/open-walnut-build.*; do
+      [[ -d "$clone" && ! -L "$clone" && -O "$clone" && "$clone" != "$REPO_ROOT" ]] || continue
+      [[ "$(basename "$clone")" =~ ^open-walnut-build\.[0-9a-f]{12}\.([0-9]+)$ ]] || continue
+      if kill -0 "${BASH_REMATCH[1]}" 2>/dev/null; then continue; fi
+      [[ "$clone" -ot "$LOCK_DIR" ]] || continue
+      if pgrep -f "$clone/" >/dev/null 2>&1; then continue; fi
+      rm -rf "$clone" 2>/dev/null || true
+      echo "Removed a build clone an interrupted deploy left: $clone"
+    done
   done
   return 0
 }
