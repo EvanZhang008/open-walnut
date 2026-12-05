@@ -28,7 +28,7 @@ import { cardStopEnd } from '../../src/core/org/reply-card-stop.js'
 import { resetSummaryNudges } from '../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
-import { cliAnswers, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds, type Asked } from '../helpers/reply-card-flow.js'
+import { cliAnswers, cliTakes, filedUnder, flow, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds, type Asked } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000901e'
 let taskId = ''
@@ -87,7 +87,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
     }, { timeout: 20_000, interval: 500 })
     for (const id of [fence, seeds, gate]) expect(of((await readThreads(taskId)).threads, id)).toMatchObject({ state: 'answered', titled: true })
     // The answers were attached by that read (ThreadAnswer.filedAt, now): he reads them before he writes again (thread-view.ts READ_MIN_MS).
-    await new Promise((r) => setTimeout(r, 2_500))
+    await readTime('Inward: the path outside is narrow.')
   }, 90_000)
 
   it('reminder on: the hook holds nothing, and the question of that turn asks whether he reacted; its answer marks the one he did known', async () => {

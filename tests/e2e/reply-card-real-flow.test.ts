@@ -34,7 +34,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
 import { cardedNow, CARDS_WAIT_MAX_MS, queueCardWrite } from '../../src/core/sessions/status-thread-carded.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliAnswers, cliTakes, filedUnder, flow, hintOf, listed, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliAnswers, cliTakes, filedUnder, flow, hintOf, listed, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000ca4d'
 let base = ''
@@ -184,7 +184,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     }, { timeout: 20_000, interval: 500 })
     expect(of((await readThreads(taskId)).threads, shed)?.known).toBeUndefined()
     // The answers were attached by that read (ThreadAnswer.filedAt, now): he reads them before he writes again (thread-view.ts READ_MIN_MS).
-    await new Promise((r) => setTimeout(r, 2_500))
+    await readTime('Green, like the gate.')
 
     // He reacts in his next chat message, which is about something else and is filed on its own.
     await say('Green is good, thanks. Next: where does the water butt go?')

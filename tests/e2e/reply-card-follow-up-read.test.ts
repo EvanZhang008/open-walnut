@@ -24,20 +24,13 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0204'
 const FLOUR = 'Rye flour comes from the valley mill.'
 const WHEN = 'The mill delivers on Tuesday mornings: two 25 kg sacks of rye, left at the side door before seven, invoice in the first sack.'
 const SPELT = 'Spelt is out until next week.'
 
-/**
- * He could have read words this short two seconds after they reached his card (thread-view.ts
- * READ_MIN_MS). The leader stamps each answer with its own time when it files it (ThreadAnswer.filedAt)
- * and the rule reads that stamp, so a real wait after the attach is the only honest way here: a
- * message dated later than now would sit outside the turn that answers it.
- */
-const readTime = (text: string) => new Promise((r) => setTimeout(r, Math.max(2_000, Math.ceil(text.length / 25) * 1000) + 600))
 
 type Listed = OrgThread & { shown?: boolean; counted?: boolean; group?: string; stands?: string; why?: string; unread?: string[] }
 async function listed(id: string): Promise<Listed> {

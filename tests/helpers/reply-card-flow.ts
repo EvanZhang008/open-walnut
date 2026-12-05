@@ -23,6 +23,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { markProcessing, removeProcessed, type QueuedMessage } from '../../src/core/session-message-queue.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
+import { readMsFor } from '../../src/core/org/thread-view.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { settleStatusQuestion, STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -257,5 +258,15 @@ export async function stopHook(tail: string): Promise<{ decision?: string; reaso
 }
 
 export const of = (threads: OrgThread[], id: string) => threads.find((t) => t.id === id)
+
+/**
+ * He reads `text` before he writes again. The leader stamps an answer with its own time when it
+ * files it (ThreadAnswer.filedAt), here when his Threads are read, and a later message of his counts
+ * as having read it only its read time after that stamp (thread-view.ts readAfter). A real wait
+ * after the attach is the only honest way: a message dated later than now would sit outside the
+ * turn that answers it. Every test on this flow that attaches an answer and then asserts his
+ * reaction to it waits here (tests/core/org/read-time-after-attach-guard.test.ts).
+ */
+export const readTime = (text: string): Promise<void> => new Promise((r) => setTimeout(r, readMsFor(text) + 600))
 /** The threads the question lists (`t1 "its title" (its state, ...)`), by the title it shows each under. */
 export const listed = (prompt: string): string[] => [...prompt.matchAll(/\bt\d+ "([^"]*)" \(/g)].map((m) => m[1])

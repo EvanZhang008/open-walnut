@@ -23,7 +23,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { seenCheckOn, setSeenJudgeOverride } from '../../src/core/org/thread-seen-check.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000005ee4c4'
 let base = ''
@@ -42,6 +42,10 @@ async function ask(question: string, reply: string, title: string): Promise<stri
     const res = await fetch(`${base}/api/v1/tasks/${taskId}/threads`)
     expect(((await res.json()) as { threads: OrgThread[] }).threads.find((t) => t.id === id)?.messages[0].answer?.text).toBe(reply)
   }, { timeout: 20_000, interval: 500 })
+  // The answer was attached by that read (ThreadAnswer.filedAt, now): he reads it before he writes
+  // again, or his next message is no reaction to it (2026-12-05: red on main once the read rule
+  // counted from the leader's stamp; the judge was asked for one claim of two).
+  await readTime(reply)
   return id
 }
 
