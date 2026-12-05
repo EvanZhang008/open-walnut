@@ -104,6 +104,7 @@ import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@op
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
+import { HiddenOnlyReply } from './hidden-card-lines';
 import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
 import { shapeTurns, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, readTurnMarker, stripTurnMarker } from '@/utils/turn-end-marker';
@@ -5237,13 +5238,16 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         {isMarkerOnly(m) ? (
           // The line alone has nothing to show; it reads "Acknowledged" only where
           // the turn rule agrees (an agent's turn, no failure, question or plan).
-          noActionSet.has(globalIndex) ? <NoActionMark /> : null
+          // With hidden parts shown (chat_hidden_parts) the line itself stands there, as written.
+          writtenReplies ? <HiddenOnlyReply msgId={m.msgId} text={m.text} hidden={m.hidden} />
+            : noActionSet.has(globalIndex) ? <NoActionMark /> : null
         ) : isAckPart(part) ? (
           // The line after some reasoning: the reasoning, then the mark. Drawn as a
           // message it was a "Thinking" row and an empty footer under it.
           <>
             <SessionThinking text={m.thinking ?? ''} disclosureId={disclosureIds.thinking(m.msgId)} />
-            {noActionSet.has(globalIndex) ? <NoActionMark /> : null}
+            {writtenReplies ? <HiddenOnlyReply msgId={m.msgId} text={m.text} hidden={m.hidden} />
+              : noActionSet.has(globalIndex) ? <NoActionMark /> : null}
           </>
         ) : (
           <SessionMessage message={m} assistantLabel={assistantLabel} sessionId={sessionId} sessionCwd={sessionCwd} sessionHost={sessionHost} suppressTools={part.suppressTools} {...(thinkingFolded.has(globalIndex) ? { answerOnly: true } : {})} {...(ridersFolded.has(globalIndex) ? { ridersFolded: true } : {})} {...(trailingFolded.has(globalIndex) ? { trailingFolded: true } : {})} showCopyActions={stream ? stream.showCopy : globalIndex === lastAssistantTextIndex && !part.toolsAfter} {...(part.toolsAfter ? { noActions: true } : {})} {...(answerThreadAt?.has(globalIndex) ? { replyThread: answerThreadAt.get(globalIndex) } : {})} onSessionClick={onSessionClick} onFileOpen={onFileOpen} />

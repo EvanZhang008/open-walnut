@@ -35,6 +35,9 @@
 :root .process-fold--hidden > .tool-run-toggle .tool-run-label { flex: none; overflow: visible; }
 .process-fold-after { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .process-fold-after--ids { font-family: var(--font-mono); font-size: var(--font-size-sm); }
+/* The fold line's button is pulled 4 px left (step-rows.css), so a line as wide as its own words
+   needs those 4 px back, or the words after the label cut with room to spare. */
+:root .session-history .process-fold--hidden > .tool-run-toggle { max-width: calc(100% + 4px); }
 :root .process-fold--hidden > .process-fold-body { margin-top: 4px; }
 .process-fold--hidden > .process-fold-body > .chat-hidden-marks { margin: 0; }
 

@@ -154,7 +154,13 @@ test('on: the hints Walnut sent with his message are one line under his bubble t
   await expect(hist).not.toContainText('HP_HINT_THREADS');
   // It ends at his bubble's right edge and sits under it.
   const bubble = hist.locator('.session-msg-user', { hasText: 'HP_ASK where' });
-  const edges = async () => ({ b: (await bubble.boundingBox())!, f: (await hist.getByTestId('hidden-hints').boundingBox())! });
+  // Both boxes in one read: the timeline may still be settling its scroll between two.
+  const edges = () => bubble.evaluate((b) => {
+    const box = (el: Element) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; };
+    return { b: box(b), f: box(b.closest('.session-history')!.querySelector('[data-testid="hidden-hints"]')!) };
+  });
+  // In a column with room the kinds read whole: they cut only where the line would not fit.
+  expect(await fold.locator('.process-fold-after').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   let e = await edges();
   expect(Math.abs((e.b.x + e.b.width) - (e.f.x + e.f.width))).toBeLessThanOrEqual(2);
   expect(e.f.y).toBeGreaterThanOrEqual(e.b.y + e.b.height);
@@ -169,8 +175,8 @@ test('on: the hints Walnut sent with his message are one line under his bubble t
   await expect(marks.nth(1)).toHaveText('Walnut (rich-output): HP_HINT_RICH rich output mode is on:\nmarkdown first, then the rest.');
   e = await edges();
   expect(Math.abs((e.b.x + e.b.width) - (e.f.x + e.f.width))).toBeLessThanOrEqual(2);
-  const lastMark = (await marks.nth(1).boundingBox())!;
-  expect(Math.abs((e.b.x + e.b.width) - (lastMark.x + lastMark.width))).toBeLessThanOrEqual(2);
+  const markRight = await marks.nth(1).evaluate((el) => el.getBoundingClientRect().right);
+  expect(Math.abs((e.b.x + e.b.width) - markRight)).toBeLessThanOrEqual(2);
   await page.screenshot({ path: `${SHOTS}/hidden-hints-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
   await fold.getByRole('button', { name: /Walnut added 2 hints/ }).click();
   await expect(fold.getByTestId('hidden-mark')).toHaveCount(0);
@@ -180,14 +186,12 @@ test('on: the hints Walnut sent with his message are one line under his bubble t
 test('on: copying a reply takes its words, never a hidden line', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await pinExperiment(page, true);
-  const { hist } = await openChat(page);
+  // The reply is the chat's last: its copy row is on screen (the timeline follows its own bottom).
+  const { hist } = await openChat(page, ROWS.slice(0, 2));
   const one = hist.locator('.session-msg', { hasText: 'HP_ONE' });
   await expect(one.getByTestId('hidden-mark')).toHaveCount(3, { timeout: 30_000 });
-  // The copy row takes clicks only while the pointer is over its reply: scroll first, then hover.
-  const md = one.locator('.msg-copy-btn', { hasText: 'MD' });
-  await md.scrollIntoViewIfNeeded();
   await one.locator('.markdown-body').first().hover();
-  await md.click();
+  await one.locator('.msg-copy-btn', { hasText: 'MD' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(WORDS_1);
 });
 
@@ -222,6 +226,49 @@ test('on: a reply still being written shows a hidden line where it stands, and k
   await expect.poll(() => sequence(saved), { timeout: 30_000 }).toEqual([`mark:${OPEN_B}`, 'words:HP_LIVE the ', `mark:${END_B}`, `mark:${ACK}`]);
   delete WRITTEN['hp-live'];
   expect(errors).toEqual([]);
+});
+
+/** A turn a peer's note started that needed nothing: the note, then a reply that is the marker alone. */
+const NOTE = '<walnut-message kind="peer-note" from="Team lead [1a2b3c4d]" from-session="1a2b3c4d-0000-4000-8000-000000000001" from-task="t-lead" title="Landed on main">\nHP_NOTE_BODY nothing for you to do.\n</walnut-message>';
+const QUIET_ROWS = [
+  ...ROWS.slice(0, 2),
+  { role: 'user', text: NOTE, timestamp: at(2), msgId: 'hp-n1' },
+  { role: 'assistant', timestamp: at(3), msgId: 'hp-ack', text: ACK },
+  { role: 'user', text: 'HP_ASK5 next', timestamp: at(4) },
+  { role: 'assistant', timestamp: at(5), msgId: 'hp-5', text: 'HP_FIVE the last answer.' },
+];
+
+test('on: a turn that only acknowledged a note stays its one line, and opened it shows the marker as written', async ({ page }) => {
+  await pinExperiment(page, true);
+  WRITTEN['hp-ack'] = ACK;
+  const { hist, errors } = await openChat(page, QUIET_ROWS);
+  await expect(hist).toContainText('HP_FIVE', { timeout: 30_000 });
+  // The chat's own row for such a turn, unchanged: what happened, closed, the note off screen.
+  const turn = hist.getByTestId('turn-fold').filter({ hasText: 'Received 1 message' });
+  await expect(turn).toHaveCount(1);
+  await expect(hist).not.toContainText('HP_NOTE_BODY');
+  await expect(turn.getByTestId('hidden-mark')).toHaveCount(0);
+  await turn.locator(':scope > .tool-run-toggle').click();
+  await expect(turn).toContainText('HP_NOTE_BODY');
+  // Where the chat reads "Acknowledged" with the experiment off, the line the session wrote.
+  await expect(turn.getByTestId('hidden-mark')).toHaveText([ACK]);
+  await expect(turn.getByTestId('no-action-mark')).toHaveCount(0);
+  expect(await turn.getByTestId('hidden-mark').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(166, 43, 145)');
+  await turn.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/hidden-turn-open.png`, clip: (await hist.boundingBox())! }).catch(() => {});
+  delete WRITTEN['hp-ack'];
+  expect(errors).toEqual([]);
+});
+
+test('off: a turn that only acknowledged a note opens to "Acknowledged", never the marker', async ({ page }) => {
+  await pinExperiment(page, false);
+  const { hist } = await openChat(page, QUIET_ROWS);
+  const turn = hist.getByTestId('turn-fold').filter({ hasText: 'Received 1 message' });
+  await expect(turn).toHaveCount(1, { timeout: 30_000 });
+  await turn.locator(':scope > .tool-run-toggle').click();
+  await expect(turn.getByTestId('no-action-mark')).toHaveCount(1);
+  await expect(hist.getByTestId('hidden-mark')).toHaveCount(0);
+  await expect(hist).not.toContainText('walnut-turn');
 });
 
 test('off: the chat reads as before, the fold is the developer switch\'s own, and no raw read is made', async ({ page }) => {

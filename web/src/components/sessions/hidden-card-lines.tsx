@@ -12,6 +12,7 @@ import { ThreadIdMark } from '@/components/org/ThreadIdMark';
 import { ReplyThreadContext, ReplyThreadsContext, ThreadOpenLink, useOpenReplyThread } from './reply-thread-line';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { FILED_WORDS, filedRow, hiddenItems, hiddenPieces, tagNameRuns, threadNow } from './hidden-card-lines-model';
+import { useWrittenReply } from './written-replies';
 import '@/styles/hidden-marks.css';
 
 export function HiddenCardLines({ text }: { text: string }) {
@@ -52,6 +53,20 @@ export function HiddenMarks({ text, whole }: { text?: string; whole?: readonly s
       ))}
     </div>
   );
+}
+
+/**
+ * A reply that holds no word for the person, only lines for Walnut (the turn-end marker, with or
+ * without a card line), with hidden parts shown: its lines as the session wrote them, at the place
+ * the chat otherwise reads "Acknowledged" or draws nothing. Nothing with the experiment off.
+ * `text` is the row's own text (the marker is still in it); `hidden` the lines the server took out,
+ * which go first once the raw read answered without this reply (a card line stands before the marker).
+ */
+export function HiddenOnlyReply({ msgId, text, hidden }: { msgId?: string; text?: string; hidden?: string }) {
+  const { on, ready, written } = useWrittenReply(msgId);
+  if (!on) return null;
+  const lines = written ?? [ready ? hidden : '', text].filter((t) => t?.trim()).join('\n');
+  return <HiddenMarks text={lines} />;
 }
 
 /**
