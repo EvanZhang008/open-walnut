@@ -42,3 +42,29 @@ export function atRest(glides: Animation[], read: () => void): void {
   for (const a of playing) a.currentTime = Number(a.effect?.getComputedTiming().endTime ?? 0);
   try { read(); } finally { playing.forEach((a, i) => { a.currentTime = at[i]!; }); }
 }
+
+/**
+ * How far the rows are drawn from their place now (px, below it for a positive one): the translate
+ * of a glide still playing, read from a row the page still holds; 0 with none playing.
+ */
+export function glideLeft(glides: Animation[]): number {
+  for (const a of glides) {
+    if (a.playState !== 'running' && a.playState !== 'paused') continue;
+    const el = (a.effect as KeyframeEffect | null)?.target as Element | null | undefined;
+    if (!el?.isConnected) continue;
+    const y = getComputedStyle(el).translate.split(/\s+/)[1];
+    return y ? parseFloat(y) || 0 : 0;
+  }
+  return 0;
+}
+
+/**
+ * The glides for a new move of the rows' place by `shift`: they start where the rows are drawn now,
+ * a glide still playing carrying the offset it has left into the new one (2026-12-05, the ackhold4
+ * review: ended at once, two releases within a glide's time showed a jump), the old ones ended.
+ */
+export function glideOn(glides: Animation[], box: HTMLElement, shift: number): Animation[] {
+  const from = shift + glideLeft(glides);
+  endGlides(glides);
+  return glideRows(box, from);
+}

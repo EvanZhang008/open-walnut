@@ -90,12 +90,17 @@ export function readCard(root: HTMLElement | null, pointer: { x: number; y: numb
  * (2026-12-05, Threads only: the pointer rested where Pending triage's head had been, over the bare
  * list beside its last line, and 243 to 318 px of room held the card above it after the card being
  * written above that left: a blank band above a list shorter than its box).
+ * `last` is what was under the pointer at his last move: while it is still a drawn part of a row, it
+ * answers, never the layout after a commit, which moved the rows and not him (2026-12-05, the
+ * ackhold4 review: a card 383 px tall above the last, short card left, the pointer low on that card
+ * then rested past every row, and the card slid 389 px up from under it).
  */
-export function somethingUnder(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document): boolean {
+export function somethingUnder(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document, last: Element | null = null): boolean {
   if (!root) return false;
   const active = doc.activeElement;
   if (active && active !== doc.body && root.contains(active) && focusReads(active)) return true;
   if (!pointer) return false;
+  if (last && last !== root && last.isConnected && root.contains(last) && last.getClientRects().length > 0) return true;
   const hit = doc.elementFromPoint(pointer.x, pointer.y);
   if (!hit || !root.contains(hit)) return false;
   if (hit !== root) return true;
@@ -140,22 +145,25 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // card he reads, picked again at once (no scroll or commit would pick it).
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const over = useRef<Element | null>(null);
+  // What was under the pointer at his last move (somethingUnder's `last`).
+  const hit = useRef<Element | null>(null);
   const repick = () => boxRef.current?.dispatchEvent(new Event(SCROLL_REPICK_EVENT));
   // A card folded by its × (or opened by Show) is drawn again in its own group: still his row.
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current));
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current));
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {
     const active = document.activeElement;
     if (rootRef.current && (!active || active === document.body)) hold.onBlur({ currentTarget: rootRef.current, relatedTarget: null });
   });
   const handlers: ThreadsHoldHandlers = {
-    onPointerEnter: (e) => { pointer.current = { x: e.clientX, y: e.clientY }; hold.onPointerEnter(); repick(); },
+    onPointerEnter: (e) => { pointer.current = { x: e.clientX, y: e.clientY }; hit.current = e.target instanceof Element ? e.target : null; hold.onPointerEnter(); repick(); },
     onPointerMove: (e) => {
       pointer.current = { x: e.clientX, y: e.clientY };
+      hit.current = e.target instanceof Element ? e.target : null;
       const card = e.target instanceof Element ? e.target.closest(THREAD_CARD_ROWS) : null;
       if (card !== over.current) { over.current = card; repick(); }
     },
-    onPointerLeave: (e) => { pointer.current = null; over.current = null; hold.onPointerLeave(e); repick(); },
+    onPointerLeave: (e) => { pointer.current = null; over.current = null; hit.current = null; hold.onPointerLeave(e); repick(); },
     onFocus: (e) => { if (!focusReads(e.target instanceof Element ? e.target : null)) return; hold.onFocus(); repick(); },
     onBlur: (e) => { hold.onBlur(e); if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) repick(); },
   };

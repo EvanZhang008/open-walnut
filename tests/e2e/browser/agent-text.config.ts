@@ -42,6 +42,7 @@ export default defineConfig({
     'board-kanban-text-source.spec.ts', 'agent-session-writer-source.spec.ts', 'real-press.spec.ts',
     'thread-close-motion.spec.ts', 'thread-close-motion-surfaces.spec.ts', 'thread-close-motion-density.spec.ts', 'thread-close-motion-folds.spec.ts',
     'thread-close-motion-own-rows.spec.ts', 'thread-card-boxes-close-motion.spec.ts', 'thread-room-lets-go.spec.ts', 'thread-ack-grey-look.spec.ts',
+    'thread-hold-pointer-low.spec.ts',
   ],
   fullyParallel: false,
   workers: 1,

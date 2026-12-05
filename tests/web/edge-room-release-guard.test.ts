@@ -99,9 +99,13 @@ describe('room at an edge of a box', () => {
     expect(hook).toContain('const step = own ? slackStep(room.top.px, raw) : held.read ? standInStep(room.top.px, raw) : { slack: room.top.px, scrollTop: raw };')
     expect(hook.match(/slackStep\(/g)).toHaveLength(1)
     // Every keep reads the rows at rest, and a glide due starts after the row is picked.
-    expect(hook).toMatch(/atRest\(glides\.current, \(\) => keepAt\(box, from, his\)\);[\s\S]{0,200}glides\.current = glideRows\(box, shift\)/)
+    expect(hook).toMatch(/atRest\(glides\.current, \(\) => keepAt\(box, from, his\)\);[\s\S]{0,200}glides\.current = glideOn\(glides\.current, box, shift\)/)
+    // A new glide starts where the rows are drawn: one still playing carries its offset into it.
+    const glide = fs.readFileSync(path.join(SRC, 'hooks/room-glide.ts'), 'utf8')
+    expect(glide).toMatch(/export function glideOn\([^)]*\): Animation\[\] \{\s*const from = shift \+ glideLeft\(glides\);\s*endGlides\(glides\);\s*return glideRows\(box, from\);/)
+    expect(hook.match(/glideRows\(|glideOn\(/g), 'the keeper starts glides only through glideOn').toEqual(['glideOn('])
     // A Threads list makes room only with something of its rows where he is (somethingUnder).
     const read = fs.readFileSync(path.join(SRC, 'components/org/useThreadsHold.ts'), 'utf8')
-    expect(read).toContain('threadRowKey, () => somethingUnder(rootRef.current, pointer.current));')
+    expect(read).toContain('threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current));')
   })
 })

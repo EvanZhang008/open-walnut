@@ -128,6 +128,20 @@ describe('something of the list where he is (the keeper may make room at the top
     expect(somethingUnder(d.root, null, d.doc(d.clicked, at(d.els[0])))).toBe(false)
     expect(somethingUnder(null, { x: 5, y: 50 }, d.doc(d.body, at(d.els[0])))).toBe(false)
   })
+  // 2026-12-05, the ackhold4 review: a tall card above the last, short one left in one commit; the
+  // pointer low on the short card read past every row in the layout after it, and the card slid up.
+  it('is what was under the pointer at his last move while it is still a drawn part of a row, whatever the layout after a commit says', () => {
+    const part = (drawn: boolean, connected = true) => ({ isConnected: connected, getClientRects: () => (drawn ? [{}] : []) })
+    const shown = part(true), gone = part(true, false), hidden = part(false)
+    const root = { ...d.root, contains: (x: unknown) => x === shown || x === gone || x === hidden || d.root.contains(x) } as unknown as HTMLElement
+    const past = d.doc(d.body, at(root))
+    expect(somethingUnder(root, { x: 5, y: 900 }, past), 'the layout alone: past every row').toBe(false)
+    expect(somethingUnder(root, { x: 5, y: 900 }, past, shown as unknown as Element), 'his last move was on a row still drawn').toBe(true)
+    // Gone from the page, drawn no more (a group's head whose group emptied), the list's own box or
+    // nothing of the list: the layout answers, as before.
+    for (const last of [gone, hidden, root, d.body]) expect(somethingUnder(root, { x: 5, y: 900 }, past, last as unknown as Element)).toBe(false)
+    expect(somethingUnder(root, null, past, shown as unknown as Element), 'no pointer').toBe(false)
+  })
 })
 
 // What readCard returns for "he is at the list" with no card to hold (the list itself) is never held
@@ -335,7 +349,7 @@ describe('the hold-still matrix covers everything that can stand above a card', 
 
   it('the Threads list tells the anchor which card he reads, and that a card drawn again under its thread id is the same card', () => {
     const src = fs.readFileSync(`${root}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current))")
+    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current))")
     // Both forms of a card (open, and folded to its line by its ×) carry the key.
     const fold = fs.readFileSync(`${root}/web/src/components/org/thread-fold.tsx`, 'utf8')
     expect(fold).toContain('data-thread-id={t.id}')

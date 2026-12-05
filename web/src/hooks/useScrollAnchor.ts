@@ -23,7 +23,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_PUTBACK_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, stepScrollInput, type AnchorMark, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
-import { atRest, endGlides, glideRows, rowsTop } from './room-glide';
+import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 
 export interface Anchor extends AnchorMark {
   el: Element;
@@ -269,12 +269,13 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // owner's commit, a child's resize (`mark`: a commit of the list alone) or the owner's repick, where
   // a box with `reading` puts back the engine's own pull (enginePull), or a row put back in its place,
   // where any box does (putBackPull, `his`: his own press closed it); never a scroll.
-  // Rows still gliding are read at their place (room-glide.ts atRest), and a glide due starts last.
+  // Rows still gliding are read at their place (room-glide.ts atRest), and a glide due starts last,
+  // from where the rows are drawn (glideOn: a glide still playing carries its offset into it).
   const keep = useRef((box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null = null, his = false) => {
     atRest(glides.current, () => keepAt(box, from, his));
     const shift = glideDue.current;
     glideDue.current = 0;
-    if (Math.abs(shift) >= 0.5) { endGlides(glides.current); glides.current = glideRows(box, shift); }
+    if (Math.abs(shift) >= 0.5) glides.current = glideOn(glides.current, box, shift);
   }).current;
   function keepAt(box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null, his: boolean): void {
     if (from === 'putback' && standsDown(box)) { putBackHeld(box, his); return; }
