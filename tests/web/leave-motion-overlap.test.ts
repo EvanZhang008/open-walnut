@@ -222,6 +222,39 @@ describe('a card folded to its line (thread-fold.tsx)', () => {
 })
 
 describe('a close whose animations never end', () => {
+  // Its bound is a clock of its own (setTimeout): faked here, moved on by the test.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('a finished that never settles (an animation paused for good): at its bound the copy goes, nothing is held, nothing stays scheduled', async () => {
+    const { ul, run, copies } = await leaving('hang-', 5, [1])
+    const copy = copies[0]!
+    for (const a of page.played) if (a.el === copy && !a.frames.length && a.duration === FLIP_AT) a.done()
+    await flush()
+    // A card below held where it stood until its glide, its wait paused for good: its `finished` never settles.
+    const below = ul.children[3] as HTMLElement
+    expect(below.style.translate).toMatch(/^0 \d+px$/)
+    const wait = page.played.find((a) => a.el === below && !a.frames.length)!
+    wait.hang = true
+    wait.paused = true
+    const fade = page.played.find((a) => a.el === copy && a.frames.length)!
+    fade.hang = true
+    fade.paused = true
+    for (const a of page.played) if (!a.hang && !a.cancelled && !a.ended) a.done()
+    await frames(3)
+    expect(copy.isConnected, 'still on, its animations never settled').toBe(true)
+    expect(rows()).toEqual([])
+    vi.advanceTimersByTime(60_000)
+    await flush()
+    expect(rows()).toEqual([expect.objectContaining({ played: true, ended: 'cut short' })])
+    clean()
+    expect(vi.getTimerCount(), 'nothing of it stays scheduled').toBe(0)
+    const after = page.frameAsks
+    await frames(3)
+    expect(page.frameAsks, 'nothing reads again after it ended').toBe(after)
+    run.stop()
+  })
+
   for (const stuck of ['paused', 'running'] as const) {
     it(`finished yet "${stuck}": it reads again once a frame, never in the same task, and ends cut short at its bound`, async () => {
       const { run, copies } = await leaving(`stuck-${stuck}-`, 4, [1])
@@ -237,9 +270,10 @@ describe('a close whose animations never end', () => {
       expect(page.frameAsks - asked, 'no read again within the same task').toBe(0)
       await frames(3)
       expect(rows()).toEqual([])
-      skew += 60_000
-      await frames(2)
+      vi.advanceTimersByTime(60_000)
+      await flush()
       expect(rows()).toEqual([expect.objectContaining({ played: true, ended: 'cut short' })])
+      expect(vi.getTimerCount(), 'nothing of it stays scheduled').toBe(0)
       clean()
       const after = page.frameAsks
       await frames(3)
@@ -262,6 +296,7 @@ describe('a card of a height with a part of a pixel', () => {
     const kept = ul.querySelector('[data-testid="thread-leaving-keeper"]') as HTMLElement
     expect(kept?.nextElementSibling).toBe(copy)
     expect(kept.style.height).toBe('0px')
+    expect(kept.tagName, 'an item of its list').toBe('LI')
     for (const a of page.played) if (a.el === copy && !a.frames.length && a.duration === FLIP_AT) a.done()
     await flush()
     const keeper = ul.querySelector('[data-testid="thread-leaving-keeper"]') as HTMLElement

@@ -341,7 +341,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   }
 
   /** Done once its fade and every glide it started ended, never past the longest it can play (leave-motion-run.ts). */
-  function settle(g: Ghost): void { settleOf(g, (d) => finish(d)); }
+  function settle(g: Ghost): void { settleOf(g, (d) => finish(d), (d) => cancel(d)); }
 
   /**
    * Closed above the card under his pointer: it keeps its room while he reads there, and no longer
@@ -403,7 +403,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
 
   function cancel(g: Ghost): void {
     g.cut = true;
-    for (const a of g.slides) a.cancel();
+    for (const a of [...g.slides, ...g.fades]) a.cancel();
     finish(g);
   }
 

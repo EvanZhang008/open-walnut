@@ -33,6 +33,8 @@ export interface Played {
   ended: boolean
   /** A play state it reports whatever happens to it (an animation a browser left stuck). */
   stuck: AnimationPlayState | null
+  /** Its `finished` never settles, ended or cancelled (an animation paused for good). */
+  hang: boolean
   opts: KeyframeAnimationOptions
   anim: { startTime: number | null; currentTime: number | null; readonly playState: AnimationPlayState; effect: { target: Element; getTiming: () => EffectTiming } }
 }
@@ -62,11 +64,11 @@ function styleOf(el: HTMLElement): Record<string, string> {
 
 /**
  * An item's place: 10 px under the item before it in the flow (50 px tall, or its data-h; a box that
- * is no item, as tall as its style says); out of the flow, where it was put.
+ * is no item, or the motion's keeper, as tall as its style says); out of the flow, where it was put.
  */
 function rectOf(el: HTMLElement): DOMRect {
   const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 400, width: 400, height, x: 0, y: top, toJSON() {} }) as DOMRect
-  const h = (e: HTMLElement) => Number(e.getAttribute('data-h')) || (e.tagName === 'LI' ? CARD_H : parseFloat(e.style.height) || 0)
+  const h = (e: HTMLElement) => Number(e.getAttribute('data-h')) || (e.hasAttribute('data-leaving') && e.style.height ? parseFloat(e.style.height) : e.tagName === 'LI' ? CARD_H : parseFloat(e.style.height) || 0)
   if (el.tagName !== 'LI') return box(0, 100_000)
   if (el.style.display === 'none') return box(0, 0)
   if (el.style.position === 'absolute') return box(parseFloat(el.style.top) || 0, h(el))
@@ -174,7 +176,7 @@ export function installPage(): void {
       let done = () => {}
       let abort = () => {}
       // As a browser does: cancelled, its `finished` is rejected (AbortError).
-      const finished = new Promise<void>((resolve, reject) => { done = resolve; abort = () => reject(new Error('AbortError')) })
+      const finished = new Promise<void>((resolve, reject) => { done = () => { if (!rec.hang) resolve() }; abort = () => { if (!rec.hang) reject(new Error('AbortError')) } })
       finished.catch(() => {})
       const opts = typeof o === 'number' ? { duration: o } : (o ?? {})
       const anim = {
@@ -185,7 +187,7 @@ export function installPage(): void {
         pause() { rec.paused = true },
         play() { rec.paused = false },
       }
-      const rec: Played = { el: this, frames, duration: Number(opts.duration ?? 0), done: () => { rec.ended = true; done() }, cancelled: false, paused: false, ended: false, stuck: null, anim, opts }
+      const rec: Played = { el: this, frames, duration: Number(opts.duration ?? 0), done: () => { rec.ended = true; done() }, cancelled: false, paused: false, ended: false, stuck: null, hang: false, anim, opts }
       page.played.push(rec)
       return anim
     }

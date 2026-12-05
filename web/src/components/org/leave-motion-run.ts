@@ -197,7 +197,8 @@ export function keepBefore(g: Ghost, now = false): void {
   const at = out.parentElement;
   if (!at || (!now && out.getBoundingClientRect().height % 1 < 0.01)) return;
   if (g.keeper?.parentElement === at && g.keeper.nextSibling === out) return;
-  const k = g.keeper ?? document.createElement('div');
+  // An item of the list it stands in (a ul of cards), never a box of another kind there.
+  const k = g.keeper ?? document.createElement(/^[UO]L$/.test(at.tagName) ? 'li' : 'div');
   k.setAttribute(LEAVING_ATTR, '');
   k.setAttribute('aria-hidden', 'true');
   k.dataset.testid = 'thread-leaving-keeper';
@@ -258,6 +259,8 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
       letGo(f, wait);
       if (g.state !== 'done' && !slides.has(f)) on(f, playGlide(f, glide));
     }, () => letGo(f, wait));
+    // Its end lets go at once, whatever the wait's `finished` does (one paused for good never settles).
+    g.stops.push(() => letGo(f, wait));
   });
 }
 
@@ -265,18 +268,22 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
  * Done once its fade and every glide it started ended (or were cut short by a later close). Read
  * again after each, a frame on (a timer in a hidden tab): WebKit gives a paused animation a new
  * `finished` (a wait for the page's work). Never past the longest it can play (each animation's own
- * length, a wait for the page's work and a second more): then it ends, cut short (2026-12-05 review:
- * an animation left paused had it read again in the same task without end).
+ * length, a wait for the page's work and a second more): a clock of its own, apart from every
+ * animation (one paused for good never settles), then cuts it short through `cut`, which stops what
+ * it still plays and lets go of what it holds (2026-12-05 reviews: a re-read in the same task
+ * without end; a bound read only once every animation had settled).
  */
-export function settle(g: Ghost, done: (g: Ghost) => void, since = performance.now()): void {
+export function settle(g: Ghost, done: (g: Ghost) => void, cut: (g: Ghost) => void, since = performance.now()): void {
   const all = () => [...g.fades, ...g.slides];
   // The longest it can play: its fades and clocks, a glide as long as its card's height, a wait for the page's work, a second more.
   const by = since + Math.max(FADE_MS, ...all().map(lengthOf)) + glideMs((g.wrap ?? g.el).getBoundingClientRect().height) + SETTLE_MAX_MS + 1_000;
+  const bound = setTimeout(() => { if (g.state !== 'done') cut(g); }, Math.max(0, by - performance.now()));
+  // Its end (done, cut, stopped) clears the clock: nothing of it stays scheduled.
+  g.stops.push(() => clearTimeout(bound));
   const check = (): void => {
     void Promise.allSettled(all().map((a) => a.finished)).then(() => {
       if (g.state === 'done') return;
       if (!all().some((a) => a.playState === 'running' || a.playState === 'paused')) { done(g); return; }
-      if (performance.now() >= by) { g.cut = true; done(g); return; }
       if (document.hidden) setTimeout(check, 50); else requestAnimationFrame(check);
     });
   };
