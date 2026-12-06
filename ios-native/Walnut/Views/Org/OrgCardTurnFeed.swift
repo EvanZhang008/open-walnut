@@ -183,8 +183,14 @@ struct OrgCardTurnFeed {
         pending = []
         pendingBytes = 0
         if l.utf8.count - foldTriedAt >= foldAt {
-            if let cut = Self.split(l) {
-                carry = CardStream.read(CardOpenInline.alone(cut.head), carry)
+            // Read as two only where that gives the very same words: the head holds no end line and ends
+            // inside an open pair, so every end line is read in the tail with the message's others (one
+            // line per thread, the line count, the words above a line), and the tail goes on with the
+            // threads the head opened (`goesOn`: a second opening of one is the fault it is in one message).
+            if let cut = Self.split(l),
+               case var read = CardStream.read(CardOpenInline.alone(cut.head), carry), read.current >= 0 {
+                read.goesOn = true
+                carry = read
                 l = cut.tail
                 last = l
                 folded = true
@@ -199,7 +205,8 @@ struct OrgCardTurnFeed {
     /// Where a message may be read as two with the very same words: the last blank line that stands
     /// outside a code fence and outside every card tag, between a line that ends in words and one
     /// that starts with words (each part's words are trimmed, and a blank line is what joins two
-    /// messages' words, so nothing else changes). Nil when the message has no such line. Pure.
+    /// messages' words, so nothing else changes), and above every end line, so the message's end
+    /// lines are read together. Nil when the message has no such line. Pure.
     static func split(_ text: String) -> (head: String, tail: String)? {
         let lines = InternalLines.lines(text)
         guard lines.count >= 3 else { return nil }
@@ -209,7 +216,9 @@ struct OrgCardTurnFeed {
         // Nothing a trim would take at the edge the cut makes (the server's whitespace, as trimmed reads it).
         func endsInWords(_ l: String) -> Bool { !l.isEmpty && InternalLines.trimmed("x" + l).utf16.count == l.utf16.count + 1 }
         func startsWithWords(_ l: String) -> Bool { !l.isEmpty && InternalLines.trimmed(l + "x").utf16.count == l.utf16.count + 1 }
-        var i = lines.count - 2
+        // The first end line (any tag that is no opening line): the cut stands above it.
+        let firstEnd = spans.first { !$0.closed || CardPairs.openingOf(CardPairs.tagOf(lines, $0)) == nil }?.start ?? lines.count
+        var i = min(lines.count - 2, firstEnd - 2)
         while i >= 1 {
             if bare[i].isEmpty, outside[i], endsInWords(bare[i - 1]), startsWithWords(bare[i + 1]),
                !spans.contains(where: { $0.start < i && ($0.open || $0.end >= i) }) {

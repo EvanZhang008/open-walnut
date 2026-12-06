@@ -127,6 +127,17 @@ const inputs: Array<{ label: string; texts: string[] }> = [
   { label: 'a line for a pair closed in the same message starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A), MORE, end(A))] },
   { label: 'a later message\'s line after a malformed opening starts nothing over', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines('<walnut-card open="bed"/>', MORE, end(A))] },
   { label: 'a later message\'s line after a closed pair, still streaming its words', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, '<walnut-card thread="th-0a')] },
+  // Which end lines are card lines is the server's reader's (card-tag.ts parseCardLine): a line it refuses adds no words and counts for no thread.
+  { label: 'a needs line with no ask is no card line', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="needs"/>`)] },
+  { label: 'a line with an attribute no card has is no card line', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="answered" note="x"/>`)] },
+  { label: 'a line naming under is no card line for the live card', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state="answered" under="${B}"/>`)] },
+  { label: 'a later message\'s line quoting words with no done state adds nothing', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, `<walnut-card thread="${A}" state="answered" words="close"/>`)] },
+  { label: 'a refused line beside a read one: the read one is the thread\'s only line', texts: [lines(cardOpenLine(A), WORDS, end(A), MORE, `<walnut-card thread="${A}" state="needs"/>`)] },
+  { label: 'a state written with spaces around it is read', texts: [lines(cardOpenLine(A), WORDS, `<walnut-card thread="${A}" state=" answered "/>`)] },
+  { label: 'a later message holding seven end lines reads none of them', texts: [lines(cardOpenLine(A), WORDS, end(A)), lines(MORE, end(A), end(B), end(C), `<walnut-card thread="th-3d4e5f607182" state="answered"/>`, `<walnut-card thread="th-4e5f60718293" state="answered"/>`, `<walnut-card thread="th-5f60718293a4" state="answered"/>`, `<walnut-card thread="th-60718293a4b5" state="answered"/>`)] },
+  // Units compare as the server's strings do: a composed and a decomposed accent are two units, a word-final capital sigma lowers to a final sigma.
+  { label: 'a later message with an accent written another way adds to the answer', texts: [lines(cardOpenLine(A), 'Caf\u00e9 opens at 9.', end(A)), lines(cardOpenLine(A), 'Cafe\u0301 opens at 9. Bring cash.', end(A))] },
+  { label: 'a later message repeating a Greek word with a final sigma rewrites it', texts: [lines(cardOpenLine(A), '\u039f\u0394\u039f\u03a3.', end(A)), lines(cardOpenLine(A), '\u03bf\u03b4\u03bf\u03c2. More.', end(A))] },
   ...laterPrefixes('streaming a thread opened again', [lines(cardOpenLine(A), 'Let me measure.')], lines(cardOpenLine(A), CJK, end(A, 'Set'))),
   ...prefixes('streaming one pair with CJK', lines('Checking.', cardOpenLine(A), CJK, end(A, 'Set'))),
   ...prefixes('streaming an inline opening with emoji', lines(`${cardOpenLine(B)}${EMOJI}`, `<walnut-card thread="${B}"`, ' state="answered"/>')),

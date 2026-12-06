@@ -9,7 +9,9 @@ import Foundation
 ///    pending), or an earlier piece they repeat, in its place, the others kept in order. They repeat
 ///    it when each of its sentences and lines is, whole, one of theirs (`rewrites`);
 ///  - a line with no words changes no words. The card's cap (`max`) is the server's only.
-/// Both sides run `tests/fixtures/card-stream/cases.json` (`CardStreamCasesTests`).
+/// Both sides run the server's join cases, `tests/fixtures/internal-lines/turn-join-cases.json`
+/// (`CardTurnJoinTests` here), and the live card's, `tests/fixtures/card-stream/cases.json`
+/// (`CardStreamCasesTests`). Units compare as the server's strings do, unit by unit in UTF-16.
 enum CardTurnJoin {
     /// One message's words for a thread: `held` when its line kept the work open.
     struct Piece: Equatable {
@@ -47,15 +49,16 @@ enum CardTurnJoin {
     /// A unit as two are compared (the server's `unitKey`): white space collapsed, case folded,
     /// leading list or quote marks and trailing punctuation dropped. Pure.
     static func unitKey(_ unit: String) -> String {
-        var s = InternalLines.trimmed(replaced(spaces, in: unit, with: " ")).lowercased()
+        var s = lowered(InternalLines.trimmed(replaced(spaces, in: unit, with: " ")))
         s = replaced(leadMarks, in: s, with: "")
         return replaced(endMarks, in: s, with: "")
     }
 
     /// `later` repeats `earlier`: every unit of it is, whole, a unit of `later` (the server's `rewrites`). Pure.
     static func rewrites(_ earlier: String, _ later: String) -> Bool {
-        let keys = unitsOf(earlier).map(unitKey).filter { !$0.isEmpty }
-        let said = Set(unitsOf(later).map(unitKey))
+        // In UTF-16 units, as the server compares: Swift's String == takes canonically equivalent forms as equal.
+        let keys = unitsOf(earlier).map(unitKey).filter { !$0.isEmpty }.map { Array($0.utf16) }
+        let said = Set(unitsOf(later).map { Array(unitKey($0).utf16) })
         return !keys.isEmpty && keys.allSatisfy(said.contains)
     }
 
@@ -79,6 +82,21 @@ enum CardTurnJoin {
             kept.append(piece)
         }
         return kept.map(\.words).joined(separator: "\n\n")
+    }
+
+    /// Lower case as JavaScript's `toLowerCase`: a capital sigma ending a word is a final sigma there,
+    /// which Swift's `lowercased()` does not know. Pure.
+    private static func lowered(_ s: String) -> String {
+        guard s.unicodeScalars.contains("\u{03A3}") else { return s.lowercased() }
+        let scalars = Array(s.unicodeScalars)
+        var out = String.UnicodeScalarView()
+        for (i, u) in scalars.enumerated() {
+            guard u == "\u{03A3}" else { out.append(u); continue }
+            let after = scalars[(i + 1)...].first { !CharacterSet.nonBaseCharacters.contains($0) }
+            let final = i > 0 && CharacterSet.letters.contains(scalars[i - 1]) && !(after.map(CharacterSet.letters.contains) ?? false)
+            out.append(final ? "\u{03C2}" : "\u{03C3}")
+        }
+        return String(out).lowercased()
     }
 
     private static func replaced(_ re: NSRegularExpression, in s: String, with t: String) -> String {

@@ -23,10 +23,6 @@ enum CardPairs {
     private static let aloneShape = InternalLines.js(#"^<walnut-card\s+open="[^"]*"\s*/>\z"#)
     private static let named = InternalLines.js(#"\sthread="([^"]*)""#)
     private static let spaces = InternalLines.js(#"\s+"#)
-    private static let stateAttr = InternalLines.js(#"\sstate="([^"]*)""#)
-    private static let mergeAttr = InternalLines.js(#"\smerge=""#)
-    /// The states a card line may carry (the server's `CARD_STATES`).
-    private static let cardStates: Set<String> = ["working", "waiting", "answered", "done", "needs"]
     /// Card lines one reply may hold (the server's `CARD_MAX`): more is a status list, none read.
     private static let cardMax = 6
 
@@ -58,6 +54,10 @@ enum CardPairs {
         /// Each message's card line with words, oldest first: its thread, its part and whether its
         /// state keeps the work open (the server's `turnPiecesOf` over the turn's reads).
         var pieces: [CardTurnJoin.Piece] = []
+        /// The threads the last message read opened, and whether the next read is the rest of that
+        /// same message (a long message the live feed reads in two, `OrgCardTurnFeed`).
+        var openedInMessage: [String] = []
+        var goesOn = false
     }
 
     /// Whether one whole card tag is an opening line (the server's `openingOf`): nil for an end
@@ -81,7 +81,7 @@ enum CardPairs {
     static func pairs(_ lines: [String], _ spans: [CardTagLines.Span], _ opening: [Opening?], _ carry: Carry) -> Carry {
         var c = carry
         // The threads this message opened: a second opening of one of them is a fault; of any other, a start over.
-        var openedHere = Set<String>()
+        var openedHere = c.goesOn ? Set(c.openedInMessage) : []
         // The threads whose words an end line of this message took: a second line for one is no start over.
         var takenHere = Set<String>()
         var chunk: [String]?
@@ -157,12 +157,9 @@ enum CardPairs {
         onText(pos, lines.count)
         flush()
         c.pieces += pieces(read, ends: spans.indices.filter { opening[$0] == nil }.count)
+        c.openedInMessage = openedHere.sorted()
+        c.goesOn = false
         return c
-    }
-
-    /// The thread id a card line names (`thread="th-..."`), nil for none or another shape. Pure.
-    static func thread(of tag: String) -> String? {
-        group(named, tag).flatMap { InternalLines.test(threadID, $0) ? $0 : nil }
     }
 
     /// A closed end line read as a card line (the half of the server's `parseCardLine` the live card
@@ -171,13 +168,8 @@ enum CardPairs {
     /// One message's card line and its part.
     struct Read { let line: Line; let words: String }
 
-    /// A closed tag as a card line: nil when it names no thread id, or carries no card's state and no merge. Pure.
-    static func cardLine(_ tag: String) -> Line? {
-        guard let thread = thread(of: tag) else { return nil }
-        if InternalLines.test(mergeAttr, tag) { return Line(thread: thread, state: nil) }
-        guard let state = group(stateAttr, tag), cardStates.contains(state) else { return nil }
-        return Line(thread: thread, state: state)
-    }
+    /// A closed tag as a card line: nil when the server refuses it (`CardLineCheck`). Pure.
+    static func cardLine(_ tag: String) -> Line? { CardLineCheck.read(tag) }
 
     /// One message's pieces of the turn (the server's `turnPiecesOf` over the cards `readCardTags`
     /// reads): every card line that speaks for its thread with words, but none of a thread two lines

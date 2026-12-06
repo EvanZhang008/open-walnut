@@ -1098,6 +1098,127 @@
     ]
   },
   {
+    "label": "a needs line with no ask is no card line",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"needs\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a line with an attribute no card has is no card line",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" note=\"x\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a line naming under is no card line for the live card",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" under=\"th-1b2c3d4e5f60\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a later message's line quoting words with no done state adds nothing",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "Two parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" words=\"close\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a refused line beside a read one: the read one is the thread's only line",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\nTwo parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"needs\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a state written with spaces around it is read",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\" answered \"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a later message holding seven end lines reads none of them",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nThe raised bed takes 40 cm of soil.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "Two parts topsoil, one part compost.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-1b2c3d4e5f60\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-2c3d4e5f6071\" state=\"answered\" latest=\"Bed depth set\"/>\n<walnut-card thread=\"th-3d4e5f607182\" state=\"answered\"/>\n<walnut-card thread=\"th-4e5f60718293\" state=\"answered\"/>\n<walnut-card thread=\"th-5f60718293a4\" state=\"answered\"/>\n<walnut-card thread=\"th-60718293a4b5\" state=\"answered\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "The raised bed takes 40 cm of soil.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a later message with an accent written another way adds to the answer",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nCaf\u00e9 opens at 9.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nCafe\u0301 opens at 9. Bring cash.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "Caf\u00e9 opens at 9.\n\nCafe\u0301 opens at 9. Bring cash.",
+        "closed": true
+      }
+    ]
+  },
+  {
+    "label": "a later message repeating a Greek word with a final sigma rewrites it",
+    "texts": [
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n\u039f\u0394\u039f\u03a3.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>",
+      "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\n\u03bf\u03b4\u03bf\u03c2. More.\n<walnut-card thread=\"th-0a1b2c3d4e5f\" state=\"answered\" latest=\"Bed depth set\"/>"
+    ],
+    "parts": [
+      {
+        "thread": "th-0a1b2c3d4e5f",
+        "words": "\u03bf\u03b4\u03bf\u03c2. More.",
+        "closed": true
+      }
+    ]
+  },
+  {
     "label": "streaming a thread opened again: first 1 of 123 code points",
     "texts": [
       "<walnut-card open=\"th-0a1b2c3d4e5f\"/>\nLet me measure.",

@@ -370,6 +370,17 @@ final class OrgCardStreamTests: XCTestCase {
         XCTAssertTrue(f.folded)
     }
 
+    /// A cut never splits the lines one message's rules read together (review of the turn join):
+    /// two lines for one thread, or more end lines than a reply may hold, read in two halves would
+    /// each be read alone; and a thread the head opened, opened again in the tail, is still a
+    /// second opening in one message.
+    func testACutKeepsTheMessagesLinesTogether() {
+        let ends = (0..<7).map { "<walnut-card thread=\"th-\(String(repeating: "\($0)", count: 12))\" state=\"answered\"/>" }
+        assertFeedMatches([[open(a), "First.", line(a), "", "Second.", line(a)].joined(separator: "\n")], "two lines for one thread")
+        assertFeedMatches([[open(a), "First.", "", ends[0], ends[1], ends[2], "", "Next.", ends[3], ends[4], ends[5], ends[6]].joined(separator: "\n")], "seven end lines")
+        assertFeedMatches(["\(open(a))\nFirst.", [open(a), "Again.", "", "More words.", "", open(a), "Third.", line(a)].joined(separator: "\n")], "opened twice after a cut")
+    }
+
     func testNoCutInsideAFenceATagOrBesideSpaces() {
         XCTAssertNil(OrgCardTurnFeed.split("a\n```\nb\n\nc\n```"))
         XCTAssertNil(OrgCardTurnFeed.split("<walnut-card thread=\"\(a)\"\n\n state=\"answered\"/>"))
