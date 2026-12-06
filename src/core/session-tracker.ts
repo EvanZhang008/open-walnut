@@ -960,11 +960,20 @@ export async function listTaskCompleteStops(filter: { state: 'turn_end' | 'undel
 }
 
 /**
+ * The list reads of the sessions table that hand out stub records (decodeSessionRow: no prompt
+ * text, its stub), like listSessions. Decoding them whole read both texts of every row from the
+ * prompt table: 2026-12-06, a Mac boot's lane, status and ready-view lists read about 15,000 texts
+ * (25 KB each) in its first half minute, and none of their readers reads a text. A reader that needs
+ * one reads the single row (the prompt fields helper above). Guard: tests/core/session-prompts-decode-cache.test.ts.
+ */
+export const LIST_DECODES = ['listRecentSessionRecords', 'listRecentSessionsOnHost', 'listChatLaneSessions', 'getSessionStatusSnapshots'] as const;
+
+/**
  * Bounded, index-backed most-recent-first read (`sessions_updated_at` index on
  * last_active_at). For request-path callers that only need a recent candidate
  * window (e.g. the sessions `?q=` search on every debounced keystroke) — a
  * keystroke must never materialize the whole table (the browser-pool-saturation
- * class fixed in c0320af). Isolated rows (rowToSession builds fresh objects).
+ * class fixed in c0320af). Isolated rows (each decode builds fresh objects).
  */
 export async function listRecentSessionRecords(limit: number): Promise<SessionRecord[]> {
   await ensureSessionInit();
@@ -974,7 +983,8 @@ export async function listRecentSessionRecords(limit: number): Promise<SessionRe
   const rows = db.prepare(
     'SELECT * FROM sessions ORDER BY last_active_at DESC LIMIT ?',
   ).all(bounded) as Record<string, any>[];
-  return rows.map(rowToSession);
+  // Stub records, as listSessions hands out: no reader of this list reads a prompt text (LIST_DECODES).
+  return rows.map((r) => decodeSessionRow(r));
 }
 
 /**
@@ -990,7 +1000,7 @@ export async function listRecentSessionsOnHost(host: string, sinceIso: string): 
   const rows = db.prepare(
     `SELECT * FROM sessions WHERE last_active_at >= @since AND ${where} ORDER BY last_active_at DESC`,
   ).all(host === '__local__' ? { since: sinceIso } : { since: sinceIso, host }) as Record<string, any>[];
-  return rows.map(rowToSession);
+  return rows.map((r) => decodeSessionRow(r));
 }
 
 /** A session that said what it did, as host learning reads it. */
@@ -1710,7 +1720,7 @@ export async function listChatLaneSessions(): Promise<SessionRecord[]> {
       AND ${PAYLOAD_LANE} LIKE 'chat:%'
     ORDER BY started_at ASC
   `).all() as Array<Record<string, any>>;
-  return rows.map(rowToSession);
+  return rows.map((r) => decodeSessionRow(r));
 }
 
 /**
@@ -1780,7 +1790,7 @@ export async function getSessionStatusSnapshots(
   `).all(...ids) as Record<string, any>[];
   const byId = new Map(
     rows.map((row) => {
-      const record = rowToSession(row);
+      const record = decodeSessionRow(row);
       return [record.claudeSessionId, toSessionStatusSnapshot(record)] as const;
     }),
   );

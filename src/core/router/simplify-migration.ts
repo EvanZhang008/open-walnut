@@ -66,9 +66,14 @@ function defaults(deps: RouterSimplifyDeps): Required<RouterSimplifyDeps> {
       await updateTaskRaw(taskId, (current) => current.router_area_id ? null : { router_area_id: areaId }, { source: 'router-simplify-restore', emitEvent: false });
     }),
     listProfiles: deps.listProfiles ?? (async () => {
-      // The backup must hold each profile whole: no listed row holds a persona's text.
+      // The backup must hold each profile it moves whole: no listed row holds a persona's text, so
+      // only a work profile (the one planOf moves) is read whole. 2026-12-06: reading every profile
+      // whole read about 30,000 prompt texts at each boot of the Mac server, for none to move.
       const { listSessions, withPromptFields } = await import('../session-tracker.js');
-      return (await listSessions()).map((record) => ({ sessionId: record.claudeSessionId, profile: (record.profile ? withPromptFields(record) : record).profile }));
+      return (await listSessions()).map((record) => ({
+        sessionId: record.claudeSessionId,
+        profile: (record.profile?.areaRole === 'work' ? withPromptFields(record) : record).profile,
+      }));
     }),
     setProfile: deps.setProfile ?? (async (sessionId, profile) => {
       const { updateSessionRecord } = await import('../session-tracker.js');

@@ -17,8 +17,11 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { _resetPromptTextCacheForTesting, closeDb, getDb, promptTextCacheStats } from '../../src/core/session-db.js';
 import { runPromptPass } from '../../src/core/session-prompt-jobs.js';
 import {
-  _dropSessionStoreCacheForTesting, _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecord,
+  LIST_DECODES, _dropSessionStoreCacheForTesting, _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId,
+  getSessionStatusSnapshots, listChatLaneSessions, listRecentSessionRecords, listRecentSessionsOnHost, updateSessionRecord, withPromptFields,
 } from '../../src/core/session-tracker.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const PROMPT = 'spawn prompt '.repeat(700);
 const PERSONA = 'persona text '.repeat(500);
@@ -95,3 +98,37 @@ describe('prompt texts a record decode reads', () => {
     expect(promptTextCacheStats().chars).toBe(PROMPT.length + PERSONA.length + 'third prompt '.repeat(650).length);
   });
 });
+
+describe('list reads hand out stub records and read no prompt text', () => {
+  it('each LIST_DECODES read decodes its rows without the prompt table, and withPromptFields still reads the text', async () => {
+    await seedStripped('l1');
+    await updateSessionRecord('l1', { lane: 'chat:demo' } as never);
+    await runPromptPass('strip');
+    _resetPromptTextCacheForTesting();
+    const reads: Array<[string, () => Promise<unknown>]> = [
+      ['listRecentSessionRecords', () => listRecentSessionRecords(50)],
+      ['listRecentSessionsOnHost', () => listRecentSessionsOnHost('__local__', '2000-01-01T00:00:00.000Z')],
+      ['listChatLaneSessions', () => listChatLaneSessions()],
+      ['getSessionStatusSnapshots', () => getSessionStatusSnapshots(['l1'])],
+    ];
+    expect(reads.map(([name]) => name)).toEqual([...LIST_DECODES]);
+    const recent = await listRecentSessionRecords(50);
+    expect(recent.find((r) => r.claudeSessionId === 'l1')?.appliedAppendSystemPrompt).toBeUndefined();
+    expect(recent.find((r) => r.claudeSessionId === 'l1')?.appliedAppendSystemPromptRef).toBeDefined();
+    for (const [, read] of reads) await read();
+    expect(promptTextCacheStats()).toMatchObject({ reads: 0, hits: 0 });
+    expect(withPromptFields(recent.find((r) => r.claudeSessionId === 'l1')!).appliedAppendSystemPrompt).toBe(PROMPT);
+  });
+
+  it('none of them decodes rows whole (rowToSession)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../src/core/session-tracker.ts'), 'utf8');
+    for (const name of LIST_DECODES) {
+      const at = src.indexOf(`export async function ${name}(`);
+      expect(at, name).toBeGreaterThan(0);
+      const body = src.slice(at, src.indexOf('\n}\n', at));
+      expect(body, name).not.toMatch(/rowToSession\b/);
+      expect(body, name).toContain('decodeSessionRow(');
+    }
+  });
+});
+
