@@ -43,6 +43,16 @@ describe('a listing has one fixed order in every test run', () => {
     expect(missing, 'these vitest configs would let a listing come back in the host order').toEqual([])
   })
 
+  it('dir-order.ts comes before tmp-reaper.ts, whose bun mock of fs copies the module as it is then', () => {
+    const configs = fs.readdirSync(ROOT).filter((f) => /^vitest(\..+)?\.config\.ts$/.test(f))
+    for (const rel of configs) {
+      const src = fs.readFileSync(path.join(ROOT, rel), 'utf8')
+      const a = src.indexOf('tests/setup/dir-order.ts')
+      const b = src.indexOf('tests/setup/tmp-reaper.ts')
+      if (a >= 0 && b >= 0) expect(a, `${rel} loads dir-order.ts after tmp-reaper.ts`).toBeLessThan(b)
+    }
+  })
+
   it.skipIf(OPTED_OUT)('every way in to a listing returns it by name, code-unit compare, reversed (an upper-case name sorts before lower-case)', async () => {
     expect(readdirSync(dir).filter((n) => n !== 'sub')).toEqual(FIXED)
     expect(fs.readdirSync(dir).filter((n) => n !== 'sub')).toEqual(FIXED)

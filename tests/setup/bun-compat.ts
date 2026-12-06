@@ -1,5 +1,5 @@
 /**
- * Two things a vitest worker relies on that bun does differently. Nothing here
+ * Three things a vitest worker relies on that bun does differently. Nothing here
  * runs on Node.
  *
  * 1. vi.mock: let vitest find the file that called it. vitest resolves a
@@ -22,9 +22,14 @@
  *    that reads HOME, as Node's does. Patching the function is not enough on
  *    bun: a named or namespace import keeps the original.
  *
+ * 3. A test's own mock of fs keeps the fixed listing order: the mocking calls above
+ *    also route a mock factory's result and importActual's through
+ *    dir-order-mock.ts (one wrapper, so the frame vitest looks for stays one deep).
+ *
  * Runs right after exec-guard.ts, before any setup file imports src/.
  */
 import { vi } from 'vitest'
+import { keepFixedOrderInActual, keepFixedOrderInMock } from './dir-order-mock.js'
 
 const MOCKING_CALLS = ['mock', 'unmock', 'doMock', 'doUnmock', 'importActual', 'importMock'] as const
 
@@ -35,7 +40,13 @@ if (typeof (process.versions as { bun?: string }).bun === 'string') {
     if (typeof original !== 'function' || (original as { walnutBunWrapped?: boolean }).walnutBunWrapped) continue
     const key = `Object.${name}`
     // Never a tail call: bun drops a frame that ends in one, and vitest needs it.
-    const wrapper = { [key]: function (...args: unknown[]) { return [original.apply(vi, args)][0] } }[key]
+    // dir-order-mock.ts: a test's own mock of fs keeps the fixed listing order where it calls through.
+    const wrapper = {
+      [key]: function (...args: unknown[]) {
+        const result = original.apply(vi, name === 'mock' || name === 'doMock' ? keepFixedOrderInMock(args) : args)
+        return [name === 'importActual' ? keepFixedOrderInActual(args[0], result) : result][0]
+      },
+    }[key]
     Object.defineProperty(wrapper, 'walnutBunWrapped', { value: true })
     target[name] = wrapper
   }

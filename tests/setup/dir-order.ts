@@ -19,11 +19,12 @@
  */
 import { createRequire } from 'node:module'
 import { vi } from 'vitest'
+import { DIR_ORDER, type DirOrderKit } from './dir-order-mock.js'
 
 const nodeRequire = createRequire(import.meta.url)
 const fs = nodeRequire('node:fs') as typeof import('node:fs')
 const fsp = fs.promises
-const MARK = Symbol.for('walnut.test.dirOrder')
+const MARK = DIR_ORDER
 
 type Entry = string | Buffer | { name: string | Buffer; parentPath?: string; path?: string }
 
@@ -43,7 +44,7 @@ function fixedDirOrder<T>(list: T): T {
 
 type Fn = (...args: unknown[]) => unknown
 
-interface Wrapped { readdirSync: typeof fs.readdirSync; readdir: typeof fs.readdir; promisesReaddir: typeof fsp.readdir }
+type Wrapped = DirOrderKit
 
 /** Patches the real modules once per process; a worker that runs several files reuses the wrappers. */
 function patch(): Wrapped {
@@ -67,13 +68,17 @@ function patch(): Wrapped {
   Object.assign(fsp, { readdir: promisesReaddir })
   // A named import of the module keeps the original on Node until synced.
   nodeRequire('node:module').syncBuiltinESMExports?.()
-  const wrapped = { readdirSync, readdir, promisesReaddir }
+  const wrapped: Wrapped = {
+    readdirSync: readdirSync as unknown as Fn, readdir: readdir as unknown as Fn, promisesReaddir: promisesReaddir as unknown as Fn,
+    native: { readdirSync: origSync, readdir: origCb, promisesReaddir: origPromise },
+  }
   ;(globalThis as Record<symbol, Wrapped>)[MARK] = wrapped
   return wrapped
 }
 
 function install(): void {
-  const { readdirSync, readdir, promisesReaddir } = patch()
+  const kit = patch()
+  const readdirSync = kit.readdirSync, readdir = kit.readdir, promisesReaddir = kit.promisesReaddir
   for (const id of ['node:fs', 'fs']) {
     vi.doMock(id, async (importOriginal: () => Promise<Record<string, unknown>>) => {
       const actual = await importOriginal()
