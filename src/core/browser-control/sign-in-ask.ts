@@ -115,6 +115,15 @@ export function markRung(id: string, quiet?: boolean): void {
   asks.changed()
 }
 
+/** No card asks for it after all (the ring was not made, or its card went and none replaced it): the agent is told so. */
+export function markUnrung(id: string): void {
+  const a = asks.get(id)
+  if (!a || !a.rung) return
+  delete a.rung
+  delete a.quiet
+  asks.changed()
+}
+
 /** The page's held request ran out (sign-in-late.ts). */
 export function markLapsed(id: string): void {
   const a = asks.get(id)

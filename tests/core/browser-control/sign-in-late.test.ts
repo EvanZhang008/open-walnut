@@ -48,7 +48,7 @@ import { approvalsV1Router } from '../../../src/web/routes/approvals-v1.js'
 import * as h from '../../../src/core/browser-control/hub.js'
 import * as store from '../../../src/core/approvals/store.js'
 import { passkeyNote } from '../../../src/core/browser-control/passkey-ask.js'
-import { _resetSignInRingForTesting, _setTellAfterForTesting, lapseDue, tellIfUnheard } from '../../../src/core/browser-control/sign-in-ring.js'
+import { _resetSignInRingForTesting, _setRingDepsForTesting, _setTellAfterForTesting, lapseDue, tellIfUnheard } from '../../../src/core/browser-control/sign-in-ring.js'
 import { _resetSignInAsksForTesting, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
 import { HOLD_MS } from '../../../packages/browser-extension/src/agent-passkey-page'
 import { withTestRun } from '../../../src/core/test-run.js'
@@ -209,6 +209,7 @@ describe('their yes after the page stopped waiting is "ready"', () => {
     expect(read.body).toMatchObject({ signIn: 'ready', ready: true, note: readyNote({ site: HOST }) })
     expect(read.body.note).toMatch(/Do the step that asks for the passkey again now/)
     // Read by the agent itself: its task is not told a second time.
+    await vi.waitFor(() => expect(getAsk(id)?.heard).toBe(true))
     expect(await tellIfUnheard(id)).toBe(false)
     expect(task.told).toEqual([])
     expect((await act('snapshot')).body.hand_off).toBeUndefined()
@@ -244,15 +245,64 @@ describe('their yes after the page stopped waiting is "ready"', () => {
     await vi.waitFor(async () => expect((await cards()).map((c) => c.what)).toEqual([`Take over the ${HOST} tab to use your passkey for a Walnut agent`]))
   })
 
-  it('the yes holds a few minutes, for that task in that browser only', () => {
+  it('the yes holds a few minutes, for that task, in that browser, on the site the card named', () => {
     const t0 = 1_000_000
-    grantReady('task:a', 'dev-1', t0)
-    expect(takeReady('task:b', 'dev-1', t0)).toBe(false)
-    expect(takeReady('task:a', 'dev-2', t0)).toBe(false)
-    expect(takeReady('task:a', 'dev-1', t0 + READY_MS + 1)).toBe(false)
-    grantReady('task:a', 'dev-1', t0)
-    expect(takeReady('task:a', 'dev-1', t0 + READY_MS - 1)).toBe(true)
-    expect(takeReady('task:a', 'dev-1', t0 + READY_MS - 1)).toBe(false)
+    grantReady('task:a', 'dev-1', 'example.test', t0)
+    expect(takeReady('task:b', 'dev-1', 'example.test', t0)).toBe(false)
+    expect(takeReady('task:a', 'dev-2', 'example.test', t0)).toBe(false)
+    // Another site's page, or one whose address was not read, is not brought up by it, and does not use it up.
+    expect(takeReady('task:a', 'dev-1', 'other.test', t0)).toBe(false)
+    expect(takeReady('task:a', 'dev-1', undefined, t0)).toBe(false)
+    expect(takeReady('task:a', 'dev-1', 'example.test', t0 + READY_MS - 1)).toBe(true)
+    expect(takeReady('task:a', 'dev-1', 'example.test', t0 + READY_MS - 1)).toBe(false)
+    grantReady('task:a', 'dev-1', 'example.test', t0)
+    expect(takeReady('task:a', 'dev-1', 'example.test', t0 + READY_MS + 1)).toBe(false)
+    expect(READY_MS).toBeLessThanOrEqual(10 * 60_000)
+  })
+
+  it('a page of another site that asks for a passkey in those minutes is not brought to them: it rings as any other, and the yes stays for the site it was given for', async () => {
+    const { card } = await lapsed()
+    await answer(card, 'approve')
+    await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')).toBeUndefined())
+    // A page the agent was led to, which asks by itself.
+    h.ownTab(A.device, 46, 'agent', { url: 'https://login.elsewhere.test/' })
+    expect((await pageAsks({ tab: 46, host: 'login.elsewhere.test' })).body).toMatchObject({ asked: true })
+    expect(takeOvers()).toHaveLength(0)
+    await vi.waitFor(async () => expect((await cards()).map((c) => c.what)).toEqual(['Take over the login.elsewhere.test tab to use your passkey for a Walnut agent']))
+    // The site their yes was for still goes to them (another host of the same site too).
+    expect((await pageAsks({ host: 'signin.shop.example.test' })).body).toMatchObject({ asked: true })
+    expect(takeOvers()).toHaveLength(1)
+    expect(takeOvers()[0].args).toMatchObject({ tab: TAB })
+  })
+
+  it('a client older than "ready" reads what to do too: the answer carries the note as a hand_off', async () => {
+    const { request: id, card } = await lapsed()
+    await answer(card, 'approve')
+    await vi.waitFor(() => expect(getAsk(id)?.end?.why).toBe('ready'))
+    const read = await act('request_sign_in', { request: id })
+    expect(read.body.hand_off).toEqual({ why: 'person_ready', note: readyNote({ site: HOST }) })
+    expect(read.body.note).toMatch(/the old one is over, do not wait on it again/)
+    // Heard once the answer went out whole.
+    await vi.waitFor(() => expect(getAsk(id)?.heard).toBe(true))
+  })
+
+  it('the reminder could not be made (the store in trouble): the agent is not told of a card that is not there', async () => {
+    const asked = await pageAsks()
+    await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')?.rung).toBe(true))
+    // Who asks cannot be read as the reminder is made.
+    const was = _setRingDepsForTesting(undefined)!
+    _setRingDepsForTesting({ ...was, requester: async () => { throw new Error('the task store is away') } })
+    try {
+      expect(await lapseDue(afterHold())).toEqual([asked.body.request])
+    } finally { _setRingDepsForTesting(was) }
+    // The first card is withdrawn, and none replaced it.
+    await vi.waitFor(async () => expect(await cards()).toHaveLength(0))
+    expect(openAsk(A.device, TAB, 'agent')).toMatchObject({ lapsed: expect.any(Number) })
+    expect(openAsk(A.device, TAB, 'agent')?.rung).toBeUndefined()
+    const wait = await act('request_sign_in', { request: asked.body.request })
+    expect(wait.body).toMatchObject({ lapsed: true, rung: false })
+    expect(wait.body.error).toBe(lapsedNote(HOST, { rung: false }))
+    expect(wait.body.how).toMatch(/Browser view .* press Take over, then press the page's "Try again"$/)
   })
 
   it('nobody was waiting (the agent gave up): the task is told, and woken, with what to do', async () => {
@@ -345,6 +395,7 @@ describe('the person\'s answer always reaches the task', () => {
     h.noteTab(A.device, TAB, { driving: true })
     await request('POST', '/browser/handback', { tab: TAB }, EXT)
     expect((await act('request_sign_in', { request: next.body.request })).body).toMatchObject({ done: true })
+    await vi.waitFor(() => expect(getAsk(next.body.request)?.heard).toBe(true))
     expect(await tellIfUnheard(next.body.request)).toBe(false)
     expect(task.told).toHaveLength(1)
   })

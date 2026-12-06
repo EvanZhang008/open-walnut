@@ -247,9 +247,11 @@ extension's Settings, reached from the key's popover in the side panel or the to
   once a passkey's held request ran out with the tab not taken, the ask is `lapsed`: the agent's
   answers and the Browser view say so, and the card is replaced, once, by "Ready to use your
   passkey on <site>?". **Approve** on it is "ready": no tab comes up yet; the ask ends as `ready`,
-  the task is woken to do the step again, and for 5 minutes the tab of that task that next asks
-  for a passkey goes to you the moment its page asks, with the prompt and no second card (with
-  no open session of the task's, the tab comes up as before). The same holds for a yes that
+  the task is woken to do the step again, and for 10 minutes a tab of that task whose page on
+  that site (the one the card named, by its registrable name) next asks for a passkey goes to you
+  the moment it asks, with the prompt and no second card; a page of another site that asks in
+  those minutes rings as any other and does not use the yes up (with no open session of the
+  task's, or no site named, the tab comes up as before). The same holds for a yes that
   comes after the ask's own hour. Every answer of yours reaches the task: an ask that ended
   with ready, Done or a no, which no call of the agent's read within 15 seconds, is told to the
   task's session, which wakes it (`END_TOLD` lists each end, told or why not; `PAGE_WAITS` each

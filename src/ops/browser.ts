@@ -345,7 +345,8 @@ defineOp({
     // A page that refuses this browser's sign-in (sign-in-refusal.ts), or one that asks for the
     // person's passkey (passkey-ask.ts, which made the ask already: `request`): the person signs in instead.
     const off = b.hand_off as { note?: string; request?: string } | undefined
-    if (off?.note) {
+    // (`ready`: its note is the outcome already; the hand_off there is for a client older than it.)
+    if (off?.note && b.ready !== true) {
       return frame(withOutcome(b, `${outcome} ${off.note}`, off.request
         ? `request_sign_in on this tab with request "${off.request}" and wait_ms 25000, again until it answers done.`
         : 'request_sign_in on this tab, with text saying what to sign in to.'))

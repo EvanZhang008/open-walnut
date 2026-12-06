@@ -26,8 +26,12 @@ import { openAsks, type SignInAsk, type SignInEnd } from './sign-in-ask.js'
 export const PASSKEY_HOLD_MS = 4 * 60_000
 /** The request is let go in the page a moment before Walnut says so. */
 const LAPSE_SLACK_MS = 10_000
-/** How long the person's "ready" holds: the agent's next passkey step in that browser goes straight to them. */
-export const READY_MS = 5 * 60_000
+/**
+ * How long the person's "ready" holds: the task's next passkey step on that site in that browser
+ * goes straight to them. Long enough for a task that was busy when it was told, and for the steps
+ * of a sign-in before its passkey.
+ */
+export const READY_MS = 10 * 60_000
 
 /**
  * How long the page of each kind of ask waits for the person, or why nothing of Walnut's runs out
@@ -49,25 +53,40 @@ export const END_TOLD: Record<SignInEnd, true | string> = {
   gone: 'not the person\'s answer: the tab closed, went to another site or to another task, and the agent\'s next step in it says so',
 }
 
-/** The open passkey asks whose held request ran out with the person not on the tab. */
+/** The open asks whose page stopped waiting (PAGE_WAITS: the held request of their kind ran out) with the person not on the tab. */
 export function lapsedAsks(now: number, driving: (a: SignInAsk) => boolean): SignInAsk[] {
-  return openAsks().filter((a) => a.kind === 'passkey' && !a.lapsed && now - (a.heldAt ?? a.at) >= PASSKEY_HOLD_MS + LAPSE_SLACK_MS && !driving(a))
+  return openAsks().filter((a) => {
+    const wait = PAGE_WAITS[a.kind ?? 'sign-in']
+    return typeof wait === 'number' && !a.lapsed && now - (a.heldAt ?? a.at) >= wait + LAPSE_SLACK_MS && !driving(a)
+  })
 }
 
-/** The person said they are ready, per task and browser: until when. In memory: a restart forgets it, and the next ask rings them. */
-const ready = new Map<string, number>()
+/**
+ * The person said they are ready, per task and browser: for which site, until when. The site is
+ * the one their card named (its registrable name): a page of another site that asks for a passkey
+ * in those minutes is not brought to them by it (a page can ask by itself), and does not use it up.
+ * In memory: a restart forgets it, and the next ask rings them.
+ */
+const ready = new Map<string, { page: string; until: number }>()
 const key = (owner: string, device: string) => `${owner}\n${device}`
 
-export function grantReady(owner: string, device: string, now = Date.now()): void {
-  ready.set(key(owner, device), now + READY_MS)
+export function grantReady(owner: string, device: string, page: string, now = Date.now()): void {
+  ready.set(key(owner, device), { page, until: now + READY_MS })
 }
 
-/** Whether the person said they are ready for this task's next sign-in step; used once. */
-export function takeReady(owner: string, device: string, now = Date.now()): boolean {
-  const until = ready.get(key(owner, device))
-  if (until === undefined) return false
-  ready.delete(key(owner, device))
-  return until > now
+/** Whether the person said they are ready for this task's next passkey step on this site; used once. */
+export function takeReady(owner: string, device: string, page: string | undefined, now = Date.now()): boolean {
+  const k = key(owner, device)
+  const g = ready.get(k)
+  if (!g) return false
+  if (g.until <= now) {
+    ready.delete(k)
+    log.web.info('browser sign-in: the person\'s ready ran out before the task did the step again, so they are asked as for any passkey', { owner, device, site: g.page, lateBySec: Math.round((now - g.until) / 1000) })
+    return false
+  }
+  if (!page || page !== g.page) return false
+  ready.delete(k)
+  return true
 }
 
 /** The card that replaces a passkey's card once the page stopped waiting. */
@@ -122,8 +141,8 @@ export function readyNote(o: { site?: string; device?: string }): string {
   const on = o.site ? ` on ${o.site}` : ''
   return `The person said they are ready now${o.device ? ` (Approve on ${o.device})` : ''}, after the page had stopped waiting for their passkey${on}. `
     + 'Do the step that asks for the passkey again now, in that tab or a new one (reload the page, open it again, or its "Try again"): '
-    + `for the next ${Math.round(READY_MS / 60_000)} minutes Walnut brings that tab to them the moment the page asks, with no second card, and the passkey prompt shows. `
-    + 'Then wait for their Done with request_sign_in on that tab. Do it now, before anything else: they are waiting at their computer.'
+    + `for the next ${Math.round(READY_MS / 60_000)} minutes Walnut brings that tab to them the moment a page of that site asks, with no second card, and the passkey prompt shows. `
+    + 'Then wait for their Done with request_sign_in on that tab (a new request: the old one is over, do not wait on it again). Do it now, before anything else: they are waiting at their computer.'
 }
 
 /** What the task hears when the person finished a sign-in nobody was waiting on. */

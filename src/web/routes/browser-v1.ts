@@ -895,12 +895,17 @@ async function signInAct(res: Response, b: Record<string, unknown>, at: { device
   lastTab.set(at.owner, { device: at.device, tab: at.tab })
   const facts = h.viewOf(at.owner).tabs.find((t) => t.device === at.device && t.tab === at.tab)
   if (now.end) {
-    // Read here by the agent itself: its task is not told a second time (sign-in-ring.ts tellUnheard).
-    si.markHeard(now.id)
-    // `ready`: the person said yes after the page stopped waiting; the step is done again (sign-in-late.ts).
+    // Read here by the agent itself, once the answer went out whole (a call whose command was
+    // stopped meanwhile read nothing): its task is not told a second time (sign-in-ring.ts tellIfUnheard).
+    const ended = now.id
+    res.once('finish', () => si.markHeard(ended))
+    // `ready`: the person said yes after the page stopped waiting; the step is done again
+    // (sign-in-late.ts). A client older than `ready` prints a hand_off's note beside its own words
+    // for an ask that ended without Done, so it reads what to do too.
+    const note = now.end.why === 'ready' ? late.readyNote({ site: now.site ?? now.page }) : undefined
     return {
       browser: at.label, tab: at.tab, signIn: now.end.why, ...(now.end.why === 'done' ? { done: true } : {}),
-      ...(now.end.why === 'ready' ? { ready: true, note: late.readyNote({ site: now.site ?? now.page }) } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}),
+      ...(note ? { ready: true, note, hand_off: { why: 'person_ready', note } } : {}), ...(facts ? { url: facts.url, title: facts.title } : {}),
     }
   }
   // Where the person was really asked (sign-in-ring.ts): never a notification that was not sent, and the button by its name.
