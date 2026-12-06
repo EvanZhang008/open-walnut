@@ -37,6 +37,14 @@ struct OrgThreadBoxStack: View {
     }
 
     private var openList: [OrgThreadBoxes.Box] { [boxes.decision].compactMap { $0 } + boxes.open }
+
+    /// He pressed a box's Acknowledge: it, and each box that leaves with it (the carried earlier note
+    /// its Acknowledge reads too), turn grey, hold and leave together.
+    private func pressed(_ b: OrgThreadBoxes.Box) {
+        acked.insert(b.key)
+        guard let id = b.ack?.id else { return }
+        for o in boxes.open where o.leavesWith == id { acked.insert(o.key) }
+    }
     private var drawn: [OrgLeaveBook<OrgThreadBoxes.Box>.Drawn] { book.drawn([thread.id: openList], on: leaveMotion, label: label)[thread.id] ?? [] }
     /// The rows drawn, and the live words' own box at the end when they have one. It is keyed by his
     /// message they answer, as the stored answer's box will be, so the same row draws that answer
@@ -73,7 +81,7 @@ struct OrgThreadBoxStack: View {
             ForEach(rows(slot)) { d in
                 let key = d.row.key
                 OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: false,
-                                taskOf: taskOf, onEdit: d.leave == nil ? { edit in acked.insert(key); onEdit(edit) } : { _ in },
+                                taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
                                 live: d.leave == nil ? liveIn(d.row, slot) : nil)
                     .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
                 if d.row.kind == .decision, d.leave == nil, let choices { choices }
@@ -155,6 +163,8 @@ struct OrgThreadBoxRow: View {
 
     private var label: String? {
         switch box.kind {
+        // A summary a newer one replaced: the node's earlier update, never a part of another box.
+        case .update where box.history: return "\(name)\u{2019}s earlier update"
         case .update: return "\(name)\u{2019}s update"
         case .opener: return "\(name) opened this\(thread.opener.map { " \u{00B7} \(OrgThreadModel.fromLabel($0))" } ?? "")"
         case .decision where box.messages.isEmpty: return "\(name) asks"
@@ -163,6 +173,7 @@ struct OrgThreadBoxRow: View {
     }
 
     private var source: LinkSource {
+        if box.history { return OrgThreadModel.summarySource(thread) }
         if box.kind == .opener, let o = thread.opener { return OrgThreadModel.openerSource(o) }
         if let a = box.answer { return OrgThreadModel.answerSource(a) }
         return OrgThreadModel.summarySource(thread)
@@ -184,6 +195,8 @@ struct OrgThreadBoxRow: View {
     private var foot: String {
         if let live { return live.writing ? "Writing\u{2026}" : "" }
         if noAnswer { return "No answer yet \u{00B7} \(orgBoxClock(box.asked ?? box.at, now: now))" }
+        // The carried earlier note has no time of its own: when it was, before the summary it sits under.
+        if box.at.isEmpty, let before = box.before { return "before \(orgBoxClock(before, now: now))" }
         return orgBoxClock(box.at, now: now)
     }
 
@@ -211,20 +224,6 @@ struct OrgThreadBoxRow: View {
                     .foregroundStyle(.secondary)
                     .handlingFilePathLinks()
                     .accessibilityIdentifier("org.thread.box.handed")
-            }
-            if let e = box.earlierSummary {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Earlier summary\(e.at.map { " \u{00B7} \(orgBoxClock($0, now: now))" } ?? "")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    LetterMarkdownBody(markdown: e.text)
-                        .linked(from: OrgThreadModel.summarySource(thread))
-                        .markdownBodyFont(.footnote)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.top, 6)
-                .overlay(alignment: .top) { Divider() }
-                .accessibilityIdentifier("org.thread.box.earlierSummary")
             }
             if showsFoot {
                 HStack(spacing: 8) {
@@ -265,7 +264,7 @@ struct OrgThreadBoxRow: View {
         }
         .onDisappear { markSeen() }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("org.thread.box.\(box.kind.rawValue)")
+        .accessibilityIdentifier(box.history ? "org.thread.box.history" : "org.thread.box.\(box.kind.rawValue)")
     }
 }
 

@@ -20,6 +20,8 @@ final class ThreadCardBoxesUITests: XCTestCase {
     private static let pairID = "th-7d0000b2"
     private static let updateID = "th-7d0000b3"
     private static let pairQuestions = ["tm-b2a1", "tm-b2a2"]
+    private static let noteID = "th-7d0000b4"
+    private static let noteQuestions = ["tm-b4a1", "tm-b4a2"]
 
     private static func iso(_ minutesAgo: Double) -> String {
         let f = ISO8601DateFormatter()
@@ -31,7 +33,8 @@ final class ThreadCardBoxesUITests: XCTestCase {
     private static let base: [String: String] = {
         var m: [String: String] = [:]
         for (k, v) in [("dupAsk", 9.0), ("dupHold", 6.0), ("p1", 40.0), ("p1a", 39.0), ("p2", 20.0), ("p2a", 19.0),
-                       ("uAsk", 120.0), ("uAns", 110.0), ("uUpd", 30.0)] { m[k] = iso(v) }
+                       ("uAsk", 120.0), ("uAns", 110.0), ("uUpd", 30.0),
+                       ("n1", 60.0), ("n2", 55.0), ("n1a", 50.0), ("n2a", 10.0)] { m[k] = iso(v) }
         return m
     }()
 
@@ -97,6 +100,34 @@ final class ThreadCardBoxesUITests: XCTestCase {
         return t
     }
 
+    /// Two answers, and a summary that is the newer one plus the earlier note a write carried into
+    /// its end (one reply is one thing, 2026-12-06): the note is a box of its own right before the
+    /// summary's answer box, with no Acknowledge, and leaves with it.
+    /// Both asked before either answer came, so his second message reads neither answer.
+    private func noteCard() -> [String: Any] {
+        let asks = ["Which soil for the beds?", "Where do the beds go?"]
+        let answers = ["Two parts topsoil, one part compost.", "By the shed now."]
+        let ats = [(Self.base["n1"]!, Self.base["n1a"]!), (Self.base["n2"]!, Self.base["n2a"]!)]
+        let messages = (0..<2).map { i -> [String: Any] in
+            var m: [String: Any] = ["id": Self.noteQuestions[i], "at": ats[i].0, "text": asks[i], "via": "chat",
+                                    "answer": ["text": answers[i], "at": ats[i].1, "part": true]]
+            if let r = state.readAt(Self.noteQuestions[i]) { m["readAt"] = r }
+            return m
+        }
+        var t: [String: Any] = [
+            "id": Self.noteID, "title": "Bed rows", "state": "answered", "replyIs": "reply",
+            "reply": "By the shed now.\n\n**Earlier on this card:** The first plan put the beds along the fence.",
+            "replyAt": ats[1].1, "messages": messages,
+            "createdAt": ats[0].0, "updatedAt": ats[1].1, "shown": true, "counted": true,
+        ]
+        if Self.noteQuestions.allSatisfy({ state.readAt($0) != nil }) {
+            t["closed"] = ["how": "acked", "at": state.readAt(Self.noteQuestions[1])!, "by": "human"]
+            t["shown"] = false
+            t["counted"] = false
+        }
+        return t
+    }
+
     /// His 13:48 screenshot: an answer, and later the node's update in other words: two boxes.
     private static func update() -> [String: Any] {
         [
@@ -150,8 +181,10 @@ final class ThreadCardBoxesUITests: XCTestCase {
                 return (200, ["task": Self.taskRow()])
             case ("GET", "\(task)/threads"):
                 let pair = self?.pair() ?? [:]
-                let open = [Self.dup(), pair, Self.update()].filter { $0["closed"] == nil }
-                return (200, ["threads": open, "closed_count": 3 - open.count, "shown_count": open.count])
+                let note = self?.noteCard() ?? [:]
+                let all = [Self.dup(), pair, Self.update(), note]
+                let open = all.filter { $0["closed"] == nil }
+                return (200, ["threads": open, "closed_count": all.count - open.count, "shown_count": open.count])
             case ("GET", "\(task)/threads/\(Self.dupID)"):
                 // The thread read whole still carries the cut answer (an answer stored cut), so one box can
                 // only come from the phone matching the cut head to the update: the guard of that rule.
@@ -304,5 +337,45 @@ final class ThreadCardBoxesUITests: XCTestCase {
         shot(app, "7-card-gone")
         // The cards around it stayed: the other two are still there.
         XCTAssertTrue(dup.exists && upd.exists, "a card that was not acknowledged left too")
+    }
+
+    /// The earlier note a write carried with the summary: its own box, labelled as the node's earlier
+    /// update with "before <time>", no Acknowledge, directly before the summary's answer box; one press
+    /// on that box turns both grey, holds them and takes them away together, the other box stays.
+    func testTheEarlierUpdateIsItsOwnBoxAndLeavesWithItsSummarysBox() throws {
+        try startFixture()
+        let app = try launchPaired()
+        let card = element(app, "org.thread.\(Self.noteID)")
+        XCTAssertTrue(card.waitForExistence(timeout: 45), "no card for the beds")
+        // The card is taller than the screen's band with three boxes: bring its earlier update's head into sight.
+        let head = inside(card, "org.thread.box.head").matching(NSPredicate(format: "label ENDSWITH %@", "earlier update")).firstMatch
+        XCTAssertTrue(head.waitForExistence(timeout: 10), "no box for the earlier update")
+        XCTAssertTrue(bringIntoSight(app, head), "the earlier update is not in sight")
+        let texts = inside(card, "org.thread.box.text").allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(texts.filter { $0.contains("along the fence") }.count, 1, "the earlier note is drawn once")
+        XCTAssertFalse(texts.contains { $0.contains("By the shed now") && $0.contains("along the fence") }, "the note is inside the summary's box")
+        let times = inside(card, "org.thread.box.time").allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(times.contains { $0.hasPrefix("before ") }, "the earlier update says when it was: \(times)")
+        XCTAssertEqual(inside(card, "org.thread.box.ack").count, 2, "the two answers have their Acknowledge, the earlier update none")
+        shot(app, "1-earlier-update-box")
+
+        let ack = inside(card, "org.thread.box.ack").element(boundBy: 1)
+        XCTAssertTrue(bringIntoSight(app, ack), "the summary box's Acknowledge is not in sight")
+        let tapped = Date()
+        ack.tap()
+        let ghosts = inside(card, "org.thread.leaving")
+        XCTAssertTrue(poll(1.5) { ghosts.count == 2 }, "the two boxes did not turn grey together: \(ghosts.count)")
+        XCTAssertTrue(ghosts.allElementsBoundByIndex.allSatisfy { $0.label == "Acknowledged" }, "a grey box says something else")
+        shot(app, "2-both-grey")
+        Thread.sleep(forTimeInterval: max(0, 2.0 - Date().timeIntervalSince(tapped)))
+        XCTAssertEqual(ghosts.count, 2, "one grey box left before the other")
+        XCTAssertTrue(poll(3) { ghosts.count == 0 }, "the grey boxes stood much longer than about three seconds")
+        print("[evidence] both grey boxes left \(Int(Date().timeIntervalSince(tapped) * 1000)) ms after the tap")
+        XCTAssertEqual(inside(card, "org.thread.box.ack").count, 1, "the other answer's box left too, or did not stay")
+        XCTAssertTrue(inside(card, "org.thread.boxes.earlier").firstMatch.exists, "no Earlier row for what he read")
+        let write = try XCTUnwrap(state.writes.first { $0["thread"] as? String == Self.noteID }, "the Acknowledge sent no write")
+        let items = try XCTUnwrap(write["ack_answers"] as? [[String: String]])
+        XCTAssertEqual(items.map { $0["id"] }, [Self.noteQuestions[1]], "the write names the summary's answer only")
+        shot(app, "3-one-box-left")
     }
 }

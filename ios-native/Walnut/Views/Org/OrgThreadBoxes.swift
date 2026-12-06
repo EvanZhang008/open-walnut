@@ -15,6 +15,12 @@ import Foundation
 ///
 /// Open boxes are oldest first. Behind one "Earlier · N" row goes what he already read and his
 /// messages that wait for nothing (a plain "ok, thanks"): nothing there is his to acknowledge.
+///
+/// The summary a newer one replaced (`history`, the node's earlier update) is never a part of a box
+/// (2026-12-05, one reply is one thing, point 7). Unread, it is a box of its own: the earlier note a
+/// write carried directly before its summary's box, with no Acknowledge, read and leaving with it
+/// (`leavesWith`); an older summary under a newer answer with its own Acknowledge. Read, it is one
+/// entry behind Earlier, after the folded exchanges.
 enum OrgThreadBoxes {
     static let experimentID = "threads_card_boxes"
 
@@ -43,8 +49,13 @@ enum OrgThreadBoxes {
         var seen: OrgThreadAckSeen?
         /// The tasks a reply handed his request to.
         var handedTo: [String]?
-        /// The summary this box's words replaced, drawn in the box as "Earlier summary".
-        var earlierSummary: (text: String, at: String?)?
+        /// The node's earlier update: a summary a newer one replaced (`Input.history`).
+        var history = false
+        /// On the carried earlier note's box: the time of the summary it sits under ("before <time>").
+        var before: String?
+        /// On the carried earlier note's open box: the Acknowledge id of its summary's box, which reads
+        /// both, so the two leave together.
+        var leavesWith: String?
         /// One reply that spoke for this and another thread (an Earlier box only).
         var shared = false
         /// The answer it draws, for where its links open.
@@ -56,7 +67,7 @@ enum OrgThreadBoxes {
         static func == (a: Box, b: Box) -> Bool {
             a.key == b.key && a.kind == b.kind && a.messages == b.messages && a.text == b.text && a.at == b.at
                 && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
-                && a.earlierSummary?.text == b.earlierSummary?.text && a.earlierSummary?.at == b.earlierSummary?.at
+                && a.history == b.history && a.before == b.before && a.leavesWith == b.leavesWith
                 && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut
         }
     }
@@ -99,7 +110,7 @@ enum OrgThreadBoxes {
         let after = xs.indices.filter { i in
             i > lastSaid && xs[i].answer == nil && xs[i].opener == nil && xs[i].messages.contains { reachedAt($0) > replied }
         }.map { xs[$0].id }
-        let waiting = xs.filter { OrgThreadEntries.isInterim($0) || after.contains($0.id) }
+        let waiting = xs.filter { OrgThreadEntries.heldOpen(t, $0) || after.contains($0.id) }
         return waiting.filter { $0.answer != nil || $0.messages.contains(where: asksAnswer) }
     }
 
@@ -115,14 +126,6 @@ enum OrgThreadBoxes {
     }
 
     private static func cut(_ a: OrgThreadMessage.Answer?) -> Bool { a?.clipped == true }
-
-    /// The summary an entry's words replaced: the older description and the earlier note, in one.
-    private static func earlierSummaryOf(_ e: OrgThreadEntries.Entry, skip: String?) -> (text: String, at: String?)? {
-        let previous = e.previous.flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == skip ? nil : $0 }
-        let parts = [previous?.text, e.earlier].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        guard !parts.isEmpty else { return nil }
-        return (parts.joined(separator: "\n\n"), previous?.at)
-    }
 
     /// An exchange of his messages as a box. `open`: among the open boxes of an open card: a real
     /// answer he has not read gets its Acknowledge, holding words for him are marked seen once read.
@@ -162,6 +165,24 @@ enum OrgThreadBoxes {
         }.map(\.element)
     }
 
+    /// A summary newer words replaced (the web's EarlierUpdate).
+    struct EarlierUpdate: Equatable {
+        let key: String
+        let text: String
+        var at: String? = nil
+        /// Its own Acknowledge (an older summary under a newer answer: the description's).
+        var ack: OrgThreadAckSeen? = nil
+        /// The key of the box it is drawn directly before while open.
+        var before: String? = nil
+        /// The carried note while its summary is unread: open with no Acknowledge, before its summary's box.
+        var open = false
+        /// The time of the summary it sits under.
+        var under: String? = nil
+    }
+
+    /// The key of the carried earlier note's box.
+    static let noteKey = "earlier-note"
+
     struct Input {
         var exchanges: [OrgThreadModel.Exchange]
         var entries: [OrgThreadEntries.Entry]
@@ -174,6 +195,8 @@ enum OrgThreadBoxes {
         /// An answer the list read cut that is the stored description: its words whole, by box key,
         /// so its one box reads the reply whole (2026-12-05: "one question, one box", never cut).
         var wholeOf: [String: String] = [:]
+        /// The node's earlier updates (`historyOf`).
+        var history: [EarlierUpdate] = []
     }
 
     /// The card's boxes (web cardBoxesOf). Pure.
@@ -191,7 +214,6 @@ enum OrgThreadBoxes {
                             asked: ex.messages.first?.at ?? e.at)
                 if !asks, !x.closed, let id = e.ackId { b.ack = OrgThreadAckSeen(id: id, at: e.at) }
                 if let h = ex.answer?.handedTo, !h.isEmpty { b.handedTo = h }
-                b.earlierSummary = earlierSummaryOf(e, skip: skip)
                 b.answer = ex.answer
                 b.cut = cut(ex.answer) && !e.described
                 if asks && decision == nil { decision = b } else { open.append(b) }
@@ -211,7 +233,6 @@ enum OrgThreadBoxes {
             }
             var b = Box(key: "description", kind: .update, messages: [], text: e.text, at: e.at)
             if !x.closed { b.ack = OrgThreadAckSeen(id: "description", at: e.at) }
-            b.earlierSummary = earlierSummaryOf(e, skip: skip)
             open.append(b)
         }
         for w in x.waiting {
@@ -241,7 +262,83 @@ enum OrgThreadBoxes {
         if let u = x.readUpdate, !u.text.isEmpty, !x.decision {
             earlier.append(Box(key: "description", kind: .update, messages: [], text: u.text, at: u.at))
         }
-        return Boxes(decision: decision, open: byTime(open), earlier: byTime(earlier))
+        // The node's earlier updates: unread, an open box before what replaced it; read, history after
+        // the folded exchanges, oldest first (one with no time last).
+        let updates = x.history.filter { u in
+            let w = u.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !w.isEmpty && w != skip
+        }.enumerated().sorted { a, b in
+            switch (a.element.at, b.element.at) {
+            case let (l?, r?) where l != r: return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return a.offset < b.offset
+            }
+        }.map(\.element)
+        func box(_ h: EarlierUpdate, _ ack: OrgThreadAckSeen?) -> Box {
+            var b = Box(key: h.key, kind: .update, messages: [], text: h.text.trimmingCharacters(in: .whitespacesAndNewlines), at: h.at ?? "")
+            b.ack = ack
+            b.history = true
+            b.before = h.under
+            return b
+        }
+        var opened = byTime(open)
+        var folded: [EarlierUpdate] = []
+        for h in updates {
+            guard h.ack != nil || h.open else { folded.append(h); continue }
+            // Before what replaced it: the box it names, else (one with its own Acknowledge) by its time, else first.
+            let i = h.before.flatMap { k in opened.firstIndex { $0.key == k } }
+            if h.open {
+                // The carried note sits only directly before its summary's box, and leaves with it; with no such box open, it is history.
+                guard let i, let lead = opened[i].ack else { folded.append(h); continue }
+                var b = box(h, nil)
+                b.leavesWith = lead.id
+                opened.insert(b, at: i)
+                continue
+            }
+            let b = box(h, x.closed ? nil : h.ack)
+            if let i { opened.insert(b, at: i) } else if h.at != nil { opened = byTime(opened + [b]) } else { opened.insert(b, at: 0) }
+        }
+        return Boxes(decision: decision, open: opened, earlier: byTime(earlier) + folded.map { box($0, nil) })
+    }
+
+    /// The node's earlier updates (the web's historyOf): an older summary he has not read under a newer
+    /// answer (an entry's `previous`: its own Acknowledge reads the description), and the earlier note a
+    /// write carried with the summary (`carriedNoteText`), unless an answer or the summary there says it
+    /// already. The note has no read state of its own: while the summary is unread it is open, directly
+    /// before the box of that summary (the answer's box the summary is, else the update's, else the older
+    /// summary's), whose Acknowledge reads both; once read it is history. Pure.
+    static func historyOf(_ t: OrgThread, entries: [OrgThreadEntries.Entry], exchanges xs: [OrgThreadModel.Exchange],
+                          host: OrgThreadModel.Exchange?) -> [EarlierUpdate] {
+        var out: [EarlierUpdate] = []
+        for e in entries {
+            guard let p = e.previous, !p.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            out.append(EarlierUpdate(key: "previous:\(e.key)", text: p.text.trimmingCharacters(in: .whitespacesAndNewlines), at: p.at,
+                                     ack: OrgThreadAckSeen(id: "description", at: p.at), before: e.key))
+        }
+        guard let note = OrgThreadEntries.carriedNoteText(t) else { return out }
+        let said = [OrgThreadEntries.splitEarlier(OrgThreadEntries.descriptionOf(t)).head, t.opener?.text] + xs.map { $0.answer?.text } + out.map(\.text)
+        if said.contains(where: { $0.map { saysNote($0, note) } ?? false }) { return out }
+        let entry = entries.first { $0.kind == .description }
+        let prev = entries.first { $0.previous != nil }
+        let before = host.map(keyOf) ?? (entry != nil ? "description" : prev.map { "previous:\($0.key)" })
+        let unread = OrgThreadEntries.descriptionUnread(t)
+        out.append(EarlierUpdate(key: noteKey, text: note, before: unread ? before : nil, open: unread && before != nil,
+                                 under: OrgThreadEntries.summaryAt(t)))
+        return out
+    }
+
+    /// A note this long or longer, inside other words, is said by them (the web's SAID_MIN).
+    static let saidMin = 40
+
+    /// Other words say the note already: the same words, or words that hold a note long enough to be
+    /// the same thing (a short "Done." inside a longer answer is not it). Pure.
+    static func saysNote(_ s: String, _ note: String) -> Bool {
+        let n = String(OrgThreadEntries.flat(note).replacingOccurrences(of: "\u{2026}$", with: "", options: .regularExpression)
+            .reversed().drop(while: \.isWhitespace).reversed())
+        let f = OrgThreadEntries.flat(s)
+        // In UTF-16 units, as the web counts a string's length.
+        return f == n || (n.utf16.count >= saidMin && f.contains(n))
     }
 
     /// The card's boxes from the thread as the phone holds it (web boxesOfCard). `decision`: it
@@ -255,8 +352,9 @@ enum OrgThreadBoxes {
         let stored = OrgThreadEntries.splitEarlier(OrgThreadEntries.descriptionOf(shown)).head
         let at = OrgThreadEntries.describedAt(shown)
         let isReply = shown.replyIs == "reply"
-        let hosted = !stored.isEmpty && xs.contains { OrgThreadEntries.answerIsDescription($0, stored, isReply: isReply) }
-        let readUpdate: (text: String, at: String)? = !stored.isEmpty && !hosted && !OrgThreadEntries.descriptionUnread(shown)
+        // The answer the description is, by the one rule: then it is that answer's box, never an update of its own.
+        let host = stored.isEmpty ? nil : OrgThreadEntries.hostOf(shown, xs)
+        let readUpdate: (text: String, at: String)? = !stored.isEmpty && host == nil && !OrgThreadEntries.descriptionUnread(shown)
             ? at.map { (stored, $0) } : nil
         // On a decision card its question: the stored description, else the node's newest answer whole
         // (the card's own words, web card.summary.whole), so that answer is the decision box.
@@ -272,7 +370,7 @@ enum OrgThreadBoxes {
         }
         var out = boxes(Input(exchanges: xs, entries: entries, waiting: bodyless ? [] : asks(shown, exchanges: xs), shared: shared,
                               decision: decision && !bodyless, decisionText: decisionText, readUpdate: readUpdate, closed: t.closed != nil,
-                              wholeOf: wholeOf))
+                              wholeOf: wholeOf, history: historyOf(shown, entries: entries, exchanges: xs, host: host)))
         out.clippedBesideUpdate = out.open.contains { $0.kind == .update } && xs.contains { cut($0.answer) }
         return out
     }

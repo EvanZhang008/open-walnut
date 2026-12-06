@@ -127,7 +127,8 @@ enum OrgThreadEntries {
                     && (t.known?.at.map { $0 >= answer.at } ?? true)
                 // His Acknowledge covers every answer given before it.
                 let beforeAck = t.ackedAt.map { $0 >= answer.at } ?? false
-                isKnown = later || read || ackedByHim || marked || beforeAck
+                // Holding words or a hand-off row the node's later result replaced: history (holdReplaced).
+                isKnown = later || read || ackedByHim || marked || beforeAck || holdReplaced(t, first)
             }
             out.append(.init(n: n, messages: messages, answer: answer, opener: nil, known: isKnown))
             n += messages.count
@@ -168,7 +169,7 @@ enum OrgThreadEntries {
     }
 
     /// `replyWhole` and `replyEarlier` were written beside the `reply` it holds now.
-    private static func besideReply(_ t: OrgThread) -> Bool {
+    static func besideReply(_ t: OrgThread) -> Bool {
         guard let key = t.replyKey, !key.isEmpty else { return false }
         return key == replyKeyOf(t.reply)
     }
@@ -217,7 +218,8 @@ enum OrgThreadEntries {
     /// same thing in two places").
     static func answerIsDescription(_ answer: String?, _ description: String, isReply: Bool, clipped: Bool = false) -> Bool {
         guard let answer else { return false }
-        let a = flat(answer), d = flat(description)
+        // The earlier note a write carried into the description's end is no part of its words.
+        let a = flat(answer), d = flat(splitEarlier(description).head)
         guard !d.isEmpty else { return false }
         if a == d || (isReply && a.contains(d)) { return true }
         guard clipped else { return false }
@@ -241,9 +243,7 @@ enum OrgThreadEntries {
 
     /// When the node last wrote the description (server summaryAt: `replyAt`; an older one with no
     /// mark has no time here).
-    static func describedAt(_ t: OrgThread) -> String? {
-        (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : t.replyAt
-    }
+    static func describedAt(_ t: OrgThread) -> String? { summaryAt(t) }
 
     /// His last reaction on the thread (server threadReactionAt).
     static func reactionAt(_ t: OrgThread) -> String {
@@ -263,6 +263,15 @@ enum OrgThreadEntries {
     /// The description is newer than what he read of it: his reaction after he could read it, or
     /// his own Acknowledge, and not a status line's routine words since his Acknowledge (server summaryUnread).
     static func descriptionUnread(_ t: OrgThread) -> Bool {
+        // One reply is one thing: a summary that is an answer there (its host) is read when that answer
+        // is, and holding words are never news. His own reads only: an agent's known mark reads no summary.
+        if t.reply_of != nil || mayHaveHost(t) {
+            var his = t
+            if let k = t.known, k.by != "human" { his.known = nil }
+            if let host = hostOf(his, exchanges(his)) { return !host.known && !isInterim(host) }
+        }
+        // A summary no answer holds (the node's own update) is read only by him: its own Acknowledge,
+        // a whole-card press or his reaction after it; reading a later answer never reads it.
         let reply = (t.reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reply.isEmpty, let summary = describedAt(t) else { return false }
         // He acknowledged this description on its own (its box): read while it is still the one of that time.
@@ -319,14 +328,14 @@ enum OrgThreadEntries {
         var shown = t
         shown.messages = cardMessages(t, now: now)
         let xs = exchanges(shown)
-        return Body(entries: entries(shown, exchanges: xs, shared: shared), holding: xs.filter(isInterim))
+        return Body(entries: entries(shown, exchanges: xs, shared: shared), holding: xs.filter { heldOpen(shown, $0) })
     }
 
     static func entries(_ t: OrgThread, exchanges xs: [OrgThreadModel.Exchange], shared: Set<String>) -> [Entry] {
         let isReply = t.replyIs == "reply"
         let (description, inlineNote) = splitEarlier(descriptionOf(t))
-        // The exchange whose answer the description is: the newest one.
-        let host = description.isEmpty ? nil : xs.last { $0.answer != nil && answerIsDescription($0, description, isReply: isReply) }
+        // The exchange whose answer the description is, under any message of his (hostOf: the server's `reply_of`).
+        let host = description.isEmpty ? nil : hostOf(t, xs, shared: shared, sharedToo: true)
         var out: [Entry] = []
         for e in xs {
             if e.known || (e.answer == nil && e.opener == nil) || isInterim(e) { continue }
@@ -460,7 +469,11 @@ enum OrgThreadEntries {
         var left = body(t, shared: [], now: WalnutTask.parseISO(now) ?? Date())
         left.entries.removeAll { e in e.kind != .exchange && nodeSeen.contains { $0.id == e.kind.rawValue && $0.at == e.at } }
         let nothingToRead = left.entries.isEmpty && !left.holding.contains(where: unreadReplyOf)
-        if t.state == "answered", t.closed == nil, left.isEmpty {
+        // A press never closes a card that still waits on a message of his with no answer (server M4).
+        var shownNow = t
+        shownNow.messages = cardMessages(t, now: WalnutTask.parseISO(now) ?? Date())
+        let owesHim = OrgThreadBoxes.asks(shownNow, exchanges: exchanges(shownNow)).contains { $0.answer == nil }
+        if t.state == "answered", t.closed == nil, left.isEmpty, !owesHim {
             t.closed = .init(how: "acked", at: now, by: "human")
             t.updatedAt = now
             t.shown = false

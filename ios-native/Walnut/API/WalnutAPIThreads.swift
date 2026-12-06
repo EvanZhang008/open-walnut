@@ -223,6 +223,11 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// How many turn ends of each session of the node wrote their card lines (`{ <session id>: n }`,
     /// additive, 2026-12-05): the live card's words give way once a count moves (`OrgCardStream`).
     var cards_read: [String: Int]? = nil
+    /// The id of his first message of the exchange whose answer the summary is, judged on the whole
+    /// texts (server summaryHost; additive, 2026-12-05): that answer and the summary are one entry.
+    var reply_of: String? = nil
+    /// Who wrote the thread's last change ("human" for him): when a summary with no `replyAt` was written (server summaryAt).
+    var by: String? = nil
 }
 
 /// A field read only for whether the server sent it (its shape is the server's own business).
