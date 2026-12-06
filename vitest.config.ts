@@ -98,6 +98,8 @@ export default defineConfig({
       // bun only (vi.mock paths, os.homedir): see the file.
       'tests/setup/bun-compat.ts',
       'tests/setup/runtime-dir-isolation.ts',
+      // A directory listing always comes back in one fixed, unusual order: see the file.
+      'tests/setup/dir-order.ts',
       'tests/setup/git-env-isolation.ts',
       'tests/setup/tmp-reaper.ts',
       'tests/setup/temp-tree-rm.ts',
