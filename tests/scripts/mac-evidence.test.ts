@@ -150,6 +150,14 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       expect(wrote(`o ${H}/.cache/walnut-cloud/gate/r-1-2-3.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
       expect(wrote(`o /Users/other/.cache/walnut-cloud/link-relay/out/r-1-2-3.json\nf ${H}/.cache/walnut-cloud/land/pick.log`).ok).toBe(false)
     })
+    it('every file only the operator\'s known-written list took as known is named in a NOTE (never the pipeline\'s own)', () => {
+      const checks = judgeMacEvidence(files({ 'written-since.txt': `f /private/tmp/other-tool.log\nf ${H}/.cache/walnut-cloud/land/pick.log` }), { known: [/^\/private\/tmp\/other-tool\.log$/] })
+      expect(get(checks, /wrote nothing/).ok).toBe(true)
+      const note = checks.find((c) => c.note && /known-written list/.test(c.name))!
+      expect(note.files).toEqual(['/private/tmp/other-tool.log'])
+      expect(note.name).toMatch(/^mac: 1 file\(s\) written outside the root were taken as another program's/)
+      expect(judgeMacEvidence(files({ 'written-since.txt': `f ${H}/.cache/walnut-cloud/land/pick.log` })).some((c) => c.note && /known-written list/.test(c.name))).toBe(false)
+    })
     it('the script\'s count of the land\'s checkout is known beside the land\'s own log, and says how many were counted', () => {
       const c = wrote([`k ${H}/.cache/walnut-cloud/land/push-repo 311`, `f ${H}/.cache/walnut-cloud/land/pick.log`].join('\n'))
       expect(c).toMatchObject({ ok: true, detail: '1 known file(s), the land\'s checkout counted (311 file(s))' })
@@ -269,7 +277,16 @@ describe('judgeMacEvidence: what the first real run (082512) judged wrongly, and
       const c = lc(`${base}\n87175\t0\tcom.apple.iCloudHelper`, `${base}\n-\t0\tcom.apple.iCloudHelper`)
       expect(c.ok).toBe(true)
       expect(c.detail).toMatch(/com\.apple\.iCloudHelper \(87175 0 -> - 0\)/)
-      expect(lc(`${base}\n-\t0\tcom.apple.x`, `${base}\n-\t78\tcom.apple.x`).ok).toBe(true)
+    })
+    it('red: a kept job that ended with an error it did not have, and any change of a job named Walnut, are a change', () => {
+      const failed = lc(`${base}\n-\t0\tcom.example.agent`, `${base}\n-\t78\tcom.example.agent`)
+      expect(failed.ok).toBe(false)
+      expect(failed.detail).toMatch(/failed or a Walnut job: com\.example\.agent \(- 0 -> - 78\)/)
+      expect(lc(`${base}\n-\t-\tcom.example.agent`, `${base}\n-\t1\tcom.example.agent`).ok).toBe(false)
+      expect(lc(`${base}\n501\t0\tcom.example.walnut.helper`, `${base}\n502\t0\tcom.example.walnut.helper`).ok).toBe(false)
+      expect(lc(base, base.replace('501\t0\tcom.openwalnut.daemon', '777\t0\tcom.openwalnut.daemon')).ok).toBe(false)
+      // An error it had before and has again, with a new pid, is the system's own.
+      expect(lc(`${base}\n5\t78\tcom.example.agent`, `${base}\n6\t78\tcom.example.agent`).ok).toBe(true)
     })
     it('red: a job that is gone, and one that is new, are named', () => {
       const gone = lc(`${base}\n87175\t0\tcom.apple.iCloudHelper`, base)

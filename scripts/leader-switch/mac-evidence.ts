@@ -58,9 +58,10 @@ export const stableLaunchctl = (list: string): string => list.split('\n').filter
  * launchd before and after, by job label: a label that came or went (but the Spotlight workers above) is a change; a job that kept
  * its label but whose pid or last exit status changed is the system running its own job (run 312589, 2026-12-06: com.apple.iCloudHelper
  * went from pid 87175 to "-", an Apple agent ending on its own) and is listed only. A job the run installed or removed has a new or a
- * missing label, which this still sees.
+ * missing label, which this still sees. A kept job is still a change when its last exit status went from 0 (or none) to another, or
+ * when its label names Walnut (`failed`).
  */
-export function compareLaunchctl(before: string, after: string): { ok: boolean; added: string[]; removed: string[]; restarted: string[] } {
+export function compareLaunchctl(before: string, after: string): { ok: boolean; added: string[]; removed: string[]; restarted: string[]; failed: string[] } {
   const jobs = (list: string) => {
     const m = new Map<string, string>()
     for (const l of stableLaunchctl(list).split('\n')) {
@@ -78,8 +79,15 @@ export function compareLaunchctl(before: string, after: string): { ok: boolean; 
   const a = jobs(after)
   const added = [...a.keys()].filter((k) => !b.has(k)).sort()
   const removed = [...b.keys()].filter((k) => !a.has(k)).sort()
-  const restarted = [...a.keys()].filter((k) => b.has(k) && b.get(k) !== a.get(k)).sort().map((k) => `${k} (${b.get(k)!.replace('\t', ' ')} -> ${a.get(k)!.replace('\t', ' ')})`)
-  return { ok: added.length === 0 && removed.length === 0, added, removed, restarted }
+  const changed = [...a.keys()].filter((k) => b.has(k) && b.get(k) !== a.get(k)).sort()
+  const say = (k: string) => `${k} (${b.get(k)!.replace('\t', ' ')} -> ${a.get(k)!.replace('\t', ' ')})`
+  // Still a change (review r1): a job that ended with an error it did not have before (its last exit status 0 or none, now
+  // another), and any change of a job whose label names Walnut: the run must not crash or restart either.
+  const status = (v: string) => v.split('\t')[1] ?? ''
+  const failed = changed.filter((k) => ['0', '-', ''].includes(status(b.get(k)!)) && !['0', '-', ''].includes(status(a.get(k)!)))
+  const walnut = changed.filter((k) => /walnut/i.test(k))
+  const bad = [...new Set([...failed, ...walnut])].sort()
+  return { ok: added.length === 0 && removed.length === 0 && bad.length === 0, added, removed, restarted: changed.filter((k) => !bad.includes(k)).map(say), failed: bad.map(say) }
 }
 
 /**
@@ -115,7 +123,7 @@ export function unattributedLines(t: string): string[] {
 
 export interface EvidenceFiles { [name: string]: string | undefined }
 /** `note`: a line for a person to read, never a pass or a fail (ok is true). */
-export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean; note?: boolean }
+export interface EvidenceCheck { name: string; ok: boolean; detail: string; void?: boolean; note?: boolean; files?: string[] }
 
 /**
  * What the operator's saved files say after the run (preflight.txt is the gate before, post.txt the same gate script after the
@@ -150,7 +158,7 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
 
   const lc = compareLaunchctl(before.launchctl, after.launchctl)
   const agentsSame = before.launchAgents === after.launchAgents
-  const lcWhat = [...lc.added.map((l) => `new: ${l}`), ...lc.removed.map((l) => `gone: ${l}`)]
+  const lcWhat = [...lc.added.map((l) => `new: ${l}`), ...lc.removed.map((l) => `gone: ${l}`), ...lc.failed.map((l) => `failed or a Walnut job: ${l}`)]
   add('mac: launchd holds nothing new (the jobs of launchctl list, by label, and ~/Library/LaunchAgents are the same before and after, but the Spotlight workers that come and go)', lc.ok && agentsSame,
     !lc.ok ? `launchctl list changed: ${lcWhat.slice(0, 4).join(' | ')}` : !agentsSame ? 'LaunchAgents changed' : lc.restarted.length ? `the same jobs; pid or status changed (the system's own, listed only): ${lc.restarted.slice(0, 4).join(' | ')}` : 'the same')
 
@@ -172,12 +180,18 @@ export function judgeMacEvidence(f: EvidenceFiles, o: { deploy?: DeployShape | n
   const relayCall = new RegExp(`^o (${before.home.replace(/[.+^$()|/\\*?[\]{}]/g, '\\$&')}/\\.cache/walnut-cloud/link-relay/(?:in|work|out)/r-\\d+-\\d+-\\d+\\.json)$`)
   const writtenText = f['written-since.txt']!.split('\n').map((l) => l.trimEnd().replace(relayCall, 'f $1')).join('\n')
   const split = splitPipelineCounts(writtenText, before.home)
-  const w = sortWritten(split.rest, [...macPipelinePatterns(before.home), ...(o.known ?? [])])
+  const pipeline = macPipelinePatterns(before.home)
+  const w = sortWritten(split.rest, [...pipeline, ...(o.known ?? [])])
+  // What only the operator's own known-written list took as another program's (review r1: a wide glob there could hide a file of
+  // the run's): every one is named, in the NOTE below and in known-by-list.txt (judge-evidence.ts).
+  const byList = w.known.filter((file) => !pipeline.some((re) => re.test(file)))
   // A list the host cut lost its start: what is left proves nothing about what was cut, so it never passes.
   const cut = /\[Walnut cut/.test(f['written-since.txt']!)
   const unknown = [...(cut ? ['the host cut the list, so it is incomplete (a long answer loses its start)'] : []), ...w.unknown, ...w.notes, ...split.unbacked]
   add('mac: this account wrote nothing outside the run\'s root but known components (written-since.txt; ~/.open-walnut, ~/.claude and ~/Library are not walked)', unknown.length === 0,
     unknown.length ? `${unknown.length - (cut ? 1 : 0)} of unknown source${cut ? ' and a cut list' : ''}: ${unknown.slice(0, 4).join(' | ')}` : `${w.known.length} known file(s)${split.counted.length ? `, the land's checkout counted (${split.counted.map((l) => l.trim().split(' ').pop()).join(', ')} file(s))` : ''}`)
+
+  if (byList.length) out.push({ name: `mac: ${byList.length} file(s) written outside the root were taken as another program's by the operator's known-written list, each named in known-by-list.txt: ${byList.slice(0, 3).join(' | ')}${byList.length > 3 ? ' | ...' : ''}`, ok: true, detail: '', note: true, files: byList })
 
   if (f['selftest.txt'] !== undefined) {
     const st = judgeSelfTest(f['selftest.txt'])
