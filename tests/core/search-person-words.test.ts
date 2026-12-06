@@ -25,6 +25,23 @@ function runWord(head: string): string {
   return `${head}${Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('')}`;
 }
 
+/** The word typed with its last two letters swapped. */
+function swapLastTwo(w: string): string {
+  return `${w.slice(0, -2)}${w.slice(-1)}${w.slice(-2, -1)}`;
+}
+
+/**
+ * A run word whose last-two swap is a real typo. A word ending in a doubled letter swaps into
+ * itself: nothing was mistyped, nothing is fixed, and the test failed about once in 26 runs
+ * ("quorvwmwnss" and "quorvyejbbb", clouddev 2026-12-06; read as load, it was the dice).
+ */
+function typoRunWord(head: string): string {
+  for (;;) {
+    const w = runWord(head);
+    if (swapLastTwo(w) !== w) return w;
+  }
+}
+
 /** Wait on the state the sync leaves, never a fixed sleep (tests/core/fixed-sleep-wait-guard.test.ts). */
 async function waitFor(check: () => boolean, timeout = 8_000): Promise<void> {
   await vi.waitFor(() => expect(check()).toBe(true), { timeout, interval: 100 });
@@ -85,8 +102,10 @@ describe('a task is found by what the user wrote in it', () => {
     const index = getSearchV2Index();
     // Words of this run's own, each typed with two letters swapped: the shared test home keeps
     // every earlier run's typo, and a typo in many docs is no longer rare enough to fix.
-    const [name, perm] = [runWord('quorv'), runWord('permi')];
-    const swap = (w: string) => `${w.slice(0, -2)}${w.slice(-1)}${w.slice(-2, -1)}`;
+    const [name, perm] = [typoRunWord('quorv'), typoRunWord('permi')];
+    const swap = swapLastTwo;
+    expect(swap(name), 'the typed word is a typo of its right spelling').not.toBe(name);
+    expect(swap(perm), 'the typed word is a typo of its right spelling').not.toBe(perm);
     // The index knows the right spellings from other docs (as the real one does from months of work).
     for (let i = 0; i < 40; i++) {
       index.upsert({ kind: 'task', ref: `t-vocab-${i}`, title: `${name} audit ${i}`, summary: 'Reviewed the log.', note: '', meta: '', updatedAt: Date.now() });
